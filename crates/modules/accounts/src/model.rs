@@ -97,21 +97,12 @@ impl AccountInput {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, sqlx::Type, TS)]
-#[serde(rename_all = "lowercase")]
-#[sqlx(type_name = "text", rename_all = "lowercase")]
-#[ts(export)]
-pub enum AddressKind {
-    Billing,
-    Shipping,
-    Other,
-}
-
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct Address {
     pub id: Uuid,
-    pub kind: AddressKind,
+    /// Key of an address type.
+    pub kind: String,
     pub line1: String,
     pub line2: Option<String>,
     pub postal_code: Option<String>,
@@ -123,7 +114,8 @@ pub struct Address {
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct AddressInput {
-    pub kind: AddressKind,
+    /// Key of an address type.
+    pub kind: String,
     pub line1: String,
     pub line2: Option<String>,
     pub postal_code: Option<String>,

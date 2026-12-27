@@ -136,8 +136,12 @@ Une entreprise pourrait déclarer un service malveillant, qui se ferait passer p
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
 | `GET /api/accounts/{id}/history` | Derniers changements, avec chaque ligne avant et après. `limit` : 100 au plus. `before` : ceux qui précèdent cet événement |
-| `POST /api/accounts/{id}/addresses` | Ajouter une adresse (`billing`, `shipping`, `other`) |
+| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse |
 | `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
+| `GET /api/accounts/address-types` | Les types d'adresse de l'entreprise. Au départ : `billing`, `shipping`, `other` |
+| `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter, renommer (`label`), ranger (`types`). Réservé aux administrateurs, comme les deux suivants |
+| `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Archiver, restaurer : les adresses qui ont ce type le gardent |
+| `DELETE /api/accounts/address-types/{id}` | Supprimer un type qu'aucune adresse n'utilise |
 
 ### Propriétés personnalisées
 
@@ -213,7 +217,7 @@ Règles à respecter :
 
 ### Ses écrans
 
-1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, et ses adresses.
+1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, ses adresses et, s'il en a, sa partie de l'écran « Réglages » (`settings`).
 2. L'ajouter à la liste de `web/src/modules/index.ts`.
 
 - **Types** : ajouter `#[derive(ts_rs::TS)]` et `#[ts(export)]` aux données échangées. `cargo test` écrit leurs types TypeScript dans `web/src/api/types`, à enregistrer avec le reste. L'intégration continue refuse des types qui ne sont plus à jour.

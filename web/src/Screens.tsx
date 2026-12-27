@@ -16,7 +16,7 @@ const tenantPages = {
   children: [
     { index: true, element: <FirstPage modules={modules} /> },
     ...modules.flatMap((module) => module.routes),
-    { path: "reglages", element: <TenantSettings /> },
+    { path: "reglages", element: <TenantSettings modules={modules} /> },
     { path: "*", element: <UnknownPage /> },
   ],
 };

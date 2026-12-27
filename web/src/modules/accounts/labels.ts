@@ -1,4 +1,3 @@
-import type { AddressKind } from "../../api/types/AddressKind.ts";
 import type { Status } from "../../api/types/Status.ts";
 
 export const STATUSES: Record<Status, string> = {
@@ -7,12 +6,6 @@ export const STATUSES: Record<Status, string> = {
   inactive: "Inactif",
 };
 export const STATUS_OPTIONS = Object.entries(STATUSES).map(([value, label]) => ({ value, label }));
-
-export const ADDRESS_KINDS: Record<AddressKind, string> = {
-  billing: "Facturation",
-  shipping: "Livraison",
-  other: "Autre",
-};
 
 /** The account's own editable fields, in the order of the form. */
 export const OWN_FIELDS = {

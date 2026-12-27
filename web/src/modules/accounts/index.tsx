@@ -1,6 +1,7 @@
 import type { ScreenModule } from "../../core/module.ts";
 import { AccountList } from "./AccountList.tsx";
 import { AccountPage } from "./AccountPage.tsx";
+import { AddressTypes } from "./AddressTypes.tsx";
 import { EditAccount } from "./EditAccount.tsx";
 import { NewAccount } from "./NewAccount.tsx";
 import { READ } from "./queries.ts";
@@ -16,4 +17,5 @@ export const accounts: ScreenModule = {
     { path: "comptes/:id", element: <AccountPage /> },
     { path: "comptes/:id/modifier", element: <EditAccount /> },
   ],
+  settings: AddressTypes,
 };

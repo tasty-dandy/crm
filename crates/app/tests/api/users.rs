@@ -107,6 +107,11 @@ async fn roles_limit_what_members_can_do(pool: PgPool) {
             json!({ "name": "x", "permissions": [] }),
         ),
         ("GET", "/users/invitations".to_owned(), Value::Null),
+        (
+            "POST",
+            "/accounts/address-types".to_owned(),
+            json!({ "label": "x" }),
+        ),
     ] {
         assert_eq!(
             bob.status(method, &path, body).await,
@@ -120,6 +125,15 @@ async fn roles_limit_what_members_can_do(pool: PgPool) {
     let writer = json!({ "name": "Sales", "permissions": ["accounts.read", "accounts.write"] });
     admin.ok("PUT", &role_path, writer).await;
     assert_eq!(bob.status("POST", "/accounts", account).await, 201);
+    // Changing the accounts is not enough to change the types of address.
+    let types = bob.ok("GET", "/accounts/address-types", Value::Null).await;
+    let path = format!(
+        "/accounts/address-types/{}",
+        types[0]["id"].as_str().unwrap()
+    );
+    let label = json!({ "label": "x" });
+    assert_eq!(bob.status("PUT", &path, label).await, 403);
+    assert_eq!(bob.status("DELETE", &path, Value::Null).await, 403);
 
     // So does a removal.
     let users = admin.get("/users").await.1;
@@ -308,6 +322,7 @@ async fn changes_of_access_are_tracked(pool: PgPool) {
     assert_eq!(
         tables,
         [
+            "accounts.address_types",
             "kernel.api_tokens",
             "kernel.invitations",
             "kernel.memberships",

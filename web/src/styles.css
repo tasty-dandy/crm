@@ -934,7 +934,7 @@ dialog::backdrop {
   /* Four buttons on a line. */
   .actions {
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 3px;
   }
   .table-card thead {
     display: none;

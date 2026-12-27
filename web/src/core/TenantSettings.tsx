@@ -14,13 +14,14 @@ import {
   useUnsavedChanges,
 } from "../ui/controls.tsx";
 import { IconTile } from "../ui/tiles.tsx";
+import type { ScreenModule } from "./module.ts";
 import { profileQuery } from "./queries.ts";
 import { relayed } from "./relay.tsx";
 import { aroundSlug, tenantOrigin, usePlace } from "./site.ts";
 import { useTenant } from "./tenant.ts";
 
-/** Name and address of the tenant. */
-export function TenantSettings() {
+/** Name and address of the tenant, then what each module lets it choose. */
+export function TenantSettings({ modules }: { modules: ScreenModule[] }) {
   usePageTitle("Réglages de l'entreprise");
   const { tenant } = useTenant();
   return (
@@ -35,6 +36,7 @@ export function TenantSettings() {
         <h1>Réglages de l'entreprise</h1>
       </div>
       <SettingsForm />
+      {modules.map(({ settings: Settings }, index) => Settings && <Settings key={index} />)}
     </div>
   );
 }

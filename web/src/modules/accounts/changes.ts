@@ -9,7 +9,7 @@ import type { Status } from "../../api/types/Status.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
 import { type Values, valueText } from "../schemas/values.ts";
-import { ADDRESS_KINDS, OWN_FIELDS, OWN_KEYS, type OwnField, STATUSES } from "./labels.ts";
+import { OWN_FIELDS, OWN_KEYS, type OwnField, STATUSES } from "./labels.ts";
 
 /** What is needed to put names on the ids found in the data. */
 export interface Names {
@@ -17,6 +17,7 @@ export interface Names {
   /** Properties of accounts, archived ones included. */
   fields: Field[];
   member: (id: string) => string;
+  addressType: (key: string) => string;
 }
 
 export interface Difference {
@@ -105,7 +106,7 @@ export function describe(event: Event, names: Names): Line {
   const address = () => {
     const change = event.changes.find((change) => change.table_name === "accounts.addresses");
     const row = (change?.after ?? change?.before) as Address | undefined;
-    return row ? [`${ADDRESS_KINDS[row.kind]}, ${row.city}`] : [];
+    return row ? [`${names.addressType(row.kind)}, ${row.city}`] : [];
   };
   switch (event.kind) {
     case "account.created":
