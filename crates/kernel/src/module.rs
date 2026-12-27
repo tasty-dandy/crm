@@ -1,0 +1,215 @@
+use axum::routing::get;
+use axum::{Router, middleware};
+use sqlx::PgPool;
+
+use crate::{Db, Migration, auth, http::Json, migrate};
+
+/// A functional block of the system. A module owns the database schema that
+/// bears its name and is served under `/api/<name>`.
+///
+/// To use another module, declare it in `dependencies` and call the public
+/// functions of its crate. Never query its tables directly.
+pub trait Module: Send + Sync {
+    /// Unique name, made of lowercase letters and underscores.
+    fn name(&self) -> &'static str;
+
+    /// Names of the modules this one relies on.
+    fn dependencies(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    fn migrations(&self) -> &'static [Migration];
+
+    fn routes(&self) -> Router<Db>;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RegistryError {
+    #[error("invalid module name: {0:?}")]
+    InvalidName(&'static str),
+    #[error("module {0} is registered twice")]
+    Duplicate(&'static str),
+    #[error("module {module} needs module {dependency}, which is not registered")]
+    MissingDependency {
+        module: &'static str,
+        dependency: &'static str,
+    },
+    #[error("circular dependency between modules: {0:?}")]
+    Cycle(Vec<&'static str>),
+    #[error("migration {version} of module {module} was modified after being applied")]
+    MigrationChanged { module: &'static str, version: i32 },
+    #[error("table {module}.{table} is not isolated by tenant: call kernel.protect_table")]
+    UnprotectedTable { module: &'static str, table: String },
+    #[error(
+        "the database role bypasses tenant isolation: use a role without SUPERUSER nor BYPASSRLS"
+    )]
+    PrivilegedRole,
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
+/// The set of installed modules, sorted so that each one comes after its
+/// dependencies.
+pub struct Registry {
+    modules: Vec<Box<dyn Module>>,
+}
+
+impl std::fmt::Debug for Registry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.names()).finish()
+    }
+}
+
+impl Registry {
+    pub fn new(mut pending: Vec<Box<dyn Module>>) -> Result<Self, RegistryError> {
+        let names: Vec<_> = pending.iter().map(|m| m.name()).collect();
+        for (i, module) in pending.iter().enumerate() {
+            let name = module.name();
+            let well_formed =
+                !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+            // These schemas are not available to modules.
+            if !well_formed || name == "kernel" || name == "public" || name.starts_with("pg_") {
+                return Err(RegistryError::InvalidName(name));
+            }
+            if names[..i].contains(&name) {
+                return Err(RegistryError::Duplicate(name));
+            }
+            for &dependency in module.dependencies() {
+                if !names.contains(&dependency) {
+                    return Err(RegistryError::MissingDependency {
+                        module: name,
+                        dependency,
+                    });
+                }
+            }
+        }
+
+        let mut modules: Vec<Box<dyn Module>> = Vec::with_capacity(pending.len());
+        while !pending.is_empty() {
+            let ready = pending.iter().position(|candidate| {
+                candidate
+                    .dependencies()
+                    .iter()
+                    .all(|dependency| modules.iter().any(|m| m.name() == *dependency))
+            });
+            match ready {
+                Some(index) => modules.push(pending.remove(index)),
+                None => {
+                    return Err(RegistryError::Cycle(
+                        pending.iter().map(|m| m.name()).collect(),
+                    ));
+                }
+            }
+        }
+        Ok(Self { modules })
+    }
+
+    pub fn names(&self) -> Vec<&'static str> {
+        self.modules.iter().map(|m| m.name()).collect()
+    }
+
+    /// Checks that the database enforces tenant isolation, then brings its
+    /// schema up to date.
+    pub async fn prepare_database(&self, pool: &PgPool) -> Result<(), RegistryError> {
+        let privileged: bool = sqlx::query_scalar(
+            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user",
+        )
+        .fetch_one(pool)
+        .await?;
+        if privileged {
+            return Err(RegistryError::PrivilegedRole);
+        }
+        migrate::run(
+            pool,
+            self.modules.iter().map(|m| (m.name(), m.migrations())),
+        )
+        .await
+    }
+
+    /// The whole HTTP API. Everything under `/api` requires authentication.
+    pub fn router(&self, pool: PgPool) -> Router {
+        let db = Db::new(pool);
+        let names = self.names();
+        let mut api = Router::new().route("/modules", get(async move || Json(names)));
+        for module in &self.modules {
+            api = api.nest(&format!("/{}", module.name()), module.routes());
+        }
+        let api = api.layer(middleware::from_fn_with_state(
+            db.clone(),
+            auth::authenticate,
+        ));
+        Router::new()
+            .route("/health", get(health))
+            .nest("/api", api)
+            .with_state(db)
+    }
+}
+
+async fn health(axum::extract::State(db): axum::extract::State<Db>) -> crate::Result<&'static str> {
+    sqlx::query("SELECT 1").execute(db.pool()).await?;
+    Ok("ok")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fake(&'static str, &'static [&'static str]);
+
+    impl Module for Fake {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+        fn dependencies(&self) -> &'static [&'static str] {
+            self.1
+        }
+        fn migrations(&self) -> &'static [Migration] {
+            &[]
+        }
+        fn routes(&self) -> Router<Db> {
+            Router::new()
+        }
+    }
+
+    fn registry(modules: Vec<Fake>) -> Result<Registry, RegistryError> {
+        Registry::new(
+            modules
+                .into_iter()
+                .map(|m| Box::new(m) as Box<dyn Module>)
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn sorts_modules_after_their_dependencies() {
+        let registry = registry(vec![
+            Fake("invoices", &["orders", "accounts"]),
+            Fake("orders", &["accounts"]),
+            Fake("accounts", &[]),
+        ])
+        .unwrap();
+        assert_eq!(registry.names(), ["accounts", "orders", "invoices"]);
+    }
+
+    #[test]
+    fn rejects_inconsistent_sets() {
+        assert!(matches!(
+            registry(vec![Fake("orders", &["accounts"])]),
+            Err(RegistryError::MissingDependency { .. })
+        ));
+        assert!(matches!(
+            registry(vec![Fake("a", &["b"]), Fake("b", &["a"])]),
+            Err(RegistryError::Cycle(_))
+        ));
+        assert!(matches!(
+            registry(vec![Fake("a", &[]), Fake("a", &[])]),
+            Err(RegistryError::Duplicate("a"))
+        ));
+        for name in ["", "kernel", "pg_x", "a; DROP"] {
+            assert!(matches!(
+                registry(vec![Fake(name, &[])]),
+                Err(RegistryError::InvalidName(_))
+            ));
+        }
+    }
+}

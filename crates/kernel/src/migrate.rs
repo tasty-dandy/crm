@@ -1,0 +1,107 @@
+use sqlx::{AssertSqlSafe, PgPool, Postgres, Transaction};
+
+use crate::RegistryError;
+
+/// One step of a module's schema. Never edit a migration once it has been
+/// released: add a new one.
+pub struct Migration {
+    pub version: i32,
+    pub sql: &'static str,
+}
+
+const KERNEL: &[Migration] = &[Migration {
+    version: 1,
+    sql: include_str!("../migrations/0001_kernel.sql"),
+}];
+
+/// Applies pending migrations, all or nothing. `modules` must be sorted so
+/// that each one comes after its dependencies.
+pub(crate) async fn run(
+    pool: &PgPool,
+    modules: impl Iterator<Item = (&'static str, &'static [Migration])>,
+) -> Result<(), RegistryError> {
+    let mut tx = pool.begin().await?;
+    // Several instances may start at once: only one migrates at a time.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('crm.migrations', 0))")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(
+        "CREATE SCHEMA IF NOT EXISTS kernel;
+         CREATE TABLE IF NOT EXISTS kernel.migrations (
+             module     text NOT NULL,
+             version    int NOT NULL,
+             sql        text NOT NULL,
+             applied_at timestamptz NOT NULL DEFAULT now(),
+             PRIMARY KEY (module, version)
+         )",
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    apply(&mut tx, "kernel", KERNEL).await?;
+    for (name, migrations) in modules {
+        // The registry only accepts names made of [a-z_].
+        sqlx::raw_sql(AssertSqlSafe(format!("CREATE SCHEMA IF NOT EXISTS {name}")))
+            .execute(&mut *tx)
+            .await?;
+        apply(&mut tx, name, migrations).await?;
+        check_isolation(&mut tx, name).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn apply(
+    tx: &mut Transaction<'static, Postgres>,
+    module: &'static str,
+    migrations: &'static [Migration],
+) -> Result<(), RegistryError> {
+    for Migration { version, sql } in migrations {
+        let applied: Option<String> = sqlx::query_scalar(
+            "SELECT sql FROM kernel.migrations WHERE module = $1 AND version = $2",
+        )
+        .bind(module)
+        .bind(version)
+        .fetch_optional(&mut **tx)
+        .await?;
+        match applied {
+            Some(applied) if applied == *sql => continue,
+            Some(_) => {
+                return Err(RegistryError::MigrationChanged {
+                    module,
+                    version: *version,
+                });
+            }
+            None => {}
+        }
+        sqlx::raw_sql(*sql).execute(&mut **tx).await?;
+        sqlx::query("INSERT INTO kernel.migrations (module, version, sql) VALUES ($1, $2, $3)")
+            .bind(module)
+            .bind(version)
+            .bind(*sql)
+            .execute(&mut **tx)
+            .await?;
+        tracing::info!(module, version, "migration applied");
+    }
+    Ok(())
+}
+
+/// Refuses a module that forgot `kernel.protect_table` on one of its tables.
+async fn check_isolation(
+    tx: &mut Transaction<'static, Postgres>,
+    module: &'static str,
+) -> Result<(), RegistryError> {
+    let unprotected: Option<String> = sqlx::query_scalar(
+        "SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')
+           AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
+         LIMIT 1",
+    )
+    .bind(module)
+    .fetch_optional(&mut **tx)
+    .await?;
+    match unprotected {
+        Some(table) => Err(RegistryError::UnprotectedTable { module, table }),
+        None => Ok(()),
+    }
+}

@@ -1,0 +1,181 @@
+use axum::Router;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::{get, post, put};
+use crm_kernel::events::{self, Event};
+use crm_kernel::http::{Json, Path, Query};
+use crm_kernel::{Context, Db, Error, Result};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::Status;
+use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
+use crate::store;
+
+pub fn routes() -> Router<Db> {
+    Router::new()
+        .route("/", get(list).post(create))
+        .route("/{id}", get(detail).put(update))
+        .route("/{id}/archive", post(archive))
+        .route("/{id}/restore", post(restore))
+        .route("/{id}/history", get(history))
+        .route("/{id}/addresses", post(add_address))
+        .route(
+            "/{id}/addresses/{address_id}",
+            put(update_address).delete(remove_address),
+        )
+}
+
+#[derive(Deserialize)]
+struct ListQuery {
+    search: Option<String>,
+    status: Option<Status>,
+    /// `true` lists archived accounts instead of active ones.
+    #[serde(default)]
+    archived: bool,
+    limit: Option<i64>,
+    #[serde(default)]
+    offset: i64,
+}
+
+#[derive(Serialize)]
+struct Page {
+    items: Vec<Account>,
+    total: i64,
+}
+
+async fn list(
+    State(db): State<Db>,
+    ctx: Context,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<Page>> {
+    let limit = query.limit.unwrap_or(50);
+    if !(1..=200).contains(&limit) || query.offset < 0 {
+        return Err(Error::invalid(
+            "limit doit être entre 1 et 200, offset positif",
+        ));
+    }
+    let search = query.search.map(|s| s.trim().to_owned());
+    if search.as_ref().is_some_and(|s| s.contains('\0')) {
+        return Err(Error::invalid("search : caractère interdit"));
+    }
+    let filter = store::Filter {
+        search: search.filter(|s| !s.is_empty()),
+        status: query.status,
+        archived: query.archived,
+        limit,
+        offset: query.offset,
+    };
+    let mut tx = db.begin(&ctx).await?;
+    let (items, total) = store::list(&mut tx, &filter).await?;
+    Ok(Json(Page { items, total }))
+}
+
+async fn create(
+    State(db): State<Db>,
+    ctx: Context,
+    Json(input): Json<AccountInput>,
+) -> Result<(StatusCode, Json<ExtendedAccount>)> {
+    let mut tx = db.begin(&ctx).await?;
+    let account = store::create(&mut tx, input).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(account)))
+}
+
+#[derive(Serialize)]
+struct Detail {
+    #[serde(flatten)]
+    account: ExtendedAccount,
+    addresses: Vec<Address>,
+}
+
+async fn detail(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<Json<Detail>> {
+    let mut tx = db.begin(&ctx).await?;
+    let account = store::get_extended(&mut tx, id).await?;
+    let addresses = store::addresses(&mut tx, id).await?;
+    Ok(Json(Detail { account, addresses }))
+}
+
+/// The version is the one the client last read.
+#[derive(Deserialize)]
+struct UpdateBody {
+    version: i32,
+    account: AccountInput,
+}
+
+async fn update(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(body): Json<UpdateBody>,
+) -> Result<Json<ExtendedAccount>> {
+    let mut tx = db.begin(&ctx).await?;
+    let account = store::update(&mut tx, id, body.version, body.account).await?;
+    tx.commit().await?;
+    Ok(Json(account))
+}
+
+async fn archive(db: State<Db>, ctx: Context, id: Path<Uuid>) -> Result<Json<Account>> {
+    set_archived(db, ctx, id, true).await
+}
+
+async fn restore(db: State<Db>, ctx: Context, id: Path<Uuid>) -> Result<Json<Account>> {
+    set_archived(db, ctx, id, false).await
+}
+
+async fn set_archived(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    archived: bool,
+) -> Result<Json<Account>> {
+    let mut tx = db.begin(&ctx).await?;
+    let account = store::set_archived(&mut tx, id, archived).await?;
+    tx.commit().await?;
+    Ok(Json(account))
+}
+
+async fn history(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<Event>>> {
+    let mut tx = db.begin(&ctx).await?;
+    store::get(&mut tx, id).await?;
+    Ok(Json(events::history(&mut tx, id, 100).await?))
+}
+
+async fn add_address(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<AddressInput>,
+) -> Result<(StatusCode, Json<Address>)> {
+    let mut tx = db.begin(&ctx).await?;
+    let address = store::add_address(&mut tx, id, input).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(address)))
+}
+
+async fn update_address(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((id, address_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<AddressInput>,
+) -> Result<Json<Address>> {
+    let mut tx = db.begin(&ctx).await?;
+    let address = store::update_address(&mut tx, id, address_id, input).await?;
+    tx.commit().await?;
+    Ok(Json(address))
+}
+
+async fn remove_address(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((id, address_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx).await?;
+    store::remove_address(&mut tx, id, address_id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
