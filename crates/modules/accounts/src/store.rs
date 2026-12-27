@@ -2,17 +2,12 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use crm_kernel::{Error, Result, TenantTx, events, history};
-use crm_schemas::Definition;
-use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::Map;
 use uuid::Uuid;
 
-use crate::Status;
 use crate::address_types;
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
-
-/// Name of accounts in the `schemas` module.
-pub const TARGET: &str = "accounts";
+use crate::{Status, TABLE};
 
 /// Reads an account of the current tenant, archived or not.
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Account>> {
@@ -26,6 +21,16 @@ pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Account>> {
 
 pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Account> {
     find(tx, id).await?.ok_or(Error::NotFound)
+}
+
+/// Names of accounts of the current tenant, archived or not.
+pub async fn names(tx: &mut TenantTx, ids: &[Uuid]) -> Result<HashMap<Uuid, String>> {
+    let rows: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, name FROM accounts.accounts WHERE id = ANY($1)")
+            .bind(ids)
+            .fetch_all(tx.conn())
+            .await?;
+    Ok(rows.into_iter().collect())
 }
 
 pub struct Filter {
@@ -71,13 +76,13 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     let id = Uuid::now_v7();
     check_parent(tx, id, input.parent_id).await?;
     check_assigned_user(tx, input.assigned_user_id, None).await?;
-    let definition = crm_schemas::for_target(tx, TARGET).await?;
-    let extended = validate_extended(definition.as_ref(), &input.extended, &Map::new())?;
+    let definition = TABLE.definition(tx).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
     let account: Account = sqlx::query_as(
         "INSERT INTO accounts.accounts
-             (id, name, status, registration_number, vat_number, website, phone, industry, parent_id,
+             (id, name, status, registration_number, vat_number, website, industry, parent_id,
               assigned_user_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
     )
     .bind(id)
     .bind(input.name)
@@ -85,13 +90,14 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     .bind(input.registration_number)
     .bind(input.vat_number)
     .bind(input.website)
-    .bind(input.phone)
     .bind(input.industry)
     .bind(input.parent_id)
     .bind(input.assigned_user_id)
     .fetch_one(tx.conn())
     .await?;
-    save_extended(tx, id, definition.as_ref(), &extended, &Map::new()).await?;
+    TABLE
+        .save(tx, id, definition.as_ref(), &extended, &Map::new())
+        .await?;
     events::record(tx, "account.created", id).await?;
     Ok(ExtendedAccount { account, extended })
 }
@@ -113,9 +119,9 @@ pub async fn update(
     }
     check_parent(tx, id, input.parent_id).await?;
     check_assigned_user(tx, input.assigned_user_id, before.assigned_user_id).await?;
-    let definition = crm_schemas::for_target(tx, TARGET).await?;
-    let current = extended(tx, id, definition.as_ref()).await?;
-    let extended = validate_extended(definition.as_ref(), &input.extended, &current)?;
+    let definition = TABLE.definition(tx).await?;
+    let current = TABLE.read(tx, id, definition.as_ref()).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
     if input.matches(&before) && extended == current {
         return Ok(ExtendedAccount {
             account: before,
@@ -126,7 +132,7 @@ pub async fn update(
     let account: Account = sqlx::query_as(
         "UPDATE accounts.accounts
          SET name = $3, status = $4, registration_number = $5, vat_number = $6, website = $7,
-             phone = $8, industry = $9, parent_id = $10, assigned_user_id = $11,
+             industry = $8, parent_id = $9, assigned_user_id = $10,
              version = version + 1, updated_at = now()
          WHERE id = $1 AND version = $2 RETURNING *",
     )
@@ -137,14 +143,15 @@ pub async fn update(
     .bind(input.registration_number)
     .bind(input.vat_number)
     .bind(input.website)
-    .bind(input.phone)
     .bind(input.industry)
     .bind(input.parent_id)
     .bind(input.assigned_user_id)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(conflict)?;
-    save_extended(tx, id, definition.as_ref(), &extended, &current).await?;
+    TABLE
+        .save(tx, id, definition.as_ref(), &extended, &current)
+        .await?;
     events::record(tx, "account.updated", id).await?;
     Ok(ExtendedAccount { account, extended })
 }
@@ -174,8 +181,8 @@ pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result
 
 pub async fn get_extended(tx: &mut TenantTx, id: Uuid) -> Result<ExtendedAccount> {
     let account = get(tx, id).await?;
-    let definition = crm_schemas::for_target(tx, TARGET).await?;
-    let extended = extended(tx, id, definition.as_ref()).await?;
+    let definition = TABLE.definition(tx).await?;
+    let extended = TABLE.read(tx, id, definition.as_ref()).await?;
     Ok(ExtendedAccount { account, extended })
 }
 
@@ -185,105 +192,12 @@ pub async fn get_at(
     id: Uuid,
     at: DateTime<Utc>,
 ) -> Result<(ExtendedAccount, Vec<Address>)> {
-    #[derive(Deserialize)]
-    struct PastValue {
-        field_id: Uuid,
-        value: Value,
-    }
     let account = history::row_at(tx, "accounts.accounts", id, at)
         .await?
         .ok_or(Error::NotFound)?;
     let addresses = history::children_at(tx, "accounts.addresses", "account_id", id, at).await?;
-    let mut keys = crm_schemas::active_keys_at(tx, TARGET, at).await?;
-    let table = "accounts.account_extended_values";
-    let values: Vec<PastValue> = history::children_at(tx, table, "account_id", id, at).await?;
-    let extended = values
-        .into_iter()
-        .filter_map(|past| Some((keys.remove(&past.field_id)?, past.value)))
-        .collect();
+    let extended = TABLE.read_at(tx, id, at).await?;
     Ok((ExtendedAccount { account, extended }, addresses))
-}
-
-/// Stored values of the active properties, by property key.
-async fn extended(
-    tx: &mut TenantTx,
-    account_id: Uuid,
-    definition: Option<&Definition>,
-) -> Result<Map<String, Value>> {
-    let Some(definition) = definition else {
-        return Ok(Map::new());
-    };
-    let rows: Vec<(Uuid, Value)> = sqlx::query_as(
-        "SELECT field_id, value FROM accounts.account_extended_values WHERE account_id = $1",
-    )
-    .bind(account_id)
-    .fetch_all(tx.conn())
-    .await?;
-    let mut values: HashMap<_, _> = rows.into_iter().collect();
-    Ok(definition
-        .active_fields()
-        .filter_map(|field| Some((field.key.clone(), values.remove(&field.id)?)))
-        .collect())
-}
-
-fn validate_extended(
-    definition: Option<&Definition>,
-    values: &Map<String, Value>,
-    current: &Map<String, Value>,
-) -> Result<Map<String, Value>> {
-    match definition {
-        Some(definition) => definition.validate(values, current),
-        None if values.is_empty() => Ok(Map::new()),
-        None => Err(Error::invalid(
-            "extended : aucune propriété personnalisée n'est définie",
-        )),
-    }
-}
-
-/// Writes the values that differ from the current ones, and only those: the
-/// history shows real changes. Values of archived properties are left
-/// untouched, so that restoring a property brings them back.
-async fn save_extended(
-    tx: &mut TenantTx,
-    account_id: Uuid,
-    definition: Option<&Definition>,
-    extended: &Map<String, Value>,
-    current: &Map<String, Value>,
-) -> Result<()> {
-    let (mut removed, mut ids, mut values) = (Vec::new(), Vec::new(), Vec::new());
-    for field in definition.iter().flat_map(|d| d.active_fields()) {
-        match extended.get(&field.key) {
-            value if value == current.get(&field.key) => {}
-            Some(value) => {
-                ids.push(field.id);
-                values.push(value);
-            }
-            None => removed.push(field.id),
-        }
-    }
-    if !removed.is_empty() {
-        sqlx::query(
-            "DELETE FROM accounts.account_extended_values
-             WHERE account_id = $1 AND field_id = ANY($2)",
-        )
-        .bind(account_id)
-        .bind(removed)
-        .execute(tx.conn())
-        .await?;
-    }
-    if !ids.is_empty() {
-        sqlx::query(
-            "INSERT INTO accounts.account_extended_values (account_id, field_id, value)
-             SELECT $1, * FROM unnest($2::uuid[], $3::jsonb[])
-             ON CONFLICT (tenant_id, account_id, field_id) DO UPDATE SET value = EXCLUDED.value",
-        )
-        .bind(account_id)
-        .bind(ids)
-        .bind(values)
-        .execute(tx.conn())
-        .await?;
-    }
-    Ok(())
 }
 
 /// Only an active member can be put in charge. Someone who left stays in

@@ -7,6 +7,24 @@ const SHAPES = {
       <path d="M14 9h5a1 1 0 0 1 1 1v11H14M8 7.5h2M8 11.5h2M8 15.5h2M17 13h0M17 17h0" />
     </>
   ),
+  person: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 20c1-4 4-6 8-6s7 2 8 6" />
+    </>
+  ),
+  mail: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <path d="M4 7.5l8 6 8-6" />
+    </>
+  ),
+  mobile: (
+    <>
+      <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+      <path d="M11 18h2" />
+    </>
+  ),
   sliders: (
     <>
       <path d="M4 8h9M19 8h1M4 16h1M11 16h9" />

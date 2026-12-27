@@ -1,0 +1,161 @@
+import { useState } from "react";
+import { Link } from "react-router";
+import type { Account } from "../../api/types/Account.ts";
+import type { ContactSummary } from "../../api/types/ContactSummary.ts";
+import { useTenant } from "../../core/tenant.ts";
+import { Button, Dialog, ErrorNote, problemOf, TextInput } from "../../ui/controls.tsx";
+import { ACCOUNTS } from "../accounts/kind.ts";
+import { type Choice, Picker } from "../records/Picker.tsx";
+import { CONTACTS, fullName, JOB_TITLE } from "./kind.ts";
+import { useLinks } from "./queries.ts";
+
+export function AccountPicker(props: {
+  label: string;
+  optional?: boolean;
+  value: Choice | null;
+  onChange: (choice: Choice | null) => void;
+  error?: string | null;
+}) {
+  return (
+    <Picker<Account>
+      {...props}
+      kind={ACCOUNTS}
+      search="Rechercher un compte"
+      noMatch="Aucun compte ne correspond."
+      choiceOf={(account) => ({ id: account.id, name: account.name, note: account.industry })}
+    />
+  );
+}
+
+/** Two people linked: one side is known, the other one is looked for. */
+type Known = { contactId: string } | { account: Choice };
+
+/** Links a contact and an account that both exist. */
+export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) {
+  const { path } = useTenant();
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [jobTitle, setJobTitle] = useState("");
+  const [missing, setMissing] = useState(false);
+  const { add } = useLinks(onClose);
+  const error = missing && !choice ? "Choisissez dans la liste." : problemOf(add.error, "account_id");
+  return (
+    <Dialog title={"account" in known ? "Ajouter un contact" : "Ajouter un compte"} onClose={onClose}>
+      <form
+        className="stack tight"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (add.isPending) return;
+          setMissing(true);
+          if (!choice) return;
+          add.mutate({
+            contactId: "account" in known ? choice.id : known.contactId,
+            account_id: "account" in known ? known.account.id : choice.id,
+            job_title: jobTitle || null,
+          });
+        }}
+      >
+        {"account" in known ? (
+          <>
+            <p>
+              Cette personne n'est pas encore dans vos contacts ?{" "}
+              <Link to={path(`contacts/nouveau?compte=${known.account.id}`)}>Créer un contact</Link>
+            </p>
+            <Picker<ContactSummary>
+              kind={CONTACTS}
+              label="Contact"
+              search="Rechercher un contact"
+              noMatch="Aucun contact ne correspond."
+              choiceOf={(contact) => ({
+                id: contact.id,
+                name: fullName(contact),
+                note: contact.accounts.map(({ name }) => name).join(", ") || contact.email,
+              })}
+              value={choice}
+              onChange={setChoice}
+              error={error}
+            />
+          </>
+        ) : (
+          <AccountPicker label="Compte" value={choice} onChange={setChoice} error={error} />
+        )}
+        <TextInput
+          label={JOB_TITLE}
+          optional
+          value={jobTitle}
+          onChange={setJobTitle}
+          error={problemOf(add.error, "job_title")}
+        />
+        {!error && <ErrorNote error={add.error} />}
+        <div className="row">
+          <Button type="submit" primary busy={add.isPending}>
+            Ajouter
+          </Button>
+          <Button onClick={onClose}>Annuler</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export interface LinkShown {
+  contactId: string;
+  contactName: string;
+  accountId: string;
+  accountName: string;
+  jobTitle: string | null;
+}
+
+export function EditLink({ link, onClose }: { link: LinkShown; onClose: () => void }) {
+  const [jobTitle, setJobTitle] = useState(link.jobTitle ?? "");
+  const { update } = useLinks(onClose);
+  return (
+    <Dialog title={`${link.contactName} chez ${link.accountName}`} onClose={onClose}>
+      <form
+        className="stack tight"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (update.isPending) return;
+          update.mutate({
+            contactId: link.contactId,
+            account_id: link.accountId,
+            job_title: jobTitle || null,
+          });
+        }}
+      >
+        <TextInput
+          label={JOB_TITLE}
+          optional
+          value={jobTitle}
+          onChange={setJobTitle}
+          error={problemOf(update.error, "job_title")}
+        />
+        <ErrorNote error={update.error} />
+        <div className="row">
+          <Button type="submit" primary busy={update.isPending}>
+            Enregistrer la fonction
+          </Button>
+          <Button onClick={onClose}>Annuler</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function RemoveLink({ link, onClose }: { link: LinkShown; onClose: () => void }) {
+  const { remove } = useLinks(onClose);
+  return (
+    <Dialog title="Retirer ce lien ?" onClose={onClose}>
+      <p>
+        {link.contactName} ne sera plus un contact de {link.accountName}. Les deux fiches sont
+        conservées.
+      </p>
+      <ErrorNote error={remove.error} />
+      <div className="row">
+        <Button primary busy={remove.isPending} onClick={() => remove.mutate(link)}>
+          Retirer le lien
+        </Button>
+        <Button onClick={onClose}>Annuler</Button>
+      </div>
+    </Dialog>
+  );
+}

@@ -35,8 +35,6 @@ pub use site::set_host;
 
 use sha2::{Digest, Sha256};
 
-use crate::{Error, Result};
-
 /// 256 random bits, prefixed to tell what they open.
 fn new_secret(prefix: &str) -> String {
     format!("{prefix}_{}", hex::encode(rand::random::<[u8; 32]>()))
@@ -46,17 +44,4 @@ fn new_secret(prefix: &str) -> String {
 /// them, unlike passwords.
 fn hash_secret(secret: &str) -> String {
     hex::encode(Sha256::digest(secret.as_bytes()))
-}
-
-fn normalized_email(email: &str) -> Result<String> {
-    let email = email.trim().to_lowercase();
-    let well_formed = email.len() <= 254
-        && !email.chars().any(|c| c.is_whitespace() || c.is_control())
-        && matches!(email.split_once('@'), Some((name, domain))
-            if !name.is_empty() && !domain.is_empty() && !domain.contains('@'));
-    if well_formed {
-        Ok(email)
-    } else {
-        Err(Error::invalid("email : adresse invalide"))
-    }
 }

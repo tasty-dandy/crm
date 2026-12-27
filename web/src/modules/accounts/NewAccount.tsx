@@ -21,11 +21,11 @@ import {
 import { IconTile } from "../../ui/tiles.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
-import { activeFields, type DraftObject, valuesOf } from "../schemas/values.ts";
-import { STATUS_OPTIONS } from "./labels.ts";
-import { useAccountChange, useOwnerOptions, WRITE } from "./queries.ts";
-import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
-import { accountSchema } from "./schema.ts";
+import { activeOnly, type DraftObject, valuesOf } from "../schemas/values.ts";
+import { propertiesOf, writeOf } from "../records/kind.ts";
+import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
+import { ACCOUNTS, STATUS_OPTIONS } from "./kind.ts";
+import { useAccountChange, useOwnerOptions } from "./queries.ts";
 
 /** Only asks for the minimum. The rest is completed on the record. */
 export function NewAccount() {
@@ -58,7 +58,7 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
   const [owner, setOwner] = useState(user.id);
   const [extended, setExtended] = useState<DraftObject>({});
   const owners = useOwnerOptions(user.id);
-  const required = activeFields(accountSchema(schemas)).filter((field) => field.required);
+  const required = activeOnly(propertiesOf(ACCOUNTS, schemas)).filter((field) => field.required);
   const unsaved = useUnsavedChanges(name !== "" || Object.keys(extended).length > 0);
   const create = useAccountChange(
     (input: AccountInput) => api<ExtendedAccount>("POST", "/accounts", input),
@@ -68,7 +68,7 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
     },
   );
   const form = useFocusOnRefusal(create.error);
-  const locked = !can(WRITE);
+  const locked = !can(writeOf(ACCOUNTS));
   return (
     <form
       ref={form}
@@ -83,7 +83,6 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
           registration_number: null,
           vat_number: null,
           website: null,
-          phone: null,
           industry: null,
           parent_id: null,
           extended: valuesOf(required, extended, schemas),
@@ -126,7 +125,7 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
         help={`Demandé par ${tenant.name} pour chaque compte.`}
       />
       <p className="muted">Le reste se complète ensuite, depuis la fiche.</p>
-      <Refusal error={create.error} fields={required} />
+      <Refusal kind={ACCOUNTS} error={create.error} fields={required} />
       <div className="row">
         <Button type="submit" primary locked={locked} busy={create.isPending}>
           Créer le compte

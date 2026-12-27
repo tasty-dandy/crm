@@ -12,9 +12,10 @@ use sqlx::PgPool;
 pub fn registry() -> Result<Registry, RegistryError> {
     Registry::new(vec![
         Box::new(crm_schemas::Schemas {
-            tables: &[crm_accounts::TABLE],
+            tables: &[crm_accounts::TABLE, crm_contacts::TABLE],
         }),
         Box::new(crm_accounts::Accounts),
+        Box::new(crm_contacts::Contacts),
     ])
 }
 

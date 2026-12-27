@@ -26,7 +26,6 @@ pub struct Account {
     pub registration_number: Option<String>,
     pub vat_number: Option<String>,
     pub website: Option<String>,
-    pub phone: Option<String>,
     pub industry: Option<String>,
     /// Group this company belongs to.
     pub parent_id: Option<Uuid>,
@@ -58,7 +57,6 @@ pub struct AccountInput {
     pub registration_number: Option<String>,
     pub vat_number: Option<String>,
     pub website: Option<String>,
-    pub phone: Option<String>,
     pub industry: Option<String>,
     pub parent_id: Option<Uuid>,
     pub assigned_user_id: Option<Uuid>,
@@ -75,7 +73,6 @@ impl AccountInput {
             && self.registration_number == account.registration_number
             && self.vat_number == account.vat_number
             && self.website == account.website
-            && self.phone == account.phone
             && self.industry == account.industry
             && self.parent_id == account.parent_id
             && self.assigned_user_id == account.assigned_user_id
@@ -88,7 +85,6 @@ impl AccountInput {
             registration_number: optional("registration_number", self.registration_number)?,
             vat_number: optional("vat_number", self.vat_number)?,
             website: optional("website", self.website)?,
-            phone: optional("phone", self.phone)?,
             industry: optional("industry", self.industry)?,
             parent_id: self.parent_id,
             assigned_user_id: self.assigned_user_id,

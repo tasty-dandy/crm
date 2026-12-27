@@ -76,13 +76,17 @@ impl Context {
         }
     }
 
-    pub(crate) fn require(&self, permission: Permission) -> Result<()> {
-        let allowed = match (&self.access, permission) {
+    pub fn allows(&self, permission: Permission) -> bool {
+        match (&self.access, permission) {
             (Access::Everything, _) | (_, Permission::Member) => true,
             (Access::Granted(_), Permission::Admin) => false,
             (Access::Granted(names), Permission::Grantable { name, .. }) => names.contains(name),
-        };
-        if allowed {
+        }
+    }
+
+    /// [`Db::begin`] already does it for one permission.
+    pub fn require(&self, permission: Permission) -> Result<()> {
+        if self.allows(permission) {
             Ok(())
         } else {
             Err(Error::forbidden(format!(

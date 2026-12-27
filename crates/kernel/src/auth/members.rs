@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::{Context, Permission, hash_secret, new_secret, normalized_email, tenant};
+use super::{Context, Permission, hash_secret, new_secret, tenant};
 use crate::http::{Json, Path};
+use crate::text::normalized_email;
 use crate::text::required;
 use crate::{Db, Error, Result, TenantTx, events};
 

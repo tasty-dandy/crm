@@ -427,6 +427,9 @@ legend {
   height: 56px;
   border-radius: 17px;
 }
+.tile.round.large {
+  font-size: 20px;
+}
 .tile.letter {
   font-family: var(--titles);
   font-size: 18px;
@@ -548,6 +551,17 @@ legend {
   background: #fff;
   color: var(--ink);
   text-decoration: none;
+}
+button.choice {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .choice:hover {
   border-color: var(--focus);
@@ -712,6 +726,10 @@ tbody tr:last-child > * {
   font-size: 16px;
   font-weight: 600;
   text-decoration: none;
+}
+.identity .reach a {
+  font-size: inherit;
+  font-weight: 400;
 }
 .identity a:hover {
   text-decoration: underline;

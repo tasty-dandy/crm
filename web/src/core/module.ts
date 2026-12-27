@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { type ComponentType, createContext, useContext } from "react";
 import type { RouteObject } from "react-router";
 import type { IconName } from "../ui/Icon.tsx";
 import type { Color } from "../ui/tiles.tsx";
@@ -12,6 +12,16 @@ export interface ScreenModule {
   routes: RouteObject[];
   /** Its part of the settings of the tenant. */
   settings?: ComponentType;
+  /** What it adds to the records of other blocks, by name of these records. */
+  sections?: Record<string, ComponentType<SectionProps>>;
+}
+
+export interface SectionProps {
+  /** The record shown. */
+  id: string;
+  name: string;
+  /** Archived: nothing can be changed. */
+  frozen: boolean;
 }
 
 export interface MenuItem {
@@ -21,4 +31,11 @@ export interface MenuItem {
   color: Color;
   /** Hidden from people without this permission. */
   permission?: string;
+}
+
+export const Modules = createContext<ScreenModule[]>([]);
+
+/** What the other blocks add to a type of record, which knows none of them. */
+export function useSections(name: string): ComponentType<SectionProps>[] {
+  return useContext(Modules).flatMap(({ sections }) => sections?.[name] ?? []);
 }

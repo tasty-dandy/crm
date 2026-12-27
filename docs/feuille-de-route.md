@@ -116,7 +116,7 @@ Trois niveaux, reliés par un même numéro d'opération :
 - **C'est la base qui écrit la trace**, pas le programme : on ne peut donc pas l'oublier.
 - **Tout ou rien** : le changement et sa trace sont enregistrés ensemble.
 - **Rien sans auteur** : une écriture sans opération connue est refusée.
-- **L'historique ne se modifie pas.** L'effacement RGPD demandera une procédure dédiée (étape 4).
+- **L'historique ne se modifie pas.** L'effacement RGPD demandera une procédure dédiée, à venir.
 - **Aucune table oubliée** : le programme refuse de démarrer si une table de module n'est pas suivie, comme il le fait déjà pour l'isolation.
 - **Contenu en JSON** : ajouter une colonne à une table n'oblige pas à modifier son historique.
 
@@ -128,7 +128,8 @@ Trois niveaux, reliés par un même numéro d'opération :
 | ✅ | **Étape 1 : suivi et schéma par table** | `tracking`, tables d'historique, un seul schéma par table et par entreprise | On peut afficher une fiche telle qu'elle était à une date donnée |
 | ✅ | **Étape 2 : utilisateurs** | Personnes, accès, rôles, connexion par mot de passe ou OpenID Connect, droits déclarés par module. Responsable sur Account. Suivi étendu aux tables du noyau (accès, jetons) | Chaque changement porte le nom d'une vraie personne |
 | ✅ | **Étape 3 : premiers écrans** | Connexion, liste et fiche des sociétés, historique, réglage des propriétés | Le CRM s'utilise sans passer par l'API |
-| 4 | **Contacts** | Contacts, liens avec les sociétés et rôles, effacement RGPD | Une société affiche ses contacts |
+| ✅ | **Étape 4 : contacts** | Contacts, liés à plusieurs comptes avec une fonction dans chacun. Le téléphone quitte le compte pour le contact. L'effacement RGPD viendra plus tard | Un compte affiche ses contacts |
+| En cours | **Langues** | Écrans en français, anglais, espagnol, allemand et italien. L'administrateur choisit les cultures ouvertes à son entreprise | Chacun lit le CRM dans sa langue |
 | 5 | **Opportunités** | Pipelines, étapes, montants, tableau de suivi | On voit les ventes en cours et leur montant |
 | 6 | **Leads** | Leads, doublons, conversion | Un lead devient société, contact et opportunité en une action |
 | 7 | **Ensuite, selon le besoin** | Activités (appels, rendez-vous, tâches), recherche sur les propriétés, import et export, devis | À décider |
@@ -151,4 +152,4 @@ Trois niveaux, reliés par un même numéro d'opération :
 
 **Reste à dessiner** : les écrans d'administration (membres, rôles, services de connexion) et le choix du groupe d'une société. Ils passent encore par l'API.
 
-**Pas encore étudié** : l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, l'obligation de passer par le service de connexion de l'entreprise, la durée de conservation de l'historique, l'hébergement et les sauvegardes.
+**Pas encore étudié** : l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, l'obligation de passer par le service de connexion de l'entreprise, l'effacement d'une personne (RGPD), la durée de conservation de l'historique, l'hébergement et les sauvegardes.

@@ -68,7 +68,7 @@ test("editing at the same time as someone else", async ({ page, company }) => {
     multiple: true,
     nested_schema_id: site.id,
   });
-  const account = { name: "Brasserie", status: "prospect", phone: "01" };
+  const account = { name: "Brasserie", status: "prospect", industry: "Bar" };
   const { id } = await admin.account("Brasserie", account);
 
   await admin.open(page, `comptes/${id}`);
@@ -83,26 +83,26 @@ test("editing at the same time as someone else", async ({ page, company }) => {
   await expect(page.getByLabel("Surface").nth(1)).toBeFocused();
   await page.getByRole("button", { name: "Retirer Sites 2" }).click();
 
-  const change = (version: number, phone: string) =>
-    paul.api("PUT", `/accounts/${id}`, { version, account: { ...account, phone } });
-  await change(1, "02");
+  const change = (version: number, industry: string) =>
+    paul.api("PUT", `/accounts/${id}`, { version, account: { ...account, industry } });
+  await change(1, "Hôtel");
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
   const note = page.getByRole("alert");
   await expect(note).toContainText("Paul Gervais a modifié cette fiche pendant que vous écriviez");
-  await expect(note).toContainText("Téléphone : 01 → 02");
+  await expect(note).toContainText("Secteur : Bar → Hôtel");
   // And once more in the meantime.
-  await change(2, "03");
+  await change(2, "Traiteur");
   await page.getByRole("button", { name: "Reprendre son changement" }).click();
-  await expect(page.getByLabel("Téléphone")).toHaveValue("02");
+  await expect(page.getByLabel("Secteur")).toHaveValue("Hôtel");
   await expect(page.getByLabel("Nom")).toHaveValue("Brasserie du Quai");
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
-  await expect(note).toContainText("Téléphone : 02 → 03");
+  await expect(note).toContainText("Secteur : Hôtel → Traiteur");
   await page.getByRole("button", { name: "Reprendre son changement" }).click();
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
 
   await expect(page.getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Nantes" })).toBeVisible();
-  await expect(page.locator(".facts").first()).toContainText("03");
+  await expect(page.locator(".facts").first()).toContainText("Traiteur");
 });
 
 test("leaving without saving asks first", async ({ page, company }) => {
@@ -121,8 +121,8 @@ test("leaving without saving asks first", async ({ page, company }) => {
 
 test("going back in time, archiving and restoring", async ({ page, company }) => {
   const admin = await company.admin();
-  const { id } = await admin.account("Brasserie", { phone: "01" });
-  const account = { name: "Brasserie", status: "prospect", phone: "02" };
+  const { id } = await admin.account("Brasserie", { industry: "Bar" });
+  const account = { name: "Brasserie", status: "prospect", industry: "Hôtel" };
   await admin.api("PUT", `/accounts/${id}`, { version: 1, account });
   await admin.open(page, `comptes/${id}`);
 
@@ -132,11 +132,11 @@ test("going back in time, archiving and restoring", async ({ page, company }) =>
   await dialog.getByLabel("Ville").fill("Nantes");
   await dialog.getByRole("button", { name: "Enregistrer l'adresse" }).click();
   await expect(page.getByText("Facturation, Nantes")).toBeVisible();
-  await expect(page.getByText("Téléphone : 01 → 02")).toBeVisible();
+  await expect(page.getByText("Secteur : Bar → Hôtel")).toBeVisible();
 
   await page.getByRole("link", { name: "Voir la fiche à ce moment" }).last().click();
   await expect(page.getByText("Fiche telle qu'elle était")).toBeVisible();
-  await expect(page.locator(".facts").first()).toContainText("01");
+  await expect(page.locator(".facts").first()).toContainText("Bar");
   await expect(page.getByText("Aucune adresse.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Modifier" })).toBeHidden();
   await page.getByRole("link", { name: "Revenir à aujourd'hui" }).click();
@@ -211,11 +211,24 @@ test("on a phone, nothing goes past the edge", async ({ page, company }) => {
     options: ["Salon professionnel", "Recommandation d'un client existant"],
   });
   const { id } = await admin.account(long, { industry: "Bâtiment", website: "https://example.test" });
+  const contact = await admin.api("POST", "/contacts", {
+    contact: {
+      first_name: "Maximilien-Alexandre",
+      last_name: long,
+      email: `${"adresse-tres-longue".repeat(4)}@example.test`,
+      phone: "+33 (0)1 02 03 04 05",
+    },
+    account: { account_id: id, job_title: "Directeur des opérations internationales" },
+  });
   for (const [path, heading] of [
     ["comptes", "Comptes"],
     ["comptes/nouveau", "Nouveau compte"],
     [`comptes/${id}`, long],
     [`comptes/${id}/modifier`, "Modifier le compte"],
+    ["contacts", "Contacts"],
+    [`contacts/nouveau?compte=${id}`, "Nouveau contact"],
+    [`contacts/${contact.id}`, `Maximilien-Alexandre ${long}`],
+    [`contacts/${contact.id}/modifier`, "Modifier le contact"],
     ["proprietes", "Propriétés"],
   ] as const) {
     await admin.open(page, path);

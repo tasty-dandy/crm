@@ -3,6 +3,7 @@
 mod accounts;
 mod address_types;
 mod common;
+mod contacts;
 mod history;
 mod oidc;
 mod schemas;
