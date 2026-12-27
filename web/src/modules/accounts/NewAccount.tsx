@@ -29,15 +29,15 @@ import { accountSchema } from "./schema.ts";
 
 /** Only asks for the minimum. The rest is completed on the record. */
 export function NewAccount() {
-  usePageTitle("Nouvelle société");
+  usePageTitle("Nouveau compte");
   const { path } = useTenant();
   const schemas = useSchemas();
   return (
     <div className="stack">
-      <BackLink to={path("societes")}>Sociétés</BackLink>
+      <BackLink to={path("comptes")}>Comptes</BackLink>
       <div className="page-title">
         <IconTile icon="building" color="blue" size="large" />
-        <h1>Nouvelle société</h1>
+        <h1>Nouveau compte</h1>
       </div>
       {schemas.data ? (
         <Form schemas={schemas.data} />
@@ -64,7 +64,7 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
     (input: AccountInput) => api<ExtendedAccount>("POST", "/accounts", input),
     (account) => {
       unsaved.release();
-      void navigate(path(`societes/${account.id}`), { replace: true });
+      void navigate(path(`comptes/${account.id}`), { replace: true });
     },
   );
   const form = useFocusOnRefusal(create.error);
@@ -92,7 +92,7 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
     >
       {locked && (
         <LockNote title="Lecture seule.">
-          Pour créer une société, demandez l'accès à un administrateur de {tenant.name}.
+          Pour créer un compte, demandez l'accès à un administrateur de {tenant.name}.
         </LockNote>
       )}
       <TextInput
@@ -123,15 +123,15 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
         schemas={schemas}
         error={create.error}
         path="extended"
-        help={`Demandé par ${tenant.name} pour chaque société.`}
+        help={`Demandé par ${tenant.name} pour chaque compte.`}
       />
       <p className="muted">Le reste se complète ensuite, depuis la fiche.</p>
       <Refusal error={create.error} fields={required} />
       <div className="row">
         <Button type="submit" primary locked={locked} busy={create.isPending}>
-          Créer la société
+          Créer le compte
         </Button>
-        <LinkButton to={path("societes")}>Annuler</LinkButton>
+        <LinkButton to={path("comptes")}>Annuler</LinkButton>
       </div>
       {unsaved.dialog}
     </form>

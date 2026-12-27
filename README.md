@@ -10,7 +10,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 |---|---|
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
-| `crates/modules/accounts` | Les sociétés clientes : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
+| `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
 | `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
 
@@ -133,12 +133,12 @@ accounts.accounts          schemas.schemas (target = "accounts")
         │                   schemas.fields
         │                          ▲
         └── accounts.account_extended_values
-            (une ligne par société et par propriété)
+            (une ligne par compte et par propriété)
 ```
 
 | Appel | Effet |
 |---|---|
-| `PUT /api/accounts/schema` | Obtenir le schéma des sociétés, créé au premier appel |
+| `PUT /api/accounts/schema` | Obtenir le schéma des comptes, créé au premier appel |
 | `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
 | `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `label`, `type`, `multiple`, `required`, `options`, `nested_schema_id`, `position` |
@@ -148,7 +148,7 @@ accounts.accounts          schemas.schemas (target = "accounts")
 
 Types : `text`, `number`, `boolean`, `date`, `choice` (parmi `options`) et `object` (une structure décrite par un autre schéma). Avec `multiple`, la valeur est une liste.
 
-Une société donne ses valeurs dans `extended` :
+Un compte donne ses valeurs dans `extended` :
 
 ```json
 { "name": "ACME", "status": "customer",
@@ -166,7 +166,7 @@ La base de données écrit elle-même la trace de chaque changement, dans la mê
 
 | Table | Contenu |
 |---|---|
-| `kernel.events` | Pourquoi : « société modifiée », par qui, quand |
+| `kernel.events` | Pourquoi : « compte modifié », par qui, quand |
 | `kernel.tracking` | Quoi : la table, l'identifiant de la ligne, l'action |
 | `<table>_history` | Le contenu de la ligne après le changement |
 

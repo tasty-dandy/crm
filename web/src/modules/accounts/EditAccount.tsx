@@ -32,7 +32,7 @@ import { GroupLink } from "./GroupLink.tsx";
 import { accountSchema } from "./schema.ts";
 
 export function EditAccount() {
-  usePageTitle("Modifier la société");
+  usePageTitle("Modifier le compte");
   const { id } = useParams();
   const { path } = useTenant();
   const account = useAccount(id!);
@@ -40,10 +40,10 @@ export function EditAccount() {
   const error = account.error ?? schemas.error;
   return (
     <div className="stack">
-      <BackLink to={path(`societes/${id}`)}>{account.data?.name ?? "La fiche"}</BackLink>
+      <BackLink to={path(`comptes/${id}`)}>{account.data?.name ?? "La fiche"}</BackLink>
       <div className="page-title">
         <IconTile icon="building" color="blue" size="large" />
-        <h1>Modifier la société</h1>
+        <h1>Modifier le compte</h1>
       </div>
       {/* Starts from what the server has now, not from what was read before. */}
       {account.data && account.isFetchedAfterMount && schemas.data ? (
@@ -86,7 +86,7 @@ function Form({ initial, schemas }: { initial: AccountDetail; schemas: SchemaDet
   const unsaved = useUnsavedChanges(!same(baseDraft, draft));
   const save = useSaveAccount(id, () => {
     unsaved.release();
-    void navigate(path(`societes/${id}`));
+    void navigate(path(`comptes/${id}`));
   });
   // Reads what the other person saved.
   const compare = useAction({
@@ -142,7 +142,7 @@ function Form({ initial, schemas }: { initial: AccountDetail; schemas: SchemaDet
     >
       {locked && (
         <LockNote title="Lecture seule.">
-          Pour modifier les sociétés, demandez l'accès à un administrateur de {tenant.name}.
+          Pour modifier les comptes, demandez l'accès à un administrateur de {tenant.name}.
         </LockNote>
       )}
       {conflict && (
@@ -208,7 +208,7 @@ function Form({ initial, schemas }: { initial: AccountDetail; schemas: SchemaDet
         <Button type="submit" primary locked={locked} idle={conflict !== null} busy={busy}>
           Enregistrer la fiche
         </Button>
-        <LinkButton to={path(`societes/${id}`)}>Annuler</LinkButton>
+        <LinkButton to={path(`comptes/${id}`)}>Annuler</LinkButton>
       </div>
       {unsaved.dialog}
     </form>
@@ -242,7 +242,7 @@ function ConflictNote({
         <strong>{title}</strong>
         <ul>
           {Boolean(latest.archived_at) !== wasArchived && (
-            <li>{latest.archived_at ? "La société est maintenant archivée." : "La société est restaurée."}</li>
+            <li>{latest.archived_at ? "Le compte est maintenant archivé." : "Le compte est restauré."}</li>
           )}
           {lines.map((line) => (
             <li key={line.key}>

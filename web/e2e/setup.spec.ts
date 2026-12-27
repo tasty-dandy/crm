@@ -67,14 +67,14 @@ test("installing an empty CRM", async ({ page, browser }) => {
   await page.getByLabel("Nom de l'entreprise").fill("Norélia");
   await page.getByRole("button", { name: "Créer l'entreprise" }).click();
   await expect(page.getByText("Votre premier client vous attend")).toBeVisible();
-  await expect(page).toHaveURL(`http://${ADDRESS}/norelia/societes`);
+  await expect(page).toHaveURL(`http://${ADDRESS}/norelia/comptes`);
 
   // Someone with the right may create others.
   await page.getByRole("link", { name: "Norélia, changer d'entreprise" }).click();
   await page.getByRole("button", { name: "Créer une entreprise" }).click();
   await page.getByLabel("Nom de l'entreprise").fill("Atelier Brun");
   await page.getByRole("button", { name: "Créer l'entreprise" }).click();
-  await expect(page).toHaveURL(`http://${ADDRESS}/atelier-brun/societes`);
+  await expect(page).toHaveURL(`http://${ADDRESS}/atelier-brun/comptes`);
 
   await other.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(other.getByRole("alert")).toContainText("déjà installé");

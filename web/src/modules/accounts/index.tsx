@@ -9,14 +9,14 @@ import { READ } from "./queries.ts";
 /** Client companies. */
 export const accounts: ScreenModule = {
   menu: [
-    { path: "societes", label: "Comptes", icon: "building", color: "blue", permission: READ },
+    { path: "comptes", label: "Comptes", icon: "building", color: "blue", permission: READ },
     { path: "proprietes", label: "Propriétés", icon: "sliders", color: "purple" },
   ],
   routes: [
-    { path: "societes", element: <AccountList /> },
-    { path: "societes/nouvelle", element: <NewAccount /> },
-    { path: "societes/:id", element: <AccountPage /> },
-    { path: "societes/:id/modifier", element: <EditAccount /> },
+    { path: "comptes", element: <AccountList /> },
+    { path: "comptes/nouveau", element: <NewAccount /> },
+    { path: "comptes/:id", element: <AccountPage /> },
+    { path: "comptes/:id/modifier", element: <EditAccount /> },
     { path: "proprietes", element: <AccountProperties /> },
   ],
 };

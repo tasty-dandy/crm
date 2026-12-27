@@ -6,5 +6,5 @@ import { useAccount } from "./queries.ts";
 export function GroupLink({ id }: { id: string }) {
   const { path } = useTenant();
   const group = useAccount(id);
-  return <Link to={path(`societes/${id}`)}>{group.data?.name ?? "Voir le groupe"}</Link>;
+  return <Link to={path(`comptes/${id}`)}>{group.data?.name ?? "Voir le groupe"}</Link>;
 }

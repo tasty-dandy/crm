@@ -33,7 +33,7 @@ function TenantChoice() {
   const asked = (useLocation().state as { choose?: boolean } | null)?.choose;
   if (profile.error) {
     return (
-      <Entrance title="CRM" intro="Vos sociétés clientes, au même endroit.">
+      <Entrance title="CRM" intro="Vos comptes clients, au même endroit.">
         <LoadFailure error={profile.error} retry={() => void profile.refetch()} />
       </Entrance>
     );
