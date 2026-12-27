@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::{Context, Permission, hash_secret, new_secret, normalized_email};
+use super::{Context, Permission, hash_secret, new_secret, normalized_email, tenant};
 use crate::http::{Json, Path};
 use crate::text::required;
 use crate::{Db, Error, Result, TenantTx, events};
@@ -30,6 +30,7 @@ pub fn routes(permissions: Vec<Permission>) -> Router<Db> {
         .route("/roles", get(list_roles).post(create_role))
         .route("/roles/{id}", put(update_role))
         .route("/permissions", get(list_permissions))
+        .route("/tenant", put(tenant::update))
         .layer(Extension(Arc::<[Permission]>::from(permissions)))
 }
 

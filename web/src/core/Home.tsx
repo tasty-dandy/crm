@@ -30,7 +30,9 @@ function TenantChoice() {
   usePageTitle(profile.data?.tenants.length === 0 ? "Bienvenue" : "Choisir une entreprise");
   const [creating, setCreating] = useState(false);
   // Set by the link that changes of tenant.
-  const asked = (useLocation().state as { choose?: boolean } | null)?.choose;
+  const { state, search } = useLocation();
+  const asked =
+    (state as { choose?: boolean } | null)?.choose || new URLSearchParams(search).has("choix");
   if (profile.error) {
     return (
       <Entrance title="CRM" intro="Vos comptes clients, au même endroit.">
@@ -82,6 +84,7 @@ function TenantChoice() {
               <Icon name="plus" /> Créer une entreprise
             </Button>
           ))}
+        {can_create_tenants && <Link to="/administration">Administrer le CRM</Link>}
         <SignOutButton />
       </div>
     </Entrance>

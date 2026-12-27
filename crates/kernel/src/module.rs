@@ -33,13 +33,14 @@ pub trait Module: Send + Sync {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 7] = [
+const RESERVED: [&str; 8] = [
     "auth",
     "kernel",
     "modules",
     "permissions",
     "public",
     "roles",
+    "tenant",
     "users",
 ];
 

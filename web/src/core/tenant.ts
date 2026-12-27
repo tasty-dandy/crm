@@ -6,6 +6,8 @@ import type { User } from "../api/types/User.ts";
 export interface TenantContext {
   tenant: TenantAccess;
   user: User;
+  /** Start of its paths: empty at its own address. */
+  base: string;
 }
 
 export const CurrentTenant = createContext<TenantContext | null>(null);
@@ -19,12 +21,12 @@ export function isAllowed(tenant: TenantAccess, permission: string) {
 export function useTenant() {
   const context = useContext(CurrentTenant);
   if (!context) throw new Error("useTenant is only available inside a tenant");
-  const { tenant, user } = context;
+  const { tenant, user, base } = context;
   return {
     tenant,
     user,
     can: (permission: string) => isAllowed(tenant, permission),
-    path: (path: string) => `/${tenant.slug}/${path}`,
+    path: (path: string) => `${base}/${path}`,
     api: <T>(method: string, path: string, body?: unknown) =>
       request<T>(method, path, { body, tenant: tenant.id }),
   };

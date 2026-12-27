@@ -17,7 +17,8 @@ use super::access::bearer;
 use super::external::SignInPage;
 use super::oidc::Oidc;
 use super::{
-    Context, Permission, external, hash_secret, new_secret, new_tenant, normalized_email, password,
+    Context, Permission, external, handoff, hash_secret, new_secret, new_tenant, normalized_email,
+    password, site,
 };
 use crate::http::Json;
 use crate::text::required;
@@ -41,7 +42,15 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .route("/tenants/{slug}", get(external::sign_in_page))
         .route("/oidc/start", post(external::start))
         .route("/oidc/link", post(external::link))
+        .route("/oidc/return", post(external::return_address))
         .route("/oidc/finish", post(external::finish))
+        .route("/site", get(site::site))
+        .route(
+            "/site/settings",
+            get(site::settings).put(site::update_settings),
+        )
+        .route("/handoff", post(handoff::give))
+        .route("/handoff/open", post(handoff::receive))
         .with_state(Services { db, oidc })
 }
 
@@ -72,9 +81,12 @@ pub async fn find_by_email(db: &Db, email: &str) -> Result<Option<Credentials>> 
 /// The person behind a session, whatever the tenant.
 pub struct SignedIn {
     pub user: User,
-    /// Never when a provider opened the session: it only vouches for its tenant.
+    /// Also allows to set the address of the CRM. Never when a provider opened
+    /// the session: it only vouches for its tenant.
     pub can_create_tenants: bool,
-    session_id: Uuid,
+    pub session_id: Uuid,
+    /// Sessions of the same browser at the other addresses of the CRM.
+    group_id: Uuid,
     /// The only tenant reachable, if a provider opened the session.
     tenant_id: Option<Uuid>,
 }
@@ -99,8 +111,8 @@ impl FromRequestParts<Services> for SignedIn {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, services: &Services) -> Result<Self> {
-        let (session_id, tenant_id, can_create_tenants, id, email, name) = sqlx::query_as(
-            "SELECT s.id, s.tenant_id, u.can_create_tenants AND s.tenant_id IS NULL,
+        let (session_id, group_id, tenant_id, can_create_tenants, id, email, name) = sqlx::query_as(
+            "SELECT s.id, s.group_id, s.tenant_id, u.can_create_tenants AND s.tenant_id IS NULL,
                     u.id, u.email, u.name
              FROM kernel.sessions s JOIN kernel.users u ON u.id = s.user_id
              WHERE s.token_hash = $1 AND s.expires_at > now()",
@@ -113,6 +125,7 @@ impl FromRequestParts<Services> for SignedIn {
             user: User { id, email, name },
             can_create_tenants,
             session_id,
+            group_id,
             tenant_id,
         })
     }
@@ -210,6 +223,28 @@ pub async fn open_session(
     })
 }
 
+/// Opens the same session at another address of the CRM. Both end together.
+pub async fn copy_session(db: &Db, user: User, source: Uuid) -> Result<NewSession> {
+    let token = new_secret("ses");
+    let (expires_at, tenant_id) = sqlx::query_as(
+        "INSERT INTO kernel.sessions
+             (id, user_id, token_hash, tenant_id, provider_id, expires_at, group_id)
+         SELECT $1, user_id, $2, tenant_id, provider_id, expires_at, group_id
+         FROM kernel.sessions WHERE id = $3 RETURNING expires_at, tenant_id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(hash_secret(&token))
+    .bind(source)
+    .fetch_optional(db.pool())
+    .await?
+    .ok_or(Error::Unauthorized)?;
+    Ok(NewSession {
+        token,
+        expires_at,
+        profile: profile(db, user, tenant_id).await?,
+    })
+}
+
 #[derive(Deserialize, TS)]
 #[ts(export)]
 struct Login {
@@ -227,8 +262,8 @@ async fn login(State(db): State<Db>, Json(input): Json<Login>) -> Result<Json<Ne
 }
 
 async fn logout(State(db): State<Db>, signed_in: SignedIn) -> Result<StatusCode> {
-    sqlx::query("DELETE FROM kernel.sessions WHERE id = $1")
-        .bind(signed_in.session_id)
+    sqlx::query("DELETE FROM kernel.sessions WHERE group_id = $1")
+        .bind(signed_in.group_id)
         .execute(db.pool())
         .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -265,9 +300,9 @@ async fn change_password(
         .bind(hash)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM kernel.sessions WHERE user_id = $1 AND id <> $2")
+    sqlx::query("DELETE FROM kernel.sessions WHERE user_id = $1 AND group_id <> $2")
         .bind(user.id)
-        .bind(signed_in.session_id)
+        .bind(signed_in.group_id)
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM kernel.oidc_flows WHERE link_user_id = $1")

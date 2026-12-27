@@ -8,6 +8,7 @@ import { useAction } from "../api/useAction.ts";
 import { Button, ErrorNote, LoadFailure, PasswordInput, TextInput, usePageTitle } from "../ui/controls.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { ProviderButtons } from "./oidc.tsx";
+import { Moved } from "./moves.tsx";
 import { profileQuery, signInPageQuery } from "./queries.ts";
 
 /** Remembers the session and who opened it. */
@@ -42,6 +43,7 @@ export function TenantSignIn({ slug }: { slug: string }) {
     );
   }
   if (!page.data) return null;
+  if (page.data.slug !== slug) return <Moved from={slug} to={page.data.slug} />;
   return (
     <Entrance title={page.data.name} intro="Connectez-vous pour retrouver vos comptes clients.">
       <div className="stack tight">

@@ -311,7 +311,8 @@ async fn changes_of_access_are_tracked(pool: PgPool) {
             "kernel.api_tokens",
             "kernel.invitations",
             "kernel.memberships",
-            "kernel.roles"
+            "kernel.roles",
+            "kernel.tenants",
         ]
     );
 }
@@ -345,8 +346,12 @@ async fn each_tenant_has_its_own_address(pool: PgPool) {
         .await
         .unwrap();
     assert!(auth::set_slug(&pool, norelia.id, "api-2").await.is_err());
-    assert_eq!(guest.get("/auth/tenants/norelia").await.0, 404);
-    assert_eq!(guest.get("/auth/tenants/norelia-france").await.0, 200);
+    assert_eq!(guest.get("/auth/tenants/unknown").await.0, 404);
+    // The former address leads to the new one.
+    for slug in ["norelia", "norelia-france"] {
+        let page = guest.get(&format!("/auth/tenants/{slug}")).await.1;
+        assert_eq!(page["slug"], "norelia-france");
+    }
 }
 
 #[sqlx::test(migrations = false)]

@@ -10,6 +10,7 @@ import { Button, ErrorNote, Loading, PasswordInput, TextInput, usePageTitle } fr
 import { Entrance } from "./Entrance.tsx";
 import { ProviderButtons } from "./oidc.tsx";
 import { useOpenSession } from "./SignIn.tsx";
+import { basePath, usePlace } from "./site.ts";
 
 /** The token comes after « # » in the link: browsers never send that part. */
 export function Invitation() {
@@ -40,13 +41,14 @@ function Accept({ token, invitation }: { token: string; invitation: InvitationPr
   const { tenant, email, role_name, has_account } = invitation;
   const open = useOpenSession();
   const navigate = useNavigate();
+  const place = usePlace();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const accept = useAction({
     mutationFn: (body: Acceptance) => request<NewSession>("POST", "/auth/invitation", { body }),
     onSuccess: async (session) => {
       open(session);
-      await navigate(`/${tenant.slug}`, { replace: true });
+      await navigate(`${basePath(place, tenant.slug)}/`, { replace: true });
     },
   });
   const refused = accept.error instanceof ApiError && accept.error.status === 401;

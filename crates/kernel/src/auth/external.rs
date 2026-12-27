@@ -15,7 +15,7 @@ use super::sign_in::{
     Account, Joining, NewIdentity, NewSession, Services, SignedIn, User, account_exists,
     find_by_email, find_invitation, insert_identity, join, open_session,
 };
-use super::{Context, Permission, hash_secret, is_active_member, new_secret, providers};
+use super::{Context, Permission, hash_secret, is_active_member, new_secret, providers, site};
 use crate::http::{Json, Path};
 use crate::text::required;
 use crate::{Db, Error, Result, TenantTx, events};
@@ -50,13 +50,19 @@ pub async fn sign_in_page(
     Ok(Json(find_sign_in_page(&db, &oidc, &slug).await?))
 }
 
+/// A former slug also finds the tenant: the answer bears the current one.
 pub async fn find_sign_in_page(db: &Db, oidc: &Oidc, slug: &str) -> Result<SignInPage> {
-    let (id, name, slug): (Uuid, String, String) =
-        sqlx::query_as("SELECT id, name, slug FROM kernel.tenants WHERE slug = lower($1)")
-            .bind(slug)
-            .fetch_optional(db.pool())
-            .await?
-            .ok_or(Error::NotFound)?;
+    let (id, name, slug): (Uuid, String, String) = sqlx::query_as(
+        "SELECT id, name, slug FROM kernel.tenants WHERE slug = lower($1)
+             UNION ALL
+             SELECT t.id, t.name, t.slug
+             FROM kernel.former_slugs f JOIN kernel.tenants t ON t.id = f.tenant_id
+             WHERE f.slug = lower($1)",
+    )
+    .bind(slug)
+    .fetch_optional(db.pool())
+    .await?
+    .ok_or(Error::NotFound)?;
     let providers = if oidc.service().is_ok() {
         let mut tx = begin(db, id).await?;
         sqlx::query_as(
@@ -180,6 +186,40 @@ async fn start_flow(
     }))
 }
 
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct ReturnInput {
+    state: String,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct ReturnAddress {
+    origin: Option<String>,
+}
+
+/// Providers send people back to the general address. This tells at which one
+/// they started: the rest of the secrets are there.
+pub async fn return_address(
+    State(Services { db, oidc }): State<Services>,
+    Json(input): Json<ReturnInput>,
+) -> Result<Json<ReturnAddress>> {
+    let slug: String = sqlx::query_scalar(
+        "SELECT t.slug FROM kernel.oidc_flows f JOIN kernel.tenants t ON t.id = f.tenant_id
+         WHERE f.state_hash = $1 AND f.expires_at > now()",
+    )
+    .bind(hash_secret(&input.state))
+    .fetch_optional(db.pool())
+    .await?
+    .ok_or_else(expired)?;
+    let origin = site::tenant_origin(&db, &oidc, &slug).await?;
+    Ok(Json(ReturnAddress { origin }))
+}
+
+fn expired() -> Error {
+    Error::invalid("connexion expirée, recommencez")
+}
+
 #[derive(sqlx::FromRow)]
 struct Flow {
     tenant_id: Uuid,
@@ -227,7 +267,7 @@ pub async fn finish(
     .bind(input.provider_id)
     .fetch_optional(db.pool())
     .await?
-    .ok_or_else(|| Error::invalid("connexion expirée, recommencez"))?;
+    .ok_or_else(expired)?;
 
     let mut tx = begin(&db, flow.tenant_id).await?;
     let provider = providers::find(&mut tx, service, input.provider_id).await?;

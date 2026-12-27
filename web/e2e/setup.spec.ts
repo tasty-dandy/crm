@@ -1,37 +1,15 @@
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { DATABASE_URL, PROGRAM } from "./environment.ts";
 import { expect, PASSWORD, test } from "./company.ts";
+import { startEmpty } from "./server.ts";
 
 // An empty CRM: the other tests fill theirs.
 const ADDRESS = "127.0.0.1:3101";
-const database = "crm_e2e_setup";
-const url = Object.assign(new URL(DATABASE_URL), { pathname: `/${database}` }).href;
-let server: ChildProcess;
+let stop: () => void;
 
 test.beforeAll(async () => {
-  for (const command of [
-    `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`,
-    `CREATE DATABASE ${database}`,
-  ]) {
-    execFileSync("psql", [process.env["DATABASE_URL"]!, "-q", "-c", command]);
-  }
-  server = spawn(PROGRAM, ["serve", "--listen", ADDRESS], {
-    env: { ...process.env, DATABASE_URL: url, RUST_LOG: "info", NO_COLOR: "1" },
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  await new Promise<void>((started, failed) => {
-    let logs = "";
-    server.stderr!.on("data", (chunk) => {
-      logs += chunk;
-      if (logs.includes("server started")) started();
-    });
-    server.on("exit", () => failed(new Error(logs)));
-  });
+  stop = await startEmpty("setup", ADDRESS);
 });
 
-test.afterAll(() => {
-  server.kill();
-});
+test.afterAll(() => stop());
 
 test("installing an empty CRM", async ({ page, browser }) => {
   await page.goto(`http://${ADDRESS}/`);

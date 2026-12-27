@@ -314,6 +314,28 @@ legend {
 .reveal:hover {
   color: var(--blue);
 }
+.around {
+  flex-wrap: wrap;
+  align-items: center;
+  overflow: hidden;
+}
+.around > span {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.around > span:first-child {
+  padding-left: 16px;
+}
+.around > span:last-child {
+  padding-right: 16px;
+}
+.around input {
+  flex: 1 1 120px;
+  padding-inline: 16px 2px;
+}
+.around span + input {
+  padding-inline: 2px 16px;
+}
 fieldset {
   display: flex;
   flex-direction: column;
@@ -364,6 +386,9 @@ legend {
 .banner.good {
   background: #ddf3e5;
   color: #145c32;
+}
+.banner.info {
+  background: var(--blue-soft);
 }
 .banner.dark {
   background: var(--ink);
@@ -867,7 +892,10 @@ dialog::backdrop {
   }
   .menu a {
     flex: 1;
-    min-height: 44px;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 4px;
+    font-size: 13px;
   }
   .person {
     margin: 0;

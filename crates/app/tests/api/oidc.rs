@@ -268,7 +268,17 @@ async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
     // The same answer cannot be used twice.
     assert_eq!(guest.status("POST", FINISH, finish).await, 422);
 
+    // The return page learns at which address the person started.
     let finish = provider.authorize(&tenant.start(None).await, "ada-1");
+    let asked = json!({ "state": finish["state"] });
+    let there = "/auth/oidc/return";
+    let answer = guest.ok("POST", there, asked.clone()).await;
+    assert_eq!(answer, json!({ "origin": null }));
+    auth::set_host(&pool, "example.com").await.unwrap();
+    let answer = guest.ok("POST", there, asked).await;
+    assert_eq!(answer, json!({ "origin": "https://tenant.example.com" }));
+    let unknown = json!({ "state": "unknown" });
+    assert_eq!(guest.status("POST", there, unknown).await, 422);
     let again = guest.ok("POST", FINISH, finish).await;
     assert_eq!(again["user"], session["user"]);
 

@@ -6,5 +6,6 @@ mod history;
 mod oidc;
 mod schemas;
 mod setup;
+mod site;
 mod users;
 mod web;
