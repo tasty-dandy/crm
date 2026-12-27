@@ -9,8 +9,28 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 ENVIRONMENTS = {"refs/heads/dev": "dev", "refs/heads/main": "uat"}
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Une redirection suivie changerait le POST en GET, que Komodo refuse."""
+
+    def redirect_request(self, *args):
+        return None
+
+
+def url_problem(url: str) -> str | None:
+    """Ce qui cloche dans l'adresse, sans la citer : ce journal est public."""
+    parts = urlsplit(url)
+    if parts.scheme != "https":
+        return "doit commencer par https://"
+    if not parts.hostname or any(c.isspace() for c in url):
+        return "adresse illisible"
+    if parts.path or parts.query or parts.fragment:
+        return "ne doit rien contenir après le nom du site : https://<nom>"
+    return None
 
 
 def main() -> int:
@@ -18,7 +38,7 @@ def main() -> int:
     environment = ENVIRONMENTS[ref]
     project = os.environ["GITHUB_REPOSITORY"].split("/")[1].lower()
     stack = f"{project}-{environment}"
-    url = os.environ.get("KOMODO_URL", "").rstrip("/")
+    url = os.environ.get("KOMODO_URL", "").strip().rstrip("/")
     secret_name = f"KOMODO_{environment.upper()}_WEBHOOK_SECRET"
     secret = os.environ.get(secret_name, "")
     if not url or not secret:
@@ -26,6 +46,11 @@ def main() -> int:
         # encore installé dans Komodo ne doit pas rougir la CI.
         print(f"::warning::{stack} non redéployée : secret KOMODO_URL ou {secret_name} absent")
         return 0
+
+    problem = url_problem(url)
+    if problem:
+        print(f"::error::{stack} non redéployée : secret KOMODO_URL, {problem}")
+        return 1
 
     # Komodo ne lit que `ref`, et le compare à la branche de la stack.
     body = json.dumps({"ref": ref}).encode()
@@ -40,10 +65,13 @@ def main() -> int:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=30):
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=30):
             pass
     except urllib.error.HTTPError as exc:
         hints = {400: "stack inconnue dans Komodo", 401: f"{secret_name} ne correspond pas"}
+        # Komodo n'a pas de listener à cette adresse, ou ce n'est pas Komodo.
+        wrong_site = "KOMODO_URL ne mène pas à Komodo, ou passe par une page de connexion"
+        hints |= dict.fromkeys((301, 302, 303, 307, 308, 403, 404, 405), wrong_site)
         print(f"::error::{stack} : HTTP {exc.code}, {hints.get(exc.code, 'refus')}")
         return 1
     except (urllib.error.URLError, TimeoutError) as exc:
