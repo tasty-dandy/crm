@@ -8,6 +8,7 @@ import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
 import type { AccountPage } from "../../api/types/AccountPage.ts";
 import type { AccountUpdate } from "../../api/types/AccountUpdate.ts";
+import type { AddressType } from "../../api/types/AddressType.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { ExtendedAccount } from "../../api/types/ExtendedAccount.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -92,6 +93,41 @@ export function inputOf(account: ExtendedAccount, changes: Partial<AccountInput>
     extended: account.extended,
     ...changes,
   };
+}
+
+/** The types of address, archived ones included, in the order of the list. */
+export function useAddressTypes() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "accounts", "address-types"],
+    queryFn: () => api<AddressType[]>("GET", "/accounts/address-types"),
+  });
+}
+
+/** Name of a type of address, by key. */
+export function useAddressTypeNames(): (key: string) => string {
+  const { data } = useAddressTypes();
+  return (key) =>
+    data ? (data.find((type) => type.key === key)?.label ?? "Type supprimé") : "…";
+}
+
+/** A change of the list, after which it is read again, even if refused. */
+export function useAddressTypeChange<Input>(
+  change: (input: Input) => Promise<unknown>,
+  onDone?: () => void,
+) {
+  const { tenant } = useTenant();
+  const queryClient = useQueryClient();
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: [tenant.id, "accounts", "address-types"] });
+  return useAction({
+    mutationFn: change,
+    onSuccess: async () => {
+      await refresh();
+      onDone?.();
+    },
+    onError: () => void refresh(),
+  });
 }
 
 /** Names of the members, by id. */

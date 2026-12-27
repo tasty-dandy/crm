@@ -1,6 +1,7 @@
 //! End-to-end tests of the HTTP API, each on its own temporary database.
 
 mod accounts;
+mod address_types;
 mod common;
 mod history;
 mod oidc;

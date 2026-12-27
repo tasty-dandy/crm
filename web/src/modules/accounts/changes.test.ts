@@ -36,7 +36,12 @@ const size: Field = {
   position: 0,
   archived_at: null,
 };
-const names: Names = { schemas: [], fields: [size], member: (id) => `membre ${id}` };
+const names: Names = {
+  schemas: [],
+  fields: [size],
+  member: (id) => `membre ${id}`,
+  addressType: (key) => `type ${key}`,
+};
 
 function event(kind: string, changes: Partial<Event["changes"][number]>[]): Event {
   return {
@@ -87,7 +92,7 @@ test("events are told in plain words", () => {
     before: { kind: "billing", city: "Nantes" },
   };
   expect(describe(event("account.address_removed", [gone]), names).details).toEqual([
-    "Facturation, Nantes",
+    "type billing, Nantes",
   ]);
   expect(authorOf(event("account.created", []))).toBe("Site web");
 });

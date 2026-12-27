@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::Status;
+use crate::address_types;
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
 
 /// Name of accounts in the `schemas` module.
@@ -352,6 +353,7 @@ pub async fn add_address(
 ) -> Result<Address> {
     let input = input.validated()?;
     get(tx, account_id).await?;
+    address_types::check(tx, &input.kind, None).await?;
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.addresses
              (id, account_id, kind, line1, line2, postal_code, city, country)
@@ -378,6 +380,15 @@ pub async fn update_address(
     input: AddressInput,
 ) -> Result<Address> {
     let input = input.validated()?;
+    let current: String = sqlx::query_scalar(
+        "SELECT kind FROM accounts.addresses WHERE id = $1 AND account_id = $2 FOR UPDATE",
+    )
+    .bind(id)
+    .bind(account_id)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(Error::NotFound)?;
+    address_types::check(tx, &input.kind, Some(&current)).await?;
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.addresses
          SET kind = $3, line1 = $4, line2 = $5, postal_code = $6, city = $7, country = $8

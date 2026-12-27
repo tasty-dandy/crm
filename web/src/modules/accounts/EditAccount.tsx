@@ -26,7 +26,7 @@ import { useSchemas } from "../schemas/queries.ts";
 import { authorOf, differences, same } from "./changes.ts";
 import { draftOfAccount, inputOfDraft, isTouched, merge } from "./form.ts";
 import { OWN_FIELDS, type OwnField, STATUS_OPTIONS } from "./labels.ts";
-import { useAccount, useMemberNames, useOwnerOptions, useSaveAccount, WRITE } from "./queries.ts";
+import { useAccount, useAddressTypeNames, useMemberNames, useOwnerOptions, useSaveAccount, WRITE } from "./queries.ts";
 import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
 import { GroupLink } from "./GroupLink.tsx";
 import { accountSchema } from "./schema.ts";
@@ -75,6 +75,7 @@ function Form({ initial, schemas }: { initial: AccountDetail; schemas: SchemaDet
   const navigate = useNavigate();
   const fields = accountSchema(schemas)?.fields ?? [];
   const member = useMemberNames();
+  const addressType = useAddressTypeNames();
 
   // The record these changes are made on.
   const [base, setBase] = useState(initial);
@@ -148,7 +149,7 @@ function Form({ initial, schemas }: { initial: AccountDetail; schemas: SchemaDet
       {conflict && (
         <ConflictNote
           conflict={conflict}
-          lines={differences(base, conflict.latest, { schemas, fields, member }).map((line) => ({
+          lines={differences(base, conflict.latest, { schemas, fields, member, addressType }).map((line) => ({
             ...line,
             touched: isTouched(baseDraft, draft, line.key),
           }))}

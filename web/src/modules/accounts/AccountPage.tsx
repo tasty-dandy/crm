@@ -29,6 +29,7 @@ import {
   inputOf,
   useAccount,
   useAccountChange,
+  useAddressTypeNames,
   useMemberNames,
   useSaveAccount,
   WRITE,
@@ -81,6 +82,7 @@ function Record({ account, at, schemas }: RecordProps) {
   usePageTitle(account.name);
   const { tenant, api, can, path } = useTenant();
   const member = useMemberNames();
+  const addressType = useAddressTypeNames();
   // What was just done here, and can be undone at once.
   const [statusBefore, setStatusBefore] = useState<Status | null>(null);
   const [justArchived, setJustArchived] = useState(false);
@@ -278,7 +280,7 @@ function Record({ account, at, schemas }: RecordProps) {
           </section>
         </div>
         <div className="narrow">
-          <History id={account.id} at={at} names={{ schemas, fields, member }} />
+          <History id={account.id} at={at} names={{ schemas, fields, member, addressType }} />
         </div>
       </div>
     </>

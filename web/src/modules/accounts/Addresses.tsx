@@ -2,13 +2,11 @@ import { useMemo, useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { Address } from "../../api/types/Address.ts";
 import type { AddressInput } from "../../api/types/AddressInput.ts";
-import type { AddressKind } from "../../api/types/AddressKind.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Button, Dialog, ErrorNote, problemOf, Select, TextInput } from "../../ui/controls.tsx";
 import { countries, country } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
-import { ADDRESS_KINDS } from "./labels.ts";
-import { useAccountChange } from "./queries.ts";
+import { useAccountChange, useAddressTypeNames, useAddressTypes } from "./queries.ts";
 
 interface Props {
   account: AccountDetail;
@@ -19,6 +17,7 @@ interface Props {
 
 export function Addresses({ account, frozen, locked }: Props) {
   const [open, setOpen] = useState<{ address?: Address; removing?: boolean } | null>(null);
+  const typeName = useAddressTypeNames();
   const close = () => setOpen(null);
   return (
     <section className="card stack">
@@ -39,7 +38,7 @@ export function Addresses({ account, frozen, locked }: Props) {
               <span className="identity">
                 <IconTile icon="pin" color="pink" />
                 <span className="lines">
-                  <span className="muted">{ADDRESS_KINDS[address.kind]}</span>
+                  <span className="muted">{typeName(address.kind)}</span>
                   <strong>{address.line1}</strong>
                   {address.line2 && <span>{address.line2}</span>}
                   <span>
@@ -79,7 +78,7 @@ export function Addresses({ account, frozen, locked }: Props) {
   );
 }
 
-const EMPTY = { kind: "billing", line1: "", line2: "", postal_code: "", city: "", country: "FR" };
+const EMPTY = { kind: "", line1: "", line2: "", postal_code: "", city: "", country: "FR" };
 
 function AddressForm({
   accountId,
@@ -98,6 +97,10 @@ function AddressForm({
     line2: address?.line2 ?? "",
     postal_code: address?.postal_code ?? "",
   });
+  const types = useAddressTypes().data ?? [];
+  // An archived type stays on the addresses that have it.
+  const offered = types.filter((type) => !type.archived_at || type.key === address?.kind);
+  const kind = draft.kind || (offered[0]?.key ?? "");
   const save = useAccountChange(
     (input: AddressInput) =>
       address
@@ -123,7 +126,7 @@ function AddressForm({
           event.preventDefault();
           if (save.isPending) return;
           save.mutate({
-            kind: draft.kind as AddressKind,
+            kind,
             line1: draft.line1,
             line2: draft.line2 || null,
             postal_code: draft.postal_code || null,
@@ -134,9 +137,10 @@ function AddressForm({
       >
         <Select
           label="Utilisée pour"
-          value={draft.kind}
-          onChange={(kind) => setDraft({ ...draft, kind })}
-          options={Object.entries(ADDRESS_KINDS).map(([value, label]) => ({ value, label }))}
+          value={kind}
+          onChange={(value) => setDraft({ ...draft, kind: value })}
+          options={offered.map((type) => ({ value: type.key, label: type.label }))}
+          error={problemOf(save.error, "kind")}
         />
         {text("line1", "Adresse")}
         {text("line2", "Complément", true)}

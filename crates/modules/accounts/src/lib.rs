@@ -6,6 +6,7 @@
 //! Custom properties are defined in the `schemas` module; their values live in
 //! `accounts.account_extended_values`.
 
+mod address_types;
 mod model;
 mod routes;
 mod store;
@@ -69,6 +70,10 @@ impl Module for Accounts {
             Migration {
                 version: 4,
                 sql: include_str!("../migrations/0004_assigned_user.sql"),
+            },
+            Migration {
+                version: 5,
+                sql: include_str!("../migrations/0005_address_types.sql"),
             },
         ]
     }
