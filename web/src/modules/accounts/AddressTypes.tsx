@@ -11,12 +11,14 @@ import {
   TextInput,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { READ, useAddressTypeChange, useAddressTypes } from "./queries.ts";
+import { readOf } from "../records/kind.ts";
+import { ACCOUNTS } from "./kind.ts";
+import { useAddressTypeChange, useAddressTypes } from "./queries.ts";
 
 /** What the addresses of the accounts can be used for, changed by administrators. */
 export function AddressTypes() {
   const { can } = useTenant();
-  return can(READ) ? <Section /> : null;
+  return can(readOf(ACCOUNTS)) ? <Section /> : null;
 }
 
 const url = (type: AddressType) => `/accounts/address-types/${type.id}`;

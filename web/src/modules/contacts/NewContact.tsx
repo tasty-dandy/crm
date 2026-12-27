@@ -1,0 +1,180 @@
+import { useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import type { ExtendedContact } from "../../api/types/ExtendedContact.ts";
+import type { NewContact as Body } from "../../api/types/NewContact.ts";
+import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import { useTenant } from "../../core/tenant.ts";
+import {
+  BackLink,
+  Button,
+  LinkButton,
+  LoadFailure,
+  Loading,
+  LockNote,
+  problemOf,
+  TextInput,
+  usePageTitle,
+  useUnsavedChanges,
+} from "../../ui/controls.tsx";
+import { IconTile } from "../../ui/tiles.tsx";
+import { ACCOUNTS } from "../accounts/kind.ts";
+import { useAccount } from "../accounts/queries.ts";
+import { keysOf, propertiesOf, readOf, writeOf } from "../records/kind.ts";
+import type { Choice } from "../records/Picker.tsx";
+import { useRecordChange } from "../records/queries.ts";
+import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
+import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { useSchemas } from "../schemas/queries.ts";
+import { activeOnly, type DraftObject, valuesOf } from "../schemas/values.ts";
+import { type ContactField, CONTACTS, INPUT_TYPES, JOB_TITLE } from "./kind.ts";
+import { AccountPicker } from "./LinkDialogs.tsx";
+
+/** From the menu, or from an account the contact works with. */
+export function NewContact() {
+  const accountId = useSearchParams()[0].get("compte");
+  return accountId ? <OfAccount id={accountId} /> : <Page account={null} />;
+}
+
+function OfAccount({ id }: { id: string }) {
+  const account = useAccount(id);
+  if (account.error) {
+    return <LoadFailure error={account.error} retry={() => void account.refetch()} />;
+  }
+  if (!account.data) return <Loading />;
+  return <Page account={{ id, name: account.data.name, note: account.data.industry }} />;
+}
+
+function Page({ account }: { account: Choice | null }) {
+  usePageTitle("Nouveau contact");
+  const { path } = useTenant();
+  const schemas = useSchemas();
+  const back = account ? path(`comptes/${account.id}`) : path("contacts");
+  return (
+    <div className="stack">
+      <BackLink to={back}>{account?.name ?? "Contacts"}</BackLink>
+      <div className="page-title">
+        <IconTile icon={CONTACTS.icon} color={CONTACTS.color} size="large" />
+        <h1>Nouveau contact</h1>
+      </div>
+      {schemas.data ? (
+        <Form schemas={schemas.data} from={account} back={back} />
+      ) : schemas.error ? (
+        <LoadFailure error={schemas.error} retry={() => void schemas.refetch()} />
+      ) : (
+        <Loading />
+      )}
+    </div>
+  );
+}
+
+const EMPTY = { first_name: "", last_name: "", email: "", phone: "", mobile: "" };
+
+function Form({
+  schemas,
+  from,
+  back,
+}: {
+  schemas: SchemaDetail[];
+  from: Choice | null;
+  back: string;
+}) {
+  const { tenant, api, can, path } = useTenant();
+  const navigate = useNavigate();
+  const [draft, setDraft] = useState<Record<ContactField, string>>(EMPTY);
+  const [account, setAccount] = useState(from);
+  const [jobTitle, setJobTitle] = useState("");
+  const [extended, setExtended] = useState<DraftObject>({});
+  const required = activeOnly(propertiesOf(CONTACTS, schemas)).filter((field) => field.required);
+  const unsaved = useUnsavedChanges(
+    Object.values(draft).some(Boolean) ||
+      account?.id !== from?.id ||
+      jobTitle !== "" ||
+      Object.keys(extended).length > 0,
+  );
+  const create = useRecordChange(
+    CONTACTS,
+    (body: Body) => api<ExtendedContact>("POST", "/contacts", body),
+    (contact) => {
+      unsaved.release();
+      // Back where the contact was missing, or on to complete it.
+      void navigate(from ? back : path(`contacts/${contact.id}`), { replace: true });
+    },
+  );
+  const form = useFocusOnRefusal(create.error);
+  const locked = !can(writeOf(CONTACTS));
+  return (
+    <form
+      ref={form}
+      className="card form stack"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (create.isPending || locked) return;
+        create.mutate({
+          contact: {
+            first_name: draft.first_name || null,
+            last_name: draft.last_name,
+            email: draft.email || null,
+            phone: draft.phone || null,
+            mobile: draft.mobile || null,
+            extended: valuesOf(required, extended, schemas),
+          },
+          account: account && { account_id: account.id, job_title: jobTitle || null },
+        });
+      }}
+    >
+      {locked && (
+        <LockNote title="Lecture seule.">
+          Pour créer un contact, demandez l'accès à un administrateur de {tenant.name}.
+        </LockNote>
+      )}
+      {keysOf(CONTACTS).map((key) => (
+        <TextInput
+          key={key}
+          label={CONTACTS.labels[key]}
+          type={INPUT_TYPES[key]}
+          optional={!CONTACTS.required.includes(key)}
+          required={CONTACTS.required.includes(key)}
+          value={draft[key]}
+          onChange={(value) => setDraft({ ...draft, [key]: value })}
+          error={problemOf(create.error, key)}
+        />
+      ))}
+      {can(readOf(ACCOUNTS)) && (
+        <AccountPicker
+          label="Compte"
+          optional
+          value={account}
+          onChange={setAccount}
+          error={problemOf(create.error, "account_id")}
+        />
+      )}
+      {account && (
+        <TextInput
+          label={JOB_TITLE}
+          optional
+          help={`Son rôle chez ${account.name}.`}
+          value={jobTitle}
+          onChange={setJobTitle}
+          error={problemOf(create.error, "job_title")}
+        />
+      )}
+      <ExtendedInput
+        fields={required}
+        drafts={extended}
+        onChange={setExtended}
+        schemas={schemas}
+        error={create.error}
+        path="extended"
+        help={`Demandé par ${tenant.name} pour chaque contact.`}
+      />
+      <Refusal kind={CONTACTS} error={create.error} fields={required} />
+      <div className="row">
+        <Button type="submit" primary locked={locked} busy={create.isPending}>
+          Créer le contact
+        </Button>
+        <LinkButton to={back}>Annuler</LinkButton>
+      </div>
+      {unsaved.dialog}
+    </form>
+  );
+}

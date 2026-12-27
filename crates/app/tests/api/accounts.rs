@@ -200,7 +200,7 @@ async fn access_requires_a_live_token(pool: PgPool) {
     };
     assert_eq!(
         client.get("/modules").await,
-        (StatusCode::OK, json!(["schemas", "accounts"]))
+        (StatusCode::OK, json!(["schemas", "accounts", "contacts"]))
     );
     auth::revoke_token(&pool, tenant_id, token.id)
         .await

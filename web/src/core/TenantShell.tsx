@@ -7,7 +7,7 @@ import { LoadFailure, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
-import type { MenuItem, ScreenModule } from "./module.ts";
+import { type MenuItem, Modules, type ScreenModule } from "./module.ts";
 import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
 import { profileQuery, signInPageQuery } from "./queries.ts";
 import { TenantSignIn } from "./SignIn.tsx";
@@ -78,7 +78,9 @@ function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) 
         </nav>
         {/* Nothing of a tenant stays on screen when going to another one. */}
         <main key={context.tenant.id}>
-          <Outlet />
+          <Modules value={modules}>
+            <Outlet />
+          </Modules>
         </main>
       </div>
     </CurrentTenant>

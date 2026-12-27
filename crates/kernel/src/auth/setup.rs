@@ -9,9 +9,10 @@ use sqlx::PgExecutor;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::password;
 use super::sign_in::{NewSession, User, insert_user, open_session};
-use super::{normalized_email, password};
 use crate::http::Json;
+use crate::text::normalized_email;
 use crate::text::required;
 use crate::{Db, Error, Result};
 

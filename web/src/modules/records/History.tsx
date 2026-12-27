@@ -1,19 +1,22 @@
 import { Link } from "react-router";
+import type { Event } from "../../api/types/Event.ts";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
-import { authorOf, describe, type Names } from "./changes.ts";
+import { authorOf, type Line } from "./changes.ts";
+import type { RecordKind } from "./kind.ts";
 import { useHistory } from "./queries.ts";
 
 interface Props {
+  kind: RecordKind<string>;
   id: string;
   /** Time at which the record is shown, unless it is now. */
   at: string | null;
-  names: Names;
+  describe: (event: Event) => Line;
 }
 
-export function History({ id, at, names }: Props) {
-  const history = useHistory(id);
+export function History({ kind, id, at, describe }: Props) {
+  const history = useHistory(kind, id);
   const events = history.data?.pages.flat();
   return (
     <section className="card stack">
@@ -21,7 +24,7 @@ export function History({ id, at, names }: Props) {
       {events ? (
         <ol className="timeline">
           {events.map((event, index) => {
-            const line = describe(event, names);
+            const line = describe(event);
             return (
               <li key={event.id}>
                 <span className="rail">

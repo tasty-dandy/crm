@@ -12,9 +12,13 @@ pub struct Table {
     /// What every record already has, as shown to people: a property cannot
     /// bear the same name.
     pub columns: &'static [&'static str],
-    /// Full name of the table of the values, with its columns `field_id` and
-    /// `value`. Only read, to know whether a property is used.
+    /// Full name of the table of the values, with its columns `field_id`,
+    /// `value`, and `owner`.
     #[serde(skip)]
     #[ts(skip)]
     pub values: &'static str,
+    /// Its column pointing to the record, e.g. `account_id`.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub owner: &'static str,
 }

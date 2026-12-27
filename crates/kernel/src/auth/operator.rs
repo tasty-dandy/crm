@@ -3,7 +3,8 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{Context, Permission, hash_secret, members, new_secret, normalized_email, password};
+use super::{Context, Permission, hash_secret, members, new_secret, password};
+use crate::text::normalized_email;
 use crate::{Db, Error, Result, TenantTx, events};
 
 async fn begin(pool: &PgPool, tenant_id: Uuid) -> Result<TenantTx> {

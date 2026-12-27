@@ -2,8 +2,8 @@
 //!
 //! Each type of record has at most one schema per tenant, created with its
 //! first property. A module that wants custom properties declares its [`Table`]
-//! when the program is assembled, keeps one value per field in a table of its
-//! own, and uses [`for_target`] then [`Definition::validate`] before writing.
+//! when the program is assembled, creates the table of its values, then reads,
+//! checks and writes them with the functions of [`Table`] and [`validate`].
 //! See `accounts` for an example.
 
 mod definition;
@@ -11,14 +11,15 @@ mod model;
 mod routes;
 mod store;
 mod table;
+mod values;
 
 use axum::Router;
 use crm_kernel::{Db, Migration, Module, Permission};
 
 pub use definition::Definition;
 pub use model::{Field, FieldType, Schema};
-pub use store::{active_keys_at, for_target};
 pub use table::Table;
+pub use values::validate;
 
 /// Definitions are visible to every member: forms need them.
 pub const WRITE: Permission =

@@ -331,7 +331,7 @@ async fn a_name_is_only_used_once_per_table(pool: PgPool) {
         body["error"]["message"].as_str().unwrap().to_owned()
     };
     // Those of the table itself, whatever the case, accents and spaces.
-    for label in ["Statut", " STATUT ", "telephone", "Numéro  de TVA"] {
+    for label in ["Statut", " STATUT ", "responsablé", "Numéro  de TVA"] {
         let message = refused("POST", &fields, text("a", label)).await;
         assert!(message.starts_with("label : le champ «"), "{message}");
     }

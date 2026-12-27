@@ -1,0 +1,99 @@
+import {
+  keepPreviousData,
+  queryOptions,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import type { Event } from "../../api/types/Event.ts";
+import { useAction } from "../../api/useAction.ts";
+import { useTenant } from "../../core/tenant.ts";
+import type { AnyRecord, RecordKind } from "./kind.ts";
+
+type Kind = RecordKind<string>;
+
+/** `query` holds the filters and the page, as sent to the server. */
+export function useRecords<Page>(kind: Kind, query: string, enabled = true) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, kind.name, "list", query],
+    queryFn: () => api<Page>("GET", `/${kind.name}?${query}`),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+type Access = Pick<ReturnType<typeof useTenant>, "tenant" | "api">;
+
+export function recordQuery<Detail>(
+  kind: Kind,
+  id: string,
+  at: string | null,
+  { tenant, api }: Access,
+) {
+  const query = at ? `?${new URLSearchParams({ at })}` : "";
+  return queryOptions({
+    queryKey: [tenant.id, kind.name, id, "at", at],
+    queryFn: () => api<Detail>("GET", `/${kind.name}/${id}${query}`),
+  });
+}
+
+/** A record as it is, or as it was at some time. */
+export function useRecord<Detail extends AnyRecord>(
+  kind: Kind,
+  id: string,
+  at: string | null = null,
+) {
+  return useQuery(recordQuery<Detail>(kind, id, at, useTenant()));
+}
+
+const HISTORY_PAGE = 20;
+
+export function useHistory(kind: Kind, id: string) {
+  const { tenant, api } = useTenant();
+  return useInfiniteQuery({
+    queryKey: [tenant.id, kind.name, id, "history"],
+    queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams({ limit: String(HISTORY_PAGE) });
+      if (pageParam !== null) query.set("before", String(pageParam));
+      return api<Event[]>("GET", `/${kind.name}/${id}/history?${query}`);
+    },
+    initialPageParam: null as number | null,
+    getNextPageParam: (page) => (page.length === HISTORY_PAGE ? page.at(-1)!.id : null),
+  });
+}
+
+/** A change of a record, after which everything about its type is read again. */
+export function useRecordChange<Input, Output>(
+  kind: Kind,
+  change: (input: Input) => Promise<Output>,
+  onDone?: (output: Output) => void,
+) {
+  const { tenant } = useTenant();
+  const queryClient = useQueryClient();
+  return useAction({
+    mutationFn: change,
+    onSuccess: async (output) => {
+      await queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name] });
+      onDone?.(output);
+    },
+  });
+}
+
+/** Saves the fields of a record, on top of the version that was read. */
+export function useSave<Input>(kind: Kind, id: string, onDone?: () => void) {
+  const { api } = useTenant();
+  return useRecordChange(
+    kind,
+    ({ version, input }: { version: number; input: Input }) =>
+      api("PUT", `/${kind.name}/${id}`, { version, [kind.one]: input }),
+    onDone,
+  );
+}
+
+export function useArchive(kind: Kind, id: string) {
+  const { api } = useTenant();
+  return useRecordChange(kind, (archived: boolean) =>
+    api("POST", `/${kind.name}/${id}/${archived ? "archive" : "restore"}`),
+  );
+}

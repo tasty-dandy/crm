@@ -11,6 +11,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
+| `crates/modules/contacts` | Les contacts : fiche, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
 | `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
 
@@ -143,6 +144,18 @@ Une entreprise pourrait déclarer un service malveillant, qui se ferait passer p
 | `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Archiver, restaurer : les adresses qui ont ce type le gardent |
 | `DELETE /api/accounts/address-types/{id}` | Supprimer un type qu'aucune adresse n'utilise |
 
+### Contacts
+
+| Appel | Effet |
+|---|---|
+| `GET /api/contacts` | Liste, avec les comptes de chacun. Filtres : `search` (nom, e-mail ou numéro), `account_id`, `archived`, `limit`, `offset` |
+| `POST /api/contacts` | Créer : `{ "contact": { "last_name": … }, "account": { "account_id": …, "job_title": … } }`. `account`, facultatif, est son premier compte |
+| `GET`, `PUT /api/contacts/{id}`, `/archive`, `/restore`, `/history` | Comme pour les comptes |
+| `POST /api/contacts/{id}/accounts` | Lier à un compte de plus : `account_id`, `job_title` |
+| `PUT`, `DELETE /api/contacts/{id}/accounts/{compte}` | Changer sa fonction, retirer le lien |
+
+Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droit de voir les comptes.
+
 ### Propriétés personnalisées
 
 Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Propriétés », où elle choisit d'abord la table. Il y a un seul schéma par table et par entreprise :
@@ -207,7 +220,7 @@ Règles à respecter :
 - **Les autres modules** : les déclarer dans `dependencies()` et appeler leurs fonctions publiques, par exemple `crm_accounts::find`, dans la même transaction.
 - **Isolation** : chaque table a une colonne `tenant_id` et appelle `kernel.protect_table`. Sinon, le programme refuse de démarrer.
 - **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise. Toujours inclure `tenant_id` dans les clés étrangères, car PostgreSQL ne leur applique pas l'isolation.
-- **Propriétés personnalisées** : créer une table de valeurs, déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, puis utiliser `for_target` et `Definition::validate`, comme `accounts`. L'écran « Propriétés » la propose alors tout seul.
+- **Propriétés personnalisées** : créer une table de valeurs, déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, puis utiliser ses fonctions (`definition`, `read`, `save`) et `crm_schemas::validate`, comme `accounts`. L'écran « Propriétés » la propose alors tout seul.
 - **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique. Sinon, le programme refuse de démarrer.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
 - **Personnes** : pour désigner un membre, clé étrangère vers `kernel.memberships (tenant_id, user_id)`.

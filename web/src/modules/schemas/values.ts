@@ -14,8 +14,12 @@ export function isObject(value: JsonValue | undefined): value is { [key: string]
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export function activeOnly(fields: Field[]): Field[] {
+  return fields.filter((field) => !field.archived_at);
+}
+
 export function activeFields(schema: SchemaDetail | undefined): Field[] {
-  return schema?.fields.filter((field) => !field.archived_at) ?? [];
+  return activeOnly(schema?.fields ?? []);
 }
 
 /** Fields of the structure a property is made of, archived ones included. */

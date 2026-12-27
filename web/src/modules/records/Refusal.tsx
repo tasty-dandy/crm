@@ -1,17 +1,23 @@
 import { useEffect, useRef } from "react";
-import type { Field } from "../../api/types/Field.ts";
 import { ApiError } from "../../api/client.ts";
+import type { Field } from "../../api/types/Field.ts";
 import { ErrorNote, messageOf } from "../../ui/controls.tsx";
-import { OWN_FIELDS, type OwnField } from "./labels.ts";
+import type { RecordKind } from "./kind.ts";
 
-/** Why the account was not saved, naming the property to blame. */
-export function Refusal({ error, fields }: { error: unknown; fields: Field[] }) {
+/** Why a record was not saved, naming the field to blame. */
+export function Refusal({
+  kind,
+  error,
+  fields,
+}: {
+  kind: RecordKind<string>;
+  error: unknown;
+  fields: Field[];
+}) {
   const field = error instanceof ApiError ? error.field : null;
   if (!field) return <ErrorNote error={error} />;
   const key = /^extended\.(\w+)/.exec(field)?.[1];
-  const label = key
-    ? fields.find((field) => field.key === key)?.label
-    : OWN_FIELDS[field as OwnField];
+  const label = key ? fields.find((field) => field.key === key)?.label : kind.labels[field];
   return (
     <p role="alert" className="banner alert">
       <span>

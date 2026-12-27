@@ -13,6 +13,7 @@ workspace = true
 crm-kernel.workspace = true
 crm-schemas.workspace = true
 crm-accounts.workspace = true
+crm-contacts.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true

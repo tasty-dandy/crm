@@ -16,7 +16,7 @@ use crm_kernel::{Db, Migration, Module, Permission};
 use crm_schemas::Table;
 
 pub use model::{Account, Status};
-pub use store::find;
+pub use store::{find, names};
 
 pub const READ: Permission = Permission::new("accounts.read", "Voir les comptes");
 pub const WRITE: Permission = Permission::new("accounts.write", "Créer et modifier les comptes");
@@ -25,14 +25,13 @@ pub const ARCHIVE: Permission =
 
 /// What tenants can extend with their own properties.
 pub const TABLE: Table = Table {
-    target: store::TARGET,
+    target: "accounts",
     name: "Comptes",
     columns: &[
         "Nom",
         "Statut",
         "Responsable",
         "Secteur",
-        "Téléphone",
         "Site web",
         "SIREN",
         "Numéro de TVA",
@@ -40,6 +39,7 @@ pub const TABLE: Table = Table {
         "Adresses",
     ],
     values: "accounts.account_extended_values",
+    owner: "account_id",
 };
 
 pub struct Accounts;
@@ -74,6 +74,10 @@ impl Module for Accounts {
             Migration {
                 version: 5,
                 sql: include_str!("../migrations/0005_address_types.sql"),
+            },
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_no_phone.sql"),
             },
         ]
     }

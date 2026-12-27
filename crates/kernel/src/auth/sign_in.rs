@@ -17,10 +17,10 @@ use super::access::bearer;
 use super::external::SignInPage;
 use super::oidc::Oidc;
 use super::{
-    Context, Permission, external, handoff, hash_secret, new_secret, new_tenant, normalized_email,
-    password, site,
+    Context, Permission, external, handoff, hash_secret, new_secret, new_tenant, password, site,
 };
 use crate::http::Json;
+use crate::text::normalized_email;
 use crate::text::required;
 use crate::{Db, Error, Result, TenantTx, events};
 

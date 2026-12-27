@@ -1,113 +1,65 @@
-import { type ReactNode, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
-import { ApiError } from "../../api/client.ts";
+import { useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { AccountInput } from "../../api/types/AccountInput.ts";
 import type { Status } from "../../api/types/Status.ts";
-import { useTenant } from "../../core/tenant.ts";
+import { useSections } from "../../core/module.ts";
 import { Confetti } from "../../ui/art.tsx";
+import { Button, usePageTitle } from "../../ui/controls.tsx";
+import { Icon } from "../../ui/Icon.tsx";
+import { Avatar, colorOf, LetterTile } from "../../ui/tiles.tsx";
+import { History } from "../records/History.tsx";
+import { propertiesOf } from "../records/kind.ts";
+import { useSave } from "../records/queries.ts";
 import {
-  BackLink,
-  Button,
-  LinkButton,
-  LoadFailure,
-  Loading,
-  LockNote,
-  usePageTitle,
-} from "../../ui/controls.tsx";
-import { moment } from "../../ui/format.ts";
-import { Icon, type IconName } from "../../ui/Icon.tsx";
-import { Avatar, type Color, colorOf, IconTile, LetterTile } from "../../ui/tiles.tsx";
-import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
-import { useSchemas } from "../schemas/queries.ts";
+  Fact,
+  RecordActions,
+  RecordNotices,
+  RecordPage,
+  RecordProperties,
+  type RecordProps,
+  useRecordState,
+} from "../records/RecordPage.tsx";
 import { Addresses } from "./Addresses.tsx";
+import { describe, ownWords } from "./changes.ts";
 import { GroupLink } from "./GroupLink.tsx";
-import { History } from "./History.tsx";
-import { OWN_FIELDS, STATUSES } from "./labels.ts";
-import {
-  ARCHIVE,
-  inputOf,
-  useAccount,
-  useAccountChange,
-  useAddressTypeNames,
-  useMemberNames,
-  useSaveAccount,
-  WRITE,
-} from "./queries.ts";
-import { Refusal } from "./Refusal.tsx";
-import { accountSchema } from "./schema.ts";
+import { ACCOUNTS, STATUSES } from "./kind.ts";
+import { inputOf, useAddressTypeNames, useMemberNames } from "./queries.ts";
 
 export function AccountPage() {
-  const id = useParams()["id"]!;
-  const [params] = useSearchParams();
-  const at = params.get("at");
-  const { path } = useTenant();
-  const account = useAccount(id, at);
-  const schemas = useSchemas();
-  const error = account.error ?? schemas.error;
-  // A wrong address, an unknown company and that of another tenant look alike.
-  const unknown = error instanceof ApiError && (error.status === 404 || error.status === 400);
   return (
-    <div className="stack">
-      <BackLink to={path("comptes")}>Comptes</BackLink>
-      {account.data && schemas.data ? (
-        <Record key={id} account={account.data} at={at} schemas={schemas.data} />
-      ) : unknown ? (
-        <div className="card centered">
-          <h2>Compte introuvable</h2>
-          <p className="muted">Vérifiez l'adresse, ou cherchez le compte dans la liste.</p>
-        </div>
-      ) : error ? (
-        <LoadFailure
-          error={error}
-          retry={() => {
-            void account.refetch();
-            void schemas.refetch();
-          }}
-        />
-      ) : (
-        <Loading />
-      )}
-    </div>
+    <RecordPage<AccountDetail> kind={ACCOUNTS}>
+      {(props) => <Account key={props.record.id} {...props} />}
+    </RecordPage>
   );
 }
 
-interface RecordProps {
-  account: AccountDetail;
-  at: string | null;
-  schemas: SchemaDetail[];
-}
-
-function Record({ account, at, schemas }: RecordProps) {
+function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   usePageTitle(account.name);
-  const { tenant, api, can, path } = useTenant();
   const member = useMemberNames();
   const addressType = useAddressTypeNames();
+  const sections = useSections(ACCOUNTS.name);
   // What was just done here, and can be undone at once.
   const [statusBefore, setStatusBefore] = useState<Status | null>(null);
-  const [justArchived, setJustArchived] = useState(false);
-
-  const save = useSaveAccount(account.id);
-  const setArchived = useAccountChange(
-    (archived: boolean) =>
-      api("POST", `/accounts/${account.id}/${archived ? "archive" : "restore"}`),
-  );
-  const fields = accountSchema(schemas)?.fields ?? [];
-  const archived = Boolean(account.archived_at);
-  const frozen = at !== null || archived;
-  const locked = !can(WRITE);
+  const save = useSave<AccountInput>(ACCOUNTS, account.id);
+  const archiving = useRecordState(ACCOUNTS, account, at);
+  const state = {
+    ...archiving,
+    archive: (archived: boolean) => {
+      save.reset();
+      setStatusBefore(null);
+      archiving.archive(archived);
+    },
+  };
+  const { frozen, locked } = state;
+  const { labels } = ACCOUNTS;
+  const words = { schemas, fields: propertiesOf(ACCOUNTS, schemas), own: ownWords(member) };
 
   function changeStatus(status: Status, undo = false) {
-    setArchived.reset();
+    state.archiving.reset();
     save.mutate(
-      { version: account.version, account: inputOf(account, { status }) },
+      { version: account.version, input: inputOf(account, { status }) },
       { onSuccess: () => setStatusBefore(undo ? null : account.status) },
     );
-  }
-  function archive(value: boolean) {
-    save.reset();
-    setStatusBefore(null);
-    setArchived.mutate(value, { onSuccess: () => setJustArchived(value) });
   }
 
   const owner = account.assigned_user_id && member(account.assigned_user_id);
@@ -121,40 +73,14 @@ function Record({ account, at, schemas }: RecordProps) {
 
   return (
     <>
-      {at !== null ? (
-        <div className="banner dark">
-          <span>
-            <strong>Fiche telle qu'elle était</strong> : {moment(at)}
-          </span>
-          <LinkButton to={path(`comptes/${account.id}`)}>Revenir à aujourd'hui</LinkButton>
-        </div>
-      ) : archived ? (
-        <output className="banner warm">
-          <Icon name="box" size={20} />
-          <span>
-            <strong>Compte archivé.</strong> Il n'apparaît plus dans la liste.
-          </span>
-          <Button
-            locked={!can(ARCHIVE)}
-            busy={setArchived.isPending}
-            onClick={() => archive(false)}
-          >
-            {justArchived ? "Annuler" : "Restaurer"}
-          </Button>
-        </output>
-      ) : (
-        locked && (
-          <LockNote title="Lecture seule.">
-            Pour modifier les comptes, demandez l'accès à un administrateur de {tenant.name}.
-          </LockNote>
-        )
-      )}
-      {at === null && !can(ARCHIVE) && (archived || !locked) && (
-        <LockNote title="Archivage réservé.">
-          Pour archiver ou restaurer, demandez l'accès à un administrateur de {tenant.name}.
-        </LockNote>
-      )}
-      <Refusal error={save.error ?? setArchived.error} fields={fields} />
+      <RecordNotices
+        kind={ACCOUNTS}
+        record={account}
+        at={at}
+        schemas={schemas}
+        state={state}
+        error={save.error}
+      />
 
       <section className="card stack">
         <div className="row apart">
@@ -166,24 +92,10 @@ function Record({ account, at, schemas }: RecordProps) {
             />
             <h1>{account.name}</h1>
           </div>
-          {!frozen && (
-            <div className="row">
-              <Button
-                locked={!can(ARCHIVE)}
-                busy={setArchived.isPending}
-                onClick={() => archive(true)}
-              >
-                Archiver
-              </Button>
-              <LinkButton to={path(`comptes/${account.id}/modifier`)} locked={locked}>
-                Modifier
-              </LinkButton>
-            </div>
-          )}
+          <RecordActions kind={ACCOUNTS} id={account.id} state={state} />
         </div>
         <dl className="facts">
           <Fact icon="building" color="blue" label="Secteur" value={account.industry} />
-          <Fact icon="phone" color="green" label="Téléphone" value={account.phone} />
           <Fact icon="pin" color="pink" label="Ville" value={city} />
           {account.website && (
             <Fact icon="globe" color="teal" label="Site web" value={website || account.website} />
@@ -192,7 +104,7 @@ function Record({ account, at, schemas }: RecordProps) {
             <Fact
               icon="box"
               color="purple"
-              label={OWN_FIELDS.registration_number}
+              label={labels.registration_number}
               value={account.registration_number}
             />
           )}
@@ -200,7 +112,7 @@ function Record({ account, at, schemas }: RecordProps) {
             <Fact
               icon="box"
               color="purple"
-              label={OWN_FIELDS.vat_number}
+              label={labels.vat_number}
               value={account.vat_number}
             />
           )}
@@ -208,7 +120,7 @@ function Record({ account, at, schemas }: RecordProps) {
             <Fact
               icon="building"
               color="orange"
-              label={OWN_FIELDS.parent_id}
+              label={labels.parent_id}
               value={<GroupLink id={account.parent_id} />}
             />
           )}
@@ -256,16 +168,12 @@ function Record({ account, at, schemas }: RecordProps) {
 
       <div className="columns">
         <div className="wide stack">
-          <section className="card stack">
-            <h2>Propriétés de {tenant.name}</h2>
-            {fields.some((field) => !field.archived_at) ? (
-              <ExtendedValues fields={fields} values={account.extended} schemas={schemas} />
-            ) : (
-              <p className="muted">
-                Aucune pour l'instant. <Link to={path("proprietes")}>Voir les propriétés</Link>
-              </p>
-            )}
-          </section>
+          {/* Those of other blocks are only known as they are now. */}
+          {at === null &&
+            sections.map((Section, index) => (
+              <Section key={index} id={account.id} name={account.name} frozen={frozen} />
+            ))}
+          <RecordProperties kind={ACCOUNTS} record={account} schemas={schemas} />
           <Addresses account={account} frozen={frozen} locked={locked} />
           <section className="card stack">
             <h2>Responsable</h2>
@@ -280,32 +188,15 @@ function Record({ account, at, schemas }: RecordProps) {
           </section>
         </div>
         <div className="narrow">
-          <History id={account.id} at={at} names={{ schemas, fields, member, addressType }} />
+          <History
+            kind={ACCOUNTS}
+            id={account.id}
+            at={at}
+            describe={(event) => describe(event, words, { member, addressType })}
+          />
         </div>
       </div>
     </>
-  );
-}
-
-function Fact({
-  icon,
-  color,
-  label,
-  value,
-}: {
-  icon: IconName;
-  color: Color;
-  label: string;
-  value: ReactNode;
-}) {
-  return (
-    <div className="fact">
-      <IconTile icon={icon} color={color} />
-      <div className="lines">
-        <dt>{label}</dt>
-        <dd>{value || <span className="plain muted">Non renseigné</span>}</dd>
-      </div>
-    </div>
   );
 }
 

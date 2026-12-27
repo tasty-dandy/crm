@@ -2,8 +2,11 @@ import { expect, test } from "vitest";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
-import { authorOf, describe, differences, type Names } from "./changes.ts";
-import { draftOfAccount, isTouched, merge } from "./form.ts";
+import { authorOf, differences } from "../records/changes.ts";
+import { draftOf, inputOf, isTouched, merge } from "../records/form.ts";
+import type { Words } from "../records/kind.ts";
+import { describe, ownWords } from "./changes.ts";
+import { type AccountField, ACCOUNTS } from "./kind.ts";
 
 const account: AccountDetail = {
   id: "1",
@@ -11,8 +14,7 @@ const account: AccountDetail = {
   status: "prospect",
   registration_number: null,
   vat_number: null,
-  website: null,
-  phone: "01",
+  website: "a.fr",
   industry: null,
   parent_id: null,
   assigned_user_id: null,
@@ -36,12 +38,8 @@ const size: Field = {
   position: 0,
   archived_at: null,
 };
-const names: Names = {
-  schemas: [],
-  fields: [size],
-  member: (id) => `membre ${id}`,
-  addressType: (key) => `type ${key}`,
-};
+const names = { member: (id: string) => `membre ${id}`, addressType: (key: string) => `type ${key}` };
+const words: Words<AccountField> = { schemas: [], fields: [size], own: ownWords(names.member) };
 
 function event(kind: string, changes: Partial<Event["changes"][number]>[]): Event {
   return {
@@ -63,13 +61,22 @@ function event(kind: string, changes: Partial<Event["changes"][number]>[]): Even
 }
 
 test("differences are told with the words of the screens", () => {
-  const after = { ...account, phone: null, assigned_user_id: "7", extended: { size: 12 } };
-  expect(differences(account, after, names).map(({ label, text }) => `${label} : ${text}`)).toEqual([
+  const after = {
+    ...account,
+    website: null,
+    assigned_user_id: "7",
+    parent_id: "9",
+    extended: { size: 12 },
+  };
+  const told = differences(ACCOUNTS, account, after, words);
+  expect(told.map(({ label, text }) => `${label} : ${text}`)).toEqual([
     "Responsable : vide → membre 7",
-    "Téléphone : 01 → vide",
+    "Site web : a.fr → vide",
+    "Groupe : modifié",
     "Effectif : 10 → 12",
   ]);
-  expect(differences(account, { ...account, version: 2, updated_at: "x" }, names)).toEqual([]);
+  const saved = { ...account, version: 2, updated_at: "x" };
+  expect(differences(ACCOUNTS, account, saved, words)).toEqual([]);
 });
 
 test("events are told in plain words", () => {
@@ -79,11 +86,11 @@ test("events are told in plain words", () => {
     before: { field_id: "f", value: 10 },
     after: { field_id: "f", value: 12 },
   };
-  expect(describe(event("account.updated", [status]), names)).toMatchObject({
+  expect(describe(event("account.updated", [status]), words, names)).toMatchObject({
     verb: "a changé le statut",
     details: ["Prospect → Client"],
   });
-  expect(describe(event("account.updated", [status, value]), names)).toMatchObject({
+  expect(describe(event("account.updated", [status, value]), words, names)).toMatchObject({
     verb: "a modifié la fiche",
     details: ["Statut : Prospect → Client", "Effectif : 10 → 12"],
   });
@@ -91,24 +98,39 @@ test("events are told in plain words", () => {
     table_name: "accounts.addresses",
     before: { kind: "billing", city: "Nantes" },
   };
-  expect(describe(event("account.address_removed", [gone]), names).details).toEqual([
+  expect(describe(event("account.address_removed", [gone]), words, names).details).toEqual([
     "type billing, Nantes",
   ]);
   expect(authorOf(event("account.created", []))).toBe("Site web");
 });
 
+test("the numbers accounts used to have are still told", () => {
+  const phone = { before: { phone: "01" }, after: { phone: null } };
+  expect(describe(event("account.updated", [phone]), words, names).details).toEqual([
+    "Téléphone : 01 → vide",
+  ]);
+  // Once the field itself is gone, nothing changes any more.
+  const name = { before: { phone: null, name: "a" }, after: { name: "b" } };
+  expect(describe(event("account.updated", [name]), words, names).details).toEqual(["Nom : a → b"]);
+});
+
 test("a merge keeps what was typed and takes the rest", () => {
   const draft = (changes: Partial<AccountDetail>) =>
-    draftOfAccount({ ...account, ...changes }, [size], []);
+    draftOf(ACCOUNTS, { ...account, ...changes }, [size], []);
   const base = draft({});
-  const mine = { ...draft({ name: "Ma brasserie", phone: "03" }) };
-  const theirs = draft({ phone: "02", industry: "Restauration", extended: { size: 12 } });
-  expect(merge(base, mine, theirs)).toMatchObject({
+  const mine = draft({ name: "Ma brasserie", website: "c.fr" });
+  const theirs = draft({ website: "b.fr", industry: "Restauration", extended: { size: 12 } });
+  expect(merge(ACCOUNTS, base, mine, theirs)).toMatchObject({
     name: "Ma brasserie",
-    phone: "03",
+    website: "c.fr",
     industry: "Restauration",
     extended: { size: "12" },
   });
-  expect(isTouched(base, mine, "phone")).toBe(true);
+  expect(isTouched(base, mine, "website")).toBe(true);
   expect(isTouched(base, mine, "extended.size")).toBe(false);
+});
+
+test("only what is required is sent when empty", () => {
+  const draft = { ...draftOf(ACCOUNTS, account, [size], []), name: "", website: "" };
+  expect(inputOf(ACCOUNTS, draft, [size], [])).toMatchObject({ name: "", website: null });
 });
