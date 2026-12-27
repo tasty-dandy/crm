@@ -25,8 +25,19 @@ async fn add_field(client: &Client, schema: &str, field: Value) -> String {
     body["id"].as_str().unwrap().to_owned()
 }
 
-fn account(schema: &str, extended: Value) -> Value {
-    json!({ "name": "ACME", "status": "customer", "schema_id": schema, "extended": extended })
+/// The schema of accounts, with the given fields.
+async fn account_schema(client: &Client, fields: Value) -> String {
+    let (status, body) = client.send("PUT", "/accounts/schema", Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let id = body["id"].as_str().unwrap().to_owned();
+    for field in fields.as_array().unwrap() {
+        add_field(client, &id, field.clone()).await;
+    }
+    id
+}
+
+fn account(extended: Value) -> Value {
+    json!({ "name": "ACME", "status": "customer", "extended": extended })
 }
 
 async fn update(client: &Client, path: &str, version: i32, account: Value) -> (StatusCode, Value) {
@@ -47,9 +58,8 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
         ]),
     )
     .await;
-    let industrial = schema(
+    account_schema(
         &client,
-        "Industriel",
         json!([
             { "key": "headcount", "label": "Effectif", "type": "number", "required": true },
             { "key": "size", "label": "Taille", "type": "choice", "options": ["PME", "ETI"] },
@@ -66,14 +76,14 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
         "sites": [{ "city": "Lyon", "opened_on": "2020-02-29" }, { "city": "Paris" }],
     });
     let (status, body) = client
-        .send("POST", "/accounts", account(&industrial, extended.clone()))
+        .send("POST", "/accounts", account(extended.clone()))
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let path = format!("/accounts/{}", body["id"].as_str().unwrap());
     let (_, body) = client.get(&path).await;
     assert_eq!(body["extended"], extended);
     let (_, history) = client.get(&format!("{path}/history")).await;
-    assert_eq!(history[0]["payload"]["extended"], extended);
+    assert_eq!(history[0]["changes"].as_array().unwrap().len(), 6);
 
     for (wrong, location) in [
         (json!({}), "headcount"),
@@ -95,7 +105,7 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
             "sites[0].typo",
         ),
     ] {
-        let (status, body) = update(&client, &path, 1, account(&industrial, wrong)).await;
+        let (status, body) = update(&client, &path, 1, account(wrong)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         let message = body["error"]["message"].as_str().unwrap();
         assert!(message.starts_with(&format!("{location} :")), "{message}");
@@ -107,7 +117,7 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
         &client,
         &path,
         1,
-        account(&industrial, json!({ "headcount": 3, "tags": [] })),
+        account(json!({ "headcount": 3, "tags": [] })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -115,21 +125,14 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
         client.get(&path).await.1["extended"],
         json!({ "headcount": 3 })
     );
-
-    // Switching schema drops the values of the previous one.
-    let (status, _) = update(&client, &path, 2, account(&site, json!({ "city": "Nice" }))).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        client.get(&path).await.1["extended"],
-        json!({ "city": "Nice" })
-    );
 }
 
 #[sqlx::test(migrations = false)]
 async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
+    let renamed = |name: &str, extended: &Value| json!({ "name": name, "status": "customer", "extended": extended });
     let app = app(&pool).await;
     let client = client(&pool, &app, "Tenant").await;
-    let id = schema(&client, "S", json!([])).await;
+    let id = account_schema(&client, json!([])).await;
     let color = add_field(
         &client,
         &id,
@@ -144,7 +147,7 @@ async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
     .await;
     let values = json!({ "color": "red", "note": "hello" });
     let (_, body) = client
-        .send("POST", "/accounts", account(&id, values.clone()))
+        .send("POST", "/accounts", account(values.clone()))
         .await;
     let path = format!("/accounts/{}", body["id"].as_str().unwrap());
 
@@ -158,14 +161,12 @@ async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
-        update(&client, &path, 1, account(&id, values.clone()))
-            .await
-            .0,
+        update(&client, &path, 1, renamed("B", &values)).await.0,
         StatusCode::OK
     );
     assert_eq!(
         client
-            .send("POST", "/accounts", account(&id, values.clone()))
+            .send("POST", "/accounts", account(values.clone()))
             .await
             .0,
         StatusCode::UNPROCESSABLE_ENTITY
@@ -179,7 +180,7 @@ async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
     let visible = json!({ "color": "red" });
     assert_eq!(client.get(&path).await.1["extended"], visible);
     assert_eq!(
-        update(&client, &path, 2, account(&id, visible)).await.0,
+        update(&client, &path, 2, renamed("C", &visible)).await.0,
         StatusCode::OK
     );
     client
@@ -187,21 +188,11 @@ async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
         .await;
     assert_eq!(client.get(&path).await.1["extended"], values);
 
-    // An archived schema still serves its accounts but takes no new ones.
-    client
+    // The schema of a table cannot be archived as a whole.
+    let (status, _) = client
         .send("POST", &format!("/schemas/{id}/archive"), Value::Null)
         .await;
-    assert_eq!(
-        update(&client, &path, 3, account(&id, values)).await.0,
-        StatusCode::OK
-    );
-    assert_eq!(
-        client
-            .send("POST", "/accounts", account(&id, json!({})))
-            .await
-            .0,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
+    assert_eq!(status, StatusCode::CONFLICT);
 }
 
 #[sqlx::test(migrations = false)]
@@ -247,7 +238,10 @@ async fn schemas_belong_to_one_tenant(pool: PgPool) {
     let app = app(&pool).await;
     let first = client(&pool, &app, "First").await;
     let second = client(&pool, &app, "Second").await;
-    let id = schema(&first, "Secret", json!([])).await;
+    let secret = json!([{ "key": "secret", "label": "x", "type": "text" }]);
+    let id = account_schema(&first, secret).await;
+    // Asking again returns the same schema.
+    assert_eq!(account_schema(&first, json!([])).await, id);
 
     assert_eq!(second.get("/schemas").await.1, json!([]));
     assert_eq!(
@@ -256,11 +250,12 @@ async fn schemas_belong_to_one_tenant(pool: PgPool) {
     );
     assert_eq!(
         second
-            .send("POST", "/accounts", account(&id, json!({})))
+            .send("POST", "/accounts", account(json!({ "secret": "x" })))
             .await
             .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
+    assert_ne!(account_schema(&second, json!([])).await, id);
     let own = schema(&second, "Own", json!([])).await;
     let field = json!({ "key": "a", "label": "x", "type": "object", "nested_schema_id": id });
     assert_eq!(

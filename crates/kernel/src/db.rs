@@ -1,7 +1,7 @@
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::{Context, Result};
+use crate::{Context, Permission, Result};
 
 /// Database handle given to modules. It only opens transactions bound to a
 /// tenant, so a module cannot run a query outside of one by accident.
@@ -11,7 +11,7 @@ pub struct Db {
 }
 
 impl Db {
-    pub(crate) fn new(pool: PgPool) -> Self {
+    pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
 
@@ -19,17 +19,27 @@ impl Db {
         &self.pool
     }
 
-    pub async fn begin(&self, ctx: &Context) -> Result<TenantTx> {
+    /// Opens a transaction, provided the caller holds the permission. Asking
+    /// for it here means that no handler can forget to check.
+    pub async fn begin(&self, ctx: &Context, permission: Permission) -> Result<TenantTx> {
+        ctx.require(permission)?;
         let mut tx = self.pool.begin().await?;
-        // `true` limits the setting to this transaction: nothing leaks to the
-        // next user of the pooled connection.
-        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-            .bind(ctx.tenant_id.to_string())
-            .execute(&mut *tx)
-            .await?;
+        // `true` limits the settings to this transaction: nothing leaks to the
+        // next user of the pooled connection. The operation and the actor are
+        // written by the database next to each change.
+        sqlx::query(
+            "SELECT set_config('app.tenant_id', $1, true),
+                    set_config('app.operation_id', $2, true),
+                    set_config('app.actor', $3, true)",
+        )
+        .bind(ctx.tenant_id.to_string())
+        .bind(Uuid::now_v7().to_string())
+        .bind(&ctx.actor)
+        .execute(&mut *tx)
+        .await?;
         Ok(TenantTx {
             tx,
-            ctx: ctx.clone(),
+            tenant_id: ctx.tenant_id,
         })
     }
 }
@@ -40,7 +50,7 @@ impl Db {
 /// modules succeeds or fails as a whole.
 pub struct TenantTx {
     tx: Transaction<'static, Postgres>,
-    ctx: Context,
+    tenant_id: Uuid,
 }
 
 impl TenantTx {
@@ -49,11 +59,7 @@ impl TenantTx {
     }
 
     pub fn tenant_id(&self) -> Uuid {
-        self.ctx.tenant_id
-    }
-
-    pub fn actor(&self) -> &str {
-        &self.ctx.actor
+        self.tenant_id
     }
 
     pub async fn commit(self) -> Result<()> {

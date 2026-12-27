@@ -2,11 +2,13 @@
 
 CRM modulaire et multi-entreprises, en Rust et PostgreSQL. Il se construit bloc par bloc, comme un ERP : chaque module se branche sur les précédents.
 
+L'analyse des solutions existantes et les prochaines étapes sont dans la [feuille de route](docs/feuille-de-route.md).
+
 ## Organisation
 
 | Dossier | Rôle |
 |---|---|
-| `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), accès, base de données, journal des événements, branchement des modules |
+| `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/accounts` | Les sociétés clientes : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout |
@@ -26,14 +28,74 @@ cargo run -- create-tenant "Mon entreprise"
 ```
 
 ```bash
-cargo run -- create-token <id-affiché> "poste de dev"
+cargo run -- invite-admin <id-affiché> vous@exemple.fr
 ```
 
 ```bash
 cargo run -- serve
 ```
 
-La base se met à jour toute seule au démarrage. Le jeton n'est affiché qu'une fois ; il s'envoie dans l'en-tête `Authorization: Bearer <jeton>`.
+La base se met à jour toute seule au démarrage. L'invitation affichée sert à créer votre compte, avec `POST /api/auth/invitation`.
+
+Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entreprise> <jeton>` pour relier un autre logiciel, `reset-password <e-mail>` pour quelqu'un qui a perdu son mot de passe.
+
+## Connexion et droits
+
+Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un rôle dans chacune.
+
+| Qui appelle | En-têtes |
+|---|---|
+| Une personne connectée | `Authorization: Bearer ses_…` et `X-Tenant: <entreprise>` |
+| Un autre logiciel | `Authorization: Bearer crm_…` (accès complet à une seule entreprise) |
+
+| Appel | Effet |
+|---|---|
+| `POST /api/auth/login` | Se connecter : `email`, `password`. Donne le jeton (7 jours) et la liste des entreprises |
+| `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel |
+| `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
+| `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |
+| `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un accès : `role_id`, `active` |
+| `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `role_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
+| `GET`, `POST /api/roles`, `PUT /api/roles/{id}` | Rôles : `name`, `permissions` |
+| `GET /api/permissions` | Droits proposés par les modules installés |
+
+- Seuls les administrateurs gèrent les membres et les rôles. Il en reste toujours au moins un.
+- Un changement de rôle ou un retrait d'accès prend effet immédiatement.
+- Après 10 mots de passe faux en 15 minutes, l'adresse est bloquée jusqu'à la fin de ce délai.
+
+### Connexion avec un service externe (OpenID Connect)
+
+Chaque entreprise déclare ses propres services : Google, Microsoft, Keycloak… Elle peut en avoir plusieurs. Le serveur a besoin de deux réglages :
+
+| Réglage | Rôle |
+|---|---|
+| `CRM_PUBLIC_URL` | Adresse du CRM, par exemple `https://crm.exemple.fr` |
+| `CRM_SECRET_KEY` | Clé qui chiffre les secrets des services. La créer avec `openssl rand -hex 32` et la conserver : si elle est perdue, il faut ressaisir ces secrets |
+
+Appels réservés aux administrateurs de l'entreprise :
+
+| Appel | Effet |
+|---|---|
+| `GET /api/oidc-providers` | Services déclarés, avec leur `redirect_url` à recopier chez le fournisseur |
+| `POST /api/oidc-providers` | Ajouter : `name`, `issuer`, `client_id`, `client_secret`. L'adresse `issuer` doit répondre |
+| `PUT /api/oidc-providers/{id}` | Modifier `name`, `client_id`, `client_secret` (gardé si absent), `active`. Désactiver ferme les connexions ouvertes avec ce service |
+
+Pour Microsoft, `issuer` est `https://login.microsoftonline.com/<identifiant du client Microsoft>/v2.0`. L'adresse commune à tous (`common`) n'est pas acceptée.
+
+Appels pour se connecter :
+
+| Appel | Effet |
+|---|---|
+| `GET /api/auth/providers?tenant_id=…` | Services proposés par l'entreprise |
+| `POST /api/auth/oidc/start` | Commencer : `tenant_id`, `provider_id`, et `invitation` pour rejoindre l'entreprise. Donne l'adresse où envoyer la personne et un `flow_token` à garder dans le navigateur |
+| `POST /api/auth/oidc/link` | Lier un service à son compte, une fois connecté : `tenant_id`, `provider_id` |
+| `POST /api/auth/oidc/finish` | Terminer, au retour sur `/connexion/<provider_id>` : `provider_id`, `state`, `code`, `flow_token` |
+
+Une entreprise pourrait déclarer un service malveillant, qui se ferait passer pour n'importe qui. Pour cette raison :
+
+- **Une seule entreprise ouverte** : la connexion par un service externe n'ouvre que l'entreprise qui l'a déclaré. Le mot de passe ouvre toutes celles de la personne.
+- **Pas de lien automatique** : un compte qui a un mot de passe n'est jamais relié parce que l'e-mail est le même. Son propriétaire fait le lien lui-même.
+- **Réseau interne protégé** : le serveur ne contacte que des adresses publiques. `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true` lève cette protection, pour un service interne : à réserver aux installations dont on connaît tous les administrateurs.
 
 ## API
 
@@ -41,29 +103,32 @@ La base se met à jour toute seule au démarrage. Le jeton n'est affiché qu'une
 |---|---|
 | `GET /health` | État du serveur (sans jeton) |
 | `GET /api/modules` | Modules installés |
-| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `archived`, `limit`, `offset` |
-| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`) |
-| `GET /api/accounts/{id}` | Fiche et adresses |
+| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `archived`, `limit`, `offset` |
+| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable |
+| `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
-| `GET /api/accounts/{id}/history` | 100 derniers changements |
+| `GET /api/accounts/{id}/history` | 100 derniers changements, avec chaque ligne avant et après |
 | `POST /api/accounts/{id}/addresses` | Ajouter une adresse (`billing`, `shipping`, `other`) |
 | `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
 
 ### Propriétés personnalisées
 
-Chaque entreprise définit ses propres structures, sans toucher au code :
+Chaque entreprise définit ses propres structures, sans toucher au code. Il y a un seul schéma par table et par entreprise :
 
 ```
-accounts.accounts ── schema_id ──▶ schemas.schemas ──▶ schemas.fields
-        ▲                                                    ▲
-        └──────── accounts.account_extended_values ──────────┘
-                  (une ligne par société et par propriété)
+accounts.accounts          schemas.schemas (target = "accounts")
+        ▲                          ▲
+        │                   schemas.fields
+        │                          ▲
+        └── accounts.account_extended_values
+            (une ligne par société et par propriété)
 ```
 
 | Appel | Effet |
 |---|---|
-| `GET`, `POST /api/schemas` | Lister (`archived`), créer : `{ "name": "Industriel" }` |
+| `PUT /api/accounts/schema` | Obtenir le schéma des sociétés, créé au premier appel |
+| `GET`, `POST /api/schemas` | Lister (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
 | `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `label`, `type`, `multiple`, `required`, `options`, `nested_schema_id`, `position` |
 | `PUT /api/schemas/{id}/fields/{id}` | Modifier `label`, `required`, `options`, `position` |
@@ -71,17 +136,28 @@ accounts.accounts ── schema_id ──▶ schemas.schemas ──▶ schemas.f
 
 Types : `text`, `number`, `boolean`, `date`, `choice` (parmi `options`) et `object` (une structure décrite par un autre schéma). Avec `multiple`, la valeur est une liste.
 
-Une société choisit son schéma avec `schema_id` et donne ses valeurs dans `extended` :
+Une société donne ses valeurs dans `extended` :
 
 ```json
-{ "name": "ACME", "status": "customer", "schema_id": "…",
+{ "name": "ACME", "status": "customer",
   "extended": { "effectif": 120, "sites": [{ "ville": "Lyon" }] } }
 ```
 
 - La clé, le type et la structure d'une propriété ne changent plus après sa création. Pour en changer, archiver la propriété et en créer une autre.
 - Archiver une propriété la masque sans perdre ses valeurs.
 - Si un schéma évolue, les valeurs déjà enregistrées restent acceptées tant qu'on ne les modifie pas. Une propriété devenue obligatoire est demandée à la prochaine modification de la fiche.
-- Changer le schéma d'une société retire les valeurs de l'ancien ; l'historique les conserve.
+
+### Suivi des changements
+
+La base de données écrit elle-même la trace de chaque changement, dans la même transaction :
+
+| Table | Contenu |
+|---|---|
+| `kernel.events` | Pourquoi : « société modifiée », par qui, quand |
+| `kernel.tracking` | Quoi : la table, l'identifiant de la ligne, l'action |
+| `<table>_history` | Le contenu de la ligne après le changement |
+
+Les trois sont reliées par `operation_id`. Ces tables refusent toute modification ou suppression, et une écriture sans auteur connu est refusée.
 
 ## Ajouter un module
 
@@ -94,9 +170,13 @@ Règles à respecter :
 - **Les autres modules** : les déclarer dans `dependencies()` et appeler leurs fonctions publiques, par exemple `crm_accounts::find`, dans la même transaction.
 - **Isolation** : chaque table a une colonne `tenant_id` et appelle `kernel.protect_table`. Sinon, le programme refuse de démarrer.
 - **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise. Toujours inclure `tenant_id` dans les clés étrangères, car PostgreSQL ne leur applique pas l'isolation.
-- **Propriétés personnalisées** : stocker un `schema_id` et une table de valeurs, puis utiliser `crm_schemas::load` et `Definition::validate`, comme `accounts`.
-- **Historique** : chaque changement enregistre un événement avec `events::record`.
-- **Migrations** : ne jamais modifier une migration déjà livrée, en ajouter une nouvelle.
+- **Propriétés personnalisées** : créer une table de valeurs, puis utiliser `crm_schemas::ensure`, `for_target` et `Definition::validate`, comme `accounts`.
+- **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique. Sinon, le programme refuse de démarrer.
+- **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
+- **Personnes** : pour désigner un membre, clé étrangère vers `kernel.memberships (tenant_id, user_id)`.
+- **Événements** : chaque opération enregistre sa raison avec `events::record`.
+- **Anciennes versions** : une colonne ajoutée plus tard est absente des historiques plus anciens, le code qui les relit doit l'accepter.
+- **Migrations** : ne jamais modifier une migration déjà livrée, en ajouter une nouvelle. Pour changer des données, appeler d'abord `kernel.migrate_as_tenant` pour chaque entreprise.
 
 ## Tests
 

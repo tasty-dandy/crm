@@ -2,4 +2,7 @@
 
 mod accounts;
 mod common;
+mod history;
+mod oidc;
 mod schemas;
+mod users;

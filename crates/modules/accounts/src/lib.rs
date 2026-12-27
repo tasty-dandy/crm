@@ -11,10 +11,15 @@ mod routes;
 mod store;
 
 use axum::Router;
-use crm_kernel::{Db, Migration, Module};
+use crm_kernel::{Db, Migration, Module, Permission};
 
 pub use model::{Account, Status};
 pub use store::find;
+
+pub const READ: Permission = Permission::new("accounts.read", "Voir les sociétés");
+pub const WRITE: Permission = Permission::new("accounts.write", "Créer et modifier les sociétés");
+pub const ARCHIVE: Permission =
+    Permission::new("accounts.archive", "Archiver et restaurer les sociétés");
 
 pub struct Accounts;
 
@@ -37,7 +42,19 @@ impl Module for Accounts {
                 version: 2,
                 sql: include_str!("../migrations/0002_extended_values.sql"),
             },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_tracking_and_single_schema.sql"),
+            },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_assigned_user.sql"),
+            },
         ]
+    }
+
+    fn permissions(&self) -> &'static [Permission] {
+        &[READ, WRITE, ARCHIVE]
     }
 
     fn routes(&self) -> Router<Db> {

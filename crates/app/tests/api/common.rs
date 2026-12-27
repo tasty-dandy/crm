@@ -3,7 +3,7 @@
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
-use crm_kernel::auth;
+use crm_kernel::auth::{self, Oidc};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -11,13 +11,17 @@ use tower::ServiceExt;
 pub struct Client {
     pub app: Router,
     pub token: String,
+    /// Tenant worked on, for sessions. API tokens belong to one.
+    pub tenant: Option<String>,
 }
 
 impl Client {
     pub async fn send(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
-        let request = Request::builder()
-            .method(method)
-            .uri(format!("/api{path}"))
+        let mut request = Request::builder().method(method).uri(format!("/api{path}"));
+        if let Some(tenant) = &self.tenant {
+            request = request.header("x-tenant", tenant);
+        }
+        let request = request
             .header("authorization", format!("Bearer {}", self.token))
             .header("content-type", "application/json")
             .body(Body::from(body.to_string()))
@@ -29,6 +33,18 @@ impl Client {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    /// Sends a request that must succeed.
+    pub async fn ok(&self, method: &str, path: &str, body: Value) -> Value {
+        let (status, body) = self.send(method, path, body).await;
+        assert!(status.is_success(), "{method} {path}: {status} {body}");
+        body
+    }
+
+    /// Sends a request and returns only its status.
+    pub async fn status(&self, method: &str, path: &str, body: Value) -> u16 {
+        self.send(method, path, body).await.0.as_u16()
     }
 
     pub async fn get(&self, path: &str) -> (StatusCode, Value) {
@@ -49,9 +65,13 @@ impl Client {
 }
 
 pub async fn app(pool: &PgPool) -> Router {
+    app_with(pool, Oidc::disabled()).await
+}
+
+pub async fn app_with(pool: &PgPool, oidc: Oidc) -> Router {
     let registry = crm_app::registry().unwrap();
     registry.prepare_database(pool).await.unwrap();
-    registry.router(pool.clone())
+    registry.router(pool.clone(), oidc)
 }
 
 pub async fn client(pool: &PgPool, app: &Router, tenant: &str) -> Client {
@@ -60,5 +80,6 @@ pub async fn client(pool: &PgPool, app: &Router, tenant: &str) -> Client {
     Client {
         app: app.clone(),
         token: token.secret,
+        tenant: None,
     }
 }

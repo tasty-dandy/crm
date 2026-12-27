@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 
 use anyhow::Context as _;
 use clap::{Parser, Subcommand};
-use crm_kernel::auth;
+use crm_kernel::auth::{self, Oidc, OidcConfig};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -22,13 +22,32 @@ enum Command {
     Serve {
         #[arg(long, env = "CRM_LISTEN", default_value = "127.0.0.1:3000")]
         listen: SocketAddr,
+        /// Adresse publique du CRM, par exemple https://crm.exemple.fr.
+        /// Active la connexion OpenID Connect, avec CRM_SECRET_KEY
+        #[arg(long, env = "CRM_PUBLIC_URL", requires = "secret_key")]
+        public_url: Option<String>,
+        /// Clé qui chiffre les secrets enregistrés : 64 caractères hexadécimaux
+        #[arg(
+            long,
+            env = "CRM_SECRET_KEY",
+            hide_env_values = true,
+            requires = "public_url"
+        )]
+        secret_key: Option<String>,
+        /// Autorise les services de connexion situés sur le réseau interne
+        #[arg(long, env = "CRM_OIDC_ALLOW_PRIVATE_NETWORK")]
+        oidc_allow_private_network: bool,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant { name: String },
+    /// Invite le premier administrateur d'une entreprise
+    InviteAdmin { tenant_id: Uuid, email: String },
     /// Crée un jeton d'accès pour une entreprise (affiché une seule fois)
     CreateToken { tenant_id: Uuid, label: String },
     /// Désactive un jeton d'accès
-    RevokeToken { id: Uuid },
+    RevokeToken { tenant_id: Uuid, id: Uuid },
+    /// Donne un nouveau mot de passe à une personne et ferme ses sessions
+    ResetPassword { email: String },
 }
 
 #[tokio::main]
@@ -48,10 +67,24 @@ async fn main() -> anyhow::Result<()> {
     registry.prepare_database(&pool).await?;
 
     match cli.command {
-        Command::Serve { listen } => {
+        Command::Serve {
+            listen,
+            public_url,
+            secret_key,
+            oidc_allow_private_network,
+        } => {
+            let oidc = match public_url.zip(secret_key) {
+                Some((public_url, secret_key)) => Oidc::new(OidcConfig {
+                    public_url,
+                    secret_key,
+                    allow_private_network: oidc_allow_private_network,
+                })
+                .context("configuration OpenID Connect invalide")?,
+                None => Oidc::disabled(),
+            };
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
-            axum::serve(listener, registry.router(pool))
+            axum::serve(listener, registry.router(pool, oidc))
                 .with_graceful_shutdown(shutdown())
                 .await?;
         }
@@ -60,7 +93,17 @@ async fn main() -> anyhow::Result<()> {
             let token = auth::create_token(&pool, tenant_id, &label).await?;
             println!("id     {}\njeton  {}", token.id, token.secret);
         }
-        Command::RevokeToken { id } => auth::revoke_token(&pool, id).await?,
+        Command::RevokeToken { tenant_id, id } => auth::revoke_token(&pool, tenant_id, id).await?,
+        Command::InviteAdmin { tenant_id, email } => {
+            let token = auth::invite_administrator(&pool, tenant_id, &email).await?;
+            println!("invitation  {token}");
+        }
+        Command::ResetPassword { email } => {
+            println!(
+                "mot de passe  {}",
+                auth::reset_password(&pool, &email).await?
+            );
+        }
     }
     Ok(())
 }

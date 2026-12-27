@@ -5,12 +5,13 @@ pub mod auth;
 pub mod db;
 mod error;
 pub mod events;
+pub mod history;
 pub mod http;
 mod migrate;
 mod module;
 pub mod text;
 
-pub use auth::Context;
+pub use auth::{Context, Permission, is_active_member};
 pub use db::{Db, TenantTx};
 pub use error::{Error, Result};
 pub use migrate::Migration;

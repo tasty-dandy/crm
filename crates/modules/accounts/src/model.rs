@@ -14,7 +14,7 @@ pub enum Status {
     Inactive,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
 pub struct Account {
     pub id: Uuid,
     pub name: String,
@@ -27,8 +27,8 @@ pub struct Account {
     pub industry: Option<String>,
     /// Group this company belongs to.
     pub parent_id: Option<Uuid>,
-    /// Schema defining the custom properties of this account.
-    pub schema_id: Option<Uuid>,
+    /// Member in charge of this account.
+    pub assigned_user_id: Option<Uuid>,
     /// Incremented by each change, to detect concurrent edits.
     pub version: i32,
     pub created_at: DateTime<Utc>,
@@ -56,13 +56,26 @@ pub struct AccountInput {
     pub phone: Option<String>,
     pub industry: Option<String>,
     pub parent_id: Option<Uuid>,
-    pub schema_id: Option<Uuid>,
+    pub assigned_user_id: Option<Uuid>,
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
 }
 
 impl AccountInput {
+    /// Whether saving this input would leave the account's own fields as is.
+    pub fn matches(&self, account: &Account) -> bool {
+        self.name == account.name
+            && self.status == account.status
+            && self.registration_number == account.registration_number
+            && self.vat_number == account.vat_number
+            && self.website == account.website
+            && self.phone == account.phone
+            && self.industry == account.industry
+            && self.parent_id == account.parent_id
+            && self.assigned_user_id == account.assigned_user_id
+    }
+
     pub fn validated(self) -> Result<Self> {
         Ok(Self {
             name: required("name", self.name)?,
@@ -73,7 +86,7 @@ impl AccountInput {
             phone: optional("phone", self.phone)?,
             industry: optional("industry", self.industry)?,
             parent_id: self.parent_id,
-            schema_id: self.schema_id,
+            assigned_user_id: self.assigned_user_id,
             extended: self.extended,
         })
     }
@@ -88,7 +101,7 @@ pub enum AddressKind {
     Other,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
 pub struct Address {
     pub id: Uuid,
     pub kind: AddressKind,

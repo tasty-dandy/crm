@@ -7,6 +7,8 @@ use uuid::Uuid;
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct Schema {
     pub id: Uuid,
+    /// Type of record it extends; none for a structure nested in others.
+    pub target: Option<String>,
     pub name: String,
     pub created_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,

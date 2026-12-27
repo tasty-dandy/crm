@@ -189,12 +189,15 @@ async fn access_requires_a_live_token(pool: PgPool) {
     let client = Client {
         app: app.clone(),
         token: token.secret,
+        tenant: None,
     };
     assert_eq!(
         client.get("/modules").await,
         (StatusCode::OK, json!(["schemas", "accounts"]))
     );
-    auth::revoke_token(&pool, token.id).await.unwrap();
+    auth::revoke_token(&pool, tenant_id, token.id)
+        .await
+        .unwrap();
     assert_eq!(client.get("/accounts").await.0, StatusCode::UNAUTHORIZED);
 
     let anonymous = Request::get("/api/accounts").body(Body::empty()).unwrap();
@@ -237,7 +240,7 @@ impl Module for Plugin {
             ctx: Context,
             Path(id): Path<uuid::Uuid>,
         ) -> Result<Json<String>> {
-            let mut tx = db.begin(&ctx).await?;
+            let mut tx = db.begin(&ctx, crm_accounts::READ).await?;
             let account = crm_accounts::find(&mut tx, id).await?;
             Ok(Json(account.ok_or(Error::NotFound)?.name))
         }
@@ -254,26 +257,38 @@ async fn another_module_plugs_onto_accounts(pool: PgPool) {
     ])
     .unwrap();
     registry.prepare_database(&pool).await.unwrap();
-    let app = registry.router(pool.clone());
+    let app = registry.router(pool.clone(), auth::Oidc::disabled());
     let client = client(&pool, &app, "Tenant").await;
     let id = client.create("ACME", None).await;
     assert_eq!(client.get(&format!("/plugin/{id}")).await.1, "ACME");
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_module_without_isolation_is_refused(pool: PgPool) {
-    let unsafe_module = Plugin(&[Migration {
+async fn unsafe_modules_are_refused(pool: PgPool) {
+    let refusal = async |migrations| {
+        let registry = Registry::new(vec![
+            Box::new(Plugin(migrations)),
+            Box::new(crm_accounts::Accounts),
+            Box::new(crm_schemas::Schemas),
+        ])
+        .unwrap();
+        registry.prepare_database(&pool).await.unwrap_err()
+    };
+    let leaky = refusal(&[Migration {
         version: 1,
-        sql: "CREATE TABLE plugin.leaky (id int)",
+        sql: "CREATE TABLE plugin.t (id uuid, tenant_id uuid)",
     }]);
-    let registry = Registry::new(vec![
-        Box::new(unsafe_module),
-        Box::new(crm_accounts::Accounts),
-        Box::new(crm_schemas::Schemas),
-    ])
-    .unwrap();
     assert!(matches!(
-        registry.prepare_database(&pool).await,
-        Err(RegistryError::UnprotectedTable { .. })
+        leaky.await,
+        RegistryError::UnprotectedTable { .. }
+    ));
+    let untracked = refusal(&[Migration {
+        version: 1,
+        sql: "CREATE TABLE plugin.t (id uuid, tenant_id uuid);
+              SELECT kernel.protect_table('plugin.t')",
+    }]);
+    assert!(matches!(
+        untracked.await,
+        RegistryError::UntrackedTable { .. }
     ));
 }

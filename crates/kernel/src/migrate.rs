@@ -9,10 +9,24 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
-const KERNEL: &[Migration] = &[Migration {
-    version: 1,
-    sql: include_str!("../migrations/0001_kernel.sql"),
-}];
+const KERNEL: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("../migrations/0001_kernel.sql"),
+    },
+    Migration {
+        version: 2,
+        sql: include_str!("../migrations/0002_tracking.sql"),
+    },
+    Migration {
+        version: 3,
+        sql: include_str!("../migrations/0003_users.sql"),
+    },
+    Migration {
+        version: 4,
+        sql: include_str!("../migrations/0004_tenant_oidc_providers.sql"),
+    },
+];
 
 /// Applies pending migrations, all or nothing. `modules` must be sorted so
 /// that each one comes after its dependencies.
@@ -45,7 +59,7 @@ pub(crate) async fn run(
             .execute(&mut *tx)
             .await?;
         apply(&mut tx, name, migrations).await?;
-        check_isolation(&mut tx, name).await?;
+        check_tables(&mut tx, name).await?;
     }
     tx.commit().await?;
     Ok(())
@@ -86,22 +100,33 @@ async fn apply(
     Ok(())
 }
 
-/// Refuses a module that forgot `kernel.protect_table` on one of its tables.
-async fn check_isolation(
+/// Refuses a module that forgot `kernel.protect_table` or `kernel.track_table`
+/// on one of its tables.
+async fn check_tables(
     tx: &mut Transaction<'static, Postgres>,
     module: &'static str,
 ) -> Result<(), RegistryError> {
-    let unprotected: Option<String> = sqlx::query_scalar(
-        "SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')
-           AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
-         LIMIT 1",
+    let tables: Vec<(String, bool, bool)> = sqlx::query_as(
+        "SELECT c.relname::text,
+                c.relrowsecurity AND c.relforcerowsecurity,
+                -- History tables are append-only instead of being tracked.
+                EXISTS (SELECT FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+                        WHERE t.tgrelid = c.oid AND t.tgenabled <> 'D'
+                          AND t.tgname IN ('track_change', 'append_only')
+                          AND p.pronamespace = 'kernel'::regnamespace)
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')",
     )
     .bind(module)
-    .fetch_optional(&mut **tx)
+    .fetch_all(&mut **tx)
     .await?;
-    match unprotected {
-        Some(table) => Err(RegistryError::UnprotectedTable { module, table }),
-        None => Ok(()),
+    for (table, protected, tracked) in tables {
+        if !protected {
+            return Err(RegistryError::UnprotectedTable { module, table });
+        }
+        if !tracked {
+            return Err(RegistryError::UntrackedTable { module, table });
+        }
     }
+    Ok(())
 }

@@ -1,5 +1,9 @@
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
 use crm_kernel::text::required;
-use crm_kernel::{Error, Result, TenantTx, events};
+use crm_kernel::{Error, Result, TenantTx, events, history};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::Definition;
@@ -7,9 +11,72 @@ use crate::model::{
     Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput, validated_options,
 };
 
-/// Loads a schema of the current tenant, archived or not, and everything
-/// nested in it.
-pub async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Definition>> {
+/// The schema extending a type of record, if the tenant defined one.
+pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Definition>> {
+    match id_for_target(tx, target).await? {
+        Some(id) => load(tx, id).await,
+        None => Ok(None),
+    }
+}
+
+async fn id_for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Uuid>> {
+    Ok(
+        sqlx::query_scalar("SELECT id FROM schemas.schemas WHERE target = $1")
+            .bind(target)
+            .fetch_optional(tx.conn())
+            .await?,
+    )
+}
+
+/// Returns the schema extending a type of record, creating it if needed.
+pub async fn ensure(tx: &mut TenantTx, target: &str, name: &str) -> Result<Schema> {
+    let created: Option<Schema> = sqlx::query_as(
+        "INSERT INTO schemas.schemas (id, target, name) VALUES ($1, $2, $3)
+         ON CONFLICT (tenant_id, target) DO NOTHING RETURNING *",
+    )
+    .bind(Uuid::now_v7())
+    .bind(target)
+    .bind(name)
+    .fetch_optional(tx.conn())
+    .await?;
+    if let Some(schema) = created {
+        events::record(tx, "schema.created", schema.id).await?;
+        return Ok(schema);
+    }
+    Ok(
+        sqlx::query_as("SELECT * FROM schemas.schemas WHERE target = $1")
+            .bind(target)
+            .fetch_one(tx.conn())
+            .await?,
+    )
+}
+
+/// Keys of the properties that were active at the given time, by field id.
+pub async fn active_keys_at(
+    tx: &mut TenantTx,
+    target: &str,
+    at: DateTime<Utc>,
+) -> Result<HashMap<Uuid, String>> {
+    #[derive(Deserialize)]
+    struct PastField {
+        id: Uuid,
+        key: String,
+        archived_at: Option<DateTime<Utc>>,
+    }
+    let Some(schema_id) = id_for_target(tx, target).await? else {
+        return Ok(HashMap::new());
+    };
+    let fields: Vec<PastField> =
+        history::children_at(tx, "schemas.fields", "schema_id", schema_id, at).await?;
+    Ok(fields
+        .into_iter()
+        .filter(|field| field.archived_at.is_none())
+        .map(|field| (field.id, field.key))
+        .collect())
+}
+
+/// Loads a schema and everything nested in it.
+async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Definition>> {
     let Some(schema) = find(tx, id).await? else {
         return Ok(None);
     };
@@ -69,7 +136,7 @@ pub async fn create(tx: &mut TenantTx, input: SchemaInput) -> Result<Schema> {
             .bind(required("name", input.name)?)
             .fetch_one(tx.conn())
             .await?;
-    events::record(tx, "schema.created", schema.id, &schema).await?;
+    events::record(tx, "schema.created", schema.id).await?;
     Ok(schema)
 }
 
@@ -81,12 +148,17 @@ pub async fn rename(tx: &mut TenantTx, id: Uuid, input: SchemaInput) -> Result<S
             .fetch_optional(tx.conn())
             .await?
             .ok_or(Error::NotFound)?;
-    events::record(tx, "schema.updated", id, &schema).await?;
+    events::record(tx, "schema.updated", id).await?;
     Ok(schema)
 }
 
 /// Archives or restores a schema. Does nothing if already in that state.
 pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<Schema> {
+    if archived && get(tx, id).await?.target.is_some() {
+        return Err(Error::Conflict(
+            "ce schéma est celui d'une table : archivez plutôt ses propriétés".to_owned(),
+        ));
+    }
     let changed: Option<Schema> = sqlx::query_as(
         "UPDATE schemas.schemas SET archived_at = CASE WHEN $2 THEN now() END
          WHERE id = $1 AND (archived_at IS NOT NULL) <> $2 RETURNING *",
@@ -103,7 +175,7 @@ pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result
     } else {
         "schema.restored"
     };
-    events::record(tx, kind, id, &schema).await?;
+    events::record(tx, kind, id).await?;
     Ok(schema)
 }
 
@@ -139,7 +211,7 @@ pub async fn add_field(tx: &mut TenantTx, schema_id: Uuid, input: FieldInput) ->
             input.key
         ))
     })?;
-    events::record(tx, "schema.field_added", schema_id, &field).await?;
+    events::record(tx, "schema.field_added", schema_id).await?;
     Ok(field)
 }
 
@@ -189,7 +261,7 @@ pub async fn update_field(
     .bind(input.position)
     .fetch_one(tx.conn())
     .await?;
-    events::record(tx, "schema.field_updated", schema_id, &field).await?;
+    events::record(tx, "schema.field_updated", schema_id).await?;
     Ok(field)
 }
 
@@ -216,6 +288,6 @@ pub async fn set_field_archived(
     } else {
         "schema.field_restored"
     };
-    events::record(tx, kind, schema_id, &field).await?;
+    events::record(tx, kind, schema_id).await?;
     Ok(field)
 }

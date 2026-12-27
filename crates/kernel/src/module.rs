@@ -1,8 +1,11 @@
+use std::sync::Arc;
+
 use axum::routing::get;
 use axum::{Router, middleware};
 use sqlx::PgPool;
 
-use crate::{Db, Migration, auth, http::Json, migrate};
+use crate::auth::{self, Oidc};
+use crate::{Db, Migration, Permission, http::Json, migrate};
 
 /// A functional block of the system. A module owns the database schema that
 /// bears its name and is served under `/api/<name>`.
@@ -20,13 +23,32 @@ pub trait Module: Send + Sync {
 
     fn migrations(&self) -> &'static [Migration];
 
+    /// Permissions that roles can grant, named `<module>.<action>`.
+    fn permissions(&self) -> &'static [Permission] {
+        &[]
+    }
+
     fn routes(&self) -> Router<Db>;
 }
+
+/// Paths used by the kernel under `/api`, and database schemas not available
+/// to modules.
+const RESERVED: [&str; 7] = [
+    "auth",
+    "kernel",
+    "modules",
+    "permissions",
+    "public",
+    "roles",
+    "users",
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegistryError {
     #[error("invalid module name: {0:?}")]
     InvalidName(&'static str),
+    #[error("permission {0:?} is not named after its module")]
+    InvalidPermission(&'static str),
     #[error("module {0} is registered twice")]
     Duplicate(&'static str),
     #[error("module {module} needs module {dependency}, which is not registered")]
@@ -40,6 +62,8 @@ pub enum RegistryError {
     MigrationChanged { module: &'static str, version: i32 },
     #[error("table {module}.{table} is not isolated by tenant: call kernel.protect_table")]
     UnprotectedTable { module: &'static str, table: String },
+    #[error("changes to table {module}.{table} are not tracked: call kernel.track_table")]
+    UntrackedTable { module: &'static str, table: String },
     #[error(
         "the database role bypasses tenant isolation: use a role without SUPERUSER nor BYPASSRLS"
     )]
@@ -67,9 +91,14 @@ impl Registry {
             let name = module.name();
             let well_formed =
                 !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
-            // These schemas are not available to modules.
-            if !well_formed || name == "kernel" || name == "public" || name.starts_with("pg_") {
+            if !well_formed || RESERVED.contains(&name) || name.starts_with("pg_") {
                 return Err(RegistryError::InvalidName(name));
+            }
+            for permission in module.permissions() {
+                let prefix = permission.name().split_once('.').map(|(prefix, _)| prefix);
+                if prefix != Some(name) {
+                    return Err(RegistryError::InvalidPermission(permission.name()));
+                }
             }
             if names[..i].contains(&name) {
                 return Err(RegistryError::Duplicate(name));
@@ -126,11 +155,17 @@ impl Registry {
         .await
     }
 
-    /// The whole HTTP API. Everything under `/api` requires authentication.
-    pub fn router(&self, pool: PgPool) -> Router {
+    /// The whole HTTP API. Everything under `/api` requires authentication,
+    /// except signing in under `/api/auth`.
+    pub fn router(&self, pool: PgPool, oidc: Oidc) -> Router {
         let db = Db::new(pool);
         let names = self.names();
-        let mut api = Router::new().route("/modules", get(async move || Json(names)));
+        let oidc = Arc::new(oidc);
+        let permissions = self.modules.iter().flat_map(|m| m.permissions()).copied();
+        let mut api = Router::new()
+            .route("/modules", get(async move || Json(names)))
+            .merge(auth::member_routes(permissions.collect()))
+            .merge(auth::provider_routes(oidc.clone()));
         for module in &self.modules {
             api = api.nest(&format!("/{}", module.name()), module.routes());
         }
@@ -141,7 +176,8 @@ impl Registry {
         Router::new()
             .route("/health", get(health))
             .nest("/api", api)
-            .with_state(db)
+            .with_state(db.clone())
+            .nest("/api/auth", auth::sign_in_routes(db, oidc))
     }
 }
 
@@ -205,7 +241,7 @@ mod tests {
             registry(vec![Fake("a", &[]), Fake("a", &[])]),
             Err(RegistryError::Duplicate("a"))
         ));
-        for name in ["", "kernel", "pg_x", "a; DROP"] {
+        for name in ["", "kernel", "users", "pg_x", "a; DROP"] {
             assert!(matches!(
                 registry(vec![Fake(name, &[])]),
                 Err(RegistryError::InvalidName(_))
