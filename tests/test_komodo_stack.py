@@ -6,13 +6,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = {"dev": "crm.toml", "uat": "crm-uat.toml"}
+CHANNELS = ["dev", "uat"]
 PREFIXES = {"dev": "CRM_(?!UAT_)", "uat": "CRM_UAT_"}
 COMPOSE = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
 
 
 def stack(channel: str) -> dict:
-    text = (ROOT / "deploy/komodo" / FILES[channel]).read_text(encoding="utf-8")
+    text = (ROOT / "deploy/komodo" / f"{channel}.toml").read_text(encoding="utf-8")
     (only,) = tomllib.loads(text)["stack"]
     return only
 
@@ -25,7 +25,7 @@ def environment(channel: str) -> dict[str, str]:
 
 class KomodoStack(unittest.TestCase):
     def test_compose_and_environment_agree(self) -> None:
-        for channel in FILES:
+        for channel in CHANNELS:
             with self.subTest(channel):
                 provided = set(environment(channel))
                 self.assertLessEqual(set(re.findall(r"\$\{([A-Z0-9_]+):\?", COMPOSE)), provided)
@@ -40,7 +40,7 @@ class KomodoStack(unittest.TestCase):
                         self.assertRegex(value, rf"^\[\[{prefix}[A-Z0-9_]+:(HEX|BASE64)-\d+\]\]$")
 
     def test_public_section_names_existing_keys(self) -> None:
-        for channel in FILES:
+        for channel in CHANNELS:
             with self.subTest(channel):
                 public = stack(channel).get("public", {})
                 self.assertLessEqual(set(public.values()), set(environment(channel)))
