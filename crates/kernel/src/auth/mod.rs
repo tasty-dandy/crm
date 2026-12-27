@@ -26,7 +26,6 @@ pub use operator::{
     revoke_token, set_slug, set_tenant_creator,
 };
 pub(crate) use providers::routes as provider_routes;
-pub use setup::SetupCode;
 pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;
 

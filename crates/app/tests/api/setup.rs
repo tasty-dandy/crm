@@ -1,28 +1,26 @@
 //! First opening of an empty CRM.
 
 use axum::Router;
-use crm_kernel::auth::{self, Oidc, SetupCode};
+use crm_kernel::auth::{self, Oidc};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::common::Client;
 
-async fn empty(pool: &PgPool) -> (Client, String) {
+async fn empty(pool: &PgPool) -> Client {
     let registry = crm_app::registry().unwrap();
     registry.prepare_database(pool).await.unwrap();
-    let code = SetupCode::random();
-    let app: Router = crm_app::router(&registry, pool.clone(), Oidc::disabled(), code.clone());
-    let anonymous = Client {
+    let app: Router = crm_app::router(&registry, pool.clone(), Oidc::disabled());
+    Client {
         app,
         token: String::new(),
         tenant: None,
-    };
-    (anonymous, code.to_string())
+    }
 }
 
-fn account(code: &str) -> Value {
+fn account() -> Value {
     json!({
-        "code": code, "name": "Ada", "email": "Ada@Example.com",
+        "name": "Ada", "email": "Ada@Example.com",
         "password": "a long enough password",
     })
 }
@@ -48,22 +46,18 @@ async fn count(pool: &PgPool, table: &str) -> i64 {
 
 #[sqlx::test(migrations = false)]
 async fn an_account_then_its_company(pool: PgPool) {
-    let (anonymous, code) = empty(&pool).await;
+    let anonymous = empty(&pool).await;
     assert_eq!(needed(&anonymous).await, true);
     let company = json!({ "name": " Norélia " });
     let status = anonymous.status("POST", "/auth/tenants", company.clone());
     assert_eq!(status.await, 401);
 
-    // As it may be typed.
-    let typed = format!(" {} ", code.to_lowercase().replace('-', " "));
-    let session = anonymous.ok("POST", "/auth/setup", account(&typed)).await;
+    let session = anonymous.ok("POST", "/auth/setup", account()).await;
     assert_eq!(session["user"]["email"], "ada@example.com");
     assert_eq!(session["tenants"], json!([]));
     assert_eq!(needed(&anonymous).await, false);
-    // Only once, even with the right code.
-    let again = anonymous
-        .status("POST", "/auth/setup", account(&code))
-        .await;
+    // Only once.
+    let again = anonymous.status("POST", "/auth/setup", account()).await;
     assert_eq!(again, 409);
 
     let mut ada = signed_in(&anonymous, &session);
@@ -87,15 +81,9 @@ async fn an_account_then_its_company(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn a_refused_answer_creates_nothing(pool: PgPool) {
-    let (anonymous, code) = empty(&pool).await;
-    for (field, value) in [
-        ("code", "AAAA-AAAA-AAAA"),
-        ("code", ""),
-        ("name", ""),
-        ("email", "ada"),
-        ("password", "too short"),
-    ] {
-        let mut body = account(&code);
+    let anonymous = empty(&pool).await;
+    for (field, value) in [("name", ""), ("email", "ada"), ("password", "too short")] {
+        let mut body = account();
         body[field] = json!(value);
         let (status, body) = anonymous.send("POST", "/auth/setup", body).await;
         assert_eq!(status, 422, "{field}: {body}");
@@ -103,16 +91,16 @@ async fn a_refused_answer_creates_nothing(pool: PgPool) {
         assert!(message.starts_with(&format!("{field} : ")), "{message}");
     }
     assert_eq!(count(&pool, "kernel.users").await, 0);
-    anonymous.ok("POST", "/auth/setup", account(&code)).await;
+    anonymous.ok("POST", "/auth/setup", account()).await;
 }
 
 #[sqlx::test(migrations = false)]
 async fn twice_at_once_counts_only_once(pool: PgPool) {
-    let (anonymous, code) = empty(&pool).await;
-    let mut other = account(&code);
+    let anonymous = empty(&pool).await;
+    let mut other = account();
     other["email"] = json!("grace@example.com");
     let (first, second) = tokio::join!(
-        anonymous.send("POST", "/auth/setup", account(&code)),
+        anonymous.send("POST", "/auth/setup", account()),
         anonymous.send("POST", "/auth/setup", other),
     );
     let mut answers = [first, second];
@@ -123,18 +111,16 @@ async fn twice_at_once_counts_only_once(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn a_company_made_from_the_command_line_ends_the_setup(pool: PgPool) {
-    let (anonymous, code) = empty(&pool).await;
+    let anonymous = empty(&pool).await;
     auth::create_tenant(&pool, "Norélia", None).await.unwrap();
     assert_eq!(needed(&anonymous).await, false);
-    let status = anonymous
-        .status("POST", "/auth/setup", account(&code))
-        .await;
+    let status = anonymous.status("POST", "/auth/setup", account()).await;
     assert_eq!(status, 409);
 }
 
 #[sqlx::test(migrations = false)]
 async fn creating_a_company_takes_the_right_to(pool: PgPool) {
-    let (anonymous, _) = empty(&pool).await;
+    let anonymous = empty(&pool).await;
     let id = auth::create_tenant(&pool, "Norélia", None)
         .await
         .unwrap()

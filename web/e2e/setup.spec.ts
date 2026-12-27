@@ -7,7 +7,6 @@ const ADDRESS = "127.0.0.1:3101";
 const database = "crm_e2e_setup";
 const url = Object.assign(new URL(DATABASE_URL), { pathname: `/${database}` }).href;
 let server: ChildProcess;
-let code: string;
 
 test.beforeAll(async () => {
   for (const command of [
@@ -20,12 +19,11 @@ test.beforeAll(async () => {
     env: { ...process.env, DATABASE_URL: url, RUST_LOG: "info", NO_COLOR: "1" },
     stdio: ["ignore", "ignore", "pipe"],
   });
-  code = await new Promise((found, failed) => {
+  await new Promise<void>((started, failed) => {
     let logs = "";
     server.stderr!.on("data", (chunk) => {
       logs += chunk;
-      const [, written] = /Code d'installation : (\S+)/.exec(logs) ?? [];
-      if (written && logs.includes("server started")) found(written);
+      if (logs.includes("server started")) started();
     });
     server.on("exit", () => failed(new Error(logs)));
   });
@@ -48,13 +46,14 @@ test("installing an empty CRM", async ({ page, browser }) => {
     await tab.getByLabel("Votre nom").fill("Claire Morvan");
     await tab.getByLabel("E-mail").fill(email);
     await tab.getByLabel("Choisissez un mot de passe").fill(PASSWORD);
-    await tab.getByLabel("Code d'installation").fill("AAAA-AAAA-AAAA");
   }
+  // A refused answer keeps the others.
+  await page.getByLabel("Votre nom").fill(" ");
   await page.getByRole("button", { name: "Créer mon compte" }).click();
-  await expect(page.getByText("Incorrect, copiez le dernier affiché")).toBeVisible();
-  await expect(page.getByLabel("Votre nom")).toHaveValue("Claire Morvan");
+  await expect(page.getByLabel("Votre nom")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("E-mail")).toHaveValue("claire@norelia.test");
 
-  await page.getByLabel("Code d'installation").fill(code);
+  await page.getByLabel("Votre nom").fill("Claire Morvan");
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page.getByRole("heading", { name: "Bonjour Claire" })).toBeVisible();
   // No company yet: nothing to choose.
@@ -77,7 +76,6 @@ test("installing an empty CRM", async ({ page, browser }) => {
   await page.getByRole("button", { name: "Créer l'entreprise" }).click();
   await expect(page).toHaveURL(`http://${ADDRESS}/atelier-brun/societes`);
 
-  await other.getByLabel("Code d'installation").fill(code);
   await other.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(other.getByRole("alert")).toContainText("déjà installé");
   await other.getByRole("button", { name: "Aller à la connexion" }).click();
