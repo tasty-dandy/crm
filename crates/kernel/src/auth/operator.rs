@@ -185,3 +185,17 @@ pub async fn reset_password(pool: &PgPool, email: &str) -> Result<String> {
     tx.commit().await?;
     Ok(new_password)
 }
+
+/// Lets a person create tenants from the screens, or not any more.
+pub async fn set_tenant_creator(pool: &PgPool, email: &str, allowed: bool) -> Result<()> {
+    let updated = sqlx::query("UPDATE kernel.users SET can_create_tenants = $2 WHERE email = $1")
+        .bind(normalized_email(email)?)
+        .bind(allowed)
+        .execute(pool)
+        .await?
+        .rows_affected();
+    if updated == 0 {
+        return Err(Error::NotFound);
+    }
+    Ok(())
+}

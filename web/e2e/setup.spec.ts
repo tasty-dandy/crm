@@ -44,23 +44,41 @@ test("installing an empty CRM", async ({ page, browser }) => {
     [page, "claire@norelia.test"],
     [other, "paul@norelia.test"],
   ] as const) {
-    await tab.getByLabel("Nom de votre entreprise").fill("Norélia");
+    await expect(tab.getByLabel("Nom de l'entreprise")).toHaveCount(0);
     await tab.getByLabel("Votre nom").fill("Claire Morvan");
     await tab.getByLabel("E-mail").fill(email);
     await tab.getByLabel("Choisissez un mot de passe").fill(PASSWORD);
     await tab.getByLabel("Code d'installation").fill("AAAA-AAAA-AAAA");
   }
-  await page.getByRole("button", { name: "Installer le CRM" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page.getByText("Incorrect, copiez le dernier affiché")).toBeVisible();
   await expect(page.getByLabel("Votre nom")).toHaveValue("Claire Morvan");
 
   await page.getByLabel("Code d'installation").fill(code);
-  await page.getByRole("button", { name: "Installer le CRM" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await expect(page.getByRole("heading", { name: "Bonjour Claire" })).toBeVisible();
+  // No company yet: nothing to choose.
+  await expect(page.getByText("Où voulez-vous travailler ?")).toHaveCount(0);
+  await expect(page).toHaveTitle(/^Bienvenue/);
+  // Leaving halfway loses nothing.
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await page.getByLabel("E-mail").fill("claire@norelia.test");
+  await page.getByLabel("Mot de passe", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByLabel("Nom de l'entreprise").fill("Norélia");
+  await page.getByRole("button", { name: "Créer l'entreprise" }).click();
   await expect(page.getByText("Votre premier client vous attend")).toBeVisible();
   await expect(page).toHaveURL(`http://${ADDRESS}/norelia/societes`);
 
+  // Someone with the right may create others.
+  await page.getByRole("link", { name: "Norélia, changer d'entreprise" }).click();
+  await page.getByRole("button", { name: "Créer une entreprise" }).click();
+  await page.getByLabel("Nom de l'entreprise").fill("Atelier Brun");
+  await page.getByRole("button", { name: "Créer l'entreprise" }).click();
+  await expect(page).toHaveURL(`http://${ADDRESS}/atelier-brun/societes`);
+
   await other.getByLabel("Code d'installation").fill(code);
-  await other.getByRole("button", { name: "Installer le CRM" }).click();
+  await other.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(other.getByRole("alert")).toContainText("déjà installé");
   await other.getByRole("button", { name: "Aller à la connexion" }).click();
   await expect(other.getByRole("button", { name: "Se connecter" })).toBeVisible();

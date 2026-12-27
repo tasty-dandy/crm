@@ -13,9 +13,9 @@ import { profileQuery, signInPageQuery } from "./queries.ts";
 /** Remembers the session and who opened it. */
 export function useOpenSession() {
   const queryClient = useQueryClient();
-  return ({ token, user, tenants }: NewSession) => {
+  return ({ token, user, tenants, can_create_tenants }: NewSession) => {
     queryClient.clear();
-    queryClient.setQueryData(profileQuery.queryKey, { user, tenants });
+    queryClient.setQueryData(profileQuery.queryKey, { user, tenants, can_create_tenants });
     openSession(token);
   };
 }

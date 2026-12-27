@@ -2,6 +2,6 @@
 
 export type SetupState = { 
 /**
- * The CRM holds no tenant yet: nobody can sign in.
+ * Nobody can sign in yet.
  */
 needed: boolean, };
