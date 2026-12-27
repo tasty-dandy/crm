@@ -5,6 +5,8 @@ import { ApiError, request } from "../api/client.ts";
 import { openSession } from "../api/session.ts";
 import type { Finished } from "../api/types/Finished.ts";
 import type { FinishInput } from "../api/types/FinishInput.ts";
+import type { ReturnAddress } from "../api/types/ReturnAddress.ts";
+import type { ReturnInput } from "../api/types/ReturnInput.ts";
 import type { SignInPage } from "../api/types/SignInPage.ts";
 import type { StartedFlow } from "../api/types/StartedFlow.ts";
 import type { StartInput } from "../api/types/StartInput.ts";
@@ -13,10 +15,13 @@ import { Button, ErrorNote, Loading, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { profileQuery } from "./queries.ts";
+import { basePath, usePlace } from "./site.ts";
 
 /** What this tab remembers while the person is at the provider. */
 interface PendingFlow {
   flowToken: string;
+  /** Given back by the provider: tells this flow from one left halfway. */
+  state: string | null;
   /** Page that asked to sign in. */
   from: string;
 }
@@ -34,6 +39,7 @@ interface Props {
 }
 
 export function ProviderButtons({ page, verb, invitation }: Props) {
+  const place = usePlace();
   const start = useAction({
     mutationFn: async (providerId: string) => {
       const body: StartInput = {
@@ -43,8 +49,9 @@ export function ProviderButtons({ page, verb, invitation }: Props) {
       };
       const flow = await request<StartedFlow>("POST", "/auth/oidc/start", { body });
       const { pathname, search } = window.location;
-      const from = invitation ? `/${page.slug}` : pathname + search;
-      const pending: PendingFlow = { flowToken: flow.flow_token, from };
+      const from = invitation ? `${basePath(place, page.slug)}/` : pathname + search;
+      const state = new URL(flow.authorization_url).searchParams.get("state");
+      const pending: PendingFlow = { flowToken: flow.flow_token, state, from };
       sessionStorage.setItem(KEY, JSON.stringify(pending));
       window.location.assign(flow.authorization_url);
     },
@@ -64,7 +71,7 @@ export function ProviderButtons({ page, verb, invitation }: Props) {
   );
 }
 
-/** Page where providers send people back. */
+/** Page where providers send people back, always at the general address. */
 export function ProviderReturn() {
   usePageTitle("Connexion");
   const { providerId } = useParams();
@@ -73,13 +80,24 @@ export function ProviderReturn() {
   const queryClient = useQueryClient();
   const state = params.get("state");
   const code = params.get("code");
-  const from = pendingFlow()?.from ?? "/";
+  const pending = pendingFlow();
+  const started = pending?.state === state ? pending : null;
+  const from = started?.from ?? "/";
 
   // A flow can only be finished once: never sent again.
   const finish = useQuery({
     queryKey: ["oidc-return", state],
     queryFn: async () => {
-      const flowToken = pendingFlow()?.flowToken;
+      const flowToken = started?.flowToken;
+      if (state && !flowToken) {
+        // Started at the address of a tenant, which finishes.
+        const asked: ReturnInput = { state };
+        const { origin } = await request<ReturnAddress>("POST", "/auth/oidc/return", { body: asked });
+        if (origin && origin !== window.location.origin) {
+          window.location.replace(origin + window.location.pathname + window.location.search);
+          return null;
+        }
+      }
       if (params.has("error") || !state || !code || !flowToken || !providerId) {
         throw new ApiError(400, "La connexion n'a pas abouti. Recommencez.");
       }

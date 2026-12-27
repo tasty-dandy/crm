@@ -45,8 +45,11 @@ enum Command {
         #[arg(long)]
         slug: Option<String>,
     },
-    /// Change le nom court d'une entreprise. L'ancienne adresse ne marche plus
+    /// Change le nom court d'une entreprise. L'ancienne adresse mène à la nouvelle
     SetSlug { tenant_id: Uuid, slug: String },
+    /// Règle le nom de domaine commun aux entreprises, sans vérifier qu'il mène au CRM.
+    /// Vide, il remet les entreprises à /nom-court
+    SetHost { host: String },
     /// Invite le premier administrateur d'une entreprise
     InviteAdmin { tenant_id: Uuid, email: String },
     /// Crée un jeton d'accès pour une entreprise (affiché une seule fois)
@@ -107,6 +110,7 @@ async fn main() -> anyhow::Result<()> {
             println!("id       {}\nadresse  /{}", tenant.id, tenant.slug);
         }
         Command::SetSlug { tenant_id, slug } => auth::set_slug(&pool, tenant_id, &slug).await?,
+        Command::SetHost { host } => auth::set_host(&pool, &host).await?,
         Command::CreateToken { tenant_id, label } => {
             let token = auth::create_token(&pool, tenant_id, &label).await?;
             println!("id     {}\njeton  {}", token.id, token.secret);

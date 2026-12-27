@@ -1,0 +1,162 @@
+import type { Page } from "@playwright/test";
+import { expect, PASSWORD, test } from "./company.ts";
+import { startEmpty } from "./server.ts";
+
+const PORT = 3102;
+const GENERAL = `http://127.0.0.1:${PORT}`;
+const at = (name: string) => `http://${name}.localhost:${PORT}`;
+let stop: () => void;
+
+// The host is common to the whole CRM: the other tests must not see it change.
+test.beforeAll(async () => {
+  stop = await startEmpty("addresses", `127.0.0.1:${PORT}`, {
+    CRM_PUBLIC_URL: GENERAL,
+    CRM_SECRET_KEY: "ab".repeat(32),
+  });
+});
+
+test.afterAll(() => stop());
+
+async function signIn(page: Page) {
+  await page.getByLabel("E-mail").fill("claire@norelia.test");
+  await page.getByLabel("Mot de passe", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Se connecter" }).click();
+}
+
+async function noOverflow(page: Page) {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { scroll, width } = await page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    width: window.innerWidth,
+  }));
+  expect(scroll).toBeLessThanOrEqual(width);
+  await page.setViewportSize(size);
+}
+
+test("an address of its own for each company", async ({ page, browser }) => {
+  await page.goto(GENERAL);
+  await page.getByLabel("Votre nom").fill("Claire Morvan");
+  await page.getByLabel("E-mail").fill("claire@norelia.test");
+  await page.getByLabel("Choisissez un mot de passe").fill(PASSWORD);
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByLabel("Nom de l'entreprise").fill("Norélia");
+  await page.getByRole("button", { name: "Créer l'entreprise" }).click();
+  await expect(page).toHaveURL(`${GENERAL}/norelia/comptes`);
+
+  // Without host: the name changes, not the address, then the address.
+  await page.getByRole("link", { name: "Réglages" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Norélia Groupe");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" })).toBeVisible();
+  await page.getByLabel("Adresse dans le CRM").fill("admin");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByText("Cette adresse est réservée.")).toBeVisible();
+  await expect(page.getByLabel("Adresse dans le CRM")).toHaveValue("admin");
+  await page.getByRole("button", { name: "Annuler" }).click();
+  await expect(page.getByLabel("Adresse dans le CRM")).toHaveValue("norelia");
+  await page.getByLabel("Adresse dans le CRM").fill("norelia-groupe");
+  await expect(page.getByText(`L'ancienne adresse, 127.0.0.1:${PORT}/norelia,`)).toBeVisible();
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/reglages`);
+  await page.goto(`${GENERAL}/norelia/proprietes`);
+  await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/proprietes`);
+  await expect(page.getByRole("heading", { name: "Propriétés des comptes" })).toBeVisible();
+
+  // The host, from the screen of the global administrator.
+  await page.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" }).click();
+  await page.getByRole("link", { name: "Administrer le CRM" }).click();
+  await expect(page.getByRole("heading", { name: "Adresse du site" })).toBeVisible();
+  await page.getByLabel("Host").fill("crm.invalid");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByText("L'adresse du CRM (CRM_PUBLIC_URL) doit d'abord être en https.")).toBeVisible({
+    timeout: 12_000,
+  });
+  await expect(page.getByLabel("Host")).toHaveValue("crm.invalid");
+  await noOverflow(page);
+  await page.getByLabel("Host").fill("localhost");
+  await page.getByLabel("Noms déjà utilisés").fill("doc, wiki");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
+
+  // The person stays signed in from one address to the other.
+  await page.getByRole("link", { name: "Mes entreprises" }).click();
+  await page.getByRole("link", { name: "Norélia Groupe" }).click();
+  await expect(page).toHaveURL(`${at("norelia-groupe")}/comptes`);
+  await expect(page.getByText("Votre premier client vous attend")).toBeVisible();
+  await page.getByRole("link", { name: "Réglages" }).click();
+  await expect(page).toHaveURL(`${at("norelia-groupe")}/reglages`);
+  await expect(page.getByText(`.localhost`, { exact: true })).toBeVisible();
+  await noOverflow(page);
+
+  // Links made before lead to the same page.
+  for (const former of [`${GENERAL}/norelia/reglages`, `${at("norelia")}/reglages`]) {
+    await page.goto(former);
+    await expect(page).toHaveURL(`${at("norelia-groupe")}/reglages`);
+    await expect(page.getByLabel("Nom", { exact: true })).toHaveValue("Norélia Groupe");
+  }
+
+  // Changing the address from the address itself.
+  await page.getByLabel("Adresse dans le CRM").fill("norelia-france");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page).toHaveURL(`${at("norelia-france")}/reglages`);
+  await expect(page.getByLabel("Adresse dans le CRM")).toHaveValue("norelia-france");
+
+  // Another company, and a page that does not exist.
+  await page.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" }).click();
+  await expect(page).toHaveURL(`${GENERAL}/?choix`);
+  await page.getByRole("button", { name: "Créer une entreprise" }).click();
+  await page.getByLabel("Nom de l'entreprise").fill("Doc");
+  await page.getByRole("button", { name: "Créer l'entreprise" }).click();
+  await expect(page).toHaveURL(`${at("doc-2")}/comptes`);
+  await page.goto(`${at("doc-2")}/nulle-part`);
+  await expect(page.getByRole("heading", { name: "Cette page n'existe pas" })).toBeVisible();
+
+  // A stranger signs in at the address of the company, and stays there.
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await other.goto(`${at("norelia-france")}/proprietes`);
+  await expect(other.getByRole("heading", { name: "Norélia Groupe" })).toBeVisible();
+  await signIn(other);
+  await expect(other.getByRole("heading", { name: "Propriétés des comptes" })).toBeVisible();
+  // Signed in only there: the general address learns it on the way.
+  await other.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" }).click();
+  await expect(other.getByRole("heading", { name: "Bonjour Claire" })).toBeVisible();
+  // Someone else's code, or a link to another site of the host, opens nothing.
+  await other.goto(`${at("doc-2")}/relais#rel_unknown`);
+  await expect(other.getByRole("heading", { name: "Doc" })).toBeVisible();
+  await other.goto(`${GENERAL}/relais?vers=doc&defi=${"0".repeat(64)}`);
+  await expect(other).toHaveURL(`${GENERAL}/`);
+  await context.close();
+
+  // A provider sends people back to the general address, which passes them on.
+  await page.goto(`${at("norelia-france")}/comptes`);
+  await page.evaluate(() => {
+    const pending = { flowToken: "flw_1", state: "state-1", from: "/proprietes" };
+    sessionStorage.setItem("crm.oidc", JSON.stringify(pending));
+  });
+  const origin = at("norelia-france");
+  await page.route("**/api/auth/oidc/return", (route) => route.fulfill({ json: { origin } }));
+  await page.route("**/api/auth/oidc/finish", (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      provider_id: "provider-1",
+      state: "state-1",
+      code: "code-1",
+      flow_token: "flw_1",
+    });
+    return route.fulfill({ json: { linked: true } });
+  });
+  await page.goto(`${GENERAL}/connexion/provider-1?state=state-1&code=code-1`);
+  await expect(page).toHaveURL(`${origin}/proprietes`);
+  await expect(page.getByRole("heading", { name: "Propriétés des comptes" })).toBeVisible();
+
+  // Signing out counts for all the addresses.
+  await page.goto(`${at("norelia-france")}/comptes`);
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await expect(page.getByLabel("E-mail")).toBeVisible();
+  await page.goto(`${GENERAL}/administration`);
+  await expect(page.getByLabel("E-mail")).toBeVisible();
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "Adresse du site" })).toBeVisible();
+});

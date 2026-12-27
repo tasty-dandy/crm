@@ -2,11 +2,12 @@
 //!
 //! A person has one account for all their tenants. They sign in with a
 //! password, or with an OpenID Connect provider declared by a tenant, which
-//! then only opens that tenant. Each request names the tenant it is about. Other software uses API tokens,
-//! which belong to a single tenant.
+//! then only opens that tenant. Each request names the tenant it is about.
+//! Other software uses API tokens, which belong to a single tenant.
 
 mod access;
 mod external;
+mod handoff;
 mod members;
 mod new_tenant;
 mod oidc;
@@ -15,6 +16,8 @@ mod password;
 mod providers;
 mod setup;
 mod sign_in;
+mod site;
+mod tenant;
 
 pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
@@ -28,6 +31,7 @@ pub use operator::{
 pub(crate) use providers::routes as provider_routes;
 pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;
+pub use site::set_host;
 
 use sha2::{Digest, Sha256};
 

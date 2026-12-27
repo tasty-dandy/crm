@@ -21,6 +21,7 @@ use openidconnect::{
 };
 use uuid::Uuid;
 
+use super::site::GeneralAddress;
 use crate::{Error, Result};
 
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
@@ -115,6 +116,13 @@ impl Oidc {
                 allow_private_network: config.allow_private_network,
             },
         })))
+    }
+
+    pub(super) fn general_address(&self) -> Option<GeneralAddress<'_>> {
+        self.0.as_ref().map(|service| GeneralAddress {
+            url: &service.public_url,
+            allow_private_network: service.http.allow_private_network,
+        })
     }
 
     pub(super) fn service(&self) -> Result<&Service> {
@@ -315,7 +323,7 @@ impl<'c> AsyncHttpClient<'c> for Http {
 
 /// Resolves names to public addresses only. Checking here, on the addresses
 /// that are really used, leaves no time to change them after the check.
-struct PublicOnly;
+pub(super) struct PublicOnly;
 
 impl Resolve for PublicOnly {
     fn resolve(&self, name: Name) -> Resolving {

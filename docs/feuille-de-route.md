@@ -146,7 +146,7 @@ Trois niveaux, reliés par un même numéro d'opération :
 - **Style** : ludique et bleu, avec des formes arrondies. Une couleur par secteur et par responsable, des confettis quand un prospect devient client.
 - **Après un enregistrement** : on reste sur la fiche.
 - **Sans le droit de modifier** : les boutons restent visibles mais grisés, avec une explication.
-- **Connexion** : une adresse par entreprise, comme `/norelia`.
+- **Connexion** : une adresse par entreprise, comme `/norelia`, ou `norelia.yoops.org` quand un host commun est réglé.
 - **Deux personnes sur la même fiche** : la seconde voit ce qui a changé et garde sa saisie, rien n'est écrasé.
 
 **Reste à dessiner** : les écrans d'administration (membres, rôles, services de connexion) et le choix du groupe d'une société. Ils passent encore par l'API.

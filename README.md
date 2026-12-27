@@ -42,7 +42,18 @@ En ligne de commande : `create-tenant "Mon entreprise"`, puis `invite-admin <id-
 
 Pour installer le CRM ailleurs, `cargo build --release` donne un seul fichier, `target/release/crm`, qui contient aussi les écrans.
 
-Chaque entreprise a un nom court dans l'adresse, par exemple `/norelia`. Il est tiré de son nom, ou choisi avec `--slug`. `set-slug <entreprise> <nom-court>` le change ; l'ancienne adresse ne marche alors plus.
+Chaque entreprise a un nom court dans l'adresse, par exemple `/norelia`. Il est tiré de son nom, ou choisi avec `--slug`. Son administrateur le change dans « Réglages », ou la commande `set-slug <entreprise> <nom-court>`. L'ancienne adresse mène à la nouvelle.
+
+### Une adresse par entreprise
+
+La personne qui installe le CRM peut régler un host commun, par exemple `yoops.org`, depuis « Administrer le CRM ». Chaque entreprise a alors sa propre adresse : `norelia.yoops.org`.
+
+- **Avant** : faire pointer `*.yoops.org` vers le CRM, avec un certificat qui couvre ces adresses. Le CRM le vérifie en s'appelant lui-même, et refuse le host sinon.
+- **Adresse générale** : `CRM_PUBLIC_URL`, en https, est nécessaire et continue de marcher. C'est là que se trouvent l'administration et le retour des services de connexion.
+- **Autres sites du même host** : indiquer leurs noms, pour qu'aucune entreprise ne les prenne.
+- **Un host par CRM** : deux CRM ne peuvent pas partager le même.
+- **En secours** : `set-host <host>` règle le host sans vérification, `set-host ""` le retire.
+- **Session** : le navigateur garde une session par adresse. Le CRM la transmet de l'une à l'autre avec un code à usage unique, et se déconnecter ferme toutes ces sessions. Aucun cookie n'est partagé avec les autres sites du host.
 
 Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entreprise> <jeton>` pour relier un autre logiciel, `reset-password <e-mail>` pour quelqu'un qui a perdu son mot de passe.
 
@@ -64,6 +75,10 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel |
 | `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |
 | `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
+| `GET /api/auth/site` | Host commun et adresse générale, sans jeton |
+| `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Demande le droit de créer des entreprises |
+| `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
+| `PUT /api/tenant` | Changer le `name` et le `slug` de l'entreprise. Réservé à ses administrateurs |
 | `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |
 | `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un accès : `role_id`, `active` |
 | `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `role_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
@@ -100,6 +115,7 @@ Appels pour se connecter :
 | `GET /api/auth/tenants/{nom-court}` | Page de connexion d'une entreprise, sans jeton : `id`, `name` et services proposés (`providers`) |
 | `POST /api/auth/oidc/start` | Commencer : `tenant_id`, `provider_id`, et `invitation` pour rejoindre l'entreprise. Donne l'adresse où envoyer la personne et un `flow_token` à garder dans le navigateur |
 | `POST /api/auth/oidc/link` | Lier un service à son compte, une fois connecté : `tenant_id`, `provider_id` |
+| `POST /api/auth/oidc/return` | Savoir à quelle adresse la connexion a commencé : `state` |
 | `POST /api/auth/oidc/finish` | Terminer, au retour sur `/connexion/<provider_id>` : `provider_id`, `state`, `code`, `flow_token` |
 
 Une entreprise pourrait déclarer un service malveillant, qui se ferait passer pour n'importe qui. Pour cette raison :

@@ -69,7 +69,7 @@ pub(super) async fn insert_tenant(
     })
 }
 
-/// Changes the address of a tenant. Links to the former one stop working.
+/// Changes the address of a tenant. The former one leads to it.
 pub async fn set_slug(pool: &PgPool, tenant_id: Uuid, slug: &str) -> Result<()> {
     let mut tx = begin(pool, tenant_id).await?;
     let updated = sqlx::query("UPDATE kernel.tenants SET slug = $2 WHERE id = $1")
@@ -87,17 +87,15 @@ pub async fn set_slug(pool: &PgPool, tenant_id: Uuid, slug: &str) -> Result<()> 
 }
 
 /// The database holds the rules on slugs; this explains which one was broken.
-fn slug_error(error: sqlx::Error) -> Error {
+pub(super) fn slug_error(error: sqlx::Error) -> Error {
     match error.as_database_error().and_then(|e| e.constraint()) {
         Some("tenants_slug_key") => {
-            Error::Conflict("ce nom court est déjà pris par une autre entreprise".to_owned())
+            Error::Conflict("slug : cette adresse est déjà prise".to_owned())
         }
-        Some("tenants_slug_reserved") => {
-            Error::invalid("ce nom court est réservé au fonctionnement du CRM")
+        Some("tenants_slug_reserved") => Error::invalid("slug : cette adresse est réservée"),
+        Some("tenants_slug_format") => {
+            Error::invalid("slug : 2 à 40 caractères, minuscules sans accent, chiffres et tirets")
         }
-        Some("tenants_slug_format") => Error::invalid(
-            "nom court : 2 à 40 caractères, minuscules sans accent, chiffres et tirets",
-        ),
         _ => error.into(),
     }
 }
