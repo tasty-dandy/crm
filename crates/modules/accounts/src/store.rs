@@ -30,6 +30,7 @@ pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Account> {
 pub struct Filter {
     pub search: Option<String>,
     pub status: Option<Status>,
+    pub assigned_user_id: Option<Uuid>,
     pub archived: bool,
     pub limit: i64,
     pub offset: i64,
@@ -41,19 +42,22 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Account>, i
          WHERE ($1::text IS NULL OR strpos(lower(name), lower($1)) > 0
                 OR strpos(lower(registration_number), lower($1)) > 0)
            AND ($2::text IS NULL OR status = $2)
-           AND (archived_at IS NOT NULL) = $3";
+           AND (archived_at IS NOT NULL) = $3
+           AND ($4::uuid IS NULL OR assigned_user_id = $4)";
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {MATCHES}")))
         .bind(&filter.search)
         .bind(filter.status)
         .bind(filter.archived)
+        .bind(filter.assigned_user_id)
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT * {MATCHES} ORDER BY lower(name), id LIMIT $4 OFFSET $5"
+        "SELECT * {MATCHES} ORDER BY lower(name), id LIMIT $5 OFFSET $6"
     )))
     .bind(&filter.search)
     .bind(filter.status)
     .bind(filter.archived)
+    .bind(filter.assigned_user_id)
     .bind(filter.limit)
     .bind(filter.offset)
     .fetch_all(tx.conn())
@@ -65,12 +69,14 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     let input = input.validated()?;
     let id = Uuid::now_v7();
     check_parent(tx, id, input.parent_id).await?;
+    check_assigned_user(tx, input.assigned_user_id, None).await?;
     let definition = crm_schemas::for_target(tx, TARGET).await?;
     let extended = validate_extended(definition.as_ref(), &input.extended, &Map::new())?;
     let account: Account = sqlx::query_as(
         "INSERT INTO accounts.accounts
-             (id, name, status, registration_number, vat_number, website, phone, industry, parent_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
+             (id, name, status, registration_number, vat_number, website, phone, industry, parent_id,
+              assigned_user_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *",
     )
     .bind(id)
     .bind(input.name)
@@ -81,6 +87,7 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     .bind(input.phone)
     .bind(input.industry)
     .bind(input.parent_id)
+    .bind(input.assigned_user_id)
     .fetch_one(tx.conn())
     .await?;
     save_extended(tx, id, definition.as_ref(), &extended, &Map::new()).await?;
@@ -104,6 +111,7 @@ pub async fn update(
         return Err(conflict());
     }
     check_parent(tx, id, input.parent_id).await?;
+    check_assigned_user(tx, input.assigned_user_id, before.assigned_user_id).await?;
     let definition = crm_schemas::for_target(tx, TARGET).await?;
     let current = extended(tx, id, definition.as_ref()).await?;
     let extended = validate_extended(definition.as_ref(), &input.extended, &current)?;
@@ -117,7 +125,7 @@ pub async fn update(
     let account: Account = sqlx::query_as(
         "UPDATE accounts.accounts
          SET name = $3, status = $4, registration_number = $5, vat_number = $6, website = $7,
-             phone = $8, industry = $9, parent_id = $10,
+             phone = $8, industry = $9, parent_id = $10, assigned_user_id = $11,
              version = version + 1, updated_at = now()
          WHERE id = $1 AND version = $2 RETURNING *",
     )
@@ -131,6 +139,7 @@ pub async fn update(
     .bind(input.phone)
     .bind(input.industry)
     .bind(input.parent_id)
+    .bind(input.assigned_user_id)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(conflict)?;
@@ -274,6 +283,21 @@ async fn save_extended(
         .await?;
     }
     Ok(())
+}
+
+/// Only an active member can be put in charge. Someone who left stays in
+/// charge of their accounts until these are given to someone else.
+async fn check_assigned_user(
+    tx: &mut TenantTx,
+    user_id: Option<Uuid>,
+    current: Option<Uuid>,
+) -> Result<()> {
+    match user_id {
+        Some(id) if user_id != current && !crm_kernel::is_active_member(tx, id).await? => Err(
+            Error::invalid("assigned_user_id : utilisateur introuvable ou désactivé"),
+        ),
+        _ => Ok(()),
+    }
 }
 
 /// The parent must exist and not be the account itself or one of its

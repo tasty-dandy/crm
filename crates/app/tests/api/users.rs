@@ -1,0 +1,316 @@
+//! Signing in, invitations, roles and permissions.
+
+use axum::Router;
+use crm_kernel::auth;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::common::{Client, app, client};
+
+const PASSWORD: &str = "a long enough password";
+
+/// Calls made before signing in.
+fn anonymous(app: &Router) -> Client {
+    Client {
+        app: app.clone(),
+        token: String::new(),
+        tenant: None,
+    }
+}
+
+async fn accept(app: &Router, token: &str, name: &str) -> (u16, Value) {
+    let body = json!({ "token": token, "password": PASSWORD, "name": name });
+    let (status, body) = anonymous(app).send("POST", "/auth/invitation", body).await;
+    (status.as_u16(), body)
+}
+
+fn member(app: &Router, session: &Value, tenant: Uuid) -> Client {
+    Client {
+        app: app.clone(),
+        token: session["token"].as_str().unwrap().to_owned(),
+        tenant: Some(tenant.to_string()),
+    }
+}
+
+/// A tenant and its first administrator.
+async fn tenant(pool: &PgPool, app: &Router, name: &str, email: &str) -> (Uuid, Client) {
+    let id = auth::create_tenant(pool, name).await.unwrap();
+    let token = auth::invite_administrator(pool, id, email).await.unwrap();
+    let (status, session) = accept(app, &token, "Ada").await;
+    assert_eq!(status, 200, "{session}");
+    (id, member(app, &session, id))
+}
+
+async fn invite(admin: &Client, email: &str, role: &Value) -> String {
+    let body = json!({ "email": email, "role_id": role["id"] });
+    let invitation = admin.ok("POST", "/users/invitations", body).await;
+    invitation["token"].as_str().unwrap().to_owned()
+}
+
+async fn login(app: &Router, email: &str, password: &str) -> (u16, Value) {
+    let body = json!({ "email": email, "password": password });
+    let (status, body) = anonymous(app).send("POST", "/auth/login", body).await;
+    (status.as_u16(), body)
+}
+
+#[sqlx::test(migrations = false)]
+async fn changes_carry_the_name_of_the_person(pool: PgPool) {
+    let app = app(&pool).await;
+    let (tenant_id, _) = tenant(&pool, &app, "Tenant", "Ada@Example.com ").await;
+
+    let (status, session) = login(&app, "ada@example.COM", PASSWORD).await;
+    assert_eq!(status, 200);
+    assert_eq!(session["user"]["name"], "Ada");
+    assert_eq!(session["tenants"][0]["name"], "Tenant");
+
+    let ada = member(&app, &session, tenant_id);
+    let id = ada.create("ACME", None).await;
+    let history = ada.get(&format!("/accounts/{id}/history")).await.1;
+    assert_eq!(history[0]["actor_name"], "Ada");
+    assert_eq!(
+        history[0]["actor"],
+        format!("user:{}", session["user"]["id"].as_str().unwrap())
+    );
+
+    assert_eq!(ada.status("POST", "/auth/logout", Value::Null).await, 204);
+    assert_eq!(ada.status("GET", "/accounts", Value::Null).await, 401);
+}
+
+#[sqlx::test(migrations = false)]
+async fn roles_limit_what_members_can_do(pool: PgPool) {
+    let app = app(&pool).await;
+    let (tenant_id, admin) = tenant(&pool, &app, "Tenant", "ada@example.com").await;
+    let id = admin.create("ACME", None).await;
+
+    let unknown = json!({ "name": "Sales", "permissions": ["accounts.fly"] });
+    assert_eq!(admin.status("POST", "/roles", unknown).await, 422);
+    let reader = json!({ "name": "Reader", "permissions": ["accounts.read"] });
+    let role = admin.ok("POST", "/roles", reader.clone()).await;
+    assert_eq!(admin.status("POST", "/roles", reader).await, 409);
+
+    let token = invite(&admin, "bob@example.com", &role).await;
+    let bob = member(&app, &accept(&app, &token, "Bob").await.1, tenant_id);
+    let account = json!({ "name": "New", "status": "prospect" });
+    let path = format!("/accounts/{id}");
+    assert_eq!(bob.status("GET", &path, Value::Null).await, 200);
+    assert_eq!(bob.status("GET", "/users", Value::Null).await, 200);
+    for (method, path, body) in [
+        ("POST", "/accounts".to_owned(), account.clone()),
+        ("POST", format!("{path}/archive"), Value::Null),
+        ("PUT", "/accounts/schema".to_owned(), Value::Null),
+        ("POST", "/schemas".to_owned(), json!({ "name": "x" })),
+        (
+            "POST",
+            "/roles".to_owned(),
+            json!({ "name": "x", "permissions": [] }),
+        ),
+        ("GET", "/users/invitations".to_owned(), Value::Null),
+    ] {
+        assert_eq!(
+            bob.status(method, &path, body).await,
+            403,
+            "{method} {path}"
+        );
+    }
+
+    // A change of role applies at once.
+    let role_path = format!("/roles/{}", role["id"].as_str().unwrap());
+    let writer = json!({ "name": "Sales", "permissions": ["accounts.read", "accounts.write"] });
+    admin.ok("PUT", &role_path, writer).await;
+    assert_eq!(bob.status("POST", "/accounts", account).await, 201);
+
+    // So does a removal.
+    let users = admin.get("/users").await.1;
+    let find = |name: &str| {
+        let users = users.as_array().unwrap();
+        users.iter().find(|u| u["name"] == name).unwrap().clone()
+    };
+    let bob_path = format!("/users/{}", find("Bob")["id"].as_str().unwrap());
+    let removed = json!({ "role_id": role["id"], "active": false });
+    admin.ok("PUT", &bob_path, removed.clone()).await;
+    assert_eq!(bob.status("GET", "/accounts", Value::Null).await, 403);
+    assert_eq!(bob.get("/auth/me").await.1["tenants"], json!([]));
+
+    // The last administrator cannot be removed, nor demoted.
+    let ada_path = format!("/users/{}", find("Ada")["id"].as_str().unwrap());
+    assert_eq!(admin.status("PUT", &ada_path, removed).await, 409);
+    let demoted = json!({ "role_id": role["id"], "active": true });
+    assert_eq!(admin.status("PUT", &ada_path, demoted).await, 409);
+    // The administrator role cannot be weakened.
+    let admin_role = format!("/roles/{}", find("Ada")["role_id"].as_str().unwrap());
+    let weakened = json!({ "name": "x", "permissions": [] });
+    assert_eq!(admin.status("PUT", &admin_role, weakened).await, 404);
+}
+
+#[sqlx::test(migrations = false)]
+async fn one_person_works_with_several_tenants(pool: PgPool) {
+    let app = app(&pool).await;
+    let (first, ada) = tenant(&pool, &app, "First", "ada@example.com").await;
+    let (second, eve) = tenant(&pool, &app, "Second", "eve@example.com").await;
+    let id = ada.create("ACME", None).await;
+
+    // Not a member yet: nothing is visible, whatever tenant is asked.
+    let mut elsewhere = member(&app, &json!({ "token": ada.token }), second);
+    assert_eq!(elsewhere.status("GET", "/accounts", Value::Null).await, 403);
+    elsewhere.tenant = None;
+    assert_eq!(elsewhere.status("GET", "/accounts", Value::Null).await, 422);
+
+    let role = eve.get("/roles").await.1[0].clone();
+    let token = invite(&eve, "ada@example.com", &role).await;
+    // The account exists: its own password is needed, not a new one.
+    let wrong = json!({ "token": token, "password": "another long password", "name": "X" });
+    let guest = anonymous(&app);
+    assert_eq!(guest.status("POST", "/auth/invitation", wrong).await, 403);
+    let (status, session) = accept(&app, &token, "ignored").await;
+    assert_eq!(status, 200, "{session}");
+    assert_eq!(session["user"]["name"], "Ada");
+    assert_eq!(session["tenants"].as_array().unwrap().len(), 2);
+
+    let in_second = member(&app, &session, second);
+    assert_eq!(in_second.get("/accounts").await.1["total"], 0);
+    let path = format!("/accounts/{id}");
+    assert_eq!(in_second.status("GET", &path, Value::Null).await, 404);
+    let in_first = member(&app, &session, first);
+    assert_eq!(in_first.status("GET", &path, Value::Null).await, 200);
+
+    // Members and roles of the other tenant stay out of reach.
+    assert_eq!(ada.get("/users").await.1.as_array().unwrap().len(), 1);
+    let eve_id = eve.get("/auth/me").await.1["user"]["id"].clone();
+    let user_path = format!("/users/{}", eve_id.as_str().unwrap());
+    let own_role = ada.get("/roles").await.1[0]["id"].clone();
+    let update = json!({ "role_id": own_role, "active": false });
+    assert_eq!(ada.status("PUT", &user_path, update).await, 404);
+    let foreign = json!({ "email": "x@example.com", "role_id": role["id"] });
+    assert_eq!(ada.status("POST", "/users/invitations", foreign).await, 422);
+
+    // An API token belongs to a single tenant.
+    let mut software = client(&pool, &app, "Third").await;
+    software.tenant = Some(first.to_string());
+    assert_eq!(software.status("GET", "/accounts", Value::Null).await, 403);
+}
+
+#[sqlx::test(migrations = false)]
+async fn invitations_work_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let (_, admin) = tenant(&pool, &app, "Tenant", "ada@example.com").await;
+    let role = admin.get("/roles").await.1[0].clone();
+
+    let token = invite(&admin, "bob@example.com", &role).await;
+    let second_link = invite(&admin, "bob@example.com", &role).await;
+    let short = json!({ "token": token, "password": "short", "name": "Bob" });
+    let guest = anonymous(&app);
+    assert_eq!(guest.status("POST", "/auth/invitation", short).await, 422);
+    assert_eq!(accept(&app, &token, "Bob").await.0, 200);
+    assert_eq!(accept(&app, &token, "Bob").await.0, 422);
+    // Another link for an active member changes nothing.
+    assert_eq!(accept(&app, &second_link, "Bob").await.0, 409);
+    let again = json!({ "email": "bob@example.com", "role_id": role["id"] });
+    assert_eq!(admin.status("POST", "/users/invitations", again).await, 409);
+
+    let token = invite(&admin, "cid@example.com", &role).await;
+    let pending = admin.get("/users/invitations").await.1;
+    let pending = pending.as_array().unwrap();
+    let cid = pending.iter().find(|i| i["email"] == "cid@example.com");
+    assert!(cid.unwrap().get("token_hash").is_none());
+    let path = format!(
+        "/users/invitations/{}",
+        cid.unwrap()["id"].as_str().unwrap()
+    );
+    assert_eq!(admin.status("DELETE", &path, Value::Null).await, 204);
+    assert_eq!(accept(&app, &token, "Cid").await.0, 422);
+}
+
+#[sqlx::test(migrations = false)]
+async fn passwords_can_be_changed_but_not_guessed(pool: PgPool) {
+    let app = app(&pool).await;
+    let (_, ada) = tenant(&pool, &app, "Tenant", "ada@example.com").await;
+    let other = login(&app, "ada@example.com", PASSWORD).await.1;
+
+    let new = "an even longer password";
+    let wrong = json!({ "current": "not my password", "new": new });
+    assert_eq!(ada.status("PUT", "/auth/password", wrong).await, 403);
+    let change = json!({ "current": PASSWORD, "new": new });
+    assert_eq!(ada.status("PUT", "/auth/password", change).await, 204);
+    // The other sessions are closed.
+    let mut other_client = anonymous(&app);
+    other_client.token = other["token"].as_str().unwrap().to_owned();
+    assert_eq!(
+        other_client.status("GET", "/auth/me", Value::Null).await,
+        401
+    );
+    assert_eq!(ada.status("GET", "/auth/me", Value::Null).await, 200);
+    assert_eq!(login(&app, "ada@example.com", PASSWORD).await.0, 403);
+
+    let reset = auth::reset_password(&pool, "ada@example.com")
+        .await
+        .unwrap();
+    assert_eq!(ada.status("GET", "/auth/me", Value::Null).await, 401);
+    assert_eq!(login(&app, "ada@example.com", &reset).await.0, 200);
+
+    // Known or not, an address gives the same answers.
+    let known = login(&app, "ada@example.com", "wrong").await;
+    assert_eq!(login(&app, "nobody@example.com", "wrong").await, known);
+    for _ in 0..9 {
+        assert_eq!(login(&app, "ada@example.com", "wrong").await.0, 403);
+    }
+    assert_eq!(login(&app, "ada@example.com", &reset).await.0, 429);
+}
+
+#[sqlx::test(migrations = false)]
+async fn accounts_have_a_member_in_charge(pool: PgPool) {
+    let app = app(&pool).await;
+    let (_, admin) = tenant(&pool, &app, "Tenant", "ada@example.com").await;
+    let (_, stranger) = tenant(&pool, &app, "Other", "eve@example.com").await;
+    let role = admin.get("/roles").await.1[0].clone();
+    let token = invite(&admin, "bob@example.com", &role).await;
+    let bob = accept(&app, &token, "Bob").await.1["user"]["id"].clone();
+    let eve = stranger.get("/auth/me").await.1["user"]["id"].clone();
+
+    let account =
+        |user: &Value| json!({ "name": "ACME", "status": "customer", "assigned_user_id": user });
+    assert_eq!(admin.status("POST", "/accounts", account(&eve)).await, 422);
+    let created = admin.ok("POST", "/accounts", account(&bob)).await;
+    assert_eq!(created["assigned_user_id"], bob);
+    admin.create("Nobody's", None).await;
+    let filter = format!("/accounts?assigned_user_id={}", bob.as_str().unwrap());
+    assert_eq!(admin.get(&filter).await.1["total"], 1);
+
+    // Bob leaves: the account can still be edited, but not given to them.
+    let removed = json!({ "role_id": role["id"], "active": false });
+    let bob_path = format!("/users/{}", bob.as_str().unwrap());
+    admin.ok("PUT", &bob_path, removed).await;
+    assert_eq!(admin.status("POST", "/accounts", account(&bob)).await, 422);
+    let mut renamed = account(&bob);
+    renamed["name"] = json!("ACME 2");
+    let path = format!("/accounts/{}", created["id"].as_str().unwrap());
+    let update = json!({ "version": 1, "account": renamed });
+    assert_eq!(admin.ok("PUT", &path, update).await["version"], 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn changes_of_access_are_tracked(pool: PgPool) {
+    let app = app(&pool).await;
+    let (tenant_id, _) = tenant(&pool, &app, "Tenant", "ada@example.com").await;
+    auth::create_token(&pool, tenant_id, "test").await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant_id.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT table_name FROM kernel.tracking ORDER BY table_name")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(
+        tables,
+        [
+            "kernel.api_tokens",
+            "kernel.invitations",
+            "kernel.memberships",
+            "kernel.roles"
+        ]
+    );
+}

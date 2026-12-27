@@ -17,7 +17,7 @@ Ces deux logiciels sont sous licences AGPL et GPL, le nôtre sous licence MIT : 
 
 **Ce qu'on retient**
 
-- **De Dolibarr** : chaque module déclare ses propres droits d'accès. C'est à ajouter à notre contrat de module (étape 2).
+- **De Dolibarr** : chaque module déclare ses propres droits d'accès. C'est repris dans notre contrat de module.
 - **D'EspoCRM** : les droits à trois niveaux, « tout / mon équipe / mes fiches ».
 - **Des deux** : un seul schéma de propriétés par type d'objet.
 
@@ -37,12 +37,15 @@ EspoCRM relie des utilisateurs, des équipes et des rôles. Dolibarr utilise des
 |---|---|
 | `users` | La personne : nom, e-mail (unique), mot de passe chiffré |
 | `memberships` | Son accès à une entreprise : rôle, actif ou non |
-| `roles` | Les droits, par module : lire, créer, modifier, archiver |
+| `roles` | Les droits déclarés par les modules, par exemple : voir, modifier, archiver les sociétés |
+| `invitations` | Les accès proposés, pas encore acceptés |
+| `user_identities` | Les comptes externes (OpenID Connect) liés à la personne |
 | `sessions` | Les connexions ouvertes, qu'on peut couper |
 
 Un comptable externe, par exemple, suit ainsi plusieurs entreprises avec un seul compte.
 
-- `users` est la seule table commune à toutes les entreprises. Elle appartient donc au noyau, comme les jetons d'accès.
+- Connexion par e-mail et mot de passe, ou avec un service externe (OpenID Connect).
+- La personne, ses connexions et ses comptes externes sont communs à toutes les entreprises. Ces tables appartiennent donc au noyau.
 - Les équipes, et le niveau « mon équipe », viendront quand le besoin apparaîtra.
 - Les jetons d'API restent, pour les connexions entre logiciels.
 
@@ -122,7 +125,7 @@ Trois niveaux, reliés par un même numéro d'opération :
 |---|---|---|---|
 | ✅ | **Socle** | Noyau, isolation, Account, propriétés personnalisées | Fait |
 | ✅ | **Étape 1 : suivi et schéma par table** | `tracking`, tables d'historique, un seul schéma par table et par entreprise | On peut afficher une fiche telle qu'elle était à une date donnée |
-| 2 | **Utilisateurs** | Personnes, accès, rôles, connexion, droits déclarés par module. Responsable sur Account. Suivi étendu aux tables du noyau (accès, jetons) | Chaque changement porte le nom d'une vraie personne |
+| ✅ | **Étape 2 : utilisateurs** | Personnes, accès, rôles, connexion par mot de passe ou OpenID Connect, droits déclarés par module. Responsable sur Account. Suivi étendu aux tables du noyau (accès, jetons) | Chaque changement porte le nom d'une vraie personne |
 | 3 | **Premiers écrans** | Connexion, liste et fiche des sociétés, historique, réglage des propriétés | Le CRM s'utilise sans passer par l'API |
 | 4 | **Contacts** | Contacts, liens avec les sociétés et rôles, effacement RGPD | Une société affiche ses contacts |
 | 5 | **Opportunités** | Pipelines, étapes, montants, tableau de suivi | On voit les ventes en cours et leur montant |
@@ -136,4 +139,4 @@ Trois niveaux, reliés par un même numéro d'opération :
 - **Les leads en dernier** : leur conversion crée une société, un contact et une opportunité, qui doivent déjà exister.
 - À partir de l'étape 4, chaque bloc est livré avec ses écrans.
 
-**Pas encore étudié** : le dessin des écrans, l'envoi d'e-mails (invitations, mot de passe oublié), la durée de conservation de l'historique, l'hébergement et les sauvegardes.
+**Pas encore étudié** : le dessin des écrans, l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, un service de connexion propre à chaque entreprise, la durée de conservation de l'historique, l'hébergement et les sauvegardes.

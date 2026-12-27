@@ -16,6 +16,8 @@ pub struct Event {
     pub operation_id: Uuid,
     pub occurred_at: DateTime<Utc>,
     pub actor: String,
+    /// Name of the person, when the actor is one.
+    pub actor_name: Option<String>,
     pub kind: String,
     /// Rows changed by the same operation, in order.
     #[sqlx(skip)]
@@ -51,8 +53,9 @@ pub async fn record(tx: &mut TenantTx, kind: &str, entity_id: Uuid) -> Result<()
 /// Latest events of a record, newest first.
 pub async fn history(tx: &mut TenantTx, entity_id: Uuid, limit: i64) -> Result<Vec<Event>> {
     let mut events: Vec<Event> = sqlx::query_as(
-        "SELECT id, operation_id, occurred_at, actor, kind
-         FROM kernel.events WHERE entity_id = $1 ORDER BY id DESC LIMIT $2",
+        "SELECT e.id, e.operation_id, e.occurred_at, e.actor, u.name AS actor_name, e.kind
+         FROM kernel.events e LEFT JOIN kernel.users u ON e.actor = 'user:' || u.id
+         WHERE e.entity_id = $1 ORDER BY e.id DESC LIMIT $2",
     )
     .bind(entity_id)
     .bind(limit)

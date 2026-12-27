@@ -8,7 +8,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 
 | Dossier | Rôle |
 |---|---|
-| `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), accès, base de données, journal des événements, branchement des modules |
+| `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/accounts` | Les sociétés clientes : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout |
@@ -28,14 +28,63 @@ cargo run -- create-tenant "Mon entreprise"
 ```
 
 ```bash
-cargo run -- create-token <id-affiché> "poste de dev"
+cargo run -- invite-admin <id-affiché> vous@exemple.fr
 ```
 
 ```bash
 cargo run -- serve
 ```
 
-La base se met à jour toute seule au démarrage. Le jeton n'est affiché qu'une fois ; il s'envoie dans l'en-tête `Authorization: Bearer <jeton>`.
+La base se met à jour toute seule au démarrage. L'invitation affichée sert à créer votre compte, avec `POST /api/auth/invitation`.
+
+Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entreprise> <jeton>` pour relier un autre logiciel, `reset-password <e-mail>` pour quelqu'un qui a perdu son mot de passe.
+
+## Connexion et droits
+
+Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un rôle dans chacune.
+
+| Qui appelle | En-têtes |
+|---|---|
+| Une personne connectée | `Authorization: Bearer ses_…` et `X-Tenant: <entreprise>` |
+| Un autre logiciel | `Authorization: Bearer crm_…` (accès complet à une seule entreprise) |
+
+| Appel | Effet |
+|---|---|
+| `POST /api/auth/login` | Se connecter : `email`, `password`. Donne le jeton (7 jours) et la liste des entreprises |
+| `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel |
+| `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
+| `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |
+| `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un accès : `role_id`, `active` |
+| `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `role_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
+| `GET`, `POST /api/roles`, `PUT /api/roles/{id}` | Rôles : `name`, `permissions` |
+| `GET /api/permissions` | Droits proposés par les modules installés |
+
+- Seuls les administrateurs gèrent les membres et les rôles. Il en reste toujours au moins un.
+- Un changement de rôle ou un retrait d'accès prend effet immédiatement.
+- Après 10 mots de passe faux en 15 minutes, l'adresse est bloquée jusqu'à la fin de ce délai.
+
+### Connexion avec un service externe (OpenID Connect)
+
+Google, Microsoft, Keycloak, etc. sont déclarés dans un fichier, donné par `serve --oidc-config` ou `CRM_OIDC_CONFIG`. Il contient des secrets : ne pas le mettre dans Git.
+
+```json
+{
+  "redirect_url": "https://crm.exemple.fr/connexion",
+  "providers": [
+    { "id": "google", "name": "Google", "issuer": "https://accounts.google.com",
+      "client_id": "…", "client_secret": "…" }
+  ]
+}
+```
+
+| Appel | Effet |
+|---|---|
+| `GET /api/auth/providers` | Services proposés |
+| `POST /api/auth/oidc/start` | Commencer : `provider`, et `invitation` pour créer son compte. Donne l'adresse où envoyer la personne et un `flow_token` à garder dans le navigateur |
+| `POST /api/auth/oidc/link` | Lier un service à son compte, une fois connecté : `provider` |
+| `POST /api/auth/oidc/finish` | Terminer, au retour sur `redirect_url` : `state`, `code`, `flow_token` |
+
+Un compte existant n'est jamais relié tout seul parce que l'e-mail est le même : son propriétaire doit le lier lui-même. Sinon, quelqu'un qui obtient cette adresse chez un fournisseur prendrait le compte.
 
 ## API
 
@@ -43,8 +92,8 @@ La base se met à jour toute seule au démarrage. Le jeton n'est affiché qu'une
 |---|---|
 | `GET /health` | État du serveur (sans jeton) |
 | `GET /api/modules` | Modules installés |
-| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `archived`, `limit`, `offset` |
-| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`) |
+| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `archived`, `limit`, `offset` |
+| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable |
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
@@ -112,6 +161,8 @@ Règles à respecter :
 - **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise. Toujours inclure `tenant_id` dans les clés étrangères, car PostgreSQL ne leur applique pas l'isolation.
 - **Propriétés personnalisées** : créer une table de valeurs, puis utiliser `crm_schemas::ensure`, `for_target` et `Definition::validate`, comme `accounts`.
 - **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique. Sinon, le programme refuse de démarrer.
+- **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
+- **Personnes** : pour désigner un membre, clé étrangère vers `kernel.memberships (tenant_id, user_id)`.
 - **Événements** : chaque opération enregistre sa raison avec `events::record`.
 - **Anciennes versions** : une colonne ajoutée plus tard est absente des historiques plus anciens, le code qui les relit doit l'accepter.
 - **Migrations** : ne jamais modifier une migration déjà livrée, en ajouter une nouvelle. Pour changer des données, appeler d'abord `kernel.migrate_as_tenant` pour chaque entreprise.

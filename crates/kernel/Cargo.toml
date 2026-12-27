@@ -10,14 +10,17 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+argon2.workspace = true
 axum.workspace = true
 chrono.workspace = true
 hex.workspace = true
+openidconnect.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true

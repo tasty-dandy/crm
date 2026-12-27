@@ -4,70 +4,56 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{Client, app, client};
-
-async fn ok(client: &Client, method: &str, path: &str, body: Value) -> Value {
-    let (status, body) = client.send(method, path, body).await;
-    assert!(status.is_success(), "{method} {path}: {body}");
-    body
-}
+use crate::common::{app, client};
 
 #[sqlx::test(migrations = false)]
 async fn an_account_can_be_seen_as_it_was(pool: PgPool) {
     let app = app(&pool).await;
     let client = client(&pool, &app, "Tenant").await;
-    let schema = ok(&client, "PUT", "/accounts/schema", Value::Null).await;
+    let schema = client.ok("PUT", "/accounts/schema", Value::Null).await;
     let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
     let note = json!({ "key": "note", "label": "Note", "type": "text" });
-    let note = ok(&client, "POST", &fields, note).await;
+    let note = client.ok("POST", &fields, note).await;
 
     let created = json!({ "name": "Old", "status": "prospect", "extended": { "note": "a" } });
-    let account = ok(&client, "POST", "/accounts", created).await;
+    let account = client.ok("POST", "/accounts", created).await;
     let path = format!("/accounts/{}", account["id"].as_str().unwrap());
     let address =
         json!({ "kind": "billing", "line1": "1 rue X", "city": "Paris", "country": "FR" });
-    let address = ok(&client, "POST", &format!("{path}/addresses"), address).await;
-    let before = ok(&client, "GET", &path, Value::Null).await;
+    let address = client
+        .ok("POST", &format!("{path}/addresses"), address)
+        .await;
+    let before = client.ok("GET", &path, Value::Null).await;
 
     // Everything changes, even the definition of the properties.
     let update = json!({
         "version": 1,
         "account": { "name": "New", "status": "customer", "extended": { "note": "b" } }
     });
-    ok(&client, "PUT", &path, update.clone()).await;
+    client.ok("PUT", &path, update.clone()).await;
     let address_path = format!("{path}/addresses/{}", address["id"].as_str().unwrap());
-    ok(&client, "DELETE", &address_path, Value::Null).await;
+    client.ok("DELETE", &address_path, Value::Null).await;
     let archive = format!("{fields}/{}/archive", note["id"].as_str().unwrap());
-    ok(&client, "POST", &archive, Value::Null).await;
+    client.ok("POST", &archive, Value::Null).await;
 
-    let history = ok(&client, "GET", &format!("{path}/history"), Value::Null).await;
+    let history = client
+        .ok("GET", &format!("{path}/history"), Value::Null)
+        .await;
     let time = |i: usize| history[i]["occurred_at"].as_str().unwrap();
     // 0: address removed, 1: updated, 2: address added, 3: created
-    let past = ok(
-        &client,
-        "GET",
-        &format!("{path}?at={}", time(2)),
-        Value::Null,
-    )
-    .await;
+    let past = client
+        .ok("GET", &format!("{path}?at={}", time(2)), Value::Null)
+        .await;
     assert_eq!(past, before);
-    let past = ok(
-        &client,
-        "GET",
-        &format!("{path}?at={}", time(1)),
-        Value::Null,
-    )
-    .await;
+    let past = client
+        .ok("GET", &format!("{path}?at={}", time(1)), Value::Null)
+        .await;
     assert_eq!(past["name"], "New");
     assert_eq!(past["extended"], json!({ "note": "b" }));
     assert_eq!(past["addresses"].as_array().unwrap().len(), 1);
-    let past = ok(
-        &client,
-        "GET",
-        &format!("{path}?at={}", time(0)),
-        Value::Null,
-    )
-    .await;
+    let past = client
+        .ok("GET", &format!("{path}?at={}", time(0)), Value::Null)
+        .await;
     assert_eq!(past["addresses"], json!([]));
     assert_eq!(
         client
@@ -93,23 +79,25 @@ async fn an_account_can_be_seen_as_it_was(pool: PgPool) {
 async fn only_real_changes_are_recorded(pool: PgPool) {
     let app = app(&pool).await;
     let client = client(&pool, &app, "Tenant").await;
-    let schema = ok(&client, "PUT", "/accounts/schema", Value::Null).await;
+    let schema = client.ok("PUT", "/accounts/schema", Value::Null).await;
     let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
     for key in ["a", "b"] {
         let field = json!({ "key": key, "label": key, "type": "number" });
-        ok(&client, "POST", &fields, field).await;
+        client.ok("POST", &fields, field).await;
     }
     let mut account = json!({ "name": "X", "status": "prospect", "extended": { "a": 1, "b": 1 } });
-    let created = ok(&client, "POST", "/accounts", account.clone()).await;
+    let created = client.ok("POST", "/accounts", account.clone()).await;
     let path = format!("/accounts/{}", created["id"].as_str().unwrap());
 
     let same = json!({ "version": 1, "account": account });
-    assert_eq!(ok(&client, "PUT", &path, same).await["version"], 1);
+    assert_eq!(client.ok("PUT", &path, same).await["version"], 1);
     account["extended"]["b"] = json!(2);
     let one_value = json!({ "version": 1, "account": account });
-    assert_eq!(ok(&client, "PUT", &path, one_value).await["version"], 2);
+    assert_eq!(client.ok("PUT", &path, one_value).await["version"], 2);
 
-    let history = ok(&client, "GET", &format!("{path}/history"), Value::Null).await;
+    let history = client
+        .ok("GET", &format!("{path}/history"), Value::Null)
+        .await;
     assert_eq!(history.as_array().unwrap().len(), 2);
     // The account itself (its version) and property "b", not "a".
     assert_eq!(history[0]["changes"].as_array().unwrap().len(), 2);
@@ -154,7 +142,8 @@ async fn the_database_enforces_tracking(pool: PgPool) {
     // Traces are isolated by tenant like everything else.
     let second = client(&pool, &app, "Second").await;
     second.create("Other", None).await;
-    for table in ["kernel.tracking", "accounts.accounts_history"] {
+    // The administrator role and the API token of the tenant are tracked too.
+    for (table, expected) in [("kernel.tracking", 3), ("accounts.accounts_history", 1)] {
         let mut tx = pool.begin().await.unwrap();
         set_tenant(&mut tx).await;
         let sql =
@@ -164,6 +153,6 @@ async fn the_database_enforces_tracking(pool: PgPool) {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-        assert_eq!((visible, own), (1, 1), "{table}");
+        assert_eq!((visible, own), (expected, expected), "{table}");
     }
 }

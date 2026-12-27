@@ -189,12 +189,15 @@ async fn access_requires_a_live_token(pool: PgPool) {
     let client = Client {
         app: app.clone(),
         token: token.secret,
+        tenant: None,
     };
     assert_eq!(
         client.get("/modules").await,
         (StatusCode::OK, json!(["schemas", "accounts"]))
     );
-    auth::revoke_token(&pool, token.id).await.unwrap();
+    auth::revoke_token(&pool, tenant_id, token.id)
+        .await
+        .unwrap();
     assert_eq!(client.get("/accounts").await.0, StatusCode::UNAUTHORIZED);
 
     let anonymous = Request::get("/api/accounts").body(Body::empty()).unwrap();
@@ -237,7 +240,7 @@ impl Module for Plugin {
             ctx: Context,
             Path(id): Path<uuid::Uuid>,
         ) -> Result<Json<String>> {
-            let mut tx = db.begin(&ctx).await?;
+            let mut tx = db.begin(&ctx, crm_accounts::READ).await?;
             let account = crm_accounts::find(&mut tx, id).await?;
             Ok(Json(account.ok_or(Error::NotFound)?.name))
         }
@@ -254,7 +257,7 @@ async fn another_module_plugs_onto_accounts(pool: PgPool) {
     ])
     .unwrap();
     registry.prepare_database(&pool).await.unwrap();
-    let app = registry.router(pool.clone());
+    let app = registry.router(pool.clone(), auth::Oidc::new(Default::default()).unwrap());
     let client = client(&pool, &app, "Tenant").await;
     let id = client.create("ACME", None).await;
     assert_eq!(client.get(&format!("/plugin/{id}")).await.1, "ACME");

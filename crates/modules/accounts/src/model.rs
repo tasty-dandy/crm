@@ -27,6 +27,8 @@ pub struct Account {
     pub industry: Option<String>,
     /// Group this company belongs to.
     pub parent_id: Option<Uuid>,
+    /// Member in charge of this account.
+    pub assigned_user_id: Option<Uuid>,
     /// Incremented by each change, to detect concurrent edits.
     pub version: i32,
     pub created_at: DateTime<Utc>,
@@ -54,6 +56,7 @@ pub struct AccountInput {
     pub phone: Option<String>,
     pub industry: Option<String>,
     pub parent_id: Option<Uuid>,
+    pub assigned_user_id: Option<Uuid>,
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
@@ -70,6 +73,7 @@ impl AccountInput {
             && self.phone == account.phone
             && self.industry == account.industry
             && self.parent_id == account.parent_id
+            && self.assigned_user_id == account.assigned_user_id
     }
 
     pub fn validated(self) -> Result<Self> {
@@ -82,6 +86,7 @@ impl AccountInput {
             phone: optional("phone", self.phone)?,
             industry: optional("industry", self.industry)?,
             parent_id: self.parent_id,
+            assigned_user_id: self.assigned_user_id,
             extended: self.extended,
         })
     }

@@ -10,9 +10,9 @@ use crm_schemas::Schema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::Status;
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
 use crate::store;
+use crate::{ARCHIVE, READ, Status, WRITE};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -33,6 +33,7 @@ pub fn routes() -> Router<Db> {
 struct ListQuery {
     search: Option<String>,
     status: Option<Status>,
+    assigned_user_id: Option<Uuid>,
     /// `true` lists archived accounts instead of active ones.
     #[serde(default)]
     archived: bool,
@@ -65,11 +66,12 @@ async fn list(
     let filter = store::Filter {
         search: search.filter(|s| !s.is_empty()),
         status: query.status,
+        assigned_user_id: query.assigned_user_id,
         archived: query.archived,
         limit,
         offset: query.offset,
     };
-    let mut tx = db.begin(&ctx).await?;
+    let mut tx = db.begin(&ctx, READ).await?;
     let (items, total) = store::list(&mut tx, &filter).await?;
     Ok(Json(Page { items, total }))
 }
@@ -79,7 +81,7 @@ async fn create(
     ctx: Context,
     Json(input): Json<AccountInput>,
 ) -> Result<(StatusCode, Json<ExtendedAccount>)> {
-    let mut tx = db.begin(&ctx).await?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
     let account = store::create(&mut tx, input).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(account)))
@@ -104,7 +106,7 @@ async fn detail(
     Path(id): Path<Uuid>,
     Query(query): Query<DetailQuery>,
 ) -> Result<Json<Detail>> {
-    let mut tx = db.begin(&ctx).await?;
+    let mut tx = db.begin(&ctx, READ).await?;
     if let Some(at) = query.at {
         let (account, addresses) = store::get_at(&mut tx, id, at).await?;
         return Ok(Json(Detail { account, addresses }));
@@ -117,7 +119,7 @@ async fn detail(
 /// Returns the schema of the custom properties of accounts, creating it the
 /// first time. Its properties are then managed under `/api/schemas/{id}`.
 async fn ensure_schema(State(db): State<Db>, ctx: Context) -> Result<Json<Schema>> {
-    let mut tx = db.begin(&ctx).await?;
+    let mut tx = db.begin(&ctx, crm_schemas::WRITE).await?;
     let schema = crm_schemas::ensure(&mut tx, store::TARGET, "Sociétés").await?;
     tx.commit().await?;
     Ok(Json(schema))
@@ -136,7 +138,7 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateBody>,
 ) -> Result<Json<ExtendedAccount>> {
-    let mut tx = db.begin(&ctx).await?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
     let account = store::update(&mut tx, id, body.version, body.account).await?;
     tx.commit().await?;
     Ok(Json(account))
@@ -156,7 +158,7 @@ async fn set_archived(
     Path(id): Path<Uuid>,
     archived: bool,
 ) -> Result<Json<Account>> {
-    let mut tx = db.begin(&ctx).await?;
+    let mut tx = db.begin(&ctx, ARCHIVE).await?;
     let account = store::set_archived(&mut tx, id, archived).await?;
     tx.commit().await?;
     Ok(Json(account))
@@ -167,7 +169,7 @@ async fn history(
     ctx: Context,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<Event>>> {
-    let mut tx = db.begin(&ctx).await?;
+    let mut tx = db.begin(&ctx, READ).await?;
     store::get(&mut tx, id).await?;
     Ok(Json(events::history(&mut tx, id, 100).await?))
 }
@@ -178,7 +180,7 @@ async fn add_address(
     Path(id): Path<Uuid>,
     Json(input): Json<AddressInput>,
 ) -> Result<(StatusCode, Json<Address>)> {
-    let mut tx = db.begin(&ctx).await?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
     let address = store::add_address(&mut tx, id, input).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(address)))
@@ -190,7 +192,7 @@ async fn update_address(
     Path((id, address_id)): Path<(Uuid, Uuid)>,
     Json(input): Json<AddressInput>,
 ) -> Result<Json<Address>> {
-    let mut tx = db.begin(&ctx).await?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
     let address = store::update_address(&mut tx, id, address_id, input).await?;
     tx.commit().await?;
     Ok(Json(address))
@@ -201,7 +203,7 @@ async fn remove_address(
     ctx: Context,
     Path((id, address_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode> {
-    let mut tx = db.begin(&ctx).await?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
     store::remove_address(&mut tx, id, address_id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

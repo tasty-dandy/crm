@@ -11,11 +11,15 @@ mod routes;
 mod store;
 
 use axum::Router;
-use crm_kernel::{Db, Migration, Module};
+use crm_kernel::{Db, Migration, Module, Permission};
 
 pub use definition::Definition;
 pub use model::{Field, FieldType, Schema};
 pub use store::{active_keys_at, ensure, for_target};
+
+/// Definitions are visible to every member: forms need them.
+pub const WRITE: Permission =
+    Permission::new("schemas.write", "Gérer les propriétés personnalisées");
 
 pub struct Schemas;
 
@@ -35,6 +39,10 @@ impl Module for Schemas {
                 sql: include_str!("../migrations/0002_one_schema_per_table.sql"),
             },
         ]
+    }
+
+    fn permissions(&self) -> &'static [Permission] {
+        &[WRITE]
     }
 
     fn routes(&self) -> Router<Db> {

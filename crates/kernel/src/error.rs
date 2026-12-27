@@ -10,6 +10,13 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("authentification requise")]
     Unauthorized,
+    /// The caller is known but not allowed to do this.
+    #[error("{0}")]
+    Forbidden(String),
+    #[error("trop de tentatives, réessayez dans quelques minutes")]
+    TooManyAttempts,
+    #[error("le service de connexion externe n'a pas répondu correctement")]
+    IdentityProvider(String),
     #[error("élément introuvable")]
     NotFound,
     /// The request is understood but its content is not acceptable.
@@ -24,6 +31,8 @@ pub enum Error {
     Database(#[from] sqlx::Error),
     #[error("erreur interne")]
     Serialization(#[from] serde_json::Error),
+    #[error("erreur interne")]
+    Internal(String),
 }
 
 impl Error {
@@ -31,9 +40,17 @@ impl Error {
         Self::Invalid(message.into())
     }
 
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::Forbidden(message.into())
+    }
+
     fn status_and_code(&self) -> (StatusCode, &'static str) {
         match self {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
+            Self::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
+            Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, "too_many_attempts"),
+            Self::IdentityProvider(_) => (StatusCode::BAD_GATEWAY, "identity_provider"),
+            Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Self::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),

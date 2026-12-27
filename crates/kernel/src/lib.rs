@@ -11,7 +11,7 @@ mod migrate;
 mod module;
 pub mod text;
 
-pub use auth::Context;
+pub use auth::{Context, Permission, is_active_member};
 pub use db::{Db, TenantTx};
 pub use error::{Error, Result};
 pub use migrate::Migration;
