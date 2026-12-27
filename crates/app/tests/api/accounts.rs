@@ -260,7 +260,9 @@ async fn another_module_plugs_onto_accounts(pool: PgPool) {
     let registry = Registry::new(vec![
         Box::new(Plugin(&[])),
         Box::new(crm_accounts::Accounts),
-        Box::new(crm_schemas::Schemas),
+        Box::new(crm_schemas::Schemas {
+            tables: &[crm_accounts::TABLE],
+        }),
     ])
     .unwrap();
     registry.prepare_database(&pool).await.unwrap();
@@ -276,7 +278,9 @@ async fn unsafe_modules_are_refused(pool: PgPool) {
         let registry = Registry::new(vec![
             Box::new(Plugin(migrations)),
             Box::new(crm_accounts::Accounts),
-            Box::new(crm_schemas::Schemas),
+            Box::new(crm_schemas::Schemas {
+                tables: &[crm_accounts::TABLE],
+            }),
         ])
         .unwrap();
         registry.prepare_database(&pool).await.unwrap_err()

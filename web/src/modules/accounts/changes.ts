@@ -67,7 +67,7 @@ function propertyDifference(
   after: JsonValue | undefined,
   names: Names,
 ): Difference {
-  if (!field) return { key: "", label: "Une propriété", text: "modifiée" };
+  if (!field) return { key: "", label: "Une propriété supprimée depuis", text: "modifiée" };
   const text = (value: JsonValue | undefined) =>
     value === undefined || value === null ? null : valueText(field, value, names.schemas);
   const [old, current] = [text(before), text(after)];

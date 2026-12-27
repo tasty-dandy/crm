@@ -99,7 +99,7 @@ async fn roles_limit_what_members_can_do(pool: PgPool) {
     for (method, path, body) in [
         ("POST", "/accounts".to_owned(), account.clone()),
         ("POST", format!("{path}/archive"), Value::Null),
-        ("PUT", "/accounts/schema".to_owned(), Value::Null),
+        ("PUT", "/schemas/tables/accounts".to_owned(), Value::Null),
         ("POST", "/schemas".to_owned(), json!({ "name": "x" })),
         (
             "POST",

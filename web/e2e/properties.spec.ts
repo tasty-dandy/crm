@@ -20,16 +20,24 @@ test("adding properties, and filling them", async ({ page, company }) => {
   await add.click();
   await expect(page.getByLabel("Choix possibles")).toHaveAttribute("aria-invalid", "true");
   await page.getByLabel("Choix possibles").fill("Salon\nSite web");
+  await expect(page.getByLabel("Table à personnaliser")).toHaveValue("accounts");
   await add.click();
   await expect(page.getByRole("row", { name: "Origine" })).toContainText("Choix : Salon, Site web");
 
-  // Twice the same name.
-  await label.fill("Effectif");
+  // Neither a field of the table itself, nor twice the same.
+  await expect(page.getByText("Champs déjà présents : Nom, Statut,")).toBeVisible();
   await type.selectOption("Texte");
+  await label.fill("statut");
   await add.click();
-  await expect(page.getByRole("row", { name: "Effectif" })).toHaveCount(2);
+  await expect(page.getByText("Le champ « Statut » existe déjà dans la table Comptes")).toBeVisible();
+  await expect(label).toHaveValue("statut");
+  await label.fill("effectif");
+  await add.click();
+  await expect(page.getByText("La propriété « Effectif » existe déjà")).toBeVisible();
+  await expect(page.getByRole("row", { name: "Effectif" })).toHaveCount(1);
+  await label.fill("");
 
-  await expect(page.getByRole("button", { name: "Monter Effectif" }).first()).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Monter Effectif" })).toBeDisabled();
   await page.getByRole("button", { name: "Monter Origine" }).click();
   await expect(page.getByRole("row").nth(1)).toContainText("Origine");
 
@@ -51,33 +59,44 @@ test("adding properties, and filling them", async ({ page, company }) => {
   await expect(page.getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
 
   await page.getByRole("link", { name: "Propriétés" }).click();
-  await page.getByRole("button", { name: "Modifier Origine" }).click();
-  await page.getByRole("button", { name: "Archiver" }).click();
+  // Archived when a record uses it, deleted otherwise.
+  await expect(page.getByRole("button", { name: "Archiver Effectif" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Supprimer Effectif" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Supprimer la propriété" }).click();
+  await expect(page.getByRole("row", { name: "Effectif" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Supprimer Origine" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Archiver Origine" }).click();
   await expect(page.getByRole("heading", { name: "Propriétés archivées" })).toBeVisible();
   await page.goto(`/${company.slug}/comptes/${id}`);
   await expect(page.getByText("Origine : vide → Salon")).toBeVisible();
   await expect(page.locator("dt", { hasText: "Origine" })).toHaveCount(0);
 });
 
-test("a structure repeated in a record", async ({ page, company }) => {
+test("a group of fields repeated in a record", async ({ page, company }) => {
   const admin = await company.admin();
+  const { id } = await admin.account("Brasserie");
   await admin.open(page, "proprietes");
-  await page.getByRole("button", { name: "Nouvelle structure" }).click();
-  await page.getByRole("dialog").getByLabel("Nom").fill("Site");
-  await page.getByRole("button", { name: "Créer la structure" }).click();
-  await expect(page.getByRole("heading", { name: "Site", exact: true })).toBeVisible();
-  await page.getByLabel("Nom").fill("Ville");
-  await page.getByRole("button", { name: "Ajouter la propriété" }).click();
-  await expect(page.getByRole("row", { name: "Ville" })).toBeVisible();
-
-  await page.locator("main").getByRole("link", { name: "Propriétés" }).click();
-  await expect(page.getByRole("heading", { name: "Propriétés des comptes" })).toBeVisible();
   await page.getByLabel("Nom").fill("Sites");
-  await page.getByLabel("Type").selectOption("Structure");
-  await page.getByLabel("Plusieurs valeurs possibles").check();
+  await page.getByLabel("Type").selectOption("Groupe de champs");
+  await page.getByLabel("Répétable dans une fiche").check();
   await page.getByRole("button", { name: "Ajouter la propriété" }).click();
-  await expect(page.getByRole("row", { name: "Sites" })).toContainText("Liste de « Site »");
-  await expect(page.getByText("Site : Ville")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sites", exact: true })).toBeVisible();
+  // The names of the table can be used again in the group.
+  await page.getByLabel("Nom").fill("Nom");
+  await page.getByRole("button", { name: "Ajouter la propriété" }).click();
+  await expect(page.getByRole("button", { name: "Supprimer Nom" })).toBeVisible();
+  await page.locator("main").getByRole("link", { name: "Propriétés" }).click();
+  await expect(page.getByRole("row", { name: "Sites" })).toContainText("Groupe répétable : Nom");
+
+  await page.goto(`/${company.slug}/comptes/${id}/modifier`);
+  await page.getByRole("button", { name: "Ajouter : Sites" }).click();
+  await page.getByRole("group", { name: "Sites" }).getByLabel("Nom").fill("Lyon");
+  await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
+  await expect(page.getByText("Lyon").first()).toBeVisible();
+  await page.getByRole("link", { name: "Propriétés" }).click();
+  await expect(page.getByRole("button", { name: "Archiver Sites" })).toBeVisible();
+  await page.getByRole("link", { name: "Champs de Sites" }).click();
+  await expect(page.getByRole("button", { name: "Archiver Nom" })).toBeVisible();
 });
 
 test("reading only", async ({ page, company }) => {

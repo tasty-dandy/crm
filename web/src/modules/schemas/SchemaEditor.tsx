@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link, useNavigate } from "react-router";
 import type { Field } from "../../api/types/Field.ts";
 import type { FieldInput } from "../../api/types/FieldInput.ts";
 import type { FieldType } from "../../api/types/FieldType.ts";
@@ -19,7 +20,7 @@ import {
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { keyFor } from "./keys.ts";
-import { useSchemaChange } from "./queries.ts";
+import { groupPath, useSchemaChange } from "./queries.ts";
 import { choicesOf, TYPES, typeText } from "./types.ts";
 import { activeFields } from "./values.ts";
 
@@ -42,14 +43,18 @@ interface TableProps {
 }
 
 /** The properties of a schema: their order, their settings. */
-export function FieldTable({ schema, schemas }: TableProps) {
-  const { api, can } = useTenant();
+export function FieldTable({ schema, schemas, used }: TableProps & { used: string[] }) {
+  const { api, can, path } = useTenant();
+  const [deleting, setDeleting] = useState<Field | null>(null);
   const [editing, setEditing] = useState<Field | null>(null);
   const reorder = useSchemaChange((fields: string[]) =>
     api("PUT", `/schemas/${schema!.id}/order`, { fields }),
   );
   const restore = useSchemaChange((field: Field) =>
     api("POST", `/schemas/${field.schema_id}/fields/${field.id}/restore`),
+  );
+  const archive = useSchemaChange((field: Field) =>
+    api("POST", `/schemas/${field.schema_id}/fields/${field.id}/archive`),
   );
   const locked = !can(WRITE);
   const fields = activeFields(schema);
@@ -64,7 +69,7 @@ export function FieldTable({ schema, schemas }: TableProps) {
 
   return (
     <>
-      <ErrorNote error={reorder.error ?? restore.error} />
+      <ErrorNote error={reorder.error ?? restore.error ?? archive.error} />
       {fields.length === 0 ? (
         <div className="card centered">
           <h2>Aucune propriété pour l'instant</h2>
@@ -78,7 +83,6 @@ export function FieldTable({ schema, schemas }: TableProps) {
                 <tr>
                   <th scope="col">Nom</th>
                   <th scope="col">Type</th>
-                  <th scope="col">Obligatoire</th>
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
@@ -93,10 +97,17 @@ export function FieldTable({ schema, schemas }: TableProps) {
                         <strong>{field.label}</strong>
                       </span>
                     </th>
-                    <td>{typeText(field, schemas)}</td>
                     <td>
-                      <span className="on-phone">Obligatoire : </span>
-                      {field.required ? "Oui" : "Non"}
+                      {typeText(field, schemas)}
+                      {field.required && ", obligatoire"}
+                      {field.type === "object" && (
+                        <>
+                          {" "}
+                          <Link to={path(groupPath(field.id))} aria-label={`Champs de ${field.label}`}>
+                            Choisir ses champs
+                          </Link>
+                        </>
+                      )}
                     </td>
                     <td>
                       <span className="actions">
@@ -127,6 +138,24 @@ export function FieldTable({ schema, schemas }: TableProps) {
                         >
                           Modifier
                         </Button>
+                        {used.includes(field.id) ? (
+                          <Button
+                            aria-label={`Archiver ${field.label}`}
+                            locked={locked}
+                            busy={archive.isPending}
+                            onClick={() => archive.mutate(field)}
+                          >
+                            Archiver
+                          </Button>
+                        ) : (
+                          <Button
+                            aria-label={`Supprimer ${field.label}`}
+                            locked={locked}
+                            onClick={() => setDeleting(field)}
+                          >
+                            Supprimer
+                          </Button>
+                        )}
                       </span>
                     </td>
                   </tr>
@@ -146,14 +175,25 @@ export function FieldTable({ schema, schemas }: TableProps) {
                 <span>
                   <strong>{field.label}</strong> : {typeText(field, schemas)}
                 </span>
-                <Button
-                  aria-label={`Restaurer ${field.label}`}
-                  locked={locked}
-                  busy={restore.isPending}
-                  onClick={() => restore.mutate(field)}
-                >
-                  Restaurer
-                </Button>
+                <span className="actions">
+                  <Button
+                    aria-label={`Restaurer ${field.label}`}
+                    locked={locked}
+                    busy={restore.isPending}
+                    onClick={() => restore.mutate(field)}
+                  >
+                    Restaurer
+                  </Button>
+                  {!used.includes(field.id) && (
+                    <Button
+                      aria-label={`Supprimer ${field.label}`}
+                      locked={locked}
+                      onClick={() => setDeleting(field)}
+                    >
+                      Supprimer
+                    </Button>
+                  )}
+                </span>
               </li>
             ))}
           </ul>
@@ -162,7 +202,32 @@ export function FieldTable({ schema, schemas }: TableProps) {
       {editing && (
         <EditField field={editing} schemas={schemas} onClose={() => setEditing(null)} />
       )}
+      {deleting && <DeleteField field={deleting} onClose={() => setDeleting(null)} />}
     </>
+  );
+}
+
+function DeleteField({ field, onClose }: { field: Field; onClose: () => void }) {
+  const { api } = useTenant();
+  const remove = useSchemaChange(
+    () => api("DELETE", `/schemas/${field.schema_id}/fields/${field.id}`),
+    onClose,
+  );
+  return (
+    <Dialog title={`Supprimer « ${field.label} » ?`} onClose={onClose}>
+      <p>
+        Aucune fiche ne l'utilise.{" "}
+        {field.type === "object" && "Les champs de ce groupe seront supprimés aussi. "}
+        On ne pourra pas revenir en arrière.
+      </p>
+      <ErrorNote error={remove.error} />
+      <div className="row">
+        <Button primary busy={remove.isPending} onClick={() => remove.mutate(undefined)}>
+          Supprimer la propriété
+        </Button>
+        <Button onClick={onClose}>Annuler</Button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -181,8 +246,7 @@ function EditField({
   const [required, setRequired] = useState(field.required);
   const [choices, setChoices] = useState(field.options.join("\n"));
   const save = useSchemaChange((input: FieldUpdate) => api("PUT", path, input), onClose);
-  const archive = useSchemaChange(() => api("POST", `${path}/archive`), onClose);
-  const busy = save.isPending || archive.isPending;
+  const busy = save.isPending;
   return (
     <Dialog title={`Modifier « ${field.label} »`} onClose={onClose}>
       <form
@@ -205,19 +269,13 @@ function EditField({
           <Choices value={choices} onChange={setChoices} error={problemOf(save.error, "options")} />
         )}
         <Checkbox label="Obligatoire" checked={required} onChange={setRequired} />
-        <ErrorNote error={save.error ?? archive.error} />
+        <ErrorNote error={save.error} />
         <div className="row">
           <Button type="submit" primary busy={busy}>
             Enregistrer
           </Button>
           <Button onClick={onClose}>Annuler</Button>
-          <Button busy={busy} onClick={() => archive.mutate(undefined)}>
-            Archiver
-          </Button>
         </div>
-        <p className="help">
-          Archiver retire la propriété des fiches sans perdre ses valeurs : on peut la restaurer.
-        </p>
       </form>
     </Dialog>
   );
@@ -247,42 +305,42 @@ function Choices({
   );
 }
 
-interface AddProps extends TableProps {
+interface AddProps {
+  schema: SchemaDetail | undefined;
   /** Creates the schema when its first property is added. */
   create?: () => Promise<Schema>;
 }
 
-export function AddField({ schema, schemas, create }: AddProps) {
-  const { api, can } = useTenant();
+export function AddField({ schema, create }: AddProps) {
+  const { api, can, path } = useTenant();
+  const navigate = useNavigate();
   const [label, setLabel] = useState("");
   const [type, setType] = useState<FieldType>("text");
-  const [structure, setStructure] = useState("");
   const [choices, setChoices] = useState("");
   const [multiple, setMultiple] = useState(false);
   const [required, setRequired] = useState(false);
-  // A structure cannot contain itself.
-  const structures = schemas.filter(
-    ({ id, target, archived_at }) => !target && !archived_at && id !== schema?.id,
-  );
   const add = useSchemaChange(
     async (input: FieldInput) => {
       const id = schema?.id ?? (await create!()).id;
       return api<Field>("POST", `/schemas/${id}/fields`, input);
     },
-    () => {
+    (field) => {
+      if (field.type === "object") {
+        void navigate(path(groupPath(field.id)));
+        return;
+      }
       setLabel("");
       setChoices("");
       setMultiple(false);
       setRequired(false);
     },
   );
-  const noStructure = type === "object" && structures.length === 0;
   return (
     <form
       className="card stack"
       onSubmit={(event) => {
         event.preventDefault();
-        if (add.isPending || noStructure || !can(WRITE)) return;
+        if (add.isPending || !can(WRITE)) return;
         add.mutate({
           key: keyFor(label, schema?.fields.map((field) => field.key) ?? []),
           label,
@@ -290,7 +348,7 @@ export function AddField({ schema, schemas, create }: AddProps) {
           multiple,
           required,
           options: type === "choice" ? choicesOf(choices) : [],
-          nested_schema_id: type === "object" ? structure || structures[0]!.id : null,
+          nested_schema_id: null,
           position: null,
         });
       }}
@@ -314,19 +372,19 @@ export function AddField({ schema, schemas, create }: AddProps) {
       {type === "choice" && (
         <Choices value={choices} onChange={setChoices} error={problemOf(add.error, "options")} />
       )}
-      {noStructure && <p className="help">Créez d'abord une structure.</p>}
-      {type === "object" && !noStructure && (
-        <Select
-          label="Structure"
-          value={structure || structures[0]!.id}
-          onChange={setStructure}
-          options={structures.map(({ id, name }) => ({ value: id, label: name }))}
-        />
+      {type === "object" && (
+        <p className="help">
+          Exemple : des sites, avec une ville et une surface. Vous choisirez ses champs juste après.
+        </p>
       )}
-      <Checkbox label="Plusieurs valeurs possibles" checked={multiple} onChange={setMultiple} />
+      <Checkbox
+        label={type === "object" ? "Répétable dans une fiche" : "Plusieurs valeurs possibles"}
+        checked={multiple}
+        onChange={setMultiple}
+      />
       <Checkbox label="Obligatoire" checked={required} onChange={setRequired} />
-      <ErrorNote error={add.error} />
-      <Button type="submit" primary locked={!can(WRITE)} idle={noStructure} busy={add.isPending}>
+      {!problemOf(add.error, "label") && <ErrorNote error={add.error} />}
+      <Button type="submit" primary locked={!can(WRITE)} busy={add.isPending}>
         Ajouter la propriété
       </Button>
     </form>
