@@ -2,6 +2,8 @@
 
 CRM modulaire et multi-entreprises, en Rust et PostgreSQL. Il se construit bloc par bloc, comme un ERP : chaque module se branche sur les précédents.
 
+L'analyse des solutions existantes et les prochaines étapes sont dans la [feuille de route](docs/feuille-de-route.md).
+
 ## Organisation
 
 | Dossier | Rôle |
