@@ -12,6 +12,7 @@ mod oidc;
 mod operator;
 mod password;
 mod providers;
+mod setup;
 mod sign_in;
 
 pub(crate) use access::authenticate;
@@ -24,6 +25,8 @@ pub use operator::{
     revoke_token, set_slug,
 };
 pub(crate) use providers::routes as provider_routes;
+pub use setup::SetupCode;
+pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;
 
 use sha2::{Digest, Sha256};

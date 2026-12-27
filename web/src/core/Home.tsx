@@ -5,14 +5,21 @@ import { LoadFailure, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
-import { profileQuery } from "./queries.ts";
+import { profileQuery, setupQuery } from "./queries.ts";
+import { Setup } from "./Setup.tsx";
 import { AnySignIn } from "./SignIn.tsx";
 import { SignOutButton } from "./SignOutButton.tsx";
 
 /** Choosing where to work. */
 export function Home() {
   const token = useToken();
-  return token ? <TenantChoice /> : <AnySignIn />;
+  return token ? <TenantChoice /> : <Welcome />;
+}
+
+function Welcome() {
+  const setup = useQuery(setupQuery);
+  if (setup.isPending) return null;
+  return setup.data?.needed ? <Setup /> : <AnySignIn />;
 }
 
 function TenantChoice() {

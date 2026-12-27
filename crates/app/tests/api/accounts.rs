@@ -264,7 +264,11 @@ async fn another_module_plugs_onto_accounts(pool: PgPool) {
     ])
     .unwrap();
     registry.prepare_database(&pool).await.unwrap();
-    let app = registry.router(pool.clone(), auth::Oidc::disabled());
+    let app = registry.router(
+        pool.clone(),
+        auth::Oidc::disabled(),
+        auth::SetupCode::random(),
+    );
     let client = client(&pool, &app, "Tenant").await;
     let id = client.create("ACME", None).await;
     assert_eq!(client.get(&format!("/plugin/{id}")).await.1, "ACME");

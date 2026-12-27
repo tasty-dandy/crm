@@ -75,3 +75,13 @@ test("signing out applies to the other tabs", async ({ page, company, context })
   await page.getByRole("button", { name: "Se déconnecter" }).click();
   await expect(second.getByLabel("E-mail")).toBeVisible();
 });
+
+test("showing the password", async ({ page }) => {
+  await page.goto("/entreprise-inconnue");
+  const password = page.getByLabel("Mot de passe", { exact: true });
+  await password.fill(PASSWORD);
+  await page.getByRole("button", { name: "Afficher la saisie" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Masquer la saisie" }).click();
+  await expect(password).toHaveAttribute("type", "password");
+});

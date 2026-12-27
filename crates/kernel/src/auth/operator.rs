@@ -28,6 +28,23 @@ pub async fn create_tenant(pool: &PgPool, name: &str, slug: Option<&str>) -> Res
     }
     let id = Uuid::now_v7();
     let mut tx = begin(pool, id).await?;
+    let slug = insert_tenant(&mut tx, name, slug).await?.slug;
+    tx.commit().await?;
+    Ok(NewTenant { id, slug })
+}
+
+pub(super) struct InsertedTenant {
+    pub slug: String,
+    pub admin_role_id: Uuid,
+}
+
+/// Adds the tenant that the transaction is bound to.
+pub(super) async fn insert_tenant(
+    tx: &mut TenantTx,
+    name: &str,
+    slug: Option<&str>,
+) -> Result<InsertedTenant> {
+    let id = tx.tenant_id();
     let slug = sqlx::query_scalar(
         "INSERT INTO kernel.tenants (id, name, slug)
          VALUES ($1, $2, COALESCE($3, kernel.free_slug($2))) RETURNING slug",
@@ -38,15 +55,18 @@ pub async fn create_tenant(pool: &PgPool, name: &str, slug: Option<&str>) -> Res
     .fetch_one(tx.conn())
     .await
     .map_err(slug_error)?;
+    let admin_role_id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO kernel.roles (id, name, is_admin) VALUES ($1, 'Administrateur', true)",
     )
-    .bind(Uuid::now_v7())
+    .bind(admin_role_id)
     .execute(tx.conn())
     .await?;
-    events::record(&mut tx, "tenant.created", id).await?;
-    tx.commit().await?;
-    Ok(NewTenant { id, slug })
+    events::record(tx, "tenant.created", id).await?;
+    Ok(InsertedTenant {
+        slug,
+        admin_role_id,
+    })
 }
 
 /// Changes the address of a tenant. Links to the former one stop working.

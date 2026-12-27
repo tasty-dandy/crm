@@ -276,16 +276,43 @@ legend {
   margin: 0;
   accent-color: var(--blue);
 }
+/* The button is beside the input, not over it: password managers put their own
+   icon at the end of the input. */
 .with-action {
-  position: relative;
-  display: block;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: #fff;
+}
+.with-action:has([aria-invalid]) {
+  border-color: #b3261e;
+}
+.with-action:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 .with-action input {
-  padding-right: 92px;
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  padding-right: 8px;
+  border: 0;
+  outline: 0;
 }
-.with-action .link {
-  position: absolute;
-  inset: 0 16px 0 auto;
+.reveal {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.reveal:hover {
+  color: var(--blue);
 }
 fieldset {
   display: flex;

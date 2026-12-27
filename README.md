@@ -31,18 +31,12 @@ export DATABASE_URL=postgres://crm:crm@localhost:5432/crm
 ```
 
 ```bash
-cargo run -- create-tenant "Mon entreprise"
-```
-
-```bash
-cargo run -- invite-admin <id-affiché> vous@exemple.fr
-```
-
-```bash
 cargo run -- serve
 ```
 
-La base se met à jour toute seule au démarrage. `invite-admin` affiche une adresse : l'ouvrir sur http://127.0.0.1:3000 pour créer votre compte.
+La base se met à jour toute seule au démarrage. Ouvrir ensuite http://127.0.0.1:3000 : tant que le CRM est vide, il propose de créer la première entreprise et son administrateur. Il demande le code d'installation, écrit par le serveur dans ses journaux. Ce code change à chaque démarrage : seul le dernier marche.
+
+Pour ajouter d'autres entreprises : `create-tenant "Mon entreprise"`, puis `invite-admin <id-affiché> vous@exemple.fr`, qui affiche l'adresse où créer le compte.
 
 Pour installer le CRM ailleurs, `cargo build --release` donne un seul fichier, `target/release/crm`, qui contient aussi les écrans.
 
@@ -61,6 +55,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 
 | Appel | Effet |
 |---|---|
+| `GET /api/auth/setup` | Savoir si le CRM est vide, sans jeton : `needed` |
+| `POST /api/auth/setup` | Installer un CRM vide, une seule fois : `code`, `company`, `name`, `email`, `password`. Répond comme la connexion |
 | `POST /api/auth/login` | Se connecter : `email`, `password`. Donne le jeton (7 jours) et la liste des entreprises |
 | `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel |
 | `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |
@@ -216,7 +212,7 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 Un push sur une de ces branches suffit : GitHub construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer. La base se met à jour toute seule au démarrage.
 
 - **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change.
-- **Première entreprise** : dans le terminal du conteneur `app`, `crm create-tenant "Mon entreprise"`, puis `crm invite-admin <id-affiché> vous@exemple.fr`.
+- **Première entreprise** : ouvrir l'adresse du CRM et remplir l'écran d'installation. Le code demandé est dans les journaux du conteneur `app`.
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
 - **Compte de la base** : le CRM se connecte avec son propre compte, `crm`. Un superutilisateur passerait outre la séparation entre les entreprises.
 
