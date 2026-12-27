@@ -39,13 +39,14 @@ EspoCRM relie des utilisateurs, des équipes et des rôles. Dolibarr utilise des
 | `memberships` | Son accès à une entreprise : rôle, actif ou non |
 | `roles` | Les droits déclarés par les modules, par exemple : voir, modifier, archiver les sociétés |
 | `invitations` | Les accès proposés, pas encore acceptés |
+| `oidc_providers` | Les services de connexion externes déclarés par l'entreprise |
 | `user_identities` | Les comptes externes (OpenID Connect) liés à la personne |
 | `sessions` | Les connexions ouvertes, qu'on peut couper |
 
 Un comptable externe, par exemple, suit ainsi plusieurs entreprises avec un seul compte.
 
-- Connexion par e-mail et mot de passe, ou avec un service externe (OpenID Connect).
-- La personne, ses connexions et ses comptes externes sont communs à toutes les entreprises. Ces tables appartiennent donc au noyau.
+- Connexion par e-mail et mot de passe, ou avec un service externe (OpenID Connect). Chaque entreprise déclare les siens, et ils n'ouvrent que cette entreprise.
+- La personne et ses connexions sont communes à toutes les entreprises. Ces tables appartiennent donc au noyau.
 - Les équipes, et le niveau « mon équipe », viendront quand le besoin apparaîtra.
 - Les jetons d'API restent, pour les connexions entre logiciels.
 
@@ -139,4 +140,4 @@ Trois niveaux, reliés par un même numéro d'opération :
 - **Les leads en dernier** : leur conversion crée une société, un contact et une opportunité, qui doivent déjà exister.
 - À partir de l'étape 4, chaque bloc est livré avec ses écrans.
 
-**Pas encore étudié** : le dessin des écrans, l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, un service de connexion propre à chaque entreprise, la durée de conservation de l'historique, l'hébergement et les sauvegardes.
+**Pas encore étudié** : le dessin des écrans, l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, l'obligation de passer par le service de connexion de l'entreprise, la durée de conservation de l'historique, l'hébergement et les sauvegardes.

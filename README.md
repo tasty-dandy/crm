@@ -65,26 +65,37 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 
 ### Connexion avec un service externe (OpenID Connect)
 
-Google, Microsoft, Keycloak, etc. sont déclarés dans un fichier, donné par `serve --oidc-config` ou `CRM_OIDC_CONFIG`. Il contient des secrets : ne pas le mettre dans Git.
+Chaque entreprise déclare ses propres services : Google, Microsoft, Keycloak… Elle peut en avoir plusieurs. Le serveur a besoin de deux réglages :
 
-```json
-{
-  "redirect_url": "https://crm.exemple.fr/connexion",
-  "providers": [
-    { "id": "google", "name": "Google", "issuer": "https://accounts.google.com",
-      "client_id": "…", "client_secret": "…" }
-  ]
-}
-```
+| Réglage | Rôle |
+|---|---|
+| `CRM_PUBLIC_URL` | Adresse du CRM, par exemple `https://crm.exemple.fr` |
+| `CRM_SECRET_KEY` | Clé qui chiffre les secrets des services. La créer avec `openssl rand -hex 32` et la conserver : si elle est perdue, il faut ressaisir ces secrets |
+
+Appels réservés aux administrateurs de l'entreprise :
 
 | Appel | Effet |
 |---|---|
-| `GET /api/auth/providers` | Services proposés |
-| `POST /api/auth/oidc/start` | Commencer : `provider`, et `invitation` pour créer son compte. Donne l'adresse où envoyer la personne et un `flow_token` à garder dans le navigateur |
-| `POST /api/auth/oidc/link` | Lier un service à son compte, une fois connecté : `provider` |
-| `POST /api/auth/oidc/finish` | Terminer, au retour sur `redirect_url` : `state`, `code`, `flow_token` |
+| `GET /api/oidc-providers` | Services déclarés, avec leur `redirect_url` à recopier chez le fournisseur |
+| `POST /api/oidc-providers` | Ajouter : `name`, `issuer`, `client_id`, `client_secret`. L'adresse `issuer` doit répondre |
+| `PUT /api/oidc-providers/{id}` | Modifier `name`, `client_id`, `client_secret` (gardé si absent), `active`. Désactiver ferme les connexions ouvertes avec ce service |
 
-Un compte existant n'est jamais relié tout seul parce que l'e-mail est le même : son propriétaire doit le lier lui-même. Sinon, quelqu'un qui obtient cette adresse chez un fournisseur prendrait le compte.
+Pour Microsoft, `issuer` est `https://login.microsoftonline.com/<identifiant du client Microsoft>/v2.0`. L'adresse commune à tous (`common`) n'est pas acceptée.
+
+Appels pour se connecter :
+
+| Appel | Effet |
+|---|---|
+| `GET /api/auth/providers?tenant_id=…` | Services proposés par l'entreprise |
+| `POST /api/auth/oidc/start` | Commencer : `tenant_id`, `provider_id`, et `invitation` pour rejoindre l'entreprise. Donne l'adresse où envoyer la personne et un `flow_token` à garder dans le navigateur |
+| `POST /api/auth/oidc/link` | Lier un service à son compte, une fois connecté : `tenant_id`, `provider_id` |
+| `POST /api/auth/oidc/finish` | Terminer, au retour sur `/connexion/<provider_id>` : `provider_id`, `state`, `code`, `flow_token` |
+
+Une entreprise pourrait déclarer un service malveillant, qui se ferait passer pour n'importe qui. Pour cette raison :
+
+- **Une seule entreprise ouverte** : la connexion par un service externe n'ouvre que l'entreprise qui l'a déclaré. Le mot de passe ouvre toutes celles de la personne.
+- **Pas de lien automatique** : un compte qui a un mot de passe n'est jamais relié parce que l'e-mail est le même. Son propriétaire fait le lien lui-même.
+- **Réseau interne protégé** : le serveur ne contacte que des adresses publiques. `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true` lève cette protection, pour un service interne : à réserver aux installations dont on connaît tous les administrateurs.
 
 ## API
 

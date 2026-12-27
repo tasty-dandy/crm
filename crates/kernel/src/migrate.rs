@@ -22,6 +22,10 @@ const KERNEL: &[Migration] = &[
         version: 3,
         sql: include_str!("../migrations/0003_users.sql"),
     },
+    Migration {
+        version: 4,
+        sql: include_str!("../migrations/0004_tenant_oidc_providers.sql"),
+    },
 ];
 
 /// Applies pending migrations, all or nothing. `modules` must be sorted so

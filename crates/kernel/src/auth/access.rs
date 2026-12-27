@@ -10,6 +10,7 @@ use axum::response::Response;
 use uuid::Uuid;
 
 use super::hash_secret;
+use super::sign_in::check_session_tenant;
 use crate::{Db, Error, Result};
 
 /// Header naming the tenant a signed-in person works on.
@@ -164,8 +165,8 @@ async fn api_token(db: &Db, token: &str, requested: Option<Uuid>) -> Result<Cont
 
 async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Context> {
     let mut tx = db.pool().begin().await?;
-    let user_id: Uuid = sqlx::query_scalar(
-        "SELECT user_id FROM kernel.sessions WHERE token_hash = $1 AND expires_at > now()",
+    let (user_id, only): (Uuid, Option<Uuid>) = sqlx::query_as(
+        "SELECT user_id, tenant_id FROM kernel.sessions WHERE token_hash = $1 AND expires_at > now()",
     )
     .bind(hash_secret(token))
     .fetch_optional(&mut *tx)
@@ -173,6 +174,7 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
     .ok_or(Error::Unauthorized)?;
     let tenant_id =
         tenant_id.ok_or_else(|| Error::invalid("X-Tenant : indiquez l'entreprise concernée"))?;
+    check_session_tenant(only, tenant_id)?;
 
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
         .bind(tenant_id.to_string())

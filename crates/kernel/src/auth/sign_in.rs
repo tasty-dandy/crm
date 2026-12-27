@@ -13,50 +13,47 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::access::bearer;
-use super::oidc::{Identity, Oidc, Provider};
-use super::{Context, Permission, hash_secret, new_secret, normalized_email, password};
+use super::oidc::Oidc;
+use super::{Context, Permission, external, hash_secret, new_secret, normalized_email, password};
 use crate::http::Json;
 use crate::text::required;
-use crate::{Db, Error, Result, events};
+use crate::{Db, Error, Result, TenantTx, events};
 
 #[derive(Clone, FromRef)]
-struct Services {
-    db: Db,
-    oidc: Arc<Oidc>,
+pub struct Services {
+    pub db: Db,
+    pub oidc: Arc<Oidc>,
 }
 
-pub fn routes(db: Db, oidc: Oidc) -> Router {
+pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
     Router::new()
         .route("/login", post(login))
         .route("/logout", post(logout))
         .route("/me", get(me))
         .route("/password", put(change_password))
         .route("/invitation", post(accept_invitation))
-        .route("/providers", get(providers))
-        .route("/oidc/start", post(start_oidc))
-        .route("/oidc/link", post(link_oidc))
-        .route("/oidc/finish", post(finish_oidc))
-        .with_state(Services {
-            db,
-            oidc: Arc::new(oidc),
-        })
+        .route("/providers", get(external::list))
+        .route("/oidc/start", post(external::start))
+        .route("/oidc/link", post(external::link))
+        .route("/oidc/finish", post(external::finish))
+        .with_state(Services { db, oidc })
 }
 
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
-struct User {
-    id: Uuid,
-    email: String,
-    name: String,
+pub struct User {
+    pub id: Uuid,
+    pub email: String,
+    pub name: String,
 }
 
 #[derive(sqlx::FromRow)]
-struct Credentials {
+pub struct Credentials {
     #[sqlx(flatten)]
-    user: User,
-    password_hash: Option<String>,
+    pub user: User,
+    pub password_hash: Option<String>,
 }
 
-async fn find_by_email(db: &Db, email: &str) -> Result<Option<Credentials>> {
+pub async fn find_by_email(db: &Db, email: &str) -> Result<Option<Credentials>> {
     Ok(
         sqlx::query_as("SELECT id, email, name, password_hash FROM kernel.users WHERE email = $1")
             .bind(email)
@@ -66,17 +63,35 @@ async fn find_by_email(db: &Db, email: &str) -> Result<Option<Credentials>> {
 }
 
 /// The person behind a session, whatever the tenant.
-struct SignedIn {
-    user: User,
+pub struct SignedIn {
+    pub user: User,
     session_id: Uuid,
+    /// The only tenant reachable, if a provider opened the session.
+    tenant_id: Option<Uuid>,
+}
+
+impl SignedIn {
+    pub fn check_tenant(&self, tenant_id: Uuid) -> Result<()> {
+        check_session_tenant(self.tenant_id, tenant_id)
+    }
+}
+
+pub fn check_session_tenant(session: Option<Uuid>, requested: Uuid) -> Result<()> {
+    if session.is_some_and(|tenant_id| tenant_id != requested) {
+        return Err(Error::forbidden(
+            "cette connexion n'ouvre qu'une seule entreprise : utilisez votre mot de passe \
+             ou le service de connexion de l'autre",
+        ));
+    }
+    Ok(())
 }
 
 impl FromRequestParts<Services> for SignedIn {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, services: &Services) -> Result<Self> {
-        let (session_id, id, email, name) = sqlx::query_as(
-            "SELECT s.id, u.id, u.email, u.name
+        let (session_id, tenant_id, id, email, name) = sqlx::query_as(
+            "SELECT s.id, s.tenant_id, u.id, u.email, u.name
              FROM kernel.sessions s JOIN kernel.users u ON u.id = s.user_id
              WHERE s.token_hash = $1 AND s.expires_at > now()",
         )
@@ -87,6 +102,7 @@ impl FromRequestParts<Services> for SignedIn {
         Ok(Self {
             user: User { id, email, name },
             session_id,
+            tenant_id,
         })
     }
 }
@@ -103,7 +119,8 @@ struct Tenant {
     name: String,
 }
 
-async fn profile(db: &Db, user: User) -> Result<Profile> {
+/// `only` limits the tenants to that of the session.
+async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile> {
     let mut tx = db.pool().begin().await?;
     sqlx::query("SELECT set_config('app.signed_in_user', $1, true)")
         .bind(user.id.to_string())
@@ -111,42 +128,52 @@ async fn profile(db: &Db, user: User) -> Result<Profile> {
         .await?;
     let tenants = sqlx::query_as(
         "SELECT t.id, t.name FROM kernel.memberships m JOIN kernel.tenants t ON t.id = m.tenant_id
-         WHERE m.user_id = $1 AND m.active ORDER BY lower(t.name), t.id",
+         WHERE m.user_id = $1 AND m.active AND ($2::uuid IS NULL OR t.id = $2)
+         ORDER BY lower(t.name), t.id",
     )
     .bind(user.id)
+    .bind(only)
     .fetch_all(&mut *tx)
     .await?;
     Ok(Profile { user, tenants })
 }
 
 #[derive(Serialize)]
-struct NewSession {
+pub struct NewSession {
     token: String,
     expires_at: DateTime<Utc>,
     #[serde(flatten)]
     profile: Profile,
 }
 
-async fn open_session(db: &Db, user: User) -> Result<Json<NewSession>> {
+/// `opened_by` is the tenant and provider, unless a password was used.
+pub async fn open_session(
+    db: &Db,
+    user: User,
+    opened_by: Option<(Uuid, Uuid)>,
+) -> Result<NewSession> {
     let token = new_secret("ses");
+    let (tenant_id, provider_id) = opened_by.unzip();
     sqlx::query("DELETE FROM kernel.sessions WHERE user_id = $1 AND expires_at <= now()")
         .bind(user.id)
         .execute(db.pool())
         .await?;
     let expires_at = sqlx::query_scalar(
-        "INSERT INTO kernel.sessions (id, user_id, token_hash, expires_at)
-         VALUES ($1, $2, $3, now() + interval '7 days') RETURNING expires_at",
+        "INSERT INTO kernel.sessions (id, user_id, token_hash, tenant_id, provider_id, expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() + interval '7 days') RETURNING expires_at",
     )
     .bind(Uuid::now_v7())
     .bind(user.id)
     .bind(hash_secret(&token))
+    .bind(tenant_id)
+    .bind(provider_id)
     .fetch_one(db.pool())
     .await?;
-    Ok(Json(NewSession {
+    Ok(NewSession {
         token,
         expires_at,
-        profile: profile(db, user).await?,
-    }))
+        profile: profile(db, user, tenant_id).await?,
+    })
 }
 
 #[derive(Deserialize)]
@@ -161,7 +188,7 @@ async fn login(State(db): State<Db>, Json(input): Json<Login>) -> Result<Json<Ne
     let stored = found.as_ref().and_then(|c| c.password_hash.clone());
     password::verify(db.pool(), &email, &input.password, stored).await?;
     let user = found.ok_or(Error::Unauthorized)?.user;
-    open_session(&db, user).await
+    Ok(Json(open_session(&db, user, None).await?))
 }
 
 async fn logout(State(db): State<Db>, signed_in: SignedIn) -> Result<StatusCode> {
@@ -173,7 +200,9 @@ async fn logout(State(db): State<Db>, signed_in: SignedIn) -> Result<StatusCode>
 }
 
 async fn me(State(db): State<Db>, signed_in: SignedIn) -> Result<Json<Profile>> {
-    Ok(Json(profile(&db, signed_in.user).await?))
+    Ok(Json(
+        profile(&db, signed_in.user, signed_in.tenant_id).await?,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -215,10 +244,10 @@ async fn change_password(
 }
 
 #[derive(sqlx::FromRow)]
-struct Invitation {
+pub struct Invitation {
     id: Uuid,
-    tenant_id: Uuid,
-    email: String,
+    pub tenant_id: Uuid,
+    pub email: String,
     role_id: Uuid,
 }
 
@@ -226,7 +255,7 @@ fn invalid_invitation() -> Error {
     Error::invalid("invitation : lien invalide, expiré ou déjà utilisé")
 }
 
-async fn find_invitation(db: &Db, token_hash: &str) -> Result<Invitation> {
+pub async fn find_invitation(db: &Db, token_hash: &str) -> Result<Invitation> {
     let mut tx = db.pool().begin().await?;
     sqlx::query("SELECT set_config('app.presented_secret', $1, true)")
         .bind(token_hash)
@@ -243,39 +272,34 @@ async fn find_invitation(db: &Db, token_hash: &str) -> Result<Invitation> {
     .ok_or_else(invalid_invitation)
 }
 
-/// How the account joining a tenant comes to exist.
-enum Joining {
-    Existing(User),
-    WithPassword {
-        user: User,
-        hash: String,
-    },
-    WithIdentity {
-        user: User,
-        issuer: String,
-        subject: String,
-    },
+/// Someone joining a tenant.
+pub struct Joining {
+    pub user: User,
+    pub account: Account,
+    /// To link with their account, if a provider was used for the first time.
+    pub identity: Option<NewIdentity>,
+}
+
+pub enum Account {
+    Existing,
+    New { password_hash: Option<String> },
+}
+
+pub struct NewIdentity {
+    pub provider_id: Uuid,
+    pub subject: String,
 }
 
 /// Uses the invitation, and creates the account if needed, as one operation.
-async fn join(db: &Db, invitation: Invitation, joining: Joining) -> Result<User> {
-    let (Joining::Existing(user)
-    | Joining::WithPassword { user, .. }
-    | Joining::WithIdentity { user, .. }) = &joining;
-    let user = user.clone();
+pub async fn join(db: &Db, invitation: Invitation, joining: Joining) -> Result<User> {
+    let user = joining.user;
     let context = Context::unrestricted(invitation.tenant_id, format!("user:{}", user.id));
     let mut tx = db.begin(&context, Permission::Admin).await?;
-    match joining {
-        Joining::Existing(_) => {}
-        Joining::WithPassword { user, hash } => insert_user(tx.conn(), &user, Some(hash)).await?,
-        Joining::WithIdentity {
-            user,
-            issuer,
-            subject,
-        } => {
-            insert_user(tx.conn(), &user, None).await?;
-            insert_identity(tx.conn(), user.id, &issuer, &subject).await?;
-        }
+    if let Account::New { password_hash } = joining.account {
+        insert_user(tx.conn(), &user, password_hash).await?;
+    }
+    if let Some(identity) = &joining.identity {
+        insert_identity(&mut tx, user.id, identity).await?;
     }
     // Checked again here: the same link may be used twice at once.
     let used = sqlx::query(
@@ -329,28 +353,28 @@ async fn insert_user(conn: &mut PgConnection, user: &User, hash: Option<String>)
     Ok(())
 }
 
-fn account_exists() -> Error {
+pub fn account_exists() -> Error {
     Error::Conflict(
         "un compte existe déjà pour cet e-mail : acceptez l'invitation avec son mot de passe"
             .to_owned(),
     )
 }
 
-async fn insert_identity(
-    conn: &mut PgConnection,
+pub async fn insert_identity(
+    tx: &mut TenantTx,
     user_id: Uuid,
-    issuer: &str,
-    subject: &str,
+    identity: &NewIdentity,
 ) -> Result<()> {
     let inserted = sqlx::query(
-        "INSERT INTO kernel.user_identities (id, user_id, issuer, subject) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (issuer, subject) DO NOTHING",
+        "INSERT INTO kernel.user_identities (id, user_id, provider_id, subject)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (provider_id, subject) DO NOTHING",
     )
     .bind(Uuid::now_v7())
     .bind(user_id)
-    .bind(issuer)
-    .bind(subject)
-    .execute(conn)
+    .bind(identity.provider_id)
+    .bind(&identity.subject)
+    .execute(tx.conn())
     .await?
     .rows_affected();
     if inserted == 0 {
@@ -379,218 +403,28 @@ async fn accept_invitation(
     let joining = match find_by_email(&db, &email).await? {
         Some(found) => {
             password::verify(db.pool(), &email, &input.password, found.password_hash).await?;
-            Joining::Existing(found.user)
+            Joining {
+                user: found.user,
+                account: Account::Existing,
+                identity: None,
+            }
         }
         None => {
             let name = required("name", input.name.unwrap_or_default())?;
             password::check_strength(&input.password)?;
-            Joining::WithPassword {
+            Joining {
                 user: User {
                     id: Uuid::now_v7(),
                     email,
                     name,
                 },
-                hash: password::hash(&input.password).await?,
+                account: Account::New {
+                    password_hash: Some(password::hash(&input.password).await?),
+                },
+                identity: None,
             }
         }
     };
     let user = join(&db, invitation, joining).await?;
-    open_session(&db, user).await
-}
-
-#[derive(Serialize)]
-struct ProviderView {
-    id: String,
-    name: String,
-}
-
-async fn providers(State(oidc): State<Arc<Oidc>>) -> Json<Vec<ProviderView>> {
-    let view = |provider: &Provider| ProviderView {
-        id: provider.id.clone(),
-        name: provider.name.clone(),
-    };
-    Json(oidc.providers().iter().map(view).collect())
-}
-
-#[derive(Serialize)]
-struct StartedFlow {
-    /// Where to send the person.
-    authorization_url: String,
-    /// To keep in the browser, and give back to finish.
-    flow_token: String,
-}
-
-#[derive(Deserialize)]
-struct StartInput {
-    provider: String,
-    /// Secret of the invitation being accepted, if any.
-    invitation: Option<String>,
-}
-
-async fn start_oidc(
-    State(services): State<Services>,
-    Json(input): Json<StartInput>,
-) -> Result<Json<StartedFlow>> {
-    let invitation_hash = input.invitation.as_deref().map(hash_secret);
-    if let Some(hash) = &invitation_hash {
-        find_invitation(&services.db, hash).await?;
-    }
-    start_flow(&services, &input.provider, invitation_hash, None).await
-}
-
-#[derive(Deserialize)]
-struct LinkInput {
-    provider: String,
-}
-
-/// Lets a signed-in person also use an external provider from now on.
-async fn link_oidc(
-    State(services): State<Services>,
-    signed_in: SignedIn,
-    Json(input): Json<LinkInput>,
-) -> Result<Json<StartedFlow>> {
-    start_flow(&services, &input.provider, None, Some(signed_in.user.id)).await
-}
-
-async fn start_flow(
-    Services { db, oidc }: &Services,
-    provider: &str,
-    invitation_hash: Option<String>,
-    link_user_id: Option<Uuid>,
-) -> Result<Json<StartedFlow>> {
-    let started = oidc.start(oidc.provider(provider)?).await?;
-    let flow_token = new_secret("flw");
-    sqlx::query("DELETE FROM kernel.oidc_flows WHERE expires_at <= now()")
-        .execute(db.pool())
-        .await?;
-    sqlx::query(
-        "INSERT INTO kernel.oidc_flows
-             (state_hash, flow_hash, provider, nonce, pkce_verifier, invitation_hash,
-              link_user_id, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + interval '10 minutes')",
-    )
-    .bind(hash_secret(&started.state))
-    .bind(hash_secret(&flow_token))
-    .bind(provider)
-    .bind(started.nonce)
-    .bind(started.pkce_verifier)
-    .bind(invitation_hash)
-    .bind(link_user_id)
-    .execute(db.pool())
-    .await?;
-    Ok(Json(StartedFlow {
-        authorization_url: started.authorization_url,
-        flow_token,
-    }))
-}
-
-#[derive(sqlx::FromRow)]
-struct Flow {
-    provider: String,
-    nonce: String,
-    pkce_verifier: String,
-    invitation_hash: Option<String>,
-    link_user_id: Option<Uuid>,
-}
-
-#[derive(Deserialize)]
-struct FinishInput {
-    /// Both given by the provider in the address of the return page.
-    state: String,
-    code: String,
-    flow_token: String,
-}
-
-async fn finish_oidc(
-    State(Services { db, oidc }): State<Services>,
-    Json(input): Json<FinishInput>,
-) -> Result<Json<NewSession>> {
-    // Deleted at once: a flow can only be finished once.
-    let flow: Flow = sqlx::query_as(
-        "DELETE FROM kernel.oidc_flows
-         WHERE state_hash = $1 AND flow_hash = $2 AND expires_at > now()
-         RETURNING provider, nonce, pkce_verifier, invitation_hash, link_user_id",
-    )
-    .bind(hash_secret(&input.state))
-    .bind(hash_secret(&input.flow_token))
-    .fetch_optional(db.pool())
-    .await?
-    .ok_or_else(|| Error::invalid("connexion expirée, recommencez"))?;
-    let provider = oidc.provider(&flow.provider)?;
-    let identity = oidc
-        .finish(provider, input.code, flow.nonce, flow.pkce_verifier)
-        .await?;
-    let issuer = provider.issuer.as_str();
-    let known = find_by_identity(&db, issuer, &identity.subject).await?;
-
-    let user = if let Some(user_id) = flow.link_user_id {
-        link(&db, user_id, known, issuer, &identity.subject).await?
-    } else if let Some(hash) = flow.invitation_hash {
-        let invitation = find_invitation(&db, &hash).await?;
-        let joining = match known {
-            Some(user) => Joining::Existing(user),
-            None => new_account(&invitation, issuer, identity),
-        };
-        join(&db, invitation, joining).await?
-    } else {
-        // Never matched by e-mail address: whoever controls an address at the
-        // provider would otherwise take over the account.
-        known.ok_or_else(|| {
-            Error::forbidden(
-                "aucun compte n'est lié à cette identité : utilisez une invitation, \
-                 ou connectez-vous par mot de passe puis liez-la",
-            )
-        })?
-    };
-    open_session(&db, user).await
-}
-
-async fn find_by_identity(db: &Db, issuer: &str, subject: &str) -> Result<Option<User>> {
-    Ok(sqlx::query_as(
-        "SELECT u.id, u.email, u.name
-         FROM kernel.user_identities i JOIN kernel.users u ON u.id = i.user_id
-         WHERE i.issuer = $1 AND i.subject = $2",
-    )
-    .bind(issuer)
-    .bind(subject)
-    .fetch_optional(db.pool())
-    .await?)
-}
-
-/// The account takes the invited address. If it is already used by another
-/// account, [`insert_user`] refuses.
-fn new_account(invitation: &Invitation, issuer: &str, identity: Identity) -> Joining {
-    let email = invitation.email.clone();
-    let name = identity
-        .name
-        .and_then(|name| required("name", name).ok())
-        .unwrap_or_else(|| email.clone());
-    Joining::WithIdentity {
-        user: User {
-            id: Uuid::now_v7(),
-            email,
-            name,
-        },
-        issuer: issuer.to_owned(),
-        subject: identity.subject,
-    }
-}
-
-async fn link(
-    db: &Db,
-    user_id: Uuid,
-    known: Option<User>,
-    issuer: &str,
-    subject: &str,
-) -> Result<User> {
-    if !known.is_some_and(|known| known.id == user_id) {
-        let mut conn = db.pool().acquire().await?;
-        insert_identity(&mut conn, user_id, issuer, subject).await?;
-    }
-    Ok(
-        sqlx::query_as("SELECT id, email, name FROM kernel.users WHERE id = $1")
-            .bind(user_id)
-            .fetch_one(db.pool())
-            .await?,
-    )
+    Ok(Json(open_session(&db, user, None).await?))
 }

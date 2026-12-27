@@ -3,7 +3,7 @@
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
-use crm_kernel::auth::{self, Oidc, OidcConfig};
+use crm_kernel::auth::{self, Oidc};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -65,13 +65,13 @@ impl Client {
 }
 
 pub async fn app(pool: &PgPool) -> Router {
-    app_with(pool, OidcConfig::default()).await
+    app_with(pool, Oidc::disabled()).await
 }
 
-pub async fn app_with(pool: &PgPool, oidc: OidcConfig) -> Router {
+pub async fn app_with(pool: &PgPool, oidc: Oidc) -> Router {
     let registry = crm_app::registry().unwrap();
     registry.prepare_database(pool).await.unwrap();
-    registry.router(pool.clone(), Oidc::new(oidc).unwrap())
+    registry.router(pool.clone(), oidc)
 }
 
 pub async fn client(pool: &PgPool, app: &Router, tenant: &str) -> Client {

@@ -1,25 +1,28 @@
 //! Who is calling, for which tenant, and what they may do.
 //!
 //! A person has one account for all their tenants. They sign in with a
-//! password or an external OpenID Connect provider, and get a session; each
-//! request then names the tenant it is about. Other software uses API tokens,
+//! password, or with an OpenID Connect provider declared by a tenant, which
+//! then only opens that tenant. Each request names the tenant it is about. Other software uses API tokens,
 //! which belong to a single tenant.
 
 mod access;
+mod external;
 mod members;
 mod oidc;
 mod operator;
 mod password;
+mod providers;
 mod sign_in;
 
 pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
 pub use members::is_active_member;
 pub(crate) use members::routes as member_routes;
-pub use oidc::{Oidc, OidcConfig, OidcConfigError, ProviderConfig};
+pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
     NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,
 };
+pub(crate) use providers::routes as provider_routes;
 pub(crate) use sign_in::routes as sign_in_routes;
 
 use sha2::{Digest, Sha256};

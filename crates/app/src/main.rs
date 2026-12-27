@@ -1,5 +1,4 @@
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 use clap::{Parser, Subcommand};
@@ -23,9 +22,21 @@ enum Command {
     Serve {
         #[arg(long, env = "CRM_LISTEN", default_value = "127.0.0.1:3000")]
         listen: SocketAddr,
-        /// Fichier JSON des services de connexion externes (OpenID Connect)
-        #[arg(long, env = "CRM_OIDC_CONFIG")]
-        oidc_config: Option<PathBuf>,
+        /// Adresse publique du CRM, par exemple https://crm.exemple.fr.
+        /// Active la connexion OpenID Connect, avec CRM_SECRET_KEY
+        #[arg(long, env = "CRM_PUBLIC_URL", requires = "secret_key")]
+        public_url: Option<String>,
+        /// Clé qui chiffre les secrets enregistrés : 64 caractères hexadécimaux
+        #[arg(
+            long,
+            env = "CRM_SECRET_KEY",
+            hide_env_values = true,
+            requires = "public_url"
+        )]
+        secret_key: Option<String>,
+        /// Autorise les services de connexion situés sur le réseau interne
+        #[arg(long, env = "CRM_OIDC_ALLOW_PRIVATE_NETWORK")]
+        oidc_allow_private_network: bool,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant { name: String },
@@ -58,13 +69,19 @@ async fn main() -> anyhow::Result<()> {
     match cli.command {
         Command::Serve {
             listen,
-            oidc_config,
+            public_url,
+            secret_key,
+            oidc_allow_private_network,
         } => {
-            let config = match oidc_config {
-                Some(path) => read_oidc_config(&path)?,
-                None => OidcConfig::default(),
+            let oidc = match public_url.zip(secret_key) {
+                Some((public_url, secret_key)) => Oidc::new(OidcConfig {
+                    public_url,
+                    secret_key,
+                    allow_private_network: oidc_allow_private_network,
+                })
+                .context("configuration OpenID Connect invalide")?,
+                None => Oidc::disabled(),
             };
-            let oidc = Oidc::new(config).context("configuration OpenID Connect invalide")?;
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
             axum::serve(listener, registry.router(pool, oidc))
@@ -89,12 +106,6 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     Ok(())
-}
-
-fn read_oidc_config(path: &Path) -> anyhow::Result<OidcConfig> {
-    let describe = || format!("lecture de {}", path.display());
-    let text = std::fs::read_to_string(path).with_context(describe)?;
-    serde_json::from_str(&text).with_context(describe)
 }
 
 /// Resolves on Ctrl-C, or on SIGTERM as sent by container platforms.

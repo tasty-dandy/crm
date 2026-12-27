@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::routing::get;
 use axum::{Router, middleware};
 use sqlx::PgPool;
@@ -158,10 +160,12 @@ impl Registry {
     pub fn router(&self, pool: PgPool, oidc: Oidc) -> Router {
         let db = Db::new(pool);
         let names = self.names();
+        let oidc = Arc::new(oidc);
         let permissions = self.modules.iter().flat_map(|m| m.permissions()).copied();
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
-            .merge(auth::member_routes(permissions.collect()));
+            .merge(auth::member_routes(permissions.collect()))
+            .merge(auth::provider_routes(oidc.clone()));
         for module in &self.modules {
             api = api.nest(&format!("/{}", module.name()), module.routes());
         }
