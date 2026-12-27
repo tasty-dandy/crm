@@ -3,18 +3,21 @@ use crm_kernel::text::{optional, required};
 use crm_kernel::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use ts_rs::TS;
 use uuid::Uuid;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
+#[ts(export)]
 pub enum Status {
     Prospect,
     Customer,
     Inactive,
 }
 
-#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
+#[ts(export)]
 pub struct Account {
     pub id: Uuid,
     pub name: String,
@@ -37,7 +40,8 @@ pub struct Account {
 }
 
 /// An account with the values of its custom properties.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
 pub struct ExtendedAccount {
     #[serde(flatten)]
     pub account: Account,
@@ -45,8 +49,9 @@ pub struct ExtendedAccount {
 }
 
 /// Editable fields, as sent by the client.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export)]
 pub struct AccountInput {
     pub name: String,
     pub status: Status,
@@ -92,16 +97,18 @@ impl AccountInput {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, sqlx::Type)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, sqlx::Type, TS)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
+#[ts(export)]
 pub enum AddressKind {
     Billing,
     Shipping,
     Other,
 }
 
-#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
+#[ts(export)]
 pub struct Address {
     pub id: Uuid,
     pub kind: AddressKind,
@@ -112,8 +119,9 @@ pub struct Address {
     pub country: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export)]
 pub struct AddressInput {
     pub kind: AddressKind,
     pub line1: String,

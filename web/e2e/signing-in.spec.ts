@@ -1,0 +1,77 @@
+import { Company, expect, PASSWORD, test } from "./company.ts";
+
+test("joining with an invitation", async ({ page, company }) => {
+  const email = `claire@${company.slug}.test`;
+  const link = company.inviteAdmin(email);
+  await page.goto(link);
+  await expect(page.getByRole("heading", { name: "Rejoignez Norélia" })).toBeVisible();
+  await expect(page.getByText(email)).toBeVisible();
+  await page.getByLabel("Votre nom").fill("Claire Morvan");
+  await page.getByLabel("Choisissez un mot de passe").fill(PASSWORD);
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await expect(page.getByText("Votre premier client vous attend")).toBeVisible();
+  await expect(page).toHaveURL(`/${company.slug}/societes`);
+
+  await page.goto("/");
+  await page.goto(link);
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("Demandez un nouveau lien")).toBeVisible();
+});
+
+test("signing in leads to the page asked for", async ({ page, company }) => {
+  const admin = await company.admin();
+  const { id } = await admin.account("Brasserie du Quai");
+  await page.goto(`/${company.slug}/societes/${id}`);
+  await expect(page.getByRole("heading", { name: "Norélia" })).toBeVisible();
+  await page.getByLabel("E-mail").fill(admin.email);
+  await page.getByLabel("Mot de passe", { exact: true }).fill("un autre mot de passe");
+  await page.getByRole("button", { name: "Se connecter" }).click();
+  await expect(page.getByRole("alert")).toContainText("E-mail ou mot de passe incorrect.");
+  await expect(page.getByLabel("E-mail")).toHaveValue(admin.email);
+
+  await page.getByLabel("Mot de passe", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Se connecter" }).click();
+  await expect(page.getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await expect(page.getByLabel("E-mail")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("E-mail")).toBeVisible();
+});
+
+test("choosing between companies", async ({ page, company, request }) => {
+  const admin = await company.admin();
+  await admin.account("Client de Norélia");
+  const other = new Company(request, "Atelier Brun");
+  await other.join(other.inviteAdmin(admin.email), "", admin.email);
+
+  await admin.open(page, "societes");
+  await expect(page.getByText("Client de Norélia")).toBeVisible();
+  await page.getByRole("link", { name: "Norélia, changer d'entreprise" }).click();
+  await expect(page.getByRole("heading", { name: "Bonjour Claire" })).toBeVisible();
+  await page.getByRole("link", { name: "Atelier Brun" }).click();
+  await expect(page.getByText("Votre premier client vous attend")).toBeVisible();
+});
+
+test("addresses that lead nowhere", async ({ page, company, request }) => {
+  await page.goto("/entreprise-inconnue/societes");
+  await expect(page.getByRole("heading", { name: "Adresse inconnue" })).toBeVisible();
+  const admin = await company.admin();
+  await admin.open(page, "nulle-part");
+  await expect(page.getByRole("heading", { name: "Cette page n'existe pas" })).toBeVisible();
+  await page.goto(`/${company.slug}/societes/${admin.id}`);
+  await expect(page.getByRole("heading", { name: "Société introuvable" })).toBeVisible();
+  const other = new Company(request, "Atelier Brun");
+  await page.goto(`/${other.slug}`);
+  await expect(page.getByRole("heading", { name: "Accès impossible" })).toBeVisible();
+});
+
+test("signing out applies to the other tabs", async ({ page, company, context }) => {
+  const admin = await company.admin();
+  await admin.open(page, "societes");
+  const second = await context.newPage();
+  await second.goto(`/${company.slug}/societes`);
+  await expect(second.getByRole("heading", { name: "Sociétés" })).toBeVisible();
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await expect(second.getByLabel("E-mail")).toBeVisible();
+});

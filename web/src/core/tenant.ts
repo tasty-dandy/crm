@@ -1,0 +1,31 @@
+import { createContext, useContext } from "react";
+import { request } from "../api/client.ts";
+import type { TenantAccess } from "../api/types/TenantAccess.ts";
+import type { User } from "../api/types/User.ts";
+
+export interface TenantContext {
+  tenant: TenantAccess;
+  user: User;
+}
+
+export const CurrentTenant = createContext<TenantContext | null>(null);
+
+/** For display only: the server checks again. */
+export function isAllowed(tenant: TenantAccess, permission: string) {
+  return tenant.is_admin || tenant.permissions.includes(permission);
+}
+
+/** The tenant worked on, and what the person may do there. */
+export function useTenant() {
+  const context = useContext(CurrentTenant);
+  if (!context) throw new Error("useTenant is only available inside a tenant");
+  const { tenant, user } = context;
+  return {
+    tenant,
+    user,
+    can: (permission: string) => isAllowed(tenant, permission),
+    path: (path: string) => `/${tenant.slug}/${path}`,
+    api: <T>(method: string, path: string, body?: unknown) =>
+      request<T>(method, path, { body, tenant: tenant.id }),
+  };
+}

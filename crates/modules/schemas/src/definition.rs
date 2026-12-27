@@ -56,7 +56,7 @@ impl Definition {
     ) -> Result<Map<String, Value>> {
         for key in values.keys() {
             if !self.active_fields().any(|field| field.key == *key) {
-                return Err(unknown(key));
+                return Err(unknown(&format!("extended.{key}")));
             }
         }
         let mut result = Map::new();
@@ -64,7 +64,7 @@ impl Definition {
             let value = values.get(&field.key);
             let value = match value {
                 Some(value) if current.get(&field.key) == Some(value) => Some(value.clone()),
-                _ => self.check(field, value, &field.key)?,
+                _ => self.check(field, value, &format!("extended.{}", field.key))?,
             };
             if let Some(value) = value {
                 result.insert(field.key.clone(), value);
@@ -73,7 +73,8 @@ impl Definition {
         Ok(result)
     }
 
-    /// `path` locates the value in error messages, e.g. `sites[2].city`.
+    /// `path` locates the value in error messages, e.g.
+    /// `extended.sites[2].city`.
     fn check(&self, field: &Field, value: Option<&Value>, path: &str) -> Result<Option<Value>> {
         let checked = match value {
             None | Some(Value::Null) => None,

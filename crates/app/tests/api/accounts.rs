@@ -81,6 +81,13 @@ async fn account_lifecycle(pool: PgPool) {
         ]
     );
     assert_eq!(history[0]["actor"], "token:test");
+
+    let (_, first) = client.get(&format!("{path}/history?limit=3")).await;
+    let last = &first[2]["id"];
+    let (_, next) = client
+        .get(&format!("{path}/history?limit=3&before={last}"))
+        .await;
+    assert_eq!(next[0], history[3]);
 }
 
 #[sqlx::test(migrations = false)]

@@ -91,7 +91,7 @@ async fn main() -> anyhow::Result<()> {
             };
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
-            axum::serve(listener, registry.router(pool, oidc))
+            axum::serve(listener, crm_app::router(&registry, pool, oidc))
                 .with_graceful_shutdown(shutdown())
                 .await?;
         }
@@ -107,7 +107,7 @@ async fn main() -> anyhow::Result<()> {
         Command::RevokeToken { tenant_id, id } => auth::revoke_token(&pool, tenant_id, id).await?,
         Command::InviteAdmin { tenant_id, email } => {
             let token = auth::invite_administrator(&pool, tenant_id, &email).await?;
-            println!("invitation  {token}");
+            println!("jeton    {token}\nadresse  /invitation#{token}");
         }
         Command::ResetPassword { email } => {
             println!(

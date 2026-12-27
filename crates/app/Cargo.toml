@@ -16,6 +16,8 @@ crm-accounts.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
+rust-embed.workspace = true
+serde_json.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -27,7 +29,6 @@ base64 = "0.22"
 chrono.workspace = true
 openidconnect.workspace = true
 rand.workspace = true
-serde_json.workspace = true
 tower.workspace = true
 
 [[bin]]

@@ -127,7 +127,7 @@ Trois niveaux, reliés par un même numéro d'opération :
 | ✅ | **Socle** | Noyau, isolation, Account, propriétés personnalisées | Fait |
 | ✅ | **Étape 1 : suivi et schéma par table** | `tracking`, tables d'historique, un seul schéma par table et par entreprise | On peut afficher une fiche telle qu'elle était à une date donnée |
 | ✅ | **Étape 2 : utilisateurs** | Personnes, accès, rôles, connexion par mot de passe ou OpenID Connect, droits déclarés par module. Responsable sur Account. Suivi étendu aux tables du noyau (accès, jetons) | Chaque changement porte le nom d'une vraie personne |
-| 3 | **Premiers écrans** | Connexion, liste et fiche des sociétés, historique, réglage des propriétés | Le CRM s'utilise sans passer par l'API |
+| ✅ | **Étape 3 : premiers écrans** | Connexion, liste et fiche des sociétés, historique, réglage des propriétés | Le CRM s'utilise sans passer par l'API |
 | 4 | **Contacts** | Contacts, liens avec les sociétés et rôles, effacement RGPD | Une société affiche ses contacts |
 | 5 | **Opportunités** | Pipelines, étapes, montants, tableau de suivi | On voit les ventes en cours et leur montant |
 | 6 | **Leads** | Leads, doublons, conversion | Un lead devient société, contact et opportunité en une action |
@@ -142,9 +142,13 @@ Trois niveaux, reliés par un même numéro d'opération :
 
 **Décisions pour les écrans (étape 3)**
 
+- **Technique** : écrans en TypeScript et React, serveur en Rust. Un seul programme à installer. Les types des écrans sont générés depuis le code Rust, pour que les deux ne puissent pas se contredire.
 - **Style** : ludique et bleu, avec des formes arrondies. Une couleur par secteur et par responsable, des confettis quand un prospect devient client.
 - **Après un enregistrement** : on reste sur la fiche.
 - **Sans le droit de modifier** : les boutons restent visibles mais grisés, avec une explication.
-- **Connexion** : une adresse par entreprise, comme `/norelia`. Le nom court existe déjà côté serveur ✅
+- **Connexion** : une adresse par entreprise, comme `/norelia`.
+- **Deux personnes sur la même fiche** : la seconde voit ce qui a changé et garde sa saisie, rien n'est écrasé.
+
+**Reste à dessiner** : les écrans d'administration (membres, rôles, services de connexion) et le choix du groupe d'une société. Ils passent encore par l'API.
 
 **Pas encore étudié** : l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, l'obligation de passer par le service de connexion de l'entreprise, la durée de conservation de l'historique, l'hébergement et les sauvegardes.

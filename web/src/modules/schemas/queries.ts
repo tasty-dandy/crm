@@ -1,0 +1,37 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTenant } from "../../core/tenant.ts";
+import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import { useAction } from "../../api/useAction.ts";
+
+/** Every schema of the tenant, archived ones included: old values use them. */
+export function useSchemas() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas"],
+    queryFn: async () => {
+      const [active, archived] = await Promise.all([
+        api<SchemaDetail[]>("GET", "/schemas"),
+        api<SchemaDetail[]>("GET", "/schemas?archived=true"),
+      ]);
+      return [...active, ...archived];
+    },
+  });
+}
+
+/** A change of the schemas, after which they are read again. */
+export function useSchemaChange<Input, Output>(
+  change: (input: Input) => Promise<Output>,
+  onDone?: (output: Output) => void,
+) {
+  const { tenant } = useTenant();
+  const queryClient = useQueryClient();
+  return useAction({
+    mutationFn: change,
+    onSuccess: async (output) => {
+      await queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] });
+      onDone?.(output);
+    },
+    // Someone else changed them: show what they are now.
+    onError: () => void queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] }),
+  });
+}

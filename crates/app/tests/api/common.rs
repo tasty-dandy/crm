@@ -71,7 +71,7 @@ pub async fn app(pool: &PgPool) -> Router {
 pub async fn app_with(pool: &PgPool, oidc: Oidc) -> Router {
     let registry = crm_app::registry().unwrap();
     registry.prepare_database(pool).await.unwrap();
-    registry.router(pool.clone(), oidc)
+    crm_app::router(&registry, pool.clone(), oidc)
 }
 
 pub async fn client(pool: &PgPool, app: &Router, tenant: &str) -> Client {

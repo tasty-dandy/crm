@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use super::oidc::{Identity, Oidc};
@@ -19,19 +20,21 @@ use crate::http::{Json, Path};
 use crate::text::required;
 use crate::{Db, Error, Result, TenantTx, events};
 
-async fn begin(db: &Db, tenant_id: Uuid) -> Result<TenantTx> {
+pub async fn begin(db: &Db, tenant_id: Uuid) -> Result<TenantTx> {
     let context = Context::unrestricted(tenant_id, "sign-in");
     db.begin(&context, Permission::Member).await
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "SignInProvider")]
 struct ProviderView {
     id: Uuid,
     name: String,
 }
 
 /// What anyone can see of a tenant, to sign in.
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export)]
 pub struct SignInPage {
     id: Uuid,
     name: String,
@@ -44,6 +47,10 @@ pub async fn sign_in_page(
     State(oidc): State<Arc<Oidc>>,
     Path(slug): Path<String>,
 ) -> Result<Json<SignInPage>> {
+    Ok(Json(find_sign_in_page(&db, &oidc, &slug).await?))
+}
+
+pub async fn find_sign_in_page(db: &Db, oidc: &Oidc, slug: &str) -> Result<SignInPage> {
     let (id, name, slug): (Uuid, String, String) =
         sqlx::query_as("SELECT id, name, slug FROM kernel.tenants WHERE slug = lower($1)")
             .bind(slug)
@@ -51,7 +58,7 @@ pub async fn sign_in_page(
             .await?
             .ok_or(Error::NotFound)?;
     let providers = if oidc.service().is_ok() {
-        let mut tx = begin(&db, id).await?;
+        let mut tx = begin(db, id).await?;
         sqlx::query_as(
             "SELECT id, name FROM kernel.oidc_providers WHERE active ORDER BY lower(name), id",
         )
@@ -60,15 +67,16 @@ pub async fn sign_in_page(
     } else {
         Vec::new()
     };
-    Ok(Json(SignInPage {
+    Ok(SignInPage {
         id,
         name,
         slug,
         providers,
-    }))
+    })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export)]
 pub struct StartedFlow {
     /// Where to send the person.
     authorization_url: String,
@@ -76,7 +84,8 @@ pub struct StartedFlow {
     flow_token: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, TS)]
+#[ts(export)]
 pub struct StartInput {
     tenant_id: Uuid,
     provider_id: Uuid,
@@ -180,7 +189,8 @@ struct Flow {
     link_user_id: Option<Uuid>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, TS)]
+#[ts(export)]
 pub struct FinishInput {
     /// Taken from the path of the return page.
     provider_id: Uuid,
@@ -190,8 +200,9 @@ pub struct FinishInput {
     flow_token: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
 #[serde(untagged)]
+#[ts(export)]
 pub enum Finished {
     SignedIn(NewSession),
     /// The person keeps the session they already had.

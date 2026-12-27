@@ -1,0 +1,9 @@
+{
+  "plugins": ["react", "typescript", "jsx-a11y", "unicorn", "oxc"],
+  "ignorePatterns": ["src/api/types", "dist"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "jsx-a11y/control-has-associated-label": ["error", { "depth": 5 }]
+  }
+}

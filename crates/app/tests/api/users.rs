@@ -348,3 +348,40 @@ async fn each_tenant_has_its_own_address(pool: PgPool) {
     assert_eq!(guest.get("/auth/tenants/norelia").await.0, 404);
     assert_eq!(guest.get("/auth/tenants/norelia-france").await.0, 200);
 }
+
+#[sqlx::test(migrations = false)]
+async fn screens_know_what_the_person_may_do(pool: PgPool) {
+    let app = app(&pool).await;
+    let (_, admin) = tenant(&pool, &app, "Tenant", "ada@example.com").await;
+    let (_, other) = tenant(&pool, &app, "Other", "eve@example.com").await;
+    let role = json!({ "name": "Lecture", "permissions": ["accounts.read"] });
+    let role = admin.ok("POST", "/roles", role).await;
+    let token = invite(&admin, "bob@example.com", &role).await;
+
+    let preview = |token: &str| json!({ "token": token });
+    let path = "/auth/invitation/preview";
+    let seen = anonymous(&app).ok("POST", path, preview(&token)).await;
+    assert_eq!(seen["tenant"]["name"], "Tenant");
+    assert_eq!(seen["role_name"], "Lecture");
+    assert_eq!(seen["email"], "bob@example.com");
+    assert_eq!(seen["has_account"], false);
+    let guess = preview("inv_unknown");
+    assert_eq!(anonymous(&app).status("POST", path, guess).await, 422);
+
+    let (_, session) = accept(&app, &token, "Bob").await;
+    let access = &session["tenants"][0];
+    assert_eq!(access["role_name"], "Lecture");
+    assert_eq!(access["is_admin"], false);
+    assert_eq!(access["permissions"], json!(["accounts.read"]));
+
+    // Several tenants, each with its own role.
+    let roles = other.ok("GET", "/roles", Value::Null).await;
+    let token = invite(&other, "bob@example.com", &roles[0]).await;
+    let seen = anonymous(&app).ok("POST", path, preview(&token)).await;
+    assert_eq!(seen["has_account"], true);
+    let (status, session) = accept(&app, &token, "Bob").await;
+    assert_eq!(status, 200, "{session}");
+    let tenants = session["tenants"].as_array().unwrap().iter();
+    let admins: Vec<_> = tenants.map(|t| (&t["name"], &t["is_admin"])).collect();
+    assert_eq!(json!(admins), json!([["Other", true], ["Tenant", false]]));
+}
