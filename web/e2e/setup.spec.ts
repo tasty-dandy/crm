@@ -57,6 +57,9 @@ test("installing an empty CRM", async ({ page, browser }) => {
   await page.getByLabel("Code d'installation").fill(code);
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page.getByRole("heading", { name: "Bonjour Claire" })).toBeVisible();
+  // No company yet: nothing to choose.
+  await expect(page.getByText("Où voulez-vous travailler ?")).toHaveCount(0);
+  await expect(page).toHaveTitle(/^Bienvenue/);
   // Leaving halfway loses nothing.
   await page.getByRole("button", { name: "Se déconnecter" }).click();
   await page.getByLabel("E-mail").fill("claire@norelia.test");

@@ -25,8 +25,9 @@ function Welcome() {
 }
 
 function TenantChoice() {
-  usePageTitle("Choisir une entreprise");
   const profile = useQuery(profileQuery);
+  // Without any tenant, there is nothing to choose.
+  usePageTitle(profile.data?.tenants.length === 0 ? "Bienvenue" : "Choisir une entreprise");
   const [creating, setCreating] = useState(false);
   // Set by the link that changes of tenant.
   const asked = (useLocation().state as { choose?: boolean } | null)?.choose;
