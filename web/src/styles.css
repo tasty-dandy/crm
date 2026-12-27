@@ -721,12 +721,12 @@ tbody tr:last-child > * {
   align-items: center;
   gap: 10px;
 }
+.table-choice {
+  max-width: 320px;
+}
 .actions {
   display: flex;
   gap: 6px;
-}
-.on-phone {
-  display: none;
 }
 .stale {
   opacity: 0.6;
@@ -931,8 +931,10 @@ dialog::backdrop {
   .table-card {
     padding: 0;
   }
-  .on-phone {
-    display: inline;
+  /* Four buttons on a line. */
+  .actions {
+    flex-wrap: wrap;
+    gap: 4px;
   }
   .table-card thead {
     display: none;

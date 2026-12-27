@@ -7,10 +7,13 @@ use crm_kernel::auth::Oidc;
 use crm_kernel::{Registry, RegistryError};
 use sqlx::PgPool;
 
-/// The only place to edit when installing a new module.
+/// The only place to edit when installing a new module. Those with custom
+/// properties also give their table to `schemas`.
 pub fn registry() -> Result<Registry, RegistryError> {
     Registry::new(vec![
-        Box::new(crm_schemas::Schemas),
+        Box::new(crm_schemas::Schemas {
+            tables: &[crm_accounts::TABLE],
+        }),
         Box::new(crm_accounts::Accounts),
     ])
 }

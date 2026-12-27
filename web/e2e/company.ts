@@ -95,7 +95,7 @@ export class Company {
 }
 
 export async function addProperty(admin: Person, property: Json) {
-  const schema = await admin.api("PUT", "/accounts/schema");
+  const schema = await admin.api("PUT", "/schemas/tables/accounts");
   return admin.api("POST", `/schemas/${schema.id}/fields`, property);
 }
 

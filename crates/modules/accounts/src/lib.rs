@@ -12,6 +12,7 @@ mod store;
 
 use axum::Router;
 use crm_kernel::{Db, Migration, Module, Permission};
+use crm_schemas::Table;
 
 pub use model::{Account, Status};
 pub use store::find;
@@ -20,6 +21,25 @@ pub const READ: Permission = Permission::new("accounts.read", "Voir les comptes"
 pub const WRITE: Permission = Permission::new("accounts.write", "Créer et modifier les comptes");
 pub const ARCHIVE: Permission =
     Permission::new("accounts.archive", "Archiver et restaurer les comptes");
+
+/// What tenants can extend with their own properties.
+pub const TABLE: Table = Table {
+    target: store::TARGET,
+    name: "Comptes",
+    columns: &[
+        "Nom",
+        "Statut",
+        "Responsable",
+        "Secteur",
+        "Téléphone",
+        "Site web",
+        "SIREN",
+        "Numéro de TVA",
+        "Groupe",
+        "Adresses",
+    ],
+    values: "accounts.account_extended_values",
+};
 
 pub struct Accounts;
 

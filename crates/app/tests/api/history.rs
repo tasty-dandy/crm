@@ -10,7 +10,9 @@ use crate::common::{app, client};
 async fn an_account_can_be_seen_as_it_was(pool: PgPool) {
     let app = app(&pool).await;
     let client = client(&pool, &app, "Tenant").await;
-    let schema = client.ok("PUT", "/accounts/schema", Value::Null).await;
+    let schema = client
+        .ok("PUT", "/schemas/tables/accounts", Value::Null)
+        .await;
     let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
     let note = json!({ "key": "note", "label": "Note", "type": "text" });
     let note = client.ok("POST", &fields, note).await;
@@ -79,7 +81,9 @@ async fn an_account_can_be_seen_as_it_was(pool: PgPool) {
 async fn only_real_changes_are_recorded(pool: PgPool) {
     let app = app(&pool).await;
     let client = client(&pool, &app, "Tenant").await;
-    let schema = client.ok("PUT", "/accounts/schema", Value::Null).await;
+    let schema = client
+        .ok("PUT", "/schemas/tables/accounts", Value::Null)
+        .await;
     let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
     for key in ["a", "b"] {
         let field = json!({ "key": key, "label": key, "type": "number" });

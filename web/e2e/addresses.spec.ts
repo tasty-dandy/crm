@@ -62,7 +62,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/reglages`);
   await page.goto(`${GENERAL}/norelia/proprietes`);
   await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/proprietes`);
-  await expect(page.getByRole("heading", { name: "Propriétés des comptes" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Propriétés" })).toBeVisible();
 
   // The host, from the screen of the global administrator.
   await page.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" }).click();
@@ -119,7 +119,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await other.goto(`${at("norelia-france")}/proprietes`);
   await expect(other.getByRole("heading", { name: "Norélia Groupe" })).toBeVisible();
   await signIn(other);
-  await expect(other.getByRole("heading", { name: "Propriétés des comptes" })).toBeVisible();
+  await expect(other.getByRole("heading", { name: "Propriétés" })).toBeVisible();
   // Signed in only there: the general address learns it on the way.
   await other.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" }).click();
   await expect(other.getByRole("heading", { name: "Bonjour Claire" })).toBeVisible();
@@ -149,7 +149,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   });
   await page.goto(`${GENERAL}/connexion/provider-1?state=state-1&code=code-1`);
   await expect(page).toHaveURL(`${origin}/proprietes`);
-  await expect(page.getByRole("heading", { name: "Propriétés des comptes" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Propriétés" })).toBeVisible();
 
   // Signing out counts for all the addresses.
   await page.goto(`${at("norelia-france")}/comptes`);

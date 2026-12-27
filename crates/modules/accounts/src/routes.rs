@@ -6,7 +6,6 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::{self, Event};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Result};
-use crm_schemas::Schema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -18,7 +17,6 @@ use crate::{ARCHIVE, READ, Status, WRITE};
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
-        .route("/schema", put(ensure_schema))
         .route("/{id}", get(detail).put(update))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
@@ -117,15 +115,6 @@ async fn detail(
     let account = store::get_extended(&mut tx, id).await?;
     let addresses = store::addresses(&mut tx, id).await?;
     Ok(Json(Detail { account, addresses }))
-}
-
-/// Returns the schema of the custom properties of accounts, creating it the
-/// first time. Its properties are then managed under `/api/schemas/{id}`.
-async fn ensure_schema(State(db): State<Db>, ctx: Context) -> Result<Json<Schema>> {
-    let mut tx = db.begin(&ctx, crm_schemas::WRITE).await?;
-    let schema = crm_schemas::ensure(&mut tx, store::TARGET, "Comptes").await?;
-    tx.commit().await?;
-    Ok(Json(schema))
 }
 
 /// The version is the one the client last read.

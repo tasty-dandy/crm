@@ -27,7 +27,9 @@ async fn add_field(client: &Client, schema: &str, field: Value) -> String {
 
 /// The schema of accounts, with the given fields.
 async fn account_schema(client: &Client, fields: Value) -> String {
-    let (status, body) = client.send("PUT", "/accounts/schema", Value::Null).await;
+    let (status, body) = client
+        .send("PUT", "/schemas/tables/accounts", Value::Null)
+        .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let id = body["id"].as_str().unwrap().to_owned();
     for field in fields.as_array().unwrap() {
@@ -221,7 +223,7 @@ async fn inconsistent_schemas_are_refused(pool: PgPool) {
     for field in [
         json!({ "key": "Bad key", "label": "x", "type": "text" }),
         json!({ "key": "a", "label": "x", "type": "choice" }),
-        json!({ "key": "a", "label": "x", "type": "object" }),
+        json!({ "key": "a", "label": "x", "type": "text", "nested_schema_id": outer }),
         json!({ "key": "a", "label": "x", "type": "text", "options": ["b"] }),
     ] {
         assert_eq!(
@@ -274,7 +276,9 @@ async fn schemas_belong_to_one_tenant(pool: PgPool) {
 async fn fields_are_listed_and_put_in_order(pool: PgPool) {
     let app = app(&pool).await;
     let client = client(&pool, &app, "Tenant").await;
-    let schema = client.ok("PUT", "/accounts/schema", Value::Null).await;
+    let schema = client
+        .ok("PUT", "/schemas/tables/accounts", Value::Null)
+        .await;
     let path = format!("/schemas/{}", schema["id"].as_str().unwrap());
     let mut ids = Vec::new();
     for key in ["a", "b", "c"] {
@@ -300,4 +304,126 @@ async fn fields_are_listed_and_put_in_order(pool: PgPool) {
         let status = client.status("PUT", &format!("{path}/order"), order).await;
         assert_eq!(status, 409);
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_name_is_only_used_once_per_table(pool: PgPool) {
+    let app = app(&pool).await;
+    let client = client(&pool, &app, "Tenant").await;
+    let tables = client.ok("GET", "/schemas/tables", Value::Null).await;
+    assert_eq!(tables[0]["name"], "Comptes");
+    assert_eq!(
+        client.status("PUT", "/schemas/tables/x", Value::Null).await,
+        404
+    );
+    let id = account_schema(&client, json!([])).await;
+    let fields = format!("/schemas/{id}/fields");
+    let text = |key: &str, label: &str| json!({ "key": key, "label": label, "type": "text" });
+    let size = client.ok("POST", &fields, text("size", "Effectif")).await;
+    let old = client.ok("POST", &fields, text("old", "Ancien")).await;
+    let path = |field: &Value| format!("{fields}/{}", field["id"].as_str().unwrap());
+    let archive = format!("{}/archive", path(&old));
+    client.ok("POST", &archive, Value::Null).await;
+
+    let refused = async |method, path: &str, body| {
+        let (status, body) = client.send(method, path, body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        body["error"]["message"].as_str().unwrap().to_owned()
+    };
+    // Those of the table itself, whatever the case, accents and spaces.
+    for label in ["Statut", " STATUT ", "telephone", "Numéro  de TVA"] {
+        let message = refused("POST", &fields, text("a", label)).await;
+        assert!(message.starts_with("label : le champ «"), "{message}");
+    }
+    let message = refused("POST", &fields, text("a", "effectif")).await;
+    assert_eq!(message, "label : la propriété « Effectif » existe déjà");
+    let message = refused("POST", &fields, text("a", "Ancien")).await;
+    assert!(message.contains("archivée"), "{message}");
+
+    let named = |label: &str| json!({ "label": label, "required": true, "position": 0 });
+    refused("PUT", &path(&size), named("Nom")).await;
+    client.ok("PUT", &path(&size), named("effectif")).await;
+
+    // A structure has names of its own.
+    let sites = json!({ "key": "sites", "label": "Sites", "type": "object" });
+    let sites = client.ok("POST", &fields, sites).await;
+    let nested = sites["nested_schema_id"].as_str().unwrap();
+    add_field(&client, nested, text("name", "Nom")).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_unused_fields_are_deleted(pool: PgPool) {
+    let app = app(&pool).await;
+    let client = client(&pool, &app, "Tenant").await;
+    let id = account_schema(&client, json!([])).await;
+    let note = json!({ "key": "note", "label": "Note", "type": "text" });
+    let note = add_field(&client, &id, note).await;
+    let spare = json!({ "key": "spare", "label": "Libre", "type": "text" });
+    let spare = add_field(&client, &id, spare).await;
+    let sites = json!({ "key": "sites", "label": "Sites", "type": "object", "multiple": true });
+    let sites = client
+        .ok("POST", &format!("/schemas/{id}/fields"), sites)
+        .await;
+    let nested = sites["nested_schema_id"].as_str().unwrap();
+    let sites = sites["id"].as_str().unwrap();
+    let city = json!({ "key": "city", "label": "Ville", "type": "text" });
+    let city = add_field(&client, nested, city).await;
+    let area = json!({ "key": "area", "label": "Surface", "type": "number" });
+    let area = add_field(&client, nested, area).await;
+
+    let values = json!({ "note": "x", "sites": [{ "city": "Lyon" }] });
+    let created = client.ok("POST", "/accounts", account(values)).await;
+    let used = async || {
+        let used = client.ok("GET", "/schemas/used", Value::Null).await;
+        let mut used: Vec<String> = serde_json::from_value(used).unwrap();
+        used.sort();
+        used
+    };
+    let sorted = |ids: &[&str]| {
+        let mut ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(used().await, sorted(&[&note, sites, &city]));
+
+    let delete = async |schema: &str, field: &str| {
+        let path = format!("/schemas/{schema}/fields/{field}");
+        client.status("DELETE", &path, Value::Null).await
+    };
+    for (schema, field, status) in [
+        (id.as_str(), note.as_str(), 409),
+        (&id, sites, 409),
+        (nested, &city, 409),
+        (&id, &area, 404),
+        (nested, &area, 204),
+        (&id, &spare, 204),
+        (&id, &spare, 404),
+    ] {
+        assert_eq!(delete(schema, field).await, status);
+    }
+    // Another tenant sees and deletes nothing.
+    let other = crate::common::client(&pool, &app, "Other").await;
+    assert_eq!(other.get("/schemas/used").await.1, json!([]));
+    let path = format!("/schemas/{id}/fields/{note}");
+    assert_eq!(other.status("DELETE", &path, Value::Null).await, 404);
+
+    // Once emptied, everything can go, with the structure.
+    let path = format!("/accounts/{}", created["id"].as_str().unwrap());
+    assert_eq!(update(&client, &path, 1, account(json!({}))).await.0, 200);
+    assert_eq!(used().await, sorted(&[]));
+    assert_eq!(delete(&id, &note).await, 204);
+    assert_eq!(delete(&id, sites).await, 204);
+    assert_eq!(client.get(&format!("/schemas/{nested}")).await.0, 404);
+    // The past still reads.
+    let events = client
+        .ok("GET", &format!("{path}/history"), Value::Null)
+        .await;
+    let at = events[1]["occurred_at"]
+        .as_str()
+        .unwrap()
+        .replace('+', "%2B");
+    let past = client
+        .ok("GET", &format!("{path}?at={at}"), Value::Null)
+        .await;
+    assert_eq!(past["extended"]["note"], "x");
 }

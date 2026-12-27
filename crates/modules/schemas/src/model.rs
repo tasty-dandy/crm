@@ -74,6 +74,7 @@ pub struct FieldInput {
     pub required: bool,
     #[serde(default)]
     pub options: Vec<String>,
+    /// For an object. A new empty structure by default.
     pub nested_schema_id: Option<Uuid>,
     /// Last by default.
     pub position: Option<i32>,
@@ -94,10 +95,8 @@ impl FieldInput {
         }
         self.label = required("label", self.label)?;
         self.options = validated_options(self.field_type, self.options)?;
-        if (self.field_type == FieldType::Object) != self.nested_schema_id.is_some() {
-            return Err(Error::invalid(
-                "nested_schema_id : à indiquer pour le type object, et lui seul",
-            ));
+        if self.field_type != FieldType::Object && self.nested_schema_id.is_some() {
+            return Err(Error::invalid("nested_schema_id : réservé au type object"));
         }
         Ok(self)
     }

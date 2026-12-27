@@ -1,30 +1,72 @@
 use std::collections::HashMap;
 
-use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
+use axum::{Extension, Router};
 use crm_kernel::http::{Json, Path, Query};
-use crm_kernel::{Context, Db, Permission, Result};
+use crm_kernel::{Context, Db, Error, Permission, Result};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::WRITE;
 use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
 use crate::store;
+use crate::{Table, WRITE};
 
-pub fn routes() -> Router<Db> {
+type Tables = Extension<&'static [Table]>;
+
+pub fn routes(tables: &'static [Table]) -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/tables", get(list_tables))
+        .route("/tables/{target}", put(ensure))
+        .route("/used", get(used_fields))
         .route("/{id}", get(detail).put(rename))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
         .route("/{id}/fields", post(add_field))
         .route("/{id}/order", put(reorder_fields))
-        .route("/{id}/fields/{field_id}", put(update_field))
+        .route(
+            "/{id}/fields/{field_id}",
+            put(update_field).delete(delete_field),
+        )
         .route("/{id}/fields/{field_id}/archive", post(archive_field))
         .route("/{id}/fields/{field_id}/restore", post(restore_field))
+        .layer(Extension(tables))
+}
+
+/// The tables that can be extended.
+async fn list_tables(Extension(tables): Tables, _: Context) -> Json<&'static [Table]> {
+    Json(tables)
+}
+
+/// Returns the schema of a table, creating it the first time.
+async fn ensure(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path(target): Path<String>,
+) -> Result<Json<Schema>> {
+    let table = tables
+        .iter()
+        .find(|table| table.target == target)
+        .ok_or(Error::NotFound)?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let schema = store::ensure(&mut tx, table).await?;
+    tx.commit().await?;
+    Ok(Json(schema))
+}
+
+/// Ids of the fields that have a value in at least one record. The others can
+/// be deleted.
+async fn used_fields(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+) -> Result<Json<Vec<Uuid>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(store::used_fields(&mut tx, tables, None).await?))
 }
 
 #[derive(Deserialize)]
@@ -111,24 +153,38 @@ async fn set_archived(
 
 async fn add_field(
     State(db): State<Db>,
+    Extension(tables): Tables,
     ctx: Context,
     Path(id): Path<Uuid>,
     Json(input): Json<FieldInput>,
 ) -> Result<(StatusCode, Json<Field>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let field = store::add_field(&mut tx, id, input).await?;
+    let field = store::add_field(&mut tx, tables, id, input).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(field)))
 }
 
+async fn delete_field(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((id, field_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    store::delete_field(&mut tx, tables, id, field_id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn update_field(
     State(db): State<Db>,
+    Extension(tables): Tables,
     ctx: Context,
     Path((id, field_id)): Path<(Uuid, Uuid)>,
     Json(input): Json<FieldUpdate>,
 ) -> Result<Json<Field>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let field = store::update_field(&mut tx, id, field_id, input).await?;
+    let field = store::update_field(&mut tx, tables, id, field_id, input).await?;
     tx.commit().await?;
     Ok(Json(field))
 }

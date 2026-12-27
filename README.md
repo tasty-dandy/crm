@@ -141,7 +141,7 @@ Une entreprise pourrait déclarer un service malveillant, qui se ferait passer p
 
 ### Propriétés personnalisées
 
-Chaque entreprise définit ses propres structures, sans toucher au code. Il y a un seul schéma par table et par entreprise :
+Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Propriétés », où elle choisit d'abord la table. Il y a un seul schéma par table et par entreprise :
 
 ```
 accounts.accounts          schemas.schemas (target = "accounts")
@@ -154,15 +154,18 @@ accounts.accounts          schemas.schemas (target = "accounts")
 
 | Appel | Effet |
 |---|---|
-| `PUT /api/accounts/schema` | Obtenir le schéma des comptes, créé au premier appel |
+| `GET /api/schemas/tables` | Les tables personnalisables, avec les champs qu'elles ont déjà |
+| `PUT /api/schemas/tables/{table}` | Obtenir le schéma d'une table, par exemple `accounts`. Créé au premier appel |
+| `GET /api/schemas/used` | Les identifiants des propriétés remplies dans au moins une fiche |
 | `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
 | `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `label`, `type`, `multiple`, `required`, `options`, `nested_schema_id`, `position` |
 | `PUT /api/schemas/{id}/fields/{id}` | Modifier `label`, `required`, `options`, `position` |
+| `DELETE /api/schemas/{id}/fields/{id}` | Supprimer une propriété qu'aucune fiche n'utilise |
 | `PUT /api/schemas/{id}/order` | Ranger les propriétés : la liste de leurs identifiants, dans l'ordre voulu |
 | `POST …/archive`, `…/restore` | Archiver, restaurer un schéma ou une propriété |
 
-Types : `text`, `number`, `boolean`, `date`, `choice` (parmi `options`) et `object` (une structure décrite par un autre schéma). Avec `multiple`, la valeur est une liste.
+Types : `text`, `number`, `boolean`, `date`, `choice` (parmi `options`) et `object` (un groupe de champs, décrit par un autre schéma, créé avec la propriété si `nested_schema_id` est absent). Avec `multiple`, la valeur est une liste.
 
 Un compte donne ses valeurs dans `extended` :
 
@@ -173,7 +176,8 @@ Un compte donne ses valeurs dans `extended` :
 
 - Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville : obligatoire`.
 - La clé, le type et la structure d'une propriété ne changent plus après sa création. Pour en changer, archiver la propriété et en créer une autre.
-- Archiver une propriété la masque sans perdre ses valeurs.
+- Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
+- Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée.
 - Si un schéma évolue, les valeurs déjà enregistrées restent acceptées tant qu'on ne les modifie pas. Une propriété devenue obligatoire est demandée à la prochaine modification de la fiche.
 
 ### Suivi des changements
@@ -199,7 +203,7 @@ Règles à respecter :
 - **Les autres modules** : les déclarer dans `dependencies()` et appeler leurs fonctions publiques, par exemple `crm_accounts::find`, dans la même transaction.
 - **Isolation** : chaque table a une colonne `tenant_id` et appelle `kernel.protect_table`. Sinon, le programme refuse de démarrer.
 - **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise. Toujours inclure `tenant_id` dans les clés étrangères, car PostgreSQL ne leur applique pas l'isolation.
-- **Propriétés personnalisées** : créer une table de valeurs, puis utiliser `crm_schemas::ensure`, `for_target` et `Definition::validate`, comme `accounts`.
+- **Propriétés personnalisées** : créer une table de valeurs, déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, puis utiliser `for_target` et `Definition::validate`, comme `accounts`. L'écran « Propriétés » la propose alors tout seul.
 - **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique. Sinon, le programme refuse de démarrer.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
 - **Personnes** : pour désigner un membre, clé étrangère vers `kernel.memberships (tenant_id, user_id)`.
