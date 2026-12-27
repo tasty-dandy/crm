@@ -139,8 +139,14 @@ export function PasswordInput({ label, help, error, value, onChange, ...rest }: 
             value={value}
             onChange={(event) => onChange(event.target.value)}
           />
-          <button type="button" className="link" onClick={() => setVisible(!visible)}>
-            {visible ? "Masquer" : "Afficher"}
+          <button
+            type="button"
+            className="reveal"
+            aria-label={visible ? "Masquer la saisie" : "Afficher la saisie"}
+            title={visible ? "Masquer" : "Afficher"}
+            onClick={() => setVisible(!visible)}
+          >
+            <Icon name={visible ? "eyeOff" : "eye"} size={20} />
           </button>
         </span>
       )}

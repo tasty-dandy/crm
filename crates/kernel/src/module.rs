@@ -4,7 +4,7 @@ use axum::routing::get;
 use axum::{Router, middleware};
 use sqlx::PgPool;
 
-use crate::auth::{self, Oidc};
+use crate::auth::{self, Oidc, SetupCode};
 use crate::{Db, Migration, Permission, http::Json, migrate};
 
 /// A functional block of the system. A module owns the database schema that
@@ -156,8 +156,8 @@ impl Registry {
     }
 
     /// The whole HTTP API. Everything under `/api` requires authentication,
-    /// except signing in under `/api/auth`.
-    pub fn router(&self, pool: PgPool, oidc: Oidc) -> Router {
+    /// except signing in and installing under `/api/auth`.
+    pub fn router(&self, pool: PgPool, oidc: Oidc, setup_code: SetupCode) -> Router {
         let db = Db::new(pool);
         let names = self.names();
         let oidc = Arc::new(oidc);
@@ -177,7 +177,10 @@ impl Registry {
             .route("/health", get(health))
             .nest("/api", api)
             .with_state(db.clone())
-            .nest("/api/auth", auth::sign_in_routes(db, oidc))
+            .nest(
+                "/api/auth",
+                auth::sign_in_routes(db.clone(), oidc).merge(auth::setup_routes(db, setup_code)),
+            )
     }
 }
 

@@ -351,7 +351,7 @@ pub async fn join(db: &Db, invitation: Invitation, joining: Joining) -> Result<U
     Ok(user)
 }
 
-async fn insert_user(conn: &mut PgConnection, user: &User, hash: Option<String>) -> Result<()> {
+pub async fn insert_user(conn: &mut PgConnection, user: &User, hash: Option<String>) -> Result<()> {
     let inserted = sqlx::query(
         "INSERT INTO kernel.users (id, email, name, password_hash) VALUES ($1, $2, $3, $4)
          ON CONFLICT (email) DO NOTHING",

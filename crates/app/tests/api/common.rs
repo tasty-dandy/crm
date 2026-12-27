@@ -3,7 +3,7 @@
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
-use crm_kernel::auth::{self, Oidc};
+use crm_kernel::auth::{self, Oidc, SetupCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -71,7 +71,7 @@ pub async fn app(pool: &PgPool) -> Router {
 pub async fn app_with(pool: &PgPool, oidc: Oidc) -> Router {
     let registry = crm_app::registry().unwrap();
     registry.prepare_database(pool).await.unwrap();
-    crm_app::router(&registry, pool.clone(), oidc)
+    crm_app::router(&registry, pool.clone(), oidc, SetupCode::random())
 }
 
 pub async fn client(pool: &PgPool, app: &Router, tenant: &str) -> Client {

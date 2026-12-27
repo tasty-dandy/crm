@@ -5,5 +5,6 @@ mod common;
 mod history;
 mod oidc;
 mod schemas;
+mod setup;
 mod users;
 mod web;
