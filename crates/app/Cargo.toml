@@ -1,0 +1,30 @@
+[package]
+name = "crm-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+crm-kernel.workspace = true
+crm-accounts.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+clap.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tower.workspace = true
+
+[[bin]]
+name = "crm"
+path = "src/main.rs"

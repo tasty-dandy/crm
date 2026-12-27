@@ -1,0 +1,16 @@
+//! Shared foundation: tenants, authentication, database access, events, and
+//! the contract every functional module implements to plug into the system.
+
+pub mod auth;
+pub mod db;
+mod error;
+pub mod events;
+pub mod http;
+mod migrate;
+mod module;
+
+pub use auth::Context;
+pub use db::{Db, TenantTx};
+pub use error::{Error, Result};
+pub use migrate::Migration;
+pub use module::{Module, Registry, RegistryError};
