@@ -9,7 +9,7 @@ import { READ } from "./queries.ts";
 /** Client companies. */
 export const accounts: ScreenModule = {
   menu: [
-    { path: "societes", label: "Sociétés", icon: "building", color: "blue", permission: READ },
+    { path: "societes", label: "Comptes", icon: "building", color: "blue", permission: READ },
     { path: "proprietes", label: "Propriétés", icon: "sliders", color: "purple" },
   ],
   routes: [

@@ -23,7 +23,7 @@ test("from prospect to customer", async ({ page, company }) => {
   await expect(page.getByRole("button", { name: "Passer en client" })).toBeVisible();
   await expect(page.getByText("Client → Prospect")).toBeVisible();
 
-  await page.getByRole("link", { name: "Sociétés" }).first().click();
+  await page.getByRole("link", { name: "Comptes" }).click();
   await expect(page.getByText("1 société", { exact: true })).toBeVisible();
 });
 
@@ -149,7 +149,7 @@ test("going back in time, archiving and restoring", async ({ page, company }) =>
   await expect(page.getByText("Société archivée.")).toBeVisible();
   await page.getByRole("button", { name: "Annuler" }).click();
   await page.getByRole("button", { name: "Archiver" }).click();
-  await page.getByRole("link", { name: "Sociétés" }).first().click();
+  await page.getByRole("link", { name: "Comptes" }).click();
   await page.getByRole("link", { name: "Voir les sociétés archivées" }).click();
   await page.getByRole("link", { name: "Brasserie" }).click();
   await page.getByRole("button", { name: "Restaurer" }).click();
@@ -175,7 +175,7 @@ test("reading only", async ({ page, company }) => {
   const other = await page.context().browser()!.newPage();
   await nobody.open(other, "");
   await expect(other.getByRole("heading", { name: "Propriétés des sociétés" })).toBeVisible();
-  await expect(other.getByRole("link", { name: "Sociétés" })).toHaveCount(0);
+  await expect(other.getByRole("link", { name: "Comptes" })).toHaveCount(0);
   await other.close();
 });
 
@@ -193,7 +193,7 @@ test("a server that does not answer", async ({ page, company }) => {
   await expect(page.getByRole("heading", { name: "Autre nom" })).toBeVisible();
 
   await page.route("**/api/accounts?**", (route) => route.fulfill({ status: 503 }));
-  await page.getByRole("link", { name: "Sociétés" }).first().click();
+  await page.getByRole("link", { name: "Comptes" }).click();
   await expect(page.getByText("Impossible d'afficher cette page")).toBeVisible({ timeout: 10_000 });
   await page.unroute("**/api/accounts?**");
   await page.getByRole("button", { name: "Réessayer" }).click();
