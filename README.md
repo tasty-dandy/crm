@@ -19,7 +19,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 Il faut Rust, Node.js 22 et Docker.
 
 ```bash
-docker compose up -d
+docker compose -f compose.dev.yaml up -d
 ```
 
 ```bash
@@ -203,6 +203,22 @@ Règles à respecter :
 - **Propriétés personnalisées** : `ExtendedInput` et `ExtendedValues`, dans `modules/schemas`, les affichent pour n'importe quel module.
 
 Pendant le développement, `npm run dev` dans `web/` recharge les écrans à chaque modification, avec `cargo run -- serve` à côté.
+
+## Livraison sur Komodo
+
+| | dev | uat |
+|---|---|---|
+| Branche livrée | `dev` | `main` |
+| Stack | `crm-dev` | `crm-uat` |
+| Réglages | `deploy/komodo/crm.toml` | `deploy/komodo/crm-uat.toml` |
+| Port sur le serveur | 8530 | 8540 |
+
+Un push sur une de ces branches suffit : GitHub construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer. La base se met à jour toute seule au démarrage.
+
+- **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change.
+- **Première entreprise** : dans le terminal du conteneur `app`, `crm create-tenant "Mon entreprise"`, puis `crm invite-admin <id-affiché> vous@exemple.fr`.
+- **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
+- **Compte de la base** : le CRM se connecte avec son propre compte, `crm`. Un superutilisateur passerait outre la séparation entre les entreprises.
 
 ## Tests
 

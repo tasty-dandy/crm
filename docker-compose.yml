@@ -1,0 +1,47 @@
+# Installation sur un serveur : images publiées seulement. Les valeurs viennent
+# de deploy/komodo/. Pour développer, voir compose.dev.yaml.
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à poser dans le .env}
+      CRM_DATABASE_PASSWORD: ${CRM_DATABASE_PASSWORD:?à poser dans le .env}
+    configs:
+      - source: create_database
+        target: /docker-entrypoint-initdb.d/create-database.sh
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Par le réseau : pendant sa préparation, la base ne répond que localement.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crm -d crm"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    image: ghcr.io/tasty-dandy/app-crm:${IMAGE_TAG:?à poser dans le .env}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Le mot de passe entre tel quel dans une URL : type HEX uniquement.
+      DATABASE_URL: postgres://crm:${CRM_DATABASE_PASSWORD:?à poser dans le .env}@postgres:5432/crm
+      CRM_PUBLIC_URL: ${PUBLIC_URL:?à poser dans le .env}
+      CRM_SECRET_KEY: ${SECRET_KEY:?à poser dans le .env}
+    ports:
+      - "${APP_PORT:?à poser dans le .env}:3000"
+
+configs:
+  # Joué une seule fois, à la création de la base. Le CRM a son propre compte :
+  # un superutilisateur passerait outre la séparation entre les entreprises.
+  create_database:
+    content: |
+      psql -v ON_ERROR_STOP=1 -v password="$$CRM_DATABASE_PASSWORD" -U postgres <<'SQL'
+      CREATE ROLE crm LOGIN PASSWORD :'password';
+      CREATE DATABASE crm OWNER crm;
+      SQL
+
+volumes:
+  postgres_data:
