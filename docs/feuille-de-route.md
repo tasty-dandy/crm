@@ -12,7 +12,7 @@ Ces deux logiciels sont sous licences AGPL et GPL, le nôtre sous licence MIT : 
 | **Dépendances** | Un simple ordre de chargement entre modules | `depends` et `requiredby` : activer un module active ceux dont il a besoin | Dépendances déclarées et vérifiées au démarrage ✅ |
 | **Réagir à un changement** | Des *hooks* avant et après l'enregistrement | Des *triggers* nommés, comme `COMPANY_CREATE` | Des événements nommés, comme `account.created` ✅ |
 | **Propriétés personnalisées** | Une vraie colonne ajoutée à la table | Une table `societe_extrafields` à côté, avec une colonne par propriété | Une table de valeurs, une ligne par propriété ✅ |
-| **Portée des propriétés** | Une définition par type d'objet | Une définition par type d'objet (`elementtype`) et par société | **Un schéma par table et par entreprise**, à corriger (étape 1) |
+| **Portée des propriétés** | Une définition par type d'objet | Une définition par type d'objet (`elementtype`) et par société | **Un schéma par table et par entreprise** ✅ |
 | **Plusieurs entreprises** | Non prévu : une installation par entreprise | Une colonne `entity`, avec un filtre à écrire dans chaque requête et un module complémentaire | Isolation faite par la base ✅ |
 
 **Ce qu'on retient**
@@ -31,7 +31,7 @@ Ces deux logiciels sont sous licences AGPL et GPL, le nôtre sous licence MIT : 
 
 EspoCRM relie des utilisateurs, des équipes et des rôles. Dolibarr utilise des utilisateurs, des groupes et des droits un par un.
 
-**Proposition** : séparer la personne de son accès.
+**Décision** : une personne peut accéder à plusieurs entreprises. On sépare donc la personne de son accès.
 
 | Table | Contenu |
 |---|---|
@@ -40,7 +40,7 @@ EspoCRM relie des utilisateurs, des équipes et des rôles. Dolibarr utilise des
 | `roles` | Les droits, par module : lire, créer, modifier, archiver |
 | `sessions` | Les connexions ouvertes, qu'on peut couper |
 
-Une même personne peut ainsi accéder à plusieurs entreprises avec un seul compte, par exemple un comptable externe. Le prévoir maintenant coûte peu, l'ajouter ensuite oblige à fusionner des comptes.
+Un comptable externe, par exemple, suit ainsi plusieurs entreprises avec un seul compte.
 
 - `users` est la seule table commune à toutes les entreprises. Elle appartient donc au noyau, comme les jetons d'accès.
 - Les équipes, et le niveau « mon équipe », viendront quand le besoin apparaîtra.
@@ -100,35 +100,29 @@ Trois niveaux, reliés par un même numéro d'opération :
 
 | Table | Question | Exemple |
 |---|---|---|
-| `kernel.events` (existe) | **Pourquoi ?** | Marie a modifié la société ACME |
+| `kernel.events` | **Pourquoi ?** | Marie a modifié la société ACME |
 | `kernel.tracking` | **Quoi ?** | Table `accounts.accounts`, ligne `01a2…`, modification |
 | `accounts.accounts_history` | **Quel contenu ?** | L'état complet de la ligne après le changement |
 | `accounts.account_extended_values_history` | **Quel contenu ?** | L'état de la propriété après le changement |
 
-`kernel.tracking` contient : numéro, entreprise, opération, date, utilisateur, table, identifiant de la ligne, action (ajout, modification, suppression).
+`kernel.tracking` contient : numéro, entreprise, opération, date, auteur, table, identifiant de la ligne, action (ajout, modification, suppression).
 
 ### Les règles
 
-- **C'est la base qui écrit la trace**, pas le programme : on ne peut donc pas l'oublier. Un essai sur PostgreSQL 16 a confirmé le principe.
+- **C'est la base qui écrit la trace**, pas le programme : on ne peut donc pas l'oublier.
 - **Tout ou rien** : le changement et sa trace sont enregistrés ensemble.
 - **Rien sans auteur** : une écriture sans opération connue est refusée.
-- **L'historique ne se modifie pas.** Seule la procédure d'effacement RGPD y a accès.
+- **L'historique ne se modifie pas.** L'effacement RGPD demandera une procédure dédiée (étape 4).
 - **Aucune table oubliée** : le programme refuse de démarrer si une table de module n'est pas suivie, comme il le fait déjà pour l'isolation.
 - **Contenu en JSON** : ajouter une colonne à une table n'oblige pas à modifier son historique.
-
-### Ce que cela change dans le code actuel
-
-- Chaque ligne doit avoir un identifiant unique : `account_extended_values` n'en a pas encore.
-- Enregistrer une fiche réécrit aujourd'hui toutes ses propriétés. Il faudra n'écrire que celles qui changent, sinon l'historique se remplit de faux changements.
-- `kernel.events` ne contiendra plus la copie de la fiche, devenue inutile.
 
 ## 5. La feuille de route
 
 | | Étape | Contenu | Terminé quand |
 |---|---|---|---|
 | ✅ | **Socle** | Noyau, isolation, Account, propriétés personnalisées | Fait |
-| 1 | **Suivi et schéma par table** | `tracking`, tables d'historique, un seul schéma par table et par entreprise | On peut afficher une fiche telle qu'elle était à une date donnée |
-| 2 | **Utilisateurs** | Personnes, accès, rôles, connexion, droits déclarés par module. Responsable sur Account | Chaque changement porte le nom d'une vraie personne |
+| ✅ | **Étape 1 : suivi et schéma par table** | `tracking`, tables d'historique, un seul schéma par table et par entreprise | On peut afficher une fiche telle qu'elle était à une date donnée |
+| 2 | **Utilisateurs** | Personnes, accès, rôles, connexion, droits déclarés par module. Responsable sur Account. Suivi étendu aux tables du noyau (accès, jetons) | Chaque changement porte le nom d'une vraie personne |
 | 3 | **Premiers écrans** | Connexion, liste et fiche des sociétés, historique, réglage des propriétés | Le CRM s'utilise sans passer par l'API |
 | 4 | **Contacts** | Contacts, liens avec les sociétés et rôles, effacement RGPD | Une société affiche ses contacts |
 | 5 | **Opportunités** | Pipelines, étapes, montants, tableau de suivi | On voit les ventes en cours et leur montant |

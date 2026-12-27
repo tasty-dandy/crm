@@ -37,6 +37,10 @@ impl Module for Accounts {
                 version: 2,
                 sql: include_str!("../migrations/0002_extended_values.sql"),
             },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_tracking_and_single_schema.sql"),
+            },
         ]
     }
 

@@ -5,6 +5,7 @@ pub mod auth;
 pub mod db;
 mod error;
 pub mod events;
+pub mod history;
 pub mod http;
 mod migrate;
 mod module;

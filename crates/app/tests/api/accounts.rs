@@ -261,19 +261,31 @@ async fn another_module_plugs_onto_accounts(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_module_without_isolation_is_refused(pool: PgPool) {
-    let unsafe_module = Plugin(&[Migration {
+async fn unsafe_modules_are_refused(pool: PgPool) {
+    let refusal = async |migrations| {
+        let registry = Registry::new(vec![
+            Box::new(Plugin(migrations)),
+            Box::new(crm_accounts::Accounts),
+            Box::new(crm_schemas::Schemas),
+        ])
+        .unwrap();
+        registry.prepare_database(&pool).await.unwrap_err()
+    };
+    let leaky = refusal(&[Migration {
         version: 1,
-        sql: "CREATE TABLE plugin.leaky (id int)",
+        sql: "CREATE TABLE plugin.t (id uuid, tenant_id uuid)",
     }]);
-    let registry = Registry::new(vec![
-        Box::new(unsafe_module),
-        Box::new(crm_accounts::Accounts),
-        Box::new(crm_schemas::Schemas),
-    ])
-    .unwrap();
     assert!(matches!(
-        registry.prepare_database(&pool).await,
-        Err(RegistryError::UnprotectedTable { .. })
+        leaky.await,
+        RegistryError::UnprotectedTable { .. }
+    ));
+    let untracked = refusal(&[Migration {
+        version: 1,
+        sql: "CREATE TABLE plugin.t (id uuid, tenant_id uuid);
+              SELECT kernel.protect_table('plugin.t')",
+    }]);
+    assert!(matches!(
+        untracked.await,
+        RegistryError::UntrackedTable { .. }
     ));
 }

@@ -40,6 +40,8 @@ pub enum RegistryError {
     MigrationChanged { module: &'static str, version: i32 },
     #[error("table {module}.{table} is not isolated by tenant: call kernel.protect_table")]
     UnprotectedTable { module: &'static str, table: String },
+    #[error("changes to table {module}.{table} are not tracked: call kernel.track_table")]
+    UntrackedTable { module: &'static str, table: String },
     #[error(
         "the database role bypasses tenant isolation: use a role without SUPERUSER nor BYPASSRLS"
     )]
