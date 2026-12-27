@@ -33,7 +33,7 @@ test("adding properties, and filling them", async ({ page, company }) => {
   await page.getByRole("button", { name: "Monter Origine" }).click();
   await expect(page.getByRole("row").nth(1)).toContainText("Origine");
 
-  await page.goto(`/${company.slug}/societes/${id}/modifier`);
+  await page.goto(`/${company.slug}/comptes/${id}/modifier`);
   await page.getByLabel("Origine").selectOption("Salon");
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
   await expect(page.getByText("Origine : vide → Salon")).toBeVisible();
@@ -44,7 +44,7 @@ test("adding properties, and filling them", async ({ page, company }) => {
   await page.getByRole("dialog").getByLabel("Choix possibles").fill("Site web");
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
-  await page.goto(`/${company.slug}/societes/${id}/modifier`);
+  await page.goto(`/${company.slug}/comptes/${id}/modifier`);
   await expect(page.getByLabel("Origine")).toHaveValue("Salon");
   await page.getByLabel("Nom").fill("Brasserie du Quai");
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
@@ -54,7 +54,7 @@ test("adding properties, and filling them", async ({ page, company }) => {
   await page.getByRole("button", { name: "Modifier Origine" }).click();
   await page.getByRole("button", { name: "Archiver" }).click();
   await expect(page.getByRole("heading", { name: "Propriétés archivées" })).toBeVisible();
-  await page.goto(`/${company.slug}/societes/${id}`);
+  await page.goto(`/${company.slug}/comptes/${id}`);
   await expect(page.getByText("Origine : vide → Salon")).toBeVisible();
   await expect(page.locator("dt", { hasText: "Origine" })).toHaveCount(0);
 });
@@ -71,7 +71,7 @@ test("a structure repeated in a record", async ({ page, company }) => {
   await expect(page.getByRole("row", { name: "Ville" })).toBeVisible();
 
   await page.locator("main").getByRole("link", { name: "Propriétés" }).click();
-  await expect(page.getByRole("heading", { name: "Propriétés des sociétés" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Propriétés des comptes" })).toBeVisible();
   await page.getByLabel("Nom").fill("Sites");
   await page.getByLabel("Type").selectOption("Structure");
   await page.getByLabel("Plusieurs valeurs possibles").check();

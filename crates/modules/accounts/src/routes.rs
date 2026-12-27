@@ -123,7 +123,7 @@ async fn detail(
 /// first time. Its properties are then managed under `/api/schemas/{id}`.
 async fn ensure_schema(State(db): State<Db>, ctx: Context) -> Result<Json<Schema>> {
     let mut tx = db.begin(&ctx, crm_schemas::WRITE).await?;
-    let schema = crm_schemas::ensure(&mut tx, store::TARGET, "Sociétés").await?;
+    let schema = crm_schemas::ensure(&mut tx, store::TARGET, "Comptes").await?;
     tx.commit().await?;
     Ok(Json(schema))
 }

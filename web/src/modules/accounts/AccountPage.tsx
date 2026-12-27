@@ -48,13 +48,13 @@ export function AccountPage() {
   const unknown = error instanceof ApiError && (error.status === 404 || error.status === 400);
   return (
     <div className="stack">
-      <BackLink to={path("societes")}>Sociétés</BackLink>
+      <BackLink to={path("comptes")}>Comptes</BackLink>
       {account.data && schemas.data ? (
         <Record key={id} account={account.data} at={at} schemas={schemas.data} />
       ) : unknown ? (
         <div className="card centered">
-          <h2>Société introuvable</h2>
-          <p className="muted">Vérifiez l'adresse, ou cherchez la société dans la liste.</p>
+          <h2>Compte introuvable</h2>
+          <p className="muted">Vérifiez l'adresse, ou cherchez le compte dans la liste.</p>
         </div>
       ) : error ? (
         <LoadFailure
@@ -124,13 +124,13 @@ function Record({ account, at, schemas }: RecordProps) {
           <span>
             <strong>Fiche telle qu'elle était</strong> : {moment(at)}
           </span>
-          <LinkButton to={path(`societes/${account.id}`)}>Revenir à aujourd'hui</LinkButton>
+          <LinkButton to={path(`comptes/${account.id}`)}>Revenir à aujourd'hui</LinkButton>
         </div>
       ) : archived ? (
         <output className="banner warm">
           <Icon name="box" size={20} />
           <span>
-            <strong>Société archivée.</strong> Elle n'apparaît plus dans la liste.
+            <strong>Compte archivé.</strong> Il n'apparaît plus dans la liste.
           </span>
           <Button
             locked={!can(ARCHIVE)}
@@ -143,7 +143,7 @@ function Record({ account, at, schemas }: RecordProps) {
       ) : (
         locked && (
           <LockNote title="Lecture seule.">
-            Pour modifier les sociétés, demandez l'accès à un administrateur de {tenant.name}.
+            Pour modifier les comptes, demandez l'accès à un administrateur de {tenant.name}.
           </LockNote>
         )
       )}
@@ -173,7 +173,7 @@ function Record({ account, at, schemas }: RecordProps) {
               >
                 Archiver
               </Button>
-              <LinkButton to={path(`societes/${account.id}/modifier`)} locked={locked}>
+              <LinkButton to={path(`comptes/${account.id}/modifier`)} locked={locked}>
                 Modifier
               </LinkButton>
             </div>

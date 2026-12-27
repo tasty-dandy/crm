@@ -8,7 +8,7 @@ import { Structures } from "../schemas/Structures.tsx";
 import { accountSchema } from "./schema.ts";
 
 export function AccountProperties() {
-  usePageTitle("Propriétés des sociétés");
+  usePageTitle("Propriétés des comptes");
   const { tenant, api } = useTenant();
   const schemas = useSchemas();
   if (!schemas.data) {
@@ -25,10 +25,10 @@ export function AccountProperties() {
       <div>
         <div className="page-title">
           <IconTile icon="sliders" color="purple" size="large" />
-          <h1>Propriétés des sociétés</h1>
+          <h1>Propriétés des comptes</h1>
         </div>
         <p className="muted intro">
-          Les informations propres à {tenant.name}, ajoutées à chaque fiche société. Elles
+          Les informations propres à {tenant.name}, ajoutées à chaque fiche de compte. Elles
           apparaissent dans cet ordre.
         </p>
       </div>

@@ -30,7 +30,7 @@ export function AccountList() {
   const owner = params.get("responsable") ?? "";
   const archived = params.has("archives");
   const page = Math.max(1, Math.trunc(Number(params.get("page"))) || 1);
-  usePageTitle(archived ? "Sociétés archivées" : "Sociétés");
+  usePageTitle(archived ? "Comptes archivés" : "Comptes");
 
   const query = new URLSearchParams({ limit: `${PAGE}`, offset: `${(page - 1) * PAGE}` });
   if (search) query.set("search", search);
@@ -64,25 +64,25 @@ export function AccountList() {
     <div className="row apart">
       <div className="page-title">
         <IconTile icon="building" color="blue" size="large" />
-        <h1>{archived ? "Sociétés archivées" : "Sociétés"}</h1>
+        <h1>{archived ? "Comptes archivés" : "Comptes"}</h1>
       </div>
       {!archived && (
-        <LinkButton primary to={path("societes/nouvelle")} locked={locked}>
+        <LinkButton primary to={path("comptes/nouveau")} locked={locked}>
           <Icon name="plus" />
-          Nouvelle société
+          Nouveau compte
         </LinkButton>
       )}
     </div>
   );
   const note = locked && (
     <LockNote title="Lecture seule.">
-      Pour modifier les sociétés, demandez l'accès à un administrateur de {tenant.name}.
+      Pour modifier les comptes, demandez l'accès à un administrateur de {tenant.name}.
     </LockNote>
   );
   const otherList = archived ? (
-    <Link to={path("societes")}>Revenir aux sociétés</Link>
+    <Link to={path("comptes")}>Revenir aux comptes</Link>
   ) : (
-    <Link to="?archives">Voir les sociétés archivées</Link>
+    <Link to="?archives">Voir les comptes archivés</Link>
   );
 
   if (accounts.data?.total === 0 && !filtered && !accounts.isPlaceholderData) {
@@ -92,12 +92,12 @@ export function AccountList() {
         {title}
         <div className="card centered">
           <Skyline />
-          <h2>{archived ? "Aucune société archivée" : "Votre premier client vous attend"}</h2>
+          <h2>{archived ? "Aucun compte archivé" : "Votre premier client vous attend"}</h2>
           {!archived && (
             <>
-              <p className="muted">Ajoutez une société pour commencer. Quelques informations suffisent.</p>
-              <LinkButton primary to={path("societes/nouvelle")} locked={locked}>
-                Nouvelle société
+              <p className="muted">Ajoutez un compte pour commencer. Quelques informations suffisent.</p>
+              <LinkButton primary to={path("comptes/nouveau")} locked={locked}>
+                Nouveau compte
               </LinkButton>
             </>
           )}
@@ -147,7 +147,7 @@ export function AccountList() {
         )
       ) : accounts.data.total === 0 ? (
         <div className="card centered">
-          <h2>Aucune société ne correspond</h2>
+          <h2>Aucun compte ne correspond</h2>
           <p className="muted">Essayez un autre nom, ou moins de filtres.</p>
           <Button onClick={() => setParams(archived ? { archives: "" } : {})}>Effacer les filtres</Button>
         </div>
@@ -156,7 +156,7 @@ export function AccountList() {
       )}
       <div className="row apart">
         <output className="muted">
-          {accounts.data && plural(accounts.data.total, "société", "sociétés")}
+          {accounts.data && plural(accounts.data.total, "compte", "comptes")}
         </output>
         {(pages > 1 || page > 1) && (
           <nav aria-label="Pages" className="row">
@@ -219,7 +219,7 @@ function Table({ accounts, stale }: { accounts: Account[]; stale: boolean }) {
       <table>
         <thead>
           <tr>
-            <th scope="col">Société</th>
+            <th scope="col">Compte</th>
             <th scope="col">Statut</th>
             <th scope="col">Responsable</th>
             <th scope="col">Dernière modification</th>
@@ -234,7 +234,7 @@ function Table({ accounts, stale }: { accounts: Account[]; stale: boolean }) {
                   <span className="identity">
                     <LetterTile name={account.name} color={colorOf(account.industry ?? account.name)} />
                     <span className="lines">
-                      <Link to={path(`societes/${account.id}`)}>{account.name}</Link>
+                      <Link to={path(`comptes/${account.id}`)}>{account.name}</Link>
                       {account.industry && <span className="muted">{account.industry}</span>}
                     </span>
                   </span>

@@ -324,11 +324,11 @@ async fn check_parent(tx: &mut TenantTx, id: Uuid, parent_id: Option<Uuid>) -> R
     .fetch_all(tx.conn())
     .await?;
     if ancestors.is_empty() {
-        return Err(Error::invalid("parent_id : société introuvable"));
+        return Err(Error::invalid("parent_id : compte introuvable"));
     }
     if ancestors.contains(&id) {
         return Err(Error::invalid(
-            "parent_id : une société ne peut pas appartenir à son propre groupe",
+            "parent_id : un compte ne peut pas appartenir à son propre groupe",
         ));
     }
     Ok(())

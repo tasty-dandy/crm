@@ -36,14 +36,14 @@ export function TenantSignIn({ slug }: { slug: string }) {
   }
   if (page.error) {
     return (
-      <Entrance title="CRM" intro="Connectez-vous pour retrouver vos sociétés clientes.">
+      <Entrance title="CRM" intro="Connectez-vous pour retrouver vos comptes clients.">
         <LoadFailure error={page.error} retry={() => void page.refetch()} />
       </Entrance>
     );
   }
   if (!page.data) return null;
   return (
-    <Entrance title={page.data.name} intro="Connectez-vous pour retrouver vos sociétés clientes.">
+    <Entrance title={page.data.name} intro="Connectez-vous pour retrouver vos comptes clients.">
       <div className="stack tight">
         <PasswordSignIn />
         <ProviderButtons page={page.data} verb="Continuer avec" />
@@ -57,7 +57,7 @@ export function TenantSignIn({ slug }: { slug: string }) {
 export function AnySignIn() {
   usePageTitle("Connexion");
   return (
-    <Entrance title="Bienvenue" intro="Connectez-vous pour retrouver vos sociétés clientes.">
+    <Entrance title="Bienvenue" intro="Connectez-vous pour retrouver vos comptes clients.">
       <div className="stack tight">
         <PasswordSignIn />
         <p className="muted">

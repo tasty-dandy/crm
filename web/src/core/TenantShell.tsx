@@ -27,7 +27,7 @@ function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) 
   const context = useMemo(() => (user && tenant ? { user, tenant } : null), [user, tenant]);
   if (profile.error && !profile.data) {
     return (
-      <Entrance title="CRM" intro="Vos sociétés clientes, au même endroit.">
+      <Entrance title="CRM" intro="Vos comptes clients, au même endroit.">
         <LoadFailure error={profile.error} retry={() => void profile.refetch()} />
       </Entrance>
     );
