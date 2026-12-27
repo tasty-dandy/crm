@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
-use crm_kernel::{Error, Result};
+use crm_kernel::{Error, Reason as Common, Result};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::{Field, FieldType, Schema};
+use crate::{Field, FieldType, Reason, Schema};
 
 const MAX_TEXT: usize = 10_000;
 const MAX_ITEMS: usize = 1_000;
@@ -80,9 +80,7 @@ impl Definition {
             None | Some(Value::Null) => None,
             Some(Value::Array(items)) if field.multiple => {
                 if items.len() > MAX_ITEMS {
-                    return Err(Error::invalid(format!(
-                        "{path} : {MAX_ITEMS} éléments maximum"
-                    )));
+                    return Err(Error::invalid(Reason::TooManyItems { max: MAX_ITEMS }).on(path));
                 }
                 let mut checked = Vec::with_capacity(items.len());
                 for (i, item) in items.iter().enumerate() {
@@ -91,50 +89,48 @@ impl Definition {
                 (!checked.is_empty()).then_some(Value::Array(checked))
             }
             Some(_) if field.multiple => {
-                return Err(Error::invalid(format!("{path} : liste attendue")));
+                return Err(Error::invalid(Reason::ListExpected).on(path));
             }
             Some(value) => self.check_one(field, value, path)?,
         };
         // Archived fields can still be found in nested structures.
         if checked.is_none() && field.required && field.archived_at.is_none() {
-            return Err(Error::invalid(format!("{path} : obligatoire")));
+            return Err(Error::invalid(Common::Required).on(path));
         }
         Ok(checked)
     }
 
     fn check_one(&self, field: &Field, value: &Value, path: &str) -> Result<Option<Value>> {
-        let expected = |what: &str| Err(Error::invalid(format!("{path} : {what} attendu")));
+        let expected = |reason: Reason| Err(Error::invalid(reason).on(path));
         Ok(match (field.field_type, value) {
             (_, Value::Null) => None,
             (FieldType::Text, Value::String(text)) => {
                 let text = text.trim();
                 if text.chars().count() > MAX_TEXT {
-                    return Err(Error::invalid(format!(
-                        "{path} : {MAX_TEXT} caractères maximum"
-                    )));
+                    return Err(Error::invalid(Common::TooLong { max: MAX_TEXT }).on(path));
                 }
                 if text
                     .chars()
                     .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
                 {
-                    return Err(Error::invalid(format!("{path} : caractère interdit")));
+                    return Err(Error::invalid(Common::ForbiddenCharacter).on(path));
                 }
                 (!text.is_empty()).then(|| text.into())
             }
-            (FieldType::Text, _) => return expected("texte"),
+            (FieldType::Text, _) => return expected(Reason::TextExpected),
             (FieldType::Number, Value::Number(_)) => Some(value.clone()),
-            (FieldType::Number, _) => return expected("nombre"),
+            (FieldType::Number, _) => return expected(Reason::NumberExpected),
             (FieldType::Boolean, Value::Bool(_)) => Some(value.clone()),
-            (FieldType::Boolean, _) => return expected("vrai ou faux"),
+            (FieldType::Boolean, _) => return expected(Reason::BooleanExpected),
             (FieldType::Date, _) => match value.as_str().map(str::parse::<NaiveDate>) {
                 Some(Ok(date)) => Some(date.to_string().into()),
-                _ => return expected("date au format AAAA-MM-JJ"),
+                _ => return expected(Reason::DateExpected),
             },
             (FieldType::Choice, _) => match value.as_str() {
-                Some(choice) if field.options.iter().any(|option| option == choice) => {
+                Some(choice) if field.options.iter().any(|option| option.value == choice) => {
                     Some(value.clone())
                 }
-                _ => return expected(&format!("un choix parmi {}", field.options.join(", "))),
+                _ => return expected(Reason::ChoiceExpected),
             },
             (FieldType::Object, Value::Object(object)) => {
                 let nested = field
@@ -155,11 +151,11 @@ impl Definition {
                 }
                 (!result.is_empty()).then_some(Value::Object(result))
             }
-            (FieldType::Object, _) => return expected("objet"),
+            (FieldType::Object, _) => return expected(Reason::GroupExpected),
         })
     }
 }
 
 fn unknown(path: &str) -> Error {
-    Error::invalid(format!("{path} : propriété inconnue dans ce schéma"))
+    Error::invalid(Reason::UnknownProperty).on(path)
 }

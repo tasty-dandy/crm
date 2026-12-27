@@ -1,0 +1,201 @@
+//! Cultures: a language and the customs of a country. Each tenant opens some
+//! of them, one being its reference; each member picks one of these.
+//!
+//! The server speaks no language: it gives reasons, and the names that tenants
+//! typed in each language. Screens put them into words.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use sqlx::postgres::{PgHasArrayType, PgTypeInfo};
+use ts_rs::TS;
+
+use crate::text::optional;
+use crate::{Error, Reason, Result, TenantTx};
+
+/// Languages in which the screens exist.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum Language {
+    Fr,
+    En,
+    Es,
+    De,
+    It,
+}
+
+impl Language {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Fr => "fr",
+            Self::En => "en",
+            Self::Es => "es",
+            Self::De => "de",
+            Self::It => "it",
+        }
+    }
+}
+
+macro_rules! cultures {
+    ($($name:ident $language:ident $tag:literal,)*) => {
+        /// The language, and how dates, numbers and countries are written.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
+        #[sqlx(type_name = "text", no_pg_array)]
+        #[ts(export)]
+        pub enum Culture {
+            $(#[serde(rename = $tag)] #[sqlx(rename = $tag)] $name,)*
+        }
+
+        impl Culture {
+            /// Of tenants that do not say.
+            pub const DEFAULT: Self = Self::FrFr;
+            pub const ALL: &[Self] = &[$(Self::$name),*];
+
+            pub fn tag(self) -> &'static str {
+                match self { $(Self::$name => $tag,)* }
+            }
+
+            pub fn language(self) -> Language {
+                match self { $(Self::$name => Language::$language,)* }
+            }
+        }
+    };
+}
+cultures! {
+    FrFr Fr "fr-FR",
+    FrBe Fr "fr-BE",
+    FrCh Fr "fr-CH",
+    FrCa Fr "fr-CA",
+    EnGb En "en-GB",
+    EnUs En "en-US",
+    EsEs Es "es-ES",
+    EsMx Es "es-MX",
+    DeDe De "de-DE",
+    DeAt De "de-AT",
+    DeCh De "de-CH",
+    ItIt It "it-IT",
+    ItCh It "it-CH",
+}
+
+impl std::str::FromStr for Culture {
+    type Err = String;
+
+    fn from_str(tag: &str) -> std::result::Result<Self, String> {
+        let known = Self::ALL.iter().find(|culture| culture.tag() == tag);
+        known.copied().ok_or_else(|| {
+            let tags: Vec<_> = Self::ALL.iter().map(|culture| culture.tag()).collect();
+            format!("cultures possibles : {}", tags.join(", "))
+        })
+    }
+}
+
+impl PgHasArrayType for Culture {
+    fn array_type_info() -> PgTypeInfo {
+        <String as PgHasArrayType>::array_type_info()
+    }
+}
+
+/// The culture that the names of a tenant always have.
+pub async fn reference(tx: &mut TenantTx) -> Result<Culture> {
+    let id = tx.tenant_id();
+    Ok(
+        sqlx::query_scalar("SELECT culture FROM kernel.tenants WHERE id = $1")
+            .bind(id)
+            .fetch_one(tx.conn())
+            .await?,
+    )
+}
+
+/// A name typed by a tenant, in one or several languages.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Labels(BTreeMap<Language, String>);
+
+impl Labels {
+    pub fn get(&self, language: Language) -> Option<&str> {
+        self.0.get(&language).map(String::as_str)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (Language, &str)> {
+        self.0
+            .iter()
+            .map(|(language, name)| (*language, name.as_str()))
+    }
+
+    /// Cleans the names up. Only that in the reference language is required.
+    pub fn validated(self, field: &str, reference: Language) -> Result<Self> {
+        let mut names = BTreeMap::new();
+        for (language, name) in self.0 {
+            let field = format!("{field}.{}", language.code());
+            if let Some(name) = optional(&field, Some(name))? {
+                names.insert(language, name);
+            }
+        }
+        if names.contains_key(&reference) {
+            Ok(Self(names))
+        } else {
+            let field = format!("{field}.{}", reference.code());
+            Err(Error::invalid(Reason::Required).on(field))
+        }
+    }
+
+    /// The names that `before` did not have.
+    pub fn changed_from(&self, before: &Self) -> Self {
+        let changed = self
+            .0
+            .iter()
+            .filter(|(language, name)| before.0.get(language) != Some(name));
+        Self(changed.map(|(l, n)| (*l, n.clone())).collect())
+    }
+}
+
+/// A name of the program itself, in every language.
+#[derive(Clone, Copy, Debug, Serialize, TS)]
+#[ts(export)]
+pub struct Names {
+    pub fr: &'static str,
+    pub en: &'static str,
+    pub es: &'static str,
+    pub de: &'static str,
+    pub it: &'static str,
+}
+
+impl Names {
+    pub fn get(&self, language: Language) -> &'static str {
+        match language {
+            Language::Fr => self.fr,
+            Language::En => self.en,
+            Language::Es => self.es,
+            Language::De => self.de,
+            Language::It => self.it,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(names: &[(Language, &str)]) -> Labels {
+        Labels(names.iter().map(|(l, n)| (*l, (*n).to_owned())).collect())
+    }
+
+    #[test]
+    fn only_the_reference_name_is_required() {
+        let given = labels(&[(Language::Fr, " Nom "), (Language::En, "  ")]);
+        let clean = given.clone().validated("labels", Language::Fr).unwrap();
+        assert_eq!(clean, labels(&[(Language::Fr, "Nom")]));
+        assert!(given.validated("labels", Language::En).is_err());
+    }
+
+    #[test]
+    fn cultures_are_read_from_their_tag() {
+        for culture in Culture::ALL {
+            assert_eq!(culture.tag().parse(), Ok(*culture));
+            assert!(culture.tag().starts_with(culture.language().code()));
+            assert_eq!(serde_json::json!(culture), culture.tag());
+        }
+        assert!("xx-XX".parse::<Culture>().is_err());
+    }
+}

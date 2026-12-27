@@ -19,10 +19,11 @@ use super::oidc::Oidc;
 use super::{
     Context, Permission, external, handoff, hash_secret, new_secret, new_tenant, password, site,
 };
+use crate::culture::Culture;
 use crate::http::Json;
 use crate::text::normalized_email;
 use crate::text::required;
-use crate::{Db, Error, Result, TenantTx, events};
+use crate::{Db, Error, Reason, Result, TenantTx, events};
 
 #[derive(Clone, FromRef)]
 pub struct Services {
@@ -36,6 +37,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .route("/logout", post(logout))
         .route("/me", get(me))
         .route("/password", put(change_password))
+        .route("/culture", put(choose_culture))
         .route("/invitation", post(accept_invitation))
         .route("/invitation/preview", post(preview_invitation))
         .route("/tenants", post(new_tenant::create))
@@ -99,10 +101,7 @@ impl SignedIn {
 
 pub fn check_session_tenant(session: Option<Uuid>, requested: Uuid) -> Result<()> {
     if session.is_some_and(|tenant_id| tenant_id != requested) {
-        return Err(Error::forbidden(
-            "cette connexion n'ouvre qu'une seule entreprise : utilisez votre mot de passe \
-             ou le service de connexion de l'autre",
-        ));
+        return Err(Error::forbidden(Reason::SingleTenantSession));
     }
     Ok(())
 }
@@ -149,6 +148,12 @@ struct Tenant {
     /// Everything is allowed.
     is_admin: bool,
     permissions: Vec<String>,
+    /// Those opened by the tenant.
+    cultures: Vec<Culture>,
+    /// Its reference: the names it gives always exist in that language.
+    culture: Culture,
+    /// Chosen by the person, and maybe closed since.
+    own_culture: Option<Culture>,
 }
 
 /// `only` limits the tenants to that of the session.
@@ -159,7 +164,8 @@ pub async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile>
         .execute(&mut *tx)
         .await?;
     let tenants = sqlx::query_as(
-        "SELECT t.id, t.name, t.slug, r.name AS role_name, r.is_admin, r.permissions
+        "SELECT t.id, t.name, t.slug, r.name AS role_name, r.is_admin, r.permissions,
+                t.cultures, t.culture, m.culture AS own_culture
          FROM kernel.memberships m
          JOIN kernel.tenants t ON t.id = m.tenant_id
          JOIN kernel.roles r ON r.id = m.role_id
@@ -275,6 +281,48 @@ async fn me(State(db): State<Db>, signed_in: SignedIn) -> Result<Json<Profile>> 
     ))
 }
 
+#[derive(Deserialize, TS)]
+#[ts(export)]
+struct CultureChoice {
+    tenant_id: Uuid,
+    /// Nothing to follow the browser again.
+    culture: Option<Culture>,
+}
+
+/// Changes the language in which someone sees one of their tenants.
+async fn choose_culture(
+    State(db): State<Db>,
+    signed_in: SignedIn,
+    Json(input): Json<CultureChoice>,
+) -> Result<Json<Profile>> {
+    signed_in.check_tenant(input.tenant_id)?;
+    let user = signed_in.user;
+    let context = Context::unrestricted(input.tenant_id, format!("user:{}", user.id));
+    let mut tx = db.begin(&context, Permission::Member).await?;
+    let open: Vec<Culture> = sqlx::query_scalar(
+        "SELECT t.cultures FROM kernel.memberships m JOIN kernel.tenants t ON t.id = m.tenant_id
+         WHERE m.user_id = $1 AND m.active FOR SHARE",
+    )
+    .bind(user.id)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or_else(|| Error::forbidden(Reason::NoAccess))?;
+    if input
+        .culture
+        .is_some_and(|culture| !open.contains(&culture))
+    {
+        return Err(Error::invalid(Reason::ClosedCulture).on("culture"));
+    }
+    sqlx::query("UPDATE kernel.memberships SET culture = $2 WHERE user_id = $1")
+        .bind(user.id)
+        .bind(input.culture)
+        .execute(tx.conn())
+        .await?;
+    events::record(&mut tx, "user.culture_chosen", user.id).await?;
+    tx.commit().await?;
+    Ok(Json(profile(&db, user, signed_in.tenant_id).await?))
+}
+
 #[derive(Deserialize)]
 struct PasswordChange {
     current: String,
@@ -322,7 +370,7 @@ pub struct Invitation {
 }
 
 fn invalid_invitation() -> Error {
-    Error::invalid("invitation : lien invalide, expiré ou déjà utilisé")
+    Error::invalid(Reason::InvalidInvitation).on("invitation")
 }
 
 pub async fn find_invitation(db: &Db, token_hash: &str) -> Result<Invitation> {
@@ -396,9 +444,7 @@ pub async fn join(db: &Db, invitation: Invitation, joining: Joining) -> Result<U
     .await?
     .rows_affected();
     if joined == 0 {
-        return Err(Error::Conflict(
-            "vous avez déjà accès à cette entreprise".to_owned(),
-        ));
+        return Err(Error::conflict(Reason::AlreadyJoined));
     }
     events::record(&mut tx, "user.joined", user.id).await?;
     tx.commit().await?;
@@ -424,10 +470,7 @@ pub async fn insert_user(conn: &mut PgConnection, user: &User, hash: Option<Stri
 }
 
 pub fn account_exists() -> Error {
-    Error::Conflict(
-        "un compte existe déjà pour cet e-mail : acceptez l'invitation avec son mot de passe"
-            .to_owned(),
-    )
+    Error::conflict(Reason::AccountExists)
 }
 
 pub async fn insert_identity(
@@ -448,9 +491,7 @@ pub async fn insert_identity(
     .await?
     .rows_affected();
     if inserted == 0 {
-        return Err(Error::Conflict(
-            "cette identité est déjà liée à un compte".to_owned(),
-        ));
+        return Err(Error::conflict(Reason::IdentityTaken));
     }
     Ok(())
 }
@@ -469,6 +510,7 @@ struct InvitationPreview {
     tenant: SignInPage,
     email: String,
     role_name: String,
+    is_admin: bool,
     /// The password asked is that of their account, or a new one.
     has_account: bool,
 }
@@ -484,10 +526,11 @@ async fn preview_invitation(
         .fetch_one(db.pool())
         .await?;
     let mut tx = external::begin(&db, invitation.tenant_id).await?;
-    let role_name = sqlx::query_scalar("SELECT name FROM kernel.roles WHERE id = $1")
-        .bind(invitation.role_id)
-        .fetch_one(tx.conn())
-        .await?;
+    let (role_name, is_admin) =
+        sqlx::query_as("SELECT name, is_admin FROM kernel.roles WHERE id = $1")
+            .bind(invitation.role_id)
+            .fetch_one(tx.conn())
+            .await?;
     drop(tx);
     Ok(Json(InvitationPreview {
         tenant: external::find_sign_in_page(&db, &oidc, &slug).await?,
@@ -496,6 +539,7 @@ async fn preview_invitation(
             .is_some_and(|found| found.password_hash.is_some()),
         email: invitation.email,
         role_name,
+        is_admin,
     }))
 }
 

@@ -24,6 +24,8 @@ import { describe } from "./changes.ts";
 import { CONTACTS, fullName } from "./kind.ts";
 import { AddLink, EditLink, type LinkShown, RemoveLink } from "./LinkDialogs.tsx";
 import { Mail, Phone } from "./Reach.tsx";
+import { t } from "../../i18n/index.ts";
+import { tableName } from "../../i18n/names.ts";
 
 export function ContactPage() {
   return (
@@ -130,15 +132,15 @@ function Accounts({
   return (
     <section className="card stack">
       <div className="row apart">
-        <h2>Comptes</h2>
+        <h2>{tableName(ACCOUNTS.name)}</h2>
         {!frozen && (
           <Button locked={locked} onClick={() => setOpen("add")}>
-            Ajouter un compte
+            {t.contacts.addAccount}
           </Button>
         )}
       </div>
       {contact.accounts.length === 0 ? (
-        <p className="muted">Aucun compte.</p>
+        <p className="muted">{t.contacts.noAccount}</p>
       ) : (
         <ul className="stack tight">
           {contact.accounts.map((account) => (
@@ -147,7 +149,7 @@ function Accounts({
                 <LetterTile name={account.name} color={colorOf(account.name)} />
                 <span className="lines">
                   <Link to={path(`comptes/${account.account_id}`)}>{account.name}</Link>
-                  <span className="muted">{account.job_title ?? "Sans fonction"}</span>
+                  <span className="muted">{account.job_title ?? t.contacts.noJobTitle}</span>
                 </span>
               </span>
               {!frozen && (
@@ -192,11 +194,11 @@ export function LinkActions({
 }) {
   return (
     <span className="actions">
-      <Button aria-label={`Modifier la fonction : ${of}`} locked={locked} onClick={() => open(false)}>
-        Modifier
+      <Button aria-label={t.contacts.editJobTitle(of)} locked={locked} onClick={() => open(false)}>
+        {t.common.edit}
       </Button>
-      <Button aria-label={`Retirer ${of}`} locked={locked} onClick={() => open(true)}>
-        Retirer
+      <Button aria-label={t.common.removeThis(of)} locked={locked} onClick={() => open(true)}>
+        {t.common.remove}
       </Button>
     </span>
   );

@@ -22,7 +22,7 @@ use openidconnect::{
 use uuid::Uuid;
 
 use super::site::GeneralAddress;
-use crate::{Error, Result};
+use crate::{Error, Reason, Result};
 
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
@@ -126,9 +126,9 @@ impl Oidc {
     }
 
     pub(super) fn service(&self) -> Result<&Service> {
-        self.0.as_ref().ok_or_else(|| {
-            Error::invalid("la connexion externe n'est pas configurée sur ce serveur")
-        })
+        self.0
+            .as_ref()
+            .ok_or_else(|| Error::invalid(Reason::ProvidersDisabled))
     }
 }
 
@@ -171,7 +171,7 @@ impl Service {
     pub async fn check_issuer(&self, issuer: &str) -> Result<()> {
         self.discover(issuer).await.map(drop).map_err(|error| {
             tracing::info!(?error, "OpenID Connect provider refused");
-            Error::invalid("issuer : aucun service OpenID Connect ne répond à cette adresse")
+            Error::invalid(Reason::NoProviderThere).on("issuer")
         })
     }
 

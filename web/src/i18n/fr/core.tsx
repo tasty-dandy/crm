@@ -1,0 +1,108 @@
+/** Signing in, choosing a company, its settings and those of the CRM. */
+import type { ReactNode } from "react";
+
+export default {
+  tagline: "Vos comptes clients, au même endroit.",
+  signInIntro: "Connectez-vous pour retrouver vos comptes clients.",
+  signIn: "Connexion",
+  signInAction: "Se connecter",
+  signOut: "Se déconnecter",
+  signInOtherwise: "Se connecter autrement",
+  welcome: "Bienvenue",
+  email: "E-mail",
+  password: "Mot de passe",
+  wrongPassword:
+    "E-mail ou mot de passe incorrect. Après 10 essais, la connexion est bloquée 15 minutes.",
+  lostPassword: "Mot de passe perdu ? Contactez le support du CRM.",
+  otherServices:
+    "Vous utilisez Google, Microsoft ou un autre service ? Ouvrez l'adresse de votre entreprise.",
+  unknownAddress: "Adresse inconnue",
+  unknownAddressIntro: "Aucune entreprise n'utilise cette adresse.",
+  unknownAddressHelp:
+    "Vérifiez l'adresse que l'on vous a donnée, ou connectez-vous avec votre e-mail.",
+  or: "ou",
+  continueWith: (provider: string) => `Continuer avec ${provider}`,
+  joinWith: (provider: string) => `Rejoindre avec ${provider}`,
+  oneMoment: "Encore un instant.",
+  backToSignIn: "Revenir à la connexion",
+
+  install: "Installer le CRM",
+  installIntro: "Créez votre compte. Vous serez l'administrateur.",
+  yourName: "Votre nom",
+  choosePassword: "Choisissez un mot de passe",
+  passwordHelp: "12 caractères minimum.",
+  createAccount: "Créer mon compte",
+  goToSignIn: "Aller à la connexion",
+
+  invitation: "Invitation",
+  invitationIntro: "Rejoignez votre équipe dans le CRM.",
+  askNewLink: "Demandez un nouveau lien à la personne qui vous a invité.",
+  join: (tenant: string) => `Rejoignez ${tenant}`,
+  joinAction: (tenant: string) => `Rejoindre ${tenant}`,
+  invitedAs: (role: string) => `Vous êtes invité avec le rôle « ${role} ».`,
+  invitationSentTo: "Invitation envoyée à",
+  yourNameHelp: "Il apparaîtra à côté de vos modifications.",
+  yourPassword: "Votre mot de passe",
+  yourPasswordHelp: "Celui que vous utilisez déjà dans le CRM.",
+  yourPasswordWrong: "Mot de passe incorrect.",
+
+  chooseTenant: "Choisir une entreprise",
+  hello: (name: string) => `Bonjour ${name}`,
+  severalTenants: "Votre compte donne accès à plusieurs entreprises.",
+  oneTenant: "Votre connexion donne accès à une entreprise.",
+  firstTenant: "Créez votre première entreprise pour commencer.",
+  noTenant: "Votre compte ne donne plus accès à aucune entreprise. Demandez une invitation.",
+  where: "Où voulez-vous travailler ?",
+  createTenant: "Créer une entreprise",
+  administerCrm: "Administrer le CRM",
+  tenantName: "Nom de l'entreprise",
+  tenantNameHelp: "Son adresse dans le CRM en sera tirée. Vous en serez l'administrateur.",
+  createThisTenant: "Créer l'entreprise",
+
+  mainMenu: "Menu principal",
+  changeTenant: (tenant: string) => `${tenant}, changer d'entreprise`,
+  settings: "Réglages",
+  language: "Langue",
+  noAccess: "Accès impossible",
+  noAccessIntro: "Votre connexion n'ouvre pas cette entreprise.",
+  noAccessHelp: "Demandez une invitation à son administrateur, ou connectez-vous autrement.",
+  seeMyTenants: "Voir mes entreprises",
+  unknownPage: "Page introuvable",
+  unknownPageTitle: "Cette page n'existe pas",
+  backHome: "Revenir à l'accueil",
+
+  tenantSettings: "Réglages de l'entreprise",
+  settingsLocked: (tenant: string) =>
+    `Ces réglages sont réservés aux administrateurs de ${tenant}.`,
+  settingsSaved: "Réglages enregistrés.",
+  nameHelp: "Le changer ne modifie pas l'adresse.",
+  address: "Adresse dans le CRM",
+  addressHelp: "Minuscules sans accent, chiffres et tirets.",
+  moving: (former: ReactNode) => (
+    <>
+      L'ancienne adresse, {former}, renverra vers la nouvelle. Les liens et favoris de vos collègues
+      continueront de marcher.
+    </>
+  ),
+
+  languages: "Langues",
+  languagesHelp:
+    "Chacun choisit la sienne parmi celles que vous cochez. Elle règle les textes, les dates et les nombres.",
+  openLanguages: "Langues accessibles",
+  reference: "Référence",
+  referenceLanguage: "Langue de référence",
+  referenceHelp: "Utilisée quand un nom que vous avez créé n'est pas traduit.",
+
+  administration: "Administration",
+  administrationIntro: "Les réglages communs à toutes les entreprises.",
+  administrationRefused: "Cette page est réservée à l'administrateur du CRM.",
+  siteAddress: "Adresse du site",
+  myTenants: "Mes entreprises",
+  host: "Host",
+  hostHelp: (host: string) =>
+    `Commun à toutes les entreprises. Chacune a son adresse devant : norelia.${host}, atelier-brun.${host}.`,
+  noHostHelp: (general: string) =>
+    `Commun à toutes les entreprises. Sans host, leur adresse est ${general}/norelia.`,
+  reservedNames: "Noms déjà utilisés par d'autres sites",
+  reservedNamesHelp: "Séparés par des virgules. Aucune entreprise ne pourra les prendre.",
+};

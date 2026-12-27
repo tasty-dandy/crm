@@ -8,7 +8,8 @@ import type { Color } from "../ui/tiles.tsx";
  * the server. Paths are relative to the address of the tenant.
  */
 export interface ScreenModule {
-  menu: MenuItem[];
+  /** In the language of the moment. */
+  menu: () => MenuItem[];
   routes: RouteObject[];
   /** Its part of the settings of the tenant. */
   settings?: ComponentType;

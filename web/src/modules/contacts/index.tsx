@@ -9,7 +9,7 @@ import { NewContact } from "./NewContact.tsx";
 
 /** The people of the client companies. */
 export const contacts: ScreenModule = {
-  menu: [menuItemOf(CONTACTS)],
+  menu: () => [menuItemOf(CONTACTS)],
   routes: [
     { path: "contacts", element: <ContactList /> },
     { path: "contacts/nouveau", element: <NewContact /> },

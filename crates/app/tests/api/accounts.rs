@@ -2,6 +2,7 @@ use crate::common::{Client, app, client};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use crm_kernel::culture::Culture;
 use crm_kernel::{Db, Migration, Module, Registry, RegistryError, auth};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -176,7 +177,7 @@ async fn bad_requests_are_explained(pool: PgPool) {
     ] {
         let (status, answer) = client.send("POST", "/accounts", body).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert!(answer["error"]["message"].is_string());
+        assert!(answer["error"]["code"].is_string());
     }
     assert_eq!(
         client.get("/accounts/nope").await.0,
@@ -191,7 +192,10 @@ async fn bad_requests_are_explained(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn access_requires_a_live_token(pool: PgPool) {
     let app = app(&pool).await;
-    let tenant_id = auth::create_tenant(&pool, "Tenant", None).await.unwrap().id;
+    let tenant_id = auth::create_tenant(&pool, "Tenant", None, Culture::DEFAULT)
+        .await
+        .unwrap()
+        .id;
     let token = auth::create_token(&pool, tenant_id, "test").await.unwrap();
     let client = Client {
         app: app.clone(),

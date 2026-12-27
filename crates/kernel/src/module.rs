@@ -138,6 +138,12 @@ impl Registry {
         self.modules.iter().map(|m| m.name()).collect()
     }
 
+    /// Permissions that roles can grant.
+    pub fn permissions(&self) -> Vec<Permission> {
+        let permissions = self.modules.iter().flat_map(|m| m.permissions());
+        permissions.copied().collect()
+    }
+
     /// Checks that the database enforces tenant isolation, then brings its
     /// schema up to date.
     pub async fn prepare_database(&self, pool: &PgPool) -> Result<(), RegistryError> {
@@ -162,10 +168,9 @@ impl Registry {
         let db = Db::new(pool);
         let names = self.names();
         let oidc = Arc::new(oidc);
-        let permissions = self.modules.iter().flat_map(|m| m.permissions()).copied();
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
-            .merge(auth::member_routes(permissions.collect()))
+            .merge(auth::member_routes(self.permissions()))
             .merge(auth::provider_routes(oidc.clone()));
         for module in &self.modules {
             api = api.nest(&format!("/{}", module.name()), module.routes());

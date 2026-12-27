@@ -1,3 +1,4 @@
+use crm_kernel::culture::Names;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -7,11 +8,9 @@ use ts_rs::TS;
 pub struct Table {
     /// Name of the type of record in the schemas, e.g. `accounts`.
     pub target: &'static str,
-    /// Name shown to people.
-    pub name: &'static str,
-    /// What every record already has, as shown to people: a property cannot
-    /// bear the same name.
-    pub columns: &'static [&'static str],
+    pub names: Names,
+    /// What every record already has: a property cannot bear the same name.
+    pub columns: &'static [Column],
     /// Full name of the table of the values, with its columns `field_id`,
     /// `value`, and `owner`.
     #[serde(skip)]
@@ -21,4 +20,13 @@ pub struct Table {
     #[serde(skip)]
     #[ts(skip)]
     pub owner: &'static str,
+}
+
+/// Something that every record of a table has.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "TableColumn")]
+pub struct Column {
+    pub key: &'static str,
+    /// As shown to people.
+    pub names: Names,
 }

@@ -7,6 +7,8 @@ import { BackLink, LoadFailure, Loading, usePageTitle } from "../../ui/controls.
 import { IconTile } from "../../ui/tiles.tsx";
 import { groupPath, useSchemas, useUsedFields } from "./queries.ts";
 import { AddField, FieldTable, SchemaLockNote } from "./SchemaEditor.tsx";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 
 /** The fields of a property that groups several of them. */
 export function GroupPage() {
@@ -35,7 +37,7 @@ interface Props {
 }
 
 function Group({ field, group, schemas, used }: Props) {
-  usePageTitle(field.label);
+  usePageTitle(named(field.labels));
   const { path } = useTenant();
   // A group can be inside another.
   const owner = schemas.find((schema) => schema.id === field.schema_id);
@@ -47,15 +49,14 @@ function Group({ field, group, schemas, used }: Props) {
     : path(`proprietes${owner?.target ? `?table=${owner.target}` : ""}`);
   return (
     <div className="stack">
-      <BackLink to={back}>{parent?.label ?? "Propriétés"}</BackLink>
+      <BackLink to={back}>{parent ? named(parent.labels) : t.schemas.properties}</BackLink>
       <SchemaLockNote />
       <div className="page-title">
         <IconTile icon="sliders" color="purple" size="large" />
-        <h1>{field.label}</h1>
+        <h1>{named(field.labels)}</h1>
       </div>
       <p className="muted">
-        Les champs de ce groupe
-        {field.multiple ? ", à remplir pour chaque ligne ajoutée dans une fiche." : "."}
+        {field.multiple ? t.schemas.repeatedGroupHelp : t.schemas.groupHelp}
       </p>
       <div className="columns with-form">
         <div className="wide stack">

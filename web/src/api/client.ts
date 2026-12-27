@@ -1,17 +1,7 @@
+import type { Reason } from "../i18n/words.ts";
+import { ApiError } from "./error.ts";
+import type { ErrorCode } from "./types/ErrorCode.ts";
 import { currentToken, signOut } from "./session.ts";
-
-export class ApiError extends Error {
-  /** 0 when the server could not be reached. */
-  readonly status: number;
-  /** Path of the value refused, when one is to blame: `extended.sites[0].city`. */
-  readonly field: string | null;
-
-  constructor(status: number, message: string, field: string | null = null) {
-    super(message);
-    this.status = status;
-    this.field = field;
-  }
-}
 
 interface Options {
   body?: unknown;
@@ -38,7 +28,7 @@ export async function request<T>(
       body: body === undefined ? null : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.");
+    throw new ApiError(0, "unreachable");
   }
   if (response.ok) {
     return (response.status === 204 ? undefined : await response.json()) as T;
@@ -50,23 +40,15 @@ export async function request<T>(
 
 async function errorOf(response: Response): Promise<ApiError> {
   const { status } = response;
-  if (status >= 500 && status !== 502) {
-    return new ApiError(status, "Le serveur a rencontré un problème. Réessayez dans un instant.");
-  }
+  // 502 is also the answer when another service did not work.
+  if (status >= 500 && status !== 502) return new ApiError(status, "internal");
   try {
-    const { error } = (await response.json()) as { error: { message: string } };
-    const [, field, reason] = /^([a-z][\w.[\]]*) : (.+)$/s.exec(error.message) ?? [];
-    return new ApiError(status, sentence(reason ?? error.message), field);
+    const { error } = (await response.json()) as { error: Refusal };
+    return new ApiError(status, error.code, error.field, "reason" in error ? error : null);
   } catch {
-    return new ApiError(
-      status,
-      "Le serveur ne répond pas correctement. Réessayez dans un instant.",
-    );
+    return new ApiError(status, "unreadable");
   }
 }
 
-/** The API writes its messages without a capital nor a full stop. */
-export function sentence(message: string): string {
-  const text = message.charAt(0).toUpperCase() + message.slice(1);
-  return /[.!?)]$/.test(text) ? text : `${text}.`;
-}
+/** The details of the reason are next to it. */
+type Refusal = { code: ErrorCode; field?: string } & (Reason | object);

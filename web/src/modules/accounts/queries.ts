@@ -7,6 +7,8 @@ import { useMembers } from "../../core/queries.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { useRecord, useRecordChange } from "../records/queries.ts";
 import { ACCOUNTS } from "./kind.ts";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 
 /** The account with this id, for its name. */
 export function useAccount(id: string) {
@@ -49,8 +51,11 @@ export function useAddressTypes() {
 /** Name of a type of address, by key. */
 export function useAddressTypeNames(): (key: string) => string {
   const { data } = useAddressTypes();
-  return (key) =>
-    data ? (data.find((type) => type.key === key)?.label ?? "Type supprimé") : "…";
+  return (key) => {
+    if (!data) return "…";
+    const type = data.find((type) => type.key === key);
+    return type ? named(type.labels) : t.accounts.deletedType;
+  };
 }
 
 /** A change of the list, after which it is read again, even if refused. */
@@ -86,8 +91,8 @@ export function useOwnerOptions(current: string | null) {
   return [
     ...members.map((member) => ({
       value: member.id,
-      label: member.active ? member.name : `${member.name} (accès coupé)`,
+      label: member.active ? member.name : t.accounts.accessClosed(member.name),
     })),
-    { value: "", label: "Sans responsable" },
+    { value: "", label: t.accounts.noOwner },
   ];
 }

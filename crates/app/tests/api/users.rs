@@ -2,6 +2,7 @@
 
 use axum::Router;
 use crm_kernel::auth;
+use crm_kernel::culture::Culture;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -35,7 +36,10 @@ fn member(app: &Router, session: &Value, tenant: Uuid) -> Client {
 
 /// A tenant and its first administrator.
 async fn tenant(pool: &PgPool, app: &Router, name: &str, email: &str) -> (Uuid, Client) {
-    let id = auth::create_tenant(pool, name, None).await.unwrap().id;
+    let id = auth::create_tenant(pool, name, None, Culture::DEFAULT)
+        .await
+        .unwrap()
+        .id;
     let token = auth::invite_administrator(pool, id, email).await.unwrap();
     let (status, session) = accept(app, &token, "Ada").await;
     assert_eq!(status, 200, "{session}");
@@ -110,7 +114,7 @@ async fn roles_limit_what_members_can_do(pool: PgPool) {
         (
             "POST",
             "/accounts/address-types".to_owned(),
-            json!({ "label": "x" }),
+            json!({ "labels": { "fr": "x" } }),
         ),
     ] {
         assert_eq!(
@@ -131,7 +135,7 @@ async fn roles_limit_what_members_can_do(pool: PgPool) {
         "/accounts/address-types/{}",
         types[0]["id"].as_str().unwrap()
     );
-    let label = json!({ "label": "x" });
+    let label = json!({ "labels": { "fr": "x" } });
     assert_eq!(bob.status("PUT", &path, label).await, 403);
     assert_eq!(bob.status("DELETE", &path, Value::Null).await, 403);
 
@@ -335,7 +339,7 @@ async fn changes_of_access_are_tracked(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn each_tenant_has_its_own_address(pool: PgPool) {
     let app = app(&pool).await;
-    let create = async |name, slug| auth::create_tenant(&pool, name, slug).await;
+    let create = async |name, slug| auth::create_tenant(&pool, name, slug, Culture::DEFAULT).await;
     let slug = async |name| create(name, None).await.unwrap().slug;
 
     assert_eq!(slug("Café Œuvre & Fils").await, "cafe-oeuvre-fils");
@@ -384,6 +388,7 @@ async fn screens_know_what_the_person_may_do(pool: PgPool) {
     assert_eq!(seen["tenant"]["name"], "Tenant");
     assert_eq!(seen["role_name"], "Lecture");
     assert_eq!(seen["email"], "bob@example.com");
+    assert_eq!(seen["is_admin"], false);
     assert_eq!(seen["has_account"], false);
     let guess = preview("inv_unknown");
     assert_eq!(anonymous(&app).status("POST", path, guess).await, 422);

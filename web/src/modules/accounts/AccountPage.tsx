@@ -22,8 +22,9 @@ import {
 import { Addresses } from "./Addresses.tsx";
 import { describe, ownWords } from "./changes.ts";
 import { GroupLink } from "./GroupLink.tsx";
-import { ACCOUNTS, STATUSES } from "./kind.ts";
+import { ACCOUNTS } from "./kind.ts";
 import { inputOf, useAddressTypeNames, useMemberNames } from "./queries.ts";
+import { t } from "../../i18n/index.ts";
 
 export function AccountPage() {
   return (
@@ -95,10 +96,10 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
           <RecordActions kind={ACCOUNTS} id={account.id} state={state} />
         </div>
         <dl className="facts">
-          <Fact icon="building" color="blue" label="Secteur" value={account.industry} />
-          <Fact icon="pin" color="pink" label="Ville" value={city} />
+          <Fact icon="building" color="blue" label={labels.industry} value={account.industry} />
+          <Fact icon="pin" color="pink" label={t.accounts.city} value={city} />
           {account.website && (
-            <Fact icon="globe" color="teal" label="Site web" value={website || account.website} />
+            <Fact icon="globe" color="teal" label={labels.website} value={website || account.website} />
           )}
           {account.registration_number && (
             <Fact
@@ -128,7 +129,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
         <div className="row">
           {account.status === "inactive" ? (
             <span className="grow">
-              <span className="chip inactive">{STATUSES.inactive}</span>
+              <span className="chip inactive">{t.accounts.statuses.inactive}</span>
             </span>
           ) : (
             <Path status={account.status} />
@@ -141,7 +142,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
               onClick={() => changeStatus("customer")}
             >
               <Icon name="check" />
-              {account.status === "inactive" ? "Repasser en client" : "Passer en client"}
+              {account.status === "inactive" ? t.accounts.makeCustomerAgain : t.accounts.makeCustomer}
             </Button>
           )}
         </div>
@@ -152,14 +153,14 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
               <span>
                 {statusBefore === "prospect" ? (
                   <>
-                    <strong>Bravo !</strong> {account.name} est maintenant votre client.
+                    <strong>{t.accounts.bravo}</strong> {t.accounts.nowCustomer(account.name)}
                   </>
                 ) : (
-                  <>{account.name} est de nouveau votre client.</>
+                  t.accounts.customerAgain(account.name)
                 )}
               </span>
               <Button busy={save.isPending} onClick={() => changeStatus(statusBefore, true)}>
-                Annuler
+                {t.common.cancel}
               </Button>
             </output>
           </>
@@ -176,14 +177,14 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
           <RecordProperties kind={ACCOUNTS} record={account} schemas={schemas} />
           <Addresses account={account} frozen={frozen} locked={locked} />
           <section className="card stack">
-            <h2>Responsable</h2>
+            <h2>{labels.assigned_user_id}</h2>
             {owner ? (
               <span className="owner">
                 <Avatar name={owner} size="medium" />
                 <strong>{owner}</strong>
               </span>
             ) : (
-              <p className="muted">Sans responsable.</p>
+              <p className="muted">{t.accounts.noOwner}</p>
             )}
           </section>
         </div>
@@ -204,12 +205,12 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
 function Path({ status }: { status: Exclude<Status, "inactive"> }) {
   const customer = status === "customer";
   return (
-    <ol className="path" aria-label="Avancement">
+    <ol className="path" aria-label={t.accounts.progress}>
       <li className={customer ? "done" : undefined} aria-current={customer ? undefined : "step"}>
         {customer && <Icon name="check" />}
-        {STATUSES.prospect}
+        {t.accounts.statuses.prospect}
       </li>
-      <li aria-current={customer ? "step" : undefined}>{STATUSES.customer}</li>
+      <li aria-current={customer ? "step" : undefined}>{t.accounts.statuses.customer}</li>
     </ol>
   );
 }

@@ -15,7 +15,7 @@ use super::{Context, Permission, hash_secret, new_secret, tenant};
 use crate::http::{Json, Path};
 use crate::text::normalized_email;
 use crate::text::required;
-use crate::{Db, Error, Result, TenantTx, events};
+use crate::{Db, Error, Reason, Result, TenantTx, events};
 
 type Permissions = Extension<Arc<[Permission]>>;
 
@@ -32,6 +32,7 @@ pub fn routes(permissions: Vec<Permission>) -> Router<Db> {
         .route("/roles/{id}", put(update_role))
         .route("/permissions", get(list_permissions))
         .route("/tenant", put(tenant::update))
+        .route("/tenant/cultures", put(tenant::update_cultures))
         .layer(Extension(Arc::<[Permission]>::from(permissions)))
 }
 
@@ -106,9 +107,7 @@ async fn update_member(
         return Err(Error::NotFound);
     }
     if had_admin && !has_admin(&mut tx).await? {
-        return Err(Error::Conflict(
-            "il faut garder au moins un administrateur actif".to_owned(),
-        ));
+        return Err(Error::conflict(Reason::LastAdministrator));
     }
     events::record(&mut tx, "user.updated", id).await?;
     let member = sqlx::query_as(sqlx::AssertSqlSafe(format!("{MEMBERS} WHERE u.id = $1")))
@@ -136,7 +135,7 @@ async fn check_role(tx: &mut TenantTx, role_id: Uuid) -> Result<()> {
     if exists {
         Ok(())
     } else {
-        Err(Error::invalid("role_id : rôle introuvable"))
+        Err(Error::invalid(Reason::UnknownRole).on("role_id"))
     }
 }
 
@@ -159,9 +158,7 @@ pub async fn invite(tx: &mut TenantTx, email: &str, role_id: Uuid) -> Result<New
     .fetch_one(tx.conn())
     .await?;
     if member {
-        return Err(Error::Conflict(
-            "cette personne a déjà accès à l'entreprise".to_owned(),
-        ));
+        return Err(Error::conflict(Reason::AlreadyMember));
     }
     let id = Uuid::now_v7();
     let token = new_secret("inv");
@@ -268,7 +265,10 @@ impl RoleInput {
         self.permissions.dedup();
         for name in &self.permissions {
             if !known.iter().any(|permission| permission.name() == name) {
-                return Err(Error::invalid(format!("permissions : « {name} » inconnue")));
+                return Err(
+                    Error::invalid(Reason::UnknownPermission { name: name.clone() })
+                        .on("permissions"),
+                );
             }
         }
         Ok(self)
@@ -337,22 +337,12 @@ async fn update_role(
 fn name_taken(error: sqlx::Error) -> Error {
     match error.as_database_error() {
         Some(database) if database.is_unique_violation() => {
-            Error::Conflict("un rôle porte déjà ce nom".to_owned())
+            Error::conflict(Reason::RoleNameTaken).on("name")
         }
         _ => error.into(),
     }
 }
 
-#[derive(Serialize)]
-struct PermissionView {
-    name: &'static str,
-    label: &'static str,
-}
-
-async fn list_permissions(Extension(known): Permissions) -> Json<Vec<PermissionView>> {
-    let view = |permission: &Permission| PermissionView {
-        name: permission.name(),
-        label: permission.label(),
-    };
-    Json(known.iter().map(view).collect())
+async fn list_permissions(Extension(known): Permissions) -> Json<Vec<&'static str>> {
+    Json(known.iter().map(Permission::name).collect())
 }

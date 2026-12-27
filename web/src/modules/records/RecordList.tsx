@@ -10,12 +10,13 @@ import {
   LockNote,
   usePageTitle,
 } from "../../ui/controls.tsx";
-import { plural } from "../../ui/format.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { type RecordKind, writeOf } from "./kind.ts";
 import { useRecords } from "./queries.ts";
 import { SearchBox } from "./SearchBox.tsx";
+import { t } from "../../i18n/index.ts";
+import { tableName } from "../../i18n/names.ts";
 
 const PAGE = 25;
 
@@ -42,8 +43,7 @@ interface Props<Item> {
     welcomeHelp: string;
     noMatch: string;
     noMatchHelp: string;
-    one: string;
-    many: string;
+    count: (count: number) => string;
   };
 }
 
@@ -61,7 +61,7 @@ export function RecordList<Item extends { id: string }>({
   const names = { recherche: "search", ...filters };
   const archived = params.has("archives");
   const page = Math.max(1, Math.trunc(Number(params.get("page"))) || 1);
-  usePageTitle(archived ? texts.archived : kind.texts.all);
+  usePageTitle(archived ? texts.archived : tableName(kind.name));
 
   const query = new URLSearchParams({ limit: `${PAGE}`, offset: `${(page - 1) * PAGE}` });
   const value = (name: string) => params.get(name) ?? "";
@@ -93,7 +93,7 @@ export function RecordList<Item extends { id: string }>({
     <div className="row apart">
       <div className="page-title">
         <IconTile icon={kind.icon} color={kind.color} size="large" />
-        <h1>{archived ? texts.archived : kind.texts.all}</h1>
+        <h1>{archived ? texts.archived : tableName(kind.name)}</h1>
       </div>
       {!archived && (
         <LinkButton primary to={path(`${kind.path}/nouveau`)} locked={locked}>
@@ -104,8 +104,8 @@ export function RecordList<Item extends { id: string }>({
     </div>
   );
   const note = locked && (
-    <LockNote title="Lecture seule.">
-      {kind.texts.readOnly}, demandez l'accès à un administrateur de {tenant.name}.
+    <LockNote title={t.common.readOnly}>
+      {t.common.askAccess(kind.texts.toEdit, tenant.name)}
     </LockNote>
   );
   const otherList = archived ? (
@@ -160,7 +160,7 @@ export function RecordList<Item extends { id: string }>({
           <h2>{texts.noMatch}</h2>
           <p className="muted">{texts.noMatchHelp}</p>
           <Button onClick={() => setParams(archived ? { archives: "" } : {})}>
-            Effacer les filtres
+            {t.records.clearFilters}
           </Button>
         </div>
       ) : (
@@ -185,15 +185,13 @@ export function RecordList<Item extends { id: string }>({
       )}
       <div className="row apart">
         <output className="muted">
-          {records.data && plural(records.data.total, texts.one, texts.many)}
+          {records.data && texts.count(records.data.total)}
         </output>
         {(pages > 1 || page > 1) && (
-          <nav aria-label="Pages" className="row">
-            {page > 1 && <Link to={address(Math.min(page - 1, pages))}>Précédent</Link>}
-            <span>
-              Page {page} sur {pages}
-            </span>
-            {page < pages && <Link to={address(page + 1)}>Suivant</Link>}
+          <nav aria-label={t.records.pages} className="row">
+            {page > 1 && <Link to={address(Math.min(page - 1, pages))}>{t.records.previous}</Link>}
+            <span>{t.records.page(page, pages)}</span>
+            {page < pages && <Link to={address(page + 1)}>{t.records.next}</Link>}
           </nav>
         )}
         {otherList}

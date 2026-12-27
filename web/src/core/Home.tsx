@@ -11,6 +11,8 @@ import { profileQuery, setupQuery } from "./queries.ts";
 import { Setup } from "./Setup.tsx";
 import { AnySignIn } from "./SignIn.tsx";
 import { SignOutButton } from "./SignOutButton.tsx";
+import { t } from "../i18n/index.ts";
+import { roleOf } from "./tenant.ts";
 
 /** Choosing where to work. */
 export function Home() {
@@ -27,7 +29,7 @@ function Welcome() {
 function TenantChoice() {
   const profile = useQuery(profileQuery);
   // Without any tenant, there is nothing to choose.
-  usePageTitle(profile.data?.tenants.length === 0 ? "Bienvenue" : "Choisir une entreprise");
+  usePageTitle(profile.data?.tenants.length === 0 ? t.core.welcome : t.core.chooseTenant);
   const [creating, setCreating] = useState(false);
   // Set by the link that changes of tenant.
   const { state, search } = useLocation();
@@ -35,7 +37,7 @@ function TenantChoice() {
     (state as { choose?: boolean } | null)?.choose || new URLSearchParams(search).has("choix");
   if (profile.error) {
     return (
-      <Entrance title="CRM" intro="Vos comptes clients, au même endroit.">
+      <Entrance title="CRM" intro={t.core.tagline}>
         <LoadFailure error={profile.error} retry={() => void profile.refetch()} />
       </Entrance>
     );
@@ -45,18 +47,18 @@ function TenantChoice() {
   if (tenants.length === 1 && !asked) return <Navigate to={`/${tenants[0]!.slug}`} replace />;
   const intro =
     tenants.length > 1
-      ? "Votre compte donne accès à plusieurs entreprises."
+      ? t.core.severalTenants
       : tenants.length === 1
-        ? "Votre connexion donne accès à une entreprise."
+        ? t.core.oneTenant
         : can_create_tenants
-          ? "Créez votre première entreprise pour commencer."
-          : "Votre compte ne donne plus accès à aucune entreprise. Demandez une invitation.";
+          ? t.core.firstTenant
+          : t.core.noTenant;
   return (
-    <Entrance title={`Bonjour ${user.name.split(" ")[0]}`} intro={intro}>
+    <Entrance title={t.core.hello(user.name.split(" ")[0]!)} intro={intro}>
       <div className="stack">
         {tenants.length > 0 && (
           <>
-            <h2>Où voulez-vous travailler ?</h2>
+            <h2>{t.core.where}</h2>
             <ul className="stack tight">
               {tenants.map((tenant) => (
                 <li key={tenant.id}>
@@ -64,7 +66,7 @@ function TenantChoice() {
                     <LetterTile name={tenant.name} color={colorOf(tenant.id)} />
                     <span className="lines grow">
                       <strong>{tenant.name}</strong>
-                      <span className="muted">{tenant.role_name}</span>
+                      <span className="muted">{roleOf(tenant)}</span>
                     </span>
                     <Icon name="right" />
                   </Link>
@@ -81,10 +83,10 @@ function TenantChoice() {
             />
           ) : (
             <Button onClick={() => setCreating(true)}>
-              <Icon name="plus" /> Créer une entreprise
+              <Icon name="plus" /> {t.core.createTenant}
             </Button>
           ))}
-        {can_create_tenants && <Link to="/administration">Administrer le CRM</Link>}
+        {can_create_tenants && <Link to="/administration">{t.core.administerCrm}</Link>}
         <SignOutButton />
       </div>
     </Entrance>

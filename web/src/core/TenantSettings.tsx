@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { TenantSettings as Settings } from "../api/types/TenantSettings.ts";
 import { useAction } from "../api/useAction.ts";
@@ -8,7 +8,6 @@ import {
   ErrorNote,
   Labeled,
   LockNote,
-  problemOf,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
@@ -19,29 +18,49 @@ import { profileQuery } from "./queries.ts";
 import { relayed } from "./relay.tsx";
 import { aroundSlug, tenantOrigin, usePlace } from "./site.ts";
 import { useTenant } from "./tenant.ts";
+import { t } from "../i18n/index.ts";
+import { problemOf } from "../i18n/messages.ts";
+import { LanguageSettings } from "./LanguageSettings.tsx";
 
-/** Name and address of the tenant, then what each module lets it choose. */
+/** Name, address and languages of the tenant, then what each module lets it choose. */
 export function TenantSettings({ modules }: { modules: ScreenModule[] }) {
-  usePageTitle("Réglages de l'entreprise");
+  usePageTitle(t.core.tenantSettings);
   const { tenant } = useTenant();
+  const [nameChanged, setNameChanged] = useState(false);
+  const [languagesChanged, setLanguagesChanged] = useState(false);
+  const { dialog, release } = useUnsavedChanges(nameChanged || languagesChanged);
   return (
     <div className="stack">
+      {dialog}
       {!tenant.is_admin && (
-        <LockNote title="Lecture seule.">
-          Ces réglages sont réservés aux administrateurs de {tenant.name}.
-        </LockNote>
+        <LockNote title={t.common.readOnly}>{t.core.settingsLocked(tenant.name)}</LockNote>
       )}
       <div className="page-title">
         <IconTile icon="gear" color="teal" size="large" />
-        <h1>Réglages de l'entreprise</h1>
+        <h1>{t.core.tenantSettings}</h1>
       </div>
-      <SettingsForm />
+      <SettingsForm onChanged={setNameChanged} release={release} />
+      <LanguageSettings
+        onChanged={setLanguagesChanged}
+        reload={() => {
+          // Otherwise the browser warns about the other form.
+          if (!nameChanged) release();
+          window.location.reload();
+        }}
+      />
       {modules.map(({ settings: Settings }, index) => Settings && <Settings key={index} />)}
     </div>
   );
 }
 
-function SettingsForm() {
+function SettingsForm({
+  onChanged,
+  release,
+}: {
+  onChanged: (changed: boolean) => void;
+  /** Leaves without a warning. */
+  release: () => void;
+}) {
   const { tenant, api } = useTenant();
   const place = usePlace();
   const queryClient = useQueryClient();
@@ -51,7 +70,7 @@ function SettingsForm() {
   const { before, after } = aroundSlug(place.site);
   const moving = slug.trim().toLowerCase() !== tenant.slug;
   const changed = name !== tenant.name || slug !== tenant.slug;
-  const { dialog, release } = useUnsavedChanges(changed);
+  useEffect(() => onChanged(changed), [changed, onChanged]);
   const locked = !tenant.is_admin;
   const save = useAction({
     mutationFn: (body: Settings) => api<Settings>("PUT", "/tenant", body),
@@ -87,21 +106,20 @@ function SettingsForm() {
         if (changed && !locked && !save.isPending) save.mutate({ name, slug });
       }}
     >
-      {dialog}
       <TextInput
-        label="Nom"
+        label={t.common.name}
         autoComplete="organization"
         required
         readOnly={locked}
         value={name}
         onChange={setName}
         error={problems.name}
-        help="Le changer ne modifie pas l'adresse."
+        help={t.core.nameHelp}
       />
       <Labeled
-        label="Adresse dans le CRM"
+        label={t.core.address}
         error={problems.slug}
-        help="Minuscules sans accent, chiffres et tirets."
+        help={t.core.addressHelp}
       >
         {(attributes) => (
           <span className="with-action around">
@@ -122,24 +140,23 @@ function SettingsForm() {
       {moving && !problems.slug && (
         <p className="banner info">
           <span>
-            L'ancienne adresse,{" "}
-            <strong>
-              {before}
-              {tenant.slug}
-              {after}
-            </strong>
-            , renverra vers la nouvelle. Les liens et favoris de vos collègues continueront de
-            marcher.
+            {t.core.moving(
+              <strong>
+                {before}
+                {tenant.slug}
+                {after}
+              </strong>,
+            )}
           </span>
         </p>
       )}
       {!problems.name && !problems.slug && <ErrorNote error={save.error} />}
       {save.isSuccess && !changed && (
-        <output className="banner good">Réglages enregistrés.</output>
+        <output className="banner good">{t.core.settingsSaved}</output>
       )}
       <div className="row">
         <Button type="submit" primary locked={locked} busy={save.isPending} idle={!changed}>
-          Enregistrer
+          {t.common.save}
         </Button>
         <Button
           idle={!changed}
@@ -149,7 +166,7 @@ function SettingsForm() {
             save.reset();
           }}
         >
-          Annuler
+          {t.common.cancel}
         </Button>
       </div>
     </form>

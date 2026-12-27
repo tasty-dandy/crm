@@ -8,7 +8,8 @@ import {
   useState,
 } from "react";
 import { Link, useBlocker } from "react-router";
-import { ApiError } from "../api/client.ts";
+import { t } from "../i18n/index.ts";
+import { messageOf } from "../i18n/messages.ts";
 import { Icon } from "./Icon.tsx";
 
 /** Id of the text explaining why some buttons are greyed. */
@@ -89,7 +90,7 @@ export function Labeled({ label, optional, help, error, children }: LabeledProps
     <div className="field">
       <label htmlFor={id}>
         {label}
-        {optional && <span className="optional"> (facultatif)</span>}
+        {optional && <span className="optional"> {t.common.optional}</span>}
       </label>
       {children({
         id,
@@ -142,8 +143,8 @@ export function PasswordInput({ label, help, error, value, onChange, ...rest }: 
           <button
             type="button"
             className="reveal"
-            aria-label={visible ? "Masquer la saisie" : "Afficher la saisie"}
-            title={visible ? "Masquer" : "Afficher"}
+            aria-label={visible ? t.common.hideTyping : t.common.showTyping}
+            title={visible ? t.common.hide : t.common.show}
             onClick={() => setVisible(!visible)}
           >
             <Icon name={visible ? "eyeOff" : "eye"} size={20} />
@@ -158,13 +159,19 @@ interface SelectProps extends Omit<LabeledProps, "children"> {
   value: string;
   onChange: (value: string) => void;
   options: { value: string; label: string }[];
+  disabled?: boolean;
 }
 
-export function Select({ value, onChange, options, ...labeled }: SelectProps) {
+export function Select({ value, onChange, options, disabled, ...labeled }: SelectProps) {
   return (
     <Labeled {...labeled}>
       {(attributes) => (
-        <select {...attributes} value={value} onChange={(event) => onChange(event.target.value)}>
+        <select
+          {...attributes}
+          disabled={disabled}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        >
           {options.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
@@ -180,16 +187,19 @@ export function Checkbox({
   label,
   checked,
   onChange,
+  disabled,
 }: {
-  label: string;
+  label: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <label className="checkbox">
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
       />
       {label}
@@ -238,31 +248,20 @@ export function ErrorNote({ error }: { error: unknown }) {
   );
 }
 
-/** What is wrong with a value, to show next to it. */
-export function problemOf(error: unknown, field: string): string | null {
-  return error instanceof ApiError && error.field === field ? error.message : null;
-}
-
-export function messageOf(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Un problème inattendu est survenu.";
-}
-
 /** Replaces a part of a page that could not be loaded. */
 export function LoadFailure({ error, retry }: { error: unknown; retry: () => void }) {
   return (
     <div role="alert" className="card centered">
-      <h2>Impossible d'afficher cette page</h2>
+      <h2>{t.common.notShown}</h2>
       <p className="muted">{messageOf(error)}</p>
-      <Button onClick={retry}>Réessayer</Button>
+      <Button onClick={retry}>{t.common.retry}</Button>
     </div>
   );
 }
 
 /** Only shows up if it lasts. */
 export function Loading() {
-  return (
-    <output className="loading">Chargement…</output>
-  );
+  return <output className="loading">{t.common.loading}</output>;
 }
 
 /**
@@ -284,13 +283,13 @@ export function useUnsavedChanges(changed: boolean) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed]);
   const dialog = blocker.state === "blocked" && (
-    <Dialog title="Quitter sans enregistrer ?" onClose={blocker.reset}>
-      <p>Vos changements seront perdus.</p>
+    <Dialog title={t.common.leaving} onClose={blocker.reset}>
+      <p>{t.common.leavingLoses}</p>
       <div className="row">
         <Button primary onClick={blocker.reset}>
-          Continuer la saisie
+          {t.common.keepTyping}
         </Button>
-        <Button onClick={blocker.proceed}>Quitter sans enregistrer</Button>
+        <Button onClick={blocker.proceed}>{t.common.leave}</Button>
       </div>
     </Dialog>
   );

@@ -1,0 +1,50 @@
+import { afterEach, expect, test } from "vitest";
+import { ApiError } from "../api/error.ts";
+import { CULTURES } from "../api/types/catalogue.ts";
+import { load } from "./index.ts";
+import { messageOf, problemOf } from "./messages.ts";
+import { named, tableName } from "./names.ts";
+import { cultureName, languageName, plural } from "./words.ts";
+
+afterEach(() => load("fr-FR"));
+
+test("a refusal is told in the language of the screens", async () => {
+  const refused = new ApiError(409, "conflict", "labels.fr", {
+    reason: "address_type_exists",
+    name: "Dépôt",
+    archived: true,
+  });
+  expect(messageOf(refused)).toBe("Le type « Dépôt » existe déjà. Il est archivé : restaurez-le.");
+  expect(problemOf(refused, "labels.fr")).toBe(messageOf(refused));
+  expect(problemOf(refused, "labels.en")).toBeNull();
+  await load("en-GB");
+  expect(messageOf(refused)).toBe("The type “Dépôt” already exists. It is archived: restore it.");
+  expect(messageOf(new Error("a bug"))).toBe("Something unexpected went wrong.");
+});
+
+test("a reason this page does not know is still told", () => {
+  const reason = { reason: "invented_since" } as unknown as ApiError["reason"];
+  expect(messageOf(new ApiError(422, "invalid", null, reason))).toBe("Cette valeur est refusée.");
+});
+
+test("a name without translation is shown in the language of the tenant", async () => {
+  await load("de-DE", "en-GB");
+  expect(named({ en: "Size", de: "Größe" })).toBe("Größe");
+  expect(named({ en: "Size", fr: "Effectif" })).toBe("Size");
+  // The tenant changed of language since.
+  expect(named({ fr: "Effectif" })).toBe("Effectif");
+  expect(tableName("accounts")).toBe("Firmen");
+});
+
+test("counts follow the rules of the language", async () => {
+  expect(plural(0, "compte", "comptes")).toBe("0 compte");
+  await load("en-GB");
+  expect(plural(0, "account", "accounts")).toBe("0 accounts");
+});
+
+test("languages are named in their own language", () => {
+  expect(cultureName("fr-FR")).toBe("Français (France)");
+  expect(cultureName("en-GB")).toBe("English (United Kingdom)");
+  expect(new Set(CULTURES.map(cultureName)).size).toBe(CULTURES.length);
+  expect(languageName("en")).toBe("anglais");
+});

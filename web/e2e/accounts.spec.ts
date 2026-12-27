@@ -2,7 +2,7 @@ import { addProperty, expect, test } from "./company.ts";
 
 test("from prospect to customer", async ({ page, company }) => {
   const admin = await company.admin();
-  await addProperty(admin, { key: "size", label: "Effectif", type: "number", required: true });
+  await addProperty(admin, { key: "size", labels: { fr: "Effectif" }, type: "number", required: true });
   await admin.open(page, "");
   await page.getByRole("link", { name: "Nouveau compte" }).first().click();
   await page.getByLabel("Nom").fill("Brasserie du Quai");
@@ -58,12 +58,12 @@ test("editing at the same time as someone else", async ({ page, company }) => {
   const paul = await company.member(admin, "Paul Gervais", ["accounts.read", "accounts.write"]);
   const site = await admin.api("POST", "/schemas", { name: "Site" });
   const field = { type: "text", required: true };
-  await admin.api("POST", `/schemas/${site.id}/fields`, { ...field, key: "city", label: "Ville" });
-  const area = { type: "number", key: "area", label: "Surface" };
+  await admin.api("POST", `/schemas/${site.id}/fields`, { ...field, key: "city", labels: { fr: "Ville" } });
+  const area = { type: "number", key: "area", labels: { fr: "Surface" } };
   await admin.api("POST", `/schemas/${site.id}/fields`, area);
   await addProperty(admin, {
     key: "sites",
-    label: "Sites",
+    labels: { fr: "Sites" },
     type: "object",
     multiple: true,
     nested_schema_id: site.id,
@@ -137,7 +137,7 @@ test("going back in time, archiving and restoring", async ({ page, company }) =>
   await page.getByRole("link", { name: "Voir la fiche à ce moment" }).last().click();
   await expect(page.getByText("Fiche telle qu'elle était")).toBeVisible();
   await expect(page.locator(".facts").first()).toContainText("Bar");
-  await expect(page.getByText("Aucune adresse.")).toBeVisible();
+  await expect(page.getByText("Aucune adresse")).toBeVisible();
   await expect(page.getByRole("link", { name: "Modifier" })).toBeHidden();
   await page.getByRole("link", { name: "Revenir à aujourd'hui" }).click();
 
@@ -206,9 +206,12 @@ test("on a phone, nothing goes past the edge", async ({ page, company }) => {
   const long = "Établissements-Internationaux-de-Construction-et-de-Rénovation du Grand Ouest";
   await addProperty(admin, {
     key: "origin",
-    label: "Origine du premier contact commercial",
+    labels: { fr: "Origine du premier contact commercial" },
     type: "choice",
-    options: ["Salon professionnel", "Recommandation d'un client existant"],
+    options: ["Salon professionnel", "Recommandation d'un client existant"].map((name) => ({
+      value: name,
+      labels: { fr: name },
+    })),
   });
   const { id } = await admin.account(long, { industry: "Bâtiment", website: "https://example.test" });
   const contact = await admin.api("POST", "/contacts", {
@@ -230,6 +233,7 @@ test("on a phone, nothing goes past the edge", async ({ page, company }) => {
     [`contacts/${contact.id}`, `Maximilien-Alexandre ${long}`],
     [`contacts/${contact.id}/modifier`, "Modifier le contact"],
     ["proprietes", "Propriétés"],
+    ["reglages", "Réglages de l'entreprise"],
   ] as const) {
     await admin.open(page, path);
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();

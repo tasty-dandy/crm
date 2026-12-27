@@ -4,6 +4,7 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use crm_kernel::auth::{self, Oidc};
+use crm_kernel::culture::Culture;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -75,7 +76,10 @@ pub async fn app_with(pool: &PgPool, oidc: Oidc) -> Router {
 }
 
 pub async fn client(pool: &PgPool, app: &Router, tenant: &str) -> Client {
-    let tenant_id = auth::create_tenant(pool, tenant, None).await.unwrap().id;
+    let tenant_id = auth::create_tenant(pool, tenant, None, Culture::DEFAULT)
+        .await
+        .unwrap()
+        .id;
     let token = auth::create_token(pool, tenant_id, "test").await.unwrap();
     Client {
         app: app.clone(),

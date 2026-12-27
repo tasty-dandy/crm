@@ -1,8 +1,11 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
-import { Button, Labeled, problemOf, Select, TextInput } from "../../ui/controls.tsx";
+import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { type Draft, type DraftObject, draftOne, nestedFields } from "./values.ts";
+import { t } from "../../i18n/index.ts";
+import { problemOf } from "../../i18n/messages.ts";
+import { choiceName, named } from "../../i18n/names.ts";
 
 interface Common {
   schemas: SchemaDetail[];
@@ -51,7 +54,7 @@ function Property({ field, draft, onChange, path, ...common }: PropertyProps) {
         <Simple
           {...common}
           field={field}
-          label={field.label}
+          label={named(field.labels)}
           draft={draft}
           onChange={onChange}
           path={path}
@@ -87,24 +90,24 @@ function Property({ field, draft, onChange, path, ...common }: PropertyProps) {
             {field.type === "object" ? (
               <Structure {...props} />
             ) : (
-              <Simple {...props} label={`${field.label} ${index + 1}`} />
+              <Simple {...props} label={`${named(field.labels)} ${index + 1}`} />
             )}
             <Button
-              aria-label={`Retirer ${field.label} ${index + 1}`}
+              aria-label={t.common.removeThis(`${named(field.labels)} ${index + 1}`)}
               onClick={() => onChange(items.filter((_, i) => i !== index))}
             >
-              Retirer
+              {t.common.remove}
             </Button>
           </div>
         );
       })}
       <div>
         <Button
-          aria-label={`Ajouter : ${field.label}`}
+          aria-label={t.schemas.addTo(named(field.labels))}
           onClick={() => onChange([...items, draftOne(field, undefined, common.schemas)])}
         >
           <Icon name="plus" />
-          {field.type === "object" ? "Ajouter une ligne" : "Ajouter une valeur"}
+          {field.type === "object" ? t.schemas.addRow : t.schemas.addValue}
         </Button>
       </div>
     </Group>
@@ -123,8 +126,8 @@ function Group({
   return (
     <fieldset>
       <legend>
-        {field.label}
-        {!field.required && <span className="optional"> (facultatif)</span>}
+        {named(field.labels)}
+        {!field.required && <span className="optional"> {t.common.optional}</span>}
       </legend>
       {children}
       {problem && <span className="error">{problem}</span>}
@@ -164,19 +167,22 @@ function Simple({ field, label, draft, onChange, path, help, error }: PropertyPr
         <Select
           {...common}
           options={[
-            { value: "", label: "Non renseigné" },
-            { value: "true", label: "Oui" },
-            { value: "false", label: "Non" },
+            { value: "", label: t.common.notFilled },
+            { value: "true", label: t.common.yes },
+            { value: "false", label: t.common.no },
           ]}
         />
       );
     case "choice": {
       // A choice since withdrawn stays readable.
-      const choices = [...new Set(["", ...field.options, value])];
+      const choices = [...new Set(["", ...field.options.map(({ value }) => value), value])];
       return (
         <Select
           {...common}
-          options={choices.map((choice) => ({ value: choice, label: choice || "Non renseigné" }))}
+          options={choices.map((choice) => ({
+            value: choice,
+            label: choice ? choiceName(field.options, choice) : t.common.notFilled,
+          }))}
         />
       );
     }

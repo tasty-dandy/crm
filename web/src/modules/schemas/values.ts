@@ -1,7 +1,11 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
-import { calendarDate, number, plural } from "../../ui/format.ts";
+import { calendarDate } from "../../ui/format.ts";
+import { t } from "../../i18n/index.ts";
+import { choiceName, named } from "../../i18n/names.ts";
+import { number } from "../../i18n/words.ts";
+import { readNumber, typedNumber } from "./numbers.ts";
 
 /** What is being typed for a value: text, even for a number or a date. */
 export type Draft = string | Draft[] | DraftObject;
@@ -39,7 +43,7 @@ export function draftOne(field: Field, value: JsonValue | undefined, schemas: Sc
     return draftsOf(nestedFields(field, schemas), isObject(value) ? value : {}, schemas);
   }
   if (value === undefined || value === null) return "";
-  return field.type === "number" ? String(value).replace(".", ",") : String(value);
+  return field.type === "number" ? typedNumber(Number(value)) : String(value);
 }
 
 export function draftsOf(fields: Field[], values: Values, schemas: SchemaDetail[]): DraftObject {
@@ -77,9 +81,8 @@ function valueOfOne(
   if (text === "") return undefined;
   if (field.type === "boolean") return text === "true";
   if (field.type === "number") {
-    const parsed = Number(text.replace(/\s/g, "").replace(",", "."));
     // Sent as typed: the server says what is wrong.
-    return Number.isFinite(parsed) ? parsed : text;
+    return readNumber(text) ?? text;
   }
   return draft;
 }
@@ -101,19 +104,20 @@ export function valuesOf(
 export function valueText(field: Field, value: JsonValue, schemas: SchemaDetail[]): string {
   if (Array.isArray(value)) {
     return field.type === "object"
-      ? plural(value.length, "élément", "éléments")
+      ? t.records.items(value.length)
       : value.map((item) => valueText(field, item, schemas)).join(", ");
   }
   if (isObject(value)) {
     return nestedFields(field, schemas)
       .flatMap((nested) => {
         const part = value[nested.key];
-        return part === undefined ? [] : [`${nested.label} : ${valueText(nested, part, schemas)}`];
+        return part === undefined ? [] : [named(nested.labels) + t.common.colon + valueText(nested, part, schemas)];
       })
       .join(", ");
   }
-  if (typeof value === "boolean") return value ? "Oui" : "Non";
+  if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
   if (typeof value === "number") return number(value);
   if (field.type === "date" && typeof value === "string") return calendarDate(value);
+  if (field.type === "choice") return choiceName(field.options, String(value));
   return String(value);
 }

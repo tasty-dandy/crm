@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use crm_kernel::{Error, Result, TenantTx, events, history};
+use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
 use serde_json::Map;
 use uuid::Uuid;
 
 use crate::address_types;
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
-use crate::{Status, TABLE};
+use crate::{Reason, Status, TABLE};
 
 /// Reads an account of the current tenant, archived or not.
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Account>> {
@@ -110,8 +110,7 @@ pub async fn update(
     version: i32,
     input: AccountInput,
 ) -> Result<ExtendedAccount> {
-    let conflict =
-        || Error::Conflict("la fiche a été modifiée entre-temps, rechargez-la".to_owned());
+    let conflict = || Error::conflict(Common::RecordChanged);
     let input = input.validated()?;
     let before = get(tx, id).await?;
     if before.version != version {
@@ -208,9 +207,9 @@ async fn check_assigned_user(
     current: Option<Uuid>,
 ) -> Result<()> {
     match user_id {
-        Some(id) if user_id != current && !crm_kernel::is_active_member(tx, id).await? => Err(
-            Error::invalid("assigned_user_id : utilisateur introuvable ou désactivé"),
-        ),
+        Some(id) if user_id != current && !crm_kernel::is_active_member(tx, id).await? => {
+            Err(Error::invalid(Reason::UnknownMember).on("assigned_user_id"))
+        }
         _ => Ok(()),
     }
 }
@@ -239,12 +238,10 @@ async fn check_parent(tx: &mut TenantTx, id: Uuid, parent_id: Option<Uuid>) -> R
     .fetch_all(tx.conn())
     .await?;
     if ancestors.is_empty() {
-        return Err(Error::invalid("parent_id : compte introuvable"));
+        return Err(Error::invalid(Reason::UnknownAccount).on("parent_id"));
     }
     if ancestors.contains(&id) {
-        return Err(Error::invalid(
-            "parent_id : un compte ne peut pas appartenir à son propre groupe",
-        ));
+        return Err(Error::invalid(Reason::GroupInItself).on("parent_id"));
     }
     Ok(())
 }

@@ -6,6 +6,8 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::Reason;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
@@ -124,9 +126,7 @@ impl AddressInput {
     pub fn validated(self) -> Result<Self> {
         let country = required("country", self.country)?.to_ascii_uppercase();
         if country.len() != 2 || !country.bytes().all(|b| b.is_ascii_uppercase()) {
-            return Err(Error::invalid(
-                "country : code pays à deux lettres attendu (ex. FR)",
-            ));
+            return Err(Error::invalid(Reason::CountryFormat).on("country"));
         }
         Ok(Self {
             kind: self.kind,

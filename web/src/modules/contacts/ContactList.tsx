@@ -9,6 +9,8 @@ import { readOf } from "../records/kind.ts";
 import { RecordList } from "../records/RecordList.tsx";
 import { CONTACTS, fullName } from "./kind.ts";
 import { Mail, Phone } from "./Reach.tsx";
+import { t } from "../../i18n/index.ts";
+import { tableName } from "../../i18n/names.ts";
 
 export function ContactList() {
   const { can, path } = useTenant();
@@ -20,7 +22,12 @@ export function ContactList() {
       controls={({ value, set }) =>
         value("compte") && <OfAccount id={value("compte")} onClear={() => set("compte", "")} />
       }
-      columns={["Contact", ...(withAccounts ? ["Comptes"] : []), "E-mail", "Téléphone"]}
+      columns={[
+        t.contacts.contact,
+        ...(withAccounts ? [tableName(ACCOUNTS.name)] : []),
+        CONTACTS.labels.email,
+        CONTACTS.labels.phone,
+      ]}
       row={(contact) => {
         const number = contact.mobile ?? contact.phone;
         return (
@@ -34,7 +41,7 @@ export function ContactList() {
             {withAccounts && (
               <td>
                 {contact.accounts.length === 0 ? (
-                  <span className="muted">Aucun compte</span>
+                  <span className="muted">{t.contacts.noAccount}</span>
                 ) : (
                   <span className="lines">
                     {contact.accounts.map((account) => (
@@ -54,20 +61,7 @@ export function ContactList() {
           </>
         );
       }}
-      texts={{
-        search: "Rechercher un nom, un e-mail, un numéro",
-        create: "Nouveau contact",
-        archived: "Contacts archivés",
-        noneArchived: "Aucun contact archivé",
-        seeArchived: "Voir les contacts archivés",
-        seeAll: "Revenir aux contacts",
-        welcome: "Votre premier contact vous attend",
-        welcomeHelp: "Ajoutez une personne pour commencer. Son nom suffit.",
-        noMatch: "Aucun contact ne correspond",
-        noMatchHelp: "Essayez un autre nom, ou moins de filtres.",
-        one: "contact",
-        many: "contacts",
-      }}
+      texts={t.contacts.list}
     />
   );
 }
@@ -77,10 +71,8 @@ function OfAccount({ id, onClear }: { id: string; onClear: () => void }) {
   const account = useAccount(id);
   return (
     <span className="row">
-      <span>
-        Contacts de <strong>{account.data?.name ?? "…"}</strong>
-      </span>
-      <Button onClick={onClear}>Voir tous les contacts</Button>
+      <span>{t.contacts.ofAccount(<strong>{account.data?.name ?? "…"}</strong>)}</span>
+      <Button onClick={onClear}>{t.contacts.seeAll}</Button>
     </span>
   );
 }

@@ -1,22 +1,26 @@
 import type { Status } from "../../api/types/Status.ts";
+import { t } from "../../i18n/index.ts";
+import { columnNames } from "../../i18n/names.ts";
 import type { RecordKind } from "../records/kind.ts";
 
-export const STATUSES: Record<Status, string> = {
-  prospect: "Prospect",
-  customer: "Client",
-  inactive: "Inactif",
-};
-export const STATUS_OPTIONS = Object.entries(STATUSES).map(([value, label]) => ({ value, label }));
+export function statusOptions() {
+  return (["prospect", "customer", "inactive"] satisfies Status[]).map((status) => ({
+    value: status,
+    label: t.accounts.statuses[status],
+  }));
+}
 
-export type AccountField =
-  | "name"
-  | "status"
-  | "assigned_user_id"
-  | "industry"
-  | "website"
-  | "registration_number"
-  | "vat_number"
-  | "parent_id";
+const FIELDS = [
+  "name",
+  "status",
+  "assigned_user_id",
+  "industry",
+  "website",
+  "registration_number",
+  "vat_number",
+  "parent_id",
+] as const;
+export type AccountField = (typeof FIELDS)[number];
 
 export const ACCOUNTS: RecordKind<AccountField> = {
   name: "accounts",
@@ -25,27 +29,16 @@ export const ACCOUNTS: RecordKind<AccountField> = {
   path: "comptes",
   icon: "building",
   color: "blue",
-  labels: {
-    name: "Nom",
-    status: "Statut",
-    assigned_user_id: "Responsable",
-    industry: "Secteur",
-    website: "Site web",
-    registration_number: "SIREN",
-    vat_number: "Numéro de TVA",
-    parent_id: "Groupe",
+  fields: FIELDS,
+  get labels() {
+    return columnNames("accounts", FIELDS);
   },
   required: ["name", "status"],
   opaque: ["parent_id"],
-  past: { phone: "Téléphone" },
-  texts: {
-    all: "Comptes",
-    edit: "Modifier le compte",
-    readOnly: "Pour modifier les comptes",
-    archived: "Compte archivé.",
-    nowArchived: "Le compte est maintenant archivé.",
-    nowRestored: "Le compte est restauré.",
-    unknown: "Compte introuvable",
-    unknownHelp: "Vérifiez l'adresse, ou cherchez le compte dans la liste.",
+  get past() {
+    return { phone: t.accounts.formerPhone };
+  },
+  get texts() {
+    return t.accounts.kind;
   },
 };

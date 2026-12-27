@@ -16,10 +16,15 @@ test("adding properties, and filling them", async ({ page, company }) => {
 
   await label.fill("Origine");
   await type.selectOption("Choix dans une liste");
-  await page.getByLabel("Choix possibles").fill(" ");
+  await page.getByLabel("Choix 1", { exact: true }).fill("Salon");
+  await page.getByLabel("Choix 1", { exact: true }).press("Enter");
+  await expect(page.getByLabel("Choix 2", { exact: true })).toBeFocused();
+  await page.keyboard.type("Salon");
   await add.click();
-  await expect(page.getByLabel("Choix possibles")).toHaveAttribute("aria-invalid", "true");
-  await page.getByLabel("Choix possibles").fill("Salon\nSite web");
+  await expect(page.getByLabel("Choix 2", { exact: true })).toHaveAttribute("aria-invalid", "true");
+  await page.getByLabel("Choix 2", { exact: true }).fill("Site web");
+  // Left empty: ignored.
+  await page.getByRole("button", { name: "Ajouter un choix" }).click();
   await expect(page.getByLabel("Table à personnaliser")).toHaveValue("accounts");
   await add.click();
   await expect(page.getByRole("row", { name: "Origine" })).toContainText("Choix : Salon, Site web");
@@ -49,7 +54,7 @@ test("adding properties, and filling them", async ({ page, company }) => {
   // A choice withdrawn, then the property itself.
   await page.getByRole("link", { name: "Propriétés" }).click();
   await page.getByRole("button", { name: "Modifier Origine" }).click();
-  await page.getByRole("dialog").getByLabel("Choix possibles").fill("Site web");
+  await page.getByRole("dialog").getByRole("button", { name: "Retirer le choix 1" }).click();
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await page.goto(`/${company.slug}/comptes/${id}/modifier`);
@@ -101,7 +106,7 @@ test("a group of fields repeated in a record", async ({ page, company }) => {
 
 test("reading only", async ({ page, company }) => {
   const admin = await company.admin();
-  await addProperty(admin, { key: "size", label: "Effectif", type: "number" });
+  await addProperty(admin, { key: "size", labels: { fr: "Effectif" }, type: "number" });
   const marc = await company.member(admin, "Marc Delage", ["accounts.read"]);
   await marc.open(page, "proprietes");
   await expect(page.getByText("Lecture seule.")).toBeVisible();

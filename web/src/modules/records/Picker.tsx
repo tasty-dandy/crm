@@ -4,6 +4,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import type { RecordKind } from "./kind.ts";
 import { useRecords } from "./queries.ts";
 import { SearchBox } from "./SearchBox.tsx";
+import { t } from "../../i18n/index.ts";
 
 export interface Choice {
   id: string;
@@ -49,7 +50,7 @@ export function Picker<Item extends { id: string }>({
     <fieldset>
       <legend>
         {label}
-        {optional && <span className="optional"> (facultatif)</span>}
+        {optional && <span className="optional"> {t.common.optional}</span>}
       </legend>
       {value ? (
         <div className="choice">
@@ -57,7 +58,7 @@ export function Picker<Item extends { id: string }>({
             <strong>{value.name}</strong>
             {value.note && <span className="muted">{value.note}</span>}
           </span>
-          <Button onClick={() => onChange(null)}>Changer</Button>
+          <Button onClick={() => onChange(null)}>{t.common.change}</Button>
         </div>
       ) : (
         <>
@@ -82,7 +83,7 @@ export function Picker<Item extends { id: string }>({
                 </li>
               ))}
               {found.data.total > SHOWN && (
-                <li className="muted">Précisez la recherche pour voir les autres.</li>
+                <li className="muted">{t.records.refineSearch}</li>
               )}
             </ul>
           )}

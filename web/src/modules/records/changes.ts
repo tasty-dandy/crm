@@ -7,6 +7,8 @@ import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
 import { type Values, valueText } from "../schemas/values.ts";
 import type { AnyRecord, RecordKind, Words } from "./kind.ts";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 
 export interface Difference {
   key: string;
@@ -30,7 +32,7 @@ function shortened(text: string): string {
 
 /** « before → after ». */
 export function arrow(before: string | null, after: string | null): string {
-  return `${shortened(before ?? "vide")} → ${shortened(after ?? "vide")}`;
+  return `${shortened(before ?? t.records.empty)} → ${shortened(after ?? t.records.empty)}`;
 }
 
 function ownDifferences<Key extends string>(
@@ -46,7 +48,7 @@ function ownDifferences<Key extends string>(
   return Object.entries<string>({ ...kind.labels, ...kind.past })
     .filter(([key]) => !same(before[key] ?? null, after[key] ?? null))
     .map(([key, label]) => {
-      if (kind.opaque?.includes(key as Key)) return { key, label, text: "modifié" };
+      if (kind.opaque?.includes(key as Key)) return { key, label, text: t.records.fieldChanged };
       return { key, label, text: arrow(text(key, before[key]), text(key, after[key])) };
     });
 }
@@ -57,15 +59,17 @@ function propertyDifference(
   after: JsonValue | undefined,
   schemas: SchemaDetail[],
 ): Difference {
-  if (!field) return { key: "", label: "Une propriété supprimée depuis", text: "modifiée" };
+  if (!field) {
+    return { key: "", label: t.records.deletedProperty, text: t.records.fieldChanged };
+  }
   const text = (value: JsonValue | undefined) =>
     value === undefined || value === null ? null : valueText(field, value, schemas);
   const [old, current] = [text(before), text(after)];
   return {
     key: `extended.${field.key}`,
-    label: field.label,
+    label: named(field.labels),
     // Two lists of the same length.
-    text: old === current ? "contenu modifié" : arrow(old, current),
+    text: old === current ? t.records.contentChanged : arrow(old, current),
   };
 }
 
@@ -131,19 +135,19 @@ export function describeCommon<Key extends string>(
 ): Line {
   switch (event.kind) {
     case `${kind.one}.created`:
-      return { icon: "plus", color: "blue", verb: "a créé la fiche", details: [] };
+      return { icon: "plus", color: "blue", verb: t.records.created, details: [] };
     case `${kind.one}.archived`:
-      return { icon: "box", color: "orange", verb: "a archivé la fiche", details: [] };
+      return { icon: "box", color: "orange", verb: t.records.archived, details: [] };
     case `${kind.one}.restored`:
-      return { icon: "undo", color: "green", verb: "a restauré la fiche", details: [] };
+      return { icon: "undo", color: "green", verb: t.records.restored, details: [] };
     case `${kind.one}.updated`: {
       const details = changedFields(kind, event, words).map(
-        ({ label, text }) => `${label} : ${text}`,
+        ({ label, text }) => `${label}${t.common.colon}${text}`,
       );
-      return { icon: "pen", color: "purple", verb: "a modifié la fiche", details };
+      return { icon: "pen", color: "purple", verb: t.records.updated, details };
     }
     default:
-      return { icon: "pen", color: "purple", verb: "a fait un changement", details: [] };
+      return { icon: "pen", color: "purple", verb: t.records.otherChange, details: [] };
   }
 }
 
@@ -151,6 +155,6 @@ export function describeCommon<Key extends string>(
 export function authorOf(event: Event): string {
   if (event.actor_name) return event.actor_name;
   if (event.actor.startsWith("token:")) return event.actor.slice("token:".length);
-  if (event.actor === "migration") return "Une mise à jour du CRM";
-  return "Le support du CRM";
+  if (event.actor === "migration") return t.records.byUpdate;
+  return t.records.bySupport;
 }

@@ -3,8 +3,9 @@ import { Select } from "../../ui/controls.tsx";
 import { EditRecord, type FormTools } from "../records/EditRecord.tsx";
 import { ownWords } from "./changes.ts";
 import { GroupLink } from "./GroupLink.tsx";
-import { type AccountField, ACCOUNTS, STATUS_OPTIONS } from "./kind.ts";
+import { type AccountField, ACCOUNTS, statusOptions } from "./kind.ts";
 import { useMemberNames, useOwnerOptions } from "./queries.ts";
+import { t } from "../../i18n/index.ts";
 
 export function EditAccount() {
   const member = useMemberNames();
@@ -29,7 +30,7 @@ function Fields({ base, draft, set, text, problem }: FormTools<AccountField, Acc
         label={labels.status}
         value={draft.status}
         onChange={(status) => set("status", status)}
-        options={STATUS_OPTIONS}
+        options={statusOptions()}
       />
       <Select
         label={labels.assigned_user_id}
@@ -44,7 +45,9 @@ function Fields({ base, draft, set, text, problem }: FormTools<AccountField, Acc
       {text("vat_number")}
       {base.parent_id && (
         <p>
-          {labels.parent_id} : <GroupLink id={base.parent_id} />
+          {labels.parent_id}
+          {t.common.colon}
+          <GroupLink id={base.parent_id} />
         </p>
       )}
     </>

@@ -1,0 +1,50 @@
+/** Lists, forms and histories shared by all types of record. */
+import { plural } from "../words.ts";
+
+export default {
+  record: "La fiche",
+  information: "Informations",
+  propertiesOf: (tenant: string) => `Propriétés de ${tenant}`,
+  noProperties: "Aucune pour l'instant.",
+  seeProperties: "Voir les propriétés",
+  saveRecord: "Enregistrer la fiche",
+
+  clearFilters: "Effacer les filtres",
+  pages: "Pages",
+  page: (page: number, pages: number) => `Page ${page} sur ${pages}`,
+  previous: "Précédent",
+  next: "Suivant",
+  refineSearch: "Précisez la recherche pour voir les autres.",
+
+  asItWas: "Fiche telle qu'elle était",
+  backToToday: "Revenir à aujourd'hui",
+  outOfList: "Cette fiche n'apparaît plus dans la liste.",
+  archiveLocked: "Archivage réservé.",
+  toArchive: "Pour archiver ou restaurer",
+
+  history: "Historique",
+  seeAtThatTime: "Voir la fiche à ce moment",
+  seeOlder: "Voir les changements plus anciens",
+  created: "a créé la fiche",
+  archived: "a archivé la fiche",
+  restored: "a restauré la fiche",
+  updated: "a modifié la fiche",
+  otherChange: "a fait un changement",
+  byUpdate: "Une mise à jour du CRM",
+  bySupport: "Le support du CRM",
+  empty: "vide",
+  fieldChanged: "modifié",
+  contentChanged: "contenu modifié",
+  deletedProperty: "Une propriété supprimée depuis",
+
+  changedMeanwhile: "Cette fiche a changé pendant que vous écriviez",
+  changedBy: (people: string, several: boolean) =>
+    `${people} ${several ? "ont" : "a"} modifié cette fiche pendant que vous écriviez`,
+  changedByYouToo: "(vous l'avez changé aussi : votre saisie sera gardée)",
+  nothingSaved: "Votre saisie est conservée, rien n'est encore enregistré.",
+  mergeOne: "Reprendre son changement et garder ma saisie",
+  mergeSeveral: "Reprendre leurs changements et garder ma saisie",
+  mergeFirst: "Reprenez d'abord les changements signalés en haut de la page.",
+
+  items: (count: number) => plural(count, "élément", "éléments"),
+};

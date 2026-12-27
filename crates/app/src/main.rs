@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use anyhow::Context as _;
 use clap::{Parser, Subcommand};
 use crm_kernel::auth::{self, Oidc, OidcConfig};
+use crm_kernel::culture::Culture;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -44,6 +45,9 @@ enum Command {
         /// Nom court dans l'adresse, par exemple « norelia ». Tiré du nom si absent
         #[arg(long)]
         slug: Option<String>,
+        /// Langue et usages de référence, par exemple fr-FR ou en-GB
+        #[arg(long, default_value = "fr-FR")]
+        culture: Culture,
     },
     /// Change le nom court d'une entreprise. L'ancienne adresse mène à la nouvelle
     SetSlug { tenant_id: Uuid, slug: String },
@@ -105,8 +109,12 @@ async fn main() -> anyhow::Result<()> {
                 .with_graceful_shutdown(shutdown())
                 .await?;
         }
-        Command::CreateTenant { name, slug } => {
-            let tenant = auth::create_tenant(&pool, &name, slug.as_deref()).await?;
+        Command::CreateTenant {
+            name,
+            slug,
+            culture,
+        } => {
+            let tenant = auth::create_tenant(&pool, &name, slug.as_deref(), culture).await?;
             println!("id       {}\nadresse  /{}", tenant.id, tenant.slug);
         }
         Command::SetSlug { tenant_id, slug } => auth::set_slug(&pool, tenant_id, &slug).await?,

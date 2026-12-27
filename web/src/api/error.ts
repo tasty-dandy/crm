@@ -1,0 +1,25 @@
+import type { Failure, Reason } from "../i18n/words.ts";
+
+/** Told to people by `messageOf`. */
+export class ApiError extends Error {
+  /** 0 when the server could not be reached. */
+  readonly status: number;
+  readonly failure: Failure;
+  /** Path of the value refused, when one is to blame: `extended.sites[0].city`. */
+  readonly field: string | null;
+  /** Told by the server, when it can be more precise. */
+  readonly reason: Reason | null;
+
+  constructor(
+    status: number,
+    failure: Failure,
+    field: string | null = null,
+    reason: Reason | null = null,
+  ) {
+    super(reason?.reason ?? failure);
+    this.status = status;
+    this.failure = failure;
+    this.field = field;
+    this.reason = reason;
+  }
+}

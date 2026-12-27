@@ -6,6 +6,7 @@ import { IconTile } from "../../ui/tiles.tsx";
 import { authorOf, type Line } from "./changes.ts";
 import type { RecordKind } from "./kind.ts";
 import { useHistory } from "./queries.ts";
+import { t } from "../../i18n/index.ts";
 
 interface Props {
   kind: RecordKind<string>;
@@ -20,7 +21,7 @@ export function History({ kind, id, at, describe }: Props) {
   const events = history.data?.pages.flat();
   return (
     <section className="card stack">
-      <h2>Historique</h2>
+      <h2>{t.records.history}</h2>
       {events ? (
         <ol className="timeline">
           {events.map((event, index) => {
@@ -43,7 +44,7 @@ export function History({ kind, id, at, describe }: Props) {
                   {/* After the latest change, the record is as it is now. */}
                   {index > 0 && event.occurred_at !== at && (
                     <Link className="link" to={`?${new URLSearchParams({ at: event.occurred_at })}`}>
-                      Voir la fiche à ce moment
+                      {t.records.seeAtThatTime}
                     </Link>
                   )}
                 </div>
@@ -58,7 +59,7 @@ export function History({ kind, id, at, describe }: Props) {
       )}
       {history.hasNextPage && (
         <Button busy={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>
-          Voir les changements plus anciens
+          {t.records.seeOlder}
         </Button>
       )}
     </section>

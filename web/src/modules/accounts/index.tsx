@@ -9,7 +9,7 @@ import { ACCOUNTS } from "./kind.ts";
 
 /** Client companies. */
 export const accounts: ScreenModule = {
-  menu: [menuItemOf(ACCOUNTS)],
+  menu: () => [menuItemOf(ACCOUNTS)],
   routes: [
     { path: "comptes", element: <AccountList /> },
     { path: "comptes/nouveau", element: <NewAccount /> },

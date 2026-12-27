@@ -5,8 +5,10 @@ import { request } from "../api/client.ts";
 import type { Profile } from "../api/types/Profile.ts";
 import type { TenantInput } from "../api/types/TenantInput.ts";
 import { useAction } from "../api/useAction.ts";
-import { Button, ErrorNote, problemOf, TextInput } from "../ui/controls.tsx";
+import { Button, ErrorNote, TextInput } from "../ui/controls.tsx";
 import { profileQuery } from "./queries.ts";
+import { culture, t } from "../i18n/index.ts";
+import { problemOf } from "../i18n/messages.ts";
 
 /** Creates a tenant, then enters it. `known` are those the person already has. */
 export function NewTenant({ known, onCancel }: { known: string[]; onCancel?: () => void }) {
@@ -27,12 +29,12 @@ export function NewTenant({ known, onCancel }: { known: string[]; onCancel?: () 
       className="stack tight"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!create.isPending) create.mutate({ name });
+        if (!create.isPending) create.mutate({ name, culture });
       }}
     >
       <TextInput
-        label="Nom de l'entreprise"
-        help="Son adresse dans le CRM en sera tirée. Vous en serez l'administrateur."
+        label={t.core.tenantName}
+        help={t.core.tenantNameHelp}
         autoComplete="organization"
         required
         value={name}
@@ -41,9 +43,9 @@ export function NewTenant({ known, onCancel }: { known: string[]; onCancel?: () 
       />
       {!problem && <ErrorNote error={create.error} />}
       <Button type="submit" primary busy={create.isPending}>
-        Créer l'entreprise
+        {t.core.createThisTenant}
       </Button>
-      {onCancel && <Button onClick={onCancel}>Annuler</Button>}
+      {onCancel && <Button onClick={onCancel}>{t.common.cancel}</Button>}
     </form>
   );
 }

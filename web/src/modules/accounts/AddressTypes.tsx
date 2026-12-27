@@ -7,13 +7,15 @@ import {
   ErrorNote,
   LoadFailure,
   Loading,
-  problemOf,
-  TextInput,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { readOf } from "../records/kind.ts";
 import { ACCOUNTS } from "./kind.ts";
 import { useAddressTypeChange, useAddressTypes } from "./queries.ts";
+import type { Labels } from "../../api/types/Labels.ts";
+import { isAboutNames, NameInputs } from "../../core/NameInputs.tsx";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 
 /** What the addresses of the accounts can be used for, changed by administrators. */
 export function AddressTypes() {
@@ -27,10 +29,8 @@ function Section() {
   const types = useAddressTypes();
   return (
     <section className="card stack form" aria-labelledby="address-types">
-      <h2 id="address-types">Types d'adresse</h2>
-      <p className="muted">
-        Les choix proposés quand on ajoute une adresse à un compte, dans cet ordre.
-      </p>
+      <h2 id="address-types">{t.accounts.addressTypes}</h2>
+      <p className="muted">{t.accounts.addressTypesHelp}</p>
       {types.data ? (
         <TypeList types={types.data} />
       ) : types.error ? (
@@ -69,12 +69,12 @@ function TypeList({ types }: { types: AddressType[] }) {
   }
   const deleteButton = (type: AddressType, idle = false) => (
     <Button
-      aria-label={`Supprimer ${type.label}`}
+      aria-label={t.common.deleteThis(named(type.labels))}
       locked={locked}
       idle={idle}
       onClick={() => setOpen({ type, deleting: true })}
     >
-      Supprimer
+      {t.common.delete}
     </Button>
   );
 
@@ -84,11 +84,11 @@ function TypeList({ types }: { types: AddressType[] }) {
       <ul className="stack tight">
         {active.map((type, index) => (
           <li key={type.id} className="row apart">
-            <strong>{type.label}</strong>
+            <strong>{named(type.labels)}</strong>
             <span className="actions">
               <Button
                 className="square"
-                aria-label={`Monter ${type.label}`}
+                aria-label={t.common.moveUp(named(type.labels))}
                 locked={locked}
                 idle={index === 0}
                 busy={reorder.isPending}
@@ -98,7 +98,7 @@ function TypeList({ types }: { types: AddressType[] }) {
               </Button>
               <Button
                 className="square"
-                aria-label={`Descendre ${type.label}`}
+                aria-label={t.common.moveDown(named(type.labels))}
                 locked={locked}
                 idle={index === active.length - 1}
                 busy={reorder.isPending}
@@ -107,21 +107,21 @@ function TypeList({ types }: { types: AddressType[] }) {
                 <Icon name="arrowDown" />
               </Button>
               <Button
-                aria-label={`Modifier ${type.label}`}
+                aria-label={t.common.editThis(named(type.labels))}
                 locked={locked}
                 onClick={() => setOpen({ type, deleting: false })}
               >
-                Modifier
+                {t.common.edit}
               </Button>
               {type.used ? (
                 <Button
-                  aria-label={`Archiver ${type.label}`}
+                  aria-label={t.common.archiveThis(named(type.labels))}
                   locked={locked}
                   idle={last}
                   busy={change.isPending}
                   onClick={() => setArchived(type, "archive")}
                 >
-                  Archiver
+                  {t.common.archive}
                 </Button>
               ) : (
                 deleteButton(type, last)
@@ -130,24 +130,24 @@ function TypeList({ types }: { types: AddressType[] }) {
           </li>
         ))}
       </ul>
-      {last && <p className="help">Il faut garder au moins un type.</p>}
+      {last && <p className="help">{t.accounts.keepOneType}</p>}
       <AddType />
       {archived.length > 0 && (
         <>
-          <h3>Types archivés</h3>
-          <p className="muted">Les adresses qui les portent les gardent.</p>
+          <h3>{t.accounts.archivedTypes}</h3>
+          <p className="muted">{t.accounts.archivedTypesHelp}</p>
           <ul className="stack tight">
             {archived.map((type) => (
               <li key={type.id} className="row apart">
-                <span>{type.label}</span>
+                <span>{named(type.labels)}</span>
                 <span className="actions">
                   <Button
-                    aria-label={`Restaurer ${type.label}`}
+                    aria-label={t.common.restoreThis(named(type.labels))}
                     locked={locked}
                     busy={change.isPending}
                     onClick={() => setArchived(type, "restore")}
                   >
-                    Restaurer
+                    {t.common.restore}
                   </Button>
                   {!type.used && deleteButton(type)}
                 </span>
@@ -168,13 +168,12 @@ function TypeList({ types }: { types: AddressType[] }) {
 
 function AddType() {
   const { tenant, api } = useTenant();
-  const [label, setLabel] = useState("");
+  const [labels, setLabels] = useState<Labels>({});
   const locked = !tenant.is_admin;
   const add = useAddressTypeChange(
-    () => api("POST", "/accounts/address-types", { label }),
-    () => setLabel(""),
+    () => api("POST", "/accounts/address-types", { labels }),
+    () => setLabels({}),
   );
-  const problem = problemOf(add.error, "label");
   return (
     <form
       className="stack tight"
@@ -183,19 +182,18 @@ function AddType() {
         if (!locked && !add.isPending) add.mutate(undefined);
       }}
     >
-      <TextInput
-        label="Nouveau type"
-        placeholder="Exemple : Siège social"
-        required
+      <NameInputs
+        label={t.accounts.newType}
+        placeholder={t.accounts.newTypeExample}
         readOnly={locked}
-        value={label}
-        onChange={setLabel}
-        error={problem}
+        value={labels}
+        onChange={setLabels}
+        error={add.error}
       />
-      {!problem && <ErrorNote error={add.error} />}
+      {!isAboutNames(add.error, tenant) && <ErrorNote error={add.error} />}
       <div className="row">
         <Button type="submit" locked={locked} busy={add.isPending}>
-          Ajouter le type
+          {t.accounts.addType}
         </Button>
       </div>
     </form>
@@ -208,12 +206,11 @@ interface DialogProps {
 }
 
 function RenameType({ type, onClose }: DialogProps) {
-  const { api } = useTenant();
-  const [label, setLabel] = useState(type.label);
-  const save = useAddressTypeChange(() => api("PUT", url(type), { label }), onClose);
-  const problem = problemOf(save.error, "label");
+  const { tenant, api } = useTenant();
+  const [labels, setLabels] = useState(type.labels);
+  const save = useAddressTypeChange(() => api("PUT", url(type), { labels }), onClose);
   return (
-    <Dialog title={`Modifier « ${type.label} »`} onClose={onClose}>
+    <Dialog title={t.common.editing(named(type.labels))} onClose={onClose}>
       <form
         className="stack tight"
         onSubmit={(event) => {
@@ -221,20 +218,18 @@ function RenameType({ type, onClose }: DialogProps) {
           if (!save.isPending) save.mutate(undefined);
         }}
       >
-        <TextInput
-          label="Nom"
-          help="Le nouveau nom s'affiche sur toutes les adresses de ce type."
-          required
-          value={label}
-          onChange={setLabel}
-          error={problem}
+        <NameInputs
+          help={t.accounts.typeNameHelp}
+          value={labels}
+          onChange={setLabels}
+          error={save.error}
         />
-        {!problem && <ErrorNote error={save.error} />}
+        {!isAboutNames(save.error, tenant) && <ErrorNote error={save.error} />}
         <div className="row">
           <Button type="submit" primary busy={save.isPending}>
-            Enregistrer
+            {t.common.save}
           </Button>
-          <Button onClick={onClose}>Annuler</Button>
+          <Button onClick={onClose}>{t.common.cancel}</Button>
         </div>
       </form>
     </Dialog>
@@ -245,14 +240,16 @@ function DeleteType({ type, onClose }: DialogProps) {
   const { api } = useTenant();
   const remove = useAddressTypeChange(() => api("DELETE", url(type)), onClose);
   return (
-    <Dialog title={`Supprimer « ${type.label} » ?`} onClose={onClose}>
-      <p>Aucune adresse ne l'utilise. On ne pourra pas revenir en arrière.</p>
+    <Dialog title={t.common.deleting(named(type.labels))} onClose={onClose}>
+      <p>
+        {t.accounts.typeUnused} {t.common.noWayBack}
+      </p>
       <ErrorNote error={remove.error} />
       <div className="row">
         <Button primary busy={remove.isPending} onClick={() => remove.mutate(undefined)}>
-          Supprimer le type
+          {t.accounts.deleteType}
         </Button>
-        <Button onClick={onClose}>Annuler</Button>
+        <Button onClick={onClose}>{t.common.cancel}</Button>
       </div>
     </Dialog>
   );

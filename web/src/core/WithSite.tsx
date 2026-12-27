@@ -4,6 +4,7 @@ import type { Site } from "../api/types/Site.ts";
 import { LoadFailure } from "../ui/controls.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { CurrentPlace, placeOf } from "./site.ts";
+import { t } from "../i18n/index.ts";
 
 /** Learns at which address the page is before showing anything. */
 export function WithSite({ children }: { children: ReactNode }) {
@@ -30,7 +31,7 @@ export function WithSite({ children }: { children: ReactNode }) {
   if (place) return <CurrentPlace value={place}>{children}</CurrentPlace>;
   if (!error) return null;
   return (
-    <Entrance title="CRM" intro="Vos comptes clients, au même endroit.">
+    <Entrance title="CRM" intro={t.core.tagline}>
       <LoadFailure error={error} retry={load} />
     </Entrance>
   );

@@ -9,7 +9,7 @@ test("a contact is created from an account, then linked to another one", async (
   await admin.account("Hôtel des Dunes");
   await admin.open(page, `comptes/${id}`);
   const section = page.locator("section", { has: page.getByRole("heading", { name: "Contacts" }) });
-  await expect(section).toContainText("Aucun contact.");
+  await expect(section).toContainText("Aucun contact");
 
   await section.getByRole("button", { name: "Ajouter un contact" }).click();
   const dialog = page.getByRole("dialog");

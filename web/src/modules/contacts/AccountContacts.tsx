@@ -11,6 +11,8 @@ import { LinkActions, LinkDialog } from "./ContactPage.tsx";
 import { CONTACTS, fullName } from "./kind.ts";
 import { AddLink, type LinkShown } from "./LinkDialogs.tsx";
 import { Mail, Phone } from "./Reach.tsx";
+import { t } from "../../i18n/index.ts";
+import { tableName } from "../../i18n/names.ts";
 
 const SHOWN = 10;
 
@@ -30,24 +32,22 @@ function Contacts({ id, name, frozen }: SectionProps) {
   return (
     <section className="card stack">
       <div className="row apart">
-        <h2>Contacts</h2>
+        <h2>{tableName(CONTACTS.name)}</h2>
         {!frozen && (
           <Button locked={locked} onClick={() => setOpen("add")}>
-            Ajouter un contact
+            {t.contacts.addContact}
           </Button>
         )}
       </div>
       {!frozen && locked && (
-        <p className="muted">
-          {CONTACTS.texts.readOnly}, demandez l'accès à un administrateur de {tenant.name}.
-        </p>
+        <p className="muted">{t.common.askAccess(CONTACTS.texts.toEdit, tenant.name)}</p>
       )}
       {contacts.error ? (
         <LoadFailure error={contacts.error} retry={() => void contacts.refetch()} />
       ) : !contacts.data ? (
         <Loading />
       ) : contacts.data.total === 0 ? (
-        <p className="muted">Aucun contact.</p>
+        <p className="muted">{t.contacts.noContact}</p>
       ) : (
         <ul className="stack tight">
           {contacts.data.items.map((contact) => {
@@ -61,7 +61,7 @@ function Contacts({ id, name, frozen }: SectionProps) {
                   <Avatar name={contactName} size="medium" />
                   <span className="lines">
                     <Link to={path(`contacts/${contact.id}`)}>{contactName}</Link>
-                    <span className="muted">{jobTitle ?? "Sans fonction"}</span>
+                    <span className="muted">{jobTitle ?? t.contacts.noJobTitle}</span>
                     <span className="lines reach">
                       {contact.email && <Mail address={contact.email} />}
                       {numbers.map((number) => (
@@ -94,7 +94,7 @@ function Contacts({ id, name, frozen }: SectionProps) {
         </ul>
       )}
       {contacts.data && contacts.data.total > SHOWN && (
-        <Link to={path(`contacts?compte=${id}`)}>Voir les {contacts.data.total} contacts</Link>
+        <Link to={path(`contacts?compte=${id}`)}>{t.contacts.seeThese(contacts.data.total)}</Link>
       )}
       {open === "add" ? (
         <AddLink account={{ id, name }} onClose={close} />

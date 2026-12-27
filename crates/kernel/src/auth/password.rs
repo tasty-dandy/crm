@@ -5,7 +5,7 @@ use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
 
-use crate::{Error, Result};
+use crate::{Error, Reason, Result};
 
 const MIN_LENGTH: usize = 12;
 const MAX_LENGTH: usize = 200;
@@ -20,9 +20,11 @@ pub fn check_strength(password: &str) -> Result<()> {
     if (MIN_LENGTH..=MAX_LENGTH).contains(&length) {
         Ok(())
     } else {
-        Err(Error::invalid(format!(
-            "password : entre {MIN_LENGTH} et {MAX_LENGTH} caractères"
-        )))
+        Err(Error::invalid(Reason::PasswordLength {
+            min: MIN_LENGTH,
+            max: MAX_LENGTH,
+        })
+        .on("password"))
     }
 }
 
@@ -101,7 +103,7 @@ pub async fn verify(
 }
 
 fn wrong_credentials() -> Error {
-    Error::forbidden("e-mail ou mot de passe incorrect")
+    Error::forbidden(Reason::WrongCredentials)
 }
 
 async fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {

@@ -12,7 +12,6 @@ import {
   LoadFailure,
   Loading,
   LockNote,
-  problemOf,
   Select,
   TextInput,
   usePageTitle,
@@ -24,20 +23,23 @@ import { useSchemas } from "../schemas/queries.ts";
 import { activeOnly, type DraftObject, valuesOf } from "../schemas/values.ts";
 import { propertiesOf, writeOf } from "../records/kind.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
-import { ACCOUNTS, STATUS_OPTIONS } from "./kind.ts";
+import { ACCOUNTS, statusOptions } from "./kind.ts";
 import { useAccountChange, useOwnerOptions } from "./queries.ts";
+import { t } from "../../i18n/index.ts";
+import { problemOf } from "../../i18n/messages.ts";
+import { tableName } from "../../i18n/names.ts";
 
 /** Only asks for the minimum. The rest is completed on the record. */
 export function NewAccount() {
-  usePageTitle("Nouveau compte");
+  usePageTitle(t.accounts.list.create);
   const { path } = useTenant();
   const schemas = useSchemas();
   return (
     <div className="stack">
-      <BackLink to={path("comptes")}>Comptes</BackLink>
+      <BackLink to={path("comptes")}>{tableName(ACCOUNTS.name)}</BackLink>
       <div className="page-title">
         <IconTile icon="building" color="blue" size="large" />
-        <h1>Nouveau compte</h1>
+        <h1>{t.accounts.list.create}</h1>
       </div>
       {schemas.data ? (
         <Form schemas={schemas.data} />
@@ -69,6 +71,7 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
   );
   const form = useFocusOnRefusal(create.error);
   const locked = !can(writeOf(ACCOUNTS));
+  const { labels } = ACCOUNTS;
   return (
     <form
       ref={form}
@@ -90,26 +93,26 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
       }}
     >
       {locked && (
-        <LockNote title="Lecture seule.">
-          Pour créer un compte, demandez l'accès à un administrateur de {tenant.name}.
+        <LockNote title={t.common.readOnly}>
+          {t.common.askAccess(t.accounts.toCreate, tenant.name)}
         </LockNote>
       )}
       <TextInput
-        label="Nom"
+        label={labels.name}
         required
         value={name}
         onChange={setName}
         error={problemOf(create.error, "name")}
       />
       <Select
-        label="Statut"
+        label={labels.status}
         value={status}
         onChange={(value) => setStatus(value as Status)}
-        options={STATUS_OPTIONS}
+        options={statusOptions()}
       />
       <Select
-        label="Responsable"
-        help="Vous, par défaut."
+        label={labels.assigned_user_id}
+        help={t.accounts.youByDefault}
         value={owner}
         onChange={setOwner}
         options={owners}
@@ -122,15 +125,15 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
         schemas={schemas}
         error={create.error}
         path="extended"
-        help={`Demandé par ${tenant.name} pour chaque compte.`}
+        help={t.accounts.askedForEach(tenant.name)}
       />
-      <p className="muted">Le reste se complète ensuite, depuis la fiche.</p>
+      <p className="muted">{t.accounts.restLater}</p>
       <Refusal kind={ACCOUNTS} error={create.error} fields={required} />
       <div className="row">
         <Button type="submit" primary locked={locked} busy={create.isPending}>
-          Créer le compte
+          {t.accounts.create}
         </Button>
-        <LinkButton to={path("comptes")}>Annuler</LinkButton>
+        <LinkButton to={path("comptes")}>{t.common.cancel}</LinkButton>
       </div>
       {unsaved.dialog}
     </form>

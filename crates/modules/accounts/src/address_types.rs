@@ -6,14 +6,15 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use chrono::{DateTime, Utc};
+use crm_kernel::culture::{self, Labels};
 use crm_kernel::http::{Json, Path};
-use crm_kernel::text::required;
-use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, events};
+use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events};
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::READ;
+use crate::{READ, Reason};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -30,7 +31,8 @@ pub struct AddressType {
     id: Uuid,
     /// The `kind` of the addresses.
     key: String,
-    label: String,
+    #[sqlx(json)]
+    labels: Labels,
     position: i32,
     archived_at: Option<DateTime<Utc>>,
     /// At least one address has it: it can only be archived.
@@ -41,7 +43,7 @@ pub struct AddressType {
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct AddressTypeInput {
-    label: String,
+    labels: Labels,
 }
 
 #[derive(Deserialize)]
@@ -52,7 +54,7 @@ struct Order {
 
 async fn all(tx: &mut TenantTx) -> Result<Vec<AddressType>> {
     Ok(sqlx::query_as(
-        "SELECT t.id, t.key, t.label, t.position, t.archived_at,
+        "SELECT t.id, t.key, t.labels, t.position, t.archived_at,
                 EXISTS (SELECT FROM accounts.addresses a
                         WHERE a.tenant_id = t.tenant_id AND a.kind = t.key) AS used
          FROM accounts.address_types t ORDER BY t.position, t.id",
@@ -78,29 +80,28 @@ fn check_not_last(types: &[AddressType], id: Uuid) -> Result<()> {
     if types.iter().any(|t| t.archived_at.is_none() && t.id != id) {
         return Ok(());
     }
-    Err(Error::Conflict(
-        "il faut garder au moins un type d'adresse".to_owned(),
-    ))
+    Err(Error::conflict(Reason::LastAddressType))
 }
 
-async fn check_label(tx: &mut TenantTx, label: &str, except: Option<Uuid>) -> Result<()> {
-    let taken: Option<(String, bool)> = sqlx::query_as(
-        "SELECT label, archived_at IS NOT NULL FROM accounts.address_types
-         WHERE id IS DISTINCT FROM $1 AND schemas.plain_label(label) = schemas.plain_label($2)
+async fn check_labels(tx: &mut TenantTx, labels: &Labels, except: Option<Uuid>) -> Result<()> {
+    let taken: Option<(String, String, bool)> = sqlx::query_as(
+        "SELECT language, theirs.value, archived_at IS NOT NULL
+         FROM accounts.address_types, jsonb_each_text(labels) theirs (language, value)
+         JOIN jsonb_each_text($2) ours (language, value) USING (language)
+         WHERE id IS DISTINCT FROM $1
+             AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
          LIMIT 1",
     )
     .bind(except)
-    .bind(label)
+    .bind(Jsonb(labels))
     .fetch_optional(tx.conn())
     .await?;
     match taken {
         None => Ok(()),
-        Some((name, false)) => Err(Error::Conflict(format!(
-            "label : le type « {name} » existe déjà"
-        ))),
-        Some((name, true)) => Err(Error::Conflict(format!(
-            "label : le type « {name} » existe déjà, archivé. Restaurez-le"
-        ))),
+        Some((language, name, archived)) => {
+            let reason = Reason::AddressTypeExists { name, archived };
+            Err(Error::conflict(reason).on(format!("labels.{language}")))
+        }
     }
 }
 
@@ -114,15 +115,16 @@ async fn add(
     ctx: Context,
     Json(input): Json<AddressTypeInput>,
 ) -> Result<(StatusCode, Json<Vec<AddressType>>)> {
-    let label = required("label", input.label)?;
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let language = culture::reference(&mut tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
     let types = all_locked(&mut tx).await?;
-    check_label(&mut tx, &label, None).await?;
+    check_labels(&mut tx, &labels, None).await?;
     let base: String = sqlx::query_scalar(
         "SELECT COALESCE(NULLIF(btrim(regexp_replace(
              schemas.plain_label($1), '[^a-z0-9]+', '_', 'g'), '_'), ''), 'type')",
     )
-    .bind(&label)
+    .bind(labels.get(language))
     .fetch_one(tx.conn())
     .await?;
     // Taken by a type renamed since.
@@ -134,11 +136,11 @@ async fn add(
     }
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO accounts.address_types (id, key, label, position) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO accounts.address_types (id, key, labels, position) VALUES ($1, $2, $3, $4)",
     )
     .bind(id)
     .bind(key)
-    .bind(label)
+    .bind(Jsonb(labels))
     .bind(types.iter().map(|t| t.position + 1).max().unwrap_or(0))
     .execute(tx.conn())
     .await?;
@@ -154,13 +156,14 @@ async fn rename(
     Path(id): Path<Uuid>,
     Json(input): Json<AddressTypeInput>,
 ) -> Result<Json<Vec<AddressType>>> {
-    let label = required("label", input.label)?;
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let language = culture::reference(&mut tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
     find(&all_locked(&mut tx).await?, id)?;
-    check_label(&mut tx, &label, Some(id)).await?;
-    sqlx::query("UPDATE accounts.address_types SET label = $2 WHERE id = $1")
+    check_labels(&mut tx, &labels, Some(id)).await?;
+    sqlx::query("UPDATE accounts.address_types SET labels = $2 WHERE id = $1")
         .bind(id)
-        .bind(label)
+        .bind(Jsonb(labels))
         .execute(tx.conn())
         .await?;
     events::record(&mut tx, "address_type.renamed", id).await?;
@@ -183,9 +186,7 @@ async fn reorder(
     expected.sort();
     given.sort();
     if given != expected {
-        return Err(Error::Conflict(
-            "les types d'adresse ont changé entre-temps, rechargez la page".to_owned(),
-        ));
+        return Err(Error::conflict(Common::ListChanged));
     }
     sqlx::query(
         "UPDATE accounts.address_types t SET position = o.position::int - 1
@@ -212,12 +213,8 @@ async fn delete(
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     // Read after the lock: nobody can use the type from now on.
     let types = all_locked(&mut tx).await?;
-    let found = find(&types, id)?;
-    if found.used {
-        return Err(Error::Conflict(format!(
-            "le type « {} » est utilisé par une adresse : archivez-le",
-            found.label
-        )));
+    if find(&types, id)?.used {
+        return Err(Error::conflict(Reason::AddressTypeUsed));
     }
     check_not_last(&types, id)?;
     sqlx::query("DELETE FROM accounts.address_types WHERE id = $1")
@@ -290,7 +287,7 @@ pub async fn check(tx: &mut TenantTx, key: &str, current: Option<&str>) -> Resul
     match archived {
         Some(false) => Ok(()),
         Some(true) if current == Some(key) => Ok(()),
-        Some(true) => Err(Error::invalid("kind : ce type d'adresse est archivé")),
-        None => Err(Error::invalid("kind : ce type d'adresse n'existe pas")),
+        Some(true) => Err(Error::invalid(Reason::AddressTypeArchived).on("kind")),
+        None => Err(Error::invalid(Reason::UnknownAddressType).on("kind")),
     }
 }

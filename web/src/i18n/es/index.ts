@@ -1,0 +1,11 @@
+import type { Texts } from "../index.ts";
+import accounts from "./accounts.ts";
+import common from "./common.ts";
+import contacts from "./contacts.tsx";
+import core from "./core.tsx";
+import { failures, permissions, reasons } from "./errors.ts";
+import records from "./records.ts";
+import schemas from "./schemas.ts";
+
+const texts: Texts = { accounts, common, contacts, core, failures, permissions, reasons, records, schemas };
+export default texts;

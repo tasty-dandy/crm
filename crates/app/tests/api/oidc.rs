@@ -10,6 +10,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use chrono::{TimeDelta, Utc};
 use crm_kernel::auth::{self, Oidc, OidcConfig};
+use crm_kernel::culture::Culture;
 use openidconnect::core::{
     CoreEdDsaPrivateSigningKey, CoreIdToken, CoreIdTokenClaims, CoreJsonWebKey, CoreJsonWebKeySet,
     CoreJwsSigningAlgorithm,
@@ -194,7 +195,10 @@ struct Tenant {
 }
 
 async fn tenant(pool: &PgPool, app: &Router, name: &str, provider: &Provider) -> Tenant {
-    let id = auth::create_tenant(pool, name, None).await.unwrap().id;
+    let id = auth::create_tenant(pool, name, None, Culture::DEFAULT)
+        .await
+        .unwrap()
+        .id;
     let mut admin = guest(app);
     admin.token = auth::create_token(pool, id, "test").await.unwrap().secret;
     let created = admin

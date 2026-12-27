@@ -14,7 +14,7 @@ async fn an_account_can_be_seen_as_it_was(pool: PgPool) {
         .ok("PUT", "/schemas/tables/accounts", Value::Null)
         .await;
     let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
-    let note = json!({ "key": "note", "label": "Note", "type": "text" });
+    let note = json!({ "key": "note", "labels": { "fr": "Note" }, "type": "text" });
     let note = client.ok("POST", &fields, note).await;
 
     let created = json!({ "name": "Old", "status": "prospect", "extended": { "note": "a" } });
@@ -86,7 +86,7 @@ async fn only_real_changes_are_recorded(pool: PgPool) {
         .await;
     let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
     for key in ["a", "b"] {
-        let field = json!({ "key": key, "label": key, "type": "number" });
+        let field = json!({ "key": key, "labels": { "fr": key }, "type": "number" });
         client.ok("POST", &fields, field).await;
     }
     let mut account = json!({ "name": "X", "status": "prospect", "extended": { "a": 1, "b": 1 } });

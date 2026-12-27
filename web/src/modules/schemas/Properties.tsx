@@ -5,10 +5,12 @@ import { LoadFailure, Loading, Select, usePageTitle } from "../../ui/controls.ts
 import { IconTile } from "../../ui/tiles.tsx";
 import { useSchemas, useTables, useUsedFields } from "./queries.ts";
 import { AddField, FieldTable, SchemaLockNote } from "./SchemaEditor.tsx";
+import { t } from "../../i18n/index.ts";
+import { ownName } from "../../i18n/names.ts";
 
 /** The properties a tenant adds to each table of the CRM. */
 export function Properties() {
-  usePageTitle("Propriétés");
+  usePageTitle(t.schemas.properties);
   const { tenant, api } = useTenant();
   const [params, setParams] = useSearchParams();
   const tables = useTables();
@@ -30,22 +32,25 @@ export function Properties() {
       <div>
         <div className="page-title">
           <IconTile icon="sliders" color="purple" size="large" />
-          <h1>Propriétés</h1>
+          <h1>{t.schemas.properties}</h1>
         </div>
-        <p className="muted intro">
-          Les champs que {tenant.name} ajoute aux fiches. Ils y apparaissent dans cet ordre.
-        </p>
+        <p className="muted intro">{t.schemas.propertiesHelp(tenant.name)}</p>
       </div>
       <section className="card stack">
         <div className="table-choice">
           <Select
-            label="Table à personnaliser"
+            label={t.schemas.table}
             value={table.target}
             onChange={(target) => setParams({ table: target }, { replace: true })}
-            options={tables.data.map(({ target, name }) => ({ value: target, label: name }))}
+            options={tables.data.map(({ target, names }) => ({
+              value: target,
+              label: ownName(names),
+            }))}
           />
         </div>
-        <p className="muted">Champs déjà présents : {table.columns.join(", ")}.</p>
+        <p className="muted">
+          {t.schemas.alreadyThere(table.columns.map(({ names }) => ownName(names)).join(", "))}
+        </p>
       </section>
       <div className="columns with-form" key={table.target}>
         <div className="wide stack">

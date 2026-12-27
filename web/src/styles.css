@@ -276,6 +276,23 @@ legend {
   margin: 0;
   accent-color: var(--blue);
 }
+.languages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 4px 16px;
+}
+.choice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.choice-row .names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
 /* The button is beside the input, not over it: password managers put their own
    icon at the end of the input. */
 .with-action {
@@ -630,11 +647,31 @@ button.choice {
 .menu a[aria-current] {
   font-weight: 600;
 }
+.shell > nav > .person,
+.shell > nav > .language {
+  margin-top: auto;
+}
+.shell > nav > .language + .person {
+  margin-top: 0;
+}
+.language {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+.language select {
+  padding: 0 6px 0 10px;
+  font-size: 14px;
+}
+.language label {
+  padding: 0 10px;
+  color: var(--muted);
+}
 .person {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: auto;
   padding: 0 10px;
 }
 .person .link {
@@ -915,9 +952,20 @@ dialog::backdrop {
     padding: 6px 4px;
     font-size: 13px;
   }
-  .person {
+  .shell > nav > .person,
+  .shell > nav > .language {
     margin: 0;
     padding: 0;
+  }
+  .language {
+    order: 2;
+    flex: 1 1 100%;
+    flex-flow: row wrap;
+    align-items: center;
+  }
+  .language select {
+    flex: 1;
+    width: auto;
   }
   .shell > main {
     padding: 20px 16px 32px;

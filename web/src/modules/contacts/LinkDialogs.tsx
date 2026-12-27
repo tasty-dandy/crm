@@ -3,11 +3,13 @@ import { Link } from "react-router";
 import type { Account } from "../../api/types/Account.ts";
 import type { ContactSummary } from "../../api/types/ContactSummary.ts";
 import { useTenant } from "../../core/tenant.ts";
-import { Button, Dialog, ErrorNote, problemOf, TextInput } from "../../ui/controls.tsx";
+import { Button, Dialog, ErrorNote, TextInput } from "../../ui/controls.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { type Choice, Picker } from "../records/Picker.tsx";
-import { CONTACTS, fullName, JOB_TITLE } from "./kind.ts";
+import { CONTACTS, fullName, jobTitleLabel } from "./kind.ts";
 import { useLinks } from "./queries.ts";
+import { t } from "../../i18n/index.ts";
+import { problemOf } from "../../i18n/messages.ts";
 
 export function AccountPicker(props: {
   label: string;
@@ -20,8 +22,8 @@ export function AccountPicker(props: {
     <Picker<Account>
       {...props}
       kind={ACCOUNTS}
-      search="Rechercher un compte"
-      noMatch="Aucun compte ne correspond."
+      search={t.contacts.searchAccount}
+      noMatch={t.contacts.noAccountFound}
       choiceOf={(account) => ({ id: account.id, name: account.name, note: account.industry })}
     />
   );
@@ -37,9 +39,9 @@ export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) 
   const [jobTitle, setJobTitle] = useState("");
   const [missing, setMissing] = useState(false);
   const { add } = useLinks(onClose);
-  const error = missing && !choice ? "Choisissez dans la liste." : problemOf(add.error, "account_id");
+  const error = missing && !choice ? t.contacts.chooseInList : problemOf(add.error, "account_id");
   return (
-    <Dialog title={"account" in known ? "Ajouter un contact" : "Ajouter un compte"} onClose={onClose}>
+    <Dialog title={"account" in known ? t.contacts.addContact : t.contacts.addAccount} onClose={onClose}>
       <form
         className="stack tight"
         onSubmit={(event) => {
@@ -57,14 +59,14 @@ export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) 
         {"account" in known ? (
           <>
             <p>
-              Cette personne n'est pas encore dans vos contacts ?{" "}
-              <Link to={path(`contacts/nouveau?compte=${known.account.id}`)}>Créer un contact</Link>
+              {t.contacts.notKnownYet}{" "}
+              <Link to={path(`contacts/nouveau?compte=${known.account.id}`)}>{t.contacts.createOne}</Link>
             </p>
             <Picker<ContactSummary>
               kind={CONTACTS}
-              label="Contact"
-              search="Rechercher un contact"
-              noMatch="Aucun contact ne correspond."
+              label={t.contacts.contact}
+              search={t.contacts.searchContact}
+              noMatch={t.contacts.noContactFound}
               choiceOf={(contact) => ({
                 id: contact.id,
                 name: fullName(contact),
@@ -76,10 +78,10 @@ export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) 
             />
           </>
         ) : (
-          <AccountPicker label="Compte" value={choice} onChange={setChoice} error={error} />
+          <AccountPicker label={t.contacts.account} value={choice} onChange={setChoice} error={error} />
         )}
         <TextInput
-          label={JOB_TITLE}
+          label={jobTitleLabel()}
           optional
           value={jobTitle}
           onChange={setJobTitle}
@@ -88,9 +90,9 @@ export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) 
         {!error && <ErrorNote error={add.error} />}
         <div className="row">
           <Button type="submit" primary busy={add.isPending}>
-            Ajouter
+            {t.common.add}
           </Button>
-          <Button onClick={onClose}>Annuler</Button>
+          <Button onClick={onClose}>{t.common.cancel}</Button>
         </div>
       </form>
     </Dialog>
@@ -109,7 +111,7 @@ export function EditLink({ link, onClose }: { link: LinkShown; onClose: () => vo
   const [jobTitle, setJobTitle] = useState(link.jobTitle ?? "");
   const { update } = useLinks(onClose);
   return (
-    <Dialog title={`${link.contactName} chez ${link.accountName}`} onClose={onClose}>
+    <Dialog title={t.contacts.someoneAt(link.contactName, link.accountName)} onClose={onClose}>
       <form
         className="stack tight"
         onSubmit={(event) => {
@@ -123,7 +125,7 @@ export function EditLink({ link, onClose }: { link: LinkShown; onClose: () => vo
         }}
       >
         <TextInput
-          label={JOB_TITLE}
+          label={jobTitleLabel()}
           optional
           value={jobTitle}
           onChange={setJobTitle}
@@ -132,9 +134,9 @@ export function EditLink({ link, onClose }: { link: LinkShown; onClose: () => vo
         <ErrorNote error={update.error} />
         <div className="row">
           <Button type="submit" primary busy={update.isPending}>
-            Enregistrer la fonction
+            {t.contacts.saveJobTitle}
           </Button>
-          <Button onClick={onClose}>Annuler</Button>
+          <Button onClick={onClose}>{t.common.cancel}</Button>
         </div>
       </form>
     </Dialog>
@@ -144,17 +146,14 @@ export function EditLink({ link, onClose }: { link: LinkShown; onClose: () => vo
 export function RemoveLink({ link, onClose }: { link: LinkShown; onClose: () => void }) {
   const { remove } = useLinks(onClose);
   return (
-    <Dialog title="Retirer ce lien ?" onClose={onClose}>
-      <p>
-        {link.contactName} ne sera plus un contact de {link.accountName}. Les deux fiches sont
-        conservées.
-      </p>
+    <Dialog title={t.contacts.removingLink} onClose={onClose}>
+      <p>{t.contacts.removingLinkHelp(link.contactName, link.accountName)}</p>
       <ErrorNote error={remove.error} />
       <div className="row">
         <Button primary busy={remove.isPending} onClick={() => remove.mutate(link)}>
-          Retirer le lien
+          {t.contacts.removeLink}
         </Button>
-        <Button onClick={onClose}>Annuler</Button>
+        <Button onClick={onClose}>{t.common.cancel}</Button>
       </div>
     </Dialog>
   );

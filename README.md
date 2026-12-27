@@ -71,7 +71,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 |---|---|
 | `GET /api/auth/setup` | Savoir si le CRM est vide, sans jeton : `needed` |
 | `POST /api/auth/setup` | Créer le premier compte, une seule fois. Il a le droit de créer des entreprises : `name`, `email`, `password`. Répond comme la connexion |
-| `POST /api/auth/tenants` | Créer une entreprise : `name`. Demande le droit de créer des entreprises. La personne en devient l'administrateur |
+| `POST /api/auth/tenants` | Créer une entreprise : `name`, et sa langue de référence (`culture`, `fr-FR` par défaut). Demande le droit de créer des entreprises. La personne en devient l'administrateur |
 | `POST /api/auth/login` | Se connecter : `email`, `password`. Donne le jeton (7 jours) et la liste des entreprises |
 | `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel |
 | `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |
@@ -80,6 +80,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Demande le droit de créer des entreprises |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
 | `PUT /api/tenant` | Changer le `name` et le `slug` de l'entreprise. Réservé à ses administrateurs |
+| `PUT /api/tenant/cultures` | Ouvrir des langues : `cultures`, et celle de référence (`culture`). Réservé à ses administrateurs |
+| `PUT /api/auth/culture` | Choisir sa langue dans une entreprise : `tenant_id`, `culture` (vide pour suivre le navigateur) |
 | `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |
 | `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un accès : `role_id`, `active` |
 | `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `role_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
@@ -125,6 +127,15 @@ Une entreprise pourrait déclarer un service malveillant, qui se ferait passer p
 - **Pas de lien automatique** : un compte qui a un mot de passe n'est jamais relié parce que l'e-mail est le même. Son propriétaire fait le lien lui-même.
 - **Réseau interne protégé** : le serveur ne contacte que des adresses publiques. `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true` lève cette protection, pour un service interne : à réserver aux installations dont on connaît tous les administrateurs.
 
+## Langues
+
+Les écrans existent en français, anglais, espagnol, allemand et italien, avec 13 cultures (`fr-FR`, `en-GB`, `de-CH`…) qui règlent aussi les dates et les nombres.
+
+- **L'administrateur** ouvre des cultures à son entreprise dans « Réglages » et désigne celle de référence, toujours ouverte.
+- **Chacun** choisit la sienne dans le menu. Sans choix, celle du navigateur si elle est ouverte, sinon la référence. Si elle est fermée ensuite, la référence, et le choix revient à la réouverture.
+- **Les noms créés par l'entreprise** (propriétés, choix, types d'adresse) ont un nom par langue : `{ "labels": { "fr": "Effectif", "en": "Headcount" } }`. Seul celui de la langue de référence est obligatoire : il remplace les autres quand ils manquent.
+- **Le serveur n'écrit aucun texte.** Une erreur est un code, avec au besoin une raison et le champ en cause : `{ "error": { "code": "invalid", "field": "name", "reason": "required" } }`. L'écran la traduit.
+
 ## API
 
 | Appel | Effet |
@@ -140,7 +151,7 @@ Une entreprise pourrait déclarer un service malveillant, qui se ferait passer p
 | `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse |
 | `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
 | `GET /api/accounts/address-types` | Les types d'adresse de l'entreprise. Au départ : `billing`, `shipping`, `other` |
-| `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter, renommer (`label`), ranger (`types`). Réservé aux administrateurs, comme les deux suivants |
+| `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter, renommer (`labels`), ranger (`types`). Réservé aux administrateurs, comme les deux suivants |
 | `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Archiver, restaurer : les adresses qui ont ce type le gardent |
 | `DELETE /api/accounts/address-types/{id}` | Supprimer un type qu'aucune adresse n'utilise |
 
@@ -176,13 +187,13 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `GET /api/schemas/used` | Les identifiants des propriétés remplies dans au moins une fiche |
 | `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
-| `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `label`, `type`, `multiple`, `required`, `options`, `nested_schema_id`, `position` |
-| `PUT /api/schemas/{id}/fields/{id}` | Modifier `label`, `required`, `options`, `position` |
+| `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `labels`, `type`, `multiple`, `required`, `options`, `nested_schema_id`, `position` |
+| `PUT /api/schemas/{id}/fields/{id}` | Modifier `labels`, `required`, `options`, `position` |
 | `DELETE /api/schemas/{id}/fields/{id}` | Supprimer une propriété qu'aucune fiche n'utilise |
 | `PUT /api/schemas/{id}/order` | Ranger les propriétés : la liste de leurs identifiants, dans l'ordre voulu |
 | `POST …/archive`, `…/restore` | Archiver, restaurer un schéma ou une propriété |
 
-Types : `text`, `number`, `boolean`, `date`, `choice` (parmi `options`) et `object` (un groupe de champs, décrit par un autre schéma, créé avec la propriété si `nested_schema_id` est absent). Avec `multiple`, la valeur est une liste.
+Types : `text`, `number`, `boolean`, `date`, `choice` (parmi `options` : une `value` qui ne change plus et ses `labels`) et `object` (un groupe de champs, décrit par un autre schéma, créé avec la propriété si `nested_schema_id` est absent). Avec `multiple`, la valeur est une liste.
 
 Un compte donne ses valeurs dans `extended` :
 
@@ -191,7 +202,7 @@ Un compte donne ses valeurs dans `extended` :
   "extended": { "effectif": 120, "sites": [{ "ville": "Lyon" }] } }
 ```
 
-- Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville : obligatoire`.
+- Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville` dans `field`.
 - La clé, le type et la structure d'une propriété ne changent plus après sa création. Pour en changer, archiver la propriété et en créer une autre.
 - Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
 - Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée.
@@ -233,6 +244,7 @@ Règles à respecter :
 1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, ses adresses et, s'il en a, sa partie de l'écran « Réglages » (`settings`).
 2. L'ajouter à la liste de `web/src/modules/index.ts`.
 
+- **Textes** : aucun dans les composants. Ils sont dans `web/src/i18n/<langue>/`, le français servant de modèle : une traduction oubliée, ou une raison d'erreur sans texte, bloque la compilation. Une langue de plus : `culture.rs` et un dossier.
 - **Types** : ajouter `#[derive(ts_rs::TS)]` et `#[ts(export)]` aux données échangées. `cargo test` écrit leurs types TypeScript dans `web/src/api/types`, à enregistrer avec le reste. L'intégration continue refuse des types qui ne sont plus à jour.
 - **Changements** : passer par `useAction`, qui ignore un double clic.
 - **Sans le droit** : un bouton reste visible, avec `locked`.

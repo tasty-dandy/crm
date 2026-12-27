@@ -29,7 +29,7 @@ const size: Field = {
   id: "f",
   schema_id: "s",
   key: "size",
-  label: "Effectif",
+  labels: { fr: "Effectif" },
   type: "number",
   multiple: false,
   required: false,
