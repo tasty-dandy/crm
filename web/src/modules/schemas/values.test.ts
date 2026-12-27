@@ -9,7 +9,7 @@ function field(key: string, type: Field["type"], more: Partial<Field> = {}): Fie
     id: key,
     schema_id: "s",
     key,
-    label: key,
+    labels: { fr: key },
     type,
     multiple: false,
     required: false,
@@ -66,6 +66,12 @@ describe("custom property values", () => {
   test("values are shown on one line", () => {
     const text = (index: number, value: never) => valueText(fields[index]!, value, [site]);
     expect(text(1, false as never)).toBe("Non");
+    const color = field("color", "choice", {
+      options: [{ value: "red", labels: { fr: "Rouge" } }],
+    });
+    expect(valueText(color, "red", [])).toBe("Rouge");
+    // Withdrawn since.
+    expect(valueText(color, "blue", [])).toBe("blue");
     expect(text(2, values.sites as never)).toBe("1 élément");
     expect(valueText(field("d", "date"), "2026-12-27", [])).toBe("27 décembre 2026");
   });

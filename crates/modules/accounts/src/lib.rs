@@ -32,7 +32,7 @@ pub const TABLE: Table = Table {
         fr: "Comptes",
         en: "Accounts",
         es: "Cuentas",
-        de: "Konten",
+        de: "Firmen",
         it: "Aziende",
     },
     columns: &[

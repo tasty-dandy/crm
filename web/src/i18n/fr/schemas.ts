@@ -1,0 +1,55 @@
+/** Custom properties. */
+export default {
+  properties: "Propriétés",
+  propertiesHelp: (tenant: string) =>
+    `Les champs que ${tenant} ajoute aux fiches. Ils y apparaissent dans cet ordre.`,
+  toEdit: "Pour modifier les propriétés",
+  table: "Table à personnaliser",
+  alreadyThere: (columns: string) => `Champs déjà présents : ${columns}.`,
+  types: {
+    text: "Texte",
+    number: "Nombre",
+    date: "Date",
+    boolean: "Oui ou non",
+    choice: "Choix dans une liste",
+    object: "Groupe de champs",
+  },
+  choices: (names: string) => `Choix : ${names}`,
+  group: (fields: string) => `Groupe : ${fields}`,
+  repeatedGroup: (fields: string) => `Groupe répétable : ${fields}`,
+  noField: "aucun champ",
+  severalValues: (type: string) => `${type} (plusieurs valeurs)`,
+  andRequired: ", obligatoire",
+
+  none: "Aucune propriété pour l'instant",
+  noneHelp: "Ajoutez la première : un nom et un type suffisent.",
+  actions: "Actions",
+  fieldsOf: (name: string) => `Champs de ${name}`,
+  chooseFields: "Choisir ses champs",
+  archived: "Propriétés archivées",
+  archivedHelp: "Elles n'apparaissent plus dans les fiches. Leurs valeurs sont gardées.",
+  unused: "Aucune fiche ne l'utilise.",
+  groupDeletedToo: "Les champs de ce groupe seront supprimés aussi.",
+  deleteProperty: "Supprimer la propriété",
+  typeIsFixed: (type: string) => `Type : ${type}. Il ne peut plus changer.`,
+
+  possibleChoices: "Choix possibles",
+  choice: (position: number) => `Choix ${position}`,
+  addChoice: "Ajouter un choix",
+  removeChoice: (position: number) => `Retirer le choix ${position}`,
+
+  add: "Ajouter une propriété",
+  addThis: "Ajouter la propriété",
+  example: "Exemple : Chiffre d'affaires",
+  typeHelp: "Le type ne pourra plus changer ensuite.",
+  groupExample:
+    "Exemple : des sites, avec une ville et une surface. Vous choisirez ses champs juste après.",
+  repeatable: "Répétable dans une fiche",
+  several: "Plusieurs valeurs possibles",
+  groupHelp: "Les champs de ce groupe.",
+  repeatedGroupHelp: "Les champs de ce groupe, à remplir pour chaque ligne ajoutée dans une fiche.",
+
+  addTo: (name: string) => `Ajouter : ${name}`,
+  addRow: "Ajouter une ligne",
+  addValue: "Ajouter une valeur",
+};

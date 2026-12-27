@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError, request } from "../api/client.ts";
+import { request } from "../api/client.ts";
+import { ApiError } from "../api/error.ts";
 import type { FirstAccount } from "../api/types/FirstAccount.ts";
 import type { NewSession } from "../api/types/NewSession.ts";
 import { useAction } from "../api/useAction.ts";
@@ -8,19 +9,20 @@ import {
   Button,
   ErrorNote,
   PasswordInput,
-  problemOf,
   TextInput,
   usePageTitle,
 } from "../ui/controls.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { setupQuery } from "./queries.ts";
 import { useOpenSession } from "./SignIn.tsx";
+import { t } from "../i18n/index.ts";
+import { problemOf } from "../i18n/messages.ts";
 
 const EMPTY: FirstAccount = { name: "", email: "", password: "" };
 
 /** First opening: nobody can sign in yet. */
 export function Setup() {
-  usePageTitle("Installer le CRM");
+  usePageTitle(t.core.install);
   const queryClient = useQueryClient();
   const open = useOpenSession();
   const [answers, setAnswers] = useState(EMPTY);
@@ -37,10 +39,7 @@ export function Setup() {
   const explained = install.error instanceof ApiError && install.error.field !== null;
   const tooLate = install.error instanceof ApiError && install.error.status === 409;
   return (
-    <Entrance
-      title="Installer le CRM"
-      intro="Créez votre compte. Vous serez l'administrateur."
-    >
+    <Entrance title={t.core.install} intro={t.core.installIntro}>
       <form
         className="stack tight"
         onSubmit={(event) => {
@@ -48,11 +47,11 @@ export function Setup() {
           if (!install.isPending) install.mutate(answers);
         }}
       >
-        <TextInput label="Votre nom" autoComplete="name" {...input("name")} />
-        <TextInput label="E-mail" type="email" autoComplete="username" {...input("email")} />
+        <TextInput label={t.core.yourName} autoComplete="name" {...input("name")} />
+        <TextInput label={t.core.email} type="email" autoComplete="username" {...input("email")} />
         <PasswordInput
-          label="Choisissez un mot de passe"
-          help="12 caractères minimum."
+          label={t.core.choosePassword}
+          help={t.core.passwordHelp}
           autoComplete="new-password"
           minLength={12}
           {...input("password")}
@@ -63,11 +62,11 @@ export function Setup() {
             primary
             onClick={() => queryClient.setQueryData(setupQuery.queryKey, { needed: false })}
           >
-            Aller à la connexion
+            {t.core.goToSignIn}
           </Button>
         ) : (
           <Button type="submit" primary busy={install.isPending}>
-            Créer mon compte
+            {t.core.createAccount}
           </Button>
         )}
       </form>

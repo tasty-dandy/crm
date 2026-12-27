@@ -1,12 +1,15 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { Address } from "../../api/types/Address.ts";
 import type { AddressInput } from "../../api/types/AddressInput.ts";
 import { useTenant } from "../../core/tenant.ts";
-import { Button, Dialog, ErrorNote, problemOf, Select, TextInput } from "../../ui/controls.tsx";
+import { Button, Dialog, ErrorNote, Select, TextInput } from "../../ui/controls.tsx";
 import { countries, country } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
 import { useAccountChange, useAddressTypeNames, useAddressTypes } from "./queries.ts";
+import { reference, t } from "../../i18n/index.ts";
+import { problemOf } from "../../i18n/messages.ts";
+import { columnNames, named } from "../../i18n/names.ts";
 
 interface Props {
   account: AccountDetail;
@@ -22,15 +25,15 @@ export function Addresses({ account, frozen, locked }: Props) {
   return (
     <section className="card stack">
       <div className="row apart">
-        <h2>Adresses</h2>
+        <h2>{columnNames("accounts", ["addresses"]).addresses}</h2>
         {!frozen && (
           <Button locked={locked} onClick={() => setOpen({})}>
-            Ajouter une adresse
+            {t.accounts.addAddress}
           </Button>
         )}
       </div>
       {account.addresses.length === 0 ? (
-        <p className="muted">Aucune adresse.</p>
+        <p className="muted">{t.accounts.noAddress}</p>
       ) : (
         <ul className="stack tight">
           {account.addresses.map((address) => (
@@ -44,24 +47,24 @@ export function Addresses({ account, frozen, locked }: Props) {
                   <span>
                     {address.postal_code} {address.city}
                   </span>
-                  {address.country !== "FR" && <span>{country(address.country)}</span>}
+                  {address.country !== homeCountry() && <span>{country(address.country)}</span>}
                 </span>
               </span>
               {!frozen && (
                 <span className="actions">
                   <Button
-                    aria-label={`Modifier l'adresse ${address.line1}`}
+                    aria-label={t.accounts.editThisAddress(address.line1)}
                     locked={locked}
                     onClick={() => setOpen({ address })}
                   >
-                    Modifier
+                    {t.common.edit}
                   </Button>
                   <Button
-                    aria-label={`Retirer l'adresse ${address.line1}`}
+                    aria-label={t.accounts.removeThisAddress(address.line1)}
                     locked={locked}
                     onClick={() => setOpen({ address, removing: true })}
                   >
-                    Retirer
+                    {t.common.remove}
                   </Button>
                 </span>
               )}
@@ -78,7 +81,10 @@ export function Addresses({ account, frozen, locked }: Props) {
   );
 }
 
-const EMPTY = { kind: "", line1: "", line2: "", postal_code: "", city: "", country: "FR" };
+const EMPTY = { kind: "", line1: "", line2: "", postal_code: "", city: "" };
+
+/** The country of the tenant. */
+const homeCountry = () => reference.slice(-2);
 
 function AddressForm({
   accountId,
@@ -90,9 +96,9 @@ function AddressForm({
   onClose: () => void;
 }) {
   const { api } = useTenant();
-  const countryOptions = useMemo(() => countries(), []);
   const [draft, setDraft] = useState({
     ...EMPTY,
+    country: homeCountry(),
     ...address,
     line2: address?.line2 ?? "",
     postal_code: address?.postal_code ?? "",
@@ -119,7 +125,7 @@ function AddressForm({
     />
   );
   return (
-    <Dialog title={address ? "Modifier l'adresse" : "Ajouter une adresse"} onClose={onClose}>
+    <Dialog title={address ? t.accounts.editAddress : t.accounts.addAddress} onClose={onClose}>
       <form
         className="stack tight"
         onSubmit={(event) => {
@@ -136,28 +142,28 @@ function AddressForm({
         }}
       >
         <Select
-          label="Utilisée pour"
+          label={t.accounts.usedFor}
           value={kind}
           onChange={(value) => setDraft({ ...draft, kind: value })}
-          options={offered.map((type) => ({ value: type.key, label: type.label }))}
+          options={offered.map((type) => ({ value: type.key, label: named(type.labels) }))}
           error={problemOf(save.error, "kind")}
         />
-        {text("line1", "Adresse")}
-        {text("line2", "Complément", true)}
-        {text("postal_code", "Code postal", true)}
-        {text("city", "Ville")}
+        {text("line1", t.accounts.addressLine)}
+        {text("line2", t.accounts.addressMore, true)}
+        {text("postal_code", t.accounts.postalCode, true)}
+        {text("city", t.accounts.city)}
         <Select
-          label="Pays"
+          label={t.accounts.country}
           value={draft.country}
           onChange={(value) => setDraft({ ...draft, country: value })}
-          options={countryOptions}
+          options={countries()}
         />
         <ErrorNote error={save.error} />
         <div className="row">
           <Button type="submit" primary busy={save.isPending}>
-            Enregistrer l'adresse
+            {t.accounts.saveAddress}
           </Button>
-          <Button onClick={onClose}>Annuler</Button>
+          <Button onClick={onClose}>{t.common.cancel}</Button>
         </div>
       </form>
     </Dialog>
@@ -179,16 +185,16 @@ function RemoveAddress({
     onClose,
   );
   return (
-    <Dialog title="Retirer cette adresse ?" onClose={onClose}>
+    <Dialog title={t.accounts.removingAddress} onClose={onClose}>
       <p>
-        {address.line1}, {address.city}. Elle restera visible dans l'historique.
+        {address.line1}, {address.city}. {t.accounts.staysInHistory}
       </p>
       <ErrorNote error={remove.error} />
       <div className="row">
         <Button primary busy={remove.isPending} onClick={() => remove.mutate(undefined)}>
-          Retirer l'adresse
+          {t.accounts.removeAddress}
         </Button>
-        <Button onClick={onClose}>Annuler</Button>
+        <Button onClick={onClose}>{t.common.cancel}</Button>
       </div>
     </Dialog>
   );

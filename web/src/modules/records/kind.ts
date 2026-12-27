@@ -5,6 +5,7 @@ import type { MenuItem } from "../../core/module.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
 import type { Values } from "../schemas/values.ts";
+import { tableName } from "../../i18n/names.ts";
 
 /**
  * A type of record: what the lists, forms and histories shared by all of them
@@ -22,17 +23,18 @@ export interface RecordKind<Key extends string> {
   icon: IconName;
   color: Color;
   /** Own fields, in the order of the form. */
-  labels: Record<Key, string>;
+  fields: readonly Key[];
+  /** Their names. As all texts here, in the language of the moment. */
+  readonly labels: Record<Key, string>;
   required: Key[];
   /** Those whose value means nothing to people. */
   opaque?: Key[];
   /** Fields that no longer exist, still found in the history. */
-  past?: Record<string, string>;
-  texts: {
-    /** Title of the list, and of the link back to it. */
-    all: string;
+  readonly past?: Record<string, string>;
+  readonly texts: {
     edit: string;
-    readOnly: string;
+    /** « Pour modifier… », before saying whom to ask. */
+    toEdit: string;
     archived: string;
     nowArchived: string;
     nowRestored: string;
@@ -59,8 +61,8 @@ export interface Words<Key extends string> {
   own?: (key: Key, value: JsonValue) => string | undefined;
 }
 
-export function keysOf<Key extends string>(kind: RecordKind<Key>): Key[] {
-  return Object.keys(kind.labels) as Key[];
+export function keysOf<Key extends string>(kind: RecordKind<Key>): readonly Key[] {
+  return kind.fields;
 }
 
 /** Every property of a type of record, archived ones included. */
@@ -73,6 +75,6 @@ export const writeOf = (kind: RecordKind<string>) => `${kind.name}.write`;
 export const archiveOf = (kind: RecordKind<string>) => `${kind.name}.archive`;
 
 export function menuItemOf(kind: RecordKind<string>): MenuItem {
-  const { path, icon, color, texts } = kind;
-  return { path, label: texts.all, icon, color, permission: readOf(kind) };
+  const { name, path, icon, color } = kind;
+  return { path, label: tableName(name), icon, color, permission: readOf(kind) };
 }

@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import { request } from "../api/client.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import type { User } from "../api/types/User.ts";
+import { t } from "../i18n/index.ts";
 
 export interface TenantContext {
   tenant: TenantAccess;
@@ -11,6 +12,11 @@ export interface TenantContext {
 }
 
 export const CurrentTenant = createContext<TenantContext | null>(null);
+
+/** The role of the administrators is the only one the CRM names itself. */
+export function roleOf({ is_admin, role_name }: Pick<TenantAccess, "is_admin" | "role_name">) {
+  return is_admin ? t.common.administrator : role_name;
+}
 
 /** For display only: the server checks again. */
 export function isAllowed(tenant: TenantAccess, permission: string) {

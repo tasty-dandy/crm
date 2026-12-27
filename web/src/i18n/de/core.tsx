@@ -1,0 +1,109 @@
+import type { Texts } from "../index.ts";
+
+const core: Texts["core"] = {
+  tagline: "Ihre Kunden, alles an einem Ort.",
+  signInIntro: "Melden Sie sich an, um zu Ihren Kunden zu gelangen.",
+  signIn: "Anmeldung",
+  signInAction: "Anmelden",
+  signOut: "Abmelden",
+  signInOtherwise: "Anders anmelden",
+  welcome: "Willkommen",
+  email: "E-Mail",
+  password: "Passwort",
+  wrongPassword:
+    "E-Mail oder Passwort falsch. Nach 10 Versuchen ist die Anmeldung 15 Minuten gesperrt.",
+  lostPassword: "Passwort vergessen? Wenden Sie sich an den CRM-Support.",
+  otherServices:
+    "Sie nutzen Google, Microsoft oder einen anderen Dienst? Öffnen Sie die Adresse Ihres Unternehmens.",
+  unknownAddress: "Unbekannte Adresse",
+  unknownAddressIntro: "Kein Unternehmen verwendet diese Adresse.",
+  unknownAddressHelp:
+    "Prüfen Sie die Adresse, die Sie erhalten haben, oder melden Sie sich mit Ihrer E-Mail an.",
+  or: "oder",
+  continueWith: (provider) => `Weiter mit ${provider}`,
+  joinWith: (provider) => `Beitreten mit ${provider}`,
+  oneMoment: "Einen Augenblick bitte.",
+  backToSignIn: "Zurück zur Anmeldung",
+
+  install: "CRM einrichten",
+  installIntro: "Legen Sie Ihren Zugang an. Sie werden der Administrator.",
+  yourName: "Ihr Name",
+  choosePassword: "Wählen Sie ein Passwort",
+  passwordHelp: "Mindestens 12 Zeichen.",
+  createAccount: "Zugang anlegen",
+  goToSignIn: "Zur Anmeldung",
+
+  invitation: "Einladung",
+  invitationIntro: "Kommen Sie zu Ihrem Team im CRM.",
+  askNewLink: "Bitten Sie die Person, die Sie eingeladen hat, um einen neuen Link.",
+  join: (tenant) => `${tenant} beitreten`,
+  joinAction: (tenant) => `${tenant} beitreten`,
+  invitedAs: (role) => `Sie sind mit der Rolle „${role}“ eingeladen.`,
+  invitationSentTo: "Einladung gesendet an",
+  yourNameHelp: "Er erscheint neben Ihren Änderungen.",
+  yourPassword: "Ihr Passwort",
+  yourPasswordHelp: "Das Passwort, das Sie im CRM bereits verwenden.",
+  yourPasswordWrong: "Falsches Passwort.",
+
+  chooseTenant: "Unternehmen wählen",
+  hello: (name) => `Hallo ${name}`,
+  severalTenants: "Ihre Anmeldung öffnet mehrere Unternehmen.",
+  oneTenant: "Ihre Anmeldung öffnet ein Unternehmen.",
+  firstTenant: "Legen Sie zum Start Ihr erstes Unternehmen an.",
+  noTenant: "Ihre Anmeldung öffnet kein Unternehmen mehr. Bitten Sie um eine Einladung.",
+  where: "Wo möchten Sie arbeiten?",
+  createTenant: "Unternehmen anlegen",
+  administerCrm: "CRM verwalten",
+  tenantName: "Name des Unternehmens",
+  tenantNameHelp:
+    "Daraus entsteht seine Adresse im CRM. Sie werden der Administrator des Unternehmens.",
+  createThisTenant: "Unternehmen jetzt anlegen",
+
+  mainMenu: "Hauptmenü",
+  changeTenant: (tenant) => `${tenant}, Unternehmen wechseln`,
+  settings: "Einstellungen",
+  language: "Sprache",
+  noAccess: "Kein Zugriff",
+  noAccessIntro: "Ihre Anmeldung öffnet dieses Unternehmen nicht.",
+  noAccessHelp: "Bitten Sie den Administrator um eine Einladung oder melden Sie sich anders an.",
+  seeMyTenants: "Meine Unternehmen ansehen",
+  unknownPage: "Seite nicht gefunden",
+  unknownPageTitle: "Diese Seite gibt es nicht",
+  backHome: "Zurück zur Startseite",
+
+  tenantSettings: "Einstellungen des Unternehmens",
+  settingsLocked: (tenant) =>
+    `Nur die Administratoren von ${tenant} können diese Einstellungen ändern.`,
+  settingsSaved: "Einstellungen gespeichert.",
+  nameHelp: "Eine Änderung ändert die Adresse nicht.",
+  address: "Adresse im CRM",
+  addressHelp: "Kleinbuchstaben ohne Umlaute, Ziffern und Bindestriche.",
+  moving: (former) => (
+    <>
+      Die bisherige Adresse, {former}, führt künftig zur neuen. Die Links und Lesezeichen Ihrer
+      Kollegen funktionieren weiter.
+    </>
+  ),
+
+  languages: "Sprachen",
+  languagesHelp:
+    "Jede Person wählt ihre eigene unter denen, die Sie ankreuzen. Sie bestimmt Texte, Datumsangaben und Zahlen.",
+  openLanguages: "Verfügbare Sprachen",
+  reference: "Referenz",
+  referenceLanguage: "Referenzsprache",
+  referenceHelp: "Wird verwendet, wenn ein von Ihnen angelegter Name nicht übersetzt ist.",
+
+  administration: "Verwaltung",
+  administrationIntro: "Die gemeinsamen Einstellungen aller Unternehmen.",
+  administrationRefused: "Diese Seite ist dem Administrator des CRM vorbehalten.",
+  siteAddress: "Adresse der Website",
+  myTenants: "Meine Unternehmen",
+  host: "Host",
+  hostHelp: (host) =>
+    `Für alle Unternehmen gleich. Davor steht die Adresse jedes Unternehmens: norelia.${host}, atelier-brun.${host}.`,
+  noHostHelp: (general) =>
+    `Für alle Unternehmen gleich. Ohne Host lautet ihre Adresse ${general}/norelia.`,
+  reservedNames: "Bereits von anderen Websites verwendete Namen",
+  reservedNamesHelp: "Durch Kommas getrennt. Kein Unternehmen kann sie verwenden.",
+};
+export default core;

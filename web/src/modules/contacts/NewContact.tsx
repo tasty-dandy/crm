@@ -11,7 +11,6 @@ import {
   LoadFailure,
   Loading,
   LockNote,
-  problemOf,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
@@ -26,8 +25,11 @@ import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { activeOnly, type DraftObject, valuesOf } from "../schemas/values.ts";
-import { type ContactField, CONTACTS, INPUT_TYPES, JOB_TITLE } from "./kind.ts";
+import { type ContactField, CONTACTS, INPUT_TYPES, jobTitleLabel } from "./kind.ts";
 import { AccountPicker } from "./LinkDialogs.tsx";
+import { t } from "../../i18n/index.ts";
+import { problemOf } from "../../i18n/messages.ts";
+import { tableName } from "../../i18n/names.ts";
 
 /** From the menu, or from an account the contact works with. */
 export function NewContact() {
@@ -45,16 +47,16 @@ function OfAccount({ id }: { id: string }) {
 }
 
 function Page({ account }: { account: Choice | null }) {
-  usePageTitle("Nouveau contact");
+  usePageTitle(t.contacts.list.create);
   const { path } = useTenant();
   const schemas = useSchemas();
   const back = account ? path(`comptes/${account.id}`) : path("contacts");
   return (
     <div className="stack">
-      <BackLink to={back}>{account?.name ?? "Contacts"}</BackLink>
+      <BackLink to={back}>{account?.name ?? tableName(CONTACTS.name)}</BackLink>
       <div className="page-title">
         <IconTile icon={CONTACTS.icon} color={CONTACTS.color} size="large" />
-        <h1>Nouveau contact</h1>
+        <h1>{t.contacts.list.create}</h1>
       </div>
       {schemas.data ? (
         <Form schemas={schemas.data} from={account} back={back} />
@@ -123,8 +125,8 @@ function Form({
       }}
     >
       {locked && (
-        <LockNote title="Lecture seule.">
-          Pour créer un contact, demandez l'accès à un administrateur de {tenant.name}.
+        <LockNote title={t.common.readOnly}>
+          {t.common.askAccess(t.contacts.toCreate, tenant.name)}
         </LockNote>
       )}
       {keysOf(CONTACTS).map((key) => (
@@ -141,7 +143,7 @@ function Form({
       ))}
       {can(readOf(ACCOUNTS)) && (
         <AccountPicker
-          label="Compte"
+          label={t.contacts.account}
           optional
           value={account}
           onChange={setAccount}
@@ -150,9 +152,9 @@ function Form({
       )}
       {account && (
         <TextInput
-          label={JOB_TITLE}
+          label={jobTitleLabel()}
           optional
-          help={`Son rôle chez ${account.name}.`}
+          help={t.contacts.roleAt(account.name)}
           value={jobTitle}
           onChange={setJobTitle}
           error={problemOf(create.error, "job_title")}
@@ -165,14 +167,14 @@ function Form({
         schemas={schemas}
         error={create.error}
         path="extended"
-        help={`Demandé par ${tenant.name} pour chaque contact.`}
+        help={t.contacts.askedForEach(tenant.name)}
       />
       <Refusal kind={CONTACTS} error={create.error} fields={required} />
       <div className="row">
         <Button type="submit" primary locked={locked} busy={create.isPending}>
-          Créer le contact
+          {t.contacts.create}
         </Button>
-        <LinkButton to={back}>Annuler</LinkButton>
+        <LinkButton to={back}>{t.common.cancel}</LinkButton>
       </div>
       {unsaved.dialog}
     </form>

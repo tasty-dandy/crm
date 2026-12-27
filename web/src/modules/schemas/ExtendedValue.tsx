@@ -2,6 +2,8 @@ import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
 import { isObject, nestedFields, type Values, valueText } from "./values.ts";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 
 interface Props {
   fields: Field[];
@@ -17,7 +19,7 @@ export function ExtendedValues({ fields, values, schemas }: Props) {
         .filter((field) => !field.archived_at || values[field.key] !== undefined)
         .map((field) => (
           <div key={field.id} className={field.type === "object" ? "full" : undefined}>
-            <dt>{field.label}</dt>
+            <dt>{named(field.labels)}</dt>
             <dd>
               <Value field={field} value={values[field.key]} schemas={schemas} />
             </dd>
@@ -36,7 +38,7 @@ function Value({
   value: JsonValue | undefined;
   schemas: SchemaDetail[];
 }) {
-  if (value === undefined || value === null) return <span className="plain muted">Non renseigné</span>;
+  if (value === undefined || value === null) return <span className="plain muted">{t.common.notFilled}</span>;
   if (field.type !== "object") return <span className="pre">{valueText(field, value, schemas)}</span>;
   const rows = (Array.isArray(value) ? value : [value]).filter(isObject);
   const columns = nestedFields(field, schemas).filter(
@@ -49,7 +51,7 @@ function Value({
           <tr>
             {columns.map((column) => (
               <th key={column.id} scope="col">
-                {column.label}
+                {named(column.labels)}
               </th>
             ))}
           </tr>

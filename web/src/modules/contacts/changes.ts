@@ -1,7 +1,8 @@
 import type { Event } from "../../api/types/Event.ts";
 import { arrow, describeCommon, type Line, rowOf } from "../records/changes.ts";
 import type { Words } from "../records/kind.ts";
-import { type ContactField, CONTACTS, JOB_TITLE } from "./kind.ts";
+import { type ContactField, CONTACTS, jobTitleLabel } from "./kind.ts";
+import { t } from "../../i18n/index.ts";
 
 interface Link {
   account_id: string;
@@ -27,12 +28,14 @@ export function describe(
   const linked = [row?.job_title ? `${account}, ${row.job_title}` : account];
   switch (event.kind) {
     case "contact.account_added":
-      return line("a ajouté un compte", linked);
+      return line(t.contacts.accountAdded, linked);
     case "contact.account_removed":
-      return line("a retiré un compte", linked);
+      return line(t.contacts.accountRemoved, linked);
     case "contact.account_updated": {
       const change = arrow(before?.job_title ?? null, after?.job_title ?? null);
-      return line("a changé la fonction", [`${account}, ${JOB_TITLE} : ${change}`]);
+      return line(t.contacts.jobTitleChanged, [
+        `${account}, ${jobTitleLabel()}${t.common.colon}${change}`,
+      ]);
     }
   }
   return describeCommon(CONTACTS, event, words);

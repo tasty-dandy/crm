@@ -1,0 +1,61 @@
+import type { ReactNode } from "react";
+import { plural } from "../words.ts";
+
+export default {
+  kind: {
+    edit: "Modifier le contact",
+    toEdit: "Pour modifier les contacts",
+    archived: "Contact archivé.",
+    nowArchived: "Le contact est maintenant archivé.",
+    nowRestored: "Le contact est restauré.",
+    unknown: "Contact introuvable",
+    unknownHelp: "Vérifiez l'adresse, ou cherchez le contact dans la liste.",
+  },
+  list: {
+    search: "Rechercher un nom, un e-mail, un numéro",
+    create: "Nouveau contact",
+    archived: "Contacts archivés",
+    noneArchived: "Aucun contact archivé",
+    seeArchived: "Voir les contacts archivés",
+    seeAll: "Revenir aux contacts",
+    welcome: "Votre premier contact vous attend",
+    welcomeHelp: "Ajoutez une personne pour commencer. Son nom suffit.",
+    noMatch: "Aucun contact ne correspond",
+    noMatchHelp: "Essayez un autre nom, ou moins de filtres.",
+    count: (count: number) => plural(count, "contact", "contacts"),
+  },
+  contact: "Contact",
+  noContact: "Aucun contact",
+  noAccount: "Aucun compte",
+  noJobTitle: "Sans fonction",
+  ofAccount: (account: ReactNode) => <>Contacts de {account}</>,
+  seeAll: "Voir tous les contacts",
+  seeThese: (count: number) => `Voir les ${count} contacts`,
+
+  create: "Créer le contact",
+  toCreate: "Pour créer un contact",
+  roleAt: (account: string) => `Son rôle chez ${account}.`,
+  askedForEach: (tenant: string) => `Demandé par ${tenant} pour chaque contact.`,
+
+  addContact: "Ajouter un contact",
+  addAccount: "Ajouter un compte",
+  account: "Compte",
+  notKnownYet: "Cette personne n'est pas encore dans vos contacts ?",
+  createOne: "Créer un contact",
+  searchContact: "Rechercher un contact",
+  searchAccount: "Rechercher un compte",
+  noAccountFound: "Aucun compte ne correspond.",
+  noContactFound: "Aucun contact ne correspond.",
+  chooseInList: "Choisissez dans la liste.",
+  someoneAt: (contact: string, account: string) => `${contact} chez ${account}`,
+  editJobTitle: (name: string) => `Modifier la fonction : ${name}`,
+  saveJobTitle: "Enregistrer la fonction",
+  removingLink: "Retirer ce lien ?",
+  removingLinkHelp: (contact: string, account: string) =>
+    `${contact} ne sera plus un contact de ${account}. Les deux fiches sont conservées.`,
+  removeLink: "Retirer le lien",
+
+  accountAdded: "a ajouté un compte",
+  accountRemoved: "a retiré un compte",
+  jobTitleChanged: "a changé la fonction",
+};

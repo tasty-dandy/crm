@@ -47,18 +47,18 @@ test("an address of its own for each company", async ({ page, browser }) => {
   // Without host: the name changes, not the address, then the address.
   await page.getByRole("link", { name: "Réglages" }).click();
   await page.getByLabel("Nom", { exact: true }).fill("Norélia Groupe");
-  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" })).toBeVisible();
   await page.getByLabel("Adresse dans le CRM").fill("admin");
-  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page.getByText("Cette adresse est réservée.")).toBeVisible();
   await expect(page.getByLabel("Adresse dans le CRM")).toHaveValue("admin");
-  await page.getByRole("button", { name: "Annuler" }).click();
+  await page.getByRole("button", { name: "Annuler" }).first().click();
   await expect(page.getByLabel("Adresse dans le CRM")).toHaveValue("norelia");
   await page.getByLabel("Adresse dans le CRM").fill("norelia-groupe");
   await expect(page.getByText(`L'ancienne adresse, 127.0.0.1:${PORT}/norelia,`)).toBeVisible();
-  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/reglages`);
   await page.goto(`${GENERAL}/norelia/proprietes`);
   await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/proprietes`);
@@ -69,7 +69,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await page.getByRole("link", { name: "Administrer le CRM" }).click();
   await expect(page.getByRole("heading", { name: "Adresse du site" })).toBeVisible();
   await page.getByLabel("Host").fill("crm.invalid");
-  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page.getByText("L'adresse du CRM (CRM_PUBLIC_URL) doit d'abord être en https.")).toBeVisible({
     timeout: 12_000,
   });
@@ -77,7 +77,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await noOverflow(page);
   await page.getByLabel("Host").fill("localhost");
   await page.getByLabel("Noms déjà utilisés").fill("doc, wiki");
-  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
 
   // The person stays signed in from one address to the other.
@@ -99,7 +99,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
 
   // Changing the address from the address itself.
   await page.getByLabel("Adresse dans le CRM").fill("norelia-france");
-  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page).toHaveURL(`${at("norelia-france")}/reglages`);
   await expect(page.getByLabel("Adresse dans le CRM")).toHaveValue("norelia-france");
 

@@ -12,17 +12,20 @@ import {
   Checkbox,
   Dialog,
   ErrorNote,
-  Labeled,
   LockNote,
-  problemOf,
   Select,
-  TextInput,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { keyFor } from "./keys.ts";
 import { groupPath, useSchemaChange } from "./queries.ts";
-import { choicesOf, TYPES, typeText } from "./types.ts";
+import { TYPES, typeOptions, typeText } from "./types.ts";
 import { activeFields } from "./values.ts";
+import type { Labels } from "../../api/types/Labels.ts";
+import { isAboutNames, languagesOf, NameInputs } from "../../core/NameInputs.tsx";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
+import { choicesOf, filledRows, rowsOf } from "./choices.ts";
+import { ChoicesInput } from "./ChoicesInput.tsx";
 
 export const WRITE = "schemas.write";
 
@@ -31,8 +34,8 @@ export function SchemaLockNote() {
   const { tenant, can } = useTenant();
   if (can(WRITE)) return null;
   return (
-    <LockNote title="Lecture seule.">
-      Pour modifier les propriétés, demandez l'accès à un administrateur de {tenant.name}.
+    <LockNote title={t.common.readOnly}>
+      {t.common.askAccess(t.schemas.toEdit, tenant.name)}
     </LockNote>
   );
 }
@@ -72,8 +75,8 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
       <ErrorNote error={reorder.error ?? restore.error ?? archive.error} />
       {fields.length === 0 ? (
         <div className="card centered">
-          <h2>Aucune propriété pour l'instant</h2>
-          <p className="muted">Ajoutez la première : un nom et un type suffisent.</p>
+          <h2>{t.schemas.none}</h2>
+          <p className="muted">{t.schemas.noneHelp}</p>
         </div>
       ) : (
         <div className="card table-card field-table">
@@ -81,9 +84,9 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Nom</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Actions</th>
+                  <th scope="col">{t.common.name}</th>
+                  <th scope="col">{t.common.type}</th>
+                  <th scope="col">{t.schemas.actions}</th>
                 </tr>
               </thead>
               <tbody>
@@ -94,17 +97,17 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
                         <span aria-hidden="true" className={`tile text ${TYPES[field.type].color}`}>
                           {TYPES[field.type].sign}
                         </span>
-                        <strong>{field.label}</strong>
+                        <strong>{named(field.labels)}</strong>
                       </span>
                     </th>
                     <td>
                       {typeText(field, schemas)}
-                      {field.required && ", obligatoire"}
+                      {field.required && t.schemas.andRequired}
                       {field.type === "object" && (
                         <>
                           {" "}
-                          <Link to={path(groupPath(field.id))} aria-label={`Champs de ${field.label}`}>
-                            Choisir ses champs
+                          <Link to={path(groupPath(field.id))} aria-label={t.schemas.fieldsOf(named(field.labels))}>
+                            {t.schemas.chooseFields}
                           </Link>
                         </>
                       )}
@@ -113,7 +116,7 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
                       <span className="actions">
                         <Button
                           className="square"
-                          aria-label={`Monter ${field.label}`}
+                          aria-label={t.common.moveUp(named(field.labels))}
                           locked={locked}
                           idle={index === 0}
                           busy={reorder.isPending}
@@ -123,7 +126,7 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
                         </Button>
                         <Button
                           className="square"
-                          aria-label={`Descendre ${field.label}`}
+                          aria-label={t.common.moveDown(named(field.labels))}
                           locked={locked}
                           idle={index === fields.length - 1}
                           busy={reorder.isPending}
@@ -132,28 +135,28 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
                           <Icon name="arrowDown" />
                         </Button>
                         <Button
-                          aria-label={`Modifier ${field.label}`}
+                          aria-label={t.common.editThis(named(field.labels))}
                           locked={locked}
                           onClick={() => setEditing(field)}
                         >
-                          Modifier
+                          {t.common.edit}
                         </Button>
                         {used.includes(field.id) ? (
                           <Button
-                            aria-label={`Archiver ${field.label}`}
+                            aria-label={t.common.archiveThis(named(field.labels))}
                             locked={locked}
                             busy={archive.isPending}
                             onClick={() => archive.mutate(field)}
                           >
-                            Archiver
+                            {t.common.archive}
                           </Button>
                         ) : (
                           <Button
-                            aria-label={`Supprimer ${field.label}`}
+                            aria-label={t.common.deleteThis(named(field.labels))}
                             locked={locked}
                             onClick={() => setDeleting(field)}
                           >
-                            Supprimer
+                            {t.common.delete}
                           </Button>
                         )}
                       </span>
@@ -167,30 +170,32 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
       )}
       {archived.length > 0 && (
         <section className="card stack">
-          <h2>Propriétés archivées</h2>
-          <p className="muted">Elles n'apparaissent plus dans les fiches. Leurs valeurs sont gardées.</p>
+          <h2>{t.schemas.archived}</h2>
+          <p className="muted">{t.schemas.archivedHelp}</p>
           <ul className="stack tight">
             {archived.map((field) => (
               <li key={field.id} className="row apart">
                 <span>
-                  <strong>{field.label}</strong> : {typeText(field, schemas)}
+                  <strong>{named(field.labels)}</strong>
+                  {t.common.colon}
+                  {typeText(field, schemas)}
                 </span>
                 <span className="actions">
                   <Button
-                    aria-label={`Restaurer ${field.label}`}
+                    aria-label={t.common.restoreThis(named(field.labels))}
                     locked={locked}
                     busy={restore.isPending}
                     onClick={() => restore.mutate(field)}
                   >
-                    Restaurer
+                    {t.common.restore}
                   </Button>
                   {!used.includes(field.id) && (
                     <Button
-                      aria-label={`Supprimer ${field.label}`}
+                      aria-label={t.common.deleteThis(named(field.labels))}
                       locked={locked}
                       onClick={() => setDeleting(field)}
                     >
-                      Supprimer
+                      {t.common.delete}
                     </Button>
                   )}
                 </span>
@@ -214,18 +219,18 @@ function DeleteField({ field, onClose }: { field: Field; onClose: () => void }) 
     onClose,
   );
   return (
-    <Dialog title={`Supprimer « ${field.label} » ?`} onClose={onClose}>
+    <Dialog title={t.common.deleting(named(field.labels))} onClose={onClose}>
       <p>
-        Aucune fiche ne l'utilise.{" "}
-        {field.type === "object" && "Les champs de ce groupe seront supprimés aussi. "}
-        On ne pourra pas revenir en arrière.
+        {t.schemas.unused}{" "}
+        {field.type === "object" && `${t.schemas.groupDeletedToo} `}
+        {t.common.noWayBack}
       </p>
       <ErrorNote error={remove.error} />
       <div className="row">
         <Button primary busy={remove.isPending} onClick={() => remove.mutate(undefined)}>
-          Supprimer la propriété
+          {t.schemas.deleteProperty}
         </Button>
-        <Button onClick={onClose}>Annuler</Button>
+        <Button onClick={onClose}>{t.common.cancel}</Button>
       </div>
     </Dialog>
   );
@@ -240,68 +245,45 @@ function EditField({
   schemas: SchemaDetail[];
   onClose: () => void;
 }) {
-  const { api } = useTenant();
+  const { tenant, api } = useTenant();
   const path = `/schemas/${field.schema_id}/fields/${field.id}`;
-  const [label, setLabel] = useState(field.label);
+  const [labels, setLabels] = useState(field.labels);
   const [required, setRequired] = useState(field.required);
-  const [choices, setChoices] = useState(field.options.join("\n"));
+  const [choices, setChoices] = useState(() => rowsOf(field.options));
   const save = useSchemaChange((input: FieldUpdate) => api("PUT", path, input), onClose);
   const busy = save.isPending;
   return (
-    <Dialog title={`Modifier « ${field.label} »`} onClose={onClose}>
+    <Dialog title={t.common.editing(named(field.labels))} onClose={onClose}>
       <form
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
           if (busy) return;
-          save.mutate({ label, required, options: choicesOf(choices), position: field.position });
+          const rows = field.type === "choice" ? filledRows(choices) : [];
+          setChoices(rows);
+          save.mutate({
+            labels,
+            required,
+            options: choicesOf(rows, languagesOf(tenant)[0]),
+            position: field.position,
+          });
         }}
       >
-        <TextInput
-          label="Nom"
-          required
-          value={label}
-          onChange={setLabel}
-          error={problemOf(save.error, "label")}
-        />
-        <p className="muted">Type : {typeText(field, schemas)}. Il ne peut plus changer.</p>
+        <NameInputs value={labels} onChange={setLabels} error={save.error} />
+        <p className="muted">{t.schemas.typeIsFixed(typeText(field, schemas))}</p>
         {field.type === "choice" && (
-          <Choices value={choices} onChange={setChoices} error={problemOf(save.error, "options")} />
+          <ChoicesInput rows={choices} onChange={setChoices} error={save.error} />
         )}
-        <Checkbox label="Obligatoire" checked={required} onChange={setRequired} />
-        <ErrorNote error={save.error} />
+        <Checkbox label={t.common.required} checked={required} onChange={setRequired} />
+        {!isAboutNames(save.error, tenant) && <ErrorNote error={save.error} />}
         <div className="row">
           <Button type="submit" primary busy={busy}>
-            Enregistrer
+            {t.common.save}
           </Button>
-          <Button onClick={onClose}>Annuler</Button>
+          <Button onClick={onClose}>{t.common.cancel}</Button>
         </div>
       </form>
     </Dialog>
-  );
-}
-
-function Choices({
-  value,
-  onChange,
-  error,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  error: string | null;
-}) {
-  return (
-    <Labeled label="Choix possibles" help="Un choix par ligne." error={error}>
-      {(attributes) => (
-        <textarea
-          {...attributes}
-          rows={4}
-          required
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      )}
-    </Labeled>
   );
 }
 
@@ -312,11 +294,12 @@ interface AddProps {
 }
 
 export function AddField({ schema, create }: AddProps) {
-  const { api, can, path } = useTenant();
+  const { tenant, api, can, path } = useTenant();
+  const reference = languagesOf(tenant)[0];
   const navigate = useNavigate();
-  const [label, setLabel] = useState("");
+  const [labels, setLabels] = useState<Labels>({});
   const [type, setType] = useState<FieldType>("text");
-  const [choices, setChoices] = useState("");
+  const [choices, setChoices] = useState(() => rowsOf([]));
   const [multiple, setMultiple] = useState(false);
   const [required, setRequired] = useState(false);
   const add = useSchemaChange(
@@ -329,8 +312,8 @@ export function AddField({ schema, create }: AddProps) {
         void navigate(path(groupPath(field.id)));
         return;
       }
-      setLabel("");
-      setChoices("");
+      setLabels({});
+      setChoices(rowsOf([]));
       setMultiple(false);
       setRequired(false);
     },
@@ -341,51 +324,49 @@ export function AddField({ schema, create }: AddProps) {
       onSubmit={(event) => {
         event.preventDefault();
         if (add.isPending || !can(WRITE)) return;
+        const rows = type === "choice" ? filledRows(choices) : [];
+        if (type === "choice") setChoices(rows);
         add.mutate({
-          key: keyFor(label, schema?.fields.map((field) => field.key) ?? []),
-          label,
+          key: keyFor(labels[reference] ?? "", schema?.fields.map((field) => field.key) ?? []),
+          labels,
           type,
           multiple,
           required,
-          options: type === "choice" ? choicesOf(choices) : [],
+          options: choicesOf(rows, reference),
           nested_schema_id: null,
           position: null,
         });
       }}
     >
-      <h2>Ajouter une propriété</h2>
-      <TextInput
-        label="Nom"
-        placeholder="Exemple : Chiffre d'affaires"
-        required
-        value={label}
-        onChange={setLabel}
-        error={problemOf(add.error, "label")}
+      <h2>{t.schemas.add}</h2>
+      <NameInputs
+        placeholder={t.schemas.example}
+        value={labels}
+        onChange={setLabels}
+        error={add.error}
       />
       <Select
-        label="Type"
-        help="Le type ne pourra plus changer ensuite."
+        label={t.common.type}
+        help={t.schemas.typeHelp}
         value={type}
         onChange={(value) => setType(value as FieldType)}
-        options={Object.entries(TYPES).map(([value, { label }]) => ({ value, label }))}
+        options={typeOptions()}
       />
       {type === "choice" && (
-        <Choices value={choices} onChange={setChoices} error={problemOf(add.error, "options")} />
+        <ChoicesInput rows={choices} onChange={setChoices} error={add.error} />
       )}
       {type === "object" && (
-        <p className="help">
-          Exemple : des sites, avec une ville et une surface. Vous choisirez ses champs juste après.
-        </p>
+        <p className="help">{t.schemas.groupExample}</p>
       )}
       <Checkbox
-        label={type === "object" ? "Répétable dans une fiche" : "Plusieurs valeurs possibles"}
+        label={type === "object" ? t.schemas.repeatable : t.schemas.several}
         checked={multiple}
         onChange={setMultiple}
       />
-      <Checkbox label="Obligatoire" checked={required} onChange={setRequired} />
-      {!problemOf(add.error, "label") && <ErrorNote error={add.error} />}
+      <Checkbox label={t.common.required} checked={required} onChange={setRequired} />
+      {!isAboutNames(add.error, tenant) && <ErrorNote error={add.error} />}
       <Button type="submit" primary locked={!can(WRITE)} busy={add.isPending}>
-        Ajouter la propriété
+        {t.schemas.addThis}
       </Button>
     </form>
   );

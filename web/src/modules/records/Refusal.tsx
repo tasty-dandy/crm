@@ -1,8 +1,11 @@
 import { useEffect, useRef } from "react";
-import { ApiError } from "../../api/client.ts";
+import { ApiError } from "../../api/error.ts";
 import type { Field } from "../../api/types/Field.ts";
-import { ErrorNote, messageOf } from "../../ui/controls.tsx";
+import { ErrorNote } from "../../ui/controls.tsx";
 import type { RecordKind } from "./kind.ts";
+import { t } from "../../i18n/index.ts";
+import { messageOf } from "../../i18n/messages.ts";
+import { named } from "../../i18n/names.ts";
 
 /** Why a record was not saved, naming the field to blame. */
 export function Refusal({
@@ -17,11 +20,14 @@ export function Refusal({
   const field = error instanceof ApiError ? error.field : null;
   if (!field) return <ErrorNote error={error} />;
   const key = /^extended\.(\w+)/.exec(field)?.[1];
-  const label = key ? fields.find((field) => field.key === key)?.label : kind.labels[field];
+  const property = fields.find((field) => field.key === key);
+  const label = property ? named(property.labels) : kind.labels[field];
   return (
     <p role="alert" className="banner alert">
       <span>
-        <strong>{label ?? field}</strong> : {messageOf(error)}
+        <strong>{label ?? field}</strong>
+        {t.common.colon}
+        {messageOf(error)}
       </span>
     </p>
   );

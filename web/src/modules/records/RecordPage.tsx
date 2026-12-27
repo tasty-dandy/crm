@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { ApiError } from "../../api/client.ts";
+import { ApiError } from "../../api/error.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
 import { useTenant } from "../../core/tenant.ts";
 import {
@@ -19,6 +19,8 @@ import { useSchemas } from "../schemas/queries.ts";
 import { type AnyRecord, archiveOf, propertiesOf, type RecordKind, writeOf } from "./kind.ts";
 import { useArchive, useRecord } from "./queries.ts";
 import { Refusal } from "./Refusal.tsx";
+import { t } from "../../i18n/index.ts";
+import { tableName } from "../../i18n/names.ts";
 
 export interface RecordProps<Detail> {
   record: Detail;
@@ -46,7 +48,7 @@ export function RecordPage<Detail extends AnyRecord>({
   const unknown = error instanceof ApiError && (error.status === 404 || error.status === 400);
   return (
     <div className="stack">
-      <BackLink to={path(kind.path)}>{kind.texts.all}</BackLink>
+      <BackLink to={path(kind.path)}>{tableName(kind.name)}</BackLink>
       {record.data && schemas.data ? (
         children({ record: record.data, at, schemas: schemas.data })
       ) : unknown ? (
@@ -107,34 +109,36 @@ export function RecordNotices({
       {at !== null ? (
         <div className="banner dark">
           <span>
-            <strong>Fiche telle qu'elle était</strong> : {moment(at)}
+            <strong>{t.records.asItWas}</strong>
+            {t.common.colon}
+            {moment(at)}
           </span>
-          <LinkButton to={path(`${kind.path}/${record.id}`)}>Revenir à aujourd'hui</LinkButton>
+          <LinkButton to={path(`${kind.path}/${record.id}`)}>{t.records.backToToday}</LinkButton>
         </div>
       ) : archived ? (
         <output className="banner warm">
           <Icon name="box" size={20} />
           <span>
-            <strong>{kind.texts.archived}</strong> Il n'apparaît plus dans la liste.
+            <strong>{kind.texts.archived}</strong> {t.records.outOfList}
           </span>
           <Button
             locked={!mayArchive}
             busy={archiving.isPending}
             onClick={() => state.archive(false)}
           >
-            {state.justArchived ? "Annuler" : "Restaurer"}
+            {state.justArchived ? t.common.cancel : t.common.restore}
           </Button>
         </output>
       ) : (
         locked && (
-          <LockNote title="Lecture seule.">
-            {kind.texts.readOnly}, demandez l'accès à un administrateur de {tenant.name}.
+          <LockNote title={t.common.readOnly}>
+            {t.common.askAccess(kind.texts.toEdit, tenant.name)}
           </LockNote>
         )
       )}
       {at === null && !mayArchive && (archived || !locked) && (
-        <LockNote title="Archivage réservé.">
-          Pour archiver ou restaurer, demandez l'accès à un administrateur de {tenant.name}.
+        <LockNote title={t.records.archiveLocked}>
+          {t.common.askAccess(t.records.toArchive, tenant.name)}
         </LockNote>
       )}
       <Refusal kind={kind} error={error ?? archiving.error} fields={propertiesOf(kind, schemas)} />
@@ -161,10 +165,10 @@ export function RecordActions({
         busy={state.archiving.isPending}
         onClick={() => state.archive(true)}
       >
-        Archiver
+        {t.common.archive}
       </Button>
       <LinkButton to={path(`${kind.path}/${id}/modifier`)} locked={state.locked}>
-        Modifier
+        {t.common.edit}
       </LinkButton>
     </div>
   );
@@ -184,13 +188,13 @@ export function RecordProperties({
   const fields = propertiesOf(kind, schemas);
   return (
     <section className="card stack">
-      <h2>Propriétés de {tenant.name}</h2>
+      <h2>{t.records.propertiesOf(tenant.name)}</h2>
       {fields.some((field) => !field.archived_at) ? (
         <ExtendedValues fields={fields} values={record.extended} schemas={schemas} />
       ) : (
         <p className="muted">
-          Aucune pour l'instant.{" "}
-          <Link to={path(`proprietes?table=${kind.name}`)}>Voir les propriétés</Link>
+          {t.records.noProperties}{" "}
+          <Link to={path(`proprietes?table=${kind.name}`)}>{t.records.seeProperties}</Link>
         </p>
       )}
     </section>
@@ -213,7 +217,7 @@ export function Fact({
       <IconTile icon={icon} color={color} />
       <div className="lines">
         <dt>{label}</dt>
-        <dd>{value || <span className="plain muted">Non renseigné</span>}</dd>
+        <dd>{value || <span className="plain muted">{t.common.notFilled}</span>}</dd>
       </div>
     </div>
   );

@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { ApiError, request } from "../api/client.ts";
+import { request } from "../api/client.ts";
+import { ApiError } from "../api/error.ts";
 import type { Acceptance } from "../api/types/Acceptance.ts";
 import type { InvitationPreview } from "../api/types/InvitationPreview.ts";
 import type { NewSession } from "../api/types/NewSession.ts";
@@ -11,10 +12,12 @@ import { Entrance } from "./Entrance.tsx";
 import { ProviderButtons } from "./oidc.tsx";
 import { useOpenSession } from "./SignIn.tsx";
 import { basePath, usePlace } from "./site.ts";
+import { t } from "../i18n/index.ts";
+import { roleOf } from "./tenant.ts";
 
 /** The token comes after « # » in the link: browsers never send that part. */
 export function Invitation() {
-  usePageTitle("Invitation");
+  usePageTitle(t.core.invitation);
   const token = useLocation().hash.slice(1);
   const preview = useQuery({
     queryKey: ["invitation", token],
@@ -24,11 +27,11 @@ export function Invitation() {
   });
   if (preview.data) return <Accept token={token} invitation={preview.data} />;
   return (
-    <Entrance title="Invitation" intro="Rejoignez votre équipe dans le CRM.">
+    <Entrance title={t.core.invitation} intro={t.core.invitationIntro}>
       {preview.error ? (
         <div className="stack tight">
           <ErrorNote error={preview.error} />
-          <p>Demandez un nouveau lien à la personne qui vous a invité.</p>
+          <p>{t.core.askNewLink}</p>
         </div>
       ) : (
         <Loading />
@@ -38,7 +41,7 @@ export function Invitation() {
 }
 
 function Accept({ token, invitation }: { token: string; invitation: InvitationPreview }) {
-  const { tenant, email, role_name, has_account } = invitation;
+  const { tenant, email, has_account } = invitation;
   const open = useOpenSession();
   const navigate = useNavigate();
   const place = usePlace();
@@ -54,8 +57,8 @@ function Accept({ token, invitation }: { token: string; invitation: InvitationPr
   const refused = accept.error instanceof ApiError && accept.error.status === 401;
   return (
     <Entrance
-      title={`Rejoignez ${tenant.name}`}
-      intro={`Vous êtes invité avec le rôle « ${role_name} ».`}
+      title={t.core.join(tenant.name)}
+      intro={t.core.invitedAs(roleOf(invitation))}
     >
       <div className="stack tight">
         <form
@@ -67,13 +70,13 @@ function Accept({ token, invitation }: { token: string; invitation: InvitationPr
           }}
         >
           <div className="lines">
-            <span className="muted">Invitation envoyée à</span>
+            <span className="muted">{t.core.invitationSentTo}</span>
             <strong>{email}</strong>
           </div>
           {!has_account && (
             <TextInput
-              label="Votre nom"
-              help="Il apparaîtra à côté de vos modifications."
+              label={t.core.yourName}
+              help={t.core.yourNameHelp}
               autoComplete="name"
               required
               value={name}
@@ -82,9 +85,9 @@ function Accept({ token, invitation }: { token: string; invitation: InvitationPr
           )}
           {has_account ? (
             <PasswordInput
-              label="Votre mot de passe"
-              help="Celui que vous utilisez déjà dans le CRM."
-              error={refused ? "Mot de passe incorrect." : null}
+              label={t.core.yourPassword}
+              help={t.core.yourPasswordHelp}
+              error={refused ? t.core.yourPasswordWrong : null}
               autoComplete="current-password"
               required
               value={password}
@@ -92,8 +95,8 @@ function Accept({ token, invitation }: { token: string; invitation: InvitationPr
             />
           ) : (
             <PasswordInput
-              label="Choisissez un mot de passe"
-              help="12 caractères minimum."
+              label={t.core.choosePassword}
+              help={t.core.passwordHelp}
               autoComplete="new-password"
               minLength={12}
               required
@@ -103,10 +106,10 @@ function Accept({ token, invitation }: { token: string; invitation: InvitationPr
           )}
           {!refused && <ErrorNote error={accept.error} />}
           <Button type="submit" primary busy={accept.isPending}>
-            {has_account ? `Rejoindre ${tenant.name}` : "Créer mon compte"}
+            {has_account ? t.core.joinAction(tenant.name) : t.core.createAccount}
           </Button>
         </form>
-        <ProviderButtons page={tenant} verb="Rejoindre avec" invitation={token} />
+        <ProviderButtons page={tenant} verb={t.core.joinWith} invitation={token} />
       </div>
     </Entrance>
   );

@@ -5,13 +5,15 @@ import { useTenant } from "../../core/tenant.ts";
 import { moment } from "../../ui/format.ts";
 import { Avatar, colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { RecordList } from "../records/RecordList.tsx";
-import { ACCOUNTS, STATUS_OPTIONS, STATUSES } from "./kind.ts";
+import { ACCOUNTS, statusOptions } from "./kind.ts";
 import { useMemberNames } from "./queries.ts";
+import { t } from "../../i18n/index.ts";
 
 export function AccountList() {
   const { path } = useTenant();
   const members = useMembers();
   const memberName = useMemberNames();
+  const { labels } = ACCOUNTS;
   return (
     <RecordList<Account>
       kind={ACCOUNTS}
@@ -19,23 +21,23 @@ export function AccountList() {
       controls={({ value, set }) => (
         <>
           <select
-            aria-label="Statut"
+            aria-label={labels.status}
             value={value("statut")}
             onChange={(event) => set("statut", event.target.value)}
           >
-            <option value="">Tous les statuts</option>
-            {STATUS_OPTIONS.map(({ value, label }) => (
+            <option value="">{t.accounts.allStatuses}</option>
+            {statusOptions().map(({ value, label }) => (
               <option key={value} value={value}>
                 {label}
               </option>
             ))}
           </select>
           <select
-            aria-label="Responsable"
+            aria-label={labels.assigned_user_id}
             value={value("responsable")}
             onChange={(event) => set("responsable", event.target.value)}
           >
-            <option value="">Tous les responsables</option>
+            <option value="">{t.accounts.allOwners}</option>
             {members.data?.map((member) => (
               <option key={member.id} value={member.id}>
                 {member.name}
@@ -44,7 +46,12 @@ export function AccountList() {
           </select>
         </>
       )}
-      columns={["Compte", "Statut", "Responsable", "Dernière modification"]}
+      columns={[
+        t.accounts.account,
+        labels.status,
+        labels.assigned_user_id,
+        t.accounts.lastChange,
+      ]}
       row={(account) => {
         const owner = account.assigned_user_id && memberName(account.assigned_user_id);
         return (
@@ -59,7 +66,7 @@ export function AccountList() {
               </span>
             </th>
             <td>
-              <span className={`chip ${account.status}`}>{STATUSES[account.status]}</span>
+              <span className={`chip ${account.status}`}>{t.accounts.statuses[account.status]}</span>
             </td>
             <td>
               {owner ? (
@@ -68,27 +75,14 @@ export function AccountList() {
                   {owner}
                 </span>
               ) : (
-                "Sans responsable"
+                t.accounts.noOwner
               )}
             </td>
             <td className="muted">{moment(account.updated_at)}</td>
           </>
         );
       }}
-      texts={{
-        search: "Rechercher un nom",
-        create: "Nouveau compte",
-        archived: "Comptes archivés",
-        noneArchived: "Aucun compte archivé",
-        seeArchived: "Voir les comptes archivés",
-        seeAll: "Revenir aux comptes",
-        welcome: "Votre premier client vous attend",
-        welcomeHelp: "Ajoutez un compte pour commencer. Quelques informations suffisent.",
-        noMatch: "Aucun compte ne correspond",
-        noMatchHelp: "Essayez un autre nom, ou moins de filtres.",
-        one: "compte",
-        many: "comptes",
-      }}
+      texts={t.accounts.list}
     />
   );
 }

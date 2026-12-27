@@ -4,7 +4,8 @@ import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { Status } from "../../api/types/Status.ts";
 import { changedFields, describeCommon, type Line, rowOf } from "../records/changes.ts";
 import type { Words } from "../records/kind.ts";
-import { type AccountField, ACCOUNTS, STATUSES } from "./kind.ts";
+import { type AccountField, ACCOUNTS } from "./kind.ts";
+import { t } from "../../i18n/index.ts";
 
 /** Names of what is only known by its id. */
 export interface Names {
@@ -15,7 +16,7 @@ export interface Names {
 /** The values that are not shown as they are. */
 export function ownWords(member: Names["member"]) {
   return (key: AccountField, value: JsonValue) => {
-    if (key === "status") return STATUSES[value as Status];
+    if (key === "status") return t.accounts.statuses[value as Status];
     if (key === "assigned_user_id") return member(String(value));
     return undefined;
   };
@@ -31,15 +32,20 @@ export function describe(event: Event, words: Words<AccountField>, names: Names)
   };
   switch (event.kind) {
     case "account.address_added":
-      return address("a ajouté une adresse");
+      return address(t.accounts.addressAdded);
     case "account.address_updated":
-      return address("a modifié une adresse");
+      return address(t.accounts.addressUpdated);
     case "account.address_removed":
-      return address("a retiré une adresse");
+      return address(t.accounts.addressRemoved);
     case "account.updated": {
       const [only, ...others] = changedFields(ACCOUNTS, event, words);
       if (only?.key === "status" && others.length === 0) {
-        return { icon: "check", color: "green", verb: "a changé le statut", details: [only.text] };
+        return {
+          icon: "check",
+          color: "green",
+          verb: t.accounts.statusChanged,
+          details: [only.text],
+        };
       }
     }
   }

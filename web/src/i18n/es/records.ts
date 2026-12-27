@@ -1,0 +1,51 @@
+import type { Texts } from "../index.ts";
+import { plural } from "../words.ts";
+
+const records: Texts["records"] = {
+  record: "La ficha",
+  information: "Información",
+  propertiesOf: (tenant) => `Propiedades de ${tenant}`,
+  noProperties: "Ninguna por ahora.",
+  seeProperties: "Ver las propiedades",
+  saveRecord: "Guardar la ficha",
+
+  clearFilters: "Borrar los filtros",
+  pages: "Páginas",
+  page: (page, pages) => `Página ${page} de ${pages}`,
+  previous: "Anterior",
+  next: "Siguiente",
+  refineSearch: "Precise la búsqueda para ver los demás.",
+
+  asItWas: "La ficha tal como era",
+  backToToday: "Volver a hoy",
+  outOfList: "Esta ficha ya no aparece en la lista.",
+  archiveLocked: "Archivado restringido.",
+  toArchive: "Para archivar o restaurar",
+
+  history: "Historial",
+  seeAtThatTime: "Ver la ficha en ese momento",
+  seeOlder: "Ver cambios más antiguos",
+  created: "ha creado la ficha",
+  archived: "ha archivado la ficha",
+  restored: "ha restaurado la ficha",
+  updated: "ha modificado la ficha",
+  otherChange: "ha hecho un cambio",
+  byUpdate: "Una actualización del CRM",
+  bySupport: "El soporte del CRM",
+  empty: "vacío",
+  fieldChanged: "modificado",
+  contentChanged: "contenido modificado",
+  deletedProperty: "Una propiedad eliminada después",
+
+  changedMeanwhile: "Esta ficha ha cambiado mientras usted escribía",
+  changedBy: (people, several) =>
+    `${people} ${several ? "han" : "ha"} modificado esta ficha mientras usted escribía`,
+  changedByYouToo: "(usted también lo ha cambiado: se conservará lo que ha escrito)",
+  nothingSaved: "Lo que ha escrito se conserva; todavía no se ha guardado nada.",
+  mergeOne: "Tomar su cambio y conservar lo que he escrito",
+  mergeSeveral: "Tomar sus cambios y conservar lo que he escrito",
+  mergeFirst: "Tome primero los cambios indicados al principio de la página.",
+
+  items: (count) => plural(count, "elemento", "elementos"),
+};
+export default records;

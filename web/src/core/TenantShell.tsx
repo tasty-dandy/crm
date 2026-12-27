@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useParams } from "react-router";
 import { useToken } from "../api/session.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
@@ -14,6 +14,10 @@ import { TenantSignIn } from "./SignIn.tsx";
 import { basePath, usePlace } from "./site.ts";
 import { SignOutButton } from "./SignOutButton.tsx";
 import { CurrentTenant, isAllowed, useTenant } from "./tenant.ts";
+import { t } from "../i18n/index.ts";
+import { browserCulture, cultureIn } from "./culture.ts";
+import { LanguageChoice } from "./LanguageChoice.tsx";
+import { WithCulture } from "./WithCulture.tsx";
 
 /** Everything under the address of a tenant. */
 export function TenantShell({ modules }: { modules: ScreenModule[] }) {
@@ -22,7 +26,12 @@ export function TenantShell({ modules }: { modules: ScreenModule[] }) {
   const token = useToken();
   const slug = place.slug ?? params["slug"]!.toLowerCase();
   if (!place.slug && place.site.host) return <ToOwnAddress slug={slug} />;
-  return token ? <SignedIn slug={slug} modules={modules} /> : <TenantSignIn slug={slug} />;
+  if (token) return <SignedIn slug={slug} modules={modules} />;
+  return (
+    <WithCulture culture={browserCulture()}>
+      <TenantSignIn slug={slug} />
+    </WithCulture>
+  );
 }
 
 function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) {
@@ -37,60 +46,92 @@ function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) 
   );
   if (profile.error && !profile.data) {
     return (
-      <Entrance title="CRM" intro="Vos comptes clients, au même endroit.">
+      <Entrance title="CRM" intro={t.core.tagline}>
         <LoadFailure error={profile.error} retry={() => void profile.refetch()} />
       </Entrance>
     );
   }
   if (!user) return null;
-  if (!context) return <NoAccess slug={slug} />;
-  const menu = allowedMenu(modules, context.tenant);
+  if (!context) {
+    return (
+      <WithCulture culture={browserCulture()}>
+        <NoAccess slug={slug} />
+      </WithCulture>
+    );
+  }
   return (
     <CurrentTenant value={context}>
-      <div className="shell">
-        <nav aria-label="Menu principal">
-          <GeneralLink
-            page="/?choix"
-            className="tenant"
-            label={`${context.tenant.name}, changer d'entreprise`}
-          >
-            <span aria-hidden="true" className="tile round small ink">
-              {context.tenant.name.charAt(0).toUpperCase()}
-            </span>
-            <span className="grow">{context.tenant.name}</span>
-            <Icon name="down" />
-          </GeneralLink>
-          <div className="menu">
-            {menu.map((item) => (
-              <NavLink key={item.path} to={`${base}/${item.path}`}>
-                <IconTile icon={item.icon} color={item.color} />
-                {item.label}
-              </NavLink>
-            ))}
-          </div>
-          <div className="person">
-            <Avatar name={user.name} size="medium" />
-            <span className="lines">
-              <strong>{user.name}</strong>
-              <SignOutButton />
-            </span>
-          </div>
-        </nav>
-        {/* Nothing of a tenant stays on screen when going to another one. */}
-        <main key={context.tenant.id}>
-          <Modules value={modules}>
-            <Outlet />
-          </Modules>
-        </main>
-      </div>
+      {/* Nothing of a tenant stays on screen when going to another one. */}
+      <Shell key={context.tenant.id} modules={modules} />
     </CurrentTenant>
   );
 }
 
-const SETTINGS: MenuItem = { path: "reglages", label: "Réglages", icon: "gear", color: "teal" };
+function Shell({ modules }: { modules: ScreenModule[] }) {
+  const { tenant } = useTenant();
+  // Changing it reloads the page: what is being typed is never lost without a word.
+  const [shown] = useState(() => ({
+    culture: cultureIn(tenant, navigator.languages),
+    reference: tenant.culture,
+  }));
+  return (
+    <WithCulture {...shown}>
+      <Frame modules={modules} />
+    </WithCulture>
+  );
+}
+
+function Frame({ modules }: { modules: ScreenModule[] }) {
+  const { tenant, user, path } = useTenant();
+  return (
+    <div className="shell">
+      <nav aria-label={t.core.mainMenu}>
+        <GeneralLink
+          page="/?choix"
+          className="tenant"
+          label={t.core.changeTenant(tenant.name)}
+        >
+          <span aria-hidden="true" className="tile round small ink">
+            {tenant.name.charAt(0).toUpperCase()}
+          </span>
+          <span className="grow">{tenant.name}</span>
+          <Icon name="down" />
+        </GeneralLink>
+        <div className="menu">
+          {allowedMenu(modules, tenant).map((item) => (
+            <NavLink key={item.path} to={path(item.path)}>
+              <IconTile icon={item.icon} color={item.color} />
+              {item.label}
+            </NavLink>
+          ))}
+        </div>
+        <LanguageChoice />
+        <div className="person">
+          <Avatar name={user.name} size="medium" />
+          <span className="lines">
+            <strong>{user.name}</strong>
+            <SignOutButton />
+          </span>
+        </div>
+      </nav>
+      <main>
+        <Modules value={modules}>
+          <Outlet />
+        </Modules>
+      </main>
+    </div>
+  );
+}
+
+const settings = (): MenuItem => ({
+  path: "reglages",
+  label: t.core.settings,
+  icon: "gear",
+  color: "teal",
+});
 
 function allowedMenu(modules: ScreenModule[], tenant: TenantAccess): MenuItem[] {
-  return [...modules.flatMap((module) => module.menu), ...(tenant.is_admin ? [SETTINGS] : [])].filter(
+  return [...modules.flatMap((module) => module.menu()), ...(tenant.is_admin ? [settings()] : [])].filter(
     ({ permission }) => !permission || isAllowed(tenant, permission),
   );
 }
@@ -103,18 +144,18 @@ export function FirstPage({ modules }: { modules: ScreenModule[] }) {
 }
 
 function NoAccess({ slug }: { slug: string }) {
-  usePageTitle("Accès impossible");
+  usePageTitle(t.core.noAccess);
   // Their company may have changed of address since.
   const page = useQuery(signInPageQuery(slug));
   if (page.isPending) return null;
   if (page.data && page.data.slug !== slug) return <Moved from={slug} to={page.data.slug} />;
   return (
-    <Entrance title="Accès impossible" intro="Votre connexion n'ouvre pas cette entreprise.">
+    <Entrance title={t.core.noAccess} intro={t.core.noAccessIntro}>
       <div className="stack tight">
-        <p>Demandez une invitation à son administrateur, ou connectez-vous autrement.</p>
+        <p>{t.core.noAccessHelp}</p>
         <div className="row apart">
-          <GeneralLink page="/?choix">Voir mes entreprises</GeneralLink>
-          <SignOutButton label="Se connecter autrement" />
+          <GeneralLink page="/?choix">{t.core.seeMyTenants}</GeneralLink>
+          <SignOutButton label={t.core.signInOtherwise} />
         </div>
       </div>
     </Entrance>
@@ -122,13 +163,13 @@ function NoAccess({ slug }: { slug: string }) {
 }
 
 export function UnknownPage() {
-  usePageTitle("Page introuvable");
+  usePageTitle(t.core.unknownPage);
   const { path } = useTenant();
   return (
     <div className="card centered">
       <LetterTile name="?" color="purple" size="large" />
-      <h2>Cette page n'existe pas</h2>
-      <Link to={path("")}>Revenir à l'accueil</Link>
+      <h2>{t.core.unknownPageTitle}</h2>
+      <Link to={path("")}>{t.core.backHome}</Link>
     </div>
   );
 }

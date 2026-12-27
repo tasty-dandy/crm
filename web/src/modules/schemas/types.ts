@@ -1,34 +1,38 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { FieldType } from "../../api/types/FieldType.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 import type { Color } from "../../ui/tiles.tsx";
 import { nestedFields } from "./values.ts";
 
-export const TYPES: Record<FieldType, { label: string; sign: string; color: Color }> = {
-  text: { label: "Texte", sign: "Aa", color: "teal" },
-  number: { label: "Nombre", sign: "N°", color: "blue" },
-  date: { label: "Date", sign: "31", color: "green" },
-  boolean: { label: "Oui ou non", sign: "✓", color: "orange" },
-  choice: { label: "Choix dans une liste", sign: "A/B", color: "pink" },
-  object: { label: "Groupe de champs", sign: "{ }", color: "purple" },
+export const TYPES: Record<FieldType, { sign: string; color: Color }> = {
+  text: { sign: "Aa", color: "teal" },
+  number: { sign: "12", color: "blue" },
+  date: { sign: "31", color: "green" },
+  boolean: { sign: "✓", color: "orange" },
+  choice: { sign: "A/B", color: "pink" },
+  object: { sign: "{ }", color: "purple" },
 };
+
+export function typeOptions() {
+  return (Object.keys(TYPES) as FieldType[]).map((type) => ({
+    value: type,
+    label: t.schemas.types[type],
+  }));
+}
 
 export function typeText(field: Field, schemas: SchemaDetail[]): string {
   if (field.type === "object") {
-    const labels = nestedFields(field, schemas)
+    const names = nestedFields(field, schemas)
       .filter((nested) => !nested.archived_at)
-      .map((nested) => nested.label);
-    return `${field.multiple ? "Groupe répétable" : "Groupe"} : ${labels.join(", ") || "aucun champ"}`;
+      .map((nested) => named(nested.labels));
+    const text = names.join(", ") || t.schemas.noField;
+    return field.multiple ? t.schemas.repeatedGroup(text) : t.schemas.group(text);
   }
   const text =
-    field.type === "choice" ? `Choix : ${field.options.join(", ")}` : TYPES[field.type].label;
-  return field.multiple ? `${text} (plusieurs valeurs)` : text;
-}
-
-/** One choice per line. */
-export function choicesOf(text: string): string[] {
-  return text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
+    field.type === "choice"
+      ? t.schemas.choices(field.options.map(({ labels }) => named(labels)).join(", "))
+      : t.schemas.types[field.type];
+  return field.multiple ? t.schemas.severalValues(text) : text;
 }

@@ -12,7 +12,6 @@ import {
   ErrorNote,
   LoadFailure,
   Loading,
-  problemOf,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
@@ -25,6 +24,8 @@ import { Leave } from "./relay.tsx";
 import { AnySignIn } from "./SignIn.tsx";
 import { SignOutButton } from "./SignOutButton.tsx";
 import { usePlace } from "./site.ts";
+import { t } from "../i18n/index.ts";
+import { problemOf } from "../i18n/messages.ts";
 
 /** What concerns the whole CRM. Only at the general address, which always works. */
 export function Administration() {
@@ -40,7 +41,7 @@ function SignedIn() {
   const profile = useQuery(profileQuery);
   if (profile.error && !profile.data) {
     return (
-      <Entrance title="Administration" intro="Les réglages communs à toutes les entreprises.">
+      <Entrance title={t.core.administration} intro={t.core.administrationIntro}>
         <LoadFailure error={profile.error} retry={() => void profile.refetch()} />
       </Entrance>
     );
@@ -50,19 +51,19 @@ function SignedIn() {
 }
 
 function Refused() {
-  usePageTitle("Accès impossible");
+  usePageTitle(t.core.noAccess);
   return (
-    <Entrance title="Accès impossible" intro="Cette page est réservée à l'administrateur du CRM.">
+    <Entrance title={t.core.noAccess} intro={t.core.administrationRefused}>
       <div className="row apart">
-        <Link to="/?choix">Voir mes entreprises</Link>
-        <SignOutButton label="Se connecter autrement" />
+        <Link to="/?choix">{t.core.seeMyTenants}</Link>
+        <SignOutButton label={t.core.signInOtherwise} />
       </div>
     </Entrance>
   );
 }
 
 function Shell({ profile: { user } }: { profile: Profile }) {
-  usePageTitle("Adresse du site");
+  usePageTitle(t.core.siteAddress);
   const settings = useQuery({
     queryKey: ["site-settings"],
     queryFn: () => request<SiteSettings>("GET", "/auth/site/settings"),
@@ -71,22 +72,22 @@ function Shell({ profile: { user } }: { profile: Profile }) {
   });
   return (
     <div className="shell">
-      <nav aria-label="Administration">
+      <nav aria-label={t.core.administration}>
         <div className="tenant">
           <span className="tile round small ink">
             <Icon name="gear" />
           </span>
-          <span className="grow">Administration</span>
+          <span className="grow">{t.core.administration}</span>
         </div>
         <div className="menu">
           <Link to="/administration" aria-current="page">
             <IconTile icon="globe" color="teal" />
-            Adresse du site
+            {t.core.siteAddress}
           </Link>
         </div>
         <Link className="back" to="/?choix">
           <Icon name="left" />
-          Mes entreprises
+          {t.core.myTenants}
         </Link>
         <div className="person">
           <Avatar name={user.name} size="medium" />
@@ -100,7 +101,7 @@ function Shell({ profile: { user } }: { profile: Profile }) {
         <div className="stack">
           <div className="page-title">
             <IconTile icon="globe" color="teal" size="large" />
-            <h1>Adresse du site</h1>
+            <h1>{t.core.siteAddress}</h1>
           </div>
           {settings.data ? (
             <SiteForm saved={settings.data} />
@@ -150,7 +151,7 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
     >
       {dialog}
       <TextInput
-        label="Host"
+        label={t.core.host}
         placeholder="yoops.org"
         autoCapitalize="none"
         spellCheck={false}
@@ -158,28 +159,26 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
         onChange={setHost}
         error={problems.host}
         help={
-          example
-            ? `Commun à toutes les entreprises. Chacune a son adresse devant : norelia.${example}, atelier-brun.${example}.`
-            : `Commun à toutes les entreprises. Sans host, leur adresse est ${general}/norelia.`
+          example ? t.core.hostHelp(example) : t.core.noHostHelp(general)
         }
       />
       <TextInput
-        label="Noms déjà utilisés par d'autres sites"
+        label={t.core.reservedNames}
         optional
         autoCapitalize="none"
         spellCheck={false}
         value={names}
         onChange={setNames}
         error={problems.names}
-        help="Séparés par des virgules. Aucune entreprise ne pourra les prendre."
+        help={t.core.reservedNamesHelp}
       />
       {!problems.host && !problems.names && <ErrorNote error={save.error} />}
       {save.isSuccess && !changed && (
-        <output className="banner good">Réglages enregistrés.</output>
+        <output className="banner good">{t.core.settingsSaved}</output>
       )}
       <div className="row">
         <Button type="submit" primary busy={save.isPending} idle={!changed}>
-          Enregistrer
+          {t.common.save}
         </Button>
         <Button
           idle={!changed}
@@ -189,7 +188,7 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
             save.reset();
           }}
         >
-          Annuler
+          {t.common.cancel}
         </Button>
       </div>
     </form>

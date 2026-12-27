@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { ApiError, request } from "../api/client.ts";
+import { request } from "../api/client.ts";
+import { ApiError } from "../api/error.ts";
 import { openSession } from "../api/session.ts";
 import type { Finished } from "../api/types/Finished.ts";
 import type { FinishInput } from "../api/types/FinishInput.ts";
@@ -16,6 +17,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { profileQuery } from "./queries.ts";
 import { basePath, usePlace } from "./site.ts";
+import { t } from "../i18n/index.ts";
 
 /** What this tab remembers while the person is at the provider. */
 interface PendingFlow {
@@ -34,7 +36,8 @@ function pendingFlow(): PendingFlow | null {
 
 interface Props {
   page: SignInPage;
-  verb: string;
+  /** Text of a button, with the name of the provider. */
+  verb: (provider: string) => string;
   invitation?: string;
 }
 
@@ -59,11 +62,11 @@ export function ProviderButtons({ page, verb, invitation }: Props) {
   if (page.providers.length === 0) return null;
   return (
     <div className="stack tight">
-      <span className="or">ou</span>
+      <span className="or">{t.core.or}</span>
       {page.providers.map((provider) => (
         <Button key={provider.id} busy={start.isPending} onClick={() => start.mutate(provider.id)}>
           <Icon name="key" />
-          {verb} {provider.name}
+          {verb(provider.name)}
         </Button>
       ))}
       <ErrorNote error={start.error} />
@@ -73,7 +76,7 @@ export function ProviderButtons({ page, verb, invitation }: Props) {
 
 /** Page where providers send people back, always at the general address. */
 export function ProviderReturn() {
-  usePageTitle("Connexion");
+  usePageTitle(t.core.signIn);
   const { providerId } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -99,7 +102,7 @@ export function ProviderReturn() {
         }
       }
       if (params.has("error") || !state || !code || !flowToken || !providerId) {
-        throw new ApiError(400, "La connexion n'a pas abouti. Recommencez.");
+        throw new ApiError(400, "unfinished");
       }
       const body: FinishInput = { provider_id: providerId, state, code, flow_token: flowToken };
       return request<Finished>("POST", "/auth/oidc/finish", { body });
@@ -124,11 +127,11 @@ export function ProviderReturn() {
   }, [finish.data]);
 
   return (
-    <Entrance title="Connexion" intro="Encore un instant.">
+    <Entrance title={t.core.signIn} intro={t.core.oneMoment}>
       {finish.error ? (
         <div className="stack">
           <ErrorNote error={finish.error} />
-          <Link to={from}>Revenir à la connexion</Link>
+          <Link to={from}>{t.core.backToSignIn}</Link>
         </div>
       ) : (
         <Loading />

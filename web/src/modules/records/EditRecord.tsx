@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { ApiError } from "../../api/client.ts";
+import { ApiError } from "../../api/error.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -13,7 +13,6 @@ import {
   LoadFailure,
   Loading,
   LockNote,
-  problemOf,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
@@ -26,6 +25,9 @@ import { draftOf, inputOf, isTouched, merge, type RecordDraft } from "./form.ts"
 import { type AnyRecord, propertiesOf, type RecordKind, type Words, writeOf } from "./kind.ts";
 import { useRecord, useSave } from "./queries.ts";
 import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
+import { t } from "../../i18n/index.ts";
+import { problemOf } from "../../i18n/messages.ts";
+import { list } from "../../ui/format.ts";
 
 /** What the own fields of a record are drawn with. */
 export interface FormTools<Key extends string, Detail> {
@@ -59,7 +61,7 @@ export function EditRecord<Key extends string, Detail extends AnyRecord>(
   return (
     <div className="stack">
       <BackLink to={path(`${kind.path}/${id}`)}>
-        {record.data ? nameOf(record.data) : "La fiche"}
+        {record.data ? nameOf(record.data) : t.records.record}
       </BackLink>
       <div className="page-title">
         <IconTile icon={kind.icon} color={kind.color} size="large" />
@@ -166,8 +168,8 @@ function Form<Key extends string, Detail extends AnyRecord>({
       }}
     >
       {locked && (
-        <LockNote title="Lecture seule.">
-          {kind.texts.readOnly}, demandez l'accès à un administrateur de {tenant.name}.
+        <LockNote title={t.common.readOnly}>
+          {t.common.askAccess(kind.texts.toEdit, tenant.name)}
         </LockNote>
       )}
       {conflict && (
@@ -189,12 +191,12 @@ function Form<Key extends string, Detail extends AnyRecord>({
         />
       )}
       <section className="card stack">
-        <h2>Informations</h2>
+        <h2>{t.records.information}</h2>
         {children({ base, draft, set, text, problem })}
       </section>
       {fields.some((field) => !field.archived_at) && (
         <section className="card stack">
-          <h2>Propriétés de {tenant.name}</h2>
+          <h2>{t.records.propertiesOf(tenant.name)}</h2>
           <ExtendedInput
             fields={fields}
             drafts={draft.extended}
@@ -207,12 +209,12 @@ function Form<Key extends string, Detail extends AnyRecord>({
       )}
       {!clash && <Refusal kind={kind} error={save.error} fields={fields} />}
       <ErrorNote error={compare.error} />
-      {conflict && <p>Reprenez d'abord les changements signalés en haut de la page.</p>}
+      {conflict && <p>{t.records.mergeFirst}</p>}
       <div className="row">
         <Button type="submit" primary locked={locked} idle={conflict !== null} busy={busy}>
-          Enregistrer la fiche
+          {t.records.saveRecord}
         </Button>
-        <LinkButton to={path(`${kind.path}/${id}`)}>Annuler</LinkButton>
+        <LinkButton to={path(`${kind.path}/${id}`)}>{t.common.cancel}</LinkButton>
       </div>
       {unsaved.dialog}
     </form>
@@ -232,11 +234,10 @@ function ConflictNote({
   wasArchived: boolean;
   onMerge: () => void;
 }) {
-  const who = new Intl.ListFormat("fr-FR").format(authors);
   const title =
     authors.length === 0
-      ? "Cette fiche a changé pendant que vous écriviez"
-      : `${who} ${authors.length > 1 ? "ont" : "a"} modifié cette fiche pendant que vous écriviez`;
+      ? t.records.changedMeanwhile
+      : t.records.changedBy(list(authors), authors.length > 1);
   return (
     // Brought into view: the button pressed is at the other end of the page.
     <div
@@ -252,17 +253,17 @@ function ConflictNote({
           )}
           {lines.map((line) => (
             <li key={line.key}>
-              {line.label} : {line.text}
-              {line.touched && " (vous l'avez changé aussi : votre saisie sera gardée)"}
+              {line.label}
+              {t.common.colon}
+              {line.text}
+              {line.touched && ` ${t.records.changedByYouToo}`}
             </li>
           ))}
         </ul>
-        <p>Votre saisie est conservée, rien n'est encore enregistré.</p>
+        <p>{t.records.nothingSaved}</p>
       </div>
       <Button onClick={onMerge}>
-        {authors.length > 1
-          ? "Reprendre leurs changements et garder ma saisie"
-          : "Reprendre son changement et garder ma saisie"}
+        {authors.length > 1 ? t.records.mergeSeveral : t.records.mergeOne}
       </Button>
     </div>
   );

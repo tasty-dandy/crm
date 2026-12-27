@@ -1,7 +1,8 @@
 import { useMemo } from "react";
-import { createBrowserRouter, Navigate } from "react-router";
+import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { Administration, ToAdministration } from "./core/Administration.tsx";
+import { browserCulture } from "./core/culture.ts";
 import { Home } from "./core/Home.tsx";
 import { Invitation } from "./core/Invitation.tsx";
 import { ProviderReturn } from "./core/oidc.tsx";
@@ -9,6 +10,7 @@ import { Relay } from "./core/relay.tsx";
 import { usePlace } from "./core/site.ts";
 import { TenantSettings } from "./core/TenantSettings.tsx";
 import { FirstPage, TenantShell, UnknownPage } from "./core/TenantShell.tsx";
+import { WithCulture } from "./core/WithCulture.tsx";
 import { modules } from "./modules/index.ts";
 
 const tenantPages = {
@@ -25,22 +27,35 @@ const everywhere = [
   { path: "/invitation", element: <Invitation /> },
   { path: "/relais", element: <Relay /> },
 ];
-const generalAddress = [
-  ...everywhere,
-  { path: "/", element: <Home /> },
-  { path: "/connexion", element: <Home /> },
-  { path: "/administration", element: <Administration /> },
+/** Outside a tenant, in the language of the browser. */
+const inBrowserCulture = (children: RouteObject[]): RouteObject => ({
+  element: (
+    <WithCulture culture={browserCulture()}>
+      <Outlet />
+    </WithCulture>
+  ),
+  children,
+});
+const generalAddress = () => [
+  inBrowserCulture([
+    ...everywhere,
+    { path: "/", element: <Home /> },
+    { path: "/connexion", element: <Home /> },
+    { path: "/administration", element: <Administration /> },
+  ]),
   { path: "/:slug", ...tenantPages },
 ];
-const ownAddress = [
-  ...everywhere,
-  { path: "/connexion", element: <Navigate to="/" replace /> },
-  { path: "/administration", element: <ToAdministration /> },
+const ownAddress = () => [
+  inBrowserCulture([
+    ...everywhere,
+    { path: "/connexion", element: <Navigate to="/" replace /> },
+    { path: "/administration", element: <ToAdministration /> },
+  ]),
   { path: "/", ...tenantPages },
 ];
 
 export function Screens() {
   const own = usePlace().slug !== null;
-  const router = useMemo(() => createBrowserRouter(own ? ownAddress : generalAddress), [own]);
+  const router = useMemo(() => createBrowserRouter(own ? ownAddress() : generalAddress()), [own]);
   return <RouterProvider router={router} />;
 }

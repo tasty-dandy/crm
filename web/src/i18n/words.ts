@@ -1,0 +1,57 @@
+/** What the texts of every language are made with. */
+import type { AccountsReason } from "../api/types/AccountsReason.ts";
+import type { PERMISSIONS } from "../api/types/catalogue.ts";
+import type { ContactsReason } from "../api/types/ContactsReason.ts";
+import type { ErrorCode } from "../api/types/ErrorCode.ts";
+import type { KernelReason } from "../api/types/KernelReason.ts";
+import type { SchemasReason } from "../api/types/SchemasReason.ts";
+import { culture, perCulture } from "./index.ts";
+
+const numbers = perCulture((of) => new Intl.NumberFormat(of, { maximumFractionDigits: 20 }));
+const plurals = perCulture((of) => new Intl.PluralRules(of));
+
+export function number(value: number): string {
+  return numbers().format(value);
+}
+
+/** The languages here only tell one from several. */
+export function plural(count: number, one: string, several: string): string {
+  return `${number(count)} ${plurals().select(count) === "one" ? one : several}`;
+}
+
+/** Why the server refuses something. */
+export type Reason = KernelReason | SchemasReason | AccountsReason | ContactsReason;
+
+type Details<Name> = Omit<Extract<Reason, { reason: Name }>, "reason">;
+
+/** A text for each reason, made with its details when it has some. */
+export type ReasonTexts = {
+  [Name in Reason["reason"]]: keyof Details<Name> extends never
+    ? string
+    : (details: Details<Name>) => string;
+};
+
+/** What went wrong, when the server gives no reason or did not answer. */
+export type Failure = ErrorCode | "unreachable" | "unreadable" | "unfinished";
+export type FailureTexts = Record<Failure, string>;
+
+/** Those of the blocks, then those of the kernel. */
+export type PermissionTexts = Record<
+  (typeof PERMISSIONS)[number] | "admin" | "member" | "create_tenants" | "manage_site",
+  string
+>;
+
+const capital = (text: string) => text.charAt(0).toLocaleUpperCase(culture) + text.slice(1);
+
+/** « Français (France) », each in its own language. */
+export function cultureName(of: string): string {
+  const names = new Intl.DisplayNames(of, { type: "language", languageDisplay: "standard" });
+  return capital(names.of(of) ?? of);
+}
+
+const languages = perCulture((of) => new Intl.DisplayNames(of, { type: "language" }));
+
+/** Name of a language, in the current one. */
+export function languageName(language: string): string {
+  return languages().of(language) ?? language;
+}

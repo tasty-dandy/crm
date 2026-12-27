@@ -1,6 +1,9 @@
+import { t } from "../../i18n/index.ts";
+import { columnNames } from "../../i18n/names.ts";
 import type { RecordKind } from "../records/kind.ts";
 
-export type ContactField = "first_name" | "last_name" | "email" | "phone" | "mobile";
+const FIELDS = ["first_name", "last_name", "email", "phone", "mobile"] as const;
+export type ContactField = (typeof FIELDS)[number];
 
 export const CONTACTS: RecordKind<ContactField> = {
   name: "contacts",
@@ -9,27 +12,18 @@ export const CONTACTS: RecordKind<ContactField> = {
   path: "contacts",
   icon: "person",
   color: "pink",
-  labels: {
-    first_name: "Prénom",
-    last_name: "Nom",
-    email: "E-mail",
-    phone: "Téléphone",
-    mobile: "Mobile",
+  fields: FIELDS,
+  get labels() {
+    return columnNames("contacts", FIELDS);
   },
   required: ["last_name"],
-  texts: {
-    all: "Contacts",
-    edit: "Modifier le contact",
-    readOnly: "Pour modifier les contacts",
-    archived: "Contact archivé.",
-    nowArchived: "Le contact est maintenant archivé.",
-    nowRestored: "Le contact est restauré.",
-    unknown: "Contact introuvable",
-    unknownHelp: "Vérifiez l'adresse, ou cherchez le contact dans la liste.",
+  get texts() {
+    return t.contacts.kind;
   },
 };
 
-export const JOB_TITLE = "Fonction";
+/** What someone does in an account. */
+export const jobTitleLabel = () => columnNames("contacts", ["job_title"]).job_title;
 
 /** Input types of its fields: a phone shows the right keyboard. */
 export const INPUT_TYPES: Record<ContactField, string> = {

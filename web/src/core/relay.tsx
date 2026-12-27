@@ -21,6 +21,7 @@ import { Loading, usePageTitle } from "../ui/controls.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { useOpenSession } from "./SignIn.tsx";
 import { type Place, tenantOrigin, usePlace } from "./site.ts";
+import { t } from "../i18n/index.ts";
 
 const KEY = "crm.relais";
 const PATH = "/relais";
@@ -86,11 +87,11 @@ async function ask(place: Place, from: string, page: string): Promise<boolean> {
 
 /** Both ends of the way: gives the session of this address, or receives one. */
 export function Relay() {
-  usePageTitle("Connexion");
+  usePageTitle(t.core.signIn);
   const [params] = useSearchParams();
   const challenge = params.get("defi");
   return (
-    <Entrance title="Connexion" intro="Encore un instant.">
+    <Entrance title={t.core.signIn} intro={t.core.oneMoment}>
       {challenge ? <Give challenge={challenge} to={params.get("vers")} /> : <Receive />}
       <Loading />
     </Entrance>
