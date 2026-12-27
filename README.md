@@ -210,7 +210,7 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 |---|---|---|
 | Branche livrée | `dev` | `main` |
 | Stack | `crm-dev` | `crm-uat` |
-| Réglages | `deploy/komodo/crm.toml` | `deploy/komodo/crm-uat.toml` |
+| Réglages | `deploy/komodo/dev.toml` | `deploy/komodo/uat.toml` |
 | Port sur le serveur | 8530 | 8540 |
 
 Un push sur une de ces branches suffit : GitHub construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer. La base se met à jour toute seule au démarrage.
