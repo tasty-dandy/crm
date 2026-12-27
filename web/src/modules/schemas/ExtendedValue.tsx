@@ -1,0 +1,76 @@
+import type { Field } from "../../api/types/Field.ts";
+import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
+import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import { isObject, nestedFields, type Values, valueText } from "./values.ts";
+
+interface Props {
+  fields: Field[];
+  values: Values;
+  schemas: SchemaDetail[];
+}
+
+/** The properties of a record. Archived ones only show if they have a value. */
+export function ExtendedValues({ fields, values, schemas }: Props) {
+  return (
+    <dl className="facts">
+      {fields
+        .filter((field) => !field.archived_at || values[field.key] !== undefined)
+        .map((field) => (
+          <div key={field.id} className={field.type === "object" ? "full" : undefined}>
+            <dt>{field.label}</dt>
+            <dd>
+              <Value field={field} value={values[field.key]} schemas={schemas} />
+            </dd>
+          </div>
+        ))}
+    </dl>
+  );
+}
+
+function Value({
+  field,
+  value,
+  schemas,
+}: {
+  field: Field;
+  value: JsonValue | undefined;
+  schemas: SchemaDetail[];
+}) {
+  if (value === undefined || value === null) return <span className="plain muted">Non renseigné</span>;
+  if (field.type !== "object") return <span className="pre">{valueText(field, value, schemas)}</span>;
+  const rows = (Array.isArray(value) ? value : [value]).filter(isObject);
+  const columns = nestedFields(field, schemas).filter(
+    (nested) => !nested.archived_at || rows.some((row) => row[nested.key] !== undefined),
+  );
+  return (
+    <div className="inner-table plain">
+      <table>
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th key={column.id} scope="col">
+                {column.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            // Never reordered here, and without any identity of their own.
+            // oxlint-disable-next-line react/no-array-index-key
+            <tr key={index}>
+              {columns.map((column) => {
+                const cell = row[column.key];
+                return (
+                  <td key={column.id} className="pre">
+                    {cell === undefined ? "–" : valueText(column, cell, schemas)}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

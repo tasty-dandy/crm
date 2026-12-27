@@ -2,9 +2,11 @@ use chrono::{DateTime, Utc};
 use crm_kernel::text::required;
 use crm_kernel::{Error, Result};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
 pub struct Schema {
     pub id: Uuid,
     /// Type of record it extends; none for a structure nested in others.
@@ -14,15 +16,17 @@ pub struct Schema {
     pub archived_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export)]
 pub struct SchemaInput {
     pub name: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
+#[ts(export)]
 pub enum FieldType {
     Text,
     Number,
@@ -35,7 +39,8 @@ pub enum FieldType {
     Object,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
 pub struct Field {
     pub id: Uuid,
     pub schema_id: Uuid,
@@ -55,8 +60,9 @@ pub struct Field {
     pub archived_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export)]
 pub struct FieldInput {
     pub key: String,
     pub label: String,
@@ -99,8 +105,9 @@ impl FieldInput {
 
 /// What may change once a field exists. Its key, type and structure may not:
 /// the values already stored would lose their meaning.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export)]
 pub struct FieldUpdate {
     pub label: String,
     pub required: bool,

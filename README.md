@@ -11,12 +11,19 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/accounts` | Les sociétés clientes : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
-| `crates/app` | Le programme `crm`, qui assemble le tout |
+| `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
+| `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
 
 ## Démarrer
 
+Il faut Rust, Node.js 22 et Docker.
+
 ```bash
-docker compose up -d
+docker compose -f compose.dev.yaml up -d
+```
+
+```bash
+(cd web && npm ci && npm run build)
 ```
 
 ```bash
@@ -35,7 +42,11 @@ cargo run -- invite-admin <id-affiché> vous@exemple.fr
 cargo run -- serve
 ```
 
-La base se met à jour toute seule au démarrage. L'invitation affichée sert à créer votre compte, avec `POST /api/auth/invitation`.
+La base se met à jour toute seule au démarrage. `invite-admin` affiche une adresse : l'ouvrir sur http://127.0.0.1:3000 pour créer votre compte.
+
+Pour installer le CRM ailleurs, `cargo build --release` donne un seul fichier, `target/release/crm`, qui contient aussi les écrans.
+
+Chaque entreprise a un nom court dans l'adresse, par exemple `/norelia`. Il est tiré de son nom, ou choisi avec `--slug`. `set-slug <entreprise> <nom-court>` le change ; l'ancienne adresse ne marche alors plus.
 
 Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entreprise> <jeton>` pour relier un autre logiciel, `reset-password <e-mail>` pour quelqu'un qui a perdu son mot de passe.
 
@@ -52,6 +63,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 |---|---|
 | `POST /api/auth/login` | Se connecter : `email`, `password`. Donne le jeton (7 jours) et la liste des entreprises |
 | `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel |
+| `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |
 | `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
 | `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |
 | `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un accès : `role_id`, `active` |
@@ -86,7 +98,7 @@ Appels pour se connecter :
 
 | Appel | Effet |
 |---|---|
-| `GET /api/auth/providers?tenant_id=…` | Services proposés par l'entreprise |
+| `GET /api/auth/tenants/{nom-court}` | Page de connexion d'une entreprise, sans jeton : `id`, `name` et services proposés (`providers`) |
 | `POST /api/auth/oidc/start` | Commencer : `tenant_id`, `provider_id`, et `invitation` pour rejoindre l'entreprise. Donne l'adresse où envoyer la personne et un `flow_token` à garder dans le navigateur |
 | `POST /api/auth/oidc/link` | Lier un service à son compte, une fois connecté : `tenant_id`, `provider_id` |
 | `POST /api/auth/oidc/finish` | Terminer, au retour sur `/connexion/<provider_id>` : `provider_id`, `state`, `code`, `flow_token` |
@@ -108,7 +120,7 @@ Une entreprise pourrait déclarer un service malveillant, qui se ferait passer p
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
-| `GET /api/accounts/{id}/history` | 100 derniers changements, avec chaque ligne avant et après |
+| `GET /api/accounts/{id}/history` | Derniers changements, avec chaque ligne avant et après. `limit` : 100 au plus. `before` : ceux qui précèdent cet événement |
 | `POST /api/accounts/{id}/addresses` | Ajouter une adresse (`billing`, `shipping`, `other`) |
 | `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
 
@@ -128,10 +140,11 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | Appel | Effet |
 |---|---|
 | `PUT /api/accounts/schema` | Obtenir le schéma des sociétés, créé au premier appel |
-| `GET`, `POST /api/schemas` | Lister (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
+| `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
 | `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `label`, `type`, `multiple`, `required`, `options`, `nested_schema_id`, `position` |
 | `PUT /api/schemas/{id}/fields/{id}` | Modifier `label`, `required`, `options`, `position` |
+| `PUT /api/schemas/{id}/order` | Ranger les propriétés : la liste de leurs identifiants, dans l'ordre voulu |
 | `POST …/archive`, `…/restore` | Archiver, restaurer un schéma ou une propriété |
 
 Types : `text`, `number`, `boolean`, `date`, `choice` (parmi `options`) et `object` (une structure décrite par un autre schéma). Avec `multiple`, la valeur est une liste.
@@ -143,6 +156,7 @@ Une société donne ses valeurs dans `extended` :
   "extended": { "effectif": 120, "sites": [{ "ville": "Lyon" }] } }
 ```
 
+- Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville : obligatoire`.
 - La clé, le type et la structure d'une propriété ne changent plus après sa création. Pour en changer, archiver la propriété et en créer une autre.
 - Archiver une propriété la masque sans perdre ses valeurs.
 - Si un schéma évolue, les valeurs déjà enregistrées restent acceptées tant qu'on ne les modifie pas. Une propriété devenue obligatoire est demandée à la prochaine modification de la fiche.
@@ -178,10 +192,46 @@ Règles à respecter :
 - **Anciennes versions** : une colonne ajoutée plus tard est absente des historiques plus anciens, le code qui les relit doit l'accepter.
 - **Migrations** : ne jamais modifier une migration déjà livrée, en ajouter une nouvelle. Pour changer des données, appeler d'abord `kernel.migrate_as_tenant` pour chaque entreprise.
 
+### Ses écrans
+
+1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, et ses adresses.
+2. L'ajouter à la liste de `web/src/modules/index.ts`.
+
+- **Types** : ajouter `#[derive(ts_rs::TS)]` et `#[ts(export)]` aux données échangées. `cargo test` écrit leurs types TypeScript dans `web/src/api/types`, à enregistrer avec le reste. L'intégration continue refuse des types qui ne sont plus à jour.
+- **Changements** : passer par `useAction`, qui ignore un double clic.
+- **Sans le droit** : un bouton reste visible, avec `locked`.
+- **Propriétés personnalisées** : `ExtendedInput` et `ExtendedValues`, dans `modules/schemas`, les affichent pour n'importe quel module.
+
+Pendant le développement, `npm run dev` dans `web/` recharge les écrans à chaque modification, avec `cargo run -- serve` à côté.
+
+## Livraison sur Komodo
+
+| | dev | uat |
+|---|---|---|
+| Branche livrée | `dev` | `main` |
+| Stack | `crm-dev` | `crm-uat` |
+| Réglages | `deploy/komodo/crm.toml` | `deploy/komodo/crm-uat.toml` |
+| Port sur le serveur | 8530 | 8540 |
+
+Un push sur une de ces branches suffit : GitHub construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer. La base se met à jour toute seule au démarrage.
+
+- **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change.
+- **Première entreprise** : dans le terminal du conteneur `app`, `crm create-tenant "Mon entreprise"`, puis `crm invite-admin <id-affiché> vous@exemple.fr`.
+- **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
+- **Compte de la base** : le CRM se connecte avec son propre compte, `crm`. Un superutilisateur passerait outre la séparation entre les entreprises.
+
 ## Tests
 
 ```bash
 cargo test --workspace
 ```
 
-`DATABASE_URL` doit être défini ; chaque test crée sa propre base temporaire.
+```bash
+(cd web && npm run lint && npm test && npm run build)
+```
+
+```bash
+cargo build && (cd web && npx playwright install chromium && npm run e2e)
+```
+
+`DATABASE_URL` doit être défini. Chaque test Rust crée sa propre base temporaire. La dernière commande essaie les écrans dans un navigateur, avec le vrai programme et une base `crm_e2e` recréée à chaque fois ; elle utilise `psql`.

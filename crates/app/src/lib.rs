@@ -1,6 +1,11 @@
-//! Assembles the kernel and the installed modules.
+//! Assembles the kernel, the installed modules and the screens.
 
+mod web;
+
+use axum::Router;
+use crm_kernel::auth::Oidc;
 use crm_kernel::{Registry, RegistryError};
+use sqlx::PgPool;
 
 /// The only place to edit when installing a new module.
 pub fn registry() -> Result<Registry, RegistryError> {
@@ -8,4 +13,9 @@ pub fn registry() -> Result<Registry, RegistryError> {
         Box::new(crm_schemas::Schemas),
         Box::new(crm_accounts::Accounts),
     ])
+}
+
+/// Everything the program serves: the API, and the screens elsewhere.
+pub fn router(registry: &Registry, pool: PgPool, oidc: Oidc) -> Router {
+    registry.router(pool, oidc).fallback(web::serve)
 }

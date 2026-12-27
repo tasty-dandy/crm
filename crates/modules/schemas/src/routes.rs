@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -5,6 +7,7 @@ use axum::routing::{get, post, put};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Permission, Result};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::WRITE;
@@ -18,6 +21,7 @@ pub fn routes() -> Router<Db> {
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
         .route("/{id}/fields", post(add_field))
+        .route("/{id}/order", put(reorder_fields))
         .route("/{id}/fields/{field_id}", put(update_field))
         .route("/{id}/fields/{field_id}/archive", post(archive_field))
         .route("/{id}/fields/{field_id}/restore", post(restore_field))
@@ -33,9 +37,18 @@ async fn list(
     State(db): State<Db>,
     ctx: Context,
     Query(query): Query<ListQuery>,
-) -> Result<Json<Vec<Schema>>> {
+) -> Result<Json<Vec<Detail>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    Ok(Json(store::list(&mut tx, query.archived).await?))
+    let schemas = store::list(&mut tx, query.archived).await?;
+    let mut fields: HashMap<Uuid, Vec<Field>> = HashMap::new();
+    for field in store::all_fields(&mut tx).await? {
+        fields.entry(field.schema_id).or_default().push(field);
+    }
+    let details = schemas.into_iter().map(|schema| Detail {
+        fields: fields.remove(&schema.id).unwrap_or_default(),
+        schema,
+    });
+    Ok(Json(details.collect()))
 }
 
 async fn create(
@@ -49,7 +62,8 @@ async fn create(
     Ok((StatusCode::CREATED, Json(schema)))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export, rename = "SchemaDetail")]
 struct Detail {
     #[serde(flatten)]
     schema: Schema,
@@ -117,6 +131,25 @@ async fn update_field(
     let field = store::update_field(&mut tx, id, field_id, input).await?;
     tx.commit().await?;
     Ok(Json(field))
+}
+
+/// Ids of all the active fields, in the order wanted.
+#[derive(Deserialize, TS)]
+#[ts(export)]
+struct FieldOrder {
+    fields: Vec<Uuid>,
+}
+
+async fn reorder_fields(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<FieldOrder>,
+) -> Result<Json<Vec<Field>>> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let fields = store::reorder_fields(&mut tx, id, &input.fields).await?;
+    tx.commit().await?;
+    Ok(Json(fields))
 }
 
 async fn archive_field(

@@ -10,9 +10,11 @@ use axum::routing::{get, post, put};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
+use ts_rs::TS;
 use uuid::Uuid;
 
 use super::access::bearer;
+use super::external::SignInPage;
 use super::oidc::Oidc;
 use super::{Context, Permission, external, hash_secret, new_secret, normalized_email, password};
 use crate::http::Json;
@@ -32,14 +34,16 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .route("/me", get(me))
         .route("/password", put(change_password))
         .route("/invitation", post(accept_invitation))
-        .route("/providers", get(external::list))
+        .route("/invitation/preview", post(preview_invitation))
+        .route("/tenants/{slug}", get(external::sign_in_page))
         .route("/oidc/start", post(external::start))
         .route("/oidc/link", post(external::link))
         .route("/oidc/finish", post(external::finish))
         .with_state(Services { db, oidc })
 }
 
-#[derive(Clone, Debug, Serialize, sqlx::FromRow)]
+#[derive(Clone, Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
 pub struct User {
     pub id: Uuid,
     pub email: String,
@@ -107,16 +111,23 @@ impl FromRequestParts<Services> for SignedIn {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export)]
 struct Profile {
     user: User,
     tenants: Vec<Tenant>,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "TenantAccess")]
 struct Tenant {
     id: Uuid,
     name: String,
+    slug: String,
+    role_name: String,
+    /// Everything is allowed.
+    is_admin: bool,
+    permissions: Vec<String>,
 }
 
 /// `only` limits the tenants to that of the session.
@@ -127,7 +138,10 @@ async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile> {
         .execute(&mut *tx)
         .await?;
     let tenants = sqlx::query_as(
-        "SELECT t.id, t.name FROM kernel.memberships m JOIN kernel.tenants t ON t.id = m.tenant_id
+        "SELECT t.id, t.name, t.slug, r.name AS role_name, r.is_admin, r.permissions
+         FROM kernel.memberships m
+         JOIN kernel.tenants t ON t.id = m.tenant_id
+         JOIN kernel.roles r ON r.id = m.role_id
          WHERE m.user_id = $1 AND m.active AND ($2::uuid IS NULL OR t.id = $2)
          ORDER BY lower(t.name), t.id",
     )
@@ -138,7 +152,8 @@ async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile> {
     Ok(Profile { user, tenants })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export)]
 pub struct NewSession {
     token: String,
     expires_at: DateTime<Utc>,
@@ -176,7 +191,8 @@ pub async fn open_session(
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, TS)]
+#[ts(export)]
 struct Login {
     email: String,
     password: String,
@@ -385,7 +401,52 @@ pub async fn insert_identity(
     Ok(())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, TS)]
+#[ts(export)]
+struct PresentedInvitation {
+    token: String,
+}
+
+/// What the person sees before accepting. The token proves that the
+/// invitation was meant for them.
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct InvitationPreview {
+    tenant: SignInPage,
+    email: String,
+    role_name: String,
+    /// The password asked is that of their account, or a new one.
+    has_account: bool,
+}
+
+/// The token is in the body, never in the address: addresses end up in logs.
+async fn preview_invitation(
+    State(Services { db, oidc }): State<Services>,
+    Json(input): Json<PresentedInvitation>,
+) -> Result<Json<InvitationPreview>> {
+    let invitation = find_invitation(&db, &hash_secret(&input.token)).await?;
+    let slug: String = sqlx::query_scalar("SELECT slug FROM kernel.tenants WHERE id = $1")
+        .bind(invitation.tenant_id)
+        .fetch_one(db.pool())
+        .await?;
+    let mut tx = external::begin(&db, invitation.tenant_id).await?;
+    let role_name = sqlx::query_scalar("SELECT name FROM kernel.roles WHERE id = $1")
+        .bind(invitation.role_id)
+        .fetch_one(tx.conn())
+        .await?;
+    drop(tx);
+    Ok(Json(InvitationPreview {
+        tenant: external::find_sign_in_page(&db, &oidc, &slug).await?,
+        has_account: find_by_email(&db, &invitation.email)
+            .await?
+            .is_some_and(|found| found.password_hash.is_some()),
+        email: invitation.email,
+        role_name,
+    }))
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
 struct Acceptance {
     token: String,
     /// Existing password if the person already has an account, or a new one.

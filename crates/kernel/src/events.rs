@@ -6,11 +6,13 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
+use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::{Result, TenantTx};
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
 pub struct Event {
     pub id: i64,
     pub operation_id: Uuid,
@@ -24,7 +26,8 @@ pub struct Event {
     pub changes: Vec<Change>,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
 pub struct Change {
     #[serde(skip)]
     operation_id: Uuid,
@@ -50,14 +53,22 @@ pub async fn record(tx: &mut TenantTx, kind: &str, entity_id: Uuid) -> Result<()
     Ok(())
 }
 
-/// Latest events of a record, newest first.
-pub async fn history(tx: &mut TenantTx, entity_id: Uuid, limit: i64) -> Result<Vec<Event>> {
+/// Latest events of a record, newest first. `before` is the id of the last
+/// event already read, to go further back.
+pub async fn history(
+    tx: &mut TenantTx,
+    entity_id: Uuid,
+    before: Option<i64>,
+    limit: i64,
+) -> Result<Vec<Event>> {
     let mut events: Vec<Event> = sqlx::query_as(
         "SELECT e.id, e.operation_id, e.occurred_at, e.actor, u.name AS actor_name, e.kind
          FROM kernel.events e LEFT JOIN kernel.users u ON e.actor = 'user:' || u.id
-         WHERE e.entity_id = $1 ORDER BY e.id DESC LIMIT $2",
+         WHERE e.entity_id = $1 AND ($2::bigint IS NULL OR e.id < $2)
+         ORDER BY e.id DESC LIMIT $3",
     )
     .bind(entity_id)
+    .bind(before)
     .bind(limit)
     .fetch_all(tx.conn())
     .await?;

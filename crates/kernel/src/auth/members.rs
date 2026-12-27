@@ -8,6 +8,7 @@ use axum::routing::{delete, get, put};
 use axum::{Extension, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use super::{Context, Permission, hash_secret, new_secret, normalized_email};
@@ -42,7 +43,8 @@ pub async fn is_active_member(tx: &mut TenantTx, user_id: Uuid) -> Result<bool> 
     .await?)
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
 struct Member {
     /// Id of the person.
     id: Uuid,

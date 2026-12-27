@@ -81,6 +81,13 @@ async fn account_lifecycle(pool: PgPool) {
         ]
     );
     assert_eq!(history[0]["actor"], "token:test");
+
+    let (_, first) = client.get(&format!("{path}/history?limit=3")).await;
+    let last = &first[2]["id"];
+    let (_, next) = client
+        .get(&format!("{path}/history?limit=3&before={last}"))
+        .await;
+    assert_eq!(next[0], history[3]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -184,7 +191,7 @@ async fn bad_requests_are_explained(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn access_requires_a_live_token(pool: PgPool) {
     let app = app(&pool).await;
-    let tenant_id = auth::create_tenant(&pool, "Tenant").await.unwrap();
+    let tenant_id = auth::create_tenant(&pool, "Tenant", None).await.unwrap().id;
     let token = auth::create_token(&pool, tenant_id, "test").await.unwrap();
     let client = Client {
         app: app.clone(),

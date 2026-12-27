@@ -20,7 +20,8 @@ pub use members::is_active_member;
 pub(crate) use members::routes as member_routes;
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
-    NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,
+    NewTenant, NewToken, create_tenant, create_token, invite_administrator, reset_password,
+    revoke_token, set_slug,
 };
 pub(crate) use providers::routes as provider_routes;
 pub(crate) use sign_in::routes as sign_in_routes;

@@ -39,7 +39,14 @@ enum Command {
         oidc_allow_private_network: bool,
     },
     /// Ajoute une entreprise utilisatrice du CRM
-    CreateTenant { name: String },
+    CreateTenant {
+        name: String,
+        /// Nom court dans l'adresse, par exemple « norelia ». Tiré du nom si absent
+        #[arg(long)]
+        slug: Option<String>,
+    },
+    /// Change le nom court d'une entreprise. L'ancienne adresse ne marche plus
+    SetSlug { tenant_id: Uuid, slug: String },
     /// Invite le premier administrateur d'une entreprise
     InviteAdmin { tenant_id: Uuid, email: String },
     /// Crée un jeton d'accès pour une entreprise (affiché une seule fois)
@@ -84,11 +91,15 @@ async fn main() -> anyhow::Result<()> {
             };
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
-            axum::serve(listener, registry.router(pool, oidc))
+            axum::serve(listener, crm_app::router(&registry, pool, oidc))
                 .with_graceful_shutdown(shutdown())
                 .await?;
         }
-        Command::CreateTenant { name } => println!("{}", auth::create_tenant(&pool, &name).await?),
+        Command::CreateTenant { name, slug } => {
+            let tenant = auth::create_tenant(&pool, &name, slug.as_deref()).await?;
+            println!("id       {}\nadresse  /{}", tenant.id, tenant.slug);
+        }
+        Command::SetSlug { tenant_id, slug } => auth::set_slug(&pool, tenant_id, &slug).await?,
         Command::CreateToken { tenant_id, label } => {
             let token = auth::create_token(&pool, tenant_id, &label).await?;
             println!("id     {}\njeton  {}", token.id, token.secret);
@@ -96,7 +107,7 @@ async fn main() -> anyhow::Result<()> {
         Command::RevokeToken { tenant_id, id } => auth::revoke_token(&pool, tenant_id, id).await?,
         Command::InviteAdmin { tenant_id, email } => {
             let token = auth::invite_administrator(&pool, tenant_id, &email).await?;
-            println!("invitation  {token}");
+            println!("jeton    {token}\nadresse  /invitation#{token}");
         }
         Command::ResetPassword { email } => {
             println!(

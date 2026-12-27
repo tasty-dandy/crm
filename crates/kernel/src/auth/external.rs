@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use super::oidc::{Identity, Oidc};
@@ -15,45 +16,67 @@ use super::sign_in::{
     find_by_email, find_invitation, insert_identity, join, open_session,
 };
 use super::{Context, Permission, hash_secret, is_active_member, new_secret, providers};
-use crate::http::{Json, Query};
+use crate::http::{Json, Path};
 use crate::text::required;
 use crate::{Db, Error, Result, TenantTx, events};
 
-async fn begin(db: &Db, tenant_id: Uuid) -> Result<TenantTx> {
+pub async fn begin(db: &Db, tenant_id: Uuid) -> Result<TenantTx> {
     let context = Context::unrestricted(tenant_id, "sign-in");
     db.begin(&context, Permission::Member).await
 }
 
-#[derive(Deserialize)]
-pub struct TenantQuery {
-    tenant_id: Uuid,
-}
-
-#[derive(Serialize, sqlx::FromRow)]
-pub struct ProviderView {
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "SignInProvider")]
+struct ProviderView {
     id: Uuid,
     name: String,
 }
 
-/// Choices shown on the sign-in page of a tenant.
-pub async fn list(
-    State(db): State<Db>,
-    State(oidc): State<Arc<Oidc>>,
-    Query(query): Query<TenantQuery>,
-) -> Result<Json<Vec<ProviderView>>> {
-    if oidc.service().is_err() {
-        return Ok(Json(Vec::new()));
-    }
-    let mut tx = begin(&db, query.tenant_id).await?;
-    let providers = sqlx::query_as(
-        "SELECT id, name FROM kernel.oidc_providers WHERE active ORDER BY lower(name), id",
-    )
-    .fetch_all(tx.conn())
-    .await?;
-    Ok(Json(providers))
+/// What anyone can see of a tenant, to sign in.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct SignInPage {
+    id: Uuid,
+    name: String,
+    slug: String,
+    providers: Vec<ProviderView>,
 }
 
-#[derive(Serialize)]
+pub async fn sign_in_page(
+    State(db): State<Db>,
+    State(oidc): State<Arc<Oidc>>,
+    Path(slug): Path<String>,
+) -> Result<Json<SignInPage>> {
+    Ok(Json(find_sign_in_page(&db, &oidc, &slug).await?))
+}
+
+pub async fn find_sign_in_page(db: &Db, oidc: &Oidc, slug: &str) -> Result<SignInPage> {
+    let (id, name, slug): (Uuid, String, String) =
+        sqlx::query_as("SELECT id, name, slug FROM kernel.tenants WHERE slug = lower($1)")
+            .bind(slug)
+            .fetch_optional(db.pool())
+            .await?
+            .ok_or(Error::NotFound)?;
+    let providers = if oidc.service().is_ok() {
+        let mut tx = begin(db, id).await?;
+        sqlx::query_as(
+            "SELECT id, name FROM kernel.oidc_providers WHERE active ORDER BY lower(name), id",
+        )
+        .fetch_all(tx.conn())
+        .await?
+    } else {
+        Vec::new()
+    };
+    Ok(SignInPage {
+        id,
+        name,
+        slug,
+        providers,
+    })
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
 pub struct StartedFlow {
     /// Where to send the person.
     authorization_url: String,
@@ -61,7 +84,8 @@ pub struct StartedFlow {
     flow_token: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, TS)]
+#[ts(export)]
 pub struct StartInput {
     tenant_id: Uuid,
     provider_id: Uuid,
@@ -165,7 +189,8 @@ struct Flow {
     link_user_id: Option<Uuid>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, TS)]
+#[ts(export)]
 pub struct FinishInput {
     /// Taken from the path of the return page.
     provider_id: Uuid,
@@ -175,8 +200,9 @@ pub struct FinishInput {
     flow_token: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
 #[serde(untagged)]
+#[ts(export)]
 pub enum Finished {
     SignedIn(NewSession),
     /// The person keeps the session they already had.

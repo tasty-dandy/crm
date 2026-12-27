@@ -8,6 +8,7 @@ use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Result};
 use crm_schemas::Schema;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
@@ -42,7 +43,8 @@ struct ListQuery {
     offset: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export, rename = "AccountPage")]
 struct Page {
     items: Vec<Account>,
     total: i64,
@@ -87,7 +89,8 @@ async fn create(
     Ok((StatusCode::CREATED, Json(account)))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export, rename = "AccountDetail")]
 struct Detail {
     #[serde(flatten)]
     account: ExtendedAccount,
@@ -126,7 +129,8 @@ async fn ensure_schema(State(db): State<Db>, ctx: Context) -> Result<Json<Schema
 }
 
 /// The version is the one the client last read.
-#[derive(Deserialize)]
+#[derive(Deserialize, TS)]
+#[ts(export, rename = "AccountUpdate")]
 struct UpdateBody {
     version: i32,
     account: AccountInput,
@@ -164,14 +168,28 @@ async fn set_archived(
     Ok(Json(account))
 }
 
+#[derive(Deserialize)]
+struct HistoryQuery {
+    /// Id of the last event already read.
+    before: Option<i64>,
+    limit: Option<i64>,
+}
+
 async fn history(
     State(db): State<Db>,
     ctx: Context,
     Path(id): Path<Uuid>,
+    Query(query): Query<HistoryQuery>,
 ) -> Result<Json<Vec<Event>>> {
+    let limit = query.limit.unwrap_or(100);
+    if !(1..=100).contains(&limit) {
+        return Err(Error::invalid("limit doit être entre 1 et 100"));
+    }
     let mut tx = db.begin(&ctx, READ).await?;
     store::get(&mut tx, id).await?;
-    Ok(Json(events::history(&mut tx, id, 100).await?))
+    Ok(Json(
+        events::history(&mut tx, id, query.before, limit).await?,
+    ))
 }
 
 async fn add_address(

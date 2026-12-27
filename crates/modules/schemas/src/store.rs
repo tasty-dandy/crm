@@ -119,6 +119,52 @@ pub async fn fields(tx: &mut TenantTx, schema_id: Uuid) -> Result<Vec<Field>> {
     )
 }
 
+/// The fields of every schema, sorted for display.
+pub async fn all_fields(tx: &mut TenantTx) -> Result<Vec<Field>> {
+    Ok(
+        sqlx::query_as("SELECT * FROM schemas.fields ORDER BY position, id")
+            .fetch_all(tx.conn())
+            .await?,
+    )
+}
+
+/// Puts the active fields in the given order. Archived ones keep their place.
+pub async fn reorder_fields(
+    tx: &mut TenantTx,
+    schema_id: Uuid,
+    order: &[Uuid],
+) -> Result<Vec<Field>> {
+    get(tx, schema_id).await?;
+    let mut expected: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM schemas.fields WHERE schema_id = $1 AND archived_at IS NULL FOR UPDATE",
+    )
+    .bind(schema_id)
+    .fetch_all(tx.conn())
+    .await?;
+    let mut given = order.to_vec();
+    expected.sort();
+    given.sort();
+    if given != expected {
+        return Err(Error::Conflict(
+            "les propriétés ont changé entre-temps, rechargez la page".to_owned(),
+        ));
+    }
+    let moved = sqlx::query(
+        "UPDATE schemas.fields f SET position = o.position::int - 1
+         FROM unnest($2::uuid[]) WITH ORDINALITY o (id, position)
+         WHERE f.id = o.id AND f.schema_id = $1 AND f.position <> o.position - 1",
+    )
+    .bind(schema_id)
+    .bind(order)
+    .execute(tx.conn())
+    .await?
+    .rows_affected();
+    if moved > 0 {
+        events::record(tx, "schema.fields_reordered", schema_id).await?;
+    }
+    fields(tx, schema_id).await
+}
+
 pub async fn list(tx: &mut TenantTx, archived: bool) -> Result<Vec<Schema>> {
     Ok(sqlx::query_as(
         "SELECT * FROM schemas.schemas WHERE (archived_at IS NOT NULL) = $1

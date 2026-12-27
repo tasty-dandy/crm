@@ -1,0 +1,117 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { type APIRequestContext, expect, type Page, test as base } from "@playwright/test";
+import { DATABASE_URL, PROGRAM } from "./environment.ts";
+
+export const PASSWORD = "un mot de passe solide";
+
+function crm(...args: string[]): string {
+  const env = { ...process.env, DATABASE_URL, RUST_LOG: "warn" };
+  return execFileSync(PROGRAM, args, { env, encoding: "utf8" });
+}
+
+type Json = Record<string, unknown>;
+
+/** Someone who can sign in, and their access to the API. */
+class Person {
+  readonly company: Company;
+  readonly email: string;
+  readonly id: string;
+  readonly token: string;
+
+  constructor(company: Company, email: string, id: string, token: string) {
+    this.company = company;
+    this.email = email;
+    this.id = id;
+    this.token = token;
+  }
+
+  async api<T = { id: string }>(method: string, path: string, data?: unknown): Promise<T> {
+    const response = await this.company.request.fetch(`/api${path}`, {
+      method,
+      headers: { authorization: `Bearer ${this.token}`, "x-tenant": this.company.id },
+      ...(data === undefined ? {} : { data }),
+    });
+    expect(response.ok(), `${method} ${path} : ${await response.text()}`).toBe(true);
+    return (response.status() === 204 ? undefined : await response.json()) as T;
+  }
+
+  account(name: string, more: Json = {}) {
+    return this.api("POST", "/accounts", { name, status: "prospect", ...more });
+  }
+
+  /** Opens a page as this person, already signed in. */
+  async open(page: Page, path: string) {
+    await page.addInitScript((token) => {
+      // Only once: signing out must last.
+      if (!sessionStorage.getItem("ready")) localStorage.setItem("crm.session", token);
+      sessionStorage.setItem("ready", "yes");
+    }, this.token);
+    await page.goto(`/${this.company.slug}/${path}`);
+  }
+}
+
+/** A tenant of its own for each test. */
+export class Company {
+  readonly id: string;
+  readonly slug: string;
+  readonly request: APIRequestContext;
+
+  constructor(request: APIRequestContext, name = "Norélia") {
+    this.request = request;
+    this.slug = `norelia-${randomUUID().slice(0, 8)}`;
+    const created = crm("create-tenant", name, "--slug", this.slug);
+    this.id = /id\s+(\S+)/.exec(created)![1]!;
+  }
+
+  /** Address of the invitation of the first administrator. */
+  inviteAdmin(email: string): string {
+    return /adresse\s+(\S+)/.exec(crm("invite-admin", this.id, email))![1]!;
+  }
+
+  async join(invitation: string, name: string, email: string): Promise<Person> {
+    const token = invitation.split("#").at(-1);
+    const data = { token, password: PASSWORD, name };
+    const response = await this.request.post("/api/auth/invitation", { data });
+    expect(response.ok(), await response.text()).toBe(true);
+    const session = (await response.json()) as { token: string; user: { id: string } };
+    return new Person(this, email, session.user.id, session.token);
+  }
+
+  admin(name = "Claire Morvan"): Promise<Person> {
+    const email = `${randomUUID()}@norelia.test`;
+    return this.join(this.inviteAdmin(email), name, email);
+  }
+
+  async member(admin: Person, name: string, permissions: string[]): Promise<Person> {
+    const email = `${randomUUID()}@norelia.test`;
+    const role = await admin.api("POST", "/roles", { name: `Rôle de ${name}`, permissions });
+    const invitation = await admin.api<{ token: string }>("POST", "/users/invitations", {
+      email,
+      role_id: role.id,
+    });
+    return this.join(invitation.token, name, email);
+  }
+}
+
+export async function addProperty(admin: Person, property: Json) {
+  const schema = await admin.api("PUT", "/accounts/schema");
+  return admin.api("POST", `/schemas/${schema.id}/fields`, property);
+}
+
+export const test = base.extend<{ company: Company }>({
+  company: async ({ request }, provide) => provide(new Company(request)),
+  // No page may fail on its own, whatever the test looks at.
+  page: async ({ page }, provide) => {
+    const failures: string[] = [];
+    page.on("pageerror", (error) => failures.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) {
+        failures.push(message.text());
+      }
+    });
+    await provide(page);
+    expect(failures).toEqual([]);
+  },
+});
+export { expect };

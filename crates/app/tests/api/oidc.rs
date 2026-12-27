@@ -194,7 +194,7 @@ struct Tenant {
 }
 
 async fn tenant(pool: &PgPool, app: &Router, name: &str, provider: &Provider) -> Tenant {
-    let id = auth::create_tenant(pool, name).await.unwrap();
+    let id = auth::create_tenant(pool, name, None).await.unwrap().id;
     let mut admin = guest(app);
     admin.token = auth::create_token(pool, id, "test").await.unwrap().secret;
     let created = admin
@@ -247,10 +247,12 @@ async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
     let app = app(&pool).await;
     let guest = guest(&app);
     let tenant = tenant(&pool, &app, "Tenant", &provider).await;
-    let list = format!("/auth/providers?tenant_id={}", tenant.id);
     assert_eq!(
-        guest.get(&list).await.1,
-        json!([{ "id": tenant.provider_id, "name": "Test" }])
+        guest.get("/auth/tenants/tenant").await.1,
+        json!({
+            "id": tenant.id, "name": "Tenant", "slug": "tenant",
+            "providers": [{ "id": tenant.provider_id, "name": "Test" }],
+        })
     );
 
     // Unknown identity, without invitation.

@@ -108,7 +108,10 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
         let (status, body) = update(&client, &path, 1, account(wrong)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         let message = body["error"]["message"].as_str().unwrap();
-        assert!(message.starts_with(&format!("{location} :")), "{message}");
+        assert!(
+            message.starts_with(&format!("extended.{location} :")),
+            "{message}"
+        );
     }
 
     // A refused change leaves everything as it was.
@@ -265,4 +268,36 @@ async fn schemas_belong_to_one_tenant(pool: PgPool) {
             .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn fields_are_listed_and_put_in_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let client = client(&pool, &app, "Tenant").await;
+    let schema = client.ok("PUT", "/accounts/schema", Value::Null).await;
+    let path = format!("/schemas/{}", schema["id"].as_str().unwrap());
+    let mut ids = Vec::new();
+    for key in ["a", "b", "c"] {
+        let field = json!({ "key": key, "label": key, "type": "text" });
+        let field = client.ok("POST", &format!("{path}/fields"), field).await;
+        ids.push(field["id"].clone());
+    }
+    let archive = format!("{path}/fields/{}/archive", ids[1].as_str().unwrap());
+    client.ok("POST", &archive, Value::Null).await;
+
+    let order = json!({ "fields": [ids[2], ids[0]] });
+    client.ok("PUT", &format!("{path}/order"), order).await;
+    let schemas = client.ok("GET", "/schemas", Value::Null).await;
+    assert_eq!(schemas[0]["target"], "accounts");
+    let fields = schemas[0]["fields"].as_array().unwrap().iter();
+    let active = fields.filter(|field| field["archived_at"].is_null());
+    let keys: Vec<_> = active.map(|field| &field["key"]).collect();
+    assert_eq!(json!(keys), json!(["c", "a"]));
+
+    // Someone else added, archived or removed a field meanwhile.
+    for order in [json!([ids[2]]), json!(ids), json!([ids[2], ids[2]])] {
+        let order = json!({ "fields": order });
+        let status = client.status("PUT", &format!("{path}/order"), order).await;
+        assert_eq!(status, 409);
+    }
 }
