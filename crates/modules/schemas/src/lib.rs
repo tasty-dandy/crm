@@ -8,6 +8,7 @@
 
 mod definition;
 mod model;
+mod reason;
 mod routes;
 mod store;
 mod table;
@@ -17,13 +18,13 @@ use axum::Router;
 use crm_kernel::{Db, Migration, Module, Permission};
 
 pub use definition::Definition;
-pub use model::{Field, FieldType, Schema};
-pub use table::Table;
+pub use model::{Choice, Field, FieldType, Schema};
+pub use reason::Reason;
+pub use table::{Column, Table};
 pub use values::validate;
 
 /// Definitions are visible to every member: forms need them.
-pub const WRITE: Permission =
-    Permission::new("schemas.write", "Gérer les propriétés personnalisées");
+pub const WRITE: Permission = Permission::new("schemas.write");
 
 pub struct Schemas {
     /// The tables that tenants can extend, in the order shown to people.
@@ -48,6 +49,10 @@ impl Module for Schemas {
             Migration {
                 version: 3,
                 sql: include_str!("../migrations/0003_plain_labels.sql"),
+            },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_names_per_language.sql"),
             },
         ]
     }

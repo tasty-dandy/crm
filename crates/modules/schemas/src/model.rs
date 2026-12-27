@@ -1,9 +1,12 @@
 use chrono::{DateTime, Utc};
+use crm_kernel::culture::{Labels, Language};
 use crm_kernel::text::required;
 use crm_kernel::{Error, Result};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
+
+use crate::Reason;
 
 #[derive(Debug, Serialize, sqlx::FromRow, TS)]
 #[ts(export)]
@@ -11,6 +14,7 @@ pub struct Schema {
     pub id: Uuid,
     /// Type of record it extends; none for a structure nested in others.
     pub target: Option<String>,
+    /// For whoever reads the data: people see the name of its properties.
     pub name: String,
     pub created_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
@@ -39,6 +43,16 @@ pub enum FieldType {
     Object,
 }
 
+/// One value of a choice.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Choice {
+    /// Stored in the records. Its names may change, not this.
+    pub value: String,
+    pub labels: Labels,
+}
+
 #[derive(Debug, Serialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct Field {
@@ -47,14 +61,16 @@ pub struct Field {
     /// Name used in the data. Never changes.
     pub key: String,
     /// Name shown to people.
-    pub label: String,
+    #[sqlx(json)]
+    pub labels: Labels,
     #[serde(rename = "type")]
     #[sqlx(rename = "type")]
     pub field_type: FieldType,
     /// The value is a list.
     pub multiple: bool,
     pub required: bool,
-    pub options: Vec<String>,
+    #[sqlx(json)]
+    pub options: Vec<Choice>,
     pub nested_schema_id: Option<Uuid>,
     pub position: i32,
     pub archived_at: Option<DateTime<Utc>>,
@@ -65,7 +81,7 @@ pub struct Field {
 #[ts(export)]
 pub struct FieldInput {
     pub key: String,
-    pub label: String,
+    pub labels: Labels,
     #[serde(rename = "type")]
     pub field_type: FieldType,
     #[serde(default)]
@@ -73,7 +89,7 @@ pub struct FieldInput {
     #[serde(default)]
     pub required: bool,
     #[serde(default)]
-    pub options: Vec<String>,
+    pub options: Vec<Choice>,
     /// For an object. A new empty structure by default.
     pub nested_schema_id: Option<Uuid>,
     /// Last by default.
@@ -81,7 +97,7 @@ pub struct FieldInput {
 }
 
 impl FieldInput {
-    pub fn validated(mut self) -> Result<Self> {
+    pub fn validated(mut self, reference: Language) -> Result<Self> {
         let well_formed = self.key.len() <= 63
             && self.key.starts_with(|c: char| c.is_ascii_lowercase())
             && self
@@ -89,14 +105,12 @@ impl FieldInput {
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
         if !well_formed {
-            return Err(Error::invalid(
-                "key : minuscules, chiffres et _ uniquement, en commençant par une lettre",
-            ));
+            return Err(Error::invalid(Reason::KeyFormat).on("key"));
         }
-        self.label = required("label", self.label)?;
-        self.options = validated_options(self.field_type, self.options)?;
+        self.labels = self.labels.validated("labels", reference)?;
+        self.options = validated_options(self.field_type, self.options, reference)?;
         if self.field_type != FieldType::Object && self.nested_schema_id.is_some() {
-            return Err(Error::invalid("nested_schema_id : réservé au type object"));
+            return Err(Error::invalid(Reason::NestedOnlyInGroups).on("nested_schema_id"));
         }
         Ok(self)
     }
@@ -108,24 +122,42 @@ impl FieldInput {
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct FieldUpdate {
-    pub label: String,
+    pub labels: Labels,
     pub required: bool,
     #[serde(default)]
-    pub options: Vec<String>,
+    pub options: Vec<Choice>,
     pub position: i32,
 }
 
-pub fn validated_options(field_type: FieldType, options: Vec<String>) -> Result<Vec<String>> {
+pub fn validated_options(
+    field_type: FieldType,
+    options: Vec<Choice>,
+    reference: Language,
+) -> Result<Vec<Choice>> {
     if (field_type == FieldType::Choice) == options.is_empty() {
-        return Err(Error::invalid(
-            "options : à indiquer pour le type choice, et lui seul",
-        ));
+        return Err(Error::invalid(Reason::OptionsMismatch).on("options"));
     }
-    let mut result: Vec<String> = Vec::with_capacity(options.len());
-    for option in options {
-        let option = required("options", option)?;
-        if result.contains(&option) {
-            return Err(Error::invalid(format!("options : « {option} » en double")));
+    let mut result: Vec<Choice> = Vec::with_capacity(options.len());
+    for (i, option) in options.into_iter().enumerate() {
+        let field = format!("options[{i}]");
+        let option = Choice {
+            value: required(&format!("{field}.value"), option.value)?,
+            labels: option
+                .labels
+                .validated(&format!("{field}.labels"), reference)?,
+        };
+        let duplicate = |name: &str| {
+            let name = name.to_owned();
+            Err(Error::invalid(Reason::DuplicateOption { name }).on(&field))
+        };
+        for other in &result {
+            if other.value == option.value {
+                return duplicate(&option.value);
+            }
+            let mut names = option.labels.iter();
+            if let Some((_, name)) = names.find(|(l, name)| other.labels.get(*l) == Some(name)) {
+                return duplicate(name);
+            }
         }
         result.push(option);
     }

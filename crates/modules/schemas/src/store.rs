@@ -1,16 +1,18 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use crm_kernel::culture::{self, Labels};
 use crm_kernel::text::required;
-use crm_kernel::{Error, Result, TenantTx, events, history};
+use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
 use serde::Deserialize;
 use sqlx::AssertSqlSafe;
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::model::{
     Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput, validated_options,
 };
-use crate::{Definition, Table};
+use crate::{Definition, Reason, Table};
 
 /// The schema extending a type of record, if the tenant defined one.
 pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Definition>> {
@@ -31,13 +33,14 @@ async fn id_for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Uuid>> 
 
 /// Returns the schema extending a table, creating it if needed.
 pub async fn ensure(tx: &mut TenantTx, table: &Table) -> Result<Schema> {
+    let language = culture::reference(tx).await?.language();
     let created: Option<Schema> = sqlx::query_as(
         "INSERT INTO schemas.schemas (id, target, name) VALUES ($1, $2, $3)
          ON CONFLICT (tenant_id, target) DO NOTHING RETURNING *",
     )
     .bind(Uuid::now_v7())
     .bind(table.target)
-    .bind(table.name)
+    .bind(table.names.get(language))
     .fetch_optional(tx.conn())
     .await?;
     if let Some(schema) = created {
@@ -146,9 +149,7 @@ pub async fn reorder_fields(
     expected.sort();
     given.sort();
     if given != expected {
-        return Err(Error::Conflict(
-            "les propriétés ont changé entre-temps, rechargez la page".to_owned(),
-        ));
+        return Err(Error::conflict(Common::ListChanged));
     }
     let moved = sqlx::query(
         "UPDATE schemas.fields f SET position = o.position::int - 1
@@ -202,9 +203,7 @@ pub async fn rename(tx: &mut TenantTx, id: Uuid, input: SchemaInput) -> Result<S
 /// Archives or restores a schema. Does nothing if already in that state.
 pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<Schema> {
     if archived && get(tx, id).await?.target.is_some() {
-        return Err(Error::Conflict(
-            "ce schéma est celui d'une table : archivez plutôt ses propriétés".to_owned(),
-        ));
+        return Err(Error::conflict(Reason::TableSchema));
     }
     let changed: Option<Schema> = sqlx::query_as(
         "UPDATE schemas.schemas SET archived_at = CASE WHEN $2 THEN now() END
@@ -232,17 +231,18 @@ pub async fn add_field(
     schema_id: Uuid,
     input: FieldInput,
 ) -> Result<Field> {
-    let mut input = input.validated()?;
-    check_label(tx, tables, schema_id, &input.label, None).await?;
+    let language = culture::reference(tx).await?.language();
+    let mut input = input.validated(language)?;
+    check_labels(tx, tables, schema_id, &input.labels, None).await?;
     if let Some(nested_id) = input.nested_schema_id {
         check_nesting(tx, schema_id, nested_id).await?;
     } else if input.field_type == FieldType::Object {
-        let name = input.label.clone();
+        let name = input.labels.get(language).unwrap_or(&input.key).to_owned();
         input.nested_schema_id = Some(create(tx, SchemaInput { name }).await?.id);
     }
     let field: Field = sqlx::query_as(
         "INSERT INTO schemas.fields
-             (id, schema_id, key, label, type, multiple, required, options, nested_schema_id, position)
+             (id, schema_id, key, labels, type, multiple, required, options, nested_schema_id, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
@@ -251,32 +251,29 @@ pub async fn add_field(
     .bind(Uuid::now_v7())
     .bind(schema_id)
     .bind(&input.key)
-    .bind(input.label)
+    .bind(Json(input.labels))
     .bind(input.field_type)
     .bind(input.multiple)
     .bind(input.required)
-    .bind(input.options)
+    .bind(Json(input.options))
     .bind(input.nested_schema_id)
     .bind(input.position)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| {
-        Error::Conflict(format!(
-            "la propriété « {} » existe déjà, peut-être archivée",
-            input.key
-        ))
+        Error::conflict(Reason::KeyTaken { key: input.key }).on("key")
     })?;
     events::record(tx, "schema.field_added", schema_id).await?;
     Ok(field)
 }
 
-/// Refuses a name already borne by the table itself or by another property,
+/// Refuses a name already borne, in the same language, by the table itself or by another property,
 /// even archived. Waits for whoever is changing the same schema.
-async fn check_label(
+async fn check_labels(
     tx: &mut TenantTx,
     tables: &[Table],
     schema_id: Uuid,
-    label: &str,
+    labels: &Labels,
     except: Option<Uuid>,
 ) -> Result<()> {
     let target: Option<String> =
@@ -288,39 +285,42 @@ async fn check_label(
     let table = tables
         .iter()
         .find(|table| Some(table.target) == target.as_deref());
-    let taken: Option<String> = sqlx::query_scalar(
-        "SELECT name FROM unnest($1::text[]) name
-         WHERE schemas.plain_label(name) = schemas.plain_label($2)",
+    let columns = table.map_or(&[][..], |table| table.columns);
+    let taken: Option<(String, String)> = sqlx::query_as(
+        "SELECT language, theirs.value
+         FROM jsonb_array_elements($1) c, jsonb_each_text(c -> 'names') theirs (language, value)
+         JOIN jsonb_each_text($2) ours (language, value) USING (language)
+         WHERE schemas.plain_label(theirs.value) = schemas.plain_label(ours.value) LIMIT 1",
     )
-    .bind(table.map_or(&[][..], |table| table.columns))
-    .bind(label)
+    .bind(Json(columns))
+    .bind(Json(labels))
     .fetch_optional(tx.conn())
     .await?;
-    if let (Some(name), Some(table)) = (taken, table) {
-        return Err(Error::Conflict(format!(
-            "label : le champ « {name} » existe déjà dans la table {}",
-            table.name
-        )));
+    if let (Some((language, name)), Some(table)) = (taken, table) {
+        let table = table.target;
+        return Err(
+            Error::conflict(Reason::ColumnExists { name, table }).on(format!("labels.{language}"))
+        );
     }
-    let taken: Option<(String, bool)> = sqlx::query_as(
-        "SELECT label, archived_at IS NOT NULL FROM schemas.fields
+    let taken: Option<(String, String, bool)> = sqlx::query_as(
+        "SELECT language, theirs.value, archived_at IS NOT NULL
+         FROM schemas.fields, jsonb_each_text(labels) theirs (language, value)
+         JOIN jsonb_each_text($3) ours (language, value) USING (language)
          WHERE schema_id = $1 AND id IS DISTINCT FROM $2
-             AND schemas.plain_label(label) = schemas.plain_label($3)
+             AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
          ORDER BY archived_at NULLS FIRST LIMIT 1",
     )
     .bind(schema_id)
     .bind(except)
-    .bind(label)
+    .bind(Json(labels))
     .fetch_optional(tx.conn())
     .await?;
     match taken {
         None => Ok(()),
-        Some((name, false)) => Err(Error::Conflict(format!(
-            "label : la propriété « {name} » existe déjà"
-        ))),
-        Some((name, true)) => Err(Error::Conflict(format!(
-            "label : la propriété « {name} » existe déjà, archivée. Restaurez-la"
-        ))),
+        Some((language, name, archived)) => {
+            let reason = Reason::PropertyExists { name, archived };
+            Err(Error::conflict(reason).on(format!("labels.{language}")))
+        }
     }
 }
 
@@ -335,11 +335,9 @@ async fn check_nesting(tx: &mut TenantTx, schema_id: Uuid, nested_id: Uuid) -> R
     let nested = load(tx, nested_id)
         .await?
         .filter(|nested| nested.schema.archived_at.is_none())
-        .ok_or_else(|| Error::invalid("nested_schema_id : schéma introuvable ou archivé"))?;
+        .ok_or_else(|| Error::invalid(Reason::UnknownSchema).on("nested_schema_id"))?;
     if nested_id == schema_id || nested.contains(schema_id) {
-        return Err(Error::invalid(
-            "nested_schema_id : un schéma ne peut pas se contenir lui-même",
-        ));
+        return Err(Error::invalid(Reason::SchemaInItself).on("nested_schema_id"));
     }
     Ok(())
 }
@@ -402,10 +400,7 @@ pub async fn delete_field(
             .await?
             .ok_or(Error::NotFound)?;
     if !used_fields(tx, tables, Some(id)).await?.is_empty() {
-        return Err(Error::Conflict(format!(
-            "la propriété « {} » est utilisée dans une fiche : archivez-la",
-            field.label
-        )));
+        return Err(Error::conflict(Reason::PropertyUsed));
     }
     sqlx::query("DELETE FROM schemas.fields WHERE id = $1")
         .bind(id)
@@ -446,27 +441,29 @@ pub async fn update_field(
     id: Uuid,
     input: FieldUpdate,
 ) -> Result<Field> {
-    let label = required("label", input.label)?;
-    let (field_type, before): (FieldType, String) =
-        sqlx::query_as("SELECT type, label FROM schemas.fields WHERE id = $1 AND schema_id = $2")
+    let language = culture::reference(tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    let (field_type, Json(before)): (FieldType, Json<Labels>) =
+        sqlx::query_as("SELECT type, labels FROM schemas.fields WHERE id = $1 AND schema_id = $2")
             .bind(id)
             .bind(schema_id)
             .fetch_optional(tx.conn())
             .await?
             .ok_or(Error::NotFound)?;
-    let options = validated_options(field_type, input.options)?;
+    let options = validated_options(field_type, input.options, language)?;
     // One named before the table had the same column can still be changed.
-    if label != before {
-        check_label(tx, tables, schema_id, &label, Some(id)).await?;
+    let changed = labels.changed_from(&before);
+    if changed != Labels::default() {
+        check_labels(tx, tables, schema_id, &changed, Some(id)).await?;
     }
     let field: Field = sqlx::query_as(
-        "UPDATE schemas.fields SET label = $2, required = $3, options = $4, position = $5
+        "UPDATE schemas.fields SET labels = $2, required = $3, options = $4, position = $5
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
-    .bind(label)
+    .bind(Json(labels))
     .bind(input.required)
-    .bind(options)
+    .bind(Json(options))
     .bind(input.position)
     .fetch_one(tx.conn())
     .await?;

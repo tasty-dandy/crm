@@ -17,9 +17,10 @@ use uuid::Uuid;
 use super::oidc::{Oidc, PublicOnly};
 use super::sign_in::SignedIn;
 use crate::http::Json;
-use crate::{Db, Error, Result};
+use crate::{Db, Error, Reason, Result};
 
 const MAX_ANSWER_BYTES: usize = 4096;
+const MAX_NAMES: usize = 200;
 
 /// Settings given when the server starts.
 pub(super) struct GeneralAddress<'a> {
@@ -85,7 +86,9 @@ fn check_right(signed_in: &SignedIn) -> Result<()> {
     if signed_in.can_create_tenants {
         Ok(())
     } else {
-        Err(Error::forbidden("droit manquant : Administrer le CRM"))
+        Err(Error::forbidden(Reason::MissingPermission {
+            permission: "manage_site",
+        }))
     }
 }
 
@@ -120,17 +123,13 @@ pub async fn update_settings(
     let host = normalized_host(&input.host)?;
     let mut names = normalized_names(input.reserved_names)?;
     if let Some(host) = &host {
-        let general = oidc.general_address().ok_or_else(|| {
-            Error::invalid(
-                "host : l'adresse du CRM (CRM_PUBLIC_URL) n'est pas réglée sur ce serveur",
-            )
-        })?;
+        let general = oidc
+            .general_address()
+            .ok_or_else(|| Error::invalid(Reason::NoPublicAddress).on("host"))?;
         // Browsers only have what the handoff of sessions needs on safe pages.
         let local = host == "localhost" || host.ends_with(".localhost");
         if general.url.scheme() != "https" && !local {
-            return Err(Error::invalid(
-                "host : l'adresse du CRM (CRM_PUBLIC_URL) doit d'abord être en https",
-            ));
+            return Err(Error::invalid(Reason::InsecurePublicAddress).on("host"));
         }
         // The general address is not that of a tenant.
         let own = general
@@ -166,9 +165,9 @@ async fn save(pool: &PgPool, host: Option<String>, names: Vec<String>) -> Result
     .fetch_optional(&mut *tx)
     .await?;
     if let Some((slug, tenant)) = taken {
-        return Err(Error::Conflict(format!(
-            "reserved_names : « {slug} » est une adresse de l'entreprise {tenant}"
-        )));
+        return Err(
+            Error::conflict(Reason::SiteNameUsed { name: slug, tenant }).on("reserved_names")
+        );
     }
     let saved = sqlx::query_as(
         "UPDATE kernel.site SET host = $1, reserved_names = $2 RETURNING host, reserved_names",
@@ -211,9 +210,7 @@ fn normalized_host(host: &str) -> Result<Option<String>> {
     if well_formed {
         Ok(Some(host))
     } else {
-        Err(Error::invalid(
-            "host : écrivez seulement le nom de domaine, par exemple yoops.org",
-        ))
+        Err(Error::invalid(Reason::HostFormat).on("host"))
     }
 }
 
@@ -224,10 +221,12 @@ fn normalized_names(names: Vec<String>) -> Result<Vec<String>> {
         .filter(|name| !name.is_empty())
         .collect();
     match names.iter().find(|name| !name.split('.').all(is_label)) {
-        Some(name) => Err(Error::invalid(format!(
-            "reserved_names : « {name} » n'est pas un nom de site"
-        ))),
-        None if names.len() > 200 => Err(Error::invalid("reserved_names : 200 noms au plus")),
+        Some(name) => {
+            Err(Error::invalid(Reason::SiteNameFormat { name: name.clone() }).on("reserved_names"))
+        }
+        None if names.len() > MAX_NAMES => {
+            Err(Error::invalid(Reason::TooManyNames { max: MAX_NAMES }).on("reserved_names"))
+        }
         None => Ok(names),
     }
 }
@@ -245,10 +244,10 @@ async fn check_host(db: &Db, general: &GeneralAddress<'_>, host: &str) -> Result
         return Ok(());
     }
     tracing::info!(host, ?found, "host refused");
-    Err(Error::invalid(format!(
-        "host : les adresses en .{host} n'arrivent pas encore au CRM. Faites pointer *.{host} \
-         vers ce serveur, puis réessayez. Rien n'a été changé"
-    )))
+    Err(Error::invalid(Reason::HostUnreachable {
+        host: host.to_owned(),
+    })
+    .on("host"))
 }
 
 async fn ask_id(

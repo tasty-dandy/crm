@@ -2,6 +2,7 @@
 
 use axum::Router;
 use crm_kernel::auth::{self, Oidc, OidcConfig};
+use crm_kernel::culture::Culture;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -60,10 +61,9 @@ fn input(host: &str, names: &[&str]) -> Value {
     json!({ "host": host, "reserved_names": names })
 }
 
-async fn refusal(client: &Client, path: &str, body: Value) -> (u16, String) {
+async fn refusal(client: &Client, path: &str, body: Value) -> (u16, Value) {
     let (status, body) = client.send("PUT", path, body).await;
-    let message = body["error"]["message"].as_str().unwrap_or_default();
-    (status.as_u16(), message.to_owned())
+    (status.as_u16(), body["error"].clone())
 }
 
 #[sqlx::test(migrations = false)]
@@ -96,12 +96,11 @@ async fn the_host_is_only_kept_if_it_leads_here(pool: PgPool) {
         token: ada.token.clone(),
         tenant: None,
     };
-    let (status, message) = refusal(&safe, SETTINGS, input("crm.invalid", &[])).await;
+    let (status, refused) = refusal(&safe, SETTINGS, input("crm.invalid", &[])).await;
     assert_eq!(status, 422);
-    assert!(
-        message.starts_with("host : les adresses en .crm.invalid"),
-        "{message}"
-    );
+    assert_eq!(refused["field"], "host");
+    assert_eq!(refused["reason"], "host_unreachable");
+    assert_eq!(refused["host"], "crm.invalid");
     assert_eq!(ada.get(SETTINGS).await.1, saved);
     sqlx::query("UPDATE kernel.site SET host = NULL")
         .execute(&pool)
@@ -124,8 +123,9 @@ async fn the_host_is_only_kept_if_it_leads_here(pool: PgPool) {
     );
 
     // Without https, browsers could not hand sessions over.
-    let (status, message) = refusal(&ada, SETTINGS, input("example.com", &[])).await;
-    assert_eq!((status, message.contains("https")), (422, true));
+    let (status, refused) = refusal(&ada, SETTINGS, input("example.com", &[])).await;
+    assert_eq!(status, 422);
+    assert_eq!(refused["reason"], "insecure_public_address");
 
     // Back to addresses without host.
     ada.ok("PUT", SETTINGS, input("", &[])).await;
@@ -143,15 +143,17 @@ async fn only_the_global_administrator_sets_it(pool: PgPool) {
     assert_eq!(anonymous.get(SETTINGS).await.0, 401);
 
     for host in ["https://example.com", "example", "10.0.0.1", "a b.com"] {
-        let (status, message) = refusal(&ada, SETTINGS, input(host, &[])).await;
+        let (status, refused) = refusal(&ada, SETTINGS, input(host, &[])).await;
         assert_eq!(status, 422, "{host}");
-        assert!(message.starts_with("host : "), "{message}");
+        assert_eq!(refused["field"], "host");
     }
-    let (status, message) = refusal(&ada, SETTINGS, input("", &["no relia"])).await;
-    assert_eq!((status, message.contains("no relia")), (422, true));
+    let (status, refused) = refusal(&ada, SETTINGS, input("", &["no relia"])).await;
+    assert_eq!(status, 422);
+    assert_eq!(refused["name"], "no relia");
     // An address already given is not another site.
-    let (status, message) = refusal(&ada, SETTINGS, input("", &["norelia"])).await;
-    assert_eq!((status, message.contains("Norélia")), (409, true));
+    let (status, refused) = refusal(&ada, SETTINGS, input("", &["norelia"])).await;
+    assert_eq!(status, 409);
+    assert_eq!(refused["tenant"], "Norélia");
 
     // The general address, under the host, is kept for itself.
     auth::set_host(&pool, "example.com").await.unwrap();
@@ -161,19 +163,20 @@ async fn only_the_global_administrator_sets_it(pool: PgPool) {
     assert_eq!(saved["reserved_names"], json!(["crm", "doc"]));
 
     // Names of other sites are not given to tenants.
-    let slug = auth::create_tenant(&pool, "Doc", None).await.unwrap().slug;
+    let slug = auth::create_tenant(&pool, "Doc", None, Culture::DEFAULT)
+        .await
+        .unwrap()
+        .slug;
     assert_eq!(slug, "doc-2");
     assert!(
-        auth::create_tenant(&pool, "Doc", Some("doc"))
+        auth::create_tenant(&pool, "Doc", Some("doc"), Culture::DEFAULT)
             .await
             .is_err()
     );
     let doc = json!({ "name": "Norélia", "slug": "doc" });
-    let (status, message) = refusal(&ada, "/tenant", doc).await;
-    assert_eq!(
-        (status, message.as_str()),
-        (422, "slug : cette adresse est réservée")
-    );
+    let (status, refused) = refusal(&ada, "/tenant", doc).await;
+    assert_eq!(status, 422);
+    assert_eq!(refused["reason"], "slug_reserved");
 }
 
 #[sqlx::test(migrations = false)]
@@ -182,7 +185,7 @@ async fn renaming_a_tenant(pool: PgPool) {
     let ada = installer(&app).await;
     let id: Uuid = ada.tenant.as_ref().unwrap().parse().unwrap();
     let anonymous = with_token(&app, &Value::Null);
-    auth::create_tenant(&pool, "Atelier Brun", None)
+    auth::create_tenant(&pool, "Atelier Brun", None, Culture::DEFAULT)
         .await
         .unwrap();
 
@@ -212,33 +215,32 @@ async fn renaming_a_tenant(pool: PgPool) {
     }
     // Nobody else gets it.
     assert_eq!(
-        auth::create_tenant(&pool, "Norélia", None)
+        auth::create_tenant(&pool, "Norélia", None, Culture::DEFAULT)
             .await
             .unwrap()
             .slug,
         "norelia-2"
     );
     assert!(
-        auth::create_tenant(&pool, "Norélia", Some("norelia"))
+        auth::create_tenant(&pool, "Norélia", Some("norelia"), Culture::DEFAULT)
             .await
             .is_err()
     );
 
-    for (name, slug, status, field) in [
-        ("", "norelia", 422, "name : "),
-        ("N", "a", 422, "slug : "),
-        ("N", "no relia", 422, "slug : "),
-        ("N", "administration", 422, "slug : "),
-        (
-            "N",
-            "atelier-brun",
-            409,
-            "slug : cette adresse est déjà prise. Essayez par exemple atelier-brun-2",
-        ),
+    for (name, slug, status, field, reason) in [
+        ("", "norelia", 422, "name", "required"),
+        ("N", "a", 422, "slug", "slug_format"),
+        ("N", "no relia", 422, "slug", "slug_format"),
+        ("N", "administration", 422, "slug", "slug_reserved"),
+        ("N", "atelier-brun", 409, "slug", "slug_taken"),
     ] {
-        let refused = refusal(&ada, "/tenant", change(name, slug)).await;
-        assert_eq!(refused.0, status, "{slug}");
-        assert!(refused.1.starts_with(field), "{}", refused.1);
+        let (found, refused) = refusal(&ada, "/tenant", change(name, slug)).await;
+        assert_eq!(found, status, "{slug}");
+        assert_eq!(refused["field"], field);
+        assert_eq!(refused["reason"], reason);
+        if reason == "slug_taken" {
+            assert_eq!(refused["free"], "atelier-brun-2");
+        }
     }
     // Its own former address can be taken back.
     ada.ok("PUT", "/tenant", change("Norélia Groupe", "norelia"))

@@ -102,7 +102,7 @@ async fn contacts_are_edited_and_found(pool: PgPool) {
         .ok("PUT", "/schemas/tables/contacts", Value::Null)
         .await;
     let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
-    let lang = json!({ "key": "lang", "label": "Langue", "type": "text" });
+    let lang = json!({ "key": "lang", "labels": { "fr": "Langue" }, "type": "text" });
     client.ok("POST", &fields, lang).await;
 
     let id = client.contact("Diallo", None).await;
@@ -138,8 +138,7 @@ async fn contacts_are_edited_and_found(pool: PgPool) {
         let body = json!({ "version": 2, "contact": contact });
         let (status, body) = client.send("PUT", &path, body).await;
         assert_eq!(status, 422);
-        let message = body["error"]["message"].as_str().unwrap();
-        assert!(message.starts_with(&format!("{field} : ")), "{message}");
+        assert_eq!(body["error"]["field"], field);
     }
 
     client

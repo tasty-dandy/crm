@@ -2,13 +2,13 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use crm_kernel::text::optional;
-use crm_kernel::{Error, Result, TenantTx, events, history};
+use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
 use serde::Deserialize;
 use serde_json::Map;
 use uuid::Uuid;
 
-use crate::TABLE;
 use crate::model::{Contact, ContactAccount, ContactInput, ExtendedContact, LinkInput};
+use crate::{Reason, TABLE};
 
 pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Contact> {
     sqlx::query_as("SELECT * FROM contacts.contacts WHERE id = $1")
@@ -142,8 +142,7 @@ pub async fn update(
     version: i32,
     input: ContactInput,
 ) -> Result<ExtendedContact> {
-    let conflict =
-        || Error::Conflict("la fiche a été modifiée entre-temps, rechargez-la".to_owned());
+    let conflict = || Error::conflict(Common::RecordChanged);
     let input = input.validated()?;
     let before = get(tx, id).await?;
     if before.version != version {
@@ -237,7 +236,7 @@ pub async fn link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
 async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
     let job_title = optional("job_title", input.job_title)?;
     if crm_accounts::find(tx, input.account_id).await?.is_none() {
-        return Err(Error::invalid("account_id : compte introuvable"));
+        return Err(Error::invalid(crm_accounts::Reason::UnknownAccount).on("account_id"));
     }
     let added = sqlx::query(
         "INSERT INTO contacts.links (id, contact_id, account_id, job_title)
@@ -251,9 +250,7 @@ async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()
     .await?
     .rows_affected();
     if added == 0 {
-        return Err(Error::Conflict(
-            "account_id : ce contact est déjà lié à ce compte".to_owned(),
-        ));
+        return Err(Error::conflict(Reason::AlreadyLinked).on("account_id"));
     }
     Ok(())
 }

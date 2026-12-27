@@ -24,7 +24,7 @@ const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; f
 pub async fn serve(method: Method, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     if path == "api" || path.starts_with("api/") {
-        let body = json!({ "error": { "code": "not_found", "message": "élément introuvable" } });
+        let body = json!({ "error": { "code": "not_found" } });
         return (StatusCode::NOT_FOUND, axum::Json(body)).into_response();
     }
     if method != Method::GET && method != Method::HEAD {

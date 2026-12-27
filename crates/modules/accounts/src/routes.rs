@@ -5,7 +5,7 @@ use axum::routing::{get, post, put};
 use chrono::{DateTime, Utc};
 use crm_kernel::events::{self, Event};
 use crm_kernel::http::{Json, Path, Query};
-use crm_kernel::{Context, Db, Error, Result};
+use crm_kernel::{Context, Db, Error, Reason, Result};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -56,13 +56,11 @@ async fn list(
 ) -> Result<Json<Page>> {
     let limit = query.limit.unwrap_or(50);
     if !(1..=200).contains(&limit) || query.offset < 0 {
-        return Err(Error::invalid(
-            "limit doit être entre 1 et 200, offset positif",
-        ));
+        return Err(Error::invalid(Reason::OutOfRange { min: 1, max: 200 }).on("limit"));
     }
     let search = query.search.map(|s| s.trim().to_owned());
     if search.as_ref().is_some_and(|s| s.contains('\0')) {
-        return Err(Error::invalid("search : caractère interdit"));
+        return Err(Error::invalid(Reason::ForbiddenCharacter).on("search"));
     }
     let filter = store::Filter {
         search: search.filter(|s| !s.is_empty()),
@@ -173,7 +171,7 @@ async fn history(
 ) -> Result<Json<Vec<Event>>> {
     let limit = query.limit.unwrap_or(100);
     if !(1..=100).contains(&limit) {
-        return Err(Error::invalid("limit doit être entre 1 et 100"));
+        return Err(Error::invalid(Reason::OutOfRange { min: 1, max: 100 }).on("limit"));
     }
     let mut tx = db.begin(&ctx, READ).await?;
     store::get(&mut tx, id).await?;

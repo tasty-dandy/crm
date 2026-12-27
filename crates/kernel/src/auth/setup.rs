@@ -14,7 +14,7 @@ use super::sign_in::{NewSession, User, insert_user, open_session};
 use crate::http::Json;
 use crate::text::normalized_email;
 use crate::text::required;
-use crate::{Db, Error, Result};
+use crate::{Db, Error, Reason, Result};
 
 pub fn routes(db: Db) -> Router {
     Router::new()
@@ -32,7 +32,7 @@ async fn is_needed(executor: impl PgExecutor<'_>) -> Result<bool> {
 }
 
 fn already_installed() -> Error {
-    Error::Conflict("le CRM est déjà installé : connectez-vous".to_owned())
+    Error::conflict(Reason::AlreadyInstalled)
 }
 
 #[derive(Serialize, TS)]

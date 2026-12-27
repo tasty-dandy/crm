@@ -5,30 +5,102 @@
 //! who may see accounts.
 
 mod model;
+mod reason;
 mod routes;
 mod store;
 
 use axum::Router;
+use crm_kernel::culture::Names;
 use crm_kernel::{Db, Migration, Module, Permission};
-use crm_schemas::Table;
+use crm_schemas::{Column, Table};
 
-pub const READ: Permission = Permission::new("contacts.read", "Voir les contacts");
-pub const WRITE: Permission = Permission::new("contacts.write", "Créer et modifier les contacts");
-pub const ARCHIVE: Permission =
-    Permission::new("contacts.archive", "Archiver et restaurer les contacts");
+pub use reason::Reason;
+
+pub const READ: Permission = Permission::new("contacts.read");
+pub const WRITE: Permission = Permission::new("contacts.write");
+pub const ARCHIVE: Permission = Permission::new("contacts.archive");
 
 /// What tenants can extend with their own properties.
 pub const TABLE: Table = Table {
     target: "contacts",
-    name: "Contacts",
+    names: Names {
+        fr: "Contacts",
+        en: "Contacts",
+        es: "Contactos",
+        de: "Kontakte",
+        it: "Contatti",
+    },
     columns: &[
-        "Prénom",
-        "Nom",
-        "E-mail",
-        "Téléphone",
-        "Mobile",
-        "Comptes",
-        "Fonction",
+        Column {
+            key: "first_name",
+            names: Names {
+                fr: "Prénom",
+                en: "First name",
+                es: "Nombre",
+                de: "Vorname",
+                it: "Nome",
+            },
+        },
+        Column {
+            key: "last_name",
+            names: Names {
+                fr: "Nom",
+                en: "Last name",
+                es: "Apellidos",
+                de: "Nachname",
+                it: "Cognome",
+            },
+        },
+        Column {
+            key: "email",
+            names: Names {
+                fr: "E-mail",
+                en: "Email",
+                es: "Correo electrónico",
+                de: "E-Mail",
+                it: "E-mail",
+            },
+        },
+        Column {
+            key: "phone",
+            names: Names {
+                fr: "Téléphone",
+                en: "Phone",
+                es: "Teléfono",
+                de: "Telefon",
+                it: "Telefono",
+            },
+        },
+        Column {
+            key: "mobile",
+            names: Names {
+                fr: "Mobile",
+                en: "Mobile",
+                es: "Móvil",
+                de: "Mobil",
+                it: "Cellulare",
+            },
+        },
+        Column {
+            key: "accounts",
+            names: Names {
+                fr: "Comptes",
+                en: "Accounts",
+                es: "Cuentas",
+                de: "Konten",
+                it: "Aziende",
+            },
+        },
+        Column {
+            key: "job_title",
+            names: Names {
+                fr: "Fonction",
+                en: "Job title",
+                es: "Cargo",
+                de: "Funktion",
+                it: "Ruolo",
+            },
+        },
     ],
     values: "contacts.extended_values",
     owner: "contact_id",

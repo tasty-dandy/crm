@@ -4,4 +4,8 @@ export type Schema = { id: string,
 /**
  * Type of record it extends; none for a structure nested in others.
  */
-target: string | null, name: string, created_at: string, archived_at: string | null, };
+target: string | null, 
+/**
+ * For whoever reads the data: people see the name of its properties.
+ */
+name: string, created_at: string, archived_at: string | null, };

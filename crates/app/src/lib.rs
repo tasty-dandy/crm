@@ -5,15 +5,17 @@ mod web;
 use axum::Router;
 use crm_kernel::auth::Oidc;
 use crm_kernel::{Registry, RegistryError};
+use crm_schemas::Table;
 use sqlx::PgPool;
 
-/// The only place to edit when installing a new module. Those with custom
-/// properties also give their table to `schemas`.
+/// What tenants can extend with their own properties.
+pub const TABLES: &[Table] = &[crm_accounts::TABLE, crm_contacts::TABLE];
+
+/// The only place to edit when installing a new module, with [`TABLES`] for
+/// those with custom properties.
 pub fn registry() -> Result<Registry, RegistryError> {
     Registry::new(vec![
-        Box::new(crm_schemas::Schemas {
-            tables: &[crm_accounts::TABLE, crm_contacts::TABLE],
-        }),
+        Box::new(crm_schemas::Schemas { tables: TABLES }),
         Box::new(crm_accounts::Accounts),
         Box::new(crm_contacts::Contacts),
     ])

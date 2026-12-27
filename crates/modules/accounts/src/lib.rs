@@ -8,35 +8,124 @@
 
 mod address_types;
 mod model;
+mod reason;
 mod routes;
 mod store;
 
 use axum::Router;
+use crm_kernel::culture::Names;
 use crm_kernel::{Db, Migration, Module, Permission};
-use crm_schemas::Table;
+use crm_schemas::{Column, Table};
 
 pub use model::{Account, Status};
+pub use reason::Reason;
 pub use store::{find, names};
 
-pub const READ: Permission = Permission::new("accounts.read", "Voir les comptes");
-pub const WRITE: Permission = Permission::new("accounts.write", "Créer et modifier les comptes");
-pub const ARCHIVE: Permission =
-    Permission::new("accounts.archive", "Archiver et restaurer les comptes");
+pub const READ: Permission = Permission::new("accounts.read");
+pub const WRITE: Permission = Permission::new("accounts.write");
+pub const ARCHIVE: Permission = Permission::new("accounts.archive");
 
 /// What tenants can extend with their own properties.
 pub const TABLE: Table = Table {
     target: "accounts",
-    name: "Comptes",
+    names: Names {
+        fr: "Comptes",
+        en: "Accounts",
+        es: "Cuentas",
+        de: "Konten",
+        it: "Aziende",
+    },
     columns: &[
-        "Nom",
-        "Statut",
-        "Responsable",
-        "Secteur",
-        "Site web",
-        "SIREN",
-        "Numéro de TVA",
-        "Groupe",
-        "Adresses",
+        Column {
+            key: "name",
+            names: Names {
+                fr: "Nom",
+                en: "Name",
+                es: "Nombre",
+                de: "Name",
+                it: "Nome",
+            },
+        },
+        Column {
+            key: "status",
+            names: Names {
+                fr: "Statut",
+                en: "Status",
+                es: "Estado",
+                de: "Status",
+                it: "Stato",
+            },
+        },
+        Column {
+            key: "assigned_user_id",
+            names: Names {
+                fr: "Responsable",
+                en: "Owner",
+                es: "Responsable",
+                de: "Verantwortlich",
+                it: "Responsabile",
+            },
+        },
+        Column {
+            key: "industry",
+            names: Names {
+                fr: "Secteur",
+                en: "Industry",
+                es: "Sector",
+                de: "Branche",
+                it: "Settore",
+            },
+        },
+        Column {
+            key: "website",
+            names: Names {
+                fr: "Site web",
+                en: "Website",
+                es: "Sitio web",
+                de: "Website",
+                it: "Sito web",
+            },
+        },
+        Column {
+            key: "registration_number",
+            names: Names {
+                fr: "SIREN",
+                en: "Company number",
+                es: "Número de registro",
+                de: "Registernummer",
+                it: "Numero di registro",
+            },
+        },
+        Column {
+            key: "vat_number",
+            names: Names {
+                fr: "Numéro de TVA",
+                en: "VAT number",
+                es: "NIF-IVA",
+                de: "USt-IdNr.",
+                it: "Partita IVA",
+            },
+        },
+        Column {
+            key: "parent_id",
+            names: Names {
+                fr: "Groupe",
+                en: "Group",
+                es: "Grupo",
+                de: "Konzern",
+                it: "Gruppo",
+            },
+        },
+        Column {
+            key: "addresses",
+            names: Names {
+                fr: "Adresses",
+                en: "Addresses",
+                es: "Direcciones",
+                de: "Adressen",
+                it: "Indirizzi",
+            },
+        },
     ],
     values: "accounts.account_extended_values",
     owner: "account_id",
@@ -78,6 +167,10 @@ impl Module for Accounts {
             Migration {
                 version: 6,
                 sql: include_str!("../migrations/0006_no_phone.sql"),
+            },
+            Migration {
+                version: 7,
+                sql: include_str!("../migrations/0007_names_per_language.sql"),
             },
         ]
     }

@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::sign_in::{NewSession, Services, SignedIn, User, copy_session};
 use super::{hash_secret, new_secret, site};
 use crate::http::Json;
-use crate::{Error, Result};
+use crate::{Error, Reason, Result};
 
 #[derive(Deserialize, TS)]
 #[ts(export)]
@@ -38,7 +38,7 @@ pub async fn give(
     Json(input): Json<HandoffInput>,
 ) -> Result<Json<Handoff>> {
     if input.challenge.len() != 64 {
-        return Err(Error::invalid("challenge : valeur invalide"));
+        return Err(Error::invalid(Reason::InvalidChallenge).on("challenge"));
     }
     let origin = match &input.slug {
         None => oidc

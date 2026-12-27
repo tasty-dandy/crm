@@ -5,6 +5,14 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+/// Choices whose value is their French name.
+fn choices(names: &[&str]) -> Value {
+    let choices = names.iter();
+    choices
+        .map(|name| json!({ "value": name, "labels": { "fr": name } }))
+        .collect()
+}
+
 async fn schema(client: &Client, name: &str, fields: Value) -> String {
     let (status, body) = client
         .send("POST", "/schemas", json!({ "name": name }))
@@ -55,19 +63,19 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
         &client,
         "Site",
         json!([
-            { "key": "city", "label": "Ville", "type": "text", "required": true },
-            { "key": "opened_on", "label": "Ouverture", "type": "date" },
+            { "key": "city", "labels": { "fr": "Ville" }, "type": "text", "required": true },
+            { "key": "opened_on", "labels": { "fr": "Ouverture" }, "type": "date" },
         ]),
     )
     .await;
     account_schema(
         &client,
         json!([
-            { "key": "headcount", "label": "Effectif", "type": "number", "required": true },
-            { "key": "size", "label": "Taille", "type": "choice", "options": ["PME", "ETI"] },
-            { "key": "certified", "label": "Certifié", "type": "boolean" },
-            { "key": "tags", "label": "Étiquettes", "type": "text", "multiple": true },
-            { "key": "sites", "label": "Sites", "type": "object", "multiple": true,
+            { "key": "headcount", "labels": { "fr": "Effectif" }, "type": "number", "required": true },
+            { "key": "size", "labels": { "fr": "Taille" }, "type": "choice", "options": choices(&["PME", "ETI"]) },
+            { "key": "certified", "labels": { "fr": "Certifié" }, "type": "boolean" },
+            { "key": "tags", "labels": { "fr": "Étiquettes" }, "type": "text", "multiple": true },
+            { "key": "sites", "labels": { "fr": "Sites" }, "type": "object", "multiple": true,
               "nested_schema_id": site },
         ]),
     )
@@ -109,11 +117,7 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
     ] {
         let (status, body) = update(&client, &path, 1, account(wrong)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        let message = body["error"]["message"].as_str().unwrap();
-        assert!(
-            message.starts_with(&format!("extended.{location} :")),
-            "{message}"
-        );
+        assert_eq!(body["error"]["field"], format!("extended.{location}"));
     }
 
     // A refused change leaves everything as it was.
@@ -141,13 +145,13 @@ async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
     let color = add_field(
         &client,
         &id,
-        json!({ "key": "color", "label": "Couleur", "type": "choice", "options": ["red", "blue"] }),
+        json!({ "key": "color", "labels": { "fr": "Couleur" }, "type": "choice", "options": choices(&["red", "blue"]) }),
     )
     .await;
     let note = add_field(
         &client,
         &id,
-        json!({ "key": "note", "label": "Note", "type": "text" }),
+        json!({ "key": "note", "labels": { "fr": "Note" }, "type": "text" }),
     )
     .await;
     let values = json!({ "color": "red", "note": "hello" });
@@ -161,7 +165,7 @@ async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
         .send(
             "PUT",
             &format!("/schemas/{id}/fields/{color}"),
-            json!({ "label": "Couleur", "required": false, "options": ["blue"], "position": 0 }),
+            json!({ "labels": { "fr": "Couleur" }, "required": false, "options": choices(&["blue"]), "position": 0 }),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -206,14 +210,14 @@ async fn inconsistent_schemas_are_refused(pool: PgPool) {
     let client = client(&pool, &app, "Tenant").await;
     let inner = schema(&client, "Inner", json!([])).await;
     let nested = json!({
-        "key": "inner", "label": "x", "type": "object", "nested_schema_id": inner
+        "key": "inner", "labels": { "fr": "x" }, "type": "object", "nested_schema_id": inner
     });
     let outer = schema(&client, "Outer", json!([nested])).await;
 
     let fields = format!("/schemas/{inner}/fields");
     for target in [&inner, &outer] {
         let field = json!({
-            "key": "loop", "label": "x", "type": "object", "nested_schema_id": target
+            "key": "loop", "labels": { "fr": "x" }, "type": "object", "nested_schema_id": target
         });
         assert_eq!(
             client.send("POST", &fields, field).await.0,
@@ -221,17 +225,17 @@ async fn inconsistent_schemas_are_refused(pool: PgPool) {
         );
     }
     for field in [
-        json!({ "key": "Bad key", "label": "x", "type": "text" }),
-        json!({ "key": "a", "label": "x", "type": "choice" }),
-        json!({ "key": "a", "label": "x", "type": "text", "nested_schema_id": outer }),
-        json!({ "key": "a", "label": "x", "type": "text", "options": ["b"] }),
+        json!({ "key": "Bad key", "labels": { "fr": "x" }, "type": "text" }),
+        json!({ "key": "a", "labels": { "fr": "x" }, "type": "choice" }),
+        json!({ "key": "a", "labels": { "fr": "x" }, "type": "text", "nested_schema_id": outer }),
+        json!({ "key": "a", "labels": { "fr": "x" }, "type": "text", "options": choices(&["b"]) }),
     ] {
         assert_eq!(
             client.send("POST", &fields, field).await.0,
             StatusCode::UNPROCESSABLE_ENTITY
         );
     }
-    let duplicate = json!({ "key": "inner", "label": "x", "type": "text" });
+    let duplicate = json!({ "key": "inner", "labels": { "fr": "x" }, "type": "text" });
     let (status, _) = client
         .send("POST", &format!("/schemas/{outer}/fields"), duplicate)
         .await;
@@ -243,7 +247,7 @@ async fn schemas_belong_to_one_tenant(pool: PgPool) {
     let app = app(&pool).await;
     let first = client(&pool, &app, "First").await;
     let second = client(&pool, &app, "Second").await;
-    let secret = json!([{ "key": "secret", "label": "x", "type": "text" }]);
+    let secret = json!([{ "key": "secret", "labels": { "fr": "x" }, "type": "text" }]);
     let id = account_schema(&first, secret).await;
     // Asking again returns the same schema.
     assert_eq!(account_schema(&first, json!([])).await, id);
@@ -262,7 +266,8 @@ async fn schemas_belong_to_one_tenant(pool: PgPool) {
     );
     assert_ne!(account_schema(&second, json!([])).await, id);
     let own = schema(&second, "Own", json!([])).await;
-    let field = json!({ "key": "a", "label": "x", "type": "object", "nested_schema_id": id });
+    let field =
+        json!({ "key": "a", "labels": { "fr": "x" }, "type": "object", "nested_schema_id": id });
     assert_eq!(
         second
             .send("POST", &format!("/schemas/{own}/fields"), field)
@@ -282,7 +287,7 @@ async fn fields_are_listed_and_put_in_order(pool: PgPool) {
     let path = format!("/schemas/{}", schema["id"].as_str().unwrap());
     let mut ids = Vec::new();
     for key in ["a", "b", "c"] {
-        let field = json!({ "key": key, "label": key, "type": "text" });
+        let field = json!({ "key": key, "labels": { "fr": key }, "type": "text" });
         let field = client.ok("POST", &format!("{path}/fields"), field).await;
         ids.push(field["id"].clone());
     }
@@ -311,14 +316,15 @@ async fn a_name_is_only_used_once_per_table(pool: PgPool) {
     let app = app(&pool).await;
     let client = client(&pool, &app, "Tenant").await;
     let tables = client.ok("GET", "/schemas/tables", Value::Null).await;
-    assert_eq!(tables[0]["name"], "Comptes");
+    assert_eq!(tables[0]["names"]["fr"], "Comptes");
     assert_eq!(
         client.status("PUT", "/schemas/tables/x", Value::Null).await,
         404
     );
     let id = account_schema(&client, json!([])).await;
     let fields = format!("/schemas/{id}/fields");
-    let text = |key: &str, label: &str| json!({ "key": key, "label": label, "type": "text" });
+    let text =
+        |key: &str, label: &str| json!({ "key": key, "labels": { "fr": label }, "type": "text" });
     let size = client.ok("POST", &fields, text("size", "Effectif")).await;
     let old = client.ok("POST", &fields, text("old", "Ancien")).await;
     let path = |field: &Value| format!("{fields}/{}", field["id"].as_str().unwrap());
@@ -328,24 +334,31 @@ async fn a_name_is_only_used_once_per_table(pool: PgPool) {
     let refused = async |method, path: &str, body| {
         let (status, body) = client.send(method, path, body).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        body["error"]["message"].as_str().unwrap().to_owned()
+        body["error"].clone()
     };
     // Those of the table itself, whatever the case, accents and spaces.
     for label in ["Statut", " STATUT ", "responsablé", "Numéro  de TVA"] {
-        let message = refused("POST", &fields, text("a", label)).await;
-        assert!(message.starts_with("label : le champ «"), "{message}");
+        let refusal = refused("POST", &fields, text("a", label)).await;
+        assert_eq!(refusal["field"], "labels.fr");
+        assert_eq!(refusal["reason"], "column_exists", "{refusal}");
     }
-    let message = refused("POST", &fields, text("a", "effectif")).await;
-    assert_eq!(message, "label : la propriété « Effectif » existe déjà");
-    let message = refused("POST", &fields, text("a", "Ancien")).await;
-    assert!(message.contains("archivée"), "{message}");
+    let refusal = refused("POST", &fields, text("a", "effectif")).await;
+    let exists = |name: &str, archived: bool| {
+        json!({
+            "code": "conflict", "field": "labels.fr", "reason": "property_exists",
+            "name": name, "archived": archived,
+        })
+    };
+    assert_eq!(refusal, exists("Effectif", false));
+    let refusal = refused("POST", &fields, text("a", "Ancien")).await;
+    assert_eq!(refusal, exists("Ancien", true));
 
-    let named = |label: &str| json!({ "label": label, "required": true, "position": 0 });
+    let named = |label: &str| json!({ "labels": { "fr": label }, "required": true, "position": 0 });
     refused("PUT", &path(&size), named("Nom")).await;
     client.ok("PUT", &path(&size), named("effectif")).await;
 
     // A structure has names of its own.
-    let sites = json!({ "key": "sites", "label": "Sites", "type": "object" });
+    let sites = json!({ "key": "sites", "labels": { "fr": "Sites" }, "type": "object" });
     let sites = client.ok("POST", &fields, sites).await;
     let nested = sites["nested_schema_id"].as_str().unwrap();
     add_field(&client, nested, text("name", "Nom")).await;
@@ -356,19 +369,20 @@ async fn only_unused_fields_are_deleted(pool: PgPool) {
     let app = app(&pool).await;
     let client = client(&pool, &app, "Tenant").await;
     let id = account_schema(&client, json!([])).await;
-    let note = json!({ "key": "note", "label": "Note", "type": "text" });
+    let note = json!({ "key": "note", "labels": { "fr": "Note" }, "type": "text" });
     let note = add_field(&client, &id, note).await;
-    let spare = json!({ "key": "spare", "label": "Libre", "type": "text" });
+    let spare = json!({ "key": "spare", "labels": { "fr": "Libre" }, "type": "text" });
     let spare = add_field(&client, &id, spare).await;
-    let sites = json!({ "key": "sites", "label": "Sites", "type": "object", "multiple": true });
+    let sites =
+        json!({ "key": "sites", "labels": { "fr": "Sites" }, "type": "object", "multiple": true });
     let sites = client
         .ok("POST", &format!("/schemas/{id}/fields"), sites)
         .await;
     let nested = sites["nested_schema_id"].as_str().unwrap();
     let sites = sites["id"].as_str().unwrap();
-    let city = json!({ "key": "city", "label": "Ville", "type": "text" });
+    let city = json!({ "key": "city", "labels": { "fr": "Ville" }, "type": "text" });
     let city = add_field(&client, nested, city).await;
-    let area = json!({ "key": "area", "label": "Surface", "type": "number" });
+    let area = json!({ "key": "area", "labels": { "fr": "Surface" }, "type": "number" });
     let area = add_field(&client, nested, area).await;
 
     let values = json!({ "note": "x", "sites": [{ "city": "Lyon" }] });

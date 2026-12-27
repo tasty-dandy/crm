@@ -18,7 +18,7 @@ use super::sign_in::{
 use super::{Context, Permission, hash_secret, is_active_member, new_secret, providers, site};
 use crate::http::{Json, Path};
 use crate::text::required;
-use crate::{Db, Error, Result, TenantTx, events};
+use crate::{Db, Error, Reason, Result, TenantTx, events};
 
 pub async fn begin(db: &Db, tenant_id: Uuid) -> Result<TenantTx> {
     let context = Context::unrestricted(tenant_id, "sign-in");
@@ -116,9 +116,7 @@ fn check_same_tenant(invitation: Uuid, provider: Uuid) -> Result<()> {
     if invitation == provider {
         Ok(())
     } else {
-        Err(Error::invalid(
-            "invitation : elle vient d'une autre entreprise que le service de connexion",
-        ))
+        Err(Error::invalid(Reason::OtherTenantInvitation).on("invitation"))
     }
 }
 
@@ -145,7 +143,7 @@ async fn check_member(db: &Db, tenant_id: Uuid, user_id: Uuid) -> Result<()> {
     if is_active_member(&mut begin(db, tenant_id).await?, user_id).await? {
         Ok(())
     } else {
-        Err(Error::forbidden("vous n'avez pas accès à cette entreprise"))
+        Err(Error::forbidden(Reason::NoAccess))
     }
 }
 
@@ -217,7 +215,7 @@ pub async fn return_address(
 }
 
 fn expired() -> Error {
-    Error::invalid("connexion expirée, recommencez")
+    Error::invalid(Reason::SignInExpired)
 }
 
 #[derive(sqlx::FromRow)]
@@ -307,12 +305,7 @@ pub async fn finish(
         join(&db, invitation, joining).await?
     } else {
         // Never matched by e-mail address: not all providers check them.
-        let user = known.ok_or_else(|| {
-            Error::forbidden(
-                "aucun compte n'est lié à cette identité : utilisez une invitation, \
-                 ou connectez-vous par mot de passe puis liez-la",
-            )
-        })?;
+        let user = known.ok_or_else(|| Error::forbidden(Reason::UnknownIdentity))?;
         check_member(&db, flow.tenant_id, user.id).await?;
         user
     };
@@ -355,9 +348,7 @@ async fn joining(
                 .email
                 .is_some_and(|email| email.trim().to_lowercase() == invited_email);
             if !same {
-                return Err(Error::forbidden(
-                    "connectez-vous avec l'adresse e-mail qui a reçu l'invitation",
-                ));
+                return Err(Error::forbidden(Reason::InvitedEmailExpected));
             }
             (found.user, Account::Existing)
         }

@@ -17,7 +17,7 @@ async fn labels(client: &Client) -> Vec<String> {
     let types = types(client).await;
     let active = types.iter().filter(|t| t["archived_at"].is_null());
     active
-        .map(|t| t["label"].as_str().unwrap().to_owned())
+        .map(|t| t["labels"]["fr"].as_str().unwrap().to_owned())
         .collect()
 }
 
@@ -39,20 +39,20 @@ async fn each_tenant_has_its_own_list(pool: PgPool) {
     let first = ["Facturation", "Livraison", "Autre"];
     assert_eq!(labels(&one).await, first);
 
-    let head = json!({ "label": " Siège social " });
+    let head = json!({ "labels": { "fr": " Siège social " } });
     one.ok("POST", TYPES, head).await;
     assert_eq!(labels(&one).await.last().unwrap(), "Siège social");
     assert_eq!(labels(&two).await, first);
 
     // One name, one type.
     for (label, status) in [("siege SOCIAL", 409), ("Livraison", 409), (" ", 422)] {
-        let body = json!({ "label": label });
+        let body = json!({ "labels": { "fr": label } });
         assert_eq!(one.status("POST", TYPES, body).await, status, "{label}");
     }
     let other = path(&one, "other").await;
-    let taken = json!({ "label": "facturation" });
+    let taken = json!({ "labels": { "fr": "facturation" } });
     assert_eq!(one.status("PUT", &other, taken).await, 409);
-    let cased = json!({ "label": "AUTRE" });
+    let cased = json!({ "labels": { "fr": "AUTRE" } });
     one.ok("PUT", &other, cased.clone()).await;
     assert_eq!(two.status("PUT", &other, cased).await, 404);
 
@@ -74,8 +74,9 @@ async fn each_tenant_has_its_own_list(pool: PgPool) {
 
     // The key of a renamed type is not given twice.
     let head = path(&one, "siege_social").await;
-    one.ok("PUT", &head, json!({ "label": "Bureau" })).await;
-    let again = json!({ "label": "Siège social" });
+    one.ok("PUT", &head, json!({ "labels": { "fr": "Bureau" } }))
+        .await;
+    let again = json!({ "labels": { "fr": "Siège social" } });
     one.ok("POST", TYPES, again).await;
     path(&one, "siege_social_2").await;
 }
@@ -100,7 +101,7 @@ async fn a_used_type_is_archived_and_another_deleted(pool: PgPool) {
     client.ok("PUT", &kept, address("billing")).await;
     client.ok("PUT", &kept, address("shipping")).await;
     assert_eq!(client.status("PUT", &kept, address("billing")).await, 422);
-    let same = json!({ "label": "Facturation" });
+    let same = json!({ "labels": { "fr": "Facturation" } });
     assert_eq!(client.status("POST", TYPES, same).await, 409);
 
     // Used no more: it can go, and the past still reads.

@@ -1,0 +1,91 @@
+use serde::Serialize;
+use ts_rs::TS;
+
+/// Why the kernel, or any module, refuses something. Modules have reasons of
+/// their own besides. Screens put them into words: each one needs a text in
+/// every language of `web/src/i18n/`.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+#[ts(export, rename = "KernelReason")]
+pub enum Reason {
+    Required,
+    TooLong {
+        max: usize,
+    },
+    ForbiddenCharacter,
+    InvalidEmail,
+    OutOfRange {
+        min: i64,
+        max: i64,
+    },
+    /// Someone else saved the record since it was read.
+    RecordChanged,
+    /// Someone else added or removed something in a list to put in order.
+    ListChanged,
+
+    /// Name of a permission, `admin`, `create_tenants` or `manage_site`.
+    MissingPermission {
+        permission: &'static str,
+    },
+    InvalidTenant,
+    MissingTenant,
+    OtherTenantToken,
+    NoAccess,
+    /// A provider opened the session: it only opens its own tenant.
+    SingleTenantSession,
+
+    LastAdministrator,
+    UnknownRole,
+    UnknownPermission {
+        name: String,
+    },
+    RoleNameTaken,
+    AlreadyMember,
+
+    /// `free` is a similar one that nobody has.
+    SlugTaken {
+        free: Option<String>,
+    },
+    SlugReserved,
+    SlugFormat,
+    CultureRequired,
+    ClosedCulture,
+
+    AlreadyInstalled,
+    PasswordLength {
+        min: usize,
+        max: usize,
+    },
+    WrongCredentials,
+    InvalidChallenge,
+    InvalidInvitation,
+    AlreadyJoined,
+    AccountExists,
+
+    ProvidersDisabled,
+    UnknownProvider,
+    ProviderNameTaken,
+    NoProviderThere,
+    IdentityTaken,
+    UnknownIdentity,
+    OtherTenantInvitation,
+    InvitedEmailExpected,
+    SignInExpired,
+
+    NoPublicAddress,
+    InsecurePublicAddress,
+    HostFormat,
+    HostUnreachable {
+        host: String,
+    },
+    SiteNameFormat {
+        name: String,
+    },
+    TooManyNames {
+        max: usize,
+    },
+    SiteNameUsed {
+        name: String,
+        tenant: String,
+    },
+}

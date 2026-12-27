@@ -4,8 +4,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{Context, Permission, hash_secret, members, new_secret, password};
-use crate::text::normalized_email;
-use crate::{Db, Error, Result, TenantTx, events};
+use crate::culture::Culture;
+use crate::text::{normalized_email, required};
+use crate::{Db, Error, Reason, Result, TenantTx, events};
 
 async fn begin(pool: &PgPool, tenant_id: Uuid) -> Result<TenantTx> {
     let context = Context::unrestricted(tenant_id, "operator");
@@ -22,14 +23,16 @@ pub struct NewTenant {
 
 /// Creates a tenant and its administrator role. Without a slug, one is made
 /// from the name.
-pub async fn create_tenant(pool: &PgPool, name: &str, slug: Option<&str>) -> Result<NewTenant> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err(Error::invalid("le nom de l'entreprise est obligatoire"));
-    }
+pub async fn create_tenant(
+    pool: &PgPool,
+    name: &str,
+    slug: Option<&str>,
+    culture: Culture,
+) -> Result<NewTenant> {
+    let name = required("name", name.to_owned())?;
     let id = Uuid::now_v7();
     let mut tx = begin(pool, id).await?;
-    let slug = insert_tenant(&mut tx, name, slug).await?.slug;
+    let slug = insert_tenant(&mut tx, &name, slug, culture).await?.slug;
     tx.commit().await?;
     Ok(NewTenant { id, slug })
 }
@@ -44,15 +47,17 @@ pub(super) async fn insert_tenant(
     tx: &mut TenantTx,
     name: &str,
     slug: Option<&str>,
+    culture: Culture,
 ) -> Result<InsertedTenant> {
     let id = tx.tenant_id();
     let slug = sqlx::query_scalar(
-        "INSERT INTO kernel.tenants (id, name, slug)
-         VALUES ($1, $2, COALESCE($3, kernel.free_slug($2))) RETURNING slug",
+        "INSERT INTO kernel.tenants (id, name, slug, cultures, culture)
+         VALUES ($1, $2, COALESCE($3, kernel.free_slug($2)), ARRAY[$4], $4) RETURNING slug",
     )
     .bind(id)
     .bind(name)
     .bind(slug)
+    .bind(culture)
     .fetch_one(tx.conn())
     .await
     .map_err(slug_error)?;
@@ -90,13 +95,9 @@ pub async fn set_slug(pool: &PgPool, tenant_id: Uuid, slug: &str) -> Result<()> 
 /// The database holds the rules on slugs; this explains which one was broken.
 pub(super) fn slug_error(error: sqlx::Error) -> Error {
     match error.as_database_error().and_then(|e| e.constraint()) {
-        Some("tenants_slug_key") => {
-            Error::Conflict("slug : cette adresse est déjà prise".to_owned())
-        }
-        Some("tenants_slug_reserved") => Error::invalid("slug : cette adresse est réservée"),
-        Some("tenants_slug_format") => {
-            Error::invalid("slug : 2 à 40 caractères, minuscules sans accent, chiffres et tirets")
-        }
+        Some("tenants_slug_key") => Error::conflict(Reason::SlugTaken { free: None }).on("slug"),
+        Some("tenants_slug_reserved") => Error::invalid(Reason::SlugReserved).on("slug"),
+        Some("tenants_slug_format") => Error::invalid(Reason::SlugFormat).on("slug"),
         _ => error.into(),
     }
 }

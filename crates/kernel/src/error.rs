@@ -1,18 +1,24 @@
+use std::fmt;
+
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use serde_json::json;
+use serde::Serialize;
+use serde_json::{Map, Value};
+use ts_rs::TS;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// These texts are for whoever runs the server. Screens have their own, found
+/// with the code and the reason.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("authentification requise")]
     Unauthorized,
     /// The caller is known but not allowed to do this.
-    #[error("{0}")]
-    Forbidden(String),
+    #[error("refusé : {0}")]
+    Forbidden(Refusal),
     #[error("trop de tentatives, réessayez dans quelques minutes")]
     TooManyAttempts,
     #[error("le service de connexion externe n'a pas répondu correctement")]
@@ -20,13 +26,13 @@ pub enum Error {
     #[error("élément introuvable")]
     NotFound,
     /// The request is understood but its content is not acceptable.
-    #[error("{0}")]
-    Invalid(String),
+    #[error("valeur refusée : {0}")]
+    Invalid(Refusal),
     /// The request is valid but clashes with the current state.
-    #[error("{0}")]
-    Conflict(String),
-    #[error("requête illisible : {message}")]
-    BadRequest { status: StatusCode, message: String },
+    #[error("impossible en l'état : {0}")]
+    Conflict(Refusal),
+    #[error("requête illisible : {detail}")]
+    BadRequest { status: StatusCode, detail: String },
     #[error("erreur interne")]
     Database(#[from] sqlx::Error),
     #[error("erreur interne")]
@@ -35,31 +41,108 @@ pub enum Error {
     Internal(String),
 }
 
+/// What was refused, and the reason of the kernel or of a module.
+#[derive(Debug, Default)]
+pub struct Refusal {
+    field: Option<String>,
+    /// `reason`, and what is needed to explain it.
+    reason: Map<String, Value>,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(field) = &self.field {
+            write!(f, "{field}, ")?;
+        }
+        if let Some(reason) = self.reason.get("reason").and_then(Value::as_str) {
+            f.write_str(reason)?;
+        }
+        for (name, value) in &self.reason {
+            if name != "reason" && !value.is_null() {
+                write!(f, ", {name} = {value}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Kind of failure, in every answer that is not a success.
+#[derive(Clone, Copy, Debug, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ErrorCode {
+    Unauthorized,
+    Forbidden,
+    TooManyAttempts,
+    IdentityProvider,
+    NotFound,
+    Invalid,
+    Conflict,
+    BadRequest,
+    Internal,
+}
+
 impl Error {
-    pub fn invalid(message: impl Into<String>) -> Self {
-        Self::Invalid(message.into())
+    pub fn invalid(reason: impl Serialize) -> Self {
+        Self::refusal(Self::Invalid, reason)
     }
 
-    pub fn forbidden(message: impl Into<String>) -> Self {
-        Self::Forbidden(message.into())
+    pub fn forbidden(reason: impl Serialize) -> Self {
+        Self::refusal(Self::Forbidden, reason)
     }
 
-    fn status_and_code(&self) -> (StatusCode, &'static str) {
+    pub fn conflict(reason: impl Serialize) -> Self {
+        Self::refusal(Self::Conflict, reason)
+    }
+
+    fn refusal(kind: fn(Refusal) -> Self, reason: impl Serialize) -> Self {
+        match serde_json::to_value(reason) {
+            Ok(Value::Object(reason)) => kind(Refusal {
+                field: None,
+                reason,
+            }),
+            other => Self::Internal(format!("not a reason: {other:?}")),
+        }
+    }
+
+    /// Tells which part of the request is refused, e.g. `extended.city`.
+    pub fn on(mut self, name: impl Into<String>) -> Self {
+        if let Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) =
+            &mut self
+        {
+            refusal.field = Some(name.into());
+        }
+        self
+    }
+
+    fn status_and_code(&self) -> (StatusCode, ErrorCode) {
         match self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
-            Self::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
-            Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, "too_many_attempts"),
-            Self::IdentityProvider(_) => (StatusCode::BAD_GATEWAY, "identity_provider"),
-            Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
-            Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
-            Self::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
-            Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
-            Self::BadRequest { status, .. } => (*status, "bad_request"),
-            Self::Database(_) | Self::Serialization(_) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal")
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized),
+            Self::Forbidden(_) => (StatusCode::FORBIDDEN, ErrorCode::Forbidden),
+            Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, ErrorCode::TooManyAttempts),
+            Self::IdentityProvider(_) => (StatusCode::BAD_GATEWAY, ErrorCode::IdentityProvider),
+            Self::NotFound => (StatusCode::NOT_FOUND, ErrorCode::NotFound),
+            Self::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::Invalid),
+            Self::Conflict(_) => (StatusCode::CONFLICT, ErrorCode::Conflict),
+            Self::BadRequest { status, .. } => (*status, ErrorCode::BadRequest),
+            Self::Database(_) | Self::Serialization(_) | Self::Internal(_) => {
+                (StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal)
             }
         }
     }
+}
+
+/// `field`, `reason` and what explains it only exist for a refusal, `detail`
+/// for an unreadable request.
+#[derive(Serialize)]
+struct Body {
+    code: ErrorCode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    field: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
+    #[serde(flatten)]
+    reason: Map<String, Value>,
 }
 
 impl IntoResponse for Error {
@@ -69,8 +152,20 @@ impl IntoResponse for Error {
             // Details go to the logs only, never to the client.
             tracing::error!(error = ?self, "request failed");
         }
-        let body = json!({ "error": { "code": code, "message": self.to_string() } });
-        (status, Json(body)).into_response()
+        let (refusal, detail) = match self {
+            Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) => {
+                (refusal, None)
+            }
+            Self::BadRequest { detail, .. } => (Refusal::default(), Some(detail)),
+            _ => (Refusal::default(), None),
+        };
+        let error = Body {
+            code,
+            field: refusal.field,
+            detail,
+            reason: refusal.reason,
+        };
+        (status, Json(serde_json::json!({ "error": error }))).into_response()
     }
 }
 
@@ -80,7 +175,7 @@ macro_rules! from_rejection {
             fn from(rejection: $rejection) -> Self {
                 Self::BadRequest {
                     status: rejection.status(),
-                    message: rejection.body_text(),
+                    detail: rejection.body_text(),
                 }
             }
         }

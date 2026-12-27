@@ -2,6 +2,7 @@
 
 use axum::Router;
 use crm_kernel::auth::{self, Oidc};
+use crm_kernel::culture::Culture;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -87,8 +88,7 @@ async fn a_refused_answer_creates_nothing(pool: PgPool) {
         body[field] = json!(value);
         let (status, body) = anonymous.send("POST", "/auth/setup", body).await;
         assert_eq!(status, 422, "{field}: {body}");
-        let message = body["error"]["message"].as_str().unwrap();
-        assert!(message.starts_with(&format!("{field} : ")), "{message}");
+        assert_eq!(body["error"]["field"], field);
     }
     assert_eq!(count(&pool, "kernel.users").await, 0);
     anonymous.ok("POST", "/auth/setup", account()).await;
@@ -112,7 +112,9 @@ async fn twice_at_once_counts_only_once(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_company_made_from_the_command_line_ends_the_setup(pool: PgPool) {
     let anonymous = empty(&pool).await;
-    auth::create_tenant(&pool, "Norélia", None).await.unwrap();
+    auth::create_tenant(&pool, "Norélia", None, Culture::DEFAULT)
+        .await
+        .unwrap();
     assert_eq!(needed(&anonymous).await, false);
     let status = anonymous.status("POST", "/auth/setup", account()).await;
     assert_eq!(status, 409);
@@ -121,7 +123,7 @@ async fn a_company_made_from_the_command_line_ends_the_setup(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn creating_a_company_takes_the_right_to(pool: PgPool) {
     let anonymous = empty(&pool).await;
-    let id = auth::create_tenant(&pool, "Norélia", None)
+    let id = auth::create_tenant(&pool, "Norélia", None, Culture::DEFAULT)
         .await
         .unwrap()
         .id;

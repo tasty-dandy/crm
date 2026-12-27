@@ -13,7 +13,7 @@ use super::oidc::{Oidc, Provider, Service};
 use super::{Context, Permission};
 use crate::http::{Json, Path};
 use crate::text::required;
-use crate::{Db, Error, Result, TenantTx, events};
+use crate::{Db, Error, Reason, Result, TenantTx, events};
 
 pub fn routes(oidc: Arc<Oidc>) -> Router<Db> {
     Router::new()
@@ -32,7 +32,7 @@ pub async fn find(tx: &mut TenantTx, service: &Service, id: Uuid) -> Result<Prov
     .bind(id)
     .fetch_optional(tx.conn())
     .await?
-    .ok_or_else(|| Error::invalid("provider_id : service de connexion inconnu"))?;
+    .ok_or_else(|| Error::invalid(Reason::UnknownProvider).on("provider_id"))?;
     Ok(Provider {
         id,
         issuer,
@@ -205,7 +205,7 @@ async fn store_secret(
 fn name_taken(error: sqlx::Error) -> Error {
     match error.as_database_error() {
         Some(database) if database.is_unique_violation() => {
-            Error::Conflict("un service de connexion porte déjà ce nom".to_owned())
+            Error::conflict(Reason::ProviderNameTaken).on("name")
         }
         _ => error.into(),
     }

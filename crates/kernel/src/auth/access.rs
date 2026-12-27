@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::hash_secret;
 use super::sign_in::check_session_tenant;
-use crate::{Db, Error, Result};
+use crate::{Db, Error, Reason, Result};
 
 /// Header naming the tenant a signed-in person works on.
 const TENANT_HEADER: &str = "x-tenant";
@@ -23,31 +23,20 @@ pub enum Permission {
     /// Only granted to administrators.
     Admin,
     /// Granted by roles, and to administrators.
-    Grantable {
-        name: &'static str,
-        label: &'static str,
-    },
+    Grantable { name: &'static str },
 }
 
 impl Permission {
-    /// `name` is `<module>.<action>`; `label` is shown to people.
-    pub const fn new(name: &'static str, label: &'static str) -> Self {
-        Self::Grantable { name, label }
+    /// `name` is `<module>.<action>`. Screens have a text for each.
+    pub const fn new(name: &'static str) -> Self {
+        Self::Grantable { name }
     }
 
     pub fn name(&self) -> &'static str {
         match self {
             Self::Member => "member",
             Self::Admin => "admin",
-            Self::Grantable { name, .. } => name,
-        }
-    }
-
-    pub(super) fn label(&self) -> &'static str {
-        match self {
-            Self::Member => "Être membre",
-            Self::Admin => "Administrer",
-            Self::Grantable { label, .. } => label,
+            Self::Grantable { name } => name,
         }
     }
 }
@@ -80,7 +69,7 @@ impl Context {
         match (&self.access, permission) {
             (Access::Everything, _) | (_, Permission::Member) => true,
             (Access::Granted(_), Permission::Admin) => false,
-            (Access::Granted(names), Permission::Grantable { name, .. }) => names.contains(name),
+            (Access::Granted(names), Permission::Grantable { name }) => names.contains(name),
         }
     }
 
@@ -89,10 +78,9 @@ impl Context {
         if self.allows(permission) {
             Ok(())
         } else {
-            Err(Error::forbidden(format!(
-                "droit manquant : {}",
-                permission.label()
-            )))
+            Err(Error::forbidden(Reason::MissingPermission {
+                permission: permission.name(),
+            }))
         }
     }
 }
@@ -132,7 +120,7 @@ pub(crate) async fn authenticate(
                 .to_str()
                 .ok()
                 .and_then(|value| Uuid::parse_str(value).ok())
-                .ok_or_else(|| Error::invalid("X-Tenant : identifiant invalide"))?,
+                .ok_or_else(|| Error::invalid(Reason::InvalidTenant).on("X-Tenant"))?,
         ),
     };
     let context = if token.starts_with("crm_") {
@@ -160,9 +148,7 @@ async fn api_token(db: &Db, token: &str, requested: Option<Uuid>) -> Result<Cont
     .await?
     .ok_or(Error::Unauthorized)?;
     if requested.is_some_and(|requested| requested != tenant_id) {
-        return Err(Error::forbidden(
-            "ce jeton appartient à une autre entreprise",
-        ));
+        return Err(Error::forbidden(Reason::OtherTenantToken));
     }
     Ok(Context::unrestricted(tenant_id, format!("token:{label}")))
 }
@@ -177,7 +163,7 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
     .await?
     .ok_or(Error::Unauthorized)?;
     let tenant_id =
-        tenant_id.ok_or_else(|| Error::invalid("X-Tenant : indiquez l'entreprise concernée"))?;
+        tenant_id.ok_or_else(|| Error::invalid(Reason::MissingTenant).on("X-Tenant"))?;
     check_session_tenant(only, tenant_id)?;
 
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
@@ -193,7 +179,7 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
     .bind(user_id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| Error::forbidden("vous n'avez pas accès à cette entreprise"))?;
+    .ok_or_else(|| Error::forbidden(Reason::NoAccess))?;
     Ok(Context {
         tenant_id,
         actor: format!("user:{user_id}"),

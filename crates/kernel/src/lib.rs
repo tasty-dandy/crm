@@ -2,6 +2,7 @@
 //! the contract every functional module implements to plug into the system.
 
 pub mod auth;
+pub mod culture;
 pub mod db;
 mod error;
 pub mod events;
@@ -9,6 +10,7 @@ pub mod history;
 pub mod http;
 mod migrate;
 mod module;
+mod reason;
 pub mod text;
 
 pub use auth::{Context, Permission, is_active_member};
@@ -16,3 +18,4 @@ pub use db::{Db, TenantTx};
 pub use error::{Error, Result};
 pub use migrate::Migration;
 pub use module::{Module, Registry, RegistryError};
+pub use reason::Reason;

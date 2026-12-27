@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
-use crate::{Definition, Table, store};
+use crate::{Definition, Reason, Table, store};
 
 // The names of a `Table` only come from literals in the code.
 impl Table {
@@ -125,8 +125,6 @@ pub fn validate(
     match definition {
         Some(definition) => definition.validate(values, current),
         None if values.is_empty() => Ok(Map::new()),
-        None => Err(Error::invalid(
-            "extended : aucune propriété personnalisée n'est définie",
-        )),
+        None => Err(Error::invalid(Reason::NoCustomProperties).on("extended")),
     }
 }
