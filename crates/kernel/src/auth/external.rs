@@ -15,7 +15,7 @@ use super::sign_in::{
     find_by_email, find_invitation, insert_identity, join, open_session,
 };
 use super::{Context, Permission, hash_secret, is_active_member, new_secret, providers};
-use crate::http::{Json, Query};
+use crate::http::{Json, Path};
 use crate::text::required;
 use crate::{Db, Error, Result, TenantTx, events};
 
@@ -24,33 +24,48 @@ async fn begin(db: &Db, tenant_id: Uuid) -> Result<TenantTx> {
     db.begin(&context, Permission::Member).await
 }
 
-#[derive(Deserialize)]
-pub struct TenantQuery {
-    tenant_id: Uuid,
-}
-
 #[derive(Serialize, sqlx::FromRow)]
-pub struct ProviderView {
+struct ProviderView {
     id: Uuid,
     name: String,
 }
 
-/// Choices shown on the sign-in page of a tenant.
-pub async fn list(
+/// What anyone can see of a tenant, to sign in.
+#[derive(Serialize)]
+pub struct SignInPage {
+    id: Uuid,
+    name: String,
+    slug: String,
+    providers: Vec<ProviderView>,
+}
+
+pub async fn sign_in_page(
     State(db): State<Db>,
     State(oidc): State<Arc<Oidc>>,
-    Query(query): Query<TenantQuery>,
-) -> Result<Json<Vec<ProviderView>>> {
-    if oidc.service().is_err() {
-        return Ok(Json(Vec::new()));
-    }
-    let mut tx = begin(&db, query.tenant_id).await?;
-    let providers = sqlx::query_as(
-        "SELECT id, name FROM kernel.oidc_providers WHERE active ORDER BY lower(name), id",
-    )
-    .fetch_all(tx.conn())
-    .await?;
-    Ok(Json(providers))
+    Path(slug): Path<String>,
+) -> Result<Json<SignInPage>> {
+    let (id, name, slug): (Uuid, String, String) =
+        sqlx::query_as("SELECT id, name, slug FROM kernel.tenants WHERE slug = lower($1)")
+            .bind(slug)
+            .fetch_optional(db.pool())
+            .await?
+            .ok_or(Error::NotFound)?;
+    let providers = if oidc.service().is_ok() {
+        let mut tx = begin(&db, id).await?;
+        sqlx::query_as(
+            "SELECT id, name FROM kernel.oidc_providers WHERE active ORDER BY lower(name), id",
+        )
+        .fetch_all(tx.conn())
+        .await?
+    } else {
+        Vec::new()
+    };
+    Ok(Json(SignInPage {
+        id,
+        name,
+        slug,
+        providers,
+    }))
 }
 
 #[derive(Serialize)]

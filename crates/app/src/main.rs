@@ -39,7 +39,14 @@ enum Command {
         oidc_allow_private_network: bool,
     },
     /// Ajoute une entreprise utilisatrice du CRM
-    CreateTenant { name: String },
+    CreateTenant {
+        name: String,
+        /// Nom court dans l'adresse, par exemple « norelia ». Tiré du nom si absent
+        #[arg(long)]
+        slug: Option<String>,
+    },
+    /// Change le nom court d'une entreprise. L'ancienne adresse ne marche plus
+    SetSlug { tenant_id: Uuid, slug: String },
     /// Invite le premier administrateur d'une entreprise
     InviteAdmin { tenant_id: Uuid, email: String },
     /// Crée un jeton d'accès pour une entreprise (affiché une seule fois)
@@ -88,7 +95,11 @@ async fn main() -> anyhow::Result<()> {
                 .with_graceful_shutdown(shutdown())
                 .await?;
         }
-        Command::CreateTenant { name } => println!("{}", auth::create_tenant(&pool, &name).await?),
+        Command::CreateTenant { name, slug } => {
+            let tenant = auth::create_tenant(&pool, &name, slug.as_deref()).await?;
+            println!("id       {}\nadresse  /{}", tenant.id, tenant.slug);
+        }
+        Command::SetSlug { tenant_id, slug } => auth::set_slug(&pool, tenant_id, &slug).await?,
         Command::CreateToken { tenant_id, label } => {
             let token = auth::create_token(&pool, tenant_id, &label).await?;
             println!("id     {}\njeton  {}", token.id, token.secret);

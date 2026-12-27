@@ -35,7 +35,7 @@ fn member(app: &Router, session: &Value, tenant: Uuid) -> Client {
 
 /// A tenant and its first administrator.
 async fn tenant(pool: &PgPool, app: &Router, name: &str, email: &str) -> (Uuid, Client) {
-    let id = auth::create_tenant(pool, name).await.unwrap();
+    let id = auth::create_tenant(pool, name, None).await.unwrap().id;
     let token = auth::invite_administrator(pool, id, email).await.unwrap();
     let (status, session) = accept(app, &token, "Ada").await;
     assert_eq!(status, 200, "{session}");
@@ -63,6 +63,7 @@ async fn changes_carry_the_name_of_the_person(pool: PgPool) {
     assert_eq!(status, 200);
     assert_eq!(session["user"]["name"], "Ada");
     assert_eq!(session["tenants"][0]["name"], "Tenant");
+    assert_eq!(session["tenants"][0]["slug"], "tenant");
 
     let ada = member(&app, &session, tenant_id);
     let id = ada.create("ACME", None).await;
@@ -313,4 +314,37 @@ async fn changes_of_access_are_tracked(pool: PgPool) {
             "kernel.roles"
         ]
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_tenant_has_its_own_address(pool: PgPool) {
+    let app = app(&pool).await;
+    let create = async |name, slug| auth::create_tenant(&pool, name, slug).await;
+    let slug = async |name| create(name, None).await.unwrap().slug;
+
+    assert_eq!(slug("Café Œuvre & Fils").await, "cafe-oeuvre-fils");
+    assert_eq!(slug("Cafe oeuvre fils").await, "cafe-oeuvre-fils-2");
+    assert_eq!(slug("API").await, "api-2");
+    assert_eq!(slug("株式会社").await, "entreprise");
+    let long = "long ".repeat(20);
+    assert_eq!(slug(&long).await.len(), 32);
+
+    let norelia = create("Norélia SAS", Some("norelia")).await.unwrap();
+    for refused in ["norelia", "api", "Norelia", "no relia", "-a", "a", ""] {
+        assert!(create("Autre", Some(refused)).await.is_err(), "{refused}");
+    }
+
+    let guest = anonymous(&app);
+    let page = guest.ok("GET", "/auth/tenants/Norelia", Value::Null).await;
+    assert_eq!(
+        page,
+        json!({ "id": norelia.id, "name": "Norélia SAS", "slug": "norelia", "providers": [] })
+    );
+
+    auth::set_slug(&pool, norelia.id, "norelia-france")
+        .await
+        .unwrap();
+    assert!(auth::set_slug(&pool, norelia.id, "api-2").await.is_err());
+    assert_eq!(guest.get("/auth/tenants/norelia").await.0, 404);
+    assert_eq!(guest.get("/auth/tenants/norelia-france").await.0, 200);
 }

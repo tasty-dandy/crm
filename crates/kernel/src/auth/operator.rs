@@ -13,19 +13,31 @@ async fn begin(pool: &PgPool, tenant_id: Uuid) -> Result<TenantTx> {
         .await
 }
 
-/// Creates a tenant and its administrator role.
-pub async fn create_tenant(pool: &PgPool, name: &str) -> Result<Uuid> {
+pub struct NewTenant {
+    pub id: Uuid,
+    /// Its short name in addresses.
+    pub slug: String,
+}
+
+/// Creates a tenant and its administrator role. Without a slug, one is made
+/// from the name.
+pub async fn create_tenant(pool: &PgPool, name: &str, slug: Option<&str>) -> Result<NewTenant> {
     let name = name.trim();
     if name.is_empty() {
         return Err(Error::invalid("le nom de l'entreprise est obligatoire"));
     }
     let id = Uuid::now_v7();
     let mut tx = begin(pool, id).await?;
-    sqlx::query("INSERT INTO kernel.tenants (id, name) VALUES ($1, $2)")
-        .bind(id)
-        .bind(name)
-        .execute(tx.conn())
-        .await?;
+    let slug = sqlx::query_scalar(
+        "INSERT INTO kernel.tenants (id, name, slug)
+         VALUES ($1, $2, COALESCE($3, kernel.free_slug($2))) RETURNING slug",
+    )
+    .bind(id)
+    .bind(name)
+    .bind(slug)
+    .fetch_one(tx.conn())
+    .await
+    .map_err(slug_error)?;
     sqlx::query(
         "INSERT INTO kernel.roles (id, name, is_admin) VALUES ($1, 'Administrateur', true)",
     )
@@ -34,7 +46,40 @@ pub async fn create_tenant(pool: &PgPool, name: &str) -> Result<Uuid> {
     .await?;
     events::record(&mut tx, "tenant.created", id).await?;
     tx.commit().await?;
-    Ok(id)
+    Ok(NewTenant { id, slug })
+}
+
+/// Changes the address of a tenant. Links to the former one stop working.
+pub async fn set_slug(pool: &PgPool, tenant_id: Uuid, slug: &str) -> Result<()> {
+    let mut tx = begin(pool, tenant_id).await?;
+    let updated = sqlx::query("UPDATE kernel.tenants SET slug = $2 WHERE id = $1")
+        .bind(tenant_id)
+        .bind(slug)
+        .execute(tx.conn())
+        .await
+        .map_err(slug_error)?
+        .rows_affected();
+    if updated == 0 {
+        return Err(Error::NotFound);
+    }
+    events::record(&mut tx, "tenant.slug_changed", tenant_id).await?;
+    tx.commit().await
+}
+
+/// The database holds the rules on slugs; this explains which one was broken.
+fn slug_error(error: sqlx::Error) -> Error {
+    match error.as_database_error().and_then(|e| e.constraint()) {
+        Some("tenants_slug_key") => {
+            Error::Conflict("ce nom court est déjà pris par une autre entreprise".to_owned())
+        }
+        Some("tenants_slug_reserved") => {
+            Error::invalid("ce nom court est réservé au fonctionnement du CRM")
+        }
+        Some("tenants_slug_format") => Error::invalid(
+            "nom court : 2 à 40 caractères, minuscules sans accent, chiffres et tirets",
+        ),
+        _ => error.into(),
+    }
 }
 
 /// Returns the secret to give to the person.

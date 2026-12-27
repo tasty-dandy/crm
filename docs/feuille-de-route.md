@@ -140,4 +140,11 @@ Trois niveaux, reliés par un même numéro d'opération :
 - **Les leads en dernier** : leur conversion crée une société, un contact et une opportunité, qui doivent déjà exister.
 - À partir de l'étape 4, chaque bloc est livré avec ses écrans.
 
-**Pas encore étudié** : le dessin des écrans, l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, l'obligation de passer par le service de connexion de l'entreprise, la durée de conservation de l'historique, l'hébergement et les sauvegardes.
+**Décisions pour les écrans (étape 3)**
+
+- **Style** : ludique et bleu, avec des formes arrondies. Une couleur par secteur et par responsable, des confettis quand un prospect devient client.
+- **Après un enregistrement** : on reste sur la fiche.
+- **Sans le droit de modifier** : les boutons restent visibles mais grisés, avec une explication.
+- **Connexion** : une adresse par entreprise, comme `/norelia`. Le nom court existe déjà côté serveur ✅
+
+**Pas encore étudié** : l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, l'obligation de passer par le service de connexion de l'entreprise, la durée de conservation de l'historique, l'hébergement et les sauvegardes.

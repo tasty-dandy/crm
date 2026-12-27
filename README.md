@@ -37,6 +37,8 @@ cargo run -- serve
 
 La base se met à jour toute seule au démarrage. L'invitation affichée sert à créer votre compte, avec `POST /api/auth/invitation`.
 
+Chaque entreprise a un nom court dans l'adresse, par exemple `/norelia`. Il est tiré de son nom, ou choisi avec `--slug`. `set-slug <entreprise> <nom-court>` le change ; l'ancienne adresse ne marche alors plus.
+
 Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entreprise> <jeton>` pour relier un autre logiciel, `reset-password <e-mail>` pour quelqu'un qui a perdu son mot de passe.
 
 ## Connexion et droits
@@ -86,7 +88,7 @@ Appels pour se connecter :
 
 | Appel | Effet |
 |---|---|
-| `GET /api/auth/providers?tenant_id=…` | Services proposés par l'entreprise |
+| `GET /api/auth/tenants/{nom-court}` | Page de connexion d'une entreprise, sans jeton : `id`, `name` et services proposés (`providers`) |
 | `POST /api/auth/oidc/start` | Commencer : `tenant_id`, `provider_id`, et `invitation` pour rejoindre l'entreprise. Donne l'adresse où envoyer la personne et un `flow_token` à garder dans le navigateur |
 | `POST /api/auth/oidc/link` | Lier un service à son compte, une fois connecté : `tenant_id`, `provider_id` |
 | `POST /api/auth/oidc/finish` | Terminer, au retour sur `/connexion/<provider_id>` : `provider_id`, `state`, `code`, `flow_token` |

@@ -32,7 +32,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .route("/me", get(me))
         .route("/password", put(change_password))
         .route("/invitation", post(accept_invitation))
-        .route("/providers", get(external::list))
+        .route("/tenants/{slug}", get(external::sign_in_page))
         .route("/oidc/start", post(external::start))
         .route("/oidc/link", post(external::link))
         .route("/oidc/finish", post(external::finish))
@@ -117,6 +117,7 @@ struct Profile {
 struct Tenant {
     id: Uuid,
     name: String,
+    slug: String,
 }
 
 /// `only` limits the tenants to that of the session.
@@ -127,7 +128,8 @@ async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile> {
         .execute(&mut *tx)
         .await?;
     let tenants = sqlx::query_as(
-        "SELECT t.id, t.name FROM kernel.memberships m JOIN kernel.tenants t ON t.id = m.tenant_id
+        "SELECT t.id, t.name, t.slug
+         FROM kernel.memberships m JOIN kernel.tenants t ON t.id = m.tenant_id
          WHERE m.user_id = $1 AND m.active AND ($2::uuid IS NULL OR t.id = $2)
          ORDER BY lower(t.name), t.id",
     )

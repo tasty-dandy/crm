@@ -184,7 +184,7 @@ async fn bad_requests_are_explained(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn access_requires_a_live_token(pool: PgPool) {
     let app = app(&pool).await;
-    let tenant_id = auth::create_tenant(&pool, "Tenant").await.unwrap();
+    let tenant_id = auth::create_tenant(&pool, "Tenant", None).await.unwrap().id;
     let token = auth::create_token(&pool, tenant_id, "test").await.unwrap();
     let client = Client {
         app: app.clone(),
