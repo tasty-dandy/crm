@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -21,16 +22,16 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def url_problem(url: str) -> str | None:
-    """Ce qui cloche dans l'adresse, sans la citer : ce journal est public."""
+def site_address(url: str) -> str | None:
+    """`https://<nom>`, ou None si l'adresse est inutilisable.
+
+    La fin est retirée : le bouton « copier » de Komodo donne l'adresse complète
+    du webhook, alors que ce script ajoute la sienne.
+    """
     parts = urlsplit(url)
-    if parts.scheme != "https":
-        return "doit commencer par https://"
-    if not parts.hostname or any(c.isspace() for c in url):
-        return "adresse illisible"
-    if parts.path or parts.query or parts.fragment:
-        return "ne doit rien contenir après le nom du site : https://<nom>"
-    return None
+    if parts.scheme != "https" or not parts.hostname or re.search(r"\s", parts.netloc):
+        return None
+    return f"https://{parts.netloc}"
 
 
 def main() -> int:
@@ -38,7 +39,7 @@ def main() -> int:
     environment = ENVIRONMENTS[ref]
     project = os.environ["GITHUB_REPOSITORY"].split("/")[1].lower()
     stack = f"{project}-{environment}"
-    url = os.environ.get("KOMODO_URL", "").strip().rstrip("/")
+    url = os.environ.get("KOMODO_URL", "").strip()
     secret_name = f"KOMODO_{environment.upper()}_WEBHOOK_SECRET"
     secret = os.environ.get(secret_name, "")
     if not url or not secret:
@@ -47,16 +48,17 @@ def main() -> int:
         print(f"::warning::{stack} non redéployée : secret KOMODO_URL ou {secret_name} absent")
         return 0
 
-    problem = url_problem(url)
-    if problem:
-        print(f"::error::{stack} non redéployée : secret KOMODO_URL, {problem}")
+    site = site_address(url)
+    if not site:
+        # Sans citer l'adresse : ce journal est public.
+        print(f"::error::{stack} non redéployée : secret KOMODO_URL, https://<nom> attendu")
         return 1
 
     # Komodo ne lit que `ref`, et le compare à la branche de la stack.
     body = json.dumps({"ref": ref}).encode()
     signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     request = urllib.request.Request(
-        f"{url}/listener/github/stack/{stack}/deploy",
+        f"{site}/listener/github/stack/{stack}/deploy",
         body,
         {
             "content-type": "application/json",
