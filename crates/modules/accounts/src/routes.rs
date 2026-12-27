@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::Status;
-use crate::model::{Account, AccountInput, Address, AddressInput};
+use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
 use crate::store;
 
 pub fn routes() -> Router<Db> {
@@ -75,7 +75,7 @@ async fn create(
     State(db): State<Db>,
     ctx: Context,
     Json(input): Json<AccountInput>,
-) -> Result<(StatusCode, Json<Account>)> {
+) -> Result<(StatusCode, Json<ExtendedAccount>)> {
     let mut tx = db.begin(&ctx).await?;
     let account = store::create(&mut tx, input).await?;
     tx.commit().await?;
@@ -85,13 +85,13 @@ async fn create(
 #[derive(Serialize)]
 struct Detail {
     #[serde(flatten)]
-    account: Account,
+    account: ExtendedAccount,
     addresses: Vec<Address>,
 }
 
 async fn detail(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<Json<Detail>> {
     let mut tx = db.begin(&ctx).await?;
-    let account = store::get(&mut tx, id).await?;
+    let account = store::get_extended(&mut tx, id).await?;
     let addresses = store::addresses(&mut tx, id).await?;
     Ok(Json(Detail { account, addresses }))
 }
@@ -108,7 +108,7 @@ async fn update(
     ctx: Context,
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateBody>,
-) -> Result<Json<Account>> {
+) -> Result<Json<ExtendedAccount>> {
     let mut tx = db.begin(&ctx).await?;
     let account = store::update(&mut tx, id, body.version, body.account).await?;
     tx.commit().await?;

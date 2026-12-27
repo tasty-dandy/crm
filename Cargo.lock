@@ -345,6 +345,7 @@ dependencies = [
  "axum",
  "chrono",
  "crm-kernel",
+ "crm-schemas",
  "serde",
  "serde_json",
  "sqlx",
@@ -360,6 +361,7 @@ dependencies = [
  "clap",
  "crm-accounts",
  "crm-kernel",
+ "crm-schemas",
  "serde_json",
  "sqlx",
  "tokio",
@@ -383,6 +385,19 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "crm-schemas"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "crm-kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
  "uuid",
 ]
 

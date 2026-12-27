@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 crm-kernel = { path = "crates/kernel" }
 crm-accounts = { path = "crates/modules/accounts" }
+crm-schemas = { path = "crates/modules/schemas" }
 anyhow = "1"
 axum = { version = "0.8", features = ["macros"] }
 chrono = { version = "0.4", features = ["serde"] }

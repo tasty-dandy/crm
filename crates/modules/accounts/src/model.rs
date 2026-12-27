@@ -1,6 +1,8 @@
 use chrono::{DateTime, Utc};
+use crm_kernel::text::{optional, required};
 use crm_kernel::{Error, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
@@ -25,11 +27,21 @@ pub struct Account {
     pub industry: Option<String>,
     /// Group this company belongs to.
     pub parent_id: Option<Uuid>,
+    /// Schema defining the custom properties of this account.
+    pub schema_id: Option<Uuid>,
     /// Incremented by each change, to detect concurrent edits.
     pub version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
+}
+
+/// An account with the values of its custom properties.
+#[derive(Debug, Serialize)]
+pub struct ExtendedAccount {
+    #[serde(flatten)]
+    pub account: Account,
+    pub extended: Map<String, Value>,
 }
 
 /// Editable fields, as sent by the client.
@@ -44,6 +56,10 @@ pub struct AccountInput {
     pub phone: Option<String>,
     pub industry: Option<String>,
     pub parent_id: Option<Uuid>,
+    pub schema_id: Option<Uuid>,
+    /// Values of the custom properties, by property key.
+    #[serde(default)]
+    pub extended: Map<String, Value>,
 }
 
 impl AccountInput {
@@ -57,6 +73,8 @@ impl AccountInput {
             phone: optional("phone", self.phone)?,
             industry: optional("industry", self.industry)?,
             parent_id: self.parent_id,
+            schema_id: self.schema_id,
+            extended: self.extended,
         })
     }
 }
@@ -110,25 +128,4 @@ impl AddressInput {
             country,
         })
     }
-}
-
-const MAX_LENGTH: usize = 255;
-
-fn required(field: &str, value: String) -> Result<String> {
-    optional(field, Some(value))?.ok_or_else(|| Error::invalid(format!("{field} : obligatoire")))
-}
-
-/// Trims the value; an empty one counts as absent.
-fn optional(field: &str, value: Option<String>) -> Result<Option<String>> {
-    let Some(value) = value else { return Ok(None) };
-    let value = value.trim();
-    if value.chars().count() > MAX_LENGTH {
-        return Err(Error::invalid(format!(
-            "{field} : {MAX_LENGTH} caractères maximum"
-        )));
-    }
-    if value.chars().any(char::is_control) {
-        return Err(Error::invalid(format!("{field} : caractère interdit")));
-    }
-    Ok((!value.is_empty()).then(|| value.to_owned()))
 }

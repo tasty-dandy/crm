@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 crm-kernel.workspace = true
+crm-schemas.workspace = true
 crm-accounts.workspace = true
 anyhow.workspace = true
 axum.workspace = true

@@ -1,67 +1,11 @@
-//! End-to-end tests of the HTTP API, each on its own temporary database.
-
+use crate::common::{Client, app, client};
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use crm_kernel::{Db, Migration, Module, Registry, RegistryError, auth};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
-
-struct Client {
-    app: Router,
-    token: String,
-}
-
-impl Client {
-    async fn send(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
-        let request = Request::builder()
-            .method(method)
-            .uri(format!("/api{path}"))
-            .header("authorization", format!("Bearer {}", self.token))
-            .header("content-type", "application/json")
-            .body(Body::from(body.to_string()))
-            .unwrap();
-        let response = self.app.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
-    }
-
-    async fn get(&self, path: &str) -> (StatusCode, Value) {
-        self.send("GET", path, Value::Null).await
-    }
-
-    async fn create(&self, name: &str, parent: Option<&str>) -> String {
-        let (status, body) = self
-            .send(
-                "POST",
-                "/accounts",
-                json!({ "name": name, "status": "prospect", "parent_id": parent }),
-            )
-            .await;
-        assert_eq!(status, StatusCode::CREATED, "{body}");
-        body["id"].as_str().unwrap().to_owned()
-    }
-}
-
-async fn app(pool: &PgPool) -> Router {
-    let registry = crm_app::registry().unwrap();
-    registry.prepare_database(pool).await.unwrap();
-    registry.router(pool.clone())
-}
-
-async fn client(pool: &PgPool, app: &Router, tenant: &str) -> Client {
-    let tenant_id = auth::create_tenant(pool, tenant).await.unwrap();
-    let token = auth::create_token(pool, tenant_id, "test").await.unwrap();
-    Client {
-        app: app.clone(),
-        token: token.secret,
-    }
-}
 
 #[sqlx::test(migrations = false)]
 async fn account_lifecycle(pool: PgPool) {
@@ -248,7 +192,7 @@ async fn access_requires_a_live_token(pool: PgPool) {
     };
     assert_eq!(
         client.get("/modules").await,
-        (StatusCode::OK, json!(["accounts"]))
+        (StatusCode::OK, json!(["schemas", "accounts"]))
     );
     auth::revoke_token(&pool, token.id).await.unwrap();
     assert_eq!(client.get("/accounts").await.0, StatusCode::UNAUTHORIZED);
@@ -306,6 +250,7 @@ async fn another_module_plugs_onto_accounts(pool: PgPool) {
     let registry = Registry::new(vec![
         Box::new(Plugin(&[])),
         Box::new(crm_accounts::Accounts),
+        Box::new(crm_schemas::Schemas),
     ])
     .unwrap();
     registry.prepare_database(&pool).await.unwrap();
@@ -324,6 +269,7 @@ async fn a_module_without_isolation_is_refused(pool: PgPool) {
     let registry = Registry::new(vec![
         Box::new(unsafe_module),
         Box::new(crm_accounts::Accounts),
+        Box::new(crm_schemas::Schemas),
     ])
     .unwrap();
     assert!(matches!(

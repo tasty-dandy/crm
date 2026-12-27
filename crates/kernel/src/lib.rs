@@ -8,6 +8,7 @@ pub mod events;
 pub mod http;
 mod migrate;
 mod module;
+pub mod text;
 
 pub use auth::Context;
 pub use db::{Db, TenantTx};
