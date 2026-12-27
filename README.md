@@ -34,7 +34,7 @@ export DATABASE_URL=postgres://crm:crm@localhost:5432/crm
 cargo run -- serve
 ```
 
-La base se met à jour toute seule au démarrage. Ouvrir ensuite http://127.0.0.1:3000 : tant que le CRM est vide, il propose de créer votre compte, puis, une fois connecté, votre entreprise. Il demande le code d'installation, écrit par le serveur dans ses journaux. Ce code change à chaque démarrage : seul le dernier marche.
+La base se met à jour toute seule au démarrage. Ouvrir ensuite http://127.0.0.1:3000 : tant que le CRM est vide, il propose de créer votre compte, puis, une fois connecté, votre entreprise. Le premier visiteur en devient l'administrateur : créer son compte dès la mise en ligne.
 
 La personne qui installe le CRM peut créer d'autres entreprises depuis l'écran de choix. `allow-tenants <e-mail>` donne ce droit à quelqu'un d'autre, `--revoke` le retire. Il ne vient d'aucun rôle : administrer une entreprise ne permet pas d'en créer.
 
@@ -58,7 +58,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | Appel | Effet |
 |---|---|
 | `GET /api/auth/setup` | Savoir si le CRM est vide, sans jeton : `needed` |
-| `POST /api/auth/setup` | Créer le premier compte, une seule fois. Il a le droit de créer des entreprises : `code`, `name`, `email`, `password`. Répond comme la connexion |
+| `POST /api/auth/setup` | Créer le premier compte, une seule fois. Il a le droit de créer des entreprises : `name`, `email`, `password`. Répond comme la connexion |
 | `POST /api/auth/tenants` | Créer une entreprise : `name`. Demande le droit de créer des entreprises. La personne en devient l'administrateur |
 | `POST /api/auth/login` | Se connecter : `email`, `password`. Donne le jeton (7 jours) et la liste des entreprises |
 | `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel |
@@ -215,7 +215,7 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 Un push sur une de ces branches suffit : GitHub construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer. La base se met à jour toute seule au démarrage.
 
 - **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change.
-- **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le code demandé est dans les journaux du conteneur `app`.
+- **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le faire dès la mise en ligne : le premier visiteur devient l'administrateur.
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
 - **Compte de la base** : le CRM se connecte avec son propre compte, `crm`. Un superutilisateur passerait outre la séparation entre les entreprises.
 

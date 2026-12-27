@@ -3,7 +3,7 @@
 mod web;
 
 use axum::Router;
-use crm_kernel::auth::{Oidc, SetupCode};
+use crm_kernel::auth::Oidc;
 use crm_kernel::{Registry, RegistryError};
 use sqlx::PgPool;
 
@@ -16,6 +16,6 @@ pub fn registry() -> Result<Registry, RegistryError> {
 }
 
 /// Everything the program serves: the API, and the screens elsewhere.
-pub fn router(registry: &Registry, pool: PgPool, oidc: Oidc, setup_code: SetupCode) -> Router {
-    registry.router(pool, oidc, setup_code).fallback(web::serve)
+pub fn router(registry: &Registry, pool: PgPool, oidc: Oidc) -> Router {
+    registry.router(pool, oidc).fallback(web::serve)
 }

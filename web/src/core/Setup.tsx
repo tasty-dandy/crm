@@ -16,7 +16,7 @@ import { Entrance } from "./Entrance.tsx";
 import { setupQuery } from "./queries.ts";
 import { useOpenSession } from "./SignIn.tsx";
 
-const EMPTY: FirstAccount = { name: "", email: "", password: "", code: "" };
+const EMPTY: FirstAccount = { name: "", email: "", password: "" };
 
 /** First opening: nobody can sign in yet. */
 export function Setup() {
@@ -56,15 +56,6 @@ export function Setup() {
           autoComplete="new-password"
           minLength={12}
           {...input("password")}
-        />
-        <TextInput
-          label="Code d'installation"
-          help="Il est écrit dans les journaux du serveur. Il prouve que ce CRM est le vôtre."
-          placeholder="XXXX-XXXX-XXXX"
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          {...input("code")}
         />
         {!explained && <ErrorNote error={install.error} />}
         {tooLate ? (

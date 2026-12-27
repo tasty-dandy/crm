@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 
 use anyhow::Context as _;
 use clap::{Parser, Subcommand};
-use crm_kernel::auth::{self, Oidc, OidcConfig, SetupCode};
+use crm_kernel::auth::{self, Oidc, OidcConfig};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -97,10 +97,8 @@ async fn main() -> anyhow::Result<()> {
                 None => Oidc::disabled(),
             };
             let listener = tokio::net::TcpListener::bind(listen).await?;
-            let setup_code = SetupCode::random();
-            setup_code.announce(&pool).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
-            axum::serve(listener, crm_app::router(&registry, pool, oidc, setup_code))
+            axum::serve(listener, crm_app::router(&registry, pool, oidc))
                 .with_graceful_shutdown(shutdown())
                 .await?;
         }
