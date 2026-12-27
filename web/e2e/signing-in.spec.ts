@@ -49,6 +49,7 @@ test("choosing between companies", async ({ page, company, request }) => {
   await expect(page.getByText("Client de Norélia")).toBeVisible();
   await page.getByRole("link", { name: "Norélia, changer d'entreprise" }).click();
   await expect(page.getByRole("heading", { name: "Bonjour Claire" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Créer une entreprise" })).toHaveCount(0);
   await page.getByRole("link", { name: "Atelier Brun" }).click();
   await expect(page.getByText("Votre premier client vous attend")).toBeVisible();
 });

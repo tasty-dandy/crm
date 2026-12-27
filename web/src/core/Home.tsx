@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, Navigate, useLocation } from "react-router";
 import { useToken } from "../api/session.ts";
-import { LoadFailure, usePageTitle } from "../ui/controls.tsx";
+import { Button, LoadFailure, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
+import { NewTenant } from "./NewTenant.tsx";
 import { profileQuery, setupQuery } from "./queries.ts";
 import { Setup } from "./Setup.tsx";
 import { AnySignIn } from "./SignIn.tsx";
@@ -25,6 +27,7 @@ function Welcome() {
 function TenantChoice() {
   usePageTitle("Choisir une entreprise");
   const profile = useQuery(profileQuery);
+  const [creating, setCreating] = useState(false);
   // Set by the link that changes of tenant.
   const asked = (useLocation().state as { choose?: boolean } | null)?.choose;
   if (profile.error) {
@@ -35,14 +38,16 @@ function TenantChoice() {
     );
   }
   if (!profile.data) return null;
-  const { user, tenants } = profile.data;
+  const { user, tenants, can_create_tenants } = profile.data;
   if (tenants.length === 1 && !asked) return <Navigate to={`/${tenants[0]!.slug}`} replace />;
   const intro =
     tenants.length > 1
       ? "Votre compte donne accès à plusieurs entreprises."
       : tenants.length === 1
         ? "Votre connexion donne accès à une entreprise."
-        : "Votre compte ne donne plus accès à aucune entreprise. Demandez une invitation.";
+        : can_create_tenants
+          ? "Créez votre première entreprise pour commencer."
+          : "Votre compte ne donne plus accès à aucune entreprise. Demandez une invitation.";
   return (
     <Entrance title={`Bonjour ${user.name.split(" ")[0]}`} intro={intro}>
       <div className="stack">
@@ -65,6 +70,17 @@ function TenantChoice() {
             </ul>
           </>
         )}
+        {can_create_tenants &&
+          (creating || tenants.length === 0 ? (
+            <NewTenant
+              known={tenants.map((tenant) => tenant.id)}
+              onCancel={tenants.length > 0 ? () => setCreating(false) : undefined}
+            />
+          ) : (
+            <Button onClick={() => setCreating(true)}>
+              <Icon name="plus" /> Créer une entreprise
+            </Button>
+          ))}
         <SignOutButton />
       </div>
     </Entrance>

@@ -8,6 +8,7 @@
 mod access;
 mod external;
 mod members;
+mod new_tenant;
 mod oidc;
 mod operator;
 mod password;
@@ -22,7 +23,7 @@ pub(crate) use members::routes as member_routes;
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
     NewTenant, NewToken, create_tenant, create_token, invite_administrator, reset_password,
-    revoke_token, set_slug,
+    revoke_token, set_slug, set_tenant_creator,
 };
 pub(crate) use providers::routes as provider_routes;
 pub use setup::SetupCode;

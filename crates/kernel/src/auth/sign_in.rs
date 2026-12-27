@@ -16,7 +16,9 @@ use uuid::Uuid;
 use super::access::bearer;
 use super::external::SignInPage;
 use super::oidc::Oidc;
-use super::{Context, Permission, external, hash_secret, new_secret, normalized_email, password};
+use super::{
+    Context, Permission, external, hash_secret, new_secret, new_tenant, normalized_email, password,
+};
 use crate::http::Json;
 use crate::text::required;
 use crate::{Db, Error, Result, TenantTx, events};
@@ -35,6 +37,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .route("/password", put(change_password))
         .route("/invitation", post(accept_invitation))
         .route("/invitation/preview", post(preview_invitation))
+        .route("/tenants", post(new_tenant::create))
         .route("/tenants/{slug}", get(external::sign_in_page))
         .route("/oidc/start", post(external::start))
         .route("/oidc/link", post(external::link))
@@ -69,6 +72,8 @@ pub async fn find_by_email(db: &Db, email: &str) -> Result<Option<Credentials>> 
 /// The person behind a session, whatever the tenant.
 pub struct SignedIn {
     pub user: User,
+    /// Never when a provider opened the session: it only vouches for its tenant.
+    pub can_create_tenants: bool,
     session_id: Uuid,
     /// The only tenant reachable, if a provider opened the session.
     tenant_id: Option<Uuid>,
@@ -94,8 +99,9 @@ impl FromRequestParts<Services> for SignedIn {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, services: &Services) -> Result<Self> {
-        let (session_id, tenant_id, id, email, name) = sqlx::query_as(
-            "SELECT s.id, s.tenant_id, u.id, u.email, u.name
+        let (session_id, tenant_id, can_create_tenants, id, email, name) = sqlx::query_as(
+            "SELECT s.id, s.tenant_id, u.can_create_tenants AND s.tenant_id IS NULL,
+                    u.id, u.email, u.name
              FROM kernel.sessions s JOIN kernel.users u ON u.id = s.user_id
              WHERE s.token_hash = $1 AND s.expires_at > now()",
         )
@@ -105,6 +111,7 @@ impl FromRequestParts<Services> for SignedIn {
         .ok_or(Error::Unauthorized)?;
         Ok(Self {
             user: User { id, email, name },
+            can_create_tenants,
             session_id,
             tenant_id,
         })
@@ -113,9 +120,10 @@ impl FromRequestParts<Services> for SignedIn {
 
 #[derive(Serialize, TS)]
 #[ts(export)]
-struct Profile {
+pub struct Profile {
     user: User,
     tenants: Vec<Tenant>,
+    can_create_tenants: bool,
 }
 
 #[derive(Serialize, sqlx::FromRow, TS)]
@@ -131,7 +139,7 @@ struct Tenant {
 }
 
 /// `only` limits the tenants to that of the session.
-async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile> {
+pub async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile> {
     let mut tx = db.pool().begin().await?;
     sqlx::query("SELECT set_config('app.signed_in_user', $1, true)")
         .bind(user.id.to_string())
@@ -149,7 +157,18 @@ async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile> {
     .bind(only)
     .fetch_all(&mut *tx)
     .await?;
-    Ok(Profile { user, tenants })
+    let can_create_tenants = sqlx::query_scalar(
+        "SELECT can_create_tenants AND $2::uuid IS NULL FROM kernel.users WHERE id = $1",
+    )
+    .bind(user.id)
+    .bind(only)
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(Profile {
+        user,
+        tenants,
+        can_create_tenants,
+    })
 }
 
 #[derive(Serialize, TS)]

@@ -53,6 +53,13 @@ enum Command {
     CreateToken { tenant_id: Uuid, label: String },
     /// Désactive un jeton d'accès
     RevokeToken { tenant_id: Uuid, id: Uuid },
+    /// Permet à une personne de créer des entreprises depuis les écrans
+    AllowTenants {
+        email: String,
+        /// Retire ce droit
+        #[arg(long)]
+        revoke: bool,
+    },
     /// Donne un nouveau mot de passe à une personne et ferme ses sessions
     ResetPassword { email: String },
 }
@@ -110,6 +117,9 @@ async fn main() -> anyhow::Result<()> {
         Command::InviteAdmin { tenant_id, email } => {
             let token = auth::invite_administrator(&pool, tenant_id, &email).await?;
             println!("jeton    {token}\nadresse  /invitation#{token}");
+        }
+        Command::AllowTenants { email, revoke } => {
+            auth::set_tenant_creator(&pool, &email, !revoke).await?;
         }
         Command::ResetPassword { email } => {
             println!(

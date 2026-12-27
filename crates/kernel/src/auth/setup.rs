@@ -1,5 +1,5 @@
-//! First opening: while the CRM holds no tenant, whoever reads the server logs
-//! creates the first one and its administrator from the browser.
+//! First opening: whoever reads the server logs creates their account from the
+//! browser. Once signed in, they may create tenants.
 
 use std::sync::Arc;
 
@@ -12,10 +12,10 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::sign_in::{NewSession, User, insert_user, open_session};
-use super::{Context, Permission, normalized_email, operator, password};
+use super::{normalized_email, password};
 use crate::http::Json;
 use crate::text::required;
-use crate::{Db, Error, Result, events};
+use crate::{Db, Error, Result};
 
 /// Without letters and digits that look alike. 32 of them: no bias below.
 const ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -71,11 +71,12 @@ pub fn routes(db: Db, code: SetupCode) -> Router {
 }
 
 async fn is_needed(executor: impl PgExecutor<'_>) -> Result<bool> {
-    Ok(
-        sqlx::query_scalar("SELECT NOT EXISTS (SELECT FROM kernel.tenants)")
-            .fetch_one(executor)
-            .await?,
+    Ok(sqlx::query_scalar(
+        "SELECT NOT EXISTS (SELECT FROM kernel.tenants)
+            AND NOT EXISTS (SELECT FROM kernel.users)",
     )
+    .fetch_one(executor)
+    .await?)
 }
 
 fn already_installed() -> Error {
@@ -85,7 +86,7 @@ fn already_installed() -> Error {
 #[derive(Serialize, TS)]
 #[ts(export)]
 struct SetupState {
-    /// The CRM holds no tenant yet: nobody can sign in.
+    /// Nobody can sign in yet.
     needed: bool,
 }
 
@@ -97,22 +98,18 @@ async fn state(State(db): State<Db>) -> Result<Json<SetupState>> {
 
 #[derive(Deserialize, TS)]
 #[ts(export)]
-struct Setup {
+struct FirstAccount {
     /// Written in the server logs.
     code: String,
-    /// Name of the first tenant.
-    company: String,
-    /// Name of the person.
     name: String,
     email: String,
     password: String,
 }
 
-/// Creates the first tenant and its administrator as one operation, then
-/// signs them in.
+/// Creates the first account, allowed to create tenants, and signs it in.
 async fn install(
     State(Services { db, code }): State<Services>,
-    Json(input): Json<Setup>,
+    Json(input): Json<FirstAccount>,
 ) -> Result<Json<NewSession>> {
     if !is_needed(db.pool()).await? {
         return Err(already_installed());
@@ -122,7 +119,6 @@ async fn install(
             "code : incorrect, copiez le dernier affiché dans les journaux du serveur",
         ));
     }
-    let company = required("company", input.company)?;
     let user = User {
         id: Uuid::now_v7(),
         name: required("name", input.name)?,
@@ -131,26 +127,20 @@ async fn install(
     password::check_strength(&input.password)?;
     let hash = password::hash(&input.password).await?;
 
-    let tenant_id = Uuid::now_v7();
-    let context = Context::unrestricted(tenant_id, format!("user:{}", user.id));
-    let mut tx = db.begin(&context, Permission::Admin).await?;
+    let mut tx = db.pool().begin().await?;
     // Two people may install at once, or one from the command line: nobody
-    // else adds a tenant between the check and the end of this transaction.
-    sqlx::query("LOCK TABLE kernel.tenants IN SHARE ROW EXCLUSIVE MODE")
-        .execute(tx.conn())
+    // else adds anything between the check and the end of this transaction.
+    sqlx::query("LOCK TABLE kernel.tenants, kernel.users IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *tx)
         .await?;
-    if !is_needed(tx.conn()).await? {
+    if !is_needed(&mut *tx).await? {
         return Err(already_installed());
     }
-    let tenant = operator::insert_tenant(&mut tx, &company, None).await?;
-    insert_user(tx.conn(), &user, Some(hash)).await?;
-    sqlx::query("INSERT INTO kernel.memberships (id, user_id, role_id) VALUES ($1, $2, $3)")
-        .bind(Uuid::now_v7())
+    insert_user(&mut tx, &user, Some(hash)).await?;
+    sqlx::query("UPDATE kernel.users SET can_create_tenants = true WHERE id = $1")
         .bind(user.id)
-        .bind(tenant.admin_role_id)
-        .execute(tx.conn())
+        .execute(&mut *tx)
         .await?;
-    events::record(&mut tx, "user.joined", user.id).await?;
     tx.commit().await?;
     Ok(Json(open_session(&db, user, None).await?))
 }

@@ -2,4 +2,4 @@
 import type { TenantAccess } from "./TenantAccess";
 import type { User } from "./User";
 
-export type Profile = { user: User, tenants: Array<TenantAccess>, };
+export type Profile = { user: User, tenants: Array<TenantAccess>, can_create_tenants: boolean, };
