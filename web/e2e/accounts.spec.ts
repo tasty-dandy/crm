@@ -40,7 +40,7 @@ test("finding a company", async ({ page, company }) => {
 
   await page.getByLabel("Rechercher un nom").pressSequentially("compte 1");
   await expect(page.getByText("10 comptes")).toBeVisible();
-  await expect(page).toHaveURL(/recherche=soci/);
+  await expect(page).toHaveURL(/recherche=compte/);
   await page.reload();
   await expect(page.getByLabel("Rechercher un nom")).toHaveValue("compte 1");
   await page.getByLabel("Statut").selectOption("Client");
