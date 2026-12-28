@@ -11,8 +11,8 @@ export interface ScreenModule {
   /** In the language of the moment. */
   menu: () => MenuItem[];
   routes: RouteObject[];
-  /** Its part of the settings of the tenant. */
-  settings?: ComponentType;
+  /** The lists and trees its records use, shown under the first line of its menu. */
+  lists?: ComponentType;
   /** What it adds to the records of other blocks, by name of these records. */
   sections?: Record<string, ComponentType<SectionProps>>;
 }

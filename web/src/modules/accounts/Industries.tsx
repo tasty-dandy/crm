@@ -19,7 +19,7 @@ import { childrenOf, parentOptions, pathName } from "./industryTree.ts";
 import { ACCOUNTS } from "./kind.ts";
 import { readOf } from "../records/kind.ts";
 
-/** The tree of industries in the settings, changed by administrators. */
+/** The tree of industries, changed by administrators. */
 export function Industries() {
   const { can } = useTenant();
   return can(readOf(ACCOUNTS)) ? <Section /> : null;

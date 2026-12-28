@@ -16,7 +16,7 @@ test("a failed reaction is seen and tried again by an administrator", async ({
   const admin = await company.admin();
   await admin.account("Brasserie");
   await admin.open(page, "reglages");
-  await expect(page.getByRole("region", { name: "Types d'adresse" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Langues" })).toBeVisible();
   const section = page.getByRole("region", { name: "Réactions en échec" });
   await expect(section).toHaveCount(0);
 

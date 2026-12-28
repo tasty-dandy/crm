@@ -77,6 +77,8 @@ const core: Texts["core"] = {
   unknownPageTitle: "This page does not exist",
   backHome: "Back to the home page",
 
+  objects: "Objects",
+  objectsHelp: (tenant) => `The lists and trees offered on the records of ${tenant}.`,
   tenantSettings: "Company settings",
   settingsLocked: (tenant) => `Only the administrators of ${tenant} can change these settings.`,
   settingsSaved: "Settings saved.",

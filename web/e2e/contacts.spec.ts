@@ -153,7 +153,7 @@ test("the e-mails and phones of a contact, with the types of the company", async
 }) => {
   const admin = await company.admin();
   const { id } = await admin.api("POST", "/contacts", { contact: { last_name: "Diallo" } });
-  await admin.open(page, "reglages");
+  await admin.open(page, "objets");
   const types = page.getByRole("region", { name: "Types de téléphone" });
   await expect(types.getByRole("listitem")).toHaveCount(3);
   await types.getByLabel("Nouveau type").fill("Standard");
@@ -199,7 +199,7 @@ test("the e-mails and phones of a contact, with the types of the company", async
   const other = await page.context().browser()!.newPage();
   await zoe.open(other, `contacts/${id}`);
   await expect(other.getByRole("button", { name: "Modifier 05 06" })).toBeDisabled();
-  await zoe.open(other, "reglages");
+  await zoe.open(other, "objets");
   await expect(other.getByRole("button", { name: "Modifier Standard" })).toBeDisabled();
   await other.close();
 });

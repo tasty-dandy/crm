@@ -279,6 +279,7 @@ test("on a phone, nothing goes past the edge", async ({ page, company }) => {
     [`contacts/${contact.id}`, `Maximilien-Alexandre ${long}`],
     [`contacts/${contact.id}/modifier`, "Modifier le contact"],
     ["proprietes", "Propriétés"],
+    ["objets", "Objets"],
     ["reglages", "Réglages de l'entreprise"],
   ] as const) {
     await admin.open(page, path);

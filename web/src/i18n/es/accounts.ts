@@ -77,7 +77,7 @@ const accounts: Texts["accounts"] = {
     title: "Sectores de actividad",
     help: "Un árbol de sectores y subsectores, que se ofrece en las cuentas. Buscar un sector también encuentra las cuentas de sus subsectores.",
     none: "Ningún sector por ahora.",
-    noneYet: "Ningún sector por ahora. Un administrador los crea en los ajustes.",
+    noneYet: "Ningún sector por ahora. Un administrador los crea en «Objetos».",
     add: "Añadir un sector",
     addIn: (name) => `Añadir en ${name}`,
     example: "Ejemplo: Restauración",
