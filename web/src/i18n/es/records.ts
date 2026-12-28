@@ -32,6 +32,8 @@ const records: Texts["records"] = {
   otherChange: "ha hecho un cambio",
   byUpdate: "Una actualización del CRM",
   bySupport: "El soporte del CRM",
+  bySystem: "El sistema",
+  following: (person) => `Tras una acción de ${person}`,
   empty: "vacío",
   fieldChanged: "modificado",
   contentChanged: "contenido modificado",

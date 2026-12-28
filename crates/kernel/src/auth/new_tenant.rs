@@ -6,7 +6,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::sign_in::{Profile, SignedIn, profile};
-use super::{Context, Permission, operator};
+use super::{Context, Permission, objects, operator};
 use crate::culture::Culture;
 use crate::http::Json;
 use crate::text::required;
@@ -43,7 +43,7 @@ pub async fn create(
         .bind(tenant.admin_role_id)
         .execute(tx.conn())
         .await?;
-    events::record(&mut tx, "user.joined", user.id).await?;
+    events::record(&mut tx, objects::USER_JOINED, user.id).await?;
     tx.commit().await?;
     Ok(Json(profile(&db, user, None).await?))
 }

@@ -125,5 +125,12 @@ const core: Texts["core"] = {
   dayOff: "Day off",
   onlyRegions: (regions) => `Only: ${regions}`,
   unpublishedHolidays: (names) => `Official dates not published yet: ${names}.`,
+
+  failedReactions: "Failed reactions",
+  failedReactionsHelp:
+    "The CRM could not react to these events, despite several attempts. Those of the same record wait behind.",
+  tryAgain: "Try again",
+  waitingBehind: (count) =>
+    plural(count, "event waits behind", "events wait behind"),
 };
 export default core;

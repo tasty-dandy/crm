@@ -8,23 +8,28 @@ use axum::http::StatusCode;
 use axum::routing::{post, put};
 use axum::{Extension, Router};
 use chrono::{DateTime, Utc};
+use crm_kernel::events::EventType;
 use crm_kernel::http::{Json, Path};
 use crm_kernel::text::{normalized_email, required};
 use crm_kernel::{Context, Db, Error, Result, TenantTx, events, history};
-use crm_schemas::TypeList;
+use crm_schemas::{TypeList, type_events};
 use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{READ, Reason, WRITE, store};
+use crate::{READ, Reason, WRITE, objects, store};
 
 /// E-mails or phones. Both work the same way.
 pub struct Channel {
     /// Full name of its table.
     table: &'static str,
-    /// Its name in the events and in the requests.
+    /// Its name in the requests.
     name: &'static str,
+    /// Something was added to a contact, changed, removed from it.
+    added: EventType,
+    updated: EventType,
+    removed: EventType,
     pub types: TypeList,
     clean: fn(String) -> Result<String>,
 }
@@ -32,10 +37,13 @@ pub struct Channel {
 pub static EMAILS: Channel = Channel {
     table: "contacts.emails",
     name: "email",
+    added: objects::EMAIL_ADDED,
+    updated: objects::EMAIL_UPDATED,
+    removed: objects::EMAIL_REMOVED,
     types: TypeList {
         table: "contacts.email_types",
         used_by: "contacts.emails",
-        event: "email_type",
+        events: type_events!("email_type"),
         read: READ,
     },
     clean: |value| {
@@ -47,10 +55,13 @@ pub static EMAILS: Channel = Channel {
 pub static PHONES: Channel = Channel {
     table: "contacts.phones",
     name: "phone",
+    added: objects::PHONE_ADDED,
+    updated: objects::PHONE_UPDATED,
+    removed: objects::PHONE_REMOVED,
     types: TypeList {
         table: "contacts.phone_types",
         used_by: "contacts.phones",
-        event: "phone_type",
+        events: type_events!("phone_type"),
         read: READ,
     },
     clean: |value| required("value", value),
@@ -196,10 +207,6 @@ impl Channel {
         }
         Ok(())
     }
-
-    async fn record(&self, tx: &mut TenantTx, what: &str, contact_id: Uuid) -> Result<()> {
-        events::record(tx, &format!("contact.{}_{what}", self.name), contact_id).await
-    }
 }
 
 /// A type deleted since comes last.
@@ -222,7 +229,7 @@ async fn add(
     let mut tx = db.begin(&ctx, WRITE).await?;
     store::lock(&mut tx, id).await?;
     let reach = channel.insert(&mut tx, id, input).await?;
-    channel.record(&mut tx, "added", id).await?;
+    events::record(&mut tx, channel.added, id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(reach)))
 }
@@ -266,7 +273,7 @@ async fn update(
     .bind(value)
     .fetch_one(tx.conn())
     .await?;
-    channel.record(&mut tx, "updated", id).await?;
+    events::record(&mut tx, channel.updated, id).await?;
     tx.commit().await?;
     Ok(Json(reach))
 }
@@ -290,7 +297,7 @@ async fn remove(
     if removed == 0 {
         return Err(Error::NotFound);
     }
-    channel.record(&mut tx, "removed", id).await?;
+    events::record(&mut tx, channel.removed, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

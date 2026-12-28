@@ -15,7 +15,9 @@ use super::sign_in::{
     Account, Joining, NewIdentity, NewSession, Services, SignedIn, User, account_exists,
     find_by_email, find_invitation, insert_identity, join, open_session,
 };
-use super::{Context, Permission, hash_secret, is_active_member, new_secret, providers, site};
+use super::{
+    Context, Permission, hash_secret, is_active_member, new_secret, objects, providers, site,
+};
 use crate::http::{Json, Path};
 use crate::text::required;
 use crate::{Db, Error, Reason, Result, TenantTx, events};
@@ -285,7 +287,7 @@ pub async fn finish(
                 subject: identity.subject,
             };
             insert_identity(&mut tx, user_id, &identity).await?;
-            events::record(&mut tx, "user.identity_linked", user_id).await?;
+            events::record(&mut tx, objects::USER_IDENTITY_LINKED, user_id).await?;
             tx.commit().await?;
         }
         return Ok(Json(Finished::Linked { linked: true }));

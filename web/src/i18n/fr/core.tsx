@@ -130,4 +130,11 @@ export default {
   dayOff: "Jour chômé",
   onlyRegions: (regions: string) => `Seulement : ${regions}`,
   unpublishedHolidays: (names: string) => `Dates officielles pas encore publiées : ${names}.`,
+
+  failedReactions: "Réactions en échec",
+  failedReactionsHelp:
+    "Le CRM n'a pas pu réagir à ces évènements, malgré plusieurs essais. Ceux de la même fiche attendent derrière.",
+  tryAgain: "Réessayer",
+  waitingBehind: (count: number) =>
+    plural(count, "évènement attend derrière", "évènements attendent derrière"),
 };

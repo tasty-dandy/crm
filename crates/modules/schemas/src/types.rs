@@ -3,8 +3,9 @@
 //! administrators change them.
 //!
 //! A module that wants one creates its table, with the columns `id`, `key`,
-//! `labels`, `position` and `archived_at`, declares its [`TypeList`], nests
-//! its routes, and calls [`TypeList::check`] before using a type.
+//! `labels`, `position` and `archived_at`, declares its [`TypeList`] with its
+//! events ([`type_events!`](crate::type_events)) and its [`TypeList::object`],
+//! nests its routes, and calls [`TypeList::check`] before using a type.
 
 use std::collections::HashMap;
 
@@ -13,7 +14,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Extension, Router};
 use chrono::{DateTime, Utc};
-use crm_kernel::culture::{self, Labels};
+use crm_kernel::culture::{self, Labels, Names};
+use crm_kernel::events::{Column, EventType, ObjectType};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events};
 use serde::{Deserialize, Serialize};
@@ -24,14 +26,44 @@ use uuid::Uuid;
 
 use crate::Reason;
 
+/// The events of a list, in the order of [`What`]. Made by
+/// [`type_events!`](crate::type_events).
+pub type TypeEvents = [EventType; 6];
+
+/// The events of a [`TypeList`], from the name of its types:
+/// `type_events!("address_type")`.
+#[macro_export]
+macro_rules! type_events {
+    ($object:literal) => {{
+        use crm_kernel::events::{EventType, names};
+        [
+            EventType::declared(concat!($object, ".added"), names::CREATED, &[]),
+            EventType::declared(concat!($object, ".renamed"), names::RENAMED, &[]),
+            EventType::declared(concat!($object, ".reordered"), names::REORDERED, &[]),
+            EventType::declared(concat!($object, ".archived"), names::ARCHIVED, &[]),
+            EventType::declared(concat!($object, ".restored"), names::RESTORED, &[]),
+            EventType::declared(concat!($object, ".deleted"), names::DELETED, &[]),
+        ]
+    }};
+}
+
+#[derive(Clone, Copy)]
+enum What {
+    Added,
+    Renamed,
+    Reordered,
+    Archived,
+    Restored,
+    Deleted,
+}
+
 /// Only made of literals: they go in the queries.
 pub struct TypeList {
     /// Full name of its table, e.g. `accounts.address_types`.
     pub table: &'static str,
     /// Full name of the table whose column `kind` holds the key of a type.
     pub used_by: &'static str,
-    /// Start of the name of its events, e.g. `address_type`.
-    pub event: &'static str,
+    pub events: TypeEvents,
     /// Needed to read the list.
     pub read: Permission,
 }
@@ -65,7 +97,38 @@ struct Order {
     types: Vec<Uuid>,
 }
 
+/// What events tell of a type.
+const FIELDS: &[Column] = &[
+    Column {
+        key: "key",
+        names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+    },
+    Column {
+        key: "labels",
+        names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+    },
+    Column {
+        key: "position",
+        names: Names::new("Rang", "Position", "Posición", "Position", "Posizione"),
+    },
+];
+
 impl TypeList {
+    /// What its events are about. `name` starts their names.
+    pub const fn object(&'static self, name: &'static str, names: Names) -> ObjectType {
+        ObjectType {
+            name,
+            names,
+            table: self.table,
+            id: "id",
+            fields: FIELDS,
+            archivable: true,
+            parts: &[],
+            properties: None,
+            events: &self.events,
+        }
+    }
+
     pub fn routes(&'static self) -> Router<Db> {
         Router::new()
             .route("/", get(list).post(add))
@@ -157,8 +220,8 @@ impl TypeList {
         }
     }
 
-    async fn record(&self, tx: &mut TenantTx, what: &str, id: Uuid) -> Result<()> {
-        events::record(tx, &format!("{}.{what}", self.event), id).await
+    async fn record(&self, tx: &mut TenantTx, what: What, id: Uuid) -> Result<()> {
+        events::record(tx, self.events[what as usize], id).await
     }
 }
 
@@ -218,7 +281,7 @@ async fn add(
     .bind(types.iter().map(|t| t.position + 1).max().unwrap_or(0))
     .execute(tx.conn())
     .await?;
-    list.record(&mut tx, "added", id).await?;
+    list.record(&mut tx, What::Added, id).await?;
     let types = list.all(&mut tx).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(types)))
@@ -244,7 +307,7 @@ async fn rename(
     .bind(Jsonb(labels))
     .execute(tx.conn())
     .await?;
-    list.record(&mut tx, "renamed", id).await?;
+    list.record(&mut tx, What::Renamed, id).await?;
     let types = list.all(&mut tx).await?;
     tx.commit().await?;
     Ok(Json(types))
@@ -278,7 +341,7 @@ async fn reorder(
     .await?;
     let types = list.all(&mut tx).await?;
     if let Some(first) = types.first() {
-        list.record(&mut tx, "reordered", first.id).await?;
+        list.record(&mut tx, What::Reordered, first.id).await?;
     }
     tx.commit().await?;
     Ok(Json(types))
@@ -305,7 +368,7 @@ async fn delete(
     .bind(id)
     .execute(tx.conn())
     .await?;
-    list.record(&mut tx, "deleted", id).await?;
+    list.record(&mut tx, What::Deleted, id).await?;
     let types = list.all(&mut tx).await?;
     tx.commit().await?;
     Ok(Json(types))
@@ -351,7 +414,11 @@ async fn set_archived(
         .bind(archived)
         .execute(tx.conn())
         .await?;
-        let what = if archived { "archived" } else { "restored" };
+        let what = if archived {
+            What::Archived
+        } else {
+            What::Restored
+        };
         list.record(&mut tx, what, id).await?;
     }
     let types = list.all(&mut tx).await?;

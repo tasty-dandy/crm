@@ -6,6 +6,7 @@ mod common;
 mod contacts;
 mod countries;
 mod cultures;
+mod events;
 mod history;
 mod industries;
 mod oidc;

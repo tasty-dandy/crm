@@ -3,6 +3,7 @@
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
+use crm_kernel::Registry;
 use crm_kernel::auth::{self, Oidc};
 use crm_kernel::culture::Culture;
 use serde_json::{Value, json};
@@ -70,9 +71,12 @@ pub async fn app(pool: &PgPool) -> Router {
 }
 
 pub async fn app_with(pool: &PgPool, oidc: Oidc) -> Router {
-    let registry = crm_app::registry().unwrap();
+    app_of(pool, &crm_app::registry().unwrap(), oidc).await
+}
+
+pub async fn app_of(pool: &PgPool, registry: &Registry, oidc: Oidc) -> Router {
     registry.prepare_database(pool).await.unwrap();
-    crm_app::router(&registry, pool.clone(), oidc)
+    crm_app::router(registry, pool.clone(), oidc)
 }
 
 pub async fn client(pool: &PgPool, app: &Router, tenant: &str) -> Client {

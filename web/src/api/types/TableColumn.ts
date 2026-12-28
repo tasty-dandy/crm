@@ -2,7 +2,7 @@
 import type { Names } from "./Names";
 
 /**
- * Something that every record of a table has.
+ * Something that every object of a type has.
  */
 export type TableColumn = { key: string, 
 /**

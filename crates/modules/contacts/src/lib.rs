@@ -5,6 +5,7 @@
 //! who may see accounts.
 
 mod model;
+mod objects;
 mod reach;
 mod reason;
 mod routes;
@@ -12,8 +13,9 @@ mod store;
 
 use axum::Router;
 use crm_kernel::culture::Names;
+use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::{Db, Migration, Module, Permission};
-use crm_schemas::{Column, Table};
+use crm_schemas::Table;
 
 pub use reason::Reason;
 
@@ -123,6 +125,10 @@ impl Module for Contacts {
 
     fn permissions(&self) -> &'static [Permission] {
         &[READ, WRITE, ARCHIVE]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
     }
 
     fn routes(&self) -> Router<Db> {

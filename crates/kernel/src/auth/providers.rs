@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::oidc::{Oidc, Provider, Service};
-use super::{Context, Permission};
+use super::{Context, Permission, objects};
 use crate::http::{Json, Path};
 use crate::text::required;
 use crate::{Db, Error, Reason, Result, TenantTx, events};
@@ -131,7 +131,7 @@ async fn create(
     .await
     .map_err(name_taken)?;
     store_secret(&mut tx, service, id, &client_secret).await?;
-    events::record(&mut tx, "oidc_provider.created", id).await?;
+    events::record(&mut tx, objects::PROVIDER_CREATED, id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(row.view(service))))
 }
@@ -167,6 +167,7 @@ async fn update(
     .await
     .map_err(name_taken)?
     .ok_or(Error::NotFound)?;
+    let new_secret = input.client_secret.is_some();
     if let Some(secret) = input.client_secret {
         let secret = required("client_secret", secret)?;
         store_secret(&mut tx, service, id, &secret).await?;
@@ -180,7 +181,12 @@ async fn update(
             sqlx::query(query).bind(id).execute(tx.conn()).await?;
         }
     }
-    events::record(&mut tx, "oidc_provider.updated", id).await?;
+    if new_secret {
+        // No tracked table shows it.
+        events::record_untracked(&mut tx, objects::PROVIDER_UPDATED, id).await?;
+    } else {
+        events::record(&mut tx, objects::PROVIDER_UPDATED, id).await?;
+    }
     tx.commit().await?;
     Ok(Json(row.view(service)))
 }

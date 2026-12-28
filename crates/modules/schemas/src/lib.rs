@@ -10,6 +10,7 @@
 
 mod definition;
 mod model;
+mod objects;
 mod reason;
 mod routes;
 mod store;
@@ -18,13 +19,14 @@ mod types;
 mod values;
 
 use axum::Router;
+use crm_kernel::events::ObjectType;
 use crm_kernel::{Db, Migration, Module, Permission};
 
 pub use definition::Definition;
 pub use model::{Choice, Field, FieldType, Schema};
 pub use reason::Reason;
-pub use table::{Column, Table};
-pub use types::TypeList;
+pub use table::Table;
+pub use types::{TypeEvents, TypeList};
 pub use values::validate;
 
 /// Definitions are visible to every member: forms need them.
@@ -63,6 +65,10 @@ impl Module for Schemas {
 
     fn permissions(&self) -> &'static [Permission] {
         &[WRITE]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
     }
 
     fn routes(&self) -> Router<Db> {

@@ -57,7 +57,7 @@ enum Access {
 
 impl Context {
     /// Unrestricted access, for the kernel's own operations.
-    pub(super) fn unrestricted(tenant_id: Uuid, actor: impl Into<String>) -> Self {
+    pub(crate) fn unrestricted(tenant_id: Uuid, actor: impl Into<String>) -> Self {
         Self {
             tenant_id,
             actor: actor.into(),

@@ -17,7 +17,8 @@ use super::access::bearer;
 use super::external::SignInPage;
 use super::oidc::Oidc;
 use super::{
-    Context, Permission, external, handoff, hash_secret, new_secret, new_tenant, password, site,
+    Context, Permission, external, handoff, hash_secret, new_secret, new_tenant, objects, password,
+    site,
 };
 use crate::culture::Culture;
 use crate::http::Json;
@@ -318,7 +319,7 @@ async fn choose_culture(
         .bind(input.culture)
         .execute(tx.conn())
         .await?;
-    events::record(&mut tx, "user.culture_chosen", user.id).await?;
+    events::record(&mut tx, objects::USER_CULTURE_CHOSEN, user.id).await?;
     tx.commit().await?;
     Ok(Json(profile(&db, user, signed_in.tenant_id).await?))
 }
@@ -446,7 +447,7 @@ pub async fn join(db: &Db, invitation: Invitation, joining: Joining) -> Result<U
     if joined == 0 {
         return Err(Error::conflict(Reason::AlreadyJoined));
     }
-    events::record(&mut tx, "user.joined", user.id).await?;
+    events::record(&mut tx, objects::USER_JOINED, user.id).await?;
     tx.commit().await?;
     Ok(user)
 }

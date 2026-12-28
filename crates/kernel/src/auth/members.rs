@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::{Context, Permission, hash_secret, new_secret, tenant};
+use super::{Context, Permission, hash_secret, new_secret, objects, tenant};
 use crate::http::{Json, Path};
 use crate::text::normalized_email;
 use crate::text::required;
@@ -109,7 +109,7 @@ async fn update_member(
     if had_admin && !has_admin(&mut tx).await? {
         return Err(Error::conflict(Reason::LastAdministrator));
     }
-    events::record(&mut tx, "user.updated", id).await?;
+    events::record(&mut tx, objects::USER_UPDATED, id).await?;
     let member = sqlx::query_as(sqlx::AssertSqlSafe(format!("{MEMBERS} WHERE u.id = $1")))
         .bind(id)
         .fetch_one(tx.conn())
@@ -172,7 +172,7 @@ pub async fn invite(tx: &mut TenantTx, email: &str, role_id: Uuid) -> Result<New
     .bind(hash_secret(&token))
     .fetch_one(tx.conn())
     .await?;
-    events::record(tx, "invitation.created", id).await?;
+    events::record(tx, objects::INVITATION_CREATED, id).await?;
     Ok(NewInvitation {
         id,
         token,
@@ -238,7 +238,7 @@ async fn revoke_invitation(
     if revoked == 0 {
         return Err(Error::NotFound);
     }
-    events::record(&mut tx, "invitation.revoked", id).await?;
+    events::record(&mut tx, objects::INVITATION_REVOKED, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -304,7 +304,7 @@ async fn create_role(
     .fetch_one(tx.conn())
     .await
     .map_err(name_taken)?;
-    events::record(&mut tx, "role.created", role.id).await?;
+    events::record(&mut tx, objects::ROLE_CREATED, role.id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(role)))
 }
@@ -329,7 +329,7 @@ async fn update_role(
     .await
     .map_err(name_taken)?
     .ok_or(Error::NotFound)?;
-    events::record(&mut tx, "role.updated", id).await?;
+    events::record(&mut tx, objects::ROLE_UPDATED, id).await?;
     tx.commit().await?;
     Ok(Json(role))
 }

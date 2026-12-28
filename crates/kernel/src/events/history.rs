@@ -1,5 +1,4 @@
-//! Journal of business facts ("account.created"...). It feeds the history of
-//! each record, and is what future modules will react to.
+//! What happened to a record, as shown to people.
 
 use std::collections::HashMap;
 
@@ -20,6 +19,10 @@ pub struct Event {
     pub actor: String,
     /// Name of the person, when the actor is one.
     pub actor_name: Option<String>,
+    /// Who was at the origin, when the actor is the system: it reacted to what
+    /// they did.
+    pub origin: Option<String>,
+    pub origin_name: Option<String>,
     pub kind: String,
     /// Rows changed by the same operation, in order.
     #[sqlx(skip)]
@@ -38,21 +41,6 @@ pub struct Change {
     pub after: Option<Value>,
 }
 
-/// Records an event in the current transaction: it exists if and only if the
-/// change it describes is committed. The content of the change needs not be
-/// given: the database keeps it (see [`crate::history`]).
-pub async fn record(tx: &mut TenantTx, kind: &str, entity_id: Uuid) -> Result<()> {
-    sqlx::query(
-        "INSERT INTO kernel.events (actor, kind, entity_id)
-         VALUES (kernel.current_actor(), $1, $2)",
-    )
-    .bind(kind)
-    .bind(entity_id)
-    .execute(tx.conn())
-    .await?;
-    Ok(())
-}
-
 /// Latest events of a record, newest first. `before` is the id of the last
 /// event already read, to go further back.
 pub async fn history(
@@ -62,8 +50,11 @@ pub async fn history(
     limit: i64,
 ) -> Result<Vec<Event>> {
     let mut events: Vec<Event> = sqlx::query_as(
-        "SELECT e.id, e.operation_id, e.occurred_at, e.actor, u.name AS actor_name, e.kind
-         FROM kernel.events e LEFT JOIN kernel.users u ON e.actor = 'user:' || u.id
+        "SELECT e.id, e.operation_id, e.occurred_at, e.actor, u.name AS actor_name, e.kind,
+                e.root_actor AS origin, o.name AS origin_name
+         FROM kernel.events e
+             LEFT JOIN kernel.users u ON e.actor = 'user:' || u.id
+             LEFT JOIN kernel.users o ON e.root_actor = 'user:' || o.id
          WHERE e.entity_id = $1 AND ($2::bigint IS NULL OR e.id < $2)
          ORDER BY e.id DESC LIMIT $3",
     )
@@ -74,13 +65,7 @@ pub async fn history(
     .await?;
 
     let operations: Vec<Uuid> = events.iter().map(|event| event.operation_id).collect();
-    let changes: Vec<Change> = sqlx::query_as(
-        "SELECT operation_id, table_name, row_id, action, before, after
-         FROM kernel.changes($1) ORDER BY tracking_id",
-    )
-    .bind(operations)
-    .fetch_all(tx.conn())
-    .await?;
+    let changes = changes_of(tx, &operations).await?;
     let mut by_operation: HashMap<Uuid, Vec<Change>> = HashMap::new();
     for change in changes {
         by_operation
@@ -92,4 +77,15 @@ pub async fn history(
         event.changes = by_operation.remove(&event.operation_id).unwrap_or_default();
     }
     Ok(events)
+}
+
+/// Rows changed by some operations, in order.
+pub(super) async fn changes_of(tx: &mut TenantTx, operations: &[Uuid]) -> Result<Vec<Change>> {
+    Ok(sqlx::query_as(
+        "SELECT operation_id, table_name, row_id, action, before, after
+         FROM kernel.changes($1) ORDER BY tracking_id",
+    )
+    .bind(operations)
+    .fetch_all(tx.conn())
+    .await?)
 }

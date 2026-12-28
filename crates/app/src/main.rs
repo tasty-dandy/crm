@@ -105,9 +105,11 @@ async fn main() -> anyhow::Result<()> {
             };
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
+            let events = registry.dispatcher(pool.clone()).start();
             axum::serve(listener, crm_app::router(&registry, pool, oidc))
                 .with_graceful_shutdown(shutdown())
                 .await?;
+            events.stop().await;
         }
         Command::CreateTenant {
             name,

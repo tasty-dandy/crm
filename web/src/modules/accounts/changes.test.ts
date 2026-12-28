@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
-import { authorOf, differences } from "../records/changes.ts";
+import { authorOf, differences, originOf } from "../records/changes.ts";
 import { draftOf, inputOf, isTouched, merge } from "../records/form.ts";
 import type { Words } from "../records/kind.ts";
 import { describe, ownWords } from "./changes.ts";
@@ -48,6 +48,8 @@ function event(kind: string, changes: Partial<Event["changes"][number]>[]): Even
     occurred_at: "",
     actor: "token:Site web",
     actor_name: null,
+    origin: null,
+    origin_name: null,
     kind,
     changes: changes.map((change) => ({
       table_name: "accounts.accounts",
@@ -103,7 +105,10 @@ test("events are told in plain words", () => {
   expect(describe(event("account.address_removed", [gone]), words, names).details).toEqual([
     "type billing, Nantes",
   ]);
-  expect(authorOf(event("account.created", []))).toBe("Site web");
+  const created = event("account.created", []);
+  expect([authorOf(created), originOf(created)]).toEqual(["Site web", null]);
+  const reaction = { ...created, actor: "system:sales.next", origin: "user:1", origin_name: "Zoé" };
+  expect([authorOf(reaction), originOf(reaction)]).toEqual(["Le système", "Zoé"]);
 });
 
 test("the numbers accounts used to have are still told", () => {

@@ -133,9 +133,11 @@ Trois niveaux, reliés par un même numéro d'opération :
 | ✅ | **Secteurs d'activité** | Un arbre de secteurs et de sous-secteurs, réglé par l'administrateur, remplace le texte libre. Le filtre sur un secteur trouve aussi ses sous-secteurs | On retrouve tous les comptes d'un secteur |
 | ✅ | **Pays** | Un référentiel commun des pays (ISO2, ISO3), de leurs cultures (LCID) et de leurs langues. Le pays d'une adresse y est choisi | Aucune adresse n'a un pays inconnu |
 | ✅ | **Jours fériés** | Chaque pays est relié à son calendrier du package calendarium, qui calcule ses jours fériés | L'administrateur global voit les jours fériés d'un pays, année par année |
-| 5 | **Opportunités** | Pipelines, étapes, montants, tableau de suivi | On voit les ventes en cours et leur montant |
-| 6 | **Leads** | Leads, doublons, conversion | Un lead devient société, contact et opportunité en une action |
-| 7 | **Ensuite, selon le besoin** | Activités (appels, rendez-vous, tâches), recherche sur les propriétés, import et export, devis | À décider |
+| ✅ | **Évènements** | Un catalogue de ce qui peut arriver, transmis aux modules sans perte et dans l'ordre, avec sa cause et des rappels à une date | Un module peut réagir à ce qui se passe dans un autre |
+| 5 | **Processus** | Un état associé à un objet, que les évènements font évoluer. Moteur : urban-workflow. À cadrer | Une fiche avance toute seule d'une étape à l'autre |
+| 6 | **Opportunités** | Pipelines, étapes, montants, tableau de suivi | On voit les ventes en cours et leur montant |
+| 7 | **Leads** | Leads, doublons, conversion | Un lead devient société, contact et opportunité en une action |
+| 8 | **Ensuite, selon le besoin** | Activités (appels, rendez-vous, tâches), recherche sur les propriétés, import et export, devis | À décider |
 
 **Pourquoi cet ordre**
 

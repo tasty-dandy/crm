@@ -39,6 +39,7 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Entre ${number(min)} et ${number(max)}.`,
   record_changed: "Quelqu'un d'autre a modifié cette fiche entre-temps.",
   list_changed: "La liste a changé entre-temps. Recommencez.",
+  chain_too_long: ({ max }) => `Trop de réactions en chaîne : ${number(max)} au maximum.`,
   missing_permission: ({ permission }) =>
     `Il vous manque ce droit : ${permissions[permission as keyof PermissionTexts] ?? permission}.`,
   invalid_tenant: "Cette entreprise n'existe pas.",
