@@ -76,7 +76,7 @@ export default {
     title: "Secteurs d'activité",
     help: "Un arbre de secteurs et de sous-secteurs, proposé dans les comptes. Chercher un secteur trouve aussi les comptes de ses sous-secteurs.",
     none: "Aucun secteur pour l'instant.",
-    noneYet: "Aucun secteur pour l'instant. Un administrateur les crée dans les réglages.",
+    noneYet: "Aucun secteur pour l'instant. Un administrateur les crée dans « Objets ».",
     add: "Ajouter un secteur",
     addIn: (name: string) => `Ajouter dans ${name}`,
     example: "Exemple : Restauration",

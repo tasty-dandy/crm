@@ -81,6 +81,8 @@ export default {
   unknownPageTitle: "Cette page n'existe pas",
   backHome: "Revenir à l'accueil",
 
+  objects: "Objets",
+  objectsHelp: (tenant: string) => `Les listes et les arbres proposés sur les fiches de ${tenant}.`,
   tenantSettings: "Réglages de l'entreprise",
   settingsLocked: (tenant: string) =>
     `Ces réglages sont réservés aux administrateurs de ${tenant}.`,

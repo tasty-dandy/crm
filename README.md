@@ -308,7 +308,7 @@ Règles à respecter :
 
 ### Ses écrans
 
-1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, ses adresses et, s'il en a, sa partie de l'écran « Réglages » (`settings`).
+1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, ses adresses et, s'il en a, les listes et arbres de ses fiches, montrés dans « Objets » (`lists`).
 2. L'ajouter à la liste de `web/src/modules/index.ts`.
 
 - **Textes** : aucun dans les composants. Ils sont dans `web/src/i18n/<langue>/`, le français servant de modèle : une traduction oubliée, ou une raison d'erreur sans texte, bloque la compilation. Une langue de plus : `culture.rs` et un dossier.

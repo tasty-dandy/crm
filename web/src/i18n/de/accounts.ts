@@ -77,7 +77,7 @@ const accounts: Texts["accounts"] = {
     title: "Branchen",
     help: "Ein Baum aus Branchen und Unterbranchen, der bei den Firmen zur Auswahl steht. Die Suche nach einer Branche findet auch die Firmen ihrer Unterbranchen.",
     none: "Noch keine Branche.",
-    noneYet: "Noch keine Branche. Ein Administrator legt sie in den Einstellungen an.",
+    noneYet: "Noch keine Branche. Ein Administrator legt sie unter „Objekte“ an.",
     add: "Branche hinzufügen",
     addIn: (name) => `In ${name} hinzufügen`,
     example: "Beispiel: Gastronomie",

@@ -26,6 +26,14 @@ const SHAPES = {
       <circle cx="8" cy="16" r="2.5" />
     </>
   ),
+  tree: (
+    <>
+      <rect x="4" y="3" width="7" height="5" rx="1.5" />
+      <rect x="13" y="10" width="7" height="5" rx="1.5" />
+      <rect x="13" y="17" width="7" height="5" rx="1.5" />
+      <path d="M7 8v10a1.5 1.5 0 0 0 1.5 1.5H13M7 12.5h6" />
+    </>
+  ),
   plus: <path d="M12 5v14M5 12h14" />,
   search: (
     <>

@@ -15,7 +15,7 @@ import {
 import { Icon } from "../../ui/Icon.tsx";
 import { type TypeListKind, urlOf, useTypeChange, useTypes } from "./typeLists.ts";
 
-/** A list of types in the settings, changed by administrators. */
+/** A list of types that records use, changed by administrators. */
 export function TypeList({ list }: { list: TypeListKind }) {
   const { can } = useTenant();
   return can(`${list.record}.read`) ? <Section list={list} /> : null;

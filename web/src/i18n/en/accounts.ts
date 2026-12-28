@@ -77,7 +77,7 @@ const accounts: Texts["accounts"] = {
     title: "Industries",
     help: "A tree of industries and sub-industries, offered in the accounts. Looking for an industry also finds the accounts of its sub-industries.",
     none: "No industry yet.",
-    noneYet: "No industry yet. An administrator creates them in the settings.",
+    noneYet: "No industry yet. An administrator creates them in “Objects”.",
     add: "Add an industry",
     addIn: (name) => `Add in ${name}`,
     example: "Example: Restaurants",

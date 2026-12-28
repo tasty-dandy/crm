@@ -3,7 +3,7 @@ import { expect, test } from "./company.ts";
 test("choosing the types of address of the company", async ({ page, company }) => {
   const admin = await company.admin();
   const { id } = await admin.account("Brasserie");
-  await admin.open(page, "reglages");
+  await admin.open(page, "objets");
   const section = page.getByRole("region", { name: "Types d'adresse" });
   const first = section.getByRole("listitem").first();
   await expect(first).toContainText("Facturation");
@@ -42,7 +42,7 @@ test("choosing the types of address of the company", async ({ page, company }) =
   await expect(page.getByText("Siège social, Nantes")).toBeVisible();
 
   // Used: it is archived, and the address keeps it.
-  await page.getByRole("link", { name: "Réglages" }).click();
+  await page.getByRole("link", { name: "Objets" }).click();
   await section.getByRole("button", { name: "Modifier Siège social" }).click();
   await dialog.getByLabel("Nom").fill("Siège");
   await dialog.getByRole("button", { name: "Enregistrer" }).click();
@@ -59,7 +59,7 @@ test("choosing the types of address of the company", async ({ page, company }) =
 test("only administrators change the types of address", async ({ page, company }) => {
   const admin = await company.admin();
   const marc = await company.member(admin, "Marc Delage", ["accounts.read", "accounts.write"]);
-  await marc.open(page, "reglages");
+  await marc.open(page, "objets");
   await expect(page.getByText("Lecture seule.")).toBeVisible();
   const section = page.getByRole("region", { name: "Types d'adresse" });
   await expect(section.getByRole("button", { name: "Modifier Facturation" })).toBeDisabled();

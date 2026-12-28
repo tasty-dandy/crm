@@ -13,7 +13,6 @@ import {
   useUnsavedChanges,
 } from "../ui/controls.tsx";
 import { IconTile } from "../ui/tiles.tsx";
-import type { ScreenModule } from "./module.ts";
 import { accessQuery, profileQuery } from "./queries.ts";
 import { relayed } from "./relay.tsx";
 import { aroundSlug, tenantOrigin, usePlace } from "./site.ts";
@@ -24,8 +23,8 @@ import { FailedReactions } from "./FailedReactions.tsx";
 import { LanguageSettings } from "./LanguageSettings.tsx";
 import { TenantAddress } from "./TenantAddress.tsx";
 
-/** Name, address and languages of the tenant, then what each module lets it choose. */
-export function TenantSettings({ modules }: { modules: ScreenModule[] }) {
+/** Name, address and languages of the tenant. */
+export function TenantSettings() {
   usePageTitle(t.core.tenantSettings);
   const { tenant } = useTenant();
   const [nameChanged, setNameChanged] = useState(false);
@@ -51,7 +50,6 @@ export function TenantSettings({ modules }: { modules: ScreenModule[] }) {
           window.location.reload();
         }}
       />
-      {modules.map(({ settings: Settings }, index) => Settings && <Settings key={index} />)}
     </div>
   );
 }

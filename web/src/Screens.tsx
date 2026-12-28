@@ -5,6 +5,7 @@ import { Administration, ToAdministration } from "./core/Administration.tsx";
 import { browserCulture } from "./core/culture.ts";
 import { Home } from "./core/Home.tsx";
 import { Invitation } from "./core/Invitation.tsx";
+import { Objects } from "./core/Objects.tsx";
 import { ProviderReturn } from "./core/oidc.tsx";
 import { Relay } from "./core/relay.tsx";
 import { usePlace } from "./core/site.ts";
@@ -18,7 +19,8 @@ const tenantPages = {
   children: [
     { index: true, element: <FirstPage modules={modules} /> },
     ...modules.flatMap((module) => module.routes),
-    { path: "reglages", element: <TenantSettings modules={modules} /> },
+    { path: "objets", element: <Objects modules={modules} /> },
+    { path: "reglages", element: <TenantSettings /> },
     { path: "*", element: <UnknownPage /> },
   ],
 };

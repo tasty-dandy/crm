@@ -17,7 +17,7 @@ export const accounts: ScreenModule = {
     { path: "comptes/:id", element: <AccountPage /> },
     { path: "comptes/:id/modifier", element: <EditAccount /> },
   ],
-  settings: () => (
+  lists: () => (
     <>
       <TypeList list={ADDRESS_TYPES} />
       <Industries />

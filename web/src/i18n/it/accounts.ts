@@ -77,7 +77,7 @@ const accounts: Texts["accounts"] = {
     title: "Settori di attività",
     help: "Un albero di settori e sottosettori, proposto nelle aziende. Cercare un settore trova anche le aziende dei suoi sottosettori.",
     none: "Nessun settore per ora.",
-    noneYet: "Nessun settore per ora. Un amministratore li crea nelle impostazioni.",
+    noneYet: "Nessun settore per ora. Un amministratore li crea in «Oggetti».",
     add: "Aggiungi un settore",
     addIn: (name) => `Aggiungi in ${name}`,
     example: "Esempio: Ristorazione",

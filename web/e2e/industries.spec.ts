@@ -3,7 +3,7 @@ import { expect, test } from "./company.ts";
 test("choosing the tree of industries of the company", async ({ page, company }) => {
   const admin = await company.admin();
   const { id } = await admin.account("Brasserie");
-  await admin.open(page, "reglages");
+  await admin.open(page, "objets");
   const section = page.getByRole("region", { name: "Secteurs d'activité" });
   const dialog = page.getByRole("dialog");
   await expect(section.getByText("Aucun secteur pour l'instant.")).toBeVisible();
@@ -48,7 +48,7 @@ test("choosing the tree of industries of the company", async ({ page, company })
   await expect(page.getByText("Aucun compte ne correspond")).toBeVisible();
 
   // Archived with what is below it, but kept by the account.
-  await page.getByRole("link", { name: "Réglages" }).click();
+  await page.getByRole("link", { name: "Objets" }).click();
   await expect(section.getByRole("button", { name: "Supprimer Bar" })).toHaveCount(0);
   await section.getByRole("button", { name: "Archiver Hôtels et restaurants" }).click();
   await expect(section.getByRole("button", { name: "Restaurer Hôtels et restaurants" })).toBeVisible();
@@ -67,7 +67,7 @@ test("only administrators change the industries", async ({ page, company }) => {
   const admin = await company.admin();
   await admin.industry("Commerce");
   const marc = await company.member(admin, "Marc Delage", ["accounts.read", "accounts.write"]);
-  await marc.open(page, "reglages");
+  await marc.open(page, "objets");
   const section = page.getByRole("region", { name: "Secteurs d'activité" });
   await expect(section.getByRole("button", { name: "Modifier Commerce" })).toBeDisabled();
   await expect(section.getByRole("button", { name: "Ajouter un secteur" })).toBeDisabled();

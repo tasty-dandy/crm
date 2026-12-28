@@ -81,6 +81,8 @@ const core: Texts["core"] = {
   unknownPageTitle: "Diese Seite gibt es nicht",
   backHome: "Zurück zur Startseite",
 
+  objects: "Objekte",
+  objectsHelp: (tenant) => `Die Listen und Bäume, die in den Datensätzen von ${tenant} angeboten werden.`,
   tenantSettings: "Einstellungen des Unternehmens",
   settingsLocked: (tenant) =>
     `Nur die Administratoren von ${tenant} können diese Einstellungen ändern.`,
