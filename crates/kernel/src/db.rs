@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::events::{self, Listener, Looks};
@@ -21,6 +22,9 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// A database that could not be opened is left alone for this time, so that
 /// callers do not all wait for it.
 const REST: Duration = Duration::from_secs(5);
+/// Tenants made at the same time by this program: each one keeps a connection
+/// to the system database, that others need.
+const MAX_CREATIONS: usize = 3;
 
 /// Database handle given to modules. It only opens transactions in the
 /// database of a tenant, so a module cannot reach that of another by accident.
@@ -32,6 +36,7 @@ struct Inner {
     content: Content,
     tenants: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<Access>>>>,
     looks: Arc<Looks>,
+    creations: Semaphore,
 }
 
 /// What the installed modules put in the database of each tenant.
@@ -71,6 +76,7 @@ impl Db {
             content,
             tenants: Mutex::default(),
             looks: Arc::default(),
+            creations: Semaphore::new(MAX_CREATIONS),
         }))
     }
 
@@ -82,6 +88,11 @@ impl Db {
     /// When to look for events to handle.
     pub(crate) fn looks(&self) -> &Looks {
         &self.0.looks
+    }
+
+    /// A place to take before making a tenant.
+    pub(crate) fn creations(&self) -> &Semaphore {
+        &self.0.creations
     }
 
     /// Opens a transaction in the database of the tenant, provided the caller

@@ -16,9 +16,9 @@ import { t } from "../i18n/index.ts";
 /** Remembers the session and who opened it. */
 export function useOpenSession() {
   const queryClient = useQueryClient();
-  return ({ token, user, tenants, can_create_tenants }: NewSession) => {
+  return ({ token, user, tenants, creations, can_create_tenants }: NewSession) => {
     queryClient.clear();
-    queryClient.setQueryData(profileQuery.queryKey, { user, tenants, can_create_tenants });
+    queryClient.setQueryData(profileQuery.queryKey, { user, tenants, creations, can_create_tenants });
     openSession(token);
   };
 }

@@ -6,7 +6,7 @@ use axum::Router;
 use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::access::{bearer, begin_reading, check_access, grant, has_access, no_access};
 use super::external::SignInPage;
+use super::new_tenant::{UnfinishedTenant, unfinished};
 use super::oidc::Oidc;
 use super::{
     Context, Permission, external, handoff, hash_secret, new_secret, new_tenant, objects, password,
@@ -44,6 +45,8 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .route("/invitation", post(accept_invitation))
         .route("/invitation/preview", post(preview_invitation))
         .route("/tenants", post(new_tenant::from_screens))
+        .route("/creations/{tenant_id}", delete(new_tenant::give_up))
+        .route("/creations/{tenant_id}/retry", post(new_tenant::retry))
         .route("/tenants/{slug}", get(external::sign_in_page))
         .route("/oidc/start", post(external::start))
         .route("/oidc/link", post(external::link))
@@ -140,6 +143,8 @@ impl FromRequestParts<Services> for SignedIn {
 pub struct Profile {
     user: User,
     tenants: Vec<Tenant>,
+    /// Those that the person is creating.
+    creations: Vec<UnfinishedTenant>,
     can_create_tenants: bool,
 }
 
@@ -154,6 +159,11 @@ struct Tenant {
 
 /// `only` limits the tenants to that of the session.
 pub async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile> {
+    // Before the others: one that opens meanwhile must not be missed.
+    let mut creations = match only {
+        Some(_) => Vec::new(),
+        None => unfinished(db, user.id).await?,
+    };
     let mut tx = db.system().begin().await?;
     sqlx::query("SELECT set_config('app.signed_in_user', $1, true)")
         .bind(user.id.to_string())
@@ -176,9 +186,12 @@ pub async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile>
     .bind(only)
     .fetch_one(&mut *tx)
     .await?;
+    drop(tx);
+    creations.retain(|creation| !tenants.iter().any(|open: &Tenant| open.id == creation.id));
     Ok(Profile {
         user,
         tenants,
+        creations,
         can_create_tenants,
     })
 }

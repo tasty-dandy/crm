@@ -81,6 +81,13 @@ export class Company {
     return psql(DATABASE_URL, `SELECT database_name FROM system.tenants WHERE id = '${this.id}'`);
   }
 
+  readonly crm = crm;
+
+  /** Runs commands in the system database. */
+  system(commands: string) {
+    psql(DATABASE_URL, commands);
+  }
+
   /** Runs commands in its database. */
   sql(commands: string) {
     psql(Object.assign(new URL(DATABASE_URL), { pathname: `/${this.database()}` }).href, commands);

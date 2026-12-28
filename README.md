@@ -66,6 +66,9 @@ Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entrepris
 | La base d'une entreprise, comme `norelia_production` | Ses membres et leurs rôles, ses réglages, ses comptes, ses contacts, ses propriétés, son historique et ses évènements |
 
 - **Créer une entreprise** crée sa base. Le nom de cette base ne change plus, même si l'entreprise change de nom. Le compte PostgreSQL du CRM a donc besoin du droit `CREATEDB`, mais ne doit jamais être superutilisateur.
+- **Création interrompue** : le CRM garde ce qu'il faut pour la finir (`system.creations`), et chaque étape peut être refaite. Un programme en marche reprend, en quelques secondes, celles que plus personne ne termine. La personne la voit « en cours » si elle dure plus de 2 secondes.
+- **Création échouée** : elle attend que la personne choisisse de réessayer ou d'abandonner. La cause exacte est dans le journal du CRM. Depuis la ligne de commande, un échec ne laisse rien.
+- **Bases des autres** : le CRM marque chaque base qu'il crée avec un commentaire. Il n'écrit pas dans une base sans cette marque et ne la supprime pas : il en crée une autre, comme `norelia_production_2`.
 - **Étanchéité** : chaque base porte l'identifiant de son entreprise. Il est vérifié à chaque transaction : une mauvaise adresse donne une erreur, jamais les données d'une autre. Dans la base système, PostgreSQL filtre lui-même les lignes de chaque entreprise.
 - **Mise à jour** : la base d'une entreprise est mise à jour à sa première ouverture après le démarrage.
 - **En cas de panne** : une base qui ne répond pas rend son entreprise « indisponible pour le moment » (503, `unavailable`). Les autres continuent.
@@ -85,7 +88,9 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 |---|---|
 | `GET /api/auth/setup` | Savoir si le CRM est vide, sans jeton : `needed` |
 | `POST /api/auth/setup` | Créer le premier compte, une seule fois. Il a le droit de créer des entreprises : `name`, `email`, `password`. Répond comme la connexion |
-| `POST /api/auth/tenants` | Créer une entreprise : `name`, et sa langue de référence (`culture`, `fr-FR` par défaut). Demande le droit de créer des entreprises. La personne en devient l'administrateur |
+| `POST /api/auth/tenants` | Créer une entreprise : `name`, et sa langue de référence (`culture`, `fr-FR` par défaut). Demande le droit de créer des entreprises. La personne en devient l'administrateur. Répond comme `GET /api/auth/me` : l'entreprise est dans `tenants`, ou dans `creations` si elle n'est pas finie |
+| `POST /api/auth/creations/{entreprise}/retry` | Réessayer une création échouée (`failure` : `unreachable` ou `unexpected`). Réservé à la personne qui l'a demandée |
+| `DELETE /api/auth/creations/{entreprise}` | Abandonner une création échouée : sa base est supprimée et son nom court libéré |
 | `POST /api/auth/login` | Se connecter : `email`, `password`. Donne le jeton (7 jours) et la liste des entreprises |
 | `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel |
 | `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |

@@ -59,6 +59,14 @@ const core: Texts["core"] = {
   tenantNameHelp:
     "Daraus entsteht seine Adresse im CRM. Sie werden der Administrator des Unternehmens.",
   createThisTenant: "Unternehmen jetzt anlegen",
+  beingCreated: "Wird angelegt…",
+  creationGoesOn: (tenant) =>
+    `Sobald ${tenant} bereit ist, gelangen Sie dorthin. Sie können diese Seite auch schließen: Das Anlegen läuft weiter.`,
+  creationFailed: "Das Anlegen ist nicht gelungen.",
+  serverSilent: "Der Server hat nicht geantwortet.",
+  creationFailedHelp:
+    "Sie müssen nichts neu eingeben: Der Name bleibt erhalten. Falls es wieder vorkommt, informieren Sie den Administrator des CRM.",
+  giveUp: "Verwerfen",
 
   mainMenu: "Hauptmenü",
   changeTenant: (tenant) => `${tenant}, Unternehmen wechseln`,

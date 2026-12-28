@@ -135,7 +135,8 @@ Trois niveaux, reliés par un même numéro d'opération :
 | ✅ | **Jours fériés** | Chaque pays est relié à son calendrier du package calendarium, qui calcule ses jours fériés | L'administrateur global voit les jours fériés d'un pays, année par année |
 | ✅ | **Évènements** | Un catalogue de ce qui peut arriver, transmis aux modules sans perte et dans l'ordre, avec sa cause et des rappels à une date | Un module peut réagir à ce qui se passe dans un autre |
 | ✅ | **Une base par entreprise** | Une base système et une base par entreprise. Les propriétés personnalisées deviennent de vraies colonnes. Départ d'une base neuve | Créer une entreprise crée sa base, et la panne de l'une ne gêne pas les autres |
-| | **Suite** | Reprendre une création interrompue, limiter le total des connexions, puis des environnements de test (copie, réglages dans git, mise en production) et des serveurs de bases à distance | Un réglage est essayé sur une copie avant d'aller en production |
+| ✅ | **Création interrompue** | Le CRM finit seul une création arrêtée en route. Après un échec, la personne réessaie ou abandonne | Un arrêt ou une panne ne laisse ni doublon, ni entreprise à moitié créée |
+| | **Suite** | Limiter le total des connexions, puis des environnements de test (copie, réglages dans git, mise en production) et des serveurs de bases à distance | Un réglage est essayé sur une copie avant d'aller en production |
 | 5 | **Processus** | Un état associé à un objet, que les évènements font évoluer. Moteur : urban-workflow. À cadrer | Une fiche avance toute seule d'une étape à l'autre |
 | 6 | **Opportunités** | Pipelines, étapes, montants, tableau de suivi | On voit les ventes en cours et leur montant |
 | 7 | **Leads** | Leads, doublons, conversion | Un lead devient société, contact et opportunité en une action |

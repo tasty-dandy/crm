@@ -19,12 +19,13 @@ mod setup;
 mod sign_in;
 mod site;
 mod tenant;
+mod tenant_database;
 
 pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
 pub use members::is_active_member;
 pub(crate) use members::routes as member_routes;
-pub use new_tenant::NewTenant;
+pub use new_tenant::{NewTenant, finish_creations, keep_finishing_creations};
 pub(crate) use objects::OBJECTS;
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{

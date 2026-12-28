@@ -168,6 +168,11 @@ a,
 .card.stack {
   gap: 18px;
 }
+.card.failed {
+  border-color: #c98a6b;
+  background: #fbefe8;
+  color: #7a2e0e;
+}
 .edit {
   max-width: 640px;
 }
@@ -616,8 +621,22 @@ button.choice {
   flex-direction: column;
   gap: 8px;
 }
-.choice:hover {
+:is(a, button).choice:hover {
   border-color: var(--focus);
+}
+.spinner {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--line);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .lines {
   display: flex;
@@ -1079,6 +1098,9 @@ dialog::backdrop {
 @media (prefers-reduced-motion: reduce) {
   .confetti {
     display: none;
+  }
+  .spinner {
+    animation-duration: 4s;
   }
 }
 @media print {

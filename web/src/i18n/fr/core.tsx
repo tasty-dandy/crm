@@ -59,6 +59,14 @@ export default {
   tenantName: "Nom de l'entreprise",
   tenantNameHelp: "Son adresse dans le CRM en sera tirée. Vous en serez l'administrateur.",
   createThisTenant: "Créer l'entreprise",
+  beingCreated: "Création en cours…",
+  creationGoesOn: (tenant: string) =>
+    `Vous entrerez dans ${tenant} dès qu'elle sera prête. Vous pouvez aussi fermer cette page : la création continue.`,
+  creationFailed: "La création n'a pas abouti.",
+  serverSilent: "Le serveur n'a pas répondu.",
+  creationFailedHelp:
+    "Rien n'est à ressaisir : le nom est gardé. Si cela se répète, prévenez l'administrateur du CRM.",
+  giveUp: "Abandonner",
 
   mainMenu: "Menu principal",
   changeTenant: (tenant: string) => `${tenant}, changer d'entreprise`,

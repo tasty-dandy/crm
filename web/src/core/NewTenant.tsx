@@ -10,8 +10,16 @@ import { profileQuery } from "./queries.ts";
 import { culture, t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 
-/** Creates a tenant, then enters it. `known` are those the person already has. */
-export function NewTenant({ known, onCancel }: { known: string[]; onCancel?: () => void }) {
+interface Props {
+  /** Those the person already has. */
+  known: string[];
+  onCancel?: () => void;
+  /** It takes longer, or failed: the profile tells where it is. */
+  onUnfinished: () => void;
+}
+
+/** Creates a tenant, then enters it. */
+export function NewTenant({ known, onCancel, onUnfinished }: Props) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [name, setName] = useState("");
@@ -21,6 +29,7 @@ export function NewTenant({ known, onCancel }: { known: string[]; onCancel?: () 
       queryClient.setQueryData(profileQuery.queryKey, profile);
       const created = profile.tenants.find((tenant) => !known.includes(tenant.id));
       if (created) await navigate(`/${created.slug}`);
+      else onUnfinished();
     },
   });
   const problem = problemOf(create.error, "name");

@@ -117,9 +117,9 @@ export function ProviderReturn() {
     if (!finish.data) return;
     sessionStorage.removeItem(KEY);
     if ("token" in finish.data) {
-      const { user, tenants, can_create_tenants, token } = finish.data;
+      const { user, tenants, creations, can_create_tenants, token } = finish.data;
       openSession(token);
-      queryClient.setQueryData(profileQuery.queryKey, { user, tenants, can_create_tenants });
+      queryClient.setQueryData(profileQuery.queryKey, { user, tenants, creations, can_create_tenants });
     }
     void navigate(from, { replace: true });
     // `from` was read before being removed: only the answer matters here.
