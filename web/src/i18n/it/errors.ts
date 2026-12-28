@@ -69,6 +69,8 @@ export const reasons: ReasonTexts = {
   customer_exists: "Ha già un account cliente.",
   no_resources: "Il Suo account cliente non ha ancora risorse. L'amministratore del CRM deve assegnargliene.",
   tenant_limit_reached: ({ max }) => `Il Suo account cliente ha raggiunto il limite: ${max} società.`,
+  space_full: "Il Suo account cliente non ha più spazio per una nuova società. Lo chieda all'amministratore del CRM.",
+  entry_blocked: "L'inserimento è bloccato: lo spazio della società è pieno. Può ancora consultare ed eliminare.",
   providers_disabled: "L'accesso tramite un altro servizio non è attivo su questo CRM.",
   unknown_provider: "Questo servizio di accesso non esiste o non è più attivo.",
   provider_name_taken: "Esiste già un servizio di accesso con questo nome.",

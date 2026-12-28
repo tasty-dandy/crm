@@ -18,7 +18,8 @@ use uuid::Uuid;
 use super::access::grant;
 use super::operator::slug_error;
 use super::sign_in::{Profile, SignedIn, User, insert_member, profile};
-use super::{Context, Permission, objects, tenant_database};
+use super::space::SpaceLevel;
+use super::{Context, Permission, objects, space, tenant_database};
 use crate::culture::Culture;
 use crate::db::{Address, SystemTx, reach};
 use crate::http::{Json, Path};
@@ -258,16 +259,15 @@ impl Creation {
                 .await?;
             return Ok((id, true));
         };
-        let administers: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM system.customer_admins
-                            WHERE customer_id = $1 AND user_id = $2)",
-        )
-        .bind(customer)
-        .bind(self.founder)
-        .fetch_one(tx.conn())
-        .await?;
+        let administers = match self.founder {
+            Some(founder) => space::administers(tx.conn(), customer, founder).await?,
+            None => false,
+        };
         if !administers {
             return Err(Error::NotFound);
+        }
+        if space::use_of(tx.conn(), customer).await?.level() >= Some(SpaceLevel::Full) {
+            return Err(Error::conflict(Reason::SpaceFull));
         }
         let given: Option<(Uuid, bool, Option<i32>, i64)> = sqlx::query_as(
             "SELECT s.id, s.host IS NULL, r.tenants,

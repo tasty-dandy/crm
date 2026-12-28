@@ -22,7 +22,7 @@ export function TenantAddress() {
 function Tested({ address: { url, in_use } }: { address: Address }) {
   const { api } = useTenant();
   const test = useAction({
-    mutationFn: () => api<AddressTest>("POST", "/tenant/address/test"),
+    mutationFn: () => api<AddressTest>("GET", "/tenant/address/test"),
   });
   const obstacle = test.data?.obstacle;
   return (

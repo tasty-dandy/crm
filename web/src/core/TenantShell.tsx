@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useParams } from "react-router";
 import { useToken } from "../api/session.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
-import { LoadFailure, usePageTitle } from "../ui/controls.tsx";
+import { EntryBlocked, LoadFailure, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
@@ -14,11 +14,15 @@ import { accessQuery, profileQuery, signInPageQuery } from "./queries.ts";
 import { TenantSignIn } from "./SignIn.tsx";
 import { basePath, usePlace } from "./site.ts";
 import { SignOutButton } from "./SignOutButton.tsx";
+import { TenantSpaceNote } from "./SpaceNote.tsx";
 import { CurrentTenant, isAllowed, useTenant } from "./tenant.ts";
 import { t } from "../i18n/index.ts";
 import { browserCulture, cultureIn } from "./culture.ts";
 import { LanguageChoice } from "./LanguageChoice.tsx";
 import { WithCulture } from "./WithCulture.tsx";
+
+/** Between two looks at the rights, and at the space left. */
+const LOOK = 60_000;
 
 /** Everything under the address of a tenant. */
 export function TenantShell({ modules }: { modules: ScreenModule[] }) {
@@ -39,7 +43,11 @@ function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) 
   const profile = useQuery(profileQuery);
   const user = profile.data?.user;
   const known = profile.data?.tenants.find((tenant) => tenant.slug === slug);
-  const access = useQuery({ ...accessQuery(known?.id ?? ""), enabled: Boolean(known) });
+  const access = useQuery({
+    ...accessQuery(known?.id ?? ""),
+    enabled: Boolean(known),
+    refetchInterval: LOOK,
+  });
   const tenant = known && access.data;
   const place = usePlace();
   const base = basePath(place, slug);
@@ -126,9 +134,12 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
         </div>
       </nav>
       <main>
-        <Modules value={modules}>
-          <Outlet />
-        </Modules>
+        <TenantSpaceNote />
+        <EntryBlocked value={tenant.space?.level === "blocked"}>
+          <Modules value={modules}>
+            <Outlet />
+          </Modules>
+        </EntryBlocked>
       </main>
     </div>
   );

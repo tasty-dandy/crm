@@ -10,6 +10,7 @@ use axum::response::Response;
 use uuid::Uuid;
 
 use super::sign_in::check_session_tenant;
+use super::space::check_entry;
 use super::{hash_secret, objects};
 use crate::db::SystemTx;
 use crate::{Db, Error, Reason, Result, TenantTx, events};
@@ -129,6 +130,7 @@ pub(crate) async fn authenticate(
     } else {
         session(&db, token, tenant_id).await?
     };
+    check_entry(&db, context.tenant_id, request.method()).await?;
     request.extensions_mut().insert(context);
     Ok(next.run(request).await)
 }

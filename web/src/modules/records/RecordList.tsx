@@ -96,7 +96,7 @@ export function RecordList<Item extends { id: string }>({
         <h1>{archived ? texts.archived : tableName(kind.name)}</h1>
       </div>
       {!archived && (
-        <LinkButton primary to={path(`${kind.path}/nouveau`)} locked={locked}>
+        <LinkButton writes primary to={path(`${kind.path}/nouveau`)} locked={locked}>
           <Icon name="plus" />
           {texts.create}
         </LinkButton>
@@ -125,7 +125,7 @@ export function RecordList<Item extends { id: string }>({
           {!archived && (
             <>
               <p className="muted">{texts.welcomeHelp}</p>
-              <LinkButton primary to={path(`${kind.path}/nouveau`)} locked={locked}>
+              <LinkButton writes primary to={path(`${kind.path}/nouveau`)} locked={locked}>
                 {texts.create}
               </LinkButton>
             </>

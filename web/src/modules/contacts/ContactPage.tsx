@@ -114,7 +114,7 @@ function Accounts({
       <div className="row apart">
         <h2>{tableName(ACCOUNTS.name)}</h2>
         {!frozen && (
-          <Button locked={locked} onClick={() => setOpen("add")}>
+          <Button writes locked={locked} onClick={() => setOpen("add")}>
             {t.contacts.addAccount}
           </Button>
         )}
@@ -174,7 +174,7 @@ export function LinkActions({
 }) {
   return (
     <span className="actions">
-      <Button aria-label={t.contacts.editJobTitle(of)} locked={locked} onClick={() => open(false)}>
+      <Button writes aria-label={t.contacts.editJobTitle(of)} locked={locked} onClick={() => open(false)}>
         {t.common.edit}
       </Button>
       <Button aria-label={t.common.removeThis(of)} locked={locked} onClick={() => open(true)}>

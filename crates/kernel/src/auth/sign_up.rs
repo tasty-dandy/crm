@@ -14,6 +14,7 @@ use super::client_address::ClientAddress;
 use super::password;
 use super::setup::{self, NewAccount};
 use super::sign_in::{NewSession, Profile, Services, SignedIn, insert_user, open_session, profile};
+use super::space::{SpaceLevel, use_of};
 use crate::http::Json;
 use crate::text::required;
 use crate::{Db, Error, Reason, Result};
@@ -91,6 +92,9 @@ pub struct Customer {
     /// Those that it has, even if the person may not enter them.
     #[ts(type = "number")]
     tenants: i64,
+    /// From the last measures. `None` as long as there is room.
+    #[sqlx(skip)]
+    space_level: Option<SpaceLevel>,
 }
 
 /// Both `None` without limit.
@@ -103,7 +107,7 @@ struct Limits {
 }
 
 pub async fn customers(db: &Db, user_id: Uuid) -> Result<Vec<Customer>> {
-    Ok(sqlx::query_as(
+    let mut customers: Vec<Customer> = sqlx::query_as(
         "SELECT c.id, c.name,
                 CASE WHEN r.customer_id IS NOT NULL
                      THEN jsonb_build_object('tenants', r.tenants, 'space_gb', r.space_gb)
@@ -116,7 +120,11 @@ pub async fn customers(db: &Db, user_id: Uuid) -> Result<Vec<Customer>> {
     )
     .bind(user_id)
     .fetch_all(db.system())
-    .await?)
+    .await?;
+    for customer in &mut customers {
+        customer.space_level = use_of(db.system(), customer.id).await?.level();
+    }
+    Ok(customers)
 }
 
 #[derive(Deserialize, TS)]

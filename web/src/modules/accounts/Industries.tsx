@@ -99,6 +99,7 @@ function Tree({ all }: { all: Industry[] }) {
                 <strong className="name">{name}</strong>
                 <span className="actions">
                   <Button
+                    writes
                     className="square"
                     aria-label={t.common.moveUp(name)}
                     locked={locked}
@@ -109,6 +110,7 @@ function Tree({ all }: { all: Industry[] }) {
                     <Icon name="arrowUp" />
                   </Button>
                   <Button
+                    writes
                     className="square"
                     aria-label={t.common.moveDown(name)}
                     locked={locked}
@@ -119,6 +121,7 @@ function Tree({ all }: { all: Industry[] }) {
                     <Icon name="arrowDown" />
                   </Button>
                   <Button
+                    writes
                     className="square"
                     aria-label={texts.addIn(name)}
                     title={texts.addIn(name)}
@@ -128,6 +131,7 @@ function Tree({ all }: { all: Industry[] }) {
                     <Icon name="plus" />
                   </Button>
                   <Button
+                    writes
                     aria-label={t.common.editThis(name)}
                     locked={locked}
                     onClick={() => setOpen({ what: "edit", industry })}
@@ -138,6 +142,7 @@ function Tree({ all }: { all: Industry[] }) {
                     deleteButton(industry)
                   ) : (
                     <Button
+                      writes
                       aria-label={t.common.archiveThis(name)}
                       locked={locked}
                       busy={change.isPending}
@@ -161,7 +166,7 @@ function Tree({ all }: { all: Industry[] }) {
       <ErrorNote error={reorder.error ?? change.error} />
       {branch(null) ?? <p>{texts.none}</p>}
       <div className="row">
-        <Button locked={locked} onClick={() => setOpen({ what: "add", parent: null })}>
+        <Button writes locked={locked} onClick={() => setOpen({ what: "add", parent: null })}>
           <Icon name="plus" />
           {texts.add}
         </Button>
@@ -176,6 +181,7 @@ function Tree({ all }: { all: Industry[] }) {
                 <span className="name">{pathName(all, industry.id)}</span>
                 <span className="actions">
                   <Button
+                    writes
                     aria-label={t.common.restoreThis(named(industry.labels))}
                     locked={locked}
                     busy={change.isPending}

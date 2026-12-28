@@ -115,6 +115,7 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
                     <td>
                       <span className="actions">
                         <Button
+                          writes
                           className="square"
                           aria-label={t.common.moveUp(named(field.labels))}
                           locked={locked}
@@ -125,6 +126,7 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
                           <Icon name="arrowUp" />
                         </Button>
                         <Button
+                          writes
                           className="square"
                           aria-label={t.common.moveDown(named(field.labels))}
                           locked={locked}
@@ -135,6 +137,7 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
                           <Icon name="arrowDown" />
                         </Button>
                         <Button
+                          writes
                           aria-label={t.common.editThis(named(field.labels))}
                           locked={locked}
                           onClick={() => setEditing(field)}
@@ -143,6 +146,7 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
                         </Button>
                         {used.includes(field.id) ? (
                           <Button
+                            writes
                             aria-label={t.common.archiveThis(named(field.labels))}
                             locked={locked}
                             busy={archive.isPending}
@@ -182,6 +186,7 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
                 </span>
                 <span className="actions">
                   <Button
+                    writes
                     aria-label={t.common.restoreThis(named(field.labels))}
                     locked={locked}
                     busy={restore.isPending}

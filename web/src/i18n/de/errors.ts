@@ -70,6 +70,8 @@ export const reasons: ReasonTexts = {
   customer_exists: "Sie haben bereits ein Kundenkonto.",
   no_resources: "Ihr Kundenkonto hat noch keine Ressourcen. Der Administrator des CRM muss ihm welche zuweisen.",
   tenant_limit_reached: ({ max }) => `Ihr Kundenkonto hat seine Grenze erreicht: ${max} Unternehmen.`,
+  space_full: "Ihr Kundenkonto hat keinen Speicherplatz mehr für ein weiteres Unternehmen. Wenden Sie sich an den Administrator des CRM.",
+  entry_blocked: "Die Eingabe ist gesperrt: Der Speicherplatz des Unternehmens ist voll. Ansehen und Löschen sind weiterhin möglich.",
   providers_disabled: "Die Anmeldung über einen anderen Dienst ist in diesem CRM nicht aktiviert.",
   unknown_provider: "Diesen Anmeldedienst gibt es nicht oder er ist nicht mehr aktiv.",
   provider_name_taken: "Ein Anmeldedienst hat bereits diesen Namen.",

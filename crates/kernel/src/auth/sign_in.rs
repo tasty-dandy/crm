@@ -18,6 +18,7 @@ use super::external::SignInPage;
 use super::new_tenant::{UnfinishedTenant, unfinished};
 use super::oidc::Oidc;
 use super::sign_up::Customer;
+use super::space::{self, TenantSpace};
 use super::{
     Context, Permission, customers, external, handoff, hash_secret, new_secret, new_tenant,
     objects, password, servers, sign_up, site,
@@ -225,6 +226,8 @@ struct TenantAccess {
     tenant: Tenant,
     #[serde(flatten)]
     membership: Membership,
+    /// Nothing as long as there is room.
+    space: Option<TenantSpace>,
 }
 
 #[derive(Serialize, sqlx::FromRow, TS)]
@@ -249,10 +252,11 @@ async fn enter(
 ) -> Result<Json<TenantAccess>> {
     signed_in.check_tenant(tenant_id)?;
     check_access(&db, tenant_id, signed_in.user.id).await?;
-    Ok(Json(tenant_access(&db, tenant_id, &signed_in.user).await?))
+    Ok(Json(tenant_access(&db, tenant_id, &signed_in).await?))
 }
 
-async fn tenant_access(db: &Db, tenant_id: Uuid, user: &User) -> Result<TenantAccess> {
+async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result<TenantAccess> {
+    let user = &signed_in.user;
     let context = Context::unrestricted(tenant_id, format!("user:{}", user.id));
     let mut tx = db.begin(&context, Permission::Member).await?;
     let membership = sqlx::query_as(
@@ -277,7 +281,11 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, user: &User) -> Result<TenantAc
         .bind(tenant_id)
         .fetch_one(db.system())
         .await?;
-    Ok(TenantAccess { tenant, membership })
+    Ok(TenantAccess {
+        tenant,
+        membership,
+        space: space::told_to(db, tenant_id, signed_in).await?,
+    })
 }
 
 #[derive(Serialize, TS)]
@@ -386,7 +394,7 @@ async fn choose_culture(
     Json(input): Json<CultureChoice>,
 ) -> Result<Json<TenantAccess>> {
     signed_in.check_tenant(input.tenant_id)?;
-    let user = signed_in.user;
+    let user = &signed_in.user;
     check_access(&db, input.tenant_id, user.id).await?;
     let context = Context::unrestricted(input.tenant_id, format!("user:{}", user.id));
     let mut tx = db.begin(&context, Permission::Member).await?;
@@ -406,7 +414,7 @@ async fn choose_culture(
         .await?;
     events::record(&mut tx, objects::USER_CULTURE_CHOSEN, user.id).await?;
     tx.commit().await?;
-    Ok(Json(tenant_access(&db, input.tenant_id, &user).await?))
+    Ok(Json(tenant_access(&db, input.tenant_id, &signed_in).await?))
 }
 
 #[derive(Deserialize)]

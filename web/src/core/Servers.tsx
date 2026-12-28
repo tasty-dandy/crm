@@ -106,9 +106,17 @@ function Space({ server }: { server: DatabaseServer }) {
 }
 
 /** The text next to it tells the same. */
-export function Gauge({ used, space }: { used: number; space: number }) {
+export function Gauge({
+  used,
+  space,
+  look = used < space ? "" : "full",
+}: {
+  used: number;
+  space: number;
+  look?: "" | "full" | "grave";
+}) {
   return (
-    <div className={`gauge ${used < space ? "" : "full"}`} aria-hidden="true">
+    <div className={`gauge ${look}`} aria-hidden="true">
       <span style={{ width: `${Math.min(100, (used / space) * 100)}%` }} />
     </div>
   );

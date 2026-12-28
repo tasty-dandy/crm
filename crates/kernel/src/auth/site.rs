@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::{Extension, Router};
 use openidconnect::reqwest;
 use openidconnect::url::{Host, Url};
@@ -178,7 +178,7 @@ fn log(checked: Result<()>) {
 pub fn routes(oidc: Arc<Oidc>) -> Router<Db> {
     Router::new()
         .route("/tenant/address", get(tenant_address))
-        .route("/tenant/address/test", post(test_tenant_address))
+        .route("/tenant/address/test", get(test_tenant_address))
         .layer(Extension(oidc))
 }
 

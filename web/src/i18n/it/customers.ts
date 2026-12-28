@@ -27,6 +27,21 @@ const customers: Texts["customers"] = {
   moved: "Le sue società attuali restano sul loro server. Solo le prossime andranno su questo.",
   allocated: (size) => `${size} assegnati ad account cliente`,
   inUse: "Questo server è assegnato ad account cliente: non può essere rimosso.",
+  levels: { soon_full: "Quasi pieno", full: "Spazio pieno", blocked: "Inserimento bloccato" },
+  addSpace: "Aggiungi spazio",
+  addSpaceTo: (name) => `Aggiungi spazio a ${name}`,
+  warnings: {
+    soon_full: "Lo spazio è quasi pieno.",
+    full: "Lo spazio è pieno.",
+    blocked: "L'inserimento è bloccato.",
+    soonHelp: "Chieda altro spazio prima di raggiungere il limite.",
+    fullHelp: (limit) =>
+      `A ${limit} nessuno potrà più salvare nulla. Non può più creare società.`,
+    blockedHelp:
+      "I Suoi team possono consultare ed eliminare, ma non salvare più nulla, finché un amministratore del CRM non aggiunge spazio.",
+    blockedForMembers:
+      "Lo spazio della Sua società è pieno. Può consultare ed eliminare, ma non aggiungere né modificare nulla. Avvisi l'amministratore della Sua società.",
+  },
   mine: {
     tenants: "Società",
     countOf: (count, max) =>

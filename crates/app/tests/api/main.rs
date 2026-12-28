@@ -19,5 +19,6 @@ mod servers;
 mod setup;
 mod sign_up;
 mod site;
+mod space;
 mod users;
 mod web;

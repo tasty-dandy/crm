@@ -27,6 +27,21 @@ const customers: Texts["customers"] = {
   moved: "Seine jetzigen Unternehmen bleiben auf ihrem Server. Nur die nächsten kommen auf diesen.",
   allocated: (size) => `${size} an Kundenkonten zugeteilt`,
   inUse: "Dieser Server ist Kundenkonten zugeteilt: Er kann nicht entfernt werden.",
+  levels: { soon_full: "Fast voll", full: "Speicherplatz voll", blocked: "Eingabe gesperrt" },
+  addSpace: "Speicherplatz hinzufügen",
+  addSpaceTo: (name) => `Speicherplatz für ${name} hinzufügen`,
+  warnings: {
+    soon_full: "Der Speicherplatz ist fast voll.",
+    full: "Der Speicherplatz ist voll.",
+    blocked: "Die Eingabe ist gesperrt.",
+    soonHelp: "Fordern Sie mehr Speicherplatz an, bevor die Grenze erreicht ist.",
+    fullHelp: (limit) =>
+      `Ab ${limit} kann niemand mehr etwas speichern. Sie können keine Unternehmen mehr anlegen.`,
+    blockedHelp:
+      "Ihre Teams können ansehen und löschen, aber nichts mehr speichern, bis ein Administrator des CRM Speicherplatz hinzufügt.",
+    blockedForMembers:
+      "Der Speicherplatz Ihres Unternehmens ist voll. Sie können ansehen und löschen, aber nichts mehr hinzufügen oder ändern. Informieren Sie den Administrator Ihres Unternehmens.",
+  },
   mine: {
     tenants: "Unternehmen",
     countOf: (count, max) =>

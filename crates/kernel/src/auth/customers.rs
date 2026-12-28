@@ -1,7 +1,7 @@
 //! Customer accounts, for whoever administers the CRM: what each one may use,
 //! and what it uses.
 
-use std::collections::HashMap;
+use std::cmp::Reverse;
 
 use axum::Router;
 use axum::extract::State;
@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::servers::{check_space, sizes_by_server};
+use super::servers::check_space;
 use super::sign_in::{Services, SignedIn};
 use super::site::check_right;
+use super::space::{self, SpaceLevel, TenantSize};
 use crate::http::{Json, Path};
 use crate::{Db, Error, Reason, Result};
 
@@ -52,10 +53,12 @@ struct CustomerAccount {
     /// `None` as long as it waits for them.
     resources: Option<Resources>,
     tenants: usize,
-    /// Size of its databases, in bytes. `None` if one of their servers does
-    /// not answer.
+    /// Size of its databases, in bytes. The last one known if a server does not
+    /// answer, and `None` if there is none.
     #[ts(type = "number | null")]
     used: Option<i64>,
+    /// `None` as long as there is room.
+    space_level: Option<SpaceLevel>,
 }
 
 /// A server that can be chosen for a customer account.
@@ -109,8 +112,20 @@ impl LimitsInput {
 #[derive(Serialize, TS)]
 #[ts(export)]
 struct CustomerUse {
-    /// Size of its databases, in bytes. `None` if one of their servers does
-    /// not answer.
+    /// Size of its databases, in bytes. The last one known if a server does not
+    /// answer, and `None` if there is none.
+    #[ts(type = "number | null")]
+    used: Option<i64>,
+    /// `None` as long as there is room.
+    level: Option<SpaceLevel>,
+    /// The same for each tenant.
+    tenants: Vec<TenantUse>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct TenantUse {
+    id: Uuid,
     #[ts(type = "number | null")]
     used: Option<i64>,
 }
@@ -127,8 +142,24 @@ struct Row {
     space_gb: Option<i32>,
 }
 
-/// Those that wait for resources first, then the latest.
+/// How many tenants, what they weigh together if it is known, and how near that
+/// is to the space given.
+fn total<'a>(
+    sizes: impl Iterator<Item = &'a TenantSize> + Clone,
+    space_gb: Option<i32>,
+) -> (usize, Option<i64>, Option<SpaceLevel>) {
+    let known = sizes.clone().filter_map(|tenant| tenant.bytes).sum();
+    (
+        sizes.clone().count(),
+        sizes.map(|tenant| tenant.bytes).sum(),
+        SpaceLevel::of(known, space_gb),
+    )
+}
+
+/// Those that wait for resources first, then those that lack space, then the
+/// latest.
 async fn accounts(db: &Db, id: Option<Uuid>) -> Result<Vec<CustomerAccount>> {
+    let sizes = space::measure(db, id).await?;
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT c.id, c.name, u.name AS creator, u.email AS creator_email, c.created_at,
                 r.server_id, r.tenants, r.space_gb
@@ -141,32 +172,11 @@ async fn accounts(db: &Db, id: Option<Uuid>) -> Result<Vec<CustomerAccount>> {
     .bind(id)
     .fetch_all(db.system())
     .await?;
-    let databases: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
-        "SELECT customer_id, server_id, database_name FROM system.tenants
-         WHERE customer_id IS NOT NULL AND ($1 IS NULL OR customer_id = $1)",
-    )
-    .bind(id)
-    .fetch_all(db.system())
-    .await?;
-    let mut by_server: HashMap<Uuid, Vec<String>> = HashMap::new();
-    for (_, server, name) in &databases {
-        by_server.entry(*server).or_default().push(name.clone());
-    }
-    let sizes = sizes_by_server(db, by_server).await?;
-    let mut uses: HashMap<Uuid, (usize, Option<i64>)> = HashMap::new();
-    for (customer, server, name) in databases {
-        let (tenants, used) = uses.entry(customer).or_insert((0, Some(0)));
-        *tenants += 1;
-        // A database that is not made yet takes no room.
-        let size = sizes[&server]
-            .as_ref()
-            .map(|sizes| sizes.get(&name).copied().unwrap_or(0));
-        *used = used.zip(size).map(|(used, size)| used + size);
-    }
-    Ok(rows
+    let mut accounts: Vec<CustomerAccount> = rows
         .into_iter()
         .map(|row| {
-            let (tenants, used) = uses.remove(&row.id).unwrap_or((0, Some(0)));
+            let its_own = sizes.iter().filter(|tenant| tenant.customer_id == row.id);
+            let (tenants, used, space_level) = total(its_own, row.space_gb);
             CustomerAccount {
                 id: row.id,
                 name: row.name,
@@ -180,9 +190,12 @@ async fn accounts(db: &Db, id: Option<Uuid>) -> Result<Vec<CustomerAccount>> {
                 }),
                 tenants,
                 used,
+                space_level,
             }
         })
-        .collect())
+        .collect();
+    accounts.sort_by_key(|account| (account.resources.is_some(), Reverse(account.space_level)));
+    Ok(accounts)
 }
 
 async fn content(db: &Db, id: Uuid) -> Result<CustomerContent> {
@@ -223,20 +236,21 @@ async fn read_use(
     Path(id): Path<Uuid>,
 ) -> Result<Json<CustomerUse>> {
     signed_in.check_whole()?;
-    let its_own: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM system.customer_admins
-                        WHERE customer_id = $1 AND user_id = $2)",
-    )
-    .bind(id)
-    .bind(signed_in.user.id)
-    .fetch_one(db.system())
-    .await?;
-    if !its_own {
+    if !space::administers(db.system(), id, signed_in.user.id).await? {
         return Err(Error::NotFound);
     }
-    let customer = accounts(&db, Some(id)).await?.pop();
-    let used = customer.ok_or(Error::NotFound)?.used;
-    Ok(Json(CustomerUse { used }))
+    let sizes = space::measure(&db, Some(id)).await?;
+    let space_gb = space::use_of(db.system(), id).await?.space_gb;
+    let (_, used, level) = total(sizes.iter(), space_gb);
+    let tenants = sizes.iter().map(|tenant| TenantUse {
+        id: tenant.tenant_id,
+        used: tenant.bytes,
+    });
+    Ok(Json(CustomerUse {
+        used,
+        level,
+        tenants: tenants.collect(),
+    }))
 }
 
 /// Accepts more than the room of the server, and less than what is used: the

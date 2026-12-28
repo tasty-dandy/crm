@@ -31,7 +31,7 @@ export function Addresses({ account, frozen, locked }: Props) {
       <div className="row apart">
         <h2>{columnNames("accounts", ["addresses"]).addresses}</h2>
         {!frozen && (
-          <Button locked={locked} onClick={() => setOpen({})}>
+          <Button writes locked={locked} onClick={() => setOpen({})}>
             {t.accounts.addAddress}
           </Button>
         )}
@@ -57,6 +57,7 @@ export function Addresses({ account, frozen, locked }: Props) {
               {!frozen && (
                 <span className="actions">
                   <Button
+                    writes
                     aria-label={t.accounts.editThisAddress(address.line1)}
                     locked={locked}
                     onClick={() => setOpen({ address })}

@@ -181,10 +181,9 @@ async fn what_a_customer_account_uses_is_known(pool: PgPool) {
         .clone()
         .find(|c| c["id"] == customer.as_str())
         .unwrap();
-    assert_eq!(
-        (&norelia["tenants"], &norelia["used"]),
-        (&json!(1), &Value::Null)
-    );
+    // As it was when its server last answered.
+    assert_eq!(norelia["tenants"], 1);
+    assert_eq!(norelia["used"], content["customer"]["used"]);
 }
 
 #[sqlx::test(migrations = false)]

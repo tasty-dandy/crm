@@ -78,6 +78,10 @@ pub enum Reason {
     TenantLimitReached {
         max: i32,
     },
+    /// The customer account has no space left for one more tenant.
+    SpaceFull,
+    /// Its tenants take so much more that nothing can be added or changed.
+    EntryBlocked,
 
     ProvidersDisabled,
     UnknownProvider,

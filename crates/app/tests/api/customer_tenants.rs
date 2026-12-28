@@ -81,7 +81,8 @@ async fn a_customer_account_creates_its_tenants_on_its_server(pool: PgPool) {
     assert_eq!(
         profile["customers"],
         json!([{ "id": customer, "name": "Group",
-                 "limits": { "tenants": 2, "space_gb": 50 }, "tenants": 0 }])
+                 "limits": { "tenants": 2, "space_gb": 50 }, "tenants": 0,
+                 "space_level": null }])
     );
 
     // The name that it would get there is that of someone else's database.
