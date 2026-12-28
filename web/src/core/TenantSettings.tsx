@@ -20,6 +20,7 @@ import { aroundSlug, tenantOrigin, usePlace } from "./site.ts";
 import { useTenant } from "./tenant.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
+import { FailedReactions } from "./FailedReactions.tsx";
 import { LanguageSettings } from "./LanguageSettings.tsx";
 
 /** Name, address and languages of the tenant, then what each module lets it choose. */
@@ -39,6 +40,7 @@ export function TenantSettings({ modules }: { modules: ScreenModule[] }) {
         <IconTile icon="gear" color="teal" size="large" />
         <h1>{t.core.tenantSettings}</h1>
       </div>
+      {tenant.is_admin && <FailedReactions />}
       <SettingsForm onChanged={setNameChanged} release={release} />
       <LanguageSettings
         onChanged={setLanguagesChanged}

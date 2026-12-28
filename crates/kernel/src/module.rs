@@ -5,7 +5,8 @@ use axum::{Router, middleware};
 use sqlx::PgPool;
 
 use crate::auth::{self, Oidc};
-use crate::{Db, Migration, Permission, countries, http::Json, migrate};
+use crate::events::{Catalogue, Dispatcher, Listener, ObjectType};
+use crate::{Db, Migration, Permission, countries, events, http::Json, migrate};
 
 /// A functional block of the system. A module owns the database schema that
 /// bears its name and is served under `/api/<name>`.
@@ -28,13 +29,25 @@ pub trait Module: Send + Sync {
         &[]
     }
 
+    /// What its events are about, and all of them. No other module may use the
+    /// same names.
+    fn objects(&self) -> &'static [ObjectType] {
+        &[]
+    }
+
+    /// Its parts that react to events, its own or those of others.
+    fn listeners(&self) -> Vec<Arc<dyn Listener>> {
+        Vec::new()
+    }
+
     fn routes(&self) -> Router<Db>;
 }
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 9] = [
+const RESERVED: [&str; 10] = [
     "auth",
+    "events",
     "kernel",
     "modules",
     "permissions",
@@ -51,6 +64,27 @@ pub enum RegistryError {
     InvalidName(&'static str),
     #[error("permission {0:?} is not named after its module")]
     InvalidPermission(&'static str),
+    #[error("type of object {0:?} is declared twice")]
+    DuplicateObject(&'static str),
+    #[error("event {0:?} is declared twice")]
+    DuplicateEvent(&'static str),
+    #[error("event {event:?} is not named after its object: {object}.<what happens>")]
+    InvalidEvent {
+        object: &'static str,
+        event: &'static str,
+    },
+    #[error("event {event:?} is about {object:?}, that no module declares")]
+    UnknownObject {
+        event: &'static str,
+        object: &'static str,
+    },
+    #[error("listener {0:?} is not named after its module, or exists twice")]
+    InvalidListener(&'static str),
+    #[error("listener {listener:?} wants event {event:?}, that no module declares")]
+    UnknownEvent {
+        listener: &'static str,
+        event: &'static str,
+    },
     #[error("module {0} is registered twice")]
     Duplicate(&'static str),
     #[error("module {module} needs module {dependency}, which is not registered")]
@@ -78,6 +112,8 @@ pub enum RegistryError {
 /// dependencies.
 pub struct Registry {
     modules: Vec<Box<dyn Module>>,
+    catalogue: Catalogue,
+    listeners: Vec<Arc<dyn Listener>>,
 }
 
 impl std::fmt::Debug for Registry {
@@ -132,7 +168,48 @@ impl Registry {
                 }
             }
         }
-        Ok(Self { modules })
+        let objects = auth::OBJECTS.iter();
+        let objects = objects.chain(modules.iter().flat_map(|m| m.objects()));
+        let catalogue = Catalogue::new(objects.collect());
+        check_events(&catalogue)?;
+        let mut listeners: Vec<Arc<dyn Listener>> = Vec::new();
+        for module in &modules {
+            for listener in module.listeners() {
+                let name = listener.name();
+                let prefix = name.split_once('.').map(|(prefix, _)| prefix);
+                if prefix != Some(module.name()) || listeners.iter().any(|l| l.name() == name) {
+                    return Err(RegistryError::InvalidListener(name));
+                }
+                for event in listener.events() {
+                    if catalogue.event(event).is_none() {
+                        return Err(RegistryError::UnknownEvent {
+                            listener: name,
+                            event,
+                        });
+                    }
+                }
+                listeners.push(listener);
+            }
+        }
+        Ok(Self {
+            modules,
+            catalogue,
+            listeners,
+        })
+    }
+
+    /// What can happen in the installed modules.
+    pub fn catalogue(&self) -> &Catalogue {
+        &self.catalogue
+    }
+
+    /// Hands events to the modules that listen, once started.
+    pub fn dispatcher(&self, pool: PgPool) -> Dispatcher {
+        Dispatcher::new(
+            Db::new(pool),
+            self.catalogue.clone(),
+            self.listeners.clone(),
+        )
     }
 
     pub fn names(&self) -> Vec<&'static str> {
@@ -146,7 +223,7 @@ impl Registry {
     }
 
     /// Checks that the database enforces tenant isolation, then brings its
-    /// schema up to date.
+    /// schema up to date and tells it which modules listen to events.
     pub async fn prepare_database(&self, pool: &PgPool) -> Result<(), RegistryError> {
         let privileged: bool = sqlx::query_scalar(
             "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user",
@@ -160,7 +237,8 @@ impl Registry {
             pool,
             self.modules.iter().map(|m| (m.name(), m.migrations())),
         )
-        .await
+        .await?;
+        Ok(events::register(pool, &self.listeners).await?)
     }
 
     /// The whole HTTP API. Everything under `/api` requires authentication,
@@ -172,7 +250,11 @@ impl Registry {
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
             .merge(auth::member_routes(self.permissions()))
-            .merge(auth::provider_routes(oidc.clone()));
+            .merge(auth::provider_routes(oidc.clone()))
+            .merge(events::routes(
+                self.catalogue.clone(),
+                self.listeners.clone(),
+            ));
         for module in &self.modules {
             api = api.nest(&format!("/{}", module.name()), module.routes());
         }
@@ -190,6 +272,36 @@ impl Registry {
                 auth::sign_in_routes(db.clone(), oidc).merge(auth::setup_routes(db)),
             )
     }
+}
+
+fn check_events(catalogue: &Catalogue) -> Result<(), RegistryError> {
+    for (i, object) in catalogue.objects().enumerate() {
+        if catalogue.objects().take(i).any(|o| o.name == object.name) {
+            return Err(RegistryError::DuplicateObject(object.name));
+        }
+        for (j, event) in object.events.iter().enumerate() {
+            let what = event.name().strip_prefix(object.name);
+            let what = what.and_then(|rest| rest.strip_prefix('.'));
+            if what.is_none_or(|what| what.is_empty() || what.contains('.')) {
+                return Err(RegistryError::InvalidEvent {
+                    object: object.name,
+                    event: event.name(),
+                });
+            }
+            if object.events[..j].iter().any(|e| e.name() == event.name()) {
+                return Err(RegistryError::DuplicateEvent(event.name()));
+            }
+            for &related in event.related {
+                if catalogue.object(related).is_none() {
+                    return Err(RegistryError::UnknownObject {
+                        event: event.name(),
+                        object: related,
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn health(axum::extract::State(db): axum::extract::State<Db>) -> crate::Result<&'static str> {

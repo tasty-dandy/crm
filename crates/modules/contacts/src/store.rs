@@ -11,7 +11,10 @@ use crate::model::{
     Contact, ContactAccount, ContactInput, Detail, ExtendedContact, LinkInput, NewContact,
 };
 use crate::reach::{EMAILS, PHONES};
-use crate::{Reason, TABLE};
+use crate::{Reason, TABLE, objects};
+
+/// Type of the other object given with some events.
+const ACCOUNT: &str = "account";
 
 pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Contact> {
     sqlx::query_as("SELECT * FROM contacts.contacts WHERE id = $1")
@@ -135,10 +138,15 @@ pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContac
         .await?;
     EMAILS.add_all(tx, id, new.emails).await?;
     PHONES.add_all(tx, id, new.phones).await?;
+    let related: Vec<_> = new
+        .account
+        .iter()
+        .map(|link| (ACCOUNT, link.account_id))
+        .collect();
     if let Some(link) = new.account {
         insert_link(tx, id, link).await?;
     }
-    events::record(tx, "contact.created", id).await?;
+    events::record_about(tx, objects::CONTACT_CREATED, id, &related).await?;
     Ok(ExtendedContact { contact, extended })
 }
 
@@ -182,7 +190,7 @@ pub async fn update(
     TABLE
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
-    events::record(tx, "contact.updated", id).await?;
+    events::record(tx, objects::CONTACT_UPDATED, id).await?;
     Ok(ExtendedContact { contact, extended })
 }
 
@@ -201,9 +209,9 @@ pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result
         return get(tx, id).await;
     };
     let kind = if archived {
-        "contact.archived"
+        objects::CONTACT_ARCHIVED
     } else {
-        "contact.restored"
+        objects::CONTACT_RESTORED
     };
     events::record(tx, kind, id).await?;
     Ok(contact)
@@ -248,8 +256,9 @@ pub async fn get_at(tx: &mut TenantTx, id: Uuid, at: DateTime<Utc>) -> Result<De
 /// Links a contact to one more account.
 pub async fn link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
     get(tx, id).await?;
+    let account = (ACCOUNT, input.account_id);
     insert_link(tx, id, input).await?;
-    events::record(tx, "contact.account_added", id).await
+    events::record_about(tx, objects::ACCOUNT_ADDED, id, &[account]).await
 }
 
 async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
@@ -301,7 +310,7 @@ pub async fn update_link(
     .bind(job_title)
     .execute(tx.conn())
     .await?;
-    events::record(tx, "contact.account_updated", id).await
+    events::record_about(tx, objects::ACCOUNT_UPDATED, id, &[(ACCOUNT, account_id)]).await
 }
 
 pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()> {
@@ -315,5 +324,5 @@ pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()>
     if removed == 0 {
         return Err(Error::NotFound);
     }
-    events::record(tx, "contact.account_removed", id).await
+    events::record_about(tx, objects::ACCOUNT_REMOVED, id, &[(ACCOUNT, account_id)]).await
 }

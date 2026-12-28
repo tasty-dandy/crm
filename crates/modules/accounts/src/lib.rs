@@ -8,14 +8,16 @@
 
 mod industries;
 mod model;
+mod objects;
 mod reason;
 mod routes;
 mod store;
 
 use axum::Router;
 use crm_kernel::culture::Names;
+use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::{Db, Migration, Module, Permission};
-use crm_schemas::{Column, Table, TypeList};
+use crm_schemas::{Table, TypeList, type_events};
 
 pub use model::{Account, Status};
 pub use reason::Reason;
@@ -26,10 +28,10 @@ pub const WRITE: Permission = Permission::new("accounts.write");
 pub const ARCHIVE: Permission = Permission::new("accounts.archive");
 
 /// What addresses are used for.
-const ADDRESS_TYPES: TypeList = TypeList {
+static ADDRESS_TYPES: TypeList = TypeList {
     table: "accounts.address_types",
     used_by: "accounts.addresses",
-    event: "address_type",
+    events: type_events!("address_type"),
     read: READ,
 };
 
@@ -193,6 +195,10 @@ impl Module for Accounts {
 
     fn permissions(&self) -> &'static [Permission] {
         &[READ, WRITE, ARCHIVE]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
     }
 
     fn routes(&self) -> Router<Db> {

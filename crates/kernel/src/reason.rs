@@ -22,6 +22,10 @@ pub enum Reason {
     RecordChanged,
     /// Someone else added or removed something in a list to put in order.
     ListChanged,
+    /// An event at the end of too many others, each leading to the next.
+    ChainTooLong {
+        max: i32,
+    },
 
     /// Name of a permission, `admin`, `create_tenants` or `manage_site`.
     MissingPermission {

@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Labels, Language};
+use crm_kernel::events::EventType;
 use crm_kernel::http::{Json, Path};
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events};
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{READ, Reason};
+use crate::{READ, Reason, objects};
 
 /// Beyond, nobody finds their way in the tree.
 const MAX_LEVELS: usize = 5;
@@ -212,7 +213,7 @@ async fn reference(tx: &mut TenantTx) -> Result<Language> {
 }
 
 /// Ends a change, and answers with the tree as it became.
-async fn done(mut tx: TenantTx, event: &str, id: Uuid) -> Result<Json<Vec<Industry>>> {
+async fn done(mut tx: TenantTx, event: EventType, id: Uuid) -> Result<Json<Vec<Industry>>> {
     events::record(&mut tx, event, id).await?;
     let tree = Tree::read(&mut tx).await?;
     tx.commit().await?;
@@ -246,7 +247,7 @@ async fn add(
     .bind(tree.end_of(input.parent_id))
     .execute(tx.conn())
     .await?;
-    let tree = done(tx, "industry.added", id).await?;
+    let tree = done(tx, objects::INDUSTRY_ADDED, id).await?;
     Ok((StatusCode::CREATED, tree))
 }
 
@@ -277,7 +278,7 @@ async fn update(
     .bind(position)
     .execute(tx.conn())
     .await?;
-    done(tx, "industry.updated", id).await
+    done(tx, objects::INDUSTRY_UPDATED, id).await
 }
 
 /// Puts the active industries of a parent in the given order.
@@ -308,7 +309,7 @@ async fn reorder(
     .bind(&order.industries)
     .execute(tx.conn())
     .await?;
-    done(tx, "industry.reordered", *first).await
+    done(tx, objects::INDUSTRY_REORDERED, *first).await
 }
 
 /// Deletes an industry that no account has, with nothing below it.
@@ -329,7 +330,7 @@ async fn delete(
         .bind(id)
         .execute(tx.conn())
         .await?;
-    done(tx, "industry.deleted", id).await
+    done(tx, objects::INDUSTRY_DELETED, id).await
 }
 
 async fn archive(db: State<Db>, ctx: Context, id: Path<Uuid>) -> Result<Json<Vec<Industry>>> {
@@ -359,9 +360,9 @@ async fn set_archived(
     .execute(tx.conn())
     .await?;
     let event = if archived {
-        "industry.archived"
+        objects::INDUSTRY_ARCHIVED
     } else {
-        "industry.restored"
+        objects::INDUSTRY_RESTORED
     };
     done(tx, event, id).await
 }

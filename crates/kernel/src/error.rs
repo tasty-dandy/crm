@@ -146,7 +146,7 @@ impl Error {
 /// `field`, `reason` and what explains it only exist for a refusal, `detail`
 /// for an unreadable request.
 #[derive(Serialize)]
-struct Body {
+pub(crate) struct Body {
     code: ErrorCode,
     #[serde(skip_serializing_if = "Option::is_none")]
     field: Option<String>,
@@ -156,13 +156,10 @@ struct Body {
     reason: Map<String, Value>,
 }
 
-impl IntoResponse for Error {
-    fn into_response(self) -> Response {
+impl Error {
+    /// What a client may know of it.
+    pub(crate) fn describe(self) -> (StatusCode, Body) {
         let (status, code) = self.status_and_code();
-        if status.is_server_error() {
-            // Details go to the logs only, never to the client.
-            tracing::error!(error = ?self, "request failed");
-        }
         let (refusal, detail) = match self {
             Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) => {
                 (refusal, None)
@@ -170,12 +167,23 @@ impl IntoResponse for Error {
             Self::BadRequest { detail, .. } => (Refusal::default(), Some(detail)),
             _ => (Refusal::default(), None),
         };
-        let error = Body {
+        let body = Body {
             code,
             field: refusal.field,
             detail,
             reason: refusal.reason,
         };
+        (status, body)
+    }
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        if self.status_and_code().0.is_server_error() {
+            // Details go to the logs only, never to the client.
+            tracing::error!(error = ?self, "request failed");
+        }
+        let (status, error) = self.describe();
         (status, Json(serde_json::json!({ "error": error }))).into_response()
     }
 }

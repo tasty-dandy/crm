@@ -153,8 +153,18 @@ export function describeCommon<Key extends string>(
 
 /** Who did it: a person, or a program using the API. */
 export function authorOf(event: Event): string {
-  if (event.actor_name) return event.actor_name;
-  if (event.actor.startsWith("token:")) return event.actor.slice("token:".length);
-  if (event.actor === "migration") return t.records.byUpdate;
+  return nameOf(event.actor, event.actor_name);
+}
+
+/** Who did what the system reacted to, if it did it. */
+export function originOf(event: Event): string | null {
+  return event.origin && nameOf(event.origin, event.origin_name);
+}
+
+function nameOf(actor: string, name: string | null): string {
+  if (name) return name;
+  if (actor.startsWith("token:")) return actor.slice("token:".length);
+  if (actor === "migration") return t.records.byUpdate;
+  if (actor === "system" || actor.startsWith("system:")) return t.records.bySystem;
   return t.records.bySupport;
 }

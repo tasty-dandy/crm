@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::model::{
     Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput, validated_options,
 };
-use crate::{Definition, Reason, Table};
+use crate::{Definition, Reason, Table, objects};
 
 /// The schema extending a type of record, if the tenant defined one.
 pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Definition>> {
@@ -44,7 +44,7 @@ pub async fn ensure(tx: &mut TenantTx, table: &Table) -> Result<Schema> {
     .fetch_optional(tx.conn())
     .await?;
     if let Some(schema) = created {
-        events::record(tx, "schema.created", schema.id).await?;
+        events::record(tx, objects::SCHEMA_CREATED, schema.id).await?;
         return Ok(schema);
     }
     Ok(
@@ -162,7 +162,7 @@ pub async fn reorder_fields(
     .await?
     .rows_affected();
     if moved > 0 {
-        events::record(tx, "schema.fields_reordered", schema_id).await?;
+        events::record(tx, objects::FIELDS_REORDERED, schema_id).await?;
     }
     fields(tx, schema_id).await
 }
@@ -184,7 +184,7 @@ pub async fn create(tx: &mut TenantTx, input: SchemaInput) -> Result<Schema> {
             .bind(required("name", input.name)?)
             .fetch_one(tx.conn())
             .await?;
-    events::record(tx, "schema.created", schema.id).await?;
+    events::record(tx, objects::SCHEMA_CREATED, schema.id).await?;
     Ok(schema)
 }
 
@@ -196,7 +196,7 @@ pub async fn rename(tx: &mut TenantTx, id: Uuid, input: SchemaInput) -> Result<S
             .fetch_optional(tx.conn())
             .await?
             .ok_or(Error::NotFound)?;
-    events::record(tx, "schema.updated", id).await?;
+    events::record(tx, objects::SCHEMA_UPDATED, id).await?;
     Ok(schema)
 }
 
@@ -217,9 +217,9 @@ pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result
         return get(tx, id).await;
     };
     let kind = if archived {
-        "schema.archived"
+        objects::SCHEMA_ARCHIVED
     } else {
-        "schema.restored"
+        objects::SCHEMA_RESTORED
     };
     events::record(tx, kind, id).await?;
     Ok(schema)
@@ -263,7 +263,7 @@ pub async fn add_field(
     .ok_or_else(|| {
         Error::conflict(Reason::KeyTaken { key: input.key }).on("key")
     })?;
-    events::record(tx, "schema.field_added", schema_id).await?;
+    events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
 }
 
@@ -406,7 +406,7 @@ pub async fn delete_field(
         .bind(id)
         .execute(tx.conn())
         .await?;
-    events::record(tx, "schema.field_deleted", schema_id).await?;
+    events::record(tx, objects::FIELD_DELETED, schema_id).await?;
     let mut left: Vec<Uuid> = field.nested_schema_id.into_iter().collect();
     while let Some(nested) = left.pop() {
         let shared: bool = sqlx::query_scalar(
@@ -429,7 +429,7 @@ pub async fn delete_field(
             .bind(nested)
             .execute(tx.conn())
             .await?;
-        events::record(tx, "schema.deleted", nested).await?;
+        events::record(tx, objects::SCHEMA_DELETED, nested).await?;
     }
     Ok(())
 }
@@ -467,7 +467,7 @@ pub async fn update_field(
     .bind(input.position)
     .fetch_one(tx.conn())
     .await?;
-    events::record(tx, "schema.field_updated", schema_id).await?;
+    events::record(tx, objects::FIELD_UPDATED, schema_id).await?;
     Ok(field)
 }
 
@@ -490,9 +490,9 @@ pub async fn set_field_archived(
     .await?
     .ok_or(Error::NotFound)?;
     let kind = if archived {
-        "schema.field_archived"
+        objects::FIELD_ARCHIVED
     } else {
-        "schema.field_restored"
+        objects::FIELD_RESTORED
     };
     events::record(tx, kind, schema_id).await?;
     Ok(field)

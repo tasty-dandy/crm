@@ -243,7 +243,25 @@ La base de données écrit elle-même la trace de chaque changement, dans la mê
 | `kernel.tracking` | Quoi : la table, l'identifiant de la ligne, l'action |
 | `<table>_history` | Le contenu de la ligne après le changement |
 
-Les trois sont reliées par `operation_id`. Ces tables refusent toute modification ou suppression, et une écriture sans auteur connu est refusée.
+Les trois sont reliées par `operation_id`. Ces tables refusent toute modification ou suppression, et une écriture sans auteur connu est refusée. Un changement sans évènement l'est aussi : la base le vérifie à la fin de la transaction. À l'inverse, enregistrer une fiche sans rien y changer ne crée pas d'évènement.
+
+### Les évènements
+
+Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `contact.email_added`… Un autre module peut s'y abonner et réagir.
+
+| Requête | Effet |
+|---|---|
+| `GET /api/events/catalogue` | Les types d'objets, leurs champs et leurs évènements, avec leur nom dans chaque langue |
+| `GET /api/events/failures` | Les évènements mis de côté après trop d'échecs |
+| `POST /api/events/failures/{id}/retry` | En retraiter un, puis ceux du même objet qui attendaient derrière |
+
+Les trois sont réservées aux administrateurs de l'entreprise. L'écran « Réglages » montre les échecs, quand il y en a.
+
+- **Juste après** : un évènement est traité dans la seconde qui suit l'enregistrement, dans une autre transaction. Un traitement qui échoue n'empêche donc jamais d'enregistrer une fiche.
+- **Rien ne se perd** : la base note qui doit recevoir l'évènement en même temps que l'évènement. Un programme arrêté reprend où il en était, et plusieurs programmes peuvent tourner ensemble.
+- **Dans l'ordre** : les évènements d'un même objet sont traités l'un après l'autre.
+- **En cas d'échec** : nouvel essai après 10 secondes, 1 minute, 5 minutes, 30 minutes, puis 2 heures. Ensuite, l'évènement est mis de côté. Seuls ceux du même objet attendent.
+- **Chaîne** : un évènement causé par le traitement d'un autre garde sa cause et la personne à l'origine. Après 20 évènements à la suite, la chaîne est mise de côté : deux traitements se répondent sans doute sans fin.
 
 ## Ajouter un module
 
@@ -260,7 +278,9 @@ Règles à respecter :
 - **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique. Sinon, le programme refuse de démarrer.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
 - **Personnes** : pour désigner un membre, clé étrangère vers `kernel.memberships (tenant_id, user_id)`.
-- **Événements** : chaque opération enregistre sa raison avec `events::record`.
+- **Événements** : déclarer ses types d'objets dans `objects()` et leurs évènements avec `declare_events!`, puis appeler `events::record` à côté de chaque changement. Ne jamais renommer un évènement livré. Les champs déclarés sont ceux que les autres modules reçoivent : n'y mettre aucun secret.
+- **Réagir** : écrire un `events::Listener` et le donner dans `listeners()`. Il reçoit l'objet tel que l'évènement l'a laissé, les champs changés et les objets liés. Par défaut, il ne reçoit pas les évènements d'avant son installation (`wants_past`). Pour un effet hors de la base, comme un e-mail, transmettre l'identifiant de l'évènement : après une panne, il peut être présenté deux fois.
+- **Plus tard** : `events::remind` demande un évènement à une date, `events::cancel_reminder` l'annule. Il arrive au plus tôt à cette date, au redémarrage si le programme était arrêté. Ses données restent dans le journal : y mettre des identifiants, jamais de données personnelles.
 - **Anciennes versions** : une colonne ajoutée plus tard est absente des historiques plus anciens, le code qui les relit doit l'accepter.
 - **Migrations** : ne jamais modifier une migration déjà livrée, en ajouter une nouvelle. Pour changer des données, appeler d'abord `kernel.migrate_as_tenant` pour chaque entreprise.
 

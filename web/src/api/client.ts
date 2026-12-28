@@ -44,11 +44,16 @@ async function errorOf(response: Response): Promise<ApiError> {
   if (status >= 500 && status !== 502) return new ApiError(status, "internal");
   try {
     const { error } = (await response.json()) as { error: Refusal };
-    return new ApiError(status, error.code, error.field, "reason" in error ? error : null);
+    return refusal(error, status);
   } catch {
     return new ApiError(status, "unreadable");
   }
 }
 
+/** What the server tells of an error, here or in an answer. */
+export function refusal(error: Refusal, status = 0): ApiError {
+  return new ApiError(status, error.code, error.field, "reason" in error ? error : null);
+}
+
 /** The details of the reason are next to it. */
-type Refusal = { code: ErrorCode; field?: string } & (Reason | object);
+export type Refusal = { code: ErrorCode; field?: string } & (Reason | object);

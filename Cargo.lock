@@ -536,6 +536,7 @@ dependencies = [
  "calendarium",
  "chacha20poly1305",
  "chrono",
+ "futures-util",
  "hex",
  "openidconnect",
  "rand 0.10.5",

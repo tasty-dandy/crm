@@ -126,5 +126,12 @@ const core: Texts["core"] = {
   dayOff: "Giorno non lavorativo",
   onlyRegions: (regions) => `Solo: ${regions}`,
   unpublishedHolidays: (names) => `Date ufficiali non ancora pubblicate: ${names}.`,
+
+  failedReactions: "Reazioni non riuscite",
+  failedReactionsHelp:
+    "Il CRM non è riuscito a reagire a questi eventi, nonostante vari tentativi. Quelli della stessa scheda attendono dietro.",
+  tryAgain: "Riprova",
+  waitingBehind: (count) =>
+    plural(count, "evento attende dietro", "eventi attendono dietro"),
 };
 export default core;

@@ -7,7 +7,7 @@ use serde_json::Map;
 use uuid::Uuid;
 
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
-use crate::{ADDRESS_TYPES, Reason, Status, TABLE, industries};
+use crate::{ADDRESS_TYPES, Reason, Status, TABLE, industries, objects};
 
 /// Reads an account of the current tenant, archived or not.
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Account>> {
@@ -109,7 +109,7 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     TABLE
         .save(tx, id, definition.as_ref(), &extended, &Map::new())
         .await?;
-    events::record(tx, "account.created", id).await?;
+    events::record(tx, objects::ACCOUNT_CREATED, id).await?;
     Ok(ExtendedAccount { account, extended })
 }
 
@@ -163,7 +163,7 @@ pub async fn update(
     TABLE
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
-    events::record(tx, "account.updated", id).await?;
+    events::record(tx, objects::ACCOUNT_UPDATED, id).await?;
     Ok(ExtendedAccount { account, extended })
 }
 
@@ -182,9 +182,9 @@ pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result
         return get(tx, id).await;
     };
     let kind = if archived {
-        "account.archived"
+        objects::ACCOUNT_ARCHIVED
     } else {
-        "account.restored"
+        objects::ACCOUNT_RESTORED
     };
     events::record(tx, kind, id).await?;
     Ok(account)
@@ -311,7 +311,7 @@ pub async fn add_address(
     .bind(input.country)
     .fetch_one(tx.conn())
     .await?;
-    events::record(tx, "account.address_added", account_id).await?;
+    events::record(tx, objects::ADDRESS_ADDED, account_id).await?;
     Ok(address)
 }
 
@@ -348,7 +348,7 @@ pub async fn update_address(
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)?;
-    events::record(tx, "account.address_updated", account_id).await?;
+    events::record(tx, objects::ADDRESS_UPDATED, account_id).await?;
     Ok(address)
 }
 
@@ -362,5 +362,5 @@ pub async fn remove_address(tx: &mut TenantTx, account_id: Uuid, id: Uuid) -> Re
     if removed == 0 {
         return Err(Error::NotFound);
     }
-    events::record(tx, "account.address_removed", account_id).await
+    events::record(tx, objects::ADDRESS_REMOVED, account_id).await
 }

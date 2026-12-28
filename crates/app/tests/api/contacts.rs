@@ -203,6 +203,12 @@ async fn accounts_stay_hidden_from_those_who_may_not_see_them(pool: PgPool) {
     assert_eq!(paul.status("POST", &links, link.clone()).await, 403);
     let new = json!({ "contact": { "last_name": "Petit" }, "account": link });
     assert_eq!(paul.status("POST", "/contacts", new).await, 403);
+    // Events and their failures are for administrators.
+    for path in ["/events/catalogue", "/events/failures"] {
+        assert_eq!(paul.status("GET", path, Value::Null).await, 403);
+    }
+    let retry = format!("/events/failures/{id}/retry");
+    assert_eq!(paul.status("POST", &retry, Value::Null).await, 403);
     // The history does not say more.
     let history = paul
         .ok("GET", &format!("{path}/history"), Value::Null)

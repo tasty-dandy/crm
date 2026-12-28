@@ -3,7 +3,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{Context, Permission, hash_secret, members, new_secret, password};
+use super::{Context, Permission, hash_secret, members, new_secret, objects, password};
 use crate::culture::Culture;
 use crate::text::{normalized_email, required};
 use crate::{Db, Error, Reason, Result, TenantTx, events};
@@ -68,7 +68,7 @@ pub(super) async fn insert_tenant(
     .bind(admin_role_id)
     .execute(tx.conn())
     .await?;
-    events::record(tx, "tenant.created", id).await?;
+    events::record(tx, objects::TENANT_CREATED, id).await?;
     Ok(InsertedTenant {
         slug,
         admin_role_id,
@@ -88,7 +88,7 @@ pub async fn set_slug(pool: &PgPool, tenant_id: Uuid, slug: &str) -> Result<()> 
     if updated == 0 {
         return Err(Error::NotFound);
     }
-    events::record(&mut tx, "tenant.slug_changed", tenant_id).await?;
+    events::record(&mut tx, objects::TENANT_SLUG_CHANGED, tenant_id).await?;
     tx.commit().await
 }
 
@@ -139,7 +139,7 @@ pub async fn create_token(pool: &PgPool, tenant_id: Uuid, label: &str) -> Result
     if inserted == 0 {
         return Err(Error::NotFound);
     }
-    events::record(&mut tx, "token.created", id).await?;
+    events::record(&mut tx, objects::TOKEN_CREATED, id).await?;
     tx.commit().await?;
     Ok(NewToken { id, secret })
 }
@@ -156,7 +156,7 @@ pub async fn revoke_token(pool: &PgPool, tenant_id: Uuid, id: Uuid) -> Result<()
     if revoked == 0 {
         return Err(Error::NotFound);
     }
-    events::record(&mut tx, "token.revoked", id).await?;
+    events::record(&mut tx, objects::TOKEN_REVOKED, id).await?;
     tx.commit().await
 }
 

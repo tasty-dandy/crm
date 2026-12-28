@@ -32,6 +32,8 @@ export default {
   otherChange: "a fait un changement",
   byUpdate: "Une mise à jour du CRM",
   bySupport: "Le support du CRM",
+  bySystem: "Le système",
+  following: (person: string) => `À la suite d'une action de ${person}`,
   empty: "vide",
   fieldChanged: "modifié",
   contentChanged: "contenu modifié",

@@ -3,7 +3,7 @@ import type { Event } from "../../api/types/Event.ts";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
-import { authorOf, type Line } from "./changes.ts";
+import { authorOf, type Line, originOf } from "./changes.ts";
 import type { RecordKind } from "./kind.ts";
 import { useHistory } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
@@ -26,6 +26,7 @@ export function History({ kind, id, at, describe }: Props) {
         <ol className="timeline">
           {events.map((event, index) => {
             const line = describe(event);
+            const origin = originOf(event);
             return (
               <li key={event.id}>
                 <span className="rail">
@@ -38,6 +39,7 @@ export function History({ kind, id, at, describe }: Props) {
                   {line.details.map((detail) => (
                     <span key={detail}>{detail}</span>
                   ))}
+                  {origin && <span>{t.records.following(origin)}</span>}
                   <small>
                     <time dateTime={event.occurred_at}>{moment(event.occurred_at)}</time>
                   </small>

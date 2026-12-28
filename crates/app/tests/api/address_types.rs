@@ -109,7 +109,9 @@ async fn a_used_type_is_archived_and_another_deleted(pool: PgPool) {
     let events = client
         .ok("GET", &format!("{account}/history"), Value::Null)
         .await;
-    let at = events.as_array().unwrap()[2]["occurred_at"]
+    // Saving the same address again is not an event.
+    assert_eq!(events.as_array().unwrap().len(), 3);
+    let at = events[1]["occurred_at"]
         .as_str()
         .unwrap()
         .replace('+', "%2B");

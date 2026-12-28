@@ -1,0 +1,282 @@
+//! What can happen: the types of object of each module, and their events.
+
+use std::collections::HashMap;
+use std::pin::Pin;
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::culture::Names;
+use crate::{Result, TenantTx};
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Something that happens to a type of object, e.g. `account.updated`. Only
+/// [`declare_events!`](crate::declare_events) makes one, so that none is
+/// recorded without being in the catalogue.
+#[derive(Clone, Copy, Debug)]
+pub struct EventType {
+    pub(crate) name: &'static str,
+    pub(crate) names: Names,
+    pub(crate) related: &'static [&'static str],
+    pub(crate) version: i32,
+}
+
+impl EventType {
+    #[doc(hidden)]
+    pub const fn declared(
+        name: &'static str,
+        names: Names,
+        related: &'static [&'static str],
+    ) -> Self {
+        Self {
+            name,
+            names,
+            related,
+            version: 1,
+        }
+    }
+
+    /// To raise when the data given with the event changes of form: a field
+    /// removed, or whose meaning is not the same. Not for a new one.
+    pub const fn version(mut self, version: i32) -> Self {
+        self.version = version;
+        self
+    }
+
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+}
+
+/// Declares the events of a type of object: a constant for each, and the list
+/// of all for its [`ObjectType`]. After `about`, the types of the other objects given with
+/// the event.
+///
+/// ```
+/// use crm_kernel::events::names;
+///
+/// crm_kernel::declare_events! { INVOICE_EVENTS:
+///     INVOICE_CREATED = "invoice.created", names::CREATED, about "account";
+///     INVOICE_PAID = "invoice.paid", names::UPDATED;
+/// }
+/// assert_eq!(INVOICE_EVENTS.len(), 2);
+/// ```
+#[macro_export]
+macro_rules! declare_events {
+    ($all:ident: $($constant:ident = $name:literal, $names:expr $(, about $($related:literal),+)?;)*) => {
+        $(
+            pub(crate) const $constant: $crate::events::EventType =
+                $crate::events::EventType::declared($name, $names, &[$($($related),+)?]);
+        )*
+        pub(crate) const $all: &[$crate::events::EventType] = &[$($constant),*];
+    };
+}
+
+/// Names shared by the events of many types of object. They follow the name of
+/// the object: "Account: creation".
+pub mod names {
+    use crate::culture::Names;
+
+    pub const CREATED: Names = Names {
+        fr: "Création",
+        en: "Creation",
+        es: "Creación",
+        de: "Erstellung",
+        it: "Creazione",
+    };
+    pub const UPDATED: Names = Names {
+        fr: "Modification",
+        en: "Change",
+        es: "Modificación",
+        de: "Änderung",
+        it: "Modifica",
+    };
+    pub const RENAMED: Names = Names {
+        fr: "Changement de nom",
+        en: "Change of name",
+        es: "Cambio de nombre",
+        de: "Umbenennung",
+        it: "Cambio di nome",
+    };
+    pub const ARCHIVED: Names = Names {
+        fr: "Archivage",
+        en: "Archiving",
+        es: "Archivado",
+        de: "Archivierung",
+        it: "Archiviazione",
+    };
+    pub const RESTORED: Names = Names {
+        fr: "Restauration",
+        en: "Restoration",
+        es: "Restauración",
+        de: "Wiederherstellung",
+        it: "Ripristino",
+    };
+    pub const DELETED: Names = Names {
+        fr: "Suppression",
+        en: "Deletion",
+        es: "Eliminación",
+        de: "Löschung",
+        it: "Eliminazione",
+    };
+    pub const REORDERED: Names = Names {
+        fr: "Changement d'ordre",
+        en: "Change of order",
+        es: "Cambio de orden",
+        de: "Neue Reihenfolge",
+        it: "Cambio di ordine",
+    };
+}
+
+/// Something that every object of a type has.
+#[derive(Clone, Copy, Debug, Serialize, TS)]
+#[ts(export, rename = "TableColumn")]
+pub struct Column {
+    pub key: &'static str,
+    /// As shown to people.
+    pub names: Names,
+}
+
+const ARCHIVED_AT: Column = Column {
+    key: "archived_at",
+    names: Names {
+        fr: "Archivé le",
+        en: "Archived on",
+        es: "Archivado el",
+        de: "Archiviert am",
+        it: "Archiviato il",
+    },
+};
+
+/// A type of object that events are about, owned by one module.
+#[derive(Debug)]
+pub struct ObjectType {
+    /// Start of the name of its events, e.g. `account`.
+    pub name: &'static str,
+    /// One of them, as shown to people.
+    pub names: Names,
+    /// Full name of its table, which is tracked.
+    pub table: &'static str,
+    /// Column of the table that holds the id given to [`super::record`].
+    pub id: &'static str,
+    /// What its events tell about it: columns of the table, and [`Part`]s.
+    /// Anything else, a secret for instance, is never given.
+    pub fields: &'static [Column],
+    /// Its events tell its `archived_at` too.
+    pub archivable: bool,
+    pub parts: &'static [Part],
+    pub properties: Option<Properties>,
+    pub events: &'static [EventType],
+}
+
+/// Rows of another table of the same module that belong to an object.
+#[derive(Debug)]
+pub struct Part {
+    /// Where its events tell them, e.g. `addresses`.
+    pub field: &'static str,
+    /// Full name of the table, which is tracked.
+    pub table: &'static str,
+    /// Its column pointing to the object, given to `kernel.track_table`.
+    pub owner: &'static str,
+    /// What is told of each row, besides its `id`.
+    pub columns: &'static [&'static str],
+}
+
+/// Custom properties of an object, told under `extended`.
+#[derive(Debug)]
+pub struct Properties {
+    /// Name of the table for the module that manages them, e.g. `accounts`.
+    pub target: &'static str,
+    /// Full name of the table of the values, with its columns `field_id`,
+    /// `value`, and `owner`.
+    pub values: &'static str,
+    pub owner: &'static str,
+    /// Keys of the properties of this target at a past time, by `field_id`.
+    pub keys: PropertyKeys,
+}
+
+pub type PropertyKeys = for<'a> fn(
+    &'a mut TenantTx,
+    &'static str,
+    DateTime<Utc>,
+) -> BoxFuture<'a, Result<HashMap<Uuid, String>>>;
+
+impl ObjectType {
+    pub(super) fn all_fields(&self) -> impl Iterator<Item = &Column> {
+        self.fields
+            .iter()
+            .chain(self.archivable.then_some(&ARCHIVED_AT))
+    }
+}
+
+/// Every type of object of the installed modules.
+#[derive(Clone, Debug, Default)]
+pub struct Catalogue(Vec<&'static ObjectType>);
+
+impl Catalogue {
+    pub(crate) fn new(objects: Vec<&'static ObjectType>) -> Self {
+        Self(objects)
+    }
+
+    pub(crate) fn objects(&self) -> impl Iterator<Item = &'static ObjectType> {
+        self.0.iter().copied()
+    }
+
+    /// Names of all the events.
+    pub fn event_names(&self) -> Vec<&'static str> {
+        self.objects()
+            .flat_map(|object| object.events.iter().map(|event| event.name))
+            .collect()
+    }
+
+    pub(crate) fn object(&self, name: &str) -> Option<&'static ObjectType> {
+        self.objects().find(|object| object.name == name)
+    }
+
+    pub(crate) fn event(&self, name: &str) -> Option<&'static EventType> {
+        let (object, _) = name.split_once('.')?;
+        self.object(object)?.events.iter().find(|e| e.name == name)
+    }
+}
+
+/// A type of object, as told to people who choose events. Its names are not
+/// tied to the code: a tenant could have types of its own.
+#[derive(Serialize, TS)]
+#[ts(export, rename = "EventObject")]
+pub(super) struct ObjectView {
+    name: String,
+    names: Names,
+    fields: Vec<Column>,
+    /// Name of its table in the schemas, when tenants give it properties.
+    extended: Option<String>,
+    events: Vec<EventView>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export, rename = "EventChoice")]
+pub(super) struct EventView {
+    name: String,
+    names: Names,
+    /// Types of the other objects given with it.
+    related: Vec<String>,
+}
+
+impl From<&'static ObjectType> for ObjectView {
+    fn from(object: &'static ObjectType) -> Self {
+        let events = object.events.iter().map(|event| EventView {
+            name: event.name.to_owned(),
+            names: event.names,
+            related: event.related.iter().map(|&name| name.to_owned()).collect(),
+        });
+        Self {
+            name: object.name.to_owned(),
+            names: object.names,
+            fields: object.all_fields().copied().collect(),
+            extended: object.properties.as_ref().map(|p| p.target.to_owned()),
+            events: events.collect(),
+        }
+    }
+}

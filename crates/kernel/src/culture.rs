@@ -168,6 +168,17 @@ pub struct Names {
 }
 
 impl Names {
+    /// In the order French, English, Spanish, German, Italian.
+    pub const fn new(
+        fr: &'static str,
+        en: &'static str,
+        es: &'static str,
+        de: &'static str,
+        it: &'static str,
+    ) -> Self {
+        Self { fr, en, es, de, it }
+    }
+
     pub fn get(&self, language: Language) -> &'static str {
         match language {
             Language::Fr => self.fr,

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::operator::slug_error;
-use super::{Context, Permission};
+use super::{Context, Permission, objects};
 use crate::culture::Culture;
 use crate::http::Json;
 use crate::text::required;
@@ -55,10 +55,10 @@ pub async fn update(
         Err(error) => return Err(error),
     };
     if after.name != before.name {
-        events::record(&mut tx, "tenant.renamed", id).await?;
+        events::record(&mut tx, objects::TENANT_RENAMED, id).await?;
     }
     if after.slug != before.slug {
-        events::record(&mut tx, "tenant.slug_changed", id).await?;
+        events::record(&mut tx, objects::TENANT_SLUG_CHANGED, id).await?;
     }
     tx.commit().await?;
     Ok(Json(after))
@@ -104,7 +104,7 @@ pub async fn update_cultures(
     .await?
     .rows_affected();
     if changed > 0 {
-        events::record(&mut tx, "tenant.cultures_changed", id).await?;
+        events::record(&mut tx, objects::TENANT_CULTURES_CHANGED, id).await?;
     }
     tx.commit().await?;
     Ok(Json(TenantCultures {
