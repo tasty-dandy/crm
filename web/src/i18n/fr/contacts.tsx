@@ -58,4 +58,37 @@ export default {
   accountAdded: "a ajouté un compte",
   accountRemoved: "a retiré un compte",
   jobTitleChanged: "a changé la fonction",
+
+  reach: "Coordonnées",
+  noReach: "Aucun e-mail ni téléphone",
+  emails: {
+    label: "E-mail",
+    add: "Ajouter un e-mail",
+    edit: "Modifier l'e-mail",
+    removing: "Retirer cet e-mail ?",
+    added: "a ajouté un e-mail",
+    updated: "a modifié un e-mail",
+    removed: "a retiré un e-mail",
+  },
+  phones: {
+    label: "Téléphone",
+    add: "Ajouter un téléphone",
+    edit: "Modifier le téléphone",
+    removing: "Retirer ce téléphone ?",
+    added: "a ajouté un téléphone",
+    updated: "a modifié un téléphone",
+    removed: "a retiré un téléphone",
+  },
+  emailTypes: {
+    title: "Types d'e-mail",
+    help: "Les choix proposés pour l'e-mail d'un contact, dans cet ordre.",
+    example: "Exemple : Facturation",
+  },
+  phoneTypes: {
+    title: "Types de téléphone",
+    help: "Les choix proposés pour le téléphone d'un contact, dans cet ordre.",
+    example: "Exemple : Standard",
+  },
+  /** Fields that a contact had before its lists. */
+  former: { email: "E-mail", phone: "Téléphone", mobile: "Mobile" },
 };

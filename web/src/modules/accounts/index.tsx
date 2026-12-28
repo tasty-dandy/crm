@@ -1,11 +1,11 @@
 import type { ScreenModule } from "../../core/module.ts";
 import { menuItemOf } from "../records/kind.ts";
+import { TypeList } from "../schemas/TypeList.tsx";
 import { AccountList } from "./AccountList.tsx";
 import { AccountPage } from "./AccountPage.tsx";
-import { AddressTypes } from "./AddressTypes.tsx";
 import { EditAccount } from "./EditAccount.tsx";
 import { NewAccount } from "./NewAccount.tsx";
-import { ACCOUNTS } from "./kind.ts";
+import { ACCOUNTS, ADDRESS_TYPES } from "./kind.ts";
 
 /** Client companies. */
 export const accounts: ScreenModule = {
@@ -16,5 +16,5 @@ export const accounts: ScreenModule = {
     { path: "comptes/:id", element: <AccountPage /> },
     { path: "comptes/:id/modifier", element: <EditAccount /> },
   ],
-  settings: AddressTypes,
+  settings: () => <TypeList list={ADDRESS_TYPES} />,
 };

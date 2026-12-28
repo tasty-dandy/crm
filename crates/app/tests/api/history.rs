@@ -146,9 +146,9 @@ async fn the_database_enforces_tracking(pool: PgPool) {
     // Traces are isolated by tenant like everything else.
     let second = client(&pool, &app, "Second").await;
     second.create("Other", None).await;
-    // The tenant, its administrator role, its API token and its three types
-    // of address are tracked too.
-    for (table, expected) in [("kernel.tracking", 7), ("accounts.accounts_history", 1)] {
+    // The tenant, its administrator role, its API token and its first types
+    // of address (3), e-mail (3) and phone (3) are tracked too.
+    for (table, expected) in [("kernel.tracking", 13), ("accounts.accounts_history", 1)] {
         let mut tx = pool.begin().await.unwrap();
         set_tenant(&mut tx).await;
         let sql =

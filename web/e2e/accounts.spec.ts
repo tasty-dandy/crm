@@ -218,9 +218,9 @@ test("on a phone, nothing goes past the edge", async ({ page, company }) => {
     contact: {
       first_name: "Maximilien-Alexandre",
       last_name: long,
-      email: `${"adresse-tres-longue".repeat(4)}@example.test`,
-      phone: "+33 (0)1 02 03 04 05",
     },
+    emails: [{ kind: "work", value: `${"adresse-tres-longue".repeat(4)}@example.test` }],
+    phones: [{ kind: "landline", value: "+33 (0)1 02 03 04 05" }],
     account: { account_id: id, job_title: "Directeur des opérations internationales" },
   });
   for (const [path, heading] of [

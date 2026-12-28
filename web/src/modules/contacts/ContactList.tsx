@@ -8,9 +8,10 @@ import { useAccount } from "../accounts/queries.ts";
 import { readOf } from "../records/kind.ts";
 import { RecordList } from "../records/RecordList.tsx";
 import { CONTACTS, fullName } from "./kind.ts";
-import { Mail, Phone } from "./Reach.tsx";
+import { CHANNELS } from "./channels.ts";
+import { ReachLink } from "./Reach.tsx";
 import { t } from "../../i18n/index.ts";
-import { tableName } from "../../i18n/names.ts";
+import { columnNames, tableName } from "../../i18n/names.ts";
 
 export function ContactList() {
   const { can, path } = useTenant();
@@ -25,12 +26,9 @@ export function ContactList() {
       columns={[
         t.contacts.contact,
         ...(withAccounts ? [tableName(ACCOUNTS.name)] : []),
-        CONTACTS.labels.email,
-        CONTACTS.labels.phone,
+        ...CHANNELS.map(({ name }) => columnNames("contacts", [name])[name]),
       ]}
-      row={(contact) => {
-        const number = contact.mobile ?? contact.phone;
-        return (
+      row={(contact) => (
           <>
             <th scope="row">
               <span className="identity">
@@ -56,11 +54,19 @@ export function ContactList() {
                 )}
               </td>
             )}
-            <td>{contact.email && <Mail address={contact.email} />}</td>
-            <td>{number && <Phone number={number} />}</td>
+            {CHANNELS.map((channel) => (
+              <td key={channel.name}>
+                <span className="lines">
+                  {contact[channel.name].map(({ id, value }) => (
+                    <span key={id}>
+                      <ReachLink channel={channel} value={value} />
+                    </span>
+                  ))}
+                </span>
+              </td>
+            ))}
           </>
-        );
-      }}
+      )}
       texts={t.contacts.list}
     />
   );

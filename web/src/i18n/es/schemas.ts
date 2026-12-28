@@ -54,5 +54,16 @@ const schemas: Texts["schemas"] = {
   addTo: (name) => `Añadir: ${name}`,
   addRow: "Añadir una línea",
   addValue: "Añadir un valor",
+
+  /** Lists of types, such as those of the addresses. */
+  keepOneType: "Debe quedar al menos un tipo.",
+  archivedTypes: "Tipos archivados",
+  archivedTypesHelp: "Las fichas que los usan los conservan.",
+  newType: "Nuevo tipo",
+  addType: "Añadir el tipo",
+  typeNameHelp: "El nuevo nombre aparece en todos los sitios donde se usa este tipo.",
+  unusedType: "Nada lo usa.",
+  deleteType: "Eliminar el tipo",
+  deletedType: "Tipo eliminado",
 };
 export default schemas;

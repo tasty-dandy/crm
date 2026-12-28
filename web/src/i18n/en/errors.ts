@@ -109,12 +109,13 @@ export const reasons: ReasonTexts = {
   unknown_account: "This account does not exist.",
   group_in_itself: "An account cannot belong to its own group.",
   country_format: "Unknown country.",
-  last_address_type: "At least one type must remain.",
-  address_type_exists: ({ name, archived }) =>
+  last_type: "At least one type must remain.",
+  type_exists: ({ name, archived }) =>
     `The type “${name}” already exists.${archived ? " It is archived: restore it." : ""}`,
-  address_type_used: "Some addresses have this type: archive it instead.",
-  address_type_archived: "This type is archived.",
-  unknown_address_type: "This type of address does not exist.",
+  type_used: "Some records use this type: archive it instead.",
+  type_archived: "This type is archived.",
+  unknown_type: "This type does not exist.",
 
   already_linked: "This contact is already linked to this account.",
+  already_there: "This contact already has it.",
 };

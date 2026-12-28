@@ -5,6 +5,7 @@
 //! who may see accounts.
 
 mod model;
+mod reach;
 mod reason;
 mod routes;
 mod store;
@@ -52,33 +53,23 @@ pub const TABLE: Table = Table {
             },
         },
         Column {
-            key: "email",
+            key: "emails",
             names: Names {
-                fr: "E-mail",
-                en: "Email",
-                es: "Correo electrónico",
-                de: "E-Mail",
+                fr: "E-mails",
+                en: "Emails",
+                es: "Correos electrónicos",
+                de: "E-Mails",
                 it: "E-mail",
             },
         },
         Column {
-            key: "phone",
+            key: "phones",
             names: Names {
-                fr: "Téléphone",
-                en: "Phone",
-                es: "Teléfono",
-                de: "Telefon",
-                it: "Telefono",
-            },
-        },
-        Column {
-            key: "mobile",
-            names: Names {
-                fr: "Mobile",
-                en: "Mobile",
-                es: "Móvil",
-                de: "Mobil",
-                it: "Cellulare",
+                fr: "Téléphones",
+                en: "Phones",
+                es: "Teléfonos",
+                de: "Telefonnummern",
+                it: "Telefoni",
             },
         },
         Column {
@@ -118,10 +109,16 @@ impl Module for Contacts {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_contacts.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_contacts.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_emails_and_phones.sql"),
+            },
+        ]
     }
 
     fn permissions(&self) -> &'static [Permission] {

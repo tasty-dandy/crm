@@ -52,4 +52,15 @@ export default {
   addTo: (name: string) => `Ajouter : ${name}`,
   addRow: "Ajouter une ligne",
   addValue: "Ajouter une valeur",
+
+  /** Lists of types, such as those of the addresses. */
+  keepOneType: "Il faut garder au moins un type.",
+  archivedTypes: "Types archivés",
+  archivedTypesHelp: "Les fiches qui les utilisent les gardent.",
+  newType: "Nouveau type",
+  addType: "Ajouter le type",
+  typeNameHelp: "Le nouveau nom s'affiche partout où ce type est utilisé.",
+  unusedType: "Rien ne l'utilise.",
+  deleteType: "Supprimer le type",
+  deletedType: "Type supprimé",
 };

@@ -19,12 +19,6 @@ const SHAPES = {
       <path d="M4 7.5l8 6 8-6" />
     </>
   ),
-  mobile: (
-    <>
-      <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
-      <path d="M11 18h2" />
-    </>
-  ),
   sliders: (
     <>
       <path d="M4 8h9M19 8h1M4 16h1M11 16h9" />

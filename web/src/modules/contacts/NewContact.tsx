@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import type { ExtendedContact } from "../../api/types/ExtendedContact.ts";
 import type { NewContact as Body } from "../../api/types/NewContact.ts";
+import type { RecordType } from "../../api/types/RecordType.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
 import { useTenant } from "../../core/tenant.ts";
 import {
@@ -25,7 +26,18 @@ import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { activeOnly, type DraftObject, valuesOf } from "../schemas/values.ts";
-import { type ContactField, CONTACTS, INPUT_TYPES, jobTitleLabel } from "./kind.ts";
+import { typeOptions, useTypes } from "../schemas/typeLists.ts";
+import {
+  type Channel,
+  CHANNELS,
+  EMAILS,
+  emptyRow,
+  filledRows,
+  PHONES,
+  reachesOf,
+} from "./channels.ts";
+import { ReachInputs } from "./ReachInputs.tsx";
+import { type ContactField, CONTACTS, jobTitleLabel } from "./kind.ts";
 import { AccountPicker } from "./LinkDialogs.tsx";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -50,6 +62,10 @@ function Page({ account }: { account: Choice | null }) {
   usePageTitle(t.contacts.list.create);
   const { path } = useTenant();
   const schemas = useSchemas();
+  const emails = useTypes(EMAILS.types);
+  const phones = useTypes(PHONES.types);
+  const read = [schemas, emails, phones];
+  const error = read.map((query) => query.error).find(Boolean);
   const back = account ? path(`comptes/${account.id}`) : path("contacts");
   return (
     <div className="stack">
@@ -58,10 +74,18 @@ function Page({ account }: { account: Choice | null }) {
         <IconTile icon={CONTACTS.icon} color={CONTACTS.color} size="large" />
         <h1>{t.contacts.list.create}</h1>
       </div>
-      {schemas.data ? (
-        <Form schemas={schemas.data} from={account} back={back} />
-      ) : schemas.error ? (
-        <LoadFailure error={schemas.error} retry={() => void schemas.refetch()} />
+      {schemas.data && emails.data && phones.data ? (
+        <Form
+          schemas={schemas.data}
+          types={{ emails: emails.data, phones: phones.data }}
+          from={account}
+          back={back}
+        />
+      ) : error ? (
+        <LoadFailure
+          error={error}
+          retry={() => read.forEach((query) => query.error && void query.refetch())}
+        />
       ) : (
         <Loading />
       )}
@@ -69,26 +93,35 @@ function Page({ account }: { account: Choice | null }) {
   );
 }
 
-const EMPTY = { first_name: "", last_name: "", email: "", phone: "", mobile: "" };
+const EMPTY = { first_name: "", last_name: "" };
+
+type Types = Record<Channel["name"], RecordType[]>;
 
 function Form({
   schemas,
+  types,
   from,
   back,
 }: {
   schemas: SchemaDetail[];
+  types: Types;
   from: Choice | null;
   back: string;
 }) {
   const { tenant, api, can, path } = useTenant();
   const navigate = useNavigate();
   const [draft, setDraft] = useState<Record<ContactField, string>>(EMPTY);
+  const [reaches, setReaches] = useState(() => ({
+    emails: [emptyRow(typeOptions(types.emails)[0]?.value ?? "")],
+    phones: [emptyRow(typeOptions(types.phones)[0]?.value ?? "")],
+  }));
   const [account, setAccount] = useState(from);
   const [jobTitle, setJobTitle] = useState("");
   const [extended, setExtended] = useState<DraftObject>({});
   const required = activeOnly(propertiesOf(CONTACTS, schemas)).filter((field) => field.required);
   const unsaved = useUnsavedChanges(
     Object.values(draft).some(Boolean) ||
+      Object.values(reaches).some((rows) => filledRows(rows).length > 0) ||
       account?.id !== from?.id ||
       jobTitle !== "" ||
       Object.keys(extended).length > 0,
@@ -115,11 +148,10 @@ function Form({
           contact: {
             first_name: draft.first_name || null,
             last_name: draft.last_name,
-            email: draft.email || null,
-            phone: draft.phone || null,
-            mobile: draft.mobile || null,
             extended: valuesOf(required, extended, schemas),
           },
+          emails: reachesOf(reaches.emails),
+          phones: reachesOf(reaches.phones),
           account: account && { account_id: account.id, job_title: jobTitle || null },
         });
       }}
@@ -133,12 +165,21 @@ function Form({
         <TextInput
           key={key}
           label={CONTACTS.labels[key]}
-          type={INPUT_TYPES[key]}
           optional={!CONTACTS.required.includes(key)}
           required={CONTACTS.required.includes(key)}
           value={draft[key]}
           onChange={(value) => setDraft({ ...draft, [key]: value })}
           error={problemOf(create.error, key)}
+        />
+      ))}
+      {CHANNELS.map((channel) => (
+        <ReachInputs
+          key={channel.name}
+          channel={channel}
+          types={types[channel.name]}
+          rows={reaches[channel.name]}
+          onChange={(rows) => setReaches({ ...reaches, [channel.name]: rows })}
+          error={create.error}
         />
       ))}
       {can(readOf(ACCOUNTS)) && (

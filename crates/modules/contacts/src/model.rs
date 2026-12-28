@@ -1,10 +1,12 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::Result;
-use crm_kernel::text::{normalized_email, optional, required};
+use crm_kernel::text::{optional, required};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
+
+use crate::reach::{Reach, ReachInput};
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
@@ -12,9 +14,6 @@ pub struct Contact {
     pub id: Uuid,
     pub first_name: Option<String>,
     pub last_name: String,
-    pub email: Option<String>,
-    pub phone: Option<String>,
-    pub mobile: Option<String>,
     /// Incremented by each change, to detect concurrent edits.
     pub version: i32,
     pub created_at: DateTime<Utc>,
@@ -31,6 +30,20 @@ pub struct ExtendedContact {
     pub extended: Map<String, Value>,
 }
 
+/// Someone, and how to reach them.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct NewContact {
+    pub contact: ContactInput,
+    #[serde(default)]
+    pub emails: Vec<ReachInput>,
+    #[serde(default)]
+    pub phones: Vec<ReachInput>,
+    /// First account of the contact.
+    pub account: Option<LinkInput>,
+}
+
 /// An account someone works with.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
@@ -41,6 +54,18 @@ pub struct ContactAccount {
     pub job_title: Option<String>,
 }
 
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "ContactDetail")]
+pub struct Detail {
+    #[serde(flatten)]
+    pub contact: ExtendedContact,
+    /// In the order of their types, like the phones.
+    pub emails: Vec<Reach>,
+    pub phones: Vec<Reach>,
+    /// Empty for people who may not see accounts.
+    pub accounts: Vec<ContactAccount>,
+}
+
 /// Editable fields, as sent by the client.
 #[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -48,9 +73,6 @@ pub struct ContactAccount {
 pub struct ContactInput {
     pub first_name: Option<String>,
     pub last_name: String,
-    pub email: Option<String>,
-    pub phone: Option<String>,
-    pub mobile: Option<String>,
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
@@ -59,22 +81,13 @@ pub struct ContactInput {
 impl ContactInput {
     /// Whether saving this input would leave the contact's own fields as is.
     pub fn matches(&self, contact: &Contact) -> bool {
-        self.first_name == contact.first_name
-            && self.last_name == contact.last_name
-            && self.email == contact.email
-            && self.phone == contact.phone
-            && self.mobile == contact.mobile
+        self.first_name == contact.first_name && self.last_name == contact.last_name
     }
 
     pub fn validated(self) -> Result<Self> {
         Ok(Self {
             first_name: optional("first_name", self.first_name)?,
             last_name: required("last_name", self.last_name)?,
-            email: optional("email", self.email)?
-                .map(|email| normalized_email(&email))
-                .transpose()?,
-            phone: optional("phone", self.phone)?,
-            mobile: optional("mobile", self.mobile)?,
             extended: self.extended,
         })
     }

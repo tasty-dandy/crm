@@ -6,7 +6,6 @@
 //! Custom properties are defined in the `schemas` module; their values live in
 //! `accounts.account_extended_values`.
 
-mod address_types;
 mod model;
 mod reason;
 mod routes;
@@ -15,7 +14,7 @@ mod store;
 use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::{Db, Migration, Module, Permission};
-use crm_schemas::{Column, Table};
+use crm_schemas::{Column, Table, TypeList};
 
 pub use model::{Account, Status};
 pub use reason::Reason;
@@ -24,6 +23,14 @@ pub use store::{find, names};
 pub const READ: Permission = Permission::new("accounts.read");
 pub const WRITE: Permission = Permission::new("accounts.write");
 pub const ARCHIVE: Permission = Permission::new("accounts.archive");
+
+/// What addresses are used for.
+const ADDRESS_TYPES: TypeList = TypeList {
+    table: "accounts.address_types",
+    used_by: "accounts.addresses",
+    event: "address_type",
+    read: READ,
+};
 
 /// What tenants can extend with their own properties.
 pub const TABLE: Table = Table {

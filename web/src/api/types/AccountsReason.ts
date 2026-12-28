@@ -3,4 +3,4 @@
 /**
  * Why this module refuses something, besides [`crm_kernel::Reason`].
  */
-export type AccountsReason = { "reason": "unknown_member" } | { "reason": "unknown_account" } | { "reason": "group_in_itself" } | { "reason": "country_format" } | { "reason": "last_address_type" } | { "reason": "address_type_exists", name: string, archived: boolean, } | { "reason": "address_type_used" } | { "reason": "address_type_archived" } | { "reason": "unknown_address_type" };
+export type AccountsReason = { "reason": "unknown_member" } | { "reason": "unknown_account" } | { "reason": "group_in_itself" } | { "reason": "country_format" };

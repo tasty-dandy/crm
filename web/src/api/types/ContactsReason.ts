@@ -3,4 +3,4 @@
 /**
  * Why this module refuses something, besides [`crm_kernel::Reason`].
  */
-export type ContactsReason = { "reason": "already_linked" };
+export type ContactsReason = { "reason": "already_linked" } | { "reason": "already_there" };

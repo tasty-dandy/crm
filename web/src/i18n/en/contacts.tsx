@@ -58,5 +58,38 @@ const contacts: Texts["contacts"] = {
   accountAdded: "added an account",
   accountRemoved: "removed an account",
   jobTitleChanged: "changed the job title",
+
+  reach: "Contact details",
+  noReach: "No email or phone",
+  emails: {
+    label: "Email",
+    add: "Add an email",
+    edit: "Edit the email",
+    removing: "Remove this email?",
+    added: "added an email",
+    updated: "edited an email",
+    removed: "removed an email",
+  },
+  phones: {
+    label: "Phone",
+    add: "Add a phone",
+    edit: "Edit the phone",
+    removing: "Remove this phone?",
+    added: "added a phone",
+    updated: "edited a phone",
+    removed: "removed a phone",
+  },
+  emailTypes: {
+    title: "Email types",
+    help: "The choices offered for the email of a contact, in this order.",
+    example: "Example: Billing",
+  },
+  phoneTypes: {
+    title: "Phone types",
+    help: "The choices offered for the phone of a contact, in this order.",
+    example: "Example: Switchboard",
+  },
+  /** Fields that a contact had before its lists. */
+  former: { email: "Email", phone: "Phone", mobile: "Mobile" },
 };
 export default contacts;

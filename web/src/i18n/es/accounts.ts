@@ -60,25 +60,16 @@ const accounts: Texts["accounts"] = {
   country: "País",
   saveAddress: "Guardar la dirección",
   removingAddress: "¿Quitar esta dirección?",
-  staysInHistory: "Seguirá visible en el historial.",
   removeAddress: "Quitar la dirección",
   addressAdded: "ha añadido una dirección",
   addressUpdated: "ha modificado una dirección",
   addressRemoved: "ha quitado una dirección",
   statusChanged: "ha cambiado el estado",
 
-  addressTypes: "Tipos de dirección",
-  addressTypesHelp:
-    "Las opciones que se ofrecen al añadir una dirección a una cuenta, en este orden.",
-  keepOneType: "Debe quedar al menos un tipo.",
-  archivedTypes: "Tipos archivados",
-  archivedTypesHelp: "Las direcciones que los tienen los conservan.",
-  newType: "Nuevo tipo",
-  newTypeExample: "Ejemplo: Sede social",
-  addType: "Añadir el tipo",
-  typeNameHelp: "El nuevo nombre aparece en todas las direcciones de este tipo.",
-  typeUnused: "Ninguna dirección lo usa.",
-  deleteType: "Eliminar el tipo",
-  deletedType: "Tipo eliminado",
+  addressTypes: {
+    title: "Tipos de dirección",
+    help: "Las opciones que se ofrecen al añadir una dirección a una cuenta, en este orden.",
+    example: "Ejemplo: Sede social",
+  },
 };
 export default accounts;

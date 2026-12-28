@@ -110,12 +110,13 @@ export const reasons: ReasonTexts = {
   unknown_account: "Diese Firma gibt es nicht.",
   group_in_itself: "Eine Firma kann nicht zu ihrem eigenen Konzern gehören.",
   country_format: "Unbekanntes Land.",
-  last_address_type: "Mindestens ein Typ muss bleiben.",
-  address_type_exists: ({ name, archived }) =>
+  last_type: "Mindestens ein Typ muss bleiben.",
+  type_exists: ({ name, archived }) =>
     `Den Typ „${name}“ gibt es bereits.${archived ? " Er ist archiviert: Stellen Sie ihn wieder her." : ""}`,
-  address_type_used: "Adressen haben diesen Typ: Archivieren Sie ihn.",
-  address_type_archived: "Dieser Typ ist archiviert.",
-  unknown_address_type: "Diesen Adresstyp gibt es nicht.",
+  type_used: "Einträge verwenden diesen Typ: Archivieren Sie ihn.",
+  type_archived: "Dieser Typ ist archiviert.",
+  unknown_type: "Diesen Typ gibt es nicht.",
 
   already_linked: "Dieser Kontakt ist bereits mit dieser Firma verknüpft.",
+  already_there: "Dieser Kontakt hat sie bereits.",
 };

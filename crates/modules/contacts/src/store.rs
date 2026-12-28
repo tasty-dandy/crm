@@ -7,7 +7,10 @@ use serde::Deserialize;
 use serde_json::Map;
 use uuid::Uuid;
 
-use crate::model::{Contact, ContactAccount, ContactInput, ExtendedContact, LinkInput};
+use crate::model::{
+    Contact, ContactAccount, ContactInput, Detail, ExtendedContact, LinkInput, NewContact,
+};
+use crate::reach::{EMAILS, PHONES};
 use crate::{Reason, TABLE};
 
 pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Contact> {
@@ -16,6 +19,15 @@ pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Contact> {
         .fetch_optional(tx.conn())
         .await?
         .ok_or(Error::NotFound)
+}
+
+/// Makes the other changes of a contact wait until the end of the transaction.
+pub async fn lock(tx: &mut TenantTx, id: Uuid) -> Result<()> {
+    let found = sqlx::query("SELECT FROM contacts.contacts WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await?;
+    found.map(|_| ()).ok_or(Error::NotFound)
 }
 
 pub struct Filter {
@@ -32,10 +44,12 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Contact>, i
     const MATCHES: &str = r"FROM contacts.contacts c
          WHERE ($1::text IS NULL
                 OR strpos(lower(concat_ws(' ', first_name, last_name, first_name)), lower($1)) > 0
-                OR strpos(email, lower($1)) > 0
+                OR EXISTS (SELECT FROM contacts.emails e
+                           WHERE e.contact_id = c.id AND strpos(e.value, lower($1)) > 0)
                 OR ($1 ~ '^[0-9+(][0-9 .()/-]*[0-9]$'
-                    AND strpos(regexp_replace(concat_ws(' / ', phone, mobile), '[ .()-]', '', 'g'),
-                               regexp_replace($1, '[ .()/-]', '', 'g')) > 0))
+                    AND EXISTS (SELECT FROM contacts.phones p WHERE p.contact_id = c.id
+                        AND strpos(regexp_replace(p.value, '[ .()/-]', '', 'g'),
+                                   regexp_replace($1, '[ .()/-]', '', 'g')) > 0)))
            AND ($2::uuid IS NULL OR EXISTS (
                 SELECT FROM contacts.links l WHERE l.contact_id = c.id AND l.account_id = $2))
            AND (archived_at IS NOT NULL) = $3";
@@ -102,32 +116,26 @@ async fn named(tx: &mut TenantTx, links: Vec<Link>) -> Result<HashMap<Uuid, Vec<
     Ok(result)
 }
 
-/// `link` is the first account of the contact, if any.
-pub async fn create(
-    tx: &mut TenantTx,
-    input: ContactInput,
-    link: Option<LinkInput>,
-) -> Result<ExtendedContact> {
-    let input = input.validated()?;
+pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContact> {
+    let input = new.contact.validated()?;
     let id = Uuid::now_v7();
     let definition = TABLE.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
     let contact: Contact = sqlx::query_as(
-        "INSERT INTO contacts.contacts (id, first_name, last_name, email, phone, mobile)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING *",
+        "INSERT INTO contacts.contacts (id, first_name, last_name)
+         VALUES ($1, $2, $3) RETURNING *",
     )
     .bind(id)
     .bind(input.first_name)
     .bind(input.last_name)
-    .bind(input.email)
-    .bind(input.phone)
-    .bind(input.mobile)
     .fetch_one(tx.conn())
     .await?;
     TABLE
         .save(tx, id, definition.as_ref(), &extended, &Map::new())
         .await?;
-    if let Some(link) = link {
+    EMAILS.add_all(tx, id, new.emails).await?;
+    PHONES.add_all(tx, id, new.phones).await?;
+    if let Some(link) = new.account {
         insert_link(tx, id, link).await?;
     }
     events::record(tx, "contact.created", id).await?;
@@ -160,17 +168,14 @@ pub async fn update(
     // The version is checked again: someone else may have saved meanwhile.
     let contact: Contact = sqlx::query_as(
         "UPDATE contacts.contacts
-         SET first_name = $3, last_name = $4, email = $5, phone = $6, mobile = $7,
-             version = version + 1, updated_at = now()
+         SET first_name = $3, last_name = $4, version = version + 1,
+             updated_at = now()
          WHERE id = $1 AND version = $2 RETURNING *",
     )
     .bind(id)
     .bind(version)
     .bind(input.first_name)
     .bind(input.last_name)
-    .bind(input.email)
-    .bind(input.phone)
-    .bind(input.mobile)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(conflict)?;
@@ -211,19 +216,33 @@ pub async fn get_extended(tx: &mut TenantTx, id: Uuid) -> Result<ExtendedContact
     Ok(ExtendedContact { contact, extended })
 }
 
+/// What a contact had before its e-mails and phones had tables of their own.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Former {
+    email: Option<String>,
+    phone: Option<String>,
+    mobile: Option<String>,
+}
+
 /// The whole record as it was at a past time. Accounts bear their current name.
-pub async fn get_at(
-    tx: &mut TenantTx,
-    id: Uuid,
-    at: DateTime<Utc>,
-) -> Result<(ExtendedContact, Vec<ContactAccount>)> {
+pub async fn get_at(tx: &mut TenantTx, id: Uuid, at: DateTime<Utc>) -> Result<Detail> {
     let contact = history::row_at(tx, "contacts.contacts", id, at)
         .await?
         .ok_or(Error::NotFound)?;
     let extended = TABLE.read_at(tx, id, at).await?;
     let links = history::children_at(tx, "contacts.links", "contact_id", id, at).await?;
     let accounts = named(tx, links).await?.remove(&id).unwrap_or_default();
-    Ok((ExtendedContact { contact, extended }, accounts))
+    let former: Option<Former> = history::row_at(tx, "contacts.contacts", id, at).await?;
+    let former = former.unwrap_or_default();
+    let emails = vec![("work", former.email)];
+    let phones = vec![("mobile", former.mobile), ("landline", former.phone)];
+    Ok(Detail {
+        contact: ExtendedContact { contact, extended },
+        emails: EMAILS.at(tx, id, at, emails).await?,
+        phones: PHONES.at(tx, id, at, phones).await?,
+        accounts,
+    })
 }
 
 /// Links a contact to one more account.

@@ -5,9 +5,8 @@ use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
 use serde_json::Map;
 use uuid::Uuid;
 
-use crate::address_types;
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
-use crate::{Reason, Status, TABLE};
+use crate::{ADDRESS_TYPES, Reason, Status, TABLE};
 
 /// Reads an account of the current tenant, archived or not.
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Account>> {
@@ -264,7 +263,7 @@ pub async fn add_address(
 ) -> Result<Address> {
     let input = input.validated()?;
     get(tx, account_id).await?;
-    address_types::check(tx, &input.kind, None).await?;
+    ADDRESS_TYPES.check(tx, &input.kind, None).await?;
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.addresses
              (id, account_id, kind, line1, line2, postal_code, city, country)
@@ -299,7 +298,7 @@ pub async fn update_address(
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)?;
-    address_types::check(tx, &input.kind, Some(&current)).await?;
+    ADDRESS_TYPES.check(tx, &input.kind, Some(&current)).await?;
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.addresses
          SET kind = $3, line1 = $4, line2 = $5, postal_code = $6, city = $7, country = $8

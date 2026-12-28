@@ -98,11 +98,11 @@ export const TABLES = {
         "fr": "Comptes",
         "it": "Aziende"
       },
-      "email": {
-        "de": "E-Mail",
-        "en": "Email",
-        "es": "Correo electrónico",
-        "fr": "E-mail",
+      "emails": {
+        "de": "E-Mails",
+        "en": "Emails",
+        "es": "Correos electrónicos",
+        "fr": "E-mails",
         "it": "E-mail"
       },
       "first_name": {
@@ -126,19 +126,12 @@ export const TABLES = {
         "fr": "Nom",
         "it": "Cognome"
       },
-      "mobile": {
-        "de": "Mobil",
-        "en": "Mobile",
-        "es": "Móvil",
-        "fr": "Mobile",
-        "it": "Cellulare"
-      },
-      "phone": {
-        "de": "Telefon",
-        "en": "Phone",
-        "es": "Teléfono",
-        "fr": "Téléphone",
-        "it": "Telefono"
+      "phones": {
+        "de": "Telefonnummern",
+        "en": "Phones",
+        "es": "Teléfonos",
+        "fr": "Téléphones",
+        "it": "Telefoni"
       }
     },
     "names": {

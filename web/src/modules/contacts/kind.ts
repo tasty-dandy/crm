@@ -2,7 +2,7 @@ import { t } from "../../i18n/index.ts";
 import { columnNames } from "../../i18n/names.ts";
 import type { RecordKind } from "../records/kind.ts";
 
-const FIELDS = ["first_name", "last_name", "email", "phone", "mobile"] as const;
+const FIELDS = ["first_name", "last_name"] as const;
 export type ContactField = (typeof FIELDS)[number];
 
 export const CONTACTS: RecordKind<ContactField> = {
@@ -17,6 +17,9 @@ export const CONTACTS: RecordKind<ContactField> = {
     return columnNames("contacts", FIELDS);
   },
   required: ["last_name"],
+  get past() {
+    return t.contacts.former;
+  },
   get texts() {
     return t.contacts.kind;
   },
@@ -24,16 +27,6 @@ export const CONTACTS: RecordKind<ContactField> = {
 
 /** What someone does in an account. */
 export const jobTitleLabel = () => columnNames("contacts", ["job_title"]).job_title;
-
-/** Input types of its fields: a phone shows the right keyboard. */
-export const INPUT_TYPES: Record<ContactField, string> = {
-  first_name: "text",
-  last_name: "text",
-  // Checked by the server, which explains what is wrong.
-  email: "text",
-  phone: "tel",
-  mobile: "tel",
-};
 
 export function fullName({
   first_name,

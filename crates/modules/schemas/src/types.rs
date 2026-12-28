@@ -1,0 +1,360 @@
+//! Lists of types that each tenant makes its own: what an address is used
+//! for, where a phone rings... Everyone who sees the records reads them, only
+//! administrators change them.
+//!
+//! A module that wants one creates its table, with the columns `id`, `key`,
+//! `labels`, `position` and `archived_at`, declares its [`TypeList`], nests
+//! its routes, and calls [`TypeList::check`] before using a type.
+
+use std::collections::HashMap;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::{get, post, put};
+use axum::{Extension, Router};
+use chrono::{DateTime, Utc};
+use crm_kernel::culture::{self, Labels};
+use crm_kernel::http::{Json, Path};
+use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events};
+use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
+use sqlx::types::Json as Jsonb;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Reason;
+
+/// Only made of literals: they go in the queries.
+pub struct TypeList {
+    /// Full name of its table, e.g. `accounts.address_types`.
+    pub table: &'static str,
+    /// Full name of the table whose column `kind` holds the key of a type.
+    pub used_by: &'static str,
+    /// Start of the name of its events, e.g. `address_type`.
+    pub event: &'static str,
+    /// Needed to read the list.
+    pub read: Permission,
+}
+
+type List = Extension<&'static TypeList>;
+
+#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
+pub struct RecordType {
+    id: Uuid,
+    /// The `kind` of what has this type. Never changes.
+    key: String,
+    #[sqlx(json)]
+    labels: Labels,
+    position: i32,
+    archived_at: Option<DateTime<Utc>>,
+    /// Something has it: it can only be archived.
+    used: bool,
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RecordTypeInput {
+    labels: Labels,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Order {
+    types: Vec<Uuid>,
+}
+
+impl TypeList {
+    pub fn routes(&'static self) -> Router<Db> {
+        Router::new()
+            .route("/", get(list).post(add))
+            .route("/order", put(reorder))
+            .route("/{id}", put(rename).delete(delete))
+            .route("/{id}/archive", post(archive))
+            .route("/{id}/restore", post(restore))
+            .layer(Extension(self))
+    }
+
+    /// Checks that something can get this type, which cannot go until the end
+    /// of the transaction. `current` is the one it has: accepted even archived.
+    pub async fn check(&self, tx: &mut TenantTx, key: &str, current: Option<&str>) -> Result<()> {
+        let archived: Option<bool> = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT archived_at IS NOT NULL FROM {} WHERE key = $1 FOR SHARE",
+            self.table
+        )))
+        .bind(key)
+        .fetch_optional(tx.conn())
+        .await?;
+        match archived {
+            Some(false) => Ok(()),
+            Some(true) if current == Some(key) => Ok(()),
+            Some(true) => Err(Error::invalid(Reason::TypeArchived).on("kind")),
+            None => Err(Error::invalid(Reason::UnknownType).on("kind")),
+        }
+    }
+
+    /// Place of each type in the list, by key.
+    pub async fn positions(&self, tx: &mut TenantTx) -> Result<HashMap<String, i32>> {
+        let rows: Vec<(String, i32)> = sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT key, position FROM {}",
+            self.table
+        )))
+        .fetch_all(tx.conn())
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    async fn all(&self, tx: &mut TenantTx) -> Result<Vec<RecordType>> {
+        let Self { table, used_by, .. } = self;
+        Ok(sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT t.id, t.key, t.labels, t.position, t.archived_at,
+                    EXISTS (SELECT FROM {used_by} u
+                            WHERE u.tenant_id = t.tenant_id AND u.kind = t.key) AS used
+             FROM {table} t ORDER BY t.position, t.id"
+        )))
+        .fetch_all(tx.conn())
+        .await?)
+    }
+
+    /// The list, that nobody else changes until the end of the transaction.
+    async fn all_locked(&self, tx: &mut TenantTx) -> Result<Vec<RecordType>> {
+        // Never empty: there is always an active type.
+        sqlx::query(AssertSqlSafe(format!(
+            "SELECT FROM {} ORDER BY id FOR UPDATE",
+            self.table
+        )))
+        .execute(tx.conn())
+        .await?;
+        self.all(tx).await
+    }
+
+    async fn check_labels(
+        &self,
+        tx: &mut TenantTx,
+        labels: &Labels,
+        except: Option<Uuid>,
+    ) -> Result<()> {
+        let taken: Option<(String, String, bool)> = sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT language, theirs.value, archived_at IS NOT NULL
+             FROM {}, jsonb_each_text(labels) theirs (language, value)
+             JOIN jsonb_each_text($2) ours (language, value) USING (language)
+             WHERE id IS DISTINCT FROM $1
+                 AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
+             LIMIT 1",
+            self.table
+        )))
+        .bind(except)
+        .bind(Jsonb(labels))
+        .fetch_optional(tx.conn())
+        .await?;
+        match taken {
+            None => Ok(()),
+            Some((language, name, archived)) => {
+                let reason = Reason::TypeExists { name, archived };
+                Err(Error::conflict(reason).on(format!("labels.{language}")))
+            }
+        }
+    }
+
+    async fn record(&self, tx: &mut TenantTx, what: &str, id: Uuid) -> Result<()> {
+        events::record(tx, &format!("{}.{what}", self.event), id).await
+    }
+}
+
+fn find(types: &[RecordType], id: Uuid) -> Result<&RecordType> {
+    types.iter().find(|t| t.id == id).ok_or(Error::NotFound)
+}
+
+fn check_not_last(types: &[RecordType], id: Uuid) -> Result<()> {
+    if types.iter().any(|t| t.archived_at.is_none() && t.id != id) {
+        return Ok(());
+    }
+    Err(Error::conflict(Reason::LastType))
+}
+
+async fn list(
+    State(db): State<Db>,
+    Extension(list): List,
+    ctx: Context,
+) -> Result<Json<Vec<RecordType>>> {
+    let mut tx = db.begin(&ctx, list.read).await?;
+    Ok(Json(list.all(&mut tx).await?))
+}
+
+async fn add(
+    State(db): State<Db>,
+    Extension(list): List,
+    ctx: Context,
+    Json(input): Json<RecordTypeInput>,
+) -> Result<(StatusCode, Json<Vec<RecordType>>)> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let language = culture::reference(&mut tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    let types = list.all_locked(&mut tx).await?;
+    list.check_labels(&mut tx, &labels, None).await?;
+    let base: String = sqlx::query_scalar(
+        "SELECT COALESCE(NULLIF(btrim(regexp_replace(
+             schemas.plain_label($1), '[^a-z0-9]+', '_', 'g'), '_'), ''), 'type')",
+    )
+    .bind(labels.get(language))
+    .fetch_one(tx.conn())
+    .await?;
+    // Taken by a type renamed since.
+    let mut key = base.clone();
+    let mut n = 1;
+    while types.iter().any(|t| t.key == key) {
+        n += 1;
+        key = format!("{base}_{n}");
+    }
+    let id = Uuid::now_v7();
+    sqlx::query(AssertSqlSafe(format!(
+        "INSERT INTO {} (id, key, labels, position) VALUES ($1, $2, $3, $4)",
+        list.table
+    )))
+    .bind(id)
+    .bind(key)
+    .bind(Jsonb(labels))
+    .bind(types.iter().map(|t| t.position + 1).max().unwrap_or(0))
+    .execute(tx.conn())
+    .await?;
+    list.record(&mut tx, "added", id).await?;
+    let types = list.all(&mut tx).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(types)))
+}
+
+async fn rename(
+    State(db): State<Db>,
+    Extension(list): List,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<RecordTypeInput>,
+) -> Result<Json<Vec<RecordType>>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let language = culture::reference(&mut tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    find(&list.all_locked(&mut tx).await?, id)?;
+    list.check_labels(&mut tx, &labels, Some(id)).await?;
+    sqlx::query(AssertSqlSafe(format!(
+        "UPDATE {} SET labels = $2 WHERE id = $1",
+        list.table
+    )))
+    .bind(id)
+    .bind(Jsonb(labels))
+    .execute(tx.conn())
+    .await?;
+    list.record(&mut tx, "renamed", id).await?;
+    let types = list.all(&mut tx).await?;
+    tx.commit().await?;
+    Ok(Json(types))
+}
+
+/// Puts the active types in the given order.
+async fn reorder(
+    State(db): State<Db>,
+    Extension(list): List,
+    ctx: Context,
+    Json(order): Json<Order>,
+) -> Result<Json<Vec<RecordType>>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let types = list.all_locked(&mut tx).await?;
+    let active = types.iter().filter(|t| t.archived_at.is_none());
+    let mut expected: Vec<Uuid> = active.map(|t| t.id).collect();
+    let mut given = order.types.clone();
+    expected.sort();
+    given.sort();
+    if given != expected {
+        return Err(Error::conflict(Common::ListChanged));
+    }
+    sqlx::query(AssertSqlSafe(format!(
+        "UPDATE {} t SET position = o.position::int - 1
+         FROM unnest($1::uuid[]) WITH ORDINALITY o (id, position)
+         WHERE t.id = o.id AND t.position <> o.position - 1",
+        list.table
+    )))
+    .bind(&order.types)
+    .execute(tx.conn())
+    .await?;
+    let types = list.all(&mut tx).await?;
+    if let Some(first) = types.first() {
+        list.record(&mut tx, "reordered", first.id).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(types))
+}
+
+/// Deletes a type that nothing has.
+async fn delete(
+    State(db): State<Db>,
+    Extension(list): List,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<RecordType>>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    // Read after the lock: nobody can use the type from now on.
+    let types = list.all_locked(&mut tx).await?;
+    if find(&types, id)?.used {
+        return Err(Error::conflict(Reason::TypeUsed));
+    }
+    check_not_last(&types, id)?;
+    sqlx::query(AssertSqlSafe(format!(
+        "DELETE FROM {} WHERE id = $1",
+        list.table
+    )))
+    .bind(id)
+    .execute(tx.conn())
+    .await?;
+    list.record(&mut tx, "deleted", id).await?;
+    let types = list.all(&mut tx).await?;
+    tx.commit().await?;
+    Ok(Json(types))
+}
+
+async fn archive(
+    State(db): State<Db>,
+    Extension(list): List,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<RecordType>>> {
+    set_archived(db, list, ctx, id, true).await
+}
+
+async fn restore(
+    State(db): State<Db>,
+    Extension(list): List,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<RecordType>>> {
+    set_archived(db, list, ctx, id, false).await
+}
+
+async fn set_archived(
+    db: Db,
+    list: &TypeList,
+    ctx: Context,
+    id: Uuid,
+    archived: bool,
+) -> Result<Json<Vec<RecordType>>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let types = list.all_locked(&mut tx).await?;
+    if find(&types, id)?.archived_at.is_some() != archived {
+        if archived {
+            check_not_last(&types, id)?;
+        }
+        sqlx::query(AssertSqlSafe(format!(
+            "UPDATE {} SET archived_at = CASE WHEN $2 THEN now() END
+             WHERE id = $1",
+            list.table
+        )))
+        .bind(id)
+        .bind(archived)
+        .execute(tx.conn())
+        .await?;
+        let what = if archived { "archived" } else { "restored" };
+        list.record(&mut tx, what, id).await?;
+    }
+    let types = list.all(&mut tx).await?;
+    tx.commit().await?;
+    Ok(Json(types))
+}

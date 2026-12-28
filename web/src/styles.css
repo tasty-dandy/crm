@@ -112,6 +112,11 @@ a,
   justify-content: space-between;
   gap: 16px;
 }
+/* A long name wraps, rather than pushing its buttons to the next line. */
+.row.apart > .identity {
+  flex: 1 1 200px;
+  min-width: 0;
+}
 .columns {
   display: flex;
   flex-wrap: wrap;
@@ -291,6 +296,21 @@ legend {
   flex: 1;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+}
+/* The type, then the e-mail or the phone. */
+.reach-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.reach-row select {
+  flex: 1 1 130px;
+  width: auto;
+}
+.reach-row input {
+  flex: 3 1 190px;
+  width: auto;
   min-width: 0;
 }
 /* The button is beside the input, not over it: password managers put their own

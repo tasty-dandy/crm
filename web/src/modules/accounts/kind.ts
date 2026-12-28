@@ -2,6 +2,7 @@ import type { Status } from "../../api/types/Status.ts";
 import { t } from "../../i18n/index.ts";
 import { columnNames } from "../../i18n/names.ts";
 import type { RecordKind } from "../records/kind.ts";
+import type { TypeListKind } from "../schemas/typeLists.ts";
 
 export function statusOptions() {
   return (["prospect", "customer", "inactive"] satisfies Status[]).map((status) => ({
@@ -40,5 +41,14 @@ export const ACCOUNTS: RecordKind<AccountField> = {
   },
   get texts() {
     return t.accounts.kind;
+  },
+};
+
+/** What addresses are used for. */
+export const ADDRESS_TYPES: TypeListKind = {
+  record: ACCOUNTS.name,
+  path: "address-types",
+  get texts() {
+    return t.accounts.addressTypes;
   },
 };

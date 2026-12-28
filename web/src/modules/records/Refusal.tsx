@@ -5,7 +5,7 @@ import { ErrorNote } from "../../ui/controls.tsx";
 import type { RecordKind } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 import { messageOf } from "../../i18n/messages.ts";
-import { named } from "../../i18n/names.ts";
+import { columnName, named } from "../../i18n/names.ts";
 
 /** Why a record was not saved, naming the field to blame. */
 export function Refusal({
@@ -21,7 +21,9 @@ export function Refusal({
   if (!field) return <ErrorNote error={error} />;
   const key = /^extended\.(\w+)/.exec(field)?.[1];
   const property = fields.find((field) => field.key === key);
-  const label = property ? named(property.labels) : kind.labels[field];
+  // `emails[0].value`: something in a list.
+  const column = /^\w+/.exec(field)?.[0] ?? field;
+  const label = property ? named(property.labels) : columnName(kind.name, column);
   return (
     <p role="alert" className="banner alert">
       <span>

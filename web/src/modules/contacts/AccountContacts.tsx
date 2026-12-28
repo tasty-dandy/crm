@@ -10,7 +10,7 @@ import { useRecords } from "../records/queries.ts";
 import { LinkActions, LinkDialog } from "./ContactPage.tsx";
 import { CONTACTS, fullName } from "./kind.ts";
 import { AddLink, type LinkShown } from "./LinkDialogs.tsx";
-import { Mail, Phone } from "./Reach.tsx";
+import { ReachLines } from "./Reach.tsx";
 import { t } from "../../i18n/index.ts";
 import { tableName } from "../../i18n/names.ts";
 
@@ -54,7 +54,6 @@ function Contacts({ id, name, frozen }: SectionProps) {
             const contactName = fullName(contact);
             const jobTitle =
               contact.accounts.find(({ account_id }) => account_id === id)?.job_title ?? null;
-            const numbers = [contact.mobile, contact.phone].filter((number) => number !== null);
             return (
               <li key={contact.id} className="row apart">
                 <span className="identity">
@@ -63,10 +62,7 @@ function Contacts({ id, name, frozen }: SectionProps) {
                     <Link to={path(`contacts/${contact.id}`)}>{contactName}</Link>
                     <span className="muted">{jobTitle ?? t.contacts.noJobTitle}</span>
                     <span className="lines reach">
-                      {contact.email && <Mail address={contact.email} />}
-                      {numbers.map((number) => (
-                        <Phone key={number} number={number} />
-                      ))}
+                      <ReachLines {...contact} />
                     </span>
                   </span>
                 </span>
