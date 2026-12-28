@@ -140,6 +140,8 @@ test("going back in time, archiving and restoring", async ({ page, company }) =>
   await expect(dialog.getByLabel("Pays")).toHaveValue("FR");
   await dialog.getByLabel("Pays").selectOption("Suisse");
   await dialog.getByRole("button", { name: "Enregistrer l'adresse" }).click();
+  // Its list of countries also holds the one looked for below.
+  await expect(dialog).toBeHidden();
   await expect(page.getByText("Facturation, Nantes")).toBeVisible();
   await expect(page.getByText("Suisse", { exact: true })).toBeVisible();
   await expect(page.getByText("Secteur : Bar → Hôtel")).toBeVisible();
