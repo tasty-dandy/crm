@@ -76,7 +76,23 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await expect(page.getByLabel("Host")).toHaveValue("crm.invalid");
   await noOverflow(page);
   await page.getByLabel("Host").fill("localhost");
-  await page.getByLabel("Noms déjà utilisés").fill("doc, wiki");
+  const taken = page.getByRole("group", { name: "Noms déjà utilisés par d'autres sites" });
+  for (const name of ["Doc", "roles", "doc"]) {
+    await taken.getByLabel("Nom à ajouter").fill(name);
+    await taken.getByLabel("Nom à ajouter").press("Enter");
+  }
+  await expect(taken.getByRole("listitem")).toHaveCount(2);
+  await taken.getByRole("button", { name: "Retirer roles" }).click();
+  // Refused, without losing the list. A name typed but not added counts.
+  await taken.getByLabel("Nom à ajouter").fill("a_b");
+  await page.getByRole("button", { name: "Enregistrer" }).first().click();
+  await expect(taken.locator(".error")).toContainText("a_b");
+  await taken.getByRole("button", { name: "Retirer a_b" }).click();
+  await expect(taken.locator(".error")).toHaveCount(0);
+  await taken.getByLabel("Nom à ajouter").fill("wiki");
+  await taken.getByRole("button", { name: "Ajouter" }).click();
+  await expect(taken.getByRole("listitem")).toHaveText([/^doc/, /^wiki/]);
+  await noOverflow(page);
   await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
 

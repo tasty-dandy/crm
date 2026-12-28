@@ -100,6 +100,8 @@ const core: Texts["core"] = {
   noHostHelp: (general) =>
     `Común a todas las empresas. Sin host, su dirección es ${general}/norelia.`,
   reservedNames: "Nombres ya usados por otros sitios",
-  reservedNamesHelp: "Separados por comas. Ninguna empresa podrá usarlos.",
+  reservedNamesHelp: "Ninguna empresa podrá usarlos.",
+  newReservedName: "Nombre que añadir",
+  reservedNameExample: "Ejemplo: doc",
 };
 export default core;

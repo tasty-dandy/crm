@@ -20,6 +20,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { profileQuery } from "./queries.ts";
+import { ReservedNames, withTyped } from "./ReservedNames.tsx";
 import { Leave } from "./relay.tsx";
 import { AnySignIn } from "./SignIn.tsx";
 import { SignOutButton } from "./SignOutButton.tsx";
@@ -120,10 +121,12 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
   const queryClient = useQueryClient();
   const { site, update } = usePlace();
   const savedHost = saved.host ?? "";
-  const savedNames = saved.reserved_names.join(", ");
   const [host, setHost] = useState(savedHost);
-  const [names, setNames] = useState(savedNames);
-  const changed = host !== savedHost || names !== savedNames;
+  const [names, setNames] = useState(saved.reserved_names);
+  // Not added to the list yet. Saving adds it.
+  const [typed, setTyped] = useState("");
+  const wanted = withTyped(names, typed);
+  const changed = host !== savedHost || wanted.join() !== saved.reserved_names.join();
   const { dialog } = useUnsavedChanges(changed);
   const save = useAction({
     mutationFn: (body: SiteInput) =>
@@ -131,7 +134,8 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
     onSuccess: (kept) => {
       queryClient.setQueryData(["site-settings"], kept);
       setHost(kept.host ?? "");
-      setNames(kept.reserved_names.join(", "));
+      setNames(kept.reserved_names);
+      setTyped("");
       update(kept.host);
     },
   });
@@ -146,7 +150,11 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
       className="card stack form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (changed && !save.isPending) save.mutate({ host, reserved_names: names.split(",") });
+        if (changed && !save.isPending) {
+          setNames(wanted);
+          setTyped("");
+          save.mutate({ host, reserved_names: wanted });
+        }
       }}
     >
       {dialog}
@@ -162,15 +170,16 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
           example ? t.core.hostHelp(example) : t.core.noHostHelp(general)
         }
       />
-      <TextInput
-        label={t.core.reservedNames}
-        optional
-        autoCapitalize="none"
-        spellCheck={false}
-        value={names}
-        onChange={setNames}
+      <ReservedNames
+        names={names}
+        typed={typed}
+        onChange={(names, typed) => {
+          setNames(names);
+          setTyped(typed);
+          // It was about the former list.
+          if (problems.names) save.reset();
+        }}
         error={problems.names}
-        help={t.core.reservedNamesHelp}
       />
       {!problems.host && !problems.names && <ErrorNote error={save.error} />}
       {save.isSuccess && !changed && (
@@ -184,7 +193,8 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
           idle={!changed}
           onClick={() => {
             setHost(savedHost);
-            setNames(savedNames);
+            setNames(saved.reserved_names);
+            setTyped("");
             save.reset();
           }}
         >

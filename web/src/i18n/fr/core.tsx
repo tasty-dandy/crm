@@ -104,5 +104,7 @@ export default {
   noHostHelp: (general: string) =>
     `Commun à toutes les entreprises. Sans host, leur adresse est ${general}/norelia.`,
   reservedNames: "Noms déjà utilisés par d'autres sites",
-  reservedNamesHelp: "Séparés par des virgules. Aucune entreprise ne pourra les prendre.",
+  reservedNamesHelp: "Aucune entreprise ne pourra les prendre.",
+  newReservedName: "Nom à ajouter",
+  reservedNameExample: "Exemple : doc",
 };
