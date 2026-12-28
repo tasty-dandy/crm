@@ -24,6 +24,7 @@ import {
 } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { SERVERS_PAGE, serverQuery, serversQuery } from "./servers.ts";
+import { whole } from "./whole.ts";
 
 const POSTGRESQL_PORT = "5432";
 
@@ -59,9 +60,6 @@ export function EditServer() {
     <Loading />
   );
 }
-
-/** Zero if it is not a whole number: the server then says what it expects. */
-const whole = (typed: string) => (/^\d{1,9}$/.test(typed.trim()) ? Number(typed) : 0);
 
 function ServerForm({ known }: { known: DatabaseServer | null }) {
   const queryClient = useQueryClient();

@@ -47,6 +47,8 @@ const generalAddress = () => [
     { path: "/inscription", element: <SignUp /> },
     { path: "/administration", element: <Administration page="site" /> },
     { path: "/administration/pays", element: <Administration page="countries" /> },
+    { path: "/administration/comptes-clients", element: <Administration page="customers" /> },
+    { path: "/administration/comptes-clients/:id", element: <Administration page="customer" /> },
     { path: "/administration/serveurs", element: <Administration page="servers" /> },
     { path: "/administration/serveurs/nouveau", element: <Administration page="newServer" /> },
     { path: "/administration/serveurs/:id", element: <Administration page="server" /> },

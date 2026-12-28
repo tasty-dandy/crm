@@ -1,0 +1,232 @@
+//! Customer accounts, for whoever administers the CRM: what each one may use,
+//! and what it uses.
+
+use std::collections::HashMap;
+
+use axum::Router;
+use axum::extract::State;
+use axum::routing::{get, put};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use super::servers::{check_space, sizes_by_server};
+use super::sign_in::{Services, SignedIn};
+use super::site::check_right;
+use crate::http::{Json, Path};
+use crate::{Db, Error, Reason, Result};
+
+/// Far more than any customer has.
+const MAX_TENANTS: i64 = 1000;
+
+pub fn routes() -> Router<Services> {
+    Router::new()
+        .route("/customers", get(list))
+        .route("/customers/{id}", get(read))
+        .route("/customers/{id}/resources", put(allocate))
+}
+
+/// What a customer account may use for its tenants.
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
+struct Resources {
+    server_id: Uuid,
+    tenants: i32,
+    /// For all of them together, in billions of bytes.
+    space_gb: i32,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct CustomerAccount {
+    id: Uuid,
+    name: String,
+    /// Who created it.
+    creator: String,
+    /// Nobody checked that it is theirs.
+    creator_email: String,
+    created_at: DateTime<Utc>,
+    /// `None` as long as it waits for them.
+    resources: Option<Resources>,
+    tenants: usize,
+    /// Size of its databases, in bytes. `None` if one of their servers does
+    /// not answer.
+    #[ts(type = "number | null")]
+    used: Option<i64>,
+}
+
+/// A server that can be chosen for a customer account.
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
+struct ServerChoice {
+    id: Uuid,
+    name: String,
+    space_gb: Option<i32>,
+    /// What the other customer accounts were given, in billions of bytes.
+    #[ts(type = "number")]
+    allocated_gb: i64,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct CustomerContent {
+    customer: CustomerAccount,
+    servers: Vec<ServerChoice>,
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+struct ResourcesInput {
+    server_id: Uuid,
+    #[ts(type = "number")]
+    tenants: i64,
+    #[ts(type = "number")]
+    space_gb: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: Uuid,
+    name: String,
+    creator: String,
+    creator_email: String,
+    created_at: DateTime<Utc>,
+    server_id: Option<Uuid>,
+    tenants: Option<i32>,
+    space_gb: Option<i32>,
+}
+
+/// Those that wait for resources first, then the latest.
+async fn accounts(db: &Db, id: Option<Uuid>) -> Result<Vec<CustomerAccount>> {
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT c.id, c.name, u.name AS creator, u.email AS creator_email, c.created_at,
+                r.server_id, r.tenants, r.space_gb
+         FROM system.customers c
+             JOIN system.users u ON u.id = c.created_by
+             LEFT JOIN system.customer_resources r ON r.customer_id = c.id
+         WHERE $1 IS NULL OR c.id = $1
+         ORDER BY r.customer_id IS NOT NULL, c.created_at DESC, c.id",
+    )
+    .bind(id)
+    .fetch_all(db.system())
+    .await?;
+    let databases: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+        "SELECT customer_id, server_id, database_name FROM system.tenants
+         WHERE customer_id IS NOT NULL AND ($1 IS NULL OR customer_id = $1)",
+    )
+    .bind(id)
+    .fetch_all(db.system())
+    .await?;
+    let mut by_server: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for (_, server, name) in &databases {
+        by_server.entry(*server).or_default().push(name.clone());
+    }
+    let sizes = sizes_by_server(db, by_server).await?;
+    let mut uses: HashMap<Uuid, (usize, Option<i64>)> = HashMap::new();
+    for (customer, server, name) in databases {
+        let (tenants, used) = uses.entry(customer).or_insert((0, Some(0)));
+        *tenants += 1;
+        // A database that is not made yet takes no room.
+        let size = sizes[&server]
+            .as_ref()
+            .map(|sizes| sizes.get(&name).copied().unwrap_or(0));
+        *used = used.zip(size).map(|(used, size)| used + size);
+    }
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let (tenants, used) = uses.remove(&row.id).unwrap_or((0, Some(0)));
+            CustomerAccount {
+                id: row.id,
+                name: row.name,
+                creator: row.creator,
+                creator_email: row.creator_email,
+                created_at: row.created_at,
+                resources: (|| {
+                    Some(Resources {
+                        server_id: row.server_id?,
+                        tenants: row.tenants?,
+                        space_gb: row.space_gb?,
+                    })
+                })(),
+                tenants,
+                used,
+            }
+        })
+        .collect())
+}
+
+async fn content(db: &Db, id: Uuid) -> Result<CustomerContent> {
+    let customer = accounts(db, Some(id)).await?.pop();
+    Ok(CustomerContent {
+        customer: customer.ok_or(Error::NotFound)?,
+        servers: sqlx::query_as(
+            "SELECT s.id, s.name, s.space_gb, COALESCE(sum(r.space_gb), 0) AS allocated_gb
+             FROM system.servers s
+                 LEFT JOIN system.customer_resources r
+                     ON r.server_id = s.id AND r.customer_id <> $1
+             GROUP BY s.id ORDER BY s.host IS NOT NULL, lower(s.name)",
+        )
+        .bind(id)
+        .fetch_all(db.system())
+        .await?,
+    })
+}
+
+async fn list(State(db): State<Db>, signed_in: SignedIn) -> Result<Json<Vec<CustomerAccount>>> {
+    check_right(&signed_in)?;
+    Ok(Json(accounts(&db, None).await?))
+}
+
+async fn read(
+    State(db): State<Db>,
+    signed_in: SignedIn,
+    Path(id): Path<Uuid>,
+) -> Result<Json<CustomerContent>> {
+    check_right(&signed_in)?;
+    Ok(Json(content(&db, id).await?))
+}
+
+/// Accepts more than the room of the server, and less than what is used: the
+/// screen warns, and the person decides.
+async fn allocate(
+    State(db): State<Db>,
+    signed_in: SignedIn,
+    Path(id): Path<Uuid>,
+    Json(input): Json<ResourcesInput>,
+) -> Result<Json<CustomerContent>> {
+    check_right(&signed_in)?;
+    let tenants = Some(input.tenants).filter(|n| (1..=MAX_TENANTS).contains(n));
+    let tenants = tenants.and_then(|n| i32::try_from(n).ok()).ok_or_else(|| {
+        let max = MAX_TENANTS;
+        Error::invalid(Reason::OutOfRange { min: 1, max }).on("tenants")
+    })?;
+    let space_gb = check_space(input.space_gb)?;
+    let allocated = sqlx::query(
+        "INSERT INTO system.customer_resources (customer_id, server_id, tenants, space_gb)
+         SELECT id, $2, $3, $4 FROM system.customers WHERE id = $1
+         ON CONFLICT (customer_id) DO UPDATE
+         SET server_id = excluded.server_id, tenants = excluded.tenants,
+             space_gb = excluded.space_gb",
+    )
+    .bind(id)
+    .bind(input.server_id)
+    .bind(tenants)
+    .bind(space_gb)
+    .execute(db.system())
+    .await
+    .map_err(|error| match error.as_database_error() {
+        Some(database) if database.is_foreign_key_violation() => {
+            Error::conflict(Reason::ServerGone).on("server_id")
+        }
+        _ => error.into(),
+    })?;
+    if allocated.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    let user_id = signed_in.user.id;
+    let server_id = input.server_id;
+    tracing::info!(customer_id = %id, %user_id, %server_id, tenants, space_gb, "resources given");
+    Ok(Json(content(&db, id).await?))
+}

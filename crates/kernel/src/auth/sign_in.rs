@@ -19,8 +19,8 @@ use super::new_tenant::{UnfinishedTenant, unfinished};
 use super::oidc::Oidc;
 use super::sign_up::Customer;
 use super::{
-    Context, Permission, external, handoff, hash_secret, new_secret, new_tenant, objects, password,
-    servers, sign_up, site,
+    Context, Permission, customers, external, handoff, hash_secret, new_secret, new_tenant,
+    objects, password, servers, sign_up, site,
 };
 use crate::culture::Culture;
 use crate::db::SystemTx;
@@ -61,6 +61,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .route("/handoff", post(handoff::give))
         .route("/handoff/open", post(handoff::receive))
         .merge(servers::routes())
+        .merge(customers::routes())
         .merge(sign_up::routes())
         .with_state(Services { db, oidc })
 }

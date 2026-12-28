@@ -15,6 +15,10 @@ space_gb: number | null,
  */
 used: number | null, databases: number, 
 /**
+ * What customer accounts were given there, in billions of bytes.
+ */
+allocated_gb: number, 
+/**
  * Since when it was found not to answer.
  */
 unreachable_since: string | null, };

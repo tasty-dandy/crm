@@ -101,6 +101,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
 | `GET /api/auth/site` | Host commun et adresse générale, sans jeton |
 | `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Un host pas encore prêt est rendu dans `waiting_host`, avec ce qui manque dans `obstacle`. Demande le droit de créer des entreprises |
+| `GET /api/auth/customers`, `GET …/{id}` | Les comptes clients : qui les a créés, leurs ressources (`resources`, vide tant qu'ils attendent) et ce qu'ils utilisent. Demande le droit de créer des entreprises |
+| `PUT /api/auth/customers/{id}/resources` | Attribuer des ressources : `server_id`, `tenants` (nombre d'entreprises) et `space_gb` (pour toutes ensemble). Dépasser la capacité du serveur, ou descendre sous ce qui est utilisé, est accepté : c'est l'écran qui prévient |
 | `GET`, `POST /api/auth/servers`, `GET`, `PUT`, `DELETE …/{id}` | Serveurs de bases : `name`, `space_gb` (espace réservé au CRM) et `login` (`host`, `port`, `username`, `password`). Le mot de passe n'est jamais rendu. Un serveur qui contient des bases ne se retire pas. Demande le droit de créer des entreprises |
 | `POST /api/auth/servers/test`, `POST …/{id}/test` | Essayer une connexion sans l'enregistrer, ou celle qui est enregistrée |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |

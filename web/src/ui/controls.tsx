@@ -50,10 +50,15 @@ export function Button({ primary, locked, busy, idle, onClick, className, ...res
   );
 }
 
-export function LinkButton({ to, children, ...props }: Look & { to: string; children: ReactNode }) {
+export function LinkButton({
+  to,
+  children,
+  "aria-label": label,
+  ...props
+}: Look & { to: string; children: ReactNode; "aria-label"?: string }) {
   if (props.locked) return <Button locked>{children}</Button>;
   return (
-    <Link className={look(props)} to={to}>
+    <Link className={look(props)} to={to} aria-label={label}>
       {children}
     </Link>
   );
@@ -204,6 +209,44 @@ export function Checkbox({
       />
       {label}
     </label>
+  );
+}
+
+/** One choice among a few, all in sight. */
+export function Radios<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+  error,
+}: {
+  label: string;
+  value: T | null;
+  onChange: (value: T) => void;
+  options: { value: T; label: ReactNode }[];
+  error?: string | null;
+}) {
+  const name = useId();
+  return (
+    <fieldset className="stack tight" aria-describedby={error ? `${name}-error` : undefined}>
+      <legend>{label}</legend>
+      {options.map((option) => (
+        <label key={option.value} className="checkbox">
+          <input
+            type="radio"
+            name={name}
+            checked={option.value === value}
+            onChange={() => onChange(option.value)}
+          />
+          {option.label}
+        </label>
+      ))}
+      {error && (
+        <span id={`${name}-error`} className="error">
+          {error}
+        </span>
+      )}
+    </fieldset>
   );
 }
 

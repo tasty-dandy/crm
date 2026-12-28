@@ -20,6 +20,9 @@ import {
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
 import { Countries } from "./Countries.tsx";
+import { CustomerPage } from "./CustomerPage.tsx";
+import { Customers } from "./Customers.tsx";
+import { CUSTOMERS_PAGE } from "./customers.ts";
 import { Entrance } from "./Entrance.tsx";
 import { profileQuery } from "./queries.ts";
 import { ReservedNames, withTyped } from "./ReservedNames.tsx";
@@ -35,6 +38,8 @@ import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 
 const PAGES = {
+  customers: <Customers />,
+  customer: <CustomerPage />,
   site: <SiteAddress />,
   countries: <Countries />,
   servers: <Servers />,
@@ -102,6 +107,10 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
           >
             <IconTile icon="database" color="orange" />
             {t.servers.title}
+          </Link>
+          <Link to={CUSTOMERS_PAGE} aria-current={here("customers", "customer")}>
+            <IconTile icon="building" color="purple" />
+            {t.customers.title}
           </Link>
           <Link to="/administration" aria-current={here("site")}>
             <IconTile icon="globe" color="teal" />

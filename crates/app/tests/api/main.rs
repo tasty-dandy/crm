@@ -7,6 +7,7 @@ mod contacts;
 mod countries;
 mod creations;
 mod cultures;
+mod customers;
 mod databases;
 mod events;
 mod history;

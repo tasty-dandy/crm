@@ -4,7 +4,7 @@ import type { DatabaseServer } from "../api/types/DatabaseServer.ts";
 import type { ServerContent } from "../api/types/ServerContent.ts";
 
 export const SERVERS_PAGE = "/administration/serveurs";
-const GIGABYTE = 1e9;
+export const GIGABYTE = 1e9;
 
 export const serversQuery = queryOptions({
   queryKey: ["servers"],

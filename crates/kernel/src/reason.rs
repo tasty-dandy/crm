@@ -120,6 +120,12 @@ pub enum Reason {
     ServerInUse {
         count: usize,
     },
+    /// `count` customer accounts are to put their tenants there.
+    ServerAllocated {
+        count: i64,
+    },
+    /// Someone removed the server meanwhile.
+    ServerGone,
     /// `count` databases of tenants are not at the new address.
     ServerLacksDatabases {
         count: usize,
