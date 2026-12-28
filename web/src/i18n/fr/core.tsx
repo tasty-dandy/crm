@@ -35,6 +35,27 @@ export default {
   createAccount: "Créer mon compte",
   goToSignIn: "Aller à la connexion",
 
+  newHere: "Pas encore d'accès ?",
+  signUpLink: "S'inscrire",
+  signUp: "Créer votre accès",
+  signUpIntro: "Vous créerez ensuite votre compte client.",
+  signUpAction: "Créer mon accès",
+  alreadySignedUp: "J'ai déjà un accès",
+  helloNewCustomer: (name: string) => `Bonjour ${name}, créez votre compte client`,
+  newCustomerIntro: "Il regroupera vos entreprises.",
+  customerName: "Nom du compte client",
+  createCustomer: "Créer le compte client",
+  expectingTenant:
+    "Vous deviez rejoindre une entreprise ? Demandez une invitation à son administrateur.",
+  inPreparation: "En préparation",
+  customerCreated:
+    "Votre compte client est créé. Un administrateur du CRM doit maintenant lui donner un serveur et de l'espace.",
+  comeBackLater: "Revenez ici ensuite : vous pourrez créer votre première entreprise.",
+  signUps: "Inscriptions",
+  validateEmails: "Valider les adresses e-mail",
+  validateEmailsLocked:
+    "Pas encore disponible : le CRM n'envoie pas d'e-mails. En attendant, toute personne qui s'inscrit entre sans que son adresse soit vérifiée.",
+
   invitation: "Invitation",
   invitationIntro: "Rejoignez votre équipe dans le CRM.",
   askNewLink: "Demandez un nouveau lien à la personne qui vous a invité.",

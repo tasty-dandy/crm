@@ -17,9 +17,10 @@ use super::access::{bearer, begin_reading, check_access, grant, has_access, no_a
 use super::external::SignInPage;
 use super::new_tenant::{UnfinishedTenant, unfinished};
 use super::oidc::Oidc;
+use super::sign_up::Customer;
 use super::{
     Context, Permission, external, handoff, hash_secret, new_secret, new_tenant, objects, password,
-    site,
+    sign_up, site,
 };
 use crate::culture::Culture;
 use crate::db::SystemTx;
@@ -59,6 +60,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         )
         .route("/handoff", post(handoff::give))
         .route("/handoff/open", post(handoff::receive))
+        .merge(sign_up::routes())
         .with_state(Services { db, oidc })
 }
 
@@ -103,6 +105,14 @@ impl SignedIn {
     pub fn check_tenant(&self, tenant_id: Uuid) -> Result<()> {
         check_session_tenant(self.tenant_id, tenant_id)
     }
+
+    /// Refuses a session opened by a provider: it only vouches for its tenant.
+    pub fn check_whole(&self) -> Result<()> {
+        match self.tenant_id {
+            Some(_) => Err(Error::forbidden(Reason::SingleTenantSession)),
+            None => Ok(()),
+        }
+    }
 }
 
 pub fn check_session_tenant(session: Option<Uuid>, requested: Uuid) -> Result<()> {
@@ -145,6 +155,9 @@ pub struct Profile {
     tenants: Vec<Tenant>,
     /// Those that the person is creating.
     creations: Vec<UnfinishedTenant>,
+    /// Those that the person administers. Nothing in a session opened by a
+    /// provider, which only concerns its tenant.
+    customers: Option<Vec<Customer>>,
     can_create_tenants: bool,
 }
 
@@ -187,11 +200,16 @@ pub async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile>
     .fetch_one(&mut *tx)
     .await?;
     drop(tx);
+    let customers = match only {
+        Some(_) => None,
+        None => Some(sign_up::customers(db, user.id).await?),
+    };
     creations.retain(|creation| !tenants.iter().any(|open: &Tenant| open.id == creation.id));
     Ok(Profile {
         user,
         tenants,
         creations,
+        customers,
         can_create_tenants,
     })
 }

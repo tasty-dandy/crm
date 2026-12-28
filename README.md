@@ -89,6 +89,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 |---|---|
 | `GET /api/auth/setup` | Savoir si le CRM est vide, sans jeton : `needed` |
 | `POST /api/auth/setup` | Créer le premier compte, une seule fois. Il a le droit de créer des entreprises : `name`, `email`, `password`. Répond comme la connexion |
+| `POST /api/auth/sign-up` | S'inscrire, sans jeton : `name`, `email`, `password`. L'accès créé n'ouvre aucune entreprise. Répond comme la connexion |
+| `POST /api/auth/customers` | Créer son compte client, un par personne : `name`. La personne en devient l'administrateur. Répond comme `GET /api/auth/me`, où il est dans `customers` |
 | `POST /api/auth/tenants` | Créer une entreprise : `name`, et sa langue de référence (`culture`, `fr-FR` par défaut). Demande le droit de créer des entreprises. La personne en devient l'administrateur. Répond comme `GET /api/auth/me` : l'entreprise est dans `tenants`, ou dans `creations` si elle n'est pas finie |
 | `POST /api/auth/creations/{entreprise}/retry` | Réessayer une création échouée (`failure` : `unreachable` ou `unexpected`). Réservé à la personne qui l'a demandée |
 | `DELETE /api/auth/creations/{entreprise}` | Abandonner une création échouée : sa base est supprimée et son nom court libéré |
@@ -112,7 +114,9 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 
 - Seuls les administrateurs gèrent les membres et les rôles. Il en reste toujours au moins un.
 - Un changement de rôle ou un retrait d'accès prend effet immédiatement.
-- Après 10 mots de passe faux en 15 minutes, l'adresse est bloquée jusqu'à la fin de ce délai.
+- Après 10 mots de passe faux en 15 minutes, l'adresse e-mail est bloquée jusqu'à la fin de ce délai.
+- Après 10 inscriptions en 15 minutes depuis la même adresse réseau, les suivantes sont refusées jusqu'à la fin de ce délai. Derrière un proxy, `CRM_CLIENT_ADDRESS_HEADER` donne l'en-tête où il écrit l'adresse du visiteur (`CF-Connecting-IP` pour Cloudflare) : sans lui, tous les visiteurs comptent ensemble. Sans proxy, ne pas le régler : chacun pourrait l'écrire.
+- L'adresse e-mail d'une personne qui s'inscrit n'est pas vérifiée. Elle ne donne donc aucun droit : une invitation demande toujours son lien.
 
 ### Connexion avec un service externe (OpenID Connect)
 

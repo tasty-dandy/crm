@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 import { request } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import { openSession } from "../api/session.ts";
@@ -16,9 +17,10 @@ import { t } from "../i18n/index.ts";
 /** Remembers the session and who opened it. */
 export function useOpenSession() {
   const queryClient = useQueryClient();
-  return ({ token, user, tenants, creations, can_create_tenants }: NewSession) => {
+  return (session: NewSession) => {
+    const { token, expires_at: _, ...profile } = session;
     queryClient.clear();
-    queryClient.setQueryData(profileQuery.queryKey, { user, tenants, creations, can_create_tenants });
+    queryClient.setQueryData(profileQuery.queryKey, profile);
     openSession(token);
   };
 }
@@ -64,6 +66,9 @@ export function AnySignIn() {
     <Entrance title={t.core.welcome} intro={t.core.signInIntro}>
       <div className="stack tight">
         <PasswordSignIn />
+        <p>
+          {t.core.newHere} <Link to="/inscription">{t.core.signUpLink}</Link>
+        </p>
         <p className="muted">{t.core.otherServices}</p>
         <LostPassword />
       </div>

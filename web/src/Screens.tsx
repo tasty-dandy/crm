@@ -8,6 +8,7 @@ import { Invitation } from "./core/Invitation.tsx";
 import { Objects } from "./core/Objects.tsx";
 import { ProviderReturn } from "./core/oidc.tsx";
 import { Relay } from "./core/relay.tsx";
+import { SignUp } from "./core/SignUp.tsx";
 import { usePlace } from "./core/site.ts";
 import { TenantSettings } from "./core/TenantSettings.tsx";
 import { FirstPage, TenantShell, UnknownPage } from "./core/TenantShell.tsx";
@@ -43,6 +44,7 @@ const generalAddress = () => [
     ...everywhere,
     { path: "/", element: <Home /> },
     { path: "/connexion", element: <Home /> },
+    { path: "/inscription", element: <SignUp /> },
     { path: "/administration", element: <Administration page="site" /> },
     { path: "/administration/pays", element: <Administration page="countries" /> },
   ]),

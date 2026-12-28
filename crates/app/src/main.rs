@@ -2,6 +2,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use axum::http::HeaderName;
 use clap::{Parser, Subcommand};
 use crm_kernel::auth::{self, Oidc, OidcConfig};
 use crm_kernel::culture::Culture;
@@ -39,6 +40,10 @@ enum Command {
         /// Autorise les services de connexion situés sur le réseau interne
         #[arg(long, env = "CRM_OIDC_ALLOW_PRIVATE_NETWORK")]
         oidc_allow_private_network: bool,
+        /// En-tête où le proxy placé devant le CRM écrit l'adresse du visiteur,
+        /// par exemple CF-Connecting-IP. À ne régler que derrière un proxy
+        #[arg(long, env = "CRM_CLIENT_ADDRESS_HEADER")]
+        client_address_header: Option<HeaderName>,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant {
@@ -94,6 +99,7 @@ async fn main() -> anyhow::Result<()> {
             public_url,
             secret_key,
             oidc_allow_private_network,
+            client_address_header,
         } => {
             let oidc = match public_url.zip(secret_key) {
                 Some((public_url, secret_key)) => Oidc::new(OidcConfig {
@@ -110,7 +116,10 @@ async fn main() -> anyhow::Result<()> {
             let oidc = Arc::new(oidc);
             let creations = tokio::spawn(auth::keep_finishing_creations(db.clone()));
             let host = tokio::spawn(auth::keep_checking_host(db.clone(), oidc.clone()));
-            axum::serve(listener, crm_app::router(&registry, db, oidc))
+            let router = crm_app::router(&registry, db, oidc);
+            let router = auth::with_client_address(router, client_address_header);
+            let service = router.into_make_service_with_connect_info::<SocketAddr>();
+            axum::serve(listener, service)
                 .with_graceful_shutdown(shutdown())
                 .await?;
             // Half-way, the next program takes over.

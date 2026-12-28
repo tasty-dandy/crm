@@ -22,7 +22,7 @@ pub fn routes(db: Db) -> Router {
         .with_state(db)
 }
 
-async fn is_needed(executor: impl PgExecutor<'_>) -> Result<bool> {
+pub async fn is_needed(executor: impl PgExecutor<'_>) -> Result<bool> {
     Ok(sqlx::query_scalar(
         "SELECT NOT EXISTS (SELECT FROM system.tenants)
             AND NOT EXISTS (SELECT FROM system.users)",
@@ -50,27 +50,32 @@ async fn state(State(db): State<Db>) -> Result<Json<SetupState>> {
 
 #[derive(Deserialize, TS)]
 #[ts(export)]
-struct FirstAccount {
+pub struct NewAccount {
     name: String,
     email: String,
     password: String,
 }
 
+impl NewAccount {
+    /// Returns the person and their password.
+    pub fn check(self) -> Result<(User, String)> {
+        let user = User {
+            id: Uuid::now_v7(),
+            name: required("name", self.name)?,
+            email: normalized_email(&self.email)?,
+        };
+        password::check_strength(&self.password)?;
+        Ok((user, self.password))
+    }
+}
+
 /// Creates the first account, allowed to create tenants, and signs it in.
-async fn install(
-    State(db): State<Db>,
-    Json(input): Json<FirstAccount>,
-) -> Result<Json<NewSession>> {
+async fn install(State(db): State<Db>, Json(input): Json<NewAccount>) -> Result<Json<NewSession>> {
     if !is_needed(db.system()).await? {
         return Err(already_installed());
     }
-    let user = User {
-        id: Uuid::now_v7(),
-        name: required("name", input.name)?,
-        email: normalized_email(&input.email)?,
-    };
-    password::check_strength(&input.password)?;
-    let hash = password::hash(&input.password).await?;
+    let (user, password) = input.check()?;
+    let hash = password::hash(&password).await?;
 
     let mut tx = db.system().begin().await?;
     // Two people may install at once, or one from the command line: nobody

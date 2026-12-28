@@ -30,6 +30,8 @@ services:
       DATABASE_URL: postgres://crm:${CRM_DATABASE_PASSWORD:?à poser dans le .env}@postgres:5432/crm
       CRM_PUBLIC_URL: ${PUBLIC_URL:?à poser dans le .env}
       CRM_SECRET_KEY: ${SECRET_KEY:?à poser dans le .env}
+      # Dev et uat sont toujours derrière Cloudflare, qui y écrit l'adresse du visiteur.
+      CRM_CLIENT_ADDRESS_HEADER: CF-Connecting-IP
     ports:
       - "${APP_PORT:?à poser dans le .env}:3000"
 

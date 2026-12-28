@@ -14,6 +14,7 @@ mod industries;
 mod oidc;
 mod schemas;
 mod setup;
+mod sign_up;
 mod site;
 mod users;
 mod web;

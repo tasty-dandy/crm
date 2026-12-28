@@ -6,6 +6,7 @@
 //! Other software uses API tokens, which belong to a single tenant.
 
 mod access;
+mod client_address;
 mod external;
 mod handoff;
 mod members;
@@ -17,12 +18,14 @@ mod password;
 mod providers;
 mod setup;
 mod sign_in;
+mod sign_up;
 mod site;
 mod tenant;
 mod tenant_database;
 
 pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
+pub use client_address::{ClientAddress, with_client_address};
 pub use members::is_active_member;
 pub(crate) use members::routes as member_routes;
 pub use new_tenant::{NewTenant, finish_creations, keep_finishing_creations};

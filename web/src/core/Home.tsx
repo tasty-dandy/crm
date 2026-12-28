@@ -7,6 +7,7 @@ import { Button, LoadFailure, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
+import { NewCustomer } from "./NewCustomer.tsx";
 import { NewTenant } from "./NewTenant.tsx";
 import { accessQuery, profileQuery, setupQuery } from "./queries.ts";
 import { Setup } from "./Setup.tsx";
@@ -76,10 +77,33 @@ function TenantChoice() {
     );
   }
   if (!profile.data) return null;
-  const { user, tenants, creations, can_create_tenants } = profile.data;
+  const { user, tenants, creations, customers, can_create_tenants } = profile.data;
   const inProgress = goesOn(profile.data);
   if (tenants.length === 1 && creations.length === 0 && !asked) {
     return <Navigate to={`/${tenants[0]!.slug}`} replace />;
+  }
+  const firstName = user.name.split(" ")[0]!;
+  if (nothing && !can_create_tenants && customers) {
+    const [customer] = customers;
+    return customer ? (
+      <Entrance title={customer.name} intro={t.core.newCustomerIntro}>
+        <div className="stack">
+          <p>
+            <span className="chip prospect">{t.core.inPreparation}</span>
+          </p>
+          <p>{t.core.customerCreated}</p>
+          <p>{t.core.comeBackLater}</p>
+          <SignOutButton />
+        </div>
+      </Entrance>
+    ) : (
+      <Entrance title={t.core.helloNewCustomer(firstName)} intro={t.core.newCustomerIntro}>
+        <div className="stack">
+          <NewCustomer />
+          <SignOutButton />
+        </div>
+      </Entrance>
+    );
   }
   const intro =
     tenants.length > 1
@@ -92,7 +116,7 @@ function TenantChoice() {
             ? t.core.firstTenant
             : t.core.noTenant;
   return (
-    <Entrance title={t.core.hello(user.name.split(" ")[0]!)} intro={intro}>
+    <Entrance title={t.core.hello(firstName)} intro={intro}>
       <div className="stack">
         {!nothing && (
           <>

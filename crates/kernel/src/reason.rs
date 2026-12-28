@@ -57,6 +57,8 @@ pub enum Reason {
     UnknownCountry,
 
     AlreadyInstalled,
+    /// The administrator of the CRM comes first.
+    NotInstalled,
     PasswordLength {
         min: usize,
         max: usize,
@@ -66,6 +68,10 @@ pub enum Reason {
     InvalidInvitation,
     AlreadyJoined,
     AccountExists,
+    /// Someone signs up with the address of an account.
+    EmailTaken,
+    /// One customer account for each person.
+    CustomerExists,
 
     ProvidersDisabled,
     UnknownProvider,

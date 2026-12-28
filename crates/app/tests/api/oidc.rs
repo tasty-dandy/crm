@@ -341,6 +341,7 @@ async fn a_provider_only_opens_its_tenant(pool: PgPool) {
     for (client, allowed, status) in [(&in_first, false, 403), (&ada, true, 200)] {
         let me = client.get("/auth/me").await.1;
         assert_eq!(me["can_create_tenants"], allowed);
+        assert_eq!(me["customers"].is_array(), allowed);
         let third = json!({ "name": "Third" });
         assert_eq!(client.status("POST", "/auth/tenants", third).await, status);
     }
