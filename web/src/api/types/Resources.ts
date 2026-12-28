@@ -3,8 +3,12 @@
 /**
  * What a customer account may use for its tenants.
  */
-export type Resources = { server_id: string, tenants: number, 
+export type Resources = { server_id: string, 
+/**
+ * `None` without limit, and so is the space.
+ */
+tenants: number | null, 
 /**
  * For all of them together, in billions of bytes.
  */
-space_gb: number, };
+space_gb: number | null, };

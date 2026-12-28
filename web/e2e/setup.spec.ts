@@ -1,4 +1,4 @@
-import { expect, PASSWORD, test } from "./company.ts";
+import { expect, giveOneself, PASSWORD, test } from "./company.ts";
 import { startEmpty } from "./server.ts";
 
 // An empty CRM: the other tests fill theirs.
@@ -42,17 +42,18 @@ test("installing an empty CRM", async ({ page, browser }) => {
   await page.getByLabel("E-mail").fill("claire@norelia.test");
   await page.getByLabel("Mot de passe", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Se connecter" }).click();
+  await giveOneself(page);
   await page.getByLabel("Nom de l'entreprise").fill("Norélia");
   await page.getByRole("button", { name: "Créer l'entreprise" }).click();
-  await expect(page.getByText("Votre premier client vous attend")).toBeVisible();
-  await expect(page).toHaveURL(`http://${ADDRESS}/norelia/comptes`);
+  await expect(page.getByRole("heading", { name: "Réglages de l'entreprise" })).toBeVisible();
+  await expect(page).toHaveURL(`http://${ADDRESS}/norelia/reglages`);
 
-  // Someone with the right may create others.
+  // Then others, within the limit.
   await page.getByRole("link", { name: "Norélia, changer d'entreprise" }).click();
   await page.getByRole("button", { name: "Créer une entreprise" }).click();
   await page.getByLabel("Nom de l'entreprise").fill("Atelier Brun");
   await page.getByRole("button", { name: "Créer l'entreprise" }).click();
-  await expect(page).toHaveURL(`http://${ADDRESS}/atelier-brun/comptes`);
+  await expect(page).toHaveURL(`http://${ADDRESS}/atelier-brun/reglages`);
 
   await other.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(other.getByRole("alert")).toContainText("déjà installé");

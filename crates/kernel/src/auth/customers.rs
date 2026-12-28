@@ -25,6 +25,7 @@ pub fn routes() -> Router<Services> {
         .route("/customers", get(list))
         .route("/customers/{id}", get(read))
         .route("/customers/{id}/resources", put(allocate))
+        .route("/customers/{id}/use", get(read_use))
 }
 
 /// What a customer account may use for its tenants.
@@ -32,9 +33,10 @@ pub fn routes() -> Router<Services> {
 #[ts(export)]
 struct Resources {
     server_id: Uuid,
-    tenants: i32,
+    /// `None` without limit, and so is the space.
+    tenants: Option<i32>,
     /// For all of them together, in billions of bytes.
-    space_gb: i32,
+    space_gb: Option<i32>,
 }
 
 #[derive(Serialize, TS)]
@@ -79,10 +81,38 @@ struct CustomerContent {
 #[ts(export)]
 struct ResourcesInput {
     server_id: Uuid,
+    /// `None` without limit.
+    limits: Option<LimitsInput>,
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+struct LimitsInput {
     #[ts(type = "number")]
     tenants: i64,
     #[ts(type = "number")]
     space_gb: i64,
+}
+
+impl LimitsInput {
+    fn check(&self) -> Result<(i32, i32)> {
+        let tenants = Some(self.tenants).filter(|n| (1..=MAX_TENANTS).contains(n));
+        let tenants = tenants.and_then(|n| i32::try_from(n).ok()).ok_or_else(|| {
+            let max = MAX_TENANTS;
+            Error::invalid(Reason::OutOfRange { min: 1, max }).on("tenants")
+        })?;
+        Ok((tenants, check_space(self.space_gb)?))
+    }
+}
+
+/// What a customer account uses, for those who administer it.
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct CustomerUse {
+    /// Size of its databases, in bytes. `None` if one of their servers does
+    /// not answer.
+    #[ts(type = "number | null")]
+    used: Option<i64>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -143,13 +173,11 @@ async fn accounts(db: &Db, id: Option<Uuid>) -> Result<Vec<CustomerAccount>> {
                 creator: row.creator,
                 creator_email: row.creator_email,
                 created_at: row.created_at,
-                resources: (|| {
-                    Some(Resources {
-                        server_id: row.server_id?,
-                        tenants: row.tenants?,
-                        space_gb: row.space_gb?,
-                    })
-                })(),
+                resources: row.server_id.map(|server_id| Resources {
+                    server_id,
+                    tenants: row.tenants,
+                    space_gb: row.space_gb,
+                }),
                 tenants,
                 used,
             }
@@ -188,6 +216,29 @@ async fn read(
     Ok(Json(content(&db, id).await?))
 }
 
+/// Apart from the profile, which must not wait for any server.
+async fn read_use(
+    State(db): State<Db>,
+    signed_in: SignedIn,
+    Path(id): Path<Uuid>,
+) -> Result<Json<CustomerUse>> {
+    signed_in.check_whole()?;
+    let its_own: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM system.customer_admins
+                        WHERE customer_id = $1 AND user_id = $2)",
+    )
+    .bind(id)
+    .bind(signed_in.user.id)
+    .fetch_one(db.system())
+    .await?;
+    if !its_own {
+        return Err(Error::NotFound);
+    }
+    let customer = accounts(&db, Some(id)).await?.pop();
+    let used = customer.ok_or(Error::NotFound)?.used;
+    Ok(Json(CustomerUse { used }))
+}
+
 /// Accepts more than the room of the server, and less than what is used: the
 /// screen warns, and the person decides.
 async fn allocate(
@@ -197,12 +248,8 @@ async fn allocate(
     Json(input): Json<ResourcesInput>,
 ) -> Result<Json<CustomerContent>> {
     check_right(&signed_in)?;
-    let tenants = Some(input.tenants).filter(|n| (1..=MAX_TENANTS).contains(n));
-    let tenants = tenants.and_then(|n| i32::try_from(n).ok()).ok_or_else(|| {
-        let max = MAX_TENANTS;
-        Error::invalid(Reason::OutOfRange { min: 1, max }).on("tenants")
-    })?;
-    let space_gb = check_space(input.space_gb)?;
+    let limits = input.limits.map(|limits| limits.check()).transpose()?;
+    let (tenants, space_gb) = limits.unzip();
     let allocated = sqlx::query(
         "INSERT INTO system.customer_resources (customer_id, server_id, tenants, space_gb)
          SELECT id, $2, $3, $4 FROM system.customers WHERE id = $1
@@ -227,6 +274,6 @@ async fn allocate(
     }
     let user_id = signed_in.user.id;
     let server_id = input.server_id;
-    tracing::info!(customer_id = %id, %user_id, %server_id, tenants, space_gb, "resources given");
+    tracing::info!(customer_id = %id, %user_id, %server_id, ?limits, "resources given");
     Ok(Json(content(&db, id).await?))
 }

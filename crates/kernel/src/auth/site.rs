@@ -110,7 +110,7 @@ pub struct SiteSettings {
 }
 
 pub(super) fn check_right(signed_in: &SignedIn) -> Result<()> {
-    if signed_in.can_create_tenants {
+    if signed_in.administers_crm {
         Ok(())
     } else {
         Err(Error::forbidden(Reason::MissingPermission {

@@ -20,15 +20,13 @@ use uuid::Uuid;
 
 use super::sign_in::{Services, SignedIn};
 use super::site::check_right;
-use crate::db::{Login, Server};
+use crate::db::{ENTRY, Login, Server};
 use crate::http::{Json, Path};
 use crate::text::required;
 use crate::{Db, Error, Reason, Result};
 
 /// Longest wait for a server.
 const ANSWER: Duration = Duration::from_secs(5);
-/// Where the CRM enters a server, before its own databases are there.
-const ENTRY: &str = "postgres";
 /// The oldest version that the tables of the CRM work with.
 const MIN_VERSION: i32 = 16;
 /// A million billions of bytes: more than any disk.

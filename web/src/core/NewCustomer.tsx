@@ -10,8 +10,11 @@ import { profileQuery } from "./queries.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 
-/** Creates the customer account that will bring together the person's tenants. */
-export function NewCustomer() {
+/**
+ * Creates the customer account that will bring together the person's tenants. A
+ * guest may have been meant to join a tenant instead.
+ */
+export function NewCustomer({ guest = false }: { guest?: boolean }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const create = useAction({
@@ -47,7 +50,7 @@ export function NewCustomer() {
       <Button type="submit" primary busy={create.isPending}>
         {t.core.createCustomer}
       </Button>
-      <p className="muted">{t.core.expectingTenant}</p>
+      {guest && <p className="muted">{t.core.expectingTenant}</p>}
     </form>
   );
 }

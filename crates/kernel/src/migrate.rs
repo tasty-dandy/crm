@@ -43,6 +43,10 @@ const SYSTEM: &[Migration] = &[
         version: 8,
         sql: include_str!("../migrations/system/0008_resources.sql"),
     },
+    Migration {
+        version: 9,
+        sql: include_str!("../migrations/system/0009_customer_tenants.sql"),
+    },
 ];
 
 const TENANT: &[Migration] = &[Migration {

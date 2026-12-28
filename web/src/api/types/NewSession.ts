@@ -13,4 +13,8 @@ creations: Array<UnfinishedTenant>,
  * Those that the person administers. Nothing in a session opened by a
  * provider, which only concerns its tenant.
  */
-customers: Array<Customer> | null, can_create_tenants: boolean, };
+customers: Array<Customer> | null, 
+/**
+ * Sets what concerns the whole CRM.
+ */
+administers_crm: boolean, };

@@ -62,8 +62,8 @@ enum Command {
     CreateToken { tenant_id: Uuid, label: String },
     /// Désactive un jeton d'accès
     RevokeToken { tenant_id: Uuid, id: Uuid },
-    /// Permet à une personne de créer des entreprises depuis les écrans
-    AllowTenants {
+    /// Permet à une personne d'administrer le CRM : serveurs, comptes clients, adresse du site
+    AllowAdministration {
         email: String,
         /// Retire ce droit
         #[arg(long)]
@@ -143,8 +143,8 @@ async fn main() -> anyhow::Result<()> {
             let token = auth::invite_administrator(&db, tenant_id, &email).await?;
             println!("jeton    {token}\nadresse  /invitation#{token}");
         }
-        Command::AllowTenants { email, revoke } => {
-            auth::set_tenant_creator(&db, &email, !revoke).await?;
+        Command::AllowAdministration { email, revoke } => {
+            auth::set_crm_administrator(&db, &email, !revoke).await?;
         }
         Command::ResetPassword { email } => {
             println!("mot de passe  {}", auth::reset_password(&db, &email).await?);

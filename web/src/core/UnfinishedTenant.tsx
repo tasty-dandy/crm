@@ -9,8 +9,8 @@ import { colorOf, LetterTile } from "../ui/tiles.tsx";
 import { profileQuery } from "./queries.ts";
 
 /** A tenant that cannot be entered yet, among those that can. */
-export function UnfinishedTenant({ tenant, canRetry }: { tenant: Unfinished; canRetry: boolean }) {
-  if (tenant.failure) return <FailedTenant tenant={tenant} canRetry={canRetry} />;
+export function UnfinishedTenant({ tenant }: { tenant: Unfinished }) {
+  if (tenant.failure) return <FailedTenant tenant={tenant} />;
   return (
     <output className="choice">
       <LetterTile name={tenant.name} color={colorOf(tenant.id)} />
@@ -23,7 +23,7 @@ export function UnfinishedTenant({ tenant, canRetry }: { tenant: Unfinished; can
   );
 }
 
-function FailedTenant({ tenant, canRetry }: { tenant: Unfinished; canRetry: boolean }) {
+function FailedTenant({ tenant }: { tenant: Unfinished }) {
   const queryClient = useQueryClient();
   const path = `/auth/creations/${tenant.id}`;
   // Changed from elsewhere since, if it is refused.
@@ -54,16 +54,14 @@ function FailedTenant({ tenant, canRetry }: { tenant: Unfinished; canRetry: bool
       </p>
       <ErrorNote error={retry.error ?? giveUp.error} />
       <div className="row">
-        {canRetry && (
-          <Button
-            primary
-            busy={retry.isPending}
-            idle={giveUp.isPending}
-            onClick={() => retry.mutate()}
-          >
-            {t.common.retry}
-          </Button>
-        )}
+        <Button
+          primary
+          busy={retry.isPending}
+          idle={giveUp.isPending}
+          onClick={() => retry.mutate()}
+        >
+          {t.common.retry}
+        </Button>
         <Button busy={giveUp.isPending} idle={retry.isPending} onClick={() => giveUp.mutate()}>
           {t.core.giveUp}
         </Button>

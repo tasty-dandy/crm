@@ -27,7 +27,7 @@ pub enum Reason {
         max: i32,
     },
 
-    /// Name of a permission, `admin`, `create_tenants` or `manage_site`.
+    /// Name of a permission, `admin` or `manage_site`.
     MissingPermission {
         permission: &'static str,
     },
@@ -72,6 +72,12 @@ pub enum Reason {
     EmailTaken,
     /// One customer account for each person.
     CustomerExists,
+    /// Nobody gave the customer account anything to create tenants with.
+    NoResources,
+    /// The customer account has as many tenants as it may.
+    TenantLimitReached {
+        max: i32,
+    },
 
     ProvidersDisabled,
     UnknownProvider,

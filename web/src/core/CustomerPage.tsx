@@ -11,6 +11,7 @@ import { problemOf } from "../i18n/messages.ts";
 import {
   BackLink,
   Button,
+  Checkbox,
   ErrorNote,
   LinkButton,
   LoadFailure,
@@ -22,6 +23,7 @@ import {
 } from "../ui/controls.tsx";
 import { moment, size } from "../ui/format.ts";
 import { CUSTOMERS_PAGE, customerQuery, customersQuery } from "./customers.ts";
+import { profileQuery } from "./queries.ts";
 import { GIGABYTE, serversQuery } from "./servers.ts";
 import { whole } from "./whole.ts";
 
@@ -66,11 +68,12 @@ function ResourcesForm({ content: { customer, servers } }: { content: CustomerCo
   const saved = {
     tenants: String(resources?.tenants ?? ""),
     space: String(resources?.space_gb ?? ""),
+    unlimited: resources?.tenants === null,
     // Nothing to choose from a single one.
     server: resources?.server_id ?? (servers.length === 1 ? servers[0]!.id : null),
   };
   const [typed, setTyped] = useState(saved);
-  const { tenants, space, server } = typed;
+  const { tenants, space, unlimited, server } = typed;
   const changed = JSON.stringify(typed) !== JSON.stringify(saved);
   const { dialog, release } = useUnsavedChanges(changed);
   const save = useAction({
@@ -81,6 +84,8 @@ function ResourcesForm({ content: { customer, servers } }: { content: CustomerCo
       // What is left on the servers changes for the others too.
       void queryClient.invalidateQueries({ queryKey: customersQuery.queryKey });
       void queryClient.invalidateQueries({ queryKey: serversQuery.queryKey });
+      // It may be the person's own.
+      void queryClient.invalidateQueries({ queryKey: profileQuery.queryKey });
     },
     onDone: () => {
       release();
@@ -91,11 +96,11 @@ function ResourcesForm({ content: { customer, servers } }: { content: CustomerCo
   const warnings: string[] = [];
   const chosen = servers.find(({ id }) => id === server);
   const left = chosen ? leftOf(chosen) : null;
-  if (left !== null && whole(space) > left) warnings.push(t.customers.over(size(left * GIGABYTE)));
-  if (whole(tenants) > 0 && whole(tenants) < customer.tenants) {
+  if (!unlimited && left !== null && whole(space) > left) warnings.push(t.customers.over(size(left * GIGABYTE)));
+  if (!unlimited && whole(tenants) > 0 && whole(tenants) < customer.tenants) {
     warnings.push(t.customers.fewer(customer.tenants));
   }
-  if (used !== null && whole(space) > 0 && whole(space) * GIGABYTE < used) {
+  if (!unlimited && used !== null && whole(space) > 0 && whole(space) * GIGABYTE < used) {
     warnings.push(t.customers.less(size(used)));
   }
   if (customer.tenants > 0 && resources && server !== resources.server_id) {
@@ -110,26 +115,34 @@ function ResourcesForm({ content: { customer, servers } }: { content: CustomerCo
       onSubmit={(event) => {
         event.preventDefault();
         if (!changed || !server) return;
-        save.mutate({ server_id: server, tenants: whole(tenants), space_gb: whole(space) });
+        const limits = unlimited ? null : { tenants: whole(tenants), space_gb: whole(space) };
+        save.mutate({ server_id: server, limits });
       }}
     >
       {dialog}
-      <div className="halves">
-        <TextInput
-          label={t.customers.tenants}
-          inputMode="numeric"
-          value={tenants}
-          onChange={(tenants) => setTyped((typed) => ({ ...typed, tenants }))}
-          error={problem("tenants")}
-        />
-        <TextInput
-          label={t.customers.space}
-          inputMode="numeric"
-          value={space}
-          onChange={(space) => setTyped((typed) => ({ ...typed, space }))}
-          error={problem("space_gb")}
-        />
-      </div>
+      <Checkbox
+        label={t.customers.unlimited}
+        checked={unlimited}
+        onChange={(unlimited) => setTyped((typed) => ({ ...typed, unlimited }))}
+      />
+      {!unlimited && (
+        <div className="halves">
+          <TextInput
+            label={t.customers.tenants}
+            inputMode="numeric"
+            value={tenants}
+            onChange={(tenants) => setTyped((typed) => ({ ...typed, tenants }))}
+            error={problem("tenants")}
+          />
+          <TextInput
+            label={t.customers.space}
+            inputMode="numeric"
+            value={space}
+            onChange={(space) => setTyped((typed) => ({ ...typed, space }))}
+            error={problem("space_gb")}
+          />
+        </div>
+      )}
       <Radios
         label={t.customers.server}
         value={server}

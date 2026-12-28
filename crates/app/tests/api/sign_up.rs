@@ -54,7 +54,7 @@ async fn an_account_then_its_customer(pool: PgPool) {
     assert_eq!(session["user"]["name"], "Claire Morvan");
     assert_eq!(session["user"]["email"], "claire@norelia.test");
     assert_eq!(session["customers"], json!([]));
-    assert_eq!(session["can_create_tenants"], false);
+    assert_eq!(session["administers_crm"], false);
 
     let claire = with_session(&visitor, &session);
     let unnamed = claire.send("POST", "/auth/customers", json!({ "name": " " }));
@@ -71,8 +71,11 @@ async fn an_account_then_its_customer(pool: PgPool) {
         profile["customers"]
     );
     // It opens nothing by itself.
-    let create = claire.status("POST", "/auth/tenants", json!({ "name": "Norélia" }));
-    assert_eq!(create.await, 403);
+    assert_eq!(profile["customers"][0]["limits"], Value::Null);
+    let tenant = json!({ "name": "Norélia", "customer_id": profile["customers"][0]["id"] });
+    let (status, body) = claire.send("POST", "/auth/tenants", tenant).await;
+    assert_eq!(status, 409);
+    assert_eq!(body["error"]["reason"], "no_resources");
     assert_eq!(claire.get("/auth/site/settings").await.0, 403);
 
     let (status, body) = claire.send("POST", "/auth/customers", named.clone()).await;

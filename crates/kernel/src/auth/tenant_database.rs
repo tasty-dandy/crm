@@ -2,7 +2,7 @@
 //! dropping it. A comment on each one tells to whom it belongs: one without the
 //! right comment is never touched.
 
-use sqlx::{AssertSqlSafe, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::Result;
@@ -16,8 +16,31 @@ pub async fn lock_names(tx: &mut SystemTx) -> Result<()> {
     Ok(())
 }
 
-/// A name for the database of a tenant that nothing uses on the server.
-pub async fn free_name(tx: &mut SystemTx, name: &str) -> Result<String> {
+/// Every database of the server entered.
+pub async fn names(server: &mut PgConnection) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar("SELECT datname::text FROM pg_database")
+        .fetch_all(server)
+        .await?)
+}
+
+/// What marks the databases that come from this system database.
+pub async fn mark(system: &PgPool, tenant_id: Uuid) -> Result<String> {
+    Ok(
+        sqlx::query_scalar("SELECT concat_ws(' ', 'crm', current_database(), $1)")
+            .bind(tenant_id.to_string())
+            .fetch_one(system)
+            .await?,
+    )
+}
+
+/// A name for the database of a tenant, that no other tenant has on the server
+/// and that is not among those `taken`.
+pub async fn free_name(
+    tx: &mut SystemTx,
+    server_id: Uuid,
+    name: &str,
+    taken: &[String],
+) -> Result<String> {
     // Two tenants created at once do not choose the same.
     lock_names(tx).await?;
     Ok(sqlx::query_scalar(
@@ -26,43 +49,44 @@ pub async fn free_name(tx: &mut SystemTx, name: &str) -> Result<String> {
                        || CASE WHEN i > 1 THEN '_' || i ELSE '' END AS candidate
              FROM replace(system.plain_name($1), '-', '_') plain, generate_series(1, 100000) i
          ) candidates
-         WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = candidate)
-           AND NOT EXISTS (SELECT FROM system.tenants t JOIN system.servers s ON s.id = t.server_id
-                           WHERE s.host IS NULL AND t.database_name = candidate)
+         WHERE candidate <> ALL ($3)
+           AND NOT EXISTS (SELECT FROM system.tenants t
+                           WHERE t.server_id = $2 AND t.database_name = candidate)
          ORDER BY i LIMIT 1",
     )
     .bind(name)
+    .bind(server_id)
+    .bind(taken)
     .fetch_one(tx.conn())
     .await?)
 }
 
-/// Whether the database is there, and made for this tenant.
-async fn is_ours(system: &PgPool, name: &str, tenant_id: Uuid) -> Result<bool> {
+/// Whether the database is there, with this mark.
+async fn is_ours(server: &mut PgConnection, name: &str, mark: &str) -> Result<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM pg_database
-                        WHERE datname = $1 AND shobj_description(oid, 'pg_database')
-                            = concat_ws(' ', 'crm', current_database(), $2))",
+                        WHERE datname = $1 AND shobj_description(oid, 'pg_database') = $2)",
     )
     .bind(name)
-    .bind(tenant_id.to_string())
-    .fetch_one(system)
+    .bind(mark)
+    .fetch_one(server)
     .await?)
 }
 
-/// Makes the database unless it was already made for this tenant. Returns
+/// Makes the database unless it was already made with this mark. Returns
 /// `false` if the name is that of another one.
 ///
 /// Stopped just before the comment, it leaves an empty database that nothing
 /// proves to be ours: it stays there, and the tenant gets another one.
-pub async fn make(system: &PgPool, name: &str, tenant_id: Uuid) -> Result<bool> {
-    if is_ours(system, name, tenant_id).await? {
+pub async fn make(server: &mut PgConnection, name: &str, mark: &str) -> Result<bool> {
+    if is_ours(server, name, mark).await? {
         return Ok(true);
     }
     // `name` is made of [a-z0-9_].
     let created = sqlx::raw_sql(AssertSqlSafe(format!(
         "CREATE DATABASE \"{name}\" TEMPLATE template0"
     )))
-    .execute(system)
+    .execute(&mut *server)
     .await;
     if let Err(error) = created {
         let code = error.as_database_error().and_then(|e| e.code());
@@ -72,25 +96,22 @@ pub async fn make(system: &PgPool, name: &str, tenant_id: Uuid) -> Result<bool> 
             _ => Err(error.into()),
         };
     }
-    let owner: String = sqlx::query_scalar("SELECT current_database()::text")
-        .fetch_one(system)
-        .await?;
-    let owner = owner.replace('\'', "''");
+    let mark = mark.replace('\'', "''");
     sqlx::raw_sql(AssertSqlSafe(format!(
-        "COMMENT ON DATABASE \"{name}\" IS 'crm {owner} {tenant_id}'"
+        "COMMENT ON DATABASE \"{name}\" IS '{mark}'"
     )))
-    .execute(system)
+    .execute(server)
     .await?;
     Ok(true)
 }
 
-/// Drops the database, if it was made for this tenant.
-pub async fn drop(system: &PgPool, name: &str, tenant_id: Uuid) -> Result<()> {
-    if is_ours(system, name, tenant_id).await? {
+/// Drops the database, if it has this mark.
+pub async fn drop(server: &mut PgConnection, name: &str, mark: &str) -> Result<()> {
+    if is_ours(server, name, mark).await? {
         sqlx::raw_sql(AssertSqlSafe(format!(
             "DROP DATABASE \"{name}\" WITH (FORCE)"
         )))
-        .execute(system)
+        .execute(server)
         .await?;
     }
     Ok(())

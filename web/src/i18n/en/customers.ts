@@ -12,7 +12,8 @@ const customers: Texts["customers"] = {
   allocateThis: "Give resources",
   tenants: "Number of companies",
   tenantsOf: (count, max) =>
-    `${plural(count, "company", "companies")} of ${max}`,
+    `${plural(count, "company", "companies")}${max === null ? ", no limit" : ` of ${max}`}`,
+  unlimited: "No limit",
   spaceOf: (used, space) => `${used} of ${space}`,
   unknownUse: "Used space unknown",
   space: "Space for all of them, in GB",
@@ -26,5 +27,19 @@ const customers: Texts["customers"] = {
   moved: "Its current companies stay on their server. Only the next ones will go to this one.",
   allocated: (size) => `${size} given to customer accounts`,
   inUse: "This server is given to customer accounts: it cannot be removed.",
+  mine: {
+    tenants: "Companies",
+    countOf: (count, max) =>
+      max === null ? `${count}, no limit` : `${count} of ${max}`,
+    space: "Space",
+    free: (size) => `${size} available`,
+    first: "Create your first company",
+    full: (max) =>
+      `Your customer account has reached its limit: ${plural(max, "company", "companies")}. To create another one, ask the administrator of the CRM.`,
+    yoursToGive: "It is up to you to give it a server and some space, since you administer this CRM.",
+    administrator: "You administer this CRM.",
+    own: "Your own companies",
+    ownHelp: "Creating companies takes a customer account. You can have one too.",
+  },
 };
 export default customers;

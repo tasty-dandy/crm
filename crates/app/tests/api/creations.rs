@@ -21,6 +21,7 @@ async fn founder(db: &Db) -> Client {
     let account = json!({ "name": "Ada", "email": "ada@example.com", "password": PASSWORD });
     let session = client.ok("POST", "/auth/setup", account).await;
     client.token = session["token"].as_str().unwrap().to_owned();
+    client.customer().await;
     client
 }
 
@@ -31,8 +32,9 @@ async fn begin(pool: &PgPool, name: &str) -> (Uuid, String) {
     let database = format!("stopped_{}", id.simple());
     let mut tx = as_tenant(pool, id).await;
     sqlx::query(
-        "INSERT INTO system.tenants (id, name, slug, server_id, database_name)
-         SELECT $1, $2, system.free_slug($2), id, $3 FROM system.servers WHERE host IS NULL",
+        "INSERT INTO system.tenants (id, name, slug, server_id, database_name, customer_id)
+         SELECT $1, $2, system.free_slug($2), s.id, $3, c.id
+         FROM system.servers s, system.customers c WHERE s.host IS NULL",
     )
     .bind(id)
     .bind(name)
@@ -91,6 +93,16 @@ async fn run(pool: &PgPool, sql: String) {
         .unwrap();
 }
 
+/// The database of a tenant, as the program makes it.
+async fn make(pool: &PgPool, database: &str, id: Uuid) {
+    run(pool, format!("CREATE DATABASE \"{database}\"")).await;
+    let ours = format!(
+        "COMMENT ON DATABASE \"{database}\" IS 'crm {} {id}'",
+        pool.connect_options().get_database().unwrap()
+    );
+    run(pool, ours).await;
+}
+
 async fn databases(pool: &PgPool, id: Uuid) -> i64 {
     sqlx::query_scalar(
         "SELECT count(*) FROM pg_database
@@ -115,12 +127,7 @@ async fn a_creation_stopped_anywhere_is_finished_once(pool: PgPool) {
     let (bare, _) = begin(&pool, "Bare").await;
     // Its database is made, but nothing is in it.
     let (made, database) = begin(&pool, "Made").await;
-    run(&pool, format!("CREATE DATABASE \"{database}\"")).await;
-    let ours = format!(
-        "COMMENT ON DATABASE \"{database}\" IS 'crm {} {made}'",
-        pool.connect_options().get_database().unwrap()
-    );
-    run(&pool, ours).await;
+    make(&pool, &database, made).await;
     // Everything is in it, but nobody may enter.
     ada.create_tenant(json!({ "name": "Filled" })).await;
     let filled: Uuid = sqlx::query_scalar("SELECT id FROM system.tenants WHERE name = 'Filled'")
@@ -232,16 +239,18 @@ async fn giving_up_frees_the_name(pool: PgPool) {
     let db = db(&pool).await;
     let ada = founder(&db).await;
     add_dead_server(&pool).await;
-    let (id, _) = begin(&pool, "Norélia").await;
+    let (id, database) = begin(&pool, "Norélia").await;
     let path = format!("/auth/creations/{id}");
     // Not while it goes on.
     assert_eq!(ada.status("DELETE", &path, Value::Null).await, 404);
     place(&pool, id, "Dead").await;
     finish_creations(&db).await.unwrap();
+    place(&pool, id, "CRM").await;
+    make(&pool, &database, id).await;
     assert_eq!(databases(&pool, id).await, 1);
 
     // Only the person who asked for it sees it, or touches it.
-    let hash = "INSERT INTO system.users (id, email, name, password_hash, can_create_tenants)
+    let hash = "INSERT INTO system.users (id, email, name, password_hash, administers_crm)
         SELECT gen_random_uuid(), 'eve@example.com', 'Eve', password_hash, true FROM system.users";
     run(&pool, hash.to_owned()).await;
     let login = json!({ "email": "eve@example.com", "password": PASSWORD });

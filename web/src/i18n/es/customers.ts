@@ -12,7 +12,8 @@ const customers: Texts["customers"] = {
   allocateThis: "Asignar",
   tenants: "Número de empresas",
   tenantsOf: (count, max) =>
-    `${plural(count, "empresa", "empresas")} de ${max}`,
+    `${plural(count, "empresa", "empresas")}${max === null ? ", sin límite" : ` de ${max}`}`,
+  unlimited: "Sin límite",
   spaceOf: (used, space) => `${used} de ${space}`,
   unknownUse: "Espacio ocupado desconocido",
   space: "Espacio para todas, en GB",
@@ -26,5 +27,19 @@ const customers: Texts["customers"] = {
   moved: "Sus empresas actuales se quedan en su servidor. Solo las próximas irán a este.",
   allocated: (size) => `${size} asignados a cuentas de cliente`,
   inUse: "Este servidor está asignado a cuentas de cliente: no se puede quitar.",
+  mine: {
+    tenants: "Empresas",
+    countOf: (count, max) =>
+      max === null ? `${count}, sin límite` : `${count} de ${max}`,
+    space: "Espacio",
+    free: (size) => `${size} disponibles`,
+    first: "Cree su primera empresa",
+    full: (max) =>
+      `Su cuenta de cliente ha alcanzado su límite: ${plural(max, "empresa", "empresas")}. Para crear otra, pídalo al administrador del CRM.`,
+    yoursToGive: "Le corresponde a usted asignarle un servidor y espacio, ya que administra este CRM.",
+    administrator: "Usted administra este CRM.",
+    own: "Sus propias empresas",
+    ownHelp: "Para crear empresas hace falta una cuenta de cliente. Usted también puede tener una.",
+  },
 };
 export default customers;

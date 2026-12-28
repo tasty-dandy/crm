@@ -35,11 +35,13 @@ export DATABASE_URL=postgres://crm:crm@localhost:5432/crm
 cargo run -- serve
 ```
 
-Les bases se mettent à jour toutes seules. Ouvrir ensuite http://127.0.0.1:3000 : tant que le CRM est vide, il propose de créer votre compte, puis, une fois connecté, votre entreprise. Le premier visiteur en devient l'administrateur : créer son compte dès la mise en ligne.
+Les bases se mettent à jour toutes seules. Ouvrir ensuite http://127.0.0.1:3000 : tant que le CRM est vide, il propose de créer votre compte. Le premier visiteur devient l'administrateur général : créer son compte dès la mise en ligne.
 
-La personne qui installe le CRM peut créer d'autres entreprises depuis l'écran de choix. `allow-tenants <e-mail>` donne ce droit à quelqu'un d'autre, `--revoke` le retire. Il ne vient d'aucun rôle : administrer une entreprise ne permet pas d'en créer.
+L'administrateur général règle les serveurs de bases et donne des ressources aux comptes clients. `allow-administration <e-mail>` donne ce droit à quelqu'un d'autre, `--revoke` le retire. Il ne vient d'aucun rôle, et n'ouvre aucune entreprise.
 
-En ligne de commande : `create-tenant "Mon entreprise"`, puis `invite-admin <id-affiché> vous@exemple.fr`, qui affiche l'adresse où créer le compte.
+Une entreprise se crée depuis un compte client, dans la limite de ses ressources : un serveur, un nombre d'entreprises et un espace, ou « sans limite ». Chacun crée le sien en s'inscrivant, l'administrateur général aussi s'il veut ses propres entreprises. Sa base va sur le serveur attribué.
+
+En ligne de commande, sans compte client ni limite : `create-tenant "Mon entreprise"`, puis `invite-admin <id-affiché> vous@exemple.fr`, qui affiche l'adresse où créer le compte.
 
 Pour installer le CRM ailleurs, `cargo build --release` donne un seul fichier, `target/release/crm`, qui contient aussi les écrans.
 
@@ -47,7 +49,7 @@ Chaque entreprise a un nom court dans l'adresse, par exemple `/norelia`. Il est 
 
 ### Une adresse par entreprise
 
-La personne qui installe le CRM peut régler un host commun, par exemple `yoops.org`, depuis « Administrer le CRM ». Chaque entreprise a alors sa propre adresse : `norelia.yoops.org`.
+L'administrateur général peut régler un host commun, par exemple `yoops.org`, depuis « Administrer le CRM ». Chaque entreprise a alors sa propre adresse : `norelia.yoops.org`.
 
 - **Enregistrer ne bloque pas** : le host est gardé même s'il n'est pas prêt. Il est « en attente », et les entreprises gardent leur adresse. Le CRM vérifie chaque minute, en s'appelant lui-même, et l'utilise dès que ses adresses arrivent chez lui.
 - **Pour qu'il soit prêt** : choisir un host dont `*.host` ne sert à rien d'autre, et le faire pointer vers le CRM, avec un certificat qui couvre ces adresses.
@@ -89,10 +91,11 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | Appel | Effet |
 |---|---|
 | `GET /api/auth/setup` | Savoir si le CRM est vide, sans jeton : `needed` |
-| `POST /api/auth/setup` | Créer le premier compte, une seule fois. Il a le droit de créer des entreprises : `name`, `email`, `password`. Répond comme la connexion |
+| `POST /api/auth/setup` | Créer le premier compte, une seule fois. Il administre le CRM : `name`, `email`, `password`. Répond comme la connexion |
 | `POST /api/auth/sign-up` | S'inscrire, sans jeton : `name`, `email`, `password`. L'accès créé n'ouvre aucune entreprise. Répond comme la connexion |
-| `POST /api/auth/customers` | Créer son compte client, un par personne : `name`. La personne en devient l'administrateur. Répond comme `GET /api/auth/me`, où il est dans `customers` |
-| `POST /api/auth/tenants` | Créer une entreprise : `name`, et sa langue de référence (`culture`, `fr-FR` par défaut). Demande le droit de créer des entreprises. La personne en devient l'administrateur. Répond comme `GET /api/auth/me` : l'entreprise est dans `tenants`, ou dans `creations` si elle n'est pas finie |
+| `POST /api/auth/customers` | Créer son compte client, un par personne : `name`. La personne en devient l'administrateur. Répond comme `GET /api/auth/me`, où il est dans `customers`, avec ses limites (`limits`, vide tant qu'il attend ses ressources) et son nombre d'entreprises |
+| `GET /api/auth/customers/{id}/use` | L'espace occupé par les entreprises de son compte client : `used` |
+| `POST /api/auth/tenants` | Créer une entreprise : `name`, le compte client (`customer_id`) et sa langue de référence (`culture`, `fr-FR` par défaut). Refusé si le compte client n'a pas de ressources, ou a atteint son nombre d'entreprises. La personne en devient l'administrateur. Répond comme `GET /api/auth/me` : l'entreprise est dans `tenants`, ou dans `creations` si elle n'est pas finie |
 | `POST /api/auth/creations/{entreprise}/retry` | Réessayer une création échouée (`failure` : `unreachable` ou `unexpected`). Réservé à la personne qui l'a demandée |
 | `DELETE /api/auth/creations/{entreprise}` | Abandonner une création échouée : sa base est supprimée et son nom court libéré |
 | `POST /api/auth/login` | Se connecter : `email`, `password`. Donne le jeton (7 jours) et la liste des entreprises |
@@ -100,10 +103,10 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |
 | `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
 | `GET /api/auth/site` | Host commun et adresse générale, sans jeton |
-| `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Un host pas encore prêt est rendu dans `waiting_host`, avec ce qui manque dans `obstacle`. Demande le droit de créer des entreprises |
-| `GET /api/auth/customers`, `GET …/{id}` | Les comptes clients : qui les a créés, leurs ressources (`resources`, vide tant qu'ils attendent) et ce qu'ils utilisent. Demande le droit de créer des entreprises |
-| `PUT /api/auth/customers/{id}/resources` | Attribuer des ressources : `server_id`, `tenants` (nombre d'entreprises) et `space_gb` (pour toutes ensemble). Dépasser la capacité du serveur, ou descendre sous ce qui est utilisé, est accepté : c'est l'écran qui prévient |
-| `GET`, `POST /api/auth/servers`, `GET`, `PUT`, `DELETE …/{id}` | Serveurs de bases : `name`, `space_gb` (espace réservé au CRM) et `login` (`host`, `port`, `username`, `password`). Le mot de passe n'est jamais rendu. Un serveur qui contient des bases ne se retire pas. Demande le droit de créer des entreprises |
+| `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Un host pas encore prêt est rendu dans `waiting_host`, avec ce qui manque dans `obstacle`. Réservé à l'administrateur général |
+| `GET /api/auth/customers`, `GET …/{id}` | Les comptes clients : qui les a créés, leurs ressources (`resources`, vide tant qu'ils attendent) et ce qu'ils utilisent. Réservé à l'administrateur général |
+| `PUT /api/auth/customers/{id}/resources` | Attribuer des ressources : `server_id` et `limits`, avec `tenants` (nombre d'entreprises) et `space_gb` (pour toutes ensemble), ou rien pour ne pas limiter. Dépasser la capacité du serveur, ou descendre sous ce qui est utilisé, est accepté : c'est l'écran qui prévient |
+| `GET`, `POST /api/auth/servers`, `GET`, `PUT`, `DELETE …/{id}` | Serveurs de bases : `name`, `space_gb` (espace réservé au CRM) et `login` (`host`, `port`, `username`, `password`). Le mot de passe n'est jamais rendu. Un serveur qui contient des bases ne se retire pas. Réservé à l'administrateur général |
 | `POST /api/auth/servers/test`, `POST …/{id}/test` | Essayer une connexion sans l'enregistrer, ou celle qui est enregistrée |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
 | `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `role_name`, `is_admin`, `permissions`, et ses langues |

@@ -31,6 +31,7 @@ pub async fn create_tenant(
         slug: slug.map(str::to_owned),
         culture,
         founder: None,
+        customer: None,
     };
     creation.run(db).await
 }
@@ -147,9 +148,9 @@ pub async fn reset_password(db: &Db, email: &str) -> Result<String> {
     Ok(new_password)
 }
 
-/// Lets a person create tenants from the screens, or not any more.
-pub async fn set_tenant_creator(db: &Db, email: &str, allowed: bool) -> Result<()> {
-    let updated = sqlx::query("UPDATE system.users SET can_create_tenants = $2 WHERE email = $1")
+/// Lets a person administer the CRM, or not any more.
+pub async fn set_crm_administrator(db: &Db, email: &str, allowed: bool) -> Result<()> {
+    let updated = sqlx::query("UPDATE system.users SET administers_crm = $2 WHERE email = $1")
         .bind(normalized_email(email)?)
         .bind(allowed)
         .execute(db.system())

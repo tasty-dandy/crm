@@ -35,7 +35,7 @@ pub(crate) use objects::OBJECTS;
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
     NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,
-    set_slug, set_tenant_creator,
+    set_crm_administrator, set_slug,
 };
 pub(crate) use providers::routes as provider_routes;
 pub(crate) use setup::routes as setup_routes;
