@@ -13,6 +13,7 @@ mod history;
 mod industries;
 mod oidc;
 mod schemas;
+mod servers;
 mod setup;
 mod sign_up;
 mod site;

@@ -2,16 +2,19 @@
 //! each tenant. Only the kernel reads the first; modules only see the second.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::events::{self, Listener, Looks};
-use crate::{Context, Error, Migration, Permission, RegistryError, Result, migrate};
+use crate::{
+    Context, Error, Migration, Permission, Reason, RegistryError, Result, SecretKey, migrate,
+};
 
 /// Most connections to the database of one tenant.
 const MAX_CONNECTIONS: u32 = 5;
@@ -33,6 +36,7 @@ pub struct Db(Arc<Inner>);
 
 struct Inner {
     system: PgPool,
+    secret_key: Option<SecretKey>,
     content: Content,
     tenants: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<Access>>>>,
     looks: Arc<Looks>,
@@ -48,10 +52,49 @@ pub(crate) struct Content {
 /// Where the database of a tenant is.
 #[derive(Clone, PartialEq, Eq, sqlx::FromRow)]
 pub(crate) struct Address {
-    /// `None` for the server of the system database.
+    #[sqlx(flatten)]
+    pub server: Server,
+    pub database: String,
+}
+
+/// A server that holds databases of tenants. All but its id is `None` for that
+/// of the system database, which is reached in the same way.
+#[derive(Clone, PartialEq, Eq, sqlx::FromRow)]
+pub(crate) struct Server {
+    #[sqlx(rename = "server_id")]
+    pub id: Uuid,
     pub host: Option<String>,
     pub port: Option<i32>,
-    pub database: String,
+    pub username: Option<String>,
+    /// Encrypted.
+    pub password: Option<Vec<u8>>,
+}
+
+/// How to enter another server than that of the system database.
+#[derive(Clone)]
+pub(crate) struct Login {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub password: String,
+}
+
+impl Login {
+    /// Data of companies only cross the network encrypted.
+    pub fn options(&self) -> PgConnectOptions {
+        let same_machine = self.host == "localhost"
+            || (self.host.parse::<IpAddr>()).is_ok_and(|address| address.is_loopback());
+        PgConnectOptions::new_without_pgpass()
+            .host(&self.host)
+            .port(self.port)
+            .username(&self.username)
+            .password(&self.password)
+            .ssl_mode(if same_machine {
+                PgSslMode::Prefer
+            } else {
+                PgSslMode::Require
+            })
+    }
 }
 
 /// State of the connections to the database of a tenant.
@@ -70,9 +113,10 @@ enum Access {
 }
 
 impl Db {
-    pub(crate) fn new(system: PgPool, content: Content) -> Self {
+    pub(crate) fn new(system: PgPool, secret_key: Option<SecretKey>, content: Content) -> Self {
         Self(Arc::new(Inner {
             system,
+            secret_key,
             content,
             tenants: Mutex::default(),
             looks: Arc::default(),
@@ -83,6 +127,12 @@ impl Db {
     /// The system database, without any tenant.
     pub(crate) fn system(&self) -> &PgPool {
         &self.0.system
+    }
+
+    /// What encrypts the passwords of the other servers.
+    pub(crate) fn secret_key(&self) -> Result<&SecretKey> {
+        let key = self.0.secret_key.as_ref();
+        key.ok_or_else(|| Error::conflict(Reason::NoSecretKey))
     }
 
     /// When to look for events to handle.
@@ -176,7 +226,8 @@ impl Db {
     async fn tenant_pool(&self, tenant_id: Uuid) -> Result<PgPool> {
         // The only place that reads where the database of a tenant is.
         let address: Address = sqlx::query_as(
-            "SELECT s.host, s.port, t.database_name AS database
+            "SELECT t.server_id, s.host, s.port, s.username, s.password,
+                    t.database_name AS database
              FROM system.tenants t JOIN system.servers s ON s.id = t.server_id
              WHERE t.id = $1 AND t.state = 'open'",
         )
@@ -231,7 +282,7 @@ impl Db {
         tenant_id: Uuid,
         address: &Address,
     ) -> std::result::Result<PgPool, OpenError> {
-        let pool = self.connect(address);
+        let pool = self.connect(address).map_err(OpenError::Login)?;
         let opened = async {
             let ready: bool =
                 sqlx::query_scalar("SELECT to_regclass('kernel.settings') IS NOT NULL")
@@ -261,23 +312,42 @@ impl Db {
         }
     }
 
-    pub(crate) fn connect(&self, address: &Address) -> PgPool {
-        PgPoolOptions::new()
+    pub(crate) fn connect(&self, address: &Address) -> Result<PgPool> {
+        let options = self.options(address)?;
+        Ok(PgPoolOptions::new()
             .max_connections(MAX_CONNECTIONS)
             .min_connections(0)
             .idle_timeout(IDLE)
             .acquire_timeout(PATIENCE)
-            .connect_lazy_with(self.options(address))
+            .connect_lazy_with(options))
     }
 
-    pub(crate) fn options(&self, address: &Address) -> PgConnectOptions {
-        let mut options = PgConnectOptions::clone(&self.0.system.connect_options());
-        if let Some((host, port)) = address.host.as_deref().zip(address.port) {
-            options = options
-                .host(host)
-                .port(u16::try_from(port).unwrap_or_default());
-        }
-        options.database(&address.database)
+    pub(crate) fn options(&self, address: &Address) -> Result<PgConnectOptions> {
+        let options = match self.login(&address.server)? {
+            Some(login) => login.options(),
+            None => PgConnectOptions::clone(&self.0.system.connect_options()),
+        };
+        Ok(options.database(&address.database))
+    }
+
+    /// `None` for the server of the system database.
+    pub(crate) fn login(&self, server: &Server) -> Result<Option<Login>> {
+        let Server {
+            id,
+            host: Some(host),
+            port: Some(port),
+            username: Some(username),
+            password: Some(password),
+        } = server
+        else {
+            return Ok(None);
+        };
+        Ok(Some(Login {
+            host: host.clone(),
+            port: u16::try_from(*port).unwrap_or_default(),
+            username: username.clone(),
+            password: self.secret_key()?.decrypt(*id, password)?,
+        }))
     }
 
     /// Brings the database of a tenant up to date, and tells it which modules
@@ -291,6 +361,8 @@ impl Db {
 
 #[derive(Debug, thiserror::Error)]
 enum OpenError {
+    #[error("no way to enter its server: {0}")]
+    Login(Error),
     /// The address is wrong, or the database was swapped.
     #[error("it is not the database of this tenant, but of {0:?}")]
     OtherTenant(Option<Uuid>),

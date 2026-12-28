@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { request } from "../api/client.ts";
 import { useToken } from "../api/session.ts";
 import type { Profile } from "../api/types/Profile.ts";
@@ -25,12 +25,24 @@ import { profileQuery } from "./queries.ts";
 import { ReservedNames, withTyped } from "./ReservedNames.tsx";
 import { Leave } from "./relay.tsx";
 import { AnySignIn } from "./SignIn.tsx";
+import { EditServer, NewServer } from "./ServerForm.tsx";
+import { ServerPage } from "./ServerPage.tsx";
+import { Servers } from "./Servers.tsx";
+import { SERVERS_PAGE } from "./servers.ts";
 import { SignOutButton } from "./SignOutButton.tsx";
 import { usePlace } from "./site.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 
-type Page = "site" | "countries";
+const PAGES = {
+  site: <SiteAddress />,
+  countries: <Countries />,
+  servers: <Servers />,
+  newServer: <NewServer />,
+  server: <ServerPage />,
+  editServer: <EditServer />,
+};
+type Page = keyof typeof PAGES;
 
 /** Between two looks at a host being checked, then at one that is not ready. */
 const SOON = 1_000;
@@ -41,9 +53,10 @@ export function Administration({ page }: { page: Page }) {
   return useToken() ? <SignedIn page={page} /> : <AnySignIn />;
 }
 
-export function ToAdministration({ page }: { page: string }) {
+export function ToAdministration() {
   const { site } = usePlace();
-  return site.general && <Leave origin={site.general} page={`/administration${page}`} />;
+  const { pathname } = useLocation();
+  return site.general && <Leave origin={site.general} page={pathname} />;
 }
 
 function SignedIn({ page }: { page: Page }) {
@@ -72,7 +85,7 @@ function Refused() {
 }
 
 function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
-  const here = (other: Page) => (page === other ? "page" : undefined);
+  const here = (...pages: Page[]) => (pages.includes(page) ? "page" : undefined);
   return (
     <div className="shell">
       <nav aria-label={t.core.administration}>
@@ -83,6 +96,13 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
           <span className="grow">{t.core.administration}</span>
         </div>
         <div className="menu">
+          <Link
+            to={SERVERS_PAGE}
+            aria-current={here("servers", "newServer", "server", "editServer")}
+          >
+            <IconTile icon="database" color="orange" />
+            {t.servers.title}
+          </Link>
           <Link to="/administration" aria-current={here("site")}>
             <IconTile icon="globe" color="teal" />
             {t.core.siteAddress}
@@ -104,7 +124,7 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
           </span>
         </div>
       </nav>
-      <main>{page === "site" ? <SiteAddress /> : <Countries />}</main>
+      <main>{PAGES[page]}</main>
     </div>
   );
 }

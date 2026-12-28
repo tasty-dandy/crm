@@ -4,6 +4,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use axum::http::HeaderName;
 use clap::{Parser, Subcommand};
+use crm_kernel::SecretKey;
 use crm_kernel::auth::{self, Oidc, OidcConfig};
 use crm_kernel::culture::Culture;
 use sqlx::PgPool;
@@ -15,6 +16,9 @@ struct Cli {
     /// Adresse de la base PostgreSQL
     #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
     database_url: String,
+    /// Clé qui chiffre les secrets enregistrés : 64 caractères hexadécimaux
+    #[arg(long, env = "CRM_SECRET_KEY", hide_env_values = true, global = true)]
+    secret_key: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
@@ -27,16 +31,8 @@ enum Command {
         listen: SocketAddr,
         /// Adresse publique du CRM, par exemple https://crm.exemple.fr.
         /// Active la connexion OpenID Connect, avec CRM_SECRET_KEY
-        #[arg(long, env = "CRM_PUBLIC_URL", requires = "secret_key")]
+        #[arg(long, env = "CRM_PUBLIC_URL")]
         public_url: Option<String>,
-        /// Clé qui chiffre les secrets enregistrés : 64 caractères hexadécimaux
-        #[arg(
-            long,
-            env = "CRM_SECRET_KEY",
-            hide_env_values = true,
-            requires = "public_url"
-        )]
-        secret_key: Option<String>,
         /// Autorise les services de connexion situés sur le réseau interne
         #[arg(long, env = "CRM_OIDC_ALLOW_PRIVATE_NETWORK")]
         oidc_allow_private_network: bool,
@@ -91,20 +87,21 @@ async fn main() -> anyhow::Result<()> {
     let pool = PgPool::connect(&cli.database_url)
         .await
         .context("connexion à la base impossible")?;
-    let db = registry.open(pool).await?;
+    let secret_key = (cli.secret_key.as_deref().map(SecretKey::new).transpose())
+        .context("CRM_SECRET_KEY invalide")?;
+    let db = registry.open(pool, secret_key.clone()).await?;
 
     match cli.command {
         Command::Serve {
             listen,
             public_url,
-            secret_key,
             oidc_allow_private_network,
             client_address_header,
         } => {
-            let oidc = match public_url.zip(secret_key) {
-                Some((public_url, secret_key)) => Oidc::new(OidcConfig {
+            let oidc = match public_url {
+                Some(public_url) => Oidc::new(OidcConfig {
                     public_url,
-                    secret_key,
+                    secret_key: secret_key.context("CRM_PUBLIC_URL demande CRM_SECRET_KEY")?,
                     allow_private_network: oidc_allow_private_network,
                 })
                 .context("configuration OpenID Connect invalide")?,

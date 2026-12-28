@@ -1,6 +1,6 @@
 /** Every reason the server has to refuse something. */
 import { tableName } from "../names.ts";
-import { type FailureTexts, number, type PermissionTexts, type ReasonTexts } from "../words.ts";
+import { type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.",
@@ -84,6 +84,28 @@ export const reasons: ReasonTexts = {
     `« ${name} » n'est pas possible : minuscules sans accent, chiffres et tirets.`,
   too_many_names: ({ max }) => `${number(max)} noms au maximum.`,
   site_name_used: ({ name, tenant }) => `« ${name} » est déjà l'adresse de ${tenant}.`,
+  no_secret_key:
+    "Le CRM ne peut pas garder de mot de passe : il a démarré sans clé de chiffrement (CRM_SECRET_KEY).",
+  server_name_taken: "Une connexion porte déjà ce nom.",
+  server_exists: ({ name }) =>
+    `Ce serveur est déjà connecté sous le nom « ${name} ».`,
+  server_host_format:
+    "Une adresse seule est attendue, comme db.exemple.fr, sans https:// ni port.",
+  server_unreachable: "Aucun serveur PostgreSQL ne répond à cette adresse et à ce port.",
+  server_unencrypted:
+    "Ce serveur n'accepte pas de connexion chiffrée. Activez SSL dans PostgreSQL.",
+  server_refuses:
+    "Le serveur refuse l'entrée. Vérifiez l'utilisateur, le mot de passe, et que le serveur accepte les connexions du CRM.",
+  server_fails: ({ code }) =>
+    `Le serveur a répondu par une erreur (code PostgreSQL ${code}).`,
+  server_cannot_create: "Cet utilisateur n'a pas le droit de créer des bases (CREATEDB).",
+  server_too_old: ({ found, min }) =>
+    `Ce serveur a PostgreSQL ${found}. Il faut la version ${min} ou une plus récente.`,
+  server_in_use: ({ count }) =>
+    `Ce serveur contient encore ${plural(count, "base", "bases")}. Il ne peut pas être retiré.`,
+  server_lacks_databases: ({ count }) =>
+    `À cette adresse, il manque ${plural(count, "base d'entreprise", "bases d'entreprises")}.`,
+  main_server: "C'est le serveur du CRM lui-même : sa connexion ne change pas ici.",
 
   key_format: "Clé : une lettre, puis des lettres sans accent, des chiffres ou des tirets bas.",
   key_taken: ({ key }) => `La clé « ${key} » est déjà prise.`,

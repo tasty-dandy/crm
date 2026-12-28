@@ -74,6 +74,7 @@ Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entrepris
 - **Mise à jour** : la base d'une entreprise est mise à jour à sa première ouverture après le démarrage.
 - **En cas de panne** : une base qui ne répond pas rend son entreprise « indisponible pour le moment » (503, `unavailable`). Les autres continuent.
 - **Deux bases, pas de transaction commune** : un accès est donné d'abord dans la base de l'entreprise, puis dans la base système, et retiré dans l'ordre inverse. Un arrêt entre les deux n'ouvre rien, et recommencer termine le travail.
+- **Plusieurs serveurs** : l'administrateur du CRM en ajoute dans Administration › Serveurs de bases. PostgreSQL 16 ou plus récent, un compte avec le droit `CREATEDB`, et `CRM_SECRET_KEY`. Les échanges sont chiffrés, sauf sur la machine du CRM, mais le certificat du serveur n'est pas vérifié. Pour l'instant, les nouvelles entreprises vont toutes sur le serveur du CRM.
 - **Connexions** : une base que personne n'utilise n'en garde aucune.
 
 ## Connexion et droits
@@ -100,6 +101,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
 | `GET /api/auth/site` | Host commun et adresse générale, sans jeton |
 | `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Un host pas encore prêt est rendu dans `waiting_host`, avec ce qui manque dans `obstacle`. Demande le droit de créer des entreprises |
+| `GET`, `POST /api/auth/servers`, `GET`, `PUT`, `DELETE …/{id}` | Serveurs de bases : `name`, `space_gb` (espace réservé au CRM) et `login` (`host`, `port`, `username`, `password`). Le mot de passe n'est jamais rendu. Un serveur qui contient des bases ne se retire pas. Demande le droit de créer des entreprises |
+| `POST /api/auth/servers/test`, `POST …/{id}/test` | Essayer une connexion sans l'enregistrer, ou celle qui est enregistrée |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
 | `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `role_name`, `is_admin`, `permissions`, et ses langues |
 | `PUT /api/tenant` | Changer le `name` et le `slug` de l'entreprise. Réservé à ses administrateurs |
@@ -125,7 +128,7 @@ Chaque entreprise déclare ses propres services : Google, Microsoft, Keycloak…
 | Réglage | Rôle |
 |---|---|
 | `CRM_PUBLIC_URL` | Adresse du CRM, par exemple `https://crm.exemple.fr` |
-| `CRM_SECRET_KEY` | Clé qui chiffre les secrets des services. La créer avec `openssl rand -hex 32` et la conserver : si elle est perdue, il faut ressaisir ces secrets |
+| `CRM_SECRET_KEY` | Clé qui chiffre les secrets des services et les mots de passe des serveurs de bases. La créer avec `openssl rand -hex 32` et la conserver : si elle est perdue, il faut les ressaisir |
 
 Appels réservés aux administrateurs de l'entreprise :
 

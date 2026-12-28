@@ -16,6 +16,7 @@ mod oidc;
 mod operator;
 mod password;
 mod providers;
+mod servers;
 mod setup;
 mod sign_in;
 mod sign_up;

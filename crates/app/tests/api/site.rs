@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::common::{Client, app_with, as_tenant, db};
+use crate::common::{Client, app_with, as_tenant, db, secret_key};
 
 const PASSWORD: &str = "a long enough password";
 const SETTINGS: &str = "/auth/site/settings";
@@ -22,7 +22,7 @@ const SETTINGS: &str = "/auth/site/settings";
 fn app_at(db: &Db, public_url: &str) -> Router {
     let config = OidcConfig {
         public_url: public_url.to_owned(),
-        secret_key: "ab".repeat(32),
+        secret_key: secret_key(),
         allow_private_network: false,
     };
     app_with(db, Oidc::new(config).unwrap())
@@ -98,7 +98,7 @@ async fn a_host_is_kept_and_used_once_it_leads_here(pool: PgPool) {
     let oidc = |url: String| {
         let config = OidcConfig {
             public_url: url,
-            secret_key: "ab".repeat(32),
+            secret_key: secret_key(),
             allow_private_network: false,
         };
         Arc::new(Oidc::new(config).unwrap())

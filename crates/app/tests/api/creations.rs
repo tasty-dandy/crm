@@ -6,9 +6,10 @@ use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
-use crate::common::{Client, app, as_tenant, db, inside};
+use crate::common::{Client, app, as_tenant, db, inside, secret_key};
 
 const PASSWORD: &str = "a long enough password";
+const DEAD: Uuid = Uuid::from_u128(1);
 
 /// Someone who may create tenants.
 async fn founder(db: &Db) -> Client {
@@ -71,10 +72,16 @@ async fn place(pool: &PgPool, id: Uuid, server: &str) {
 
 /// Port 1 answers to nobody.
 async fn add_dead_server(pool: &PgPool) {
-    sqlx::query("INSERT INTO system.servers (name, host, port) VALUES ('Dead', '127.0.0.1', 1)")
-        .execute(pool)
-        .await
-        .unwrap();
+    let password = secret_key().encrypt(DEAD, "crm").unwrap();
+    sqlx::query(
+        "INSERT INTO system.servers (id, name, host, port, username, password)
+         VALUES ($1, 'Dead', '127.0.0.1', 1, 'crm', $2)",
+    )
+    .bind(DEAD)
+    .bind(password)
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 async fn run(pool: &PgPool, sql: String) {

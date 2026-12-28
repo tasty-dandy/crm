@@ -109,7 +109,7 @@ pub struct SiteSettings {
     validate_emails: bool,
 }
 
-fn check_right(signed_in: &SignedIn) -> Result<()> {
+pub(super) fn check_right(signed_in: &SignedIn) -> Result<()> {
     if signed_in.can_create_tenants {
         Ok(())
     } else {

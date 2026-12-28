@@ -13,6 +13,7 @@ pub mod http;
 mod migrate;
 mod module;
 mod reason;
+mod secrets;
 pub mod text;
 
 pub use auth::{Context, Permission, is_active_member};
@@ -21,3 +22,4 @@ pub use error::{Error, Result};
 pub use migrate::Migration;
 pub use module::{Module, Registry, RegistryError};
 pub use reason::Reason;
+pub use secrets::{InvalidSecretKey, SecretKey};

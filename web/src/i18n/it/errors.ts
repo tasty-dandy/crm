@@ -1,5 +1,5 @@
 import { tableName } from "../names.ts";
-import { type FailureTexts, number, type PermissionTexts, type ReasonTexts } from "../words.ts";
+import { type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Il server non risponde. Controlli la connessione e riprovi.",
@@ -82,6 +82,26 @@ export const reasons: ReasonTexts = {
     `«${name}» non è possibile: minuscole senza accenti, cifre e trattini.`,
   too_many_names: ({ max }) => `Al massimo ${number(max)} nomi.`,
   site_name_used: ({ name, tenant }) => `«${name}» è già l'indirizzo di ${tenant}.`,
+  no_secret_key:
+    "Il CRM non può conservare password: è stato avviato senza chiave di cifratura (CRM_SECRET_KEY).",
+  server_name_taken: "Una connessione ha già questo nome.",
+  server_exists: ({ name }) =>
+    `Questo server è già connesso con il nome «${name}».`,
+  server_host_format: "È atteso solo un indirizzo, come db.esempio.it, senza https:// né porta.",
+  server_unreachable: "Nessun server PostgreSQL risponde a questo indirizzo e a questa porta.",
+  server_unencrypted: "Questo server non accetta connessioni cifrate. Attivi SSL in PostgreSQL.",
+  server_refuses:
+    "Il server rifiuta l'accesso. Verifichi l'utente, la password e che il server accetti le connessioni del CRM.",
+  server_fails: ({ code }) =>
+    `Il server ha risposto con un errore (codice PostgreSQL ${code}).`,
+  server_cannot_create: "Questo utente non ha il diritto di creare database (CREATEDB).",
+  server_too_old: ({ found, min }) =>
+    `Questo server ha PostgreSQL ${found}. Serve la versione ${min} o una successiva.`,
+  server_in_use: ({ count }) =>
+    `Questo server contiene ancora ${plural(count, "database", "database")}. Non può essere rimosso.`,
+  server_lacks_databases: ({ count }) =>
+    `A questo indirizzo mancano: ${plural(count, "database aziendale", "database aziendali")}.`,
+  main_server: "È il server del CRM stesso: la sua connessione non si cambia qui.",
 
   key_format: "Chiave: una lettera, poi lettere senza accenti, cifre o trattini bassi.",
   key_taken: ({ key }) => `La chiave «${key}» è già in uso.`,

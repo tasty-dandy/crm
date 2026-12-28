@@ -1,5 +1,5 @@
 import { tableName } from "../names.ts";
-import { type FailureTexts, number, type PermissionTexts, type ReasonTexts } from "../words.ts";
+import { type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Der Server antwortet nicht. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
@@ -83,6 +83,28 @@ export const reasons: ReasonTexts = {
     `„${name}“ ist nicht möglich: Kleinbuchstaben ohne Umlaute, Ziffern und Bindestriche.`,
   too_many_names: ({ max }) => `Höchstens ${number(max)} Namen.`,
   site_name_used: ({ name, tenant }) => `„${name}“ ist bereits die Adresse von ${tenant}.`,
+  no_secret_key:
+    "Das CRM kann kein Passwort speichern: Es wurde ohne Schlüssel (CRM_SECRET_KEY) gestartet.",
+  server_name_taken: "Eine Verbindung trägt bereits diesen Namen.",
+  server_exists: ({ name }) =>
+    `Dieser Server ist bereits unter dem Namen „${name}“ verbunden.`,
+  server_host_format:
+    "Nur eine Adresse wird erwartet, wie db.beispiel.de, ohne https:// und ohne Port.",
+  server_unreachable: "Unter dieser Adresse und diesem Port antwortet kein PostgreSQL-Server.",
+  server_unencrypted:
+    "Dieser Server nimmt keine verschlüsselten Verbindungen an. Aktivieren Sie SSL in PostgreSQL.",
+  server_refuses:
+    "Der Server verweigert den Zugang. Prüfen Sie Benutzer, Passwort und ob der Server Verbindungen des CRM annimmt.",
+  server_fails: ({ code }) =>
+    `Der Server hat mit einem Fehler geantwortet (PostgreSQL-Code ${code}).`,
+  server_cannot_create: "Dieser Benutzer darf keine Datenbanken anlegen (CREATEDB).",
+  server_too_old: ({ found, min }) =>
+    `Dieser Server hat PostgreSQL ${found}. Version ${min} oder neuer ist nötig.`,
+  server_in_use: ({ count }) =>
+    `Dieser Server enthält noch ${plural(count, "Datenbank", "Datenbanken")}. Er kann nicht entfernt werden.`,
+  server_lacks_databases: ({ count }) =>
+    `Unter dieser Adresse fehlen: ${plural(count, "Unternehmensdatenbank", "Unternehmensdatenbanken")}.`,
+  main_server: "Das ist der Server des CRM selbst: Seine Verbindung wird hier nicht geändert.",
 
   key_format: "Schlüssel: ein Buchstabe, dann Buchstaben ohne Umlaute, Ziffern oder Unterstriche.",
   key_taken: ({ key }) => `Der Schlüssel „${key}“ ist bereits vergeben.`,
