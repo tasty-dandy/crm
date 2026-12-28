@@ -72,14 +72,12 @@ const core: Texts["core"] = {
   hello: (name) => `Hallo ${name}`,
   severalTenants: "Ihre Anmeldung öffnet mehrere Unternehmen.",
   oneTenant: "Ihre Anmeldung öffnet ein Unternehmen.",
-  firstTenant: "Legen Sie zum Start Ihr erstes Unternehmen an.",
   noTenant: "Ihre Anmeldung öffnet kein Unternehmen mehr. Bitten Sie um eine Einladung.",
   where: "Wo möchten Sie arbeiten?",
   createTenant: "Unternehmen anlegen",
   administerCrm: "CRM verwalten",
   tenantName: "Name des Unternehmens",
-  tenantNameHelp:
-    "Daraus entsteht seine Adresse im CRM. Sie werden der Administrator des Unternehmens.",
+  tenantNameHelp: "Danach stellen Sie seine Sprachen, Eigenschaften und Adressen ein.",
   createThisTenant: "Unternehmen jetzt anlegen",
   beingCreated: "Wird angelegt…",
   creationGoesOn: (tenant) =>

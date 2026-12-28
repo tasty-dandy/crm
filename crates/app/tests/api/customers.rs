@@ -36,7 +36,7 @@ async fn start(pool: &PgPool) -> (Client, Client) {
 }
 
 fn given(server: &Value, tenants: i64, space_gb: i64) -> Value {
-    json!({ "server_id": server, "tenants": tenants, "space_gb": space_gb })
+    json!({ "server_id": server, "limits": { "tenants": tenants, "space_gb": space_gb } })
 }
 
 /// A server that nothing listens to.
@@ -86,7 +86,7 @@ async fn a_customer_account_waits_for_its_resources(pool: PgPool) {
         ("space_gb", -5),
     ] {
         let mut wrong = given(&main, 3, 50);
-        wrong[name] = json!(value);
+        wrong["limits"][name] = json!(value);
         let (status, body) = ada.send("PUT", &resources, wrong).await;
         assert_eq!(
             (status.as_u16(), &body["error"]["field"]),
@@ -103,7 +103,8 @@ async fn a_customer_account_waits_for_its_resources(pool: PgPool) {
     assert_eq!(ada.status("PUT", &nobody, given(&main, 3, 50)).await, 404);
 
     let after = ada.ok("PUT", &resources, given(&nantes, 3, 50)).await;
-    assert_eq!(after["customer"]["resources"], given(&nantes, 3, 50));
+    let resources_of = json!({ "server_id": nantes, "tenants": 3, "space_gb": 50 });
+    assert_eq!(after["customer"]["resources"], resources_of);
     // Its own are not in the way of its next ones.
     assert_eq!(after["servers"][1]["allocated_gb"], 0);
     let customers = ada.get(CUSTOMERS).await.1;

@@ -85,12 +85,33 @@ async fn count(pool: &PgPool, place: &str) -> Result<()> {
 pub struct Customer {
     id: Uuid,
     name: String,
+    /// What it may use. `None` as long as it waits for it.
+    #[sqlx(json(nullable))]
+    limits: Option<Limits>,
+    /// Those that it has, even if the person may not enter them.
+    #[ts(type = "number")]
+    tenants: i64,
+}
+
+/// Both `None` without limit.
+#[derive(Deserialize, Serialize, TS)]
+#[ts(export)]
+struct Limits {
+    tenants: Option<i32>,
+    /// For all its tenants together, in billions of bytes.
+    space_gb: Option<i32>,
 }
 
 pub async fn customers(db: &Db, user_id: Uuid) -> Result<Vec<Customer>> {
     Ok(sqlx::query_as(
-        "SELECT c.id, c.name
-         FROM system.customer_admins a JOIN system.customers c ON c.id = a.customer_id
+        "SELECT c.id, c.name,
+                CASE WHEN r.customer_id IS NOT NULL
+                     THEN jsonb_build_object('tenants', r.tenants, 'space_gb', r.space_gb)
+                END AS limits,
+                (SELECT count(*) FROM system.tenants t WHERE t.customer_id = c.id) AS tenants
+         FROM system.customer_admins a
+             JOIN system.customers c ON c.id = a.customer_id
+             LEFT JOIN system.customer_resources r ON r.customer_id = c.id
          WHERE a.user_id = $1 ORDER BY lower(c.name), c.id",
     )
     .bind(user_id)

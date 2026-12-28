@@ -3,6 +3,10 @@ import type { Culture } from "./Culture";
 
 export type TenantInput = { name: string, 
 /**
+ * The customer account that it belongs to.
+ */
+customer_id: string, 
+/**
  * Its culture of reference. French of France by default.
  */
 culture: Culture | null, };

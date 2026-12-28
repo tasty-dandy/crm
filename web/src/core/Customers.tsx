@@ -55,7 +55,9 @@ function Summary({ customer }: { customer: CustomerAccount }) {
           <span>
             {used === null
               ? t.customers.unknownUse
-              : t.customers.spaceOf(size(used), size(resources.space_gb * GIGABYTE))}
+              : resources.space_gb === null
+                ? t.servers.used(size(used))
+                : t.customers.spaceOf(size(used), size(resources.space_gb * GIGABYTE))}
           </span>
         </span>
       ) : (

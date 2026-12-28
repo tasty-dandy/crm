@@ -10,8 +10,9 @@ export default {
   allocate: "Attribuer des ressources",
   allocateThis: "Attribuer",
   tenants: "Nombre d'entreprises",
-  tenantsOf: (count: number, max: number) =>
-    `${plural(count, "entreprise", "entreprises")} sur ${max}`,
+  tenantsOf: (count: number, max: number | null) =>
+    `${plural(count, "entreprise", "entreprises")}${max === null ? ", sans limite" : ` sur ${max}`}`,
+  unlimited: "Sans limite",
   spaceOf: (used: string, space: string) => `${used} sur ${space}`,
   unknownUse: "Espace occupé inconnu",
   space: "Espace pour toutes, en Go",
@@ -25,4 +26,18 @@ export default {
   moved: "Ses entreprises actuelles restent sur leur serveur. Seules les prochaines iront sur celui-ci.",
   allocated: (size: string) => `${size} attribués à des comptes clients`,
   inUse: "Ce serveur est attribué à des comptes clients : il ne peut pas être retiré.",
+  mine: {
+    tenants: "Entreprises",
+    countOf: (count: number, max: number | null) =>
+      max === null ? `${count}, sans limite` : `${count} sur ${max}`,
+    space: "Espace",
+    free: (size: string) => `${size} disponibles`,
+    first: "Créez votre première entreprise",
+    full: (max: number) =>
+      `Votre compte client a atteint sa limite : ${plural(max, "entreprise", "entreprises")}. Pour en créer une autre, demandez à l'administrateur du CRM.`,
+    yoursToGive: "C'est à vous de lui donner un serveur et de l'espace, puisque vous administrez ce CRM.",
+    administrator: "Vous administrez ce CRM.",
+    own: "Vos propres entreprises",
+    ownHelp: "Pour créer des entreprises, il faut un compte client. Vous pouvez en avoir un aussi.",
+  },
 };

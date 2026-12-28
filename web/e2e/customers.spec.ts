@@ -54,7 +54,6 @@ test("giving resources to a customer account", async ({ page, browser }) => {
   const claire = await signUp(browser);
   await claire.goto(CUSTOMERS);
   await expect(claire.getByText("Cette page est réservée à l'administrateur du CRM.")).toBeVisible();
-  await claire.context().close();
 
   await page.getByRole("link", { name: "Comptes clients" }).click();
   // Until then, the list is the one of the servers.
@@ -95,4 +94,29 @@ test("giving resources to a customer account", async ({ page, browser }) => {
     "true",
   );
   await expect(page.getByText(/il ne peut pas être retiré/)).toBeVisible();
+
+  // Claire creates a company there, and sets it.
+  await claire.goto(`http://${ADDRESS}/`);
+  await expect(claire.getByRole("heading", { name: "Mes entreprises" })).toBeVisible();
+  await expect(claire.getByText("0 sur 3")).toBeVisible();
+  await expect(claire.getByText(/^50\sGo disponibles$/)).toBeVisible();
+  await expect(claire.getByRole("link", { name: "Administrer le CRM" })).toHaveCount(0);
+  await claire.getByLabel("Nom de l'entreprise").fill("Norélia");
+  await claire.getByRole("button", { name: "Créer l'entreprise" }).click();
+  await expect(claire.getByRole("heading", { name: "Réglages de l'entreprise" })).toBeVisible();
+  await expect(claire).toHaveURL(`http://${ADDRESS}/norelia/reglages`);
+  await page.reload();
+  await expect(page.getByRole("listitem").filter({ hasText: "Norélia" })).toBeVisible();
+
+  // No more than what she was given.
+  await page.goto(CUSTOMERS);
+  await page.getByRole("link", { name: "Modifier Groupe Norélia" }).click();
+  await page.getByLabel("Nombre d'entreprises").fill("1");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(norelia).toContainText("1 entreprise sur 1");
+  await claire.getByRole("link", { name: "Norélia, changer d'entreprise" }).click();
+  await expect(claire.getByText("1 sur 1")).toBeVisible();
+  await expect(claire.getByText(/a atteint sa limite : 1 entreprise\./)).toBeVisible();
+  await expect(claire.getByRole("button", { name: "Créer une entreprise" })).toHaveCount(0);
+  await claire.context().close();
 });

@@ -335,14 +335,15 @@ async fn a_provider_only_opens_its_tenant(pool: PgPool) {
     let me = in_first.get("/auth/me").await.1;
     assert_eq!(me["tenants"].as_array().unwrap().len(), 1);
     // Nor does it lend a right on the whole CRM: its tenant chose the provider.
-    auth::set_tenant_creator(&db, "ada@example.com", true)
+    auth::set_crm_administrator(&db, "ada@example.com", true)
         .await
         .unwrap();
+    let customer = ada.customer().await;
     for (client, allowed, status) in [(&in_first, false, 403), (&ada, true, 200)] {
         let me = client.get("/auth/me").await.1;
-        assert_eq!(me["can_create_tenants"], allowed);
+        assert_eq!(me["administers_crm"], allowed);
         assert_eq!(me["customers"].is_array(), allowed);
-        let third = json!({ "name": "Third" });
+        let third = json!({ "name": "Third", "customer_id": customer });
         assert_eq!(client.status("POST", "/auth/tenants", third).await, status);
     }
     // The first tenant's provider gives nothing at the second one.

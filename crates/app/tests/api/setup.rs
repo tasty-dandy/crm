@@ -5,6 +5,7 @@ use crm_kernel::auth;
 use crm_kernel::culture::Culture;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use uuid::Uuid;
 
 use crate::common::{Client, app, db};
 
@@ -47,8 +48,8 @@ async fn an_account_then_its_company(pool: PgPool) {
     let db = db(&pool).await;
     let anonymous = empty(&db);
     assert_eq!(needed(&anonymous).await, true);
-    let company = json!({ "name": " Norélia " });
-    let status = anonymous.status("POST", "/auth/tenants", company.clone());
+    let company = json!({ "name": " Norélia ", "customer_id": Uuid::nil() });
+    let status = anonymous.status("POST", "/auth/tenants", company);
     assert_eq!(status.await, 401);
 
     let session = anonymous.ok("POST", "/auth/setup", account()).await;
@@ -60,9 +61,9 @@ async fn an_account_then_its_company(pool: PgPool) {
     assert_eq!(again, 409);
 
     let mut ada = signed_in(&anonymous, &session);
-    let unnamed = json!({ "name": " " });
+    let unnamed = json!({ "name": " ", "customer_id": ada.customer().await });
     assert_eq!(ada.status("POST", "/auth/tenants", unnamed).await, 422);
-    let profile = ada.create_tenant(company).await;
+    let profile = ada.create_tenant(json!({ "name": " Norélia " })).await;
     let tenant = &profile["tenants"][0];
     assert_eq!(tenant["name"], "Norélia");
     assert_eq!(tenant["slug"], "norelia");
@@ -121,7 +122,7 @@ async fn a_company_made_from_the_command_line_ends_the_setup(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn creating_a_company_takes_the_right_to(pool: PgPool) {
+async fn administering_the_crm_is_given_apart(pool: PgPool) {
     let db = db(&pool).await;
     let anonymous = empty(&db);
     let id = auth::create_tenant(&db, "Norélia", None, Culture::DEFAULT)
@@ -132,16 +133,18 @@ async fn creating_a_company_takes_the_right_to(pool: PgPool) {
     let token = auth::invite_administrator(&db, id, email).await.unwrap();
     let body = json!({ "token": token, "name": "Grace", "password": "a long enough password" });
     let session = anonymous.ok("POST", "/auth/invitation", body).await;
-    // Administering a company says nothing about the others.
-    assert_eq!(session["can_create_tenants"], false);
+    // Administering a company says nothing about the CRM.
+    assert_eq!(session["administers_crm"], false);
     let grace = signed_in(&anonymous, &session);
-    let create = || grace.status("POST", "/auth/tenants", json!({ "name": "Atelier Brun" }));
-    assert_eq!(create().await, 403);
+    let servers = || grace.status("GET", "/auth/servers", Value::Null);
+    assert_eq!(servers().await, 403);
 
-    auth::set_tenant_creator(&db, email, true).await.unwrap();
-    assert_eq!(grace.get("/auth/me").await.1["can_create_tenants"], true);
-    assert_eq!(create().await, 200);
+    auth::set_crm_administrator(&db, email, true).await.unwrap();
+    assert_eq!(grace.get("/auth/me").await.1["administers_crm"], true);
+    assert_eq!(servers().await, 200);
 
-    auth::set_tenant_creator(&db, email, false).await.unwrap();
-    assert_eq!(create().await, 403);
+    auth::set_crm_administrator(&db, email, false)
+        .await
+        .unwrap();
+    assert_eq!(servers().await, 403);
 }

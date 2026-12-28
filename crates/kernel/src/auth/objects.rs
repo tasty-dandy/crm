@@ -64,6 +64,13 @@ crate::declare_events! { TENANT_EVENTS:
         "Wechsel der Datenbank",
         "Cambio di database",
     );
+    TENANT_ATTACHED = "tenant.attached", Names::new(
+        "Rattachement à un compte client",
+        "Attachment to a customer account",
+        "Vinculación a una cuenta de cliente",
+        "Zuordnung zu einem Kundenkonto",
+        "Collegamento a un account cliente",
+    );
     TENANT_RENAMED = "tenant.renamed", RENAMED;
     TENANT_SLUG_CHANGED = "tenant.slug_changed", Names::new(
         "Changement d'adresse",

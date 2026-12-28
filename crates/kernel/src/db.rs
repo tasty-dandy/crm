@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
-use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
@@ -25,6 +25,10 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// A database that could not be opened is left alone for this time, so that
 /// callers do not all wait for it.
 const REST: Duration = Duration::from_secs(5);
+/// Database that every server has: the way in, before that of a tenant is there.
+pub(crate) const ENTRY: &str = "postgres";
+/// Longest wait for a server to let in.
+const ANSWER: Duration = Duration::from_secs(5);
 /// Tenants made at the same time by this program: each one keeps a connection
 /// to the system database, that others need.
 const MAX_CREATIONS: usize = 3;
@@ -330,6 +334,15 @@ impl Db {
         Ok(options.database(&address.database))
     }
 
+    /// Enters the server itself, to make or drop databases.
+    pub(crate) async fn enter(&self, server: &Server) -> Result<PgConnection> {
+        let options = match self.login(server)? {
+            Some(login) => login.options().database(ENTRY),
+            None => PgConnectOptions::clone(&self.0.system.connect_options()),
+        };
+        reach(&options).await
+    }
+
     /// `None` for the server of the system database.
     pub(crate) fn login(&self, server: &Server) -> Result<Option<Login>> {
         let Server {
@@ -357,6 +370,14 @@ impl Db {
         migrate::tenant(pool, &content.modules).await?;
         Ok(events::register(pool, &content.listeners).await?)
     }
+}
+
+/// A pool tries for long, and does not tell what prevents it.
+pub(crate) async fn reach(options: &PgConnectOptions) -> Result<PgConnection> {
+    let connection = PgConnection::connect_with(options);
+    Ok(tokio::time::timeout(ANSWER, connection)
+        .await
+        .map_err(|_| Error::Unavailable)??)
 }
 
 #[derive(Debug, thiserror::Error)]

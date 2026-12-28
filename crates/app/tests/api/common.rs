@@ -58,8 +58,32 @@ impl Client {
         self.send("GET", path, Value::Null).await
     }
 
+    /// The customer account of this person, made if there is none. Whoever
+    /// administers the CRM gives theirs all it wants.
+    pub async fn customer(&self) -> Value {
+        let mut profile = self.get("/auth/me").await.1;
+        if profile["customers"] == json!([]) {
+            let named = json!({ "name": "Group" });
+            profile = self.ok("POST", "/auth/customers", named).await;
+        }
+        let customer = &profile["customers"][0];
+        if customer["limits"].is_null() && profile["administers_crm"] == true {
+            let main = self.get("/auth/servers").await.1[0]["id"].clone();
+            let path = format!(
+                "/auth/customers/{}/resources",
+                customer["id"].as_str().unwrap()
+            );
+            let given = json!({ "server_id": main, "limits": null });
+            self.ok("PUT", &path, given).await;
+        }
+        customer["id"].clone()
+    }
+
     /// Asks for a tenant. Returns the profile once it is open, or failed.
-    pub async fn create_tenant(&self, tenant: Value) -> Value {
+    pub async fn create_tenant(&self, mut tenant: Value) -> Value {
+        if tenant["customer_id"].is_null() {
+            tenant["customer_id"] = self.customer().await;
+        }
         let name = tenant["name"].as_str().unwrap().trim().to_owned();
         let profile = self.ok("POST", "/auth/tenants", tenant).await;
         self.settled(profile, &name).await

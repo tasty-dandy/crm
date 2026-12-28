@@ -27,7 +27,6 @@ export const permissions: PermissionTexts = {
   "contacts.archive": "Kontakte archivieren",
   admin: "das Unternehmen verwalten",
   member: "Mitglied des Unternehmens sein",
-  create_tenants: "Unternehmen anlegen",
   manage_site: "das CRM verwalten",
 };
 
@@ -69,6 +68,8 @@ export const reasons: ReasonTexts = {
   not_installed: "Das CRM ist noch nicht eingerichtet. Zuerst muss der Administrator seinen Zugang anlegen.",
   email_taken: "Mit dieser E-Mail gibt es bereits einen Zugang. Melden Sie sich an.",
   customer_exists: "Sie haben bereits ein Kundenkonto.",
+  no_resources: "Ihr Kundenkonto hat noch keine Ressourcen. Der Administrator des CRM muss ihm welche zuweisen.",
+  tenant_limit_reached: ({ max }) => `Ihr Kundenkonto hat seine Grenze erreicht: ${max} Unternehmen.`,
   providers_disabled: "Die Anmeldung über einen anderen Dienst ist in diesem CRM nicht aktiviert.",
   unknown_provider: "Diesen Anmeldedienst gibt es nicht oder er ist nicht mehr aktiv.",
   provider_name_taken: "Ein Anmeldedienst hat bereits diesen Namen.",

@@ -415,7 +415,7 @@ async fn a_session_goes_from_one_address_to_another(pool: PgPool) {
         401
     );
     assert_eq!(session["user"]["email"], "ada@example.com");
-    assert_eq!(session["can_create_tenants"], true);
+    assert_eq!(session["administers_crm"], true);
     let there = with_token(&app, &session);
     assert_ne!(there.token, ada.token);
 

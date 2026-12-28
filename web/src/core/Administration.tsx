@@ -74,7 +74,7 @@ function SignedIn({ page }: { page: Page }) {
     );
   }
   if (!profile.data) return null;
-  return profile.data.can_create_tenants ? <Shell profile={profile.data} page={page} /> : <Refused />;
+  return profile.data.administers_crm ? <Shell profile={profile.data} page={page} /> : <Refused />;
 }
 
 function Refused() {

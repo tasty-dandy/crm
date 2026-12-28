@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { request } from "../api/client.ts";
+import { ApiError } from "../api/error.ts";
 import type { Profile } from "../api/types/Profile.ts";
 import type { TenantInput } from "../api/types/TenantInput.ts";
 import { useAction } from "../api/useAction.ts";
@@ -10,7 +11,12 @@ import { profileQuery } from "./queries.ts";
 import { culture, t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 
+/** Where whoever creates a tenant arrives: setting it comes first. */
+export const settingsOf = ({ slug }: { slug: string }) => `/${slug}/reglages`;
+
 interface Props {
+  /** The customer account that it belongs to. */
+  customer: string;
   /** Those the person already has. */
   known: string[];
   onCancel?: () => void;
@@ -19,7 +25,7 @@ interface Props {
 }
 
 /** Creates a tenant, then enters it. */
-export function NewTenant({ known, onCancel, onUnfinished }: Props) {
+export function NewTenant({ customer, known, onCancel, onUnfinished }: Props) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [name, setName] = useState("");
@@ -28,8 +34,14 @@ export function NewTenant({ known, onCancel, onUnfinished }: Props) {
     onSuccess: async (profile) => {
       queryClient.setQueryData(profileQuery.queryKey, profile);
       const created = profile.tenants.find((tenant) => !known.includes(tenant.id));
-      if (created) await navigate(`/${created.slug}`);
+      if (created) await navigate(settingsOf(created));
       else onUnfinished();
+    },
+    onError: async (error) => {
+      // The last place was taken meanwhile: the profile tells it.
+      if (error instanceof ApiError && error.status === 409) {
+        await queryClient.invalidateQueries({ queryKey: profileQuery.queryKey });
+      }
     },
   });
   const problem = problemOf(create.error, "name");
@@ -38,7 +50,7 @@ export function NewTenant({ known, onCancel, onUnfinished }: Props) {
       className="stack tight"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!create.isPending) create.mutate({ name, culture });
+        if (!create.isPending) create.mutate({ name, culture, customer_id: customer });
       }}
     >
       <TextInput

@@ -133,6 +133,18 @@ export class Company {
   }
 }
 
+/** From the first page of whoever installed the CRM: companies without limit. */
+export async function giveOneself(page: Page) {
+  await page.getByLabel("Nom du compte client").fill("Groupe Norélia");
+  await page.getByRole("button", { name: "Créer le compte client" }).click();
+  await page.getByRole("link", { name: "Attribuer des ressources" }).click();
+  await page.getByLabel("Sans limite").check();
+  await page.getByRole("button", { name: "Attribuer" }).click();
+  await expect(page.getByRole("main").getByRole("listitem")).toContainText("sans limite");
+  await page.getByRole("link", { name: "Mes entreprises" }).click();
+  await expect(page.getByRole("heading", { name: "Créez votre première entreprise" })).toBeVisible();
+}
+
 export async function addProperty(admin: Person, property: Json) {
   const schema = await admin.api("PUT", "/schemas/tables/accounts");
   return admin.api("POST", `/schemas/${schema.id}/fields`, property);

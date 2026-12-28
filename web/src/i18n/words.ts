@@ -37,7 +37,7 @@ export type FailureTexts = Record<Failure, string>;
 
 /** Those of the blocks, then those of the kernel. */
 export type PermissionTexts = Record<
-  (typeof PERMISSIONS)[number] | "admin" | "member" | "create_tenants" | "manage_site",
+  (typeof PERMISSIONS)[number] | "admin" | "member" | "manage_site",
   string
 >;
 

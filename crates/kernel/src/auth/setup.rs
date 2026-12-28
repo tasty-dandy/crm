@@ -69,7 +69,7 @@ impl NewAccount {
     }
 }
 
-/// Creates the first account, allowed to create tenants, and signs it in.
+/// Creates the first account, that administers the CRM, and signs it in.
 async fn install(State(db): State<Db>, Json(input): Json<NewAccount>) -> Result<Json<NewSession>> {
     if !is_needed(db.system()).await? {
         return Err(already_installed());
@@ -87,7 +87,7 @@ async fn install(State(db): State<Db>, Json(input): Json<NewAccount>) -> Result<
         return Err(already_installed());
     }
     insert_user(&mut tx, &user, Some(hash)).await?;
-    sqlx::query("UPDATE system.users SET can_create_tenants = true WHERE id = $1")
+    sqlx::query("UPDATE system.users SET administers_crm = true WHERE id = $1")
         .bind(user.id)
         .execute(&mut *tx)
         .await?;

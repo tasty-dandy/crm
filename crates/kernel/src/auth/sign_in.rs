@@ -93,9 +93,9 @@ pub async fn find_by_email(db: &Db, email: &str) -> Result<Option<Credentials>> 
 /// The person behind a session, whatever the tenant.
 pub struct SignedIn {
     pub user: User,
-    /// Also allows to set the address of the CRM. Never when a provider opened
-    /// the session: it only vouches for its tenant.
-    pub can_create_tenants: bool,
+    /// What concerns the whole CRM. Never when a provider opened the session: it
+    /// only vouches for its tenant.
+    pub administers_crm: bool,
     pub session_id: Uuid,
     /// Sessions of the same browser at the other addresses of the CRM.
     group_id: Uuid,
@@ -128,8 +128,8 @@ impl FromRequestParts<Services> for SignedIn {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, services: &Services) -> Result<Self> {
-        let (session_id, group_id, tenant_id, can_create_tenants, id, email, name) = sqlx::query_as(
-            "SELECT s.id, s.group_id, s.tenant_id, u.can_create_tenants AND s.tenant_id IS NULL,
+        let (session_id, group_id, tenant_id, administers_crm, id, email, name) = sqlx::query_as(
+            "SELECT s.id, s.group_id, s.tenant_id, u.administers_crm AND s.tenant_id IS NULL,
                     u.id, u.email, u.name
              FROM system.sessions s JOIN system.users u ON u.id = s.user_id
              WHERE s.token_hash = $1 AND s.expires_at > now()",
@@ -140,7 +140,7 @@ impl FromRequestParts<Services> for SignedIn {
         .ok_or(Error::Unauthorized)?;
         Ok(Self {
             user: User { id, email, name },
-            can_create_tenants,
+            administers_crm,
             session_id,
             group_id,
             tenant_id,
@@ -160,7 +160,8 @@ pub struct Profile {
     /// Those that the person administers. Nothing in a session opened by a
     /// provider, which only concerns its tenant.
     customers: Option<Vec<Customer>>,
-    can_create_tenants: bool,
+    /// Sets what concerns the whole CRM.
+    administers_crm: bool,
 }
 
 /// A tenant that someone may enter.
@@ -194,8 +195,8 @@ pub async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile>
     .bind(only)
     .fetch_all(&mut *tx)
     .await?;
-    let can_create_tenants = sqlx::query_scalar(
-        "SELECT can_create_tenants AND $2::uuid IS NULL FROM system.users WHERE id = $1",
+    let administers_crm = sqlx::query_scalar(
+        "SELECT administers_crm AND $2::uuid IS NULL FROM system.users WHERE id = $1",
     )
     .bind(user.id)
     .bind(only)
@@ -212,7 +213,7 @@ pub async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile>
         tenants,
         creations,
         customers,
-        can_create_tenants,
+        administers_crm,
     })
 }
 

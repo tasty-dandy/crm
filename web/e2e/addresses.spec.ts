@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, PASSWORD, test } from "./company.ts";
+import { expect, giveOneself, PASSWORD, test } from "./company.ts";
 import { startEmpty } from "./server.ts";
 
 const PORT = 3102;
@@ -40,9 +40,10 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await page.getByLabel("E-mail").fill("claire@norelia.test");
   await page.getByLabel("Choisissez un mot de passe").fill(PASSWORD);
   await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await giveOneself(page);
   await page.getByLabel("Nom de l'entreprise").fill("Norélia");
   await page.getByRole("button", { name: "Créer l'entreprise" }).click();
-  await expect(page).toHaveURL(`${GENERAL}/norelia/comptes`);
+  await expect(page).toHaveURL(`${GENERAL}/norelia/reglages`);
 
   // Without host: the name changes, not the address, then the address.
   await page.getByRole("link", { name: "Réglages" }).click();
@@ -148,7 +149,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await page.getByRole("button", { name: "Créer une entreprise" }).click();
   await page.getByLabel("Nom de l'entreprise").fill("Doc");
   await page.getByRole("button", { name: "Créer l'entreprise" }).click();
-  await expect(page).toHaveURL(`${at("doc-2")}/comptes`);
+  await expect(page).toHaveURL(`${at("doc-2")}/reglages`);
   await page.goto(`${at("doc-2")}/nulle-part`);
   await expect(page.getByRole("heading", { name: "Cette page n'existe pas" })).toBeVisible();
 
@@ -161,7 +162,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await expect(other.getByRole("heading", { name: "Propriétés" })).toBeVisible();
   // Signed in only there: the general address learns it on the way.
   await other.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" }).click();
-  await expect(other.getByRole("heading", { name: "Bonjour Claire" })).toBeVisible();
+  await expect(other.getByRole("heading", { name: "Mes entreprises" })).toBeVisible();
   // Someone else's code, or a link to another site of the host, opens nothing.
   await other.goto(`${at("doc-2")}/relais#rel_unknown`);
   await expect(other.getByRole("heading", { name: "Doc" })).toBeVisible();

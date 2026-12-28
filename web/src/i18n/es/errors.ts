@@ -27,7 +27,6 @@ export const permissions: PermissionTexts = {
   "contacts.archive": "archivar los contactos",
   admin: "administrar la empresa",
   member: "ser miembro de la empresa",
-  create_tenants: "crear empresas",
   manage_site: "administrar el CRM",
 };
 
@@ -68,6 +67,8 @@ export const reasons: ReasonTexts = {
   not_installed: "El CRM aún no está instalado. Su administrador debe crear antes su acceso.",
   email_taken: "Ya existe un acceso con este correo. Inicie sesión.",
   customer_exists: "Ya tiene una cuenta de cliente.",
+  no_resources: "Su cuenta de cliente aún no tiene recursos. El administrador del CRM debe asignárselos.",
+  tenant_limit_reached: ({ max }) => `Su cuenta de cliente ha alcanzado su límite: ${plural(max, "empresa", "empresas")}.`,
   providers_disabled: "La conexión con otro servicio no está activada en este CRM.",
   unknown_provider: "Este servicio de conexión no existe o ya no está activo.",
   provider_name_taken: "Ya hay un servicio de conexión con este nombre.",
