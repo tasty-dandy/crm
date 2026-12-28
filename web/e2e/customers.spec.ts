@@ -57,6 +57,8 @@ test("giving resources to a customer account", async ({ page, browser }) => {
   await claire.context().close();
 
   await page.getByRole("link", { name: "Comptes clients" }).click();
+  // Until then, the list is the one of the servers.
+  await expect(page.getByRole("heading", { name: "Comptes clients" })).toBeVisible();
   const norelia = page.getByRole("main").getByRole("listitem");
   await expect(norelia).toContainText("Groupe Norélia");
   await expect(norelia).toContainText("Sans ressources");
