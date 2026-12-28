@@ -184,6 +184,10 @@ impl Module for Accounts {
                 version: 8,
                 sql: include_str!("../migrations/0008_industries.sql"),
             },
+            Migration {
+                version: 9,
+                sql: include_str!("../migrations/0009_known_countries.sql"),
+            },
         ]
     }
 

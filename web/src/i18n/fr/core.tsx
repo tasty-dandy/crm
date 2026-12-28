@@ -1,5 +1,6 @@
 /** Signing in, choosing a company, its settings and those of the CRM. */
 import type { ReactNode } from "react";
+import { plural } from "../words.ts";
 
 export default {
   tagline: "Vos comptes clients, au même endroit.",
@@ -107,4 +108,15 @@ export default {
   reservedNamesHelp: "Aucune entreprise ne pourra les prendre.",
   newReservedName: "Nom à ajouter",
   reservedNameExample: "Exemple : doc",
+
+  countries: "Pays",
+  countriesHelp: "Commun à toutes les entreprises. Les adresses choisissent leur pays dans cette liste.",
+  searchCountries: "Pays, code, culture, langue ou LCID",
+  countryCount: (count: number) => plural(count, "pays", "pays"),
+  noCountry: "Aucun pays ne correspond.",
+  cultures: "Cultures",
+  cultureCount: (count: number) => plural(count, "culture", "cultures"),
+  noCulture: "Aucune",
+  cultureTag: "Culture",
+  cultureLanguage: "Langue",
 };

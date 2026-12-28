@@ -175,4 +175,18 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await expect(page.getByLabel("E-mail")).toBeVisible();
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Adresse du site" })).toBeVisible();
+
+  // The countries, common to all companies too.
+  await page.getByRole("link", { name: "Pays" }).click();
+  await expect(page).toHaveURL(`${GENERAL}/administration/pays`);
+  await expect(page.getByText("250 pays")).toBeVisible();
+  await noOverflow(page);
+  await page.getByRole("searchbox").fill("4108");
+  await expect(page.getByText("1 pays")).toBeVisible();
+  const swiss = page.getByRole("row", { name: /^Suisse CH CHE/ });
+  await swiss.getByText(/cultures$/).click();
+  await expect(swiss.getByRole("row", { name: "fr-CH français 4108" })).toBeVisible();
+  await noOverflow(page);
+  await page.getByRole("searchbox").fill("Atlantide");
+  await expect(page.getByText("Aucun pays ne correspond.")).toBeVisible();
 });

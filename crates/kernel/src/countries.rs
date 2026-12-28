@@ -1,0 +1,108 @@
+//! Countries, the cultures of each and their languages. This reference is
+//! common to all tenants and comes with the program.
+
+use std::collections::HashMap;
+
+use axum::Router;
+use axum::extract::State;
+use axum::routing::get;
+use serde::Serialize;
+use sqlx::types::Json as Jsonb;
+use ts_rs::TS;
+
+use crate::culture::Labels;
+use crate::http::Json;
+use crate::{Db, Error, Reason, Result, TenantTx};
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct Country {
+    /// ISO 3166-1, two letters.
+    iso2: String,
+    /// ISO 3166-1, three letters.
+    iso3: String,
+    names: Labels,
+    cultures: Vec<CountryCulture>,
+}
+
+/// Not only those of the screens, which are a [`Culture`](crate::culture::Culture).
+#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
+pub struct CountryCulture {
+    /// `fr-CH`, or `sr-Latn-RS` when a language has several alphabets.
+    tag: String,
+    #[serde(skip)]
+    country: String,
+    /// Code of a [`SpokenLanguage`].
+    language: String,
+    /// Number that Microsoft gives to the culture, if any.
+    lcid: Option<i32>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct SpokenLanguage {
+    /// ISO 639.
+    code: String,
+    names: Labels,
+}
+
+/// Open to all: these are public standards, and screens outside a tenant show
+/// them too.
+pub(crate) fn routes(db: Db) -> Router {
+    Router::new()
+        .route("/countries", get(countries))
+        .route("/languages", get(languages))
+        .with_state(db)
+}
+
+async fn countries(State(db): State<Db>) -> Result<Json<Vec<Country>>> {
+    let rows: Vec<CountryCulture> = sqlx::query_as(
+        "SELECT tag, country, language, lcid FROM kernel.cultures ORDER BY tag COLLATE \"C\"",
+    )
+    .fetch_all(db.pool())
+    .await?;
+    let mut cultures: HashMap<String, Vec<CountryCulture>> = HashMap::new();
+    for culture in rows {
+        cultures
+            .entry(culture.country.clone())
+            .or_default()
+            .push(culture);
+    }
+    let rows: Vec<(String, String, Jsonb<Labels>)> =
+        sqlx::query_as("SELECT iso2, iso3, names FROM kernel.countries ORDER BY iso2")
+            .fetch_all(db.pool())
+            .await?;
+    let countries = rows.into_iter().map(|(iso2, iso3, Jsonb(names))| Country {
+        cultures: cultures.remove(&iso2).unwrap_or_default(),
+        iso2,
+        iso3,
+        names,
+    });
+    Ok(Json(countries.collect()))
+}
+
+async fn languages(State(db): State<Db>) -> Result<Json<Vec<SpokenLanguage>>> {
+    let rows: Vec<(String, Jsonb<Labels>)> =
+        sqlx::query_as("SELECT code, names FROM kernel.languages ORDER BY code")
+            .fetch_all(db.pool())
+            .await?;
+    let languages = rows
+        .into_iter()
+        .map(|(code, Jsonb(names))| SpokenLanguage { code, names });
+    Ok(Json(languages.collect()))
+}
+
+/// Refuses a country that is not in the reference.
+pub async fn check(tx: &mut TenantTx, field: &str, iso2: &str) -> Result<()> {
+    let known: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM kernel.countries WHERE iso2 = $1)")
+            .bind(iso2)
+            .fetch_one(tx.conn())
+            .await?;
+    if known {
+        Ok(())
+    } else {
+        Err(Error::invalid(Reason::UnknownCountry).on(field))
+    }
+}

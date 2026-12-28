@@ -6,6 +6,6 @@ export type AddressInput = {
  */
 kind: string, line1: string, line2: string | null, postal_code: string | null, city: string, 
 /**
- * Two-letter ISO 3166 code.
+ * Two-letter ISO 3166 code, among those of the reference.
  */
 country: string, };

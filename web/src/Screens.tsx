@@ -41,7 +41,8 @@ const generalAddress = () => [
     ...everywhere,
     { path: "/", element: <Home /> },
     { path: "/connexion", element: <Home /> },
-    { path: "/administration", element: <Administration /> },
+    { path: "/administration", element: <Administration page="site" /> },
+    { path: "/administration/pays", element: <Administration page="countries" /> },
   ]),
   { path: "/:slug", ...tenantPages },
 ];
@@ -49,7 +50,8 @@ const ownAddress = () => [
   inBrowserCulture([
     ...everywhere,
     { path: "/connexion", element: <Navigate to="/" replace /> },
-    { path: "/administration", element: <ToAdministration /> },
+    { path: "/administration", element: <ToAdministration page="" /> },
+    { path: "/administration/pays", element: <ToAdministration page="/pays" /> },
   ]),
   { path: "/", ...tenantPages },
 ];

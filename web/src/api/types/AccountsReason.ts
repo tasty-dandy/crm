@@ -3,4 +3,4 @@
 /**
  * Why this module refuses something, besides [`crm_kernel::Reason`].
  */
-export type AccountsReason = { "reason": "unknown_member" } | { "reason": "unknown_account" } | { "reason": "group_in_itself" } | { "reason": "country_format" } | { "reason": "unknown_industry" } | { "reason": "industry_archived" } | { "reason": "industry_in_itself" } | { "reason": "too_many_levels", max: number, } | { "reason": "industry_exists", name: string, archived: boolean, } | { "reason": "industry_used" } | { "reason": "industry_not_empty" };
+export type AccountsReason = { "reason": "unknown_member" } | { "reason": "unknown_account" } | { "reason": "group_in_itself" } | { "reason": "unknown_industry" } | { "reason": "industry_archived" } | { "reason": "industry_in_itself" } | { "reason": "too_many_levels", max: number, } | { "reason": "industry_exists", name: string, archived: boolean, } | { "reason": "industry_used" } | { "reason": "industry_not_empty" };
