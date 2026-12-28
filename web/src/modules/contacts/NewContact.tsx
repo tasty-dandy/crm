@@ -132,11 +132,9 @@ function Form({
   const create = useRecordChange(
     CONTACTS,
     (body: Body) => api<ExtendedContact>("POST", "/contacts", body),
-    (contact) => {
-      unsaved.release();
-      // Back where the contact was missing, or on to complete it.
-      void navigate(from ? back : path(`contacts/${contact.id}`), { replace: true });
-    },
+    // Back where the contact was missing, or on to complete it.
+    (contact) => void navigate(from ? back : path(`contacts/${contact.id}`), { replace: true }),
+    unsaved.release,
   );
   const form = useFocusOnRefusal(create.error);
   const locked = !can(writeOf(CONTACTS));

@@ -14,8 +14,9 @@ export function useAccount(id: string) {
 export function useAccountChange<Input, Output>(
   change: (input: Input) => Promise<Output>,
   onDone?: (output: Output) => void,
+  onSaved?: () => void,
 ) {
-  return useRecordChange(ACCOUNTS, change, onDone);
+  return useRecordChange(ACCOUNTS, change, onDone, onSaved);
 }
 
 /** What to send to change some fields and leave the others as they are. */

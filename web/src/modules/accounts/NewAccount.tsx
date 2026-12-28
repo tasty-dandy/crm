@@ -64,10 +64,8 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
   const unsaved = useUnsavedChanges(name !== "" || Object.keys(extended).length > 0);
   const create = useAccountChange(
     (input: AccountInput) => api<ExtendedAccount>("POST", "/accounts", input),
-    (account) => {
-      unsaved.release();
-      void navigate(path(`comptes/${account.id}`), { replace: true });
-    },
+    (account) => void navigate(path(`comptes/${account.id}`), { replace: true }),
+    unsaved.release,
   );
   const form = useFocusOnRefusal(create.error);
   const locked = !can(writeOf(ACCOUNTS));

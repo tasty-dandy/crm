@@ -54,10 +54,8 @@ export function useTypeChange<Input>(
     queryClient.invalidateQueries({ queryKey: [tenant.id, list.record, list.path] });
   return useAction({
     mutationFn: change,
-    onSuccess: async () => {
-      await refresh();
-      onDone?.();
-    },
+    onSuccess: refresh,
+    onDone,
     onError: () => void refresh(),
   });
 }

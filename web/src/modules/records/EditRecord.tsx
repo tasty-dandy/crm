@@ -110,10 +110,12 @@ function Form<Key extends string, Detail extends AnyRecord>({
 
   const baseDraft = draftOf(kind, base, fields, schemas);
   const unsaved = useUnsavedChanges(!same(baseDraft, draft));
-  const save = useSave(kind, id, () => {
-    unsaved.release();
-    void navigate(path(`${kind.path}/${id}`));
-  });
+  const save = useSave(
+    kind,
+    id,
+    () => void navigate(path(`${kind.path}/${id}`)),
+    unsaved.release,
+  );
   // Reads what the other person saved.
   const compare = useAction({
     mutationFn: async (): Promise<Conflict<Detail>> => {

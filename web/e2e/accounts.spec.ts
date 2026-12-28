@@ -206,6 +206,36 @@ test("a server that does not answer", async ({ page, company }) => {
   await expect(page.getByRole("link", { name: "Autre nom" })).toBeVisible();
 });
 
+for (const [what, held] of [
+  ["being saved", "**/api/accounts/*"],
+  ["read again once saved", "**/api/accounts/industries"],
+] as const) {
+  test(`going elsewhere while a record is ${what}`, async ({ page, company }) => {
+    const admin = await company.admin();
+    const { id } = await admin.account("Brasserie");
+    await admin.open(page, `comptes/${id}/modifier`);
+    await page.getByLabel("Site web").fill("brasserie.fr");
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(held, async (route) => {
+      await answered;
+      await route.continue();
+    });
+    const asked = page.waitForRequest(held);
+    await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
+    await asked;
+    await page.getByRole("link", { name: "Contacts" }).click();
+    const received = page.waitForResponse(held);
+    answer();
+    await received;
+    await expect(page.getByRole("heading", { name: "Contacts" })).toBeVisible();
+    // Not taken back to the record afterwards.
+    await page.waitForLoadState("networkidle");
+    await expect(page).toHaveURL(/contacts$/);
+    expect(await admin.api("GET", `/accounts/${id}`)).toMatchObject({ website: "brasserie.fr" });
+  });
+}
+
 test("on a phone, nothing goes past the edge", async ({ page, company }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const admin = await company.admin();

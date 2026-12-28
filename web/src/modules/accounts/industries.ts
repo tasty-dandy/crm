@@ -28,10 +28,8 @@ export function useIndustryChange<Input>(
   const refresh = () => queryClient.invalidateQueries({ queryKey: keyOf(tenant.id) });
   return useAction({
     mutationFn: change,
-    onSuccess: async () => {
-      await refresh();
-      onDone?.();
-    },
+    onSuccess: refresh,
+    onDone,
     onError: () => void refresh(),
   });
 }

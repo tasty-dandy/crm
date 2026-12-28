@@ -297,6 +297,8 @@ export function useUnsavedChanges(changed: boolean) {
     dialog,
     release: () => {
       released.current = true;
+      // Asked to leave before the answer came: nothing is lost any more.
+      if (blocker.state === "blocked") blocker.proceed();
     },
   };
 }
