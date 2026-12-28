@@ -298,7 +298,7 @@ legend {
   gap: 4px;
   min-width: 0;
 }
-/* The type, then the e-mail or the phone. */
+/* An input beside its type or its button. */
 .reach-row {
   display: flex;
   flex-wrap: wrap;
