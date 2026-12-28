@@ -56,6 +56,14 @@ const core: Texts["core"] = {
   tenantName: "Nombre de la empresa",
   tenantNameHelp: "De él saldrá su dirección en el CRM. Usted será su administrador.",
   createThisTenant: "Crear la empresa",
+  beingCreated: "Creación en curso…",
+  creationGoesOn: (tenant) =>
+    `Entrará en ${tenant} en cuanto esté lista. También puede cerrar esta página: la creación continúa.`,
+  creationFailed: "La creación no se ha completado.",
+  serverSilent: "El servidor no ha respondido.",
+  creationFailedHelp:
+    "No hay que volver a escribir nada: el nombre se conserva. Si se repite, avise al administrador del CRM.",
+  giveUp: "Abandonar",
 
   mainMenu: "Menú principal",
   changeTenant: (tenant) => `${tenant}, cambiar de empresa`,
