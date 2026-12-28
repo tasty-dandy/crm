@@ -88,6 +88,18 @@ const core: Texts["core"] = {
   nameHelp: "Eine Änderung ändert die Adresse nicht.",
   address: "Adresse im CRM",
   addressHelp: "Kleinbuchstaben ohne Umlaute, Ziffern und Bindestriche.",
+  ownAddress: "Webadresse",
+  noOwnAddress: "Es ist noch kein Host eingestellt. Er wird unter „CRM verwalten“ gewählt.",
+  ownAddressWaiting: "Noch nicht verwendet: Bis dahin gilt weiterhin die Adresse oben.",
+  testAddress: "Testen",
+  addressLeadsHere: "Diese Adresse führt zu diesem CRM.",
+  addressObstacles: {
+    checking: "Noch nicht geprüft.",
+    unreachable: "Unter dieser Adresse antwortet nichts. DNS oder Zertifikat müssen noch eingerichtet werden.",
+    elsewhere: "Unter dieser Adresse antwortet eine andere Website. Sie muss zu diesem CRM führen.",
+    insecure: "Die Adresse des CRM (CRM_PUBLIC_URL) muss https verwenden.",
+    no_public_address: "Die Adresse des CRM (CRM_PUBLIC_URL) ist nicht eingestellt.",
+  },
   moving: (former) => (
     <>
       Die bisherige Adresse, {former}, führt künftig zur neuen. Die Links und Lesezeichen Ihrer

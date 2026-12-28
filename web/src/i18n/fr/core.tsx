@@ -88,6 +88,18 @@ export default {
   nameHelp: "Le changer ne modifie pas l'adresse.",
   address: "Adresse dans le CRM",
   addressHelp: "Minuscules sans accent, chiffres et tirets.",
+  ownAddress: "Adresse web",
+  noOwnAddress: "Aucun host n'est réglé pour l'instant. Il se choisit dans « Administrer le CRM ».",
+  ownAddressWaiting: "Pas encore utilisée : l'adresse ci-dessus reste la bonne en attendant.",
+  testAddress: "Tester",
+  addressLeadsHere: "Cette adresse mène bien à ce CRM.",
+  addressObstacles: {
+    checking: "Pas encore vérifiée.",
+    unreachable: "Rien ne répond à cette adresse. Son DNS ou son certificat reste à régler.",
+    elsewhere: "Un autre site répond à cette adresse. Elle doit mener à ce CRM.",
+    insecure: "L'adresse du CRM (CRM_PUBLIC_URL) doit être en https.",
+    no_public_address: "L'adresse du CRM (CRM_PUBLIC_URL) n'est pas réglée.",
+  },
   moving: (former: ReactNode) => (
     <>
       L'ancienne adresse, {former}, renverra vers la nouvelle. Les liens et favoris de vos collègues

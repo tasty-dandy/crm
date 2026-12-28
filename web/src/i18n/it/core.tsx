@@ -84,6 +84,18 @@ const core: Texts["core"] = {
   nameHelp: "Cambiarlo non modifica l'indirizzo.",
   address: "Indirizzo nel CRM",
   addressHelp: "Minuscole senza accenti, cifre e trattini.",
+  ownAddress: "Indirizzo web",
+  noOwnAddress: "Nessun host è ancora impostato. Si sceglie in «Amministra il CRM».",
+  ownAddressWaiting: "Non ancora in uso: nel frattempo resta valido l'indirizzo qui sopra.",
+  testAddress: "Prova",
+  addressLeadsHere: "Questo indirizzo porta a questo CRM.",
+  addressObstacles: {
+    checking: "Non ancora verificato.",
+    unreachable: "Nessuno risponde a questo indirizzo. Restano da configurare il DNS o il certificato.",
+    elsewhere: "Un altro sito risponde a questo indirizzo. Deve portare a questo CRM.",
+    insecure: "L'indirizzo del CRM (CRM_PUBLIC_URL) deve usare https.",
+    no_public_address: "L'indirizzo del CRM (CRM_PUBLIC_URL) non è impostato.",
+  },
   moving: (former) => (
     <>
       Il vecchio indirizzo, {former}, porterà a quello nuovo. I link e i preferiti dei Suoi colleghi

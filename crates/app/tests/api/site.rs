@@ -108,6 +108,11 @@ async fn a_host_is_kept_and_used_once_it_leads_here(pool: PgPool) {
     tokio::spawn(async move { axum::serve(listener, served).await });
     let ada = installer(&app).await;
     let anonymous = with_token(&app, &Value::Null);
+    let address = "/tenant/address";
+    let test = "/tenant/address/test";
+    let nowhere = json!({ "url": null, "in_use": false });
+    assert_eq!(ada.get(address).await.1, nowhere);
+    assert_eq!(ada.status("POST", test, Value::Null).await, 404);
 
     let before = anonymous.ok("GET", "/auth/site", Value::Null).await;
     assert_eq!(before["host"], Value::Null);
@@ -127,11 +132,29 @@ async fn a_host_is_kept_and_used_once_it_leads_here(pool: PgPool) {
     );
     assert_eq!(anonymous.get("/auth/site").await.1["host"], "localhost");
 
+    let own = format!("http://norelia.localhost:{port}");
+    assert_eq!(
+        ada.get(address).await.1,
+        json!({ "url": own, "in_use": true })
+    );
+    let leads_here = json!({ "obstacle": null });
+    assert_eq!(ada.ok("POST", test, Value::Null).await, leads_here);
+
     // Another one that is not ready leaves the first in use.
     ada.ok("PUT", SETTINGS, input("t.example.com", &[])).await;
     let waiting = settings(Some("localhost"), Some(("t.example.com", "insecure")), &[]);
     assert_eq!(checked(&ada).await, waiting);
     assert_eq!(anonymous.get("/auth/site").await.1["host"], "localhost");
+    // Its address is known, and can be tested, before it is used.
+    let own = format!("http://norelia.t.example.com:{port}");
+    assert_eq!(
+        ada.get(address).await.1,
+        json!({ "url": own, "in_use": false })
+    );
+    assert_eq!(
+        ada.ok("POST", test, Value::Null).await,
+        json!({ "obstacle": "insecure" })
+    );
     // Other settings can change meanwhile.
     let saved = ada
         .ok("PUT", SETTINGS, input("t.example.com", &["doc"]))
@@ -261,6 +284,9 @@ async fn renaming_a_tenant(pool: PgPool) {
     bob.tenant = ada.tenant.clone();
     let change = |name: &str, slug: &str| json!({ "name": name, "slug": slug });
     assert_eq!(bob.status("PUT", "/tenant", change("B", "bob")).await, 403);
+    assert_eq!(bob.get("/tenant/address").await.0, 403);
+    let test = "/tenant/address/test";
+    assert_eq!(bob.status("POST", test, Value::Null).await, 403);
 
     // The address does not follow the name.
     let renamed = ada

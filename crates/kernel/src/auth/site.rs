@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
+use axum::routing::{get, post};
+use axum::{Extension, Router};
 use openidconnect::reqwest;
 use openidconnect::url::{Host, Url};
 use serde::{Deserialize, Serialize};
@@ -16,6 +18,7 @@ use uuid::Uuid;
 
 use super::oidc::{Oidc, PublicOnly};
 use super::sign_in::SignedIn;
+use super::{Context, Permission};
 use crate::http::Json;
 use crate::{Db, Error, Reason, Result};
 
@@ -168,6 +171,86 @@ fn log(checked: Result<()>) {
     }
 }
 
+/// What a tenant sees of it.
+pub fn routes(oidc: Arc<Oidc>) -> Router<Db> {
+    Router::new()
+        .route("/tenant/address", get(tenant_address))
+        .route("/tenant/address/test", post(test_tenant_address))
+        .layer(Extension(oidc))
+}
+
+/// Address of a tenant under the common host.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct TenantAddress {
+    /// Nothing as long as there is no host.
+    url: Option<String>,
+    /// Whether the tenant is there already.
+    in_use: bool,
+}
+
+pub async fn tenant_address(
+    State(db): State<Db>,
+    Extension(oidc): Extension<Arc<Oidc>>,
+    ctx: Context,
+) -> Result<Json<TenantAddress>> {
+    let found = chosen_address(&db, &ctx).await?;
+    let general = oidc.general_address();
+    Ok(Json(TenantAddress {
+        in_use: found.waiting_host.is_none() && found.host.is_some() && general.is_some(),
+        url: found
+            .chosen_host()
+            .zip(general)
+            .map(|(host, general)| origin_under(general.url, &found.slug, host)),
+    }))
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct AddressTest {
+    /// Nothing if the address leads to this CRM.
+    obstacle: Option<Obstacle>,
+}
+
+/// Calls the address of the tenant, whether its host is in use or not.
+pub async fn test_tenant_address(
+    State(db): State<Db>,
+    Extension(oidc): Extension<Arc<Oidc>>,
+    ctx: Context,
+) -> Result<Json<AddressTest>> {
+    let found = chosen_address(&db, &ctx).await?;
+    let host = found.chosen_host().ok_or(Error::NotFound)?;
+    let obstacle = obstacle(&oidc, found.site_id, &found.slug, host).await;
+    Ok(Json(AddressTest { obstacle }))
+}
+
+#[derive(sqlx::FromRow)]
+struct ChosenAddress {
+    site_id: Uuid,
+    slug: String,
+    host: Option<String>,
+    waiting_host: Option<String>,
+}
+
+impl ChosenAddress {
+    fn chosen_host(&self) -> Option<&str> {
+        self.waiting_host.as_deref().or(self.host.as_deref())
+    }
+}
+
+/// For the administrators of the tenant.
+async fn chosen_address(db: &Db, ctx: &Context) -> Result<ChosenAddress> {
+    let mut tx = db.begin_system(ctx, Permission::Admin).await?;
+    let id = tx.tenant_id();
+    Ok(sqlx::query_as(
+        "SELECT s.id AS site_id, t.slug, s.host, s.waiting_host
+         FROM system.tenants t CROSS JOIN system.site s WHERE t.id = $1",
+    )
+    .bind(id)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
 /// Unless told to use it as it is, a new host waits until it has been checked.
 async fn save(
     pool: &PgPool,
@@ -286,7 +369,9 @@ pub async fn check_waiting_host(db: &Db, oidc: &Oidc) -> Result<()> {
     let Some((id, host, before)) = waiting else {
         return Ok(());
     };
-    let found = obstacle(oidc, id, &host).await;
+    // At a name that nobody uses: any other one leads here too.
+    let name = format!("verification-{:08x}", rand::random::<u32>());
+    let found = obstacle(oidc, id, &name, &host).await;
     // Unless another one was chosen meanwhile.
     let kept = sqlx::query(
         "UPDATE system.site SET
@@ -306,9 +391,8 @@ pub async fn check_waiting_host(db: &Db, oidc: &Oidc) -> Result<()> {
     Ok(())
 }
 
-/// Checks that any name under the host leads to this CRM, by calling itself
-/// at a name that nobody uses.
-async fn obstacle(oidc: &Oidc, id: Uuid, host: &str) -> Option<Obstacle> {
+/// Checks that a name under the host leads to this CRM, by calling it there.
+async fn obstacle(oidc: &Oidc, id: Uuid, name: &str, host: &str) -> Option<Obstacle> {
     let Some(general) = oidc.general_address() else {
         return Some(Obstacle::NoPublicAddress);
     };
@@ -316,8 +400,7 @@ async fn obstacle(oidc: &Oidc, id: Uuid, host: &str) -> Option<Obstacle> {
     if general.url.scheme() != "https" && !local {
         return Some(Obstacle::Insecure);
     }
-    let name = format!("verification-{:08x}", rand::random::<u32>());
-    let origin = origin_under(general.url, &name, host);
+    let origin = origin_under(general.url, name, host);
     match ask_id(&general, &format!("{name}.{host}"), &origin).await {
         Ok(Some(found)) if found == id => None,
         Ok(_) => Some(Obstacle::Elsewhere),

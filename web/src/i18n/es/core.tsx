@@ -84,6 +84,18 @@ const core: Texts["core"] = {
   nameHelp: "Cambiarlo no modifica la dirección.",
   address: "Dirección en el CRM",
   addressHelp: "Minúsculas sin acentos, cifras y guiones.",
+  ownAddress: "Dirección web",
+  noOwnAddress: "Todavía no hay ningún host configurado. Se elige en «Administrar el CRM».",
+  ownAddressWaiting: "Aún no se usa: mientras tanto, la dirección de arriba sigue siendo la correcta.",
+  testAddress: "Probar",
+  addressLeadsHere: "Esta dirección lleva a este CRM.",
+  addressObstacles: {
+    checking: "Sin comprobar todavía.",
+    unreachable: "Nada responde en esta dirección. Falta configurar su DNS o su certificado.",
+    elsewhere: "Otro sitio responde en esta dirección. Debe llevar a este CRM.",
+    insecure: "La dirección del CRM (CRM_PUBLIC_URL) debe usar https.",
+    no_public_address: "La dirección del CRM (CRM_PUBLIC_URL) no está configurada.",
+  },
   moving: (former) => (
     <>
       La dirección anterior, {former}, llevará a la nueva. Los enlaces y favoritos de sus compañeros

@@ -259,6 +259,7 @@ impl Registry {
             .route("/modules", get(async move || Json(names)))
             .merge(auth::member_routes(self.permissions()))
             .merge(auth::provider_routes(oidc.clone()))
+            .merge(auth::site_routes(oidc.clone()))
             .merge(events::routes(
                 self.catalogue.clone(),
                 self.listeners.clone(),

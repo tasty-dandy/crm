@@ -83,6 +83,18 @@ const core: Texts["core"] = {
   nameHelp: "Changing it does not change the address.",
   address: "Address in the CRM",
   addressHelp: "Lowercase letters without accents, digits and hyphens.",
+  ownAddress: "Web address",
+  noOwnAddress: "No host is set yet. It is chosen in “Administer the CRM”.",
+  ownAddressWaiting: "Not used yet: the address above stays the right one meanwhile.",
+  testAddress: "Test",
+  addressLeadsHere: "This address leads to this CRM.",
+  addressObstacles: {
+    checking: "Not checked yet.",
+    unreachable: "Nothing answers at this address. Its DNS or certificate still has to be set up.",
+    elsewhere: "Another site answers at this address. It must lead to this CRM.",
+    insecure: "The address of the CRM (CRM_PUBLIC_URL) must use https.",
+    no_public_address: "The address of the CRM (CRM_PUBLIC_URL) is not set.",
+  },
   moving: (former) => (
     <>
       The former address, {former}, will lead to the new one. Your colleagues' links and bookmarks

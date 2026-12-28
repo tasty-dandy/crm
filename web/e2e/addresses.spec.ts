@@ -46,6 +46,8 @@ test("an address of its own for each company", async ({ page, browser }) => {
 
   // Without host: the name changes, not the address, then the address.
   await page.getByRole("link", { name: "Réglages" }).click();
+  await expect(page.getByText("Aucun host n'est réglé pour l'instant.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tester" })).toBeDisabled();
   await page.getByLabel("Nom", { exact: true }).fill("Norélia Groupe");
   await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
@@ -82,6 +84,15 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await page.getByRole("link", { name: "Mes entreprises" }).click();
   await page.getByRole("link", { name: "Norélia Groupe" }).click();
   await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/comptes`);
+  // The address to come can be tested before it is used.
+  await page.getByRole("link", { name: "Réglages" }).click();
+  await expect(page.getByLabel("Adresse web")).toHaveValue(
+    `http://norelia-groupe.t.example.com:${PORT}`,
+  );
+  await expect(page.getByText("Pas encore utilisée")).toBeVisible();
+  await page.getByRole("button", { name: "Tester" }).click();
+  await expect(page.getByText("L'adresse du CRM (CRM_PUBLIC_URL) doit être en https.")).toBeVisible();
+  await noOverflow(page);
   await page.goto(`${GENERAL}/administration`);
   await page.getByLabel("Host").fill("localhost");
   const taken = page.getByRole("group", { name: "Noms déjà utilisés par d'autres sites" });
@@ -113,6 +124,9 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await page.getByRole("link", { name: "Réglages" }).click();
   await expect(page).toHaveURL(`${at("norelia-groupe")}/reglages`);
   await expect(page.getByText(`.localhost`, { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Adresse web")).toHaveValue(at("norelia-groupe"));
+  await page.getByRole("button", { name: "Tester" }).click();
+  await expect(page.getByText("Cette adresse mène bien à ce CRM.")).toBeVisible();
   await noOverflow(page);
 
   // Links made before lead to the same page.
