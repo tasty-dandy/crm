@@ -8,8 +8,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, post};
 use chrono::{DateTime, Duration, Utc};
-use crm_kernel::auth::Oidc;
-use crm_kernel::culture::Names;
+use crm_kernel::auth::{self, Oidc};
+use crm_kernel::culture::{Culture, Names};
 use crm_kernel::events::{
     self, BoxFuture, Dispatcher, Listener, MAX_CHAIN, ObjectType, Occurrence, names,
 };
@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
-use crate::common::{Client, app_of, client};
+use crate::common::{Client, client, db_of, inside};
 
 const NAMES: Names = Names::new("Note", "Note", "Nota", "Notiz", "Nota");
 
@@ -138,12 +138,9 @@ impl Module for Probe {
         &[Migration {
             version: 1,
             sql: "CREATE TABLE probe.notes (
-                      id        uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-                      tenant_id uuid NOT NULL DEFAULT kernel.current_tenant()
-                          REFERENCES kernel.tenants (id),
-                      about     uuid NOT NULL
+                      id    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+                      about uuid NOT NULL
                   );
-                  SELECT kernel.protect_table('probe.notes');
                   SELECT kernel.track_table('probe.notes', 'about');",
         }]
     }
@@ -209,35 +206,21 @@ fn registry(ears: &[&Arc<Ear>]) -> std::result::Result<Registry, RegistryError> 
     Registry::new(modules)
 }
 
-async fn listening(pool: &PgPool, ear: &Arc<Ear>) -> (Client, Dispatcher) {
+async fn listening(pool: &PgPool, ear: &Arc<Ear>) -> (Client, Dispatcher, Db) {
     let registry = registry(&[ear]).unwrap();
-    let app = app_of(pool, &registry, Oidc::disabled()).await;
-    let client = client(pool, &app, "Tenant").await;
-    (client, registry.dispatcher(pool.clone()))
+    let db = db_of(pool, &registry).await;
+    let app = crm_app::router(&registry, db.clone(), Oidc::disabled());
+    let client = client(&db, &app, "Tenant").await;
+    (client, registry.dispatcher(db.clone()), db)
 }
 
-/// Runs a query on the data of the only tenant.
+/// Runs a query in the database of the tenant.
 async fn tenant_sql(pool: &PgPool, sql: &str) -> i64 {
-    let mut tx = pool.begin().await.unwrap();
-    enter_tenant(&mut tx).await;
     let count = sqlx::query_scalar(AssertSqlSafe(sql.to_owned()))
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&inside(pool, "Tenant").await)
         .await
         .unwrap();
-    tx.commit().await.unwrap();
     count.unwrap_or(0)
-}
-
-async fn enter_tenant(tx: &mut sqlx::PgConnection) {
-    sqlx::query(
-        "SELECT set_config('app.tenant_id', id::text, true),
-                set_config('app.operation_id', gen_random_uuid()::text, true),
-                set_config('app.actor', 'test', true)
-         FROM kernel.tenants ORDER BY id LIMIT 1",
-    )
-    .execute(tx)
-    .await
-    .unwrap();
 }
 
 const NOTES: &str = "SELECT count(*) FROM probe.notes";
@@ -258,7 +241,7 @@ async fn rename(client: &Client, id: &str, version: i32, name: &str) {
 #[sqlx::test(migrations = false)]
 async fn the_catalogue_tells_what_can_happen(pool: PgPool) {
     let ear = Ear::new(&[], |_| Act::Nothing);
-    let (client, _) = listening(&pool, &ear).await;
+    let (client, _, _) = listening(&pool, &ear).await;
     let catalogue = client.ok("GET", "/events/catalogue", Value::Null).await;
     let objects = catalogue.as_array().unwrap();
     let find = |list: &Value, name: &str| {
@@ -309,7 +292,7 @@ async fn an_event_tells_all_that_is_needed(pool: PgPool) {
         "industry.deleted",
     ];
     let ear = Ear::new(&all, |_| Act::Nothing);
-    let (client, dispatcher) = listening(&pool, &ear).await;
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
     let schema = client
         .ok("PUT", "/schemas/tables/accounts", Value::Null)
         .await;
@@ -402,20 +385,27 @@ async fn an_event_tells_all_that_is_needed(pool: PgPool) {
 async fn no_event_holds_a_secret(pool: PgPool) {
     let all = crm_app::registry().unwrap().catalogue().event_names();
     let ear = Ear::new(&all, |_| Act::Nothing);
-    let (client, dispatcher) = listening(&pool, &ear).await;
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
     let roles = client.ok("GET", "/roles", Value::Null).await;
     let new = json!({ "email": "a@b.test", "role_id": roles[0]["id"] });
     let invitation = client.ok("POST", "/users/invitations", new).await;
+    let password = "a long enough password";
+    let accept = json!({ "token": invitation["token"], "name": "Ada", "password": password });
+    let session = client.ok("POST", "/auth/invitation", accept).await;
     dispatcher.run_pending().await.unwrap();
     let seen = ear.seen();
     let told = format!("{seen:?}");
     assert_eq!(
-        names_of(&seen)[..2],
-        ["tenant.created", "token.created"],
+        names_of(&seen),
+        ["settings.created", "user.joined"],
         "{told}"
     );
-    assert!(told.contains("a@b.test"));
-    for secret in [&client.token, invitation["token"].as_str().unwrap()] {
+    for secret in [
+        &client.token,
+        invitation["token"].as_str().unwrap(),
+        session["token"].as_str().unwrap(),
+        password,
+    ] {
         use sha2::Digest;
         let hash = hex::encode(sha2::Sha256::digest(secret));
         assert!(!told.contains(secret) && !told.contains(&hash));
@@ -425,7 +415,7 @@ async fn no_event_holds_a_secret(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_change_needs_an_event(pool: PgPool) {
     let ear = Ear::new(&["note.added"], |_| Act::Nothing);
-    let (client, dispatcher) = listening(&pool, &ear).await;
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
     let add = async |count: i32, event: bool| {
         let body = json!({ "count": count, "event": event });
         client.status("POST", "/probe/notes", body).await
@@ -452,7 +442,7 @@ async fn a_failure_only_holds_its_object_back(pool: PgPool) {
             false => Act::Note,
         }
     });
-    let (client, dispatcher) = listening(&pool, &ear).await;
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
     let bad = client.create("Bad", None).await;
     rename(&client, &bad, 1, "Better").await;
     client.create("Good", None).await;
@@ -506,7 +496,7 @@ async fn a_listener_that_panics_or_forgets_its_event_fails(pool: PgPool) {
             _ => Act::Note,
         }
     });
-    let (client, dispatcher) = listening(&pool, &ear).await;
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
     for name in ["Panic", "Silent", "Good"] {
         client.create(name, None).await;
     }
@@ -520,12 +510,13 @@ async fn a_listener_that_panics_or_forgets_its_event_fails(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn two_programs_have_one_effect(pool: PgPool) {
     let ear = Ear::new(&["account.created", "account.updated"], |_| Act::Note);
-    let (client, one) = listening(&pool, &ear).await;
+    let (client, one, _) = listening(&pool, &ear).await;
     for i in 0..10 {
         let id = client.create("A", None).await;
         rename(&client, &id, 1, &format!("B{i}")).await;
     }
-    let two = registry(&[&ear]).unwrap().dispatcher(pool.clone());
+    let registry = registry(&[&ear]).unwrap();
+    let two = registry.dispatcher(db_of(&pool, &registry).await);
     let (first, second) = tokio::join!(one.run_pending(), two.run_pending());
     first.unwrap();
     second.unwrap();
@@ -540,13 +531,12 @@ async fn two_programs_have_one_effect(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_late_transaction_is_not_skipped(pool: PgPool) {
     let ear = Ear::new(&["account.created", "note.added"], |_| Act::Nothing);
-    let (client, dispatcher) = listening(&pool, &ear).await;
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
     // Its event takes its number now.
-    let mut late = pool.begin().await.unwrap();
-    enter_tenant(&mut late).await;
+    let mut late = inside(&pool, "Tenant").await.begin().await.unwrap();
     sqlx::query(
-        "INSERT INTO kernel.events (actor, kind, entity_id, version)
-         VALUES ('test', 'note.added', gen_random_uuid(), 1)",
+        "INSERT INTO kernel.events (operation_id, actor, kind, entity_id, version, tracking_id)
+         VALUES (gen_random_uuid(), 'test', 'note.added', gen_random_uuid(), 1, 0)",
     )
     .execute(&mut *late)
     .await
@@ -563,7 +553,7 @@ async fn a_late_transaction_is_not_skipped(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn what_happened_while_stopped_is_handled(pool: PgPool) {
     let ear = Ear::new(&["account.created"], |_| Act::Nothing);
-    let (client, dispatcher) = listening(&pool, &ear).await;
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
     client.create("A", None).await;
     let running = dispatcher.clone().start();
     let patience = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -579,10 +569,43 @@ async fn what_happened_while_stopped_is_handled(pool: PgPool) {
     assert_eq!(ear.seen().len(), 1);
 }
 
+/// Looking everywhere all the time would keep connections to each database.
+#[sqlx::test(migrations = false)]
+async fn quiet_tenants_keep_no_connection(pool: PgPool) {
+    let ear = Ear::new(&["account.created"], |_| Act::Nothing);
+    let (client, dispatcher, db) = listening(&pool, &ear).await;
+    for name in ["B", "C", "D"] {
+        auth::create_tenant(&db, name, None, Culture::DEFAULT)
+            .await
+            .unwrap();
+    }
+    let running = dispatcher.start();
+    let connections = async || -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity a
+             JOIN system.tenants t ON t.database_name = a.datname",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let within = async |seconds, done: &dyn Fn(i64) -> bool| {
+        let patience = tokio::time::Instant::now() + std::time::Duration::from_secs(seconds);
+        while !done(connections().await) {
+            assert!(tokio::time::Instant::now() < patience);
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    };
+    within(25, &|open| open == 0).await;
+    client.create("A", None).await;
+    within(2, &|_| !ear.seen.lock().unwrap().is_empty()).await;
+    running.stop().await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_past_is_only_given_on_request(pool: PgPool) {
     let before = Ear::new(&[], |_| Act::Nothing);
-    let (client, _) = listening(&pool, &before).await;
+    let (mut client, _, _) = listening(&pool, &before).await;
     client.create("A", None).await;
 
     let late = Ear::new(&["account.created"], |_| Act::Nothing);
@@ -594,13 +617,14 @@ async fn the_past_is_only_given_on_request(pool: PgPool) {
         seen: Mutex::default(),
     });
     // Starting again changes nothing.
+    let registry = registry(&[&late, &curious]).unwrap();
     for _ in 0..2 {
-        let registry = registry(&[&late, &curious]).unwrap();
-        registry.prepare_database(&pool).await.unwrap();
+        client.app = crm_app::router(&registry, db_of(&pool, &registry).await, Oidc::disabled());
+        client.ok("GET", "/accounts", Value::Null).await;
     }
     client.create("B", None).await;
-    let registry = registry(&[&late, &curious]).unwrap();
-    registry.dispatcher(pool).run_pending().await.unwrap();
+    let dispatcher = registry.dispatcher(db_of(&pool, &registry).await);
+    dispatcher.run_pending().await.unwrap();
     assert_eq!(late.seen().len(), 1);
     assert_eq!(curious.seen().len(), 2);
 }
@@ -613,8 +637,8 @@ async fn each_tenant_has_its_own_events(pool: PgPool) {
             _ => Act::Nothing,
         }
     });
-    let (one, dispatcher) = listening(&pool, &ear).await;
-    let two = client(&pool, &one.app, "Other").await;
+    let (one, dispatcher, db) = listening(&pool, &ear).await;
+    let two = client(&db, &one.app, "Other").await;
     let bad = one.create("Bad", None).await;
     two.create("Good", None).await;
     for _ in 0..6 {
@@ -643,7 +667,7 @@ async fn a_change_by_the_system_tells_its_cause(pool: PgPool) {
             _ => Act::Nothing,
         }
     });
-    let (client, dispatcher) = listening(&pool, &ear).await;
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
     let id = client.create("A", None).await;
     dispatcher.run_pending().await.unwrap();
     let seen = ear.seen();
@@ -665,7 +689,7 @@ async fn a_change_by_the_system_tells_its_cause(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn an_endless_chain_is_stopped(pool: PgPool) {
     let ear = Ear::new(&["account.created", "note.added"], |_| Act::Note);
-    let (client, dispatcher) = listening(&pool, &ear).await;
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
     client.create("A", None).await;
     dispatcher.run_pending().await.unwrap();
     let seen = ear.seen();
@@ -693,7 +717,7 @@ async fn an_endless_chain_is_stopped(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_reminder_becomes_an_event_at_its_date(pool: PgPool) {
     let ear = Ear::new(&["note.due"], |_| Act::Nothing);
-    let (client, dispatcher) = listening(&pool, &ear).await;
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
     let about = Uuid::now_v7();
     let ask = async |step: &str, minutes: i64, fail: bool| {
         let due_at = Utc::now() + Duration::minutes(minutes);
@@ -726,19 +750,6 @@ async fn a_reminder_becomes_an_event_at_its_date(pool: PgPool) {
     let later = "WITH now AS (UPDATE kernel.reminders SET due_at = now() RETURNING 1)
          SELECT count(*) FROM now";
     assert_eq!(tenant_sql(&pool, later).await, 1);
-    // Another tenant does not see it.
-    let other = crate::common::client(&pool, &client.app, "Other").await;
-    let mut tx = pool.begin().await.unwrap();
-    sqlx::query("SELECT set_config('app.tenant_id', max(id::text), true) FROM kernel.tenants")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM kernel.reminders")
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
-    assert_eq!(seen, 0);
-    drop((tx, other));
     dispatcher.run_pending().await.unwrap();
     assert_eq!(ear.seen()[0].data, Some(json!({ "step": "later" })));
 }

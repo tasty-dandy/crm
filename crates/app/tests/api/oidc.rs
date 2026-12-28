@@ -9,6 +9,7 @@ use axum::{Form, Json, Router};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use chrono::{TimeDelta, Utc};
+use crm_kernel::Db;
 use crm_kernel::auth::{self, Oidc, OidcConfig};
 use crm_kernel::culture::Culture;
 use openidconnect::core::{
@@ -24,7 +25,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::common::{Client, app_with};
+use crate::common::{Client, app_with, db};
 
 /// What the provider remembers about a code it gave.
 #[derive(Clone)]
@@ -161,13 +162,13 @@ async fn token(
 const PASSWORD: &str = "a long enough password";
 const FINISH: &str = "/auth/oidc/finish";
 
-async fn app(pool: &PgPool) -> Router {
+fn app(db: &Db) -> Router {
     let config = OidcConfig {
         public_url: "https://crm.example.com".to_owned(),
         secret_key: "ab".repeat(32),
         allow_private_network: true,
     };
-    app_with(pool, Oidc::new(config).unwrap()).await
+    app_with(db, Oidc::new(config).unwrap())
 }
 
 fn guest(app: &Router) -> Client {
@@ -194,13 +195,13 @@ struct Tenant {
     admin: Client,
 }
 
-async fn tenant(pool: &PgPool, app: &Router, name: &str, provider: &Provider) -> Tenant {
-    let id = auth::create_tenant(pool, name, None, Culture::DEFAULT)
+async fn tenant(db: &Db, app: &Router, name: &str, provider: &Provider) -> Tenant {
+    let id = auth::create_tenant(db, name, None, Culture::DEFAULT)
         .await
         .unwrap()
         .id;
     let mut admin = guest(app);
-    admin.token = auth::create_token(pool, id, "test").await.unwrap().secret;
+    admin.token = auth::create_token(db, id, "test").await.unwrap().secret;
     let created = admin
         .ok("POST", "/oidc-providers", declaration(&provider.issuer))
         .await;
@@ -229,8 +230,8 @@ impl Tenant {
         json!({ "tenant_id": self.id, "provider_id": self.provider_id })
     }
 
-    async fn invite(&self, pool: &PgPool, email: &str) -> String {
-        auth::invite_administrator(pool, self.id, email)
+    async fn invite(&self, db: &Db, email: &str) -> String {
+        auth::invite_administrator(db, self.id, email)
             .await
             .unwrap()
     }
@@ -248,9 +249,10 @@ impl Tenant {
 #[sqlx::test(migrations = false)]
 async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
     let provider = Provider::start(false).await;
-    let app = app(&pool).await;
+    let db = db(&pool).await;
+    let app = app(&db);
     let guest = guest(&app);
-    let tenant = tenant(&pool, &app, "Tenant", &provider).await;
+    let tenant = tenant(&db, &app, "Tenant", &provider).await;
     assert_eq!(
         guest.get("/auth/tenants/tenant").await.1,
         json!({
@@ -263,7 +265,7 @@ async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
     let finish = provider.authorize(&tenant.start(None).await, "ada-1");
     assert_eq!(guest.status("POST", FINISH, finish).await, 403);
 
-    let invitation = tenant.invite(&pool, "ada@example.com").await;
+    let invitation = tenant.invite(&db, "ada@example.com").await;
     let finish = provider.authorize(&tenant.start(Some(&invitation)).await, "ada-1");
     let session = guest.ok("POST", FINISH, finish.clone()).await;
     assert_eq!(session["user"]["email"], "ada@example.com");
@@ -278,7 +280,7 @@ async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
     let there = "/auth/oidc/return";
     let answer = guest.ok("POST", there, asked.clone()).await;
     assert_eq!(answer, json!({ "origin": null }));
-    auth::set_host(&pool, "example.com").await.unwrap();
+    auth::set_host(&db, "example.com").await.unwrap();
     let answer = guest.ok("POST", there, asked).await;
     assert_eq!(answer, json!({ "origin": "https://tenant.example.com" }));
     let unknown = json!({ "state": "unknown" });
@@ -287,7 +289,7 @@ async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
     assert_eq!(again["user"], session["user"]);
 
     // Once removed from the tenant, the identity no longer opens anything.
-    let boss = tenant.invite(&pool, "boss@example.com").await;
+    let boss = tenant.invite(&db, "boss@example.com").await;
     let accept = json!({ "token": boss, "password": PASSWORD, "name": "Boss" });
     guest.ok("POST", "/auth/invitation", accept).await;
     let role = tenant.admin.get("/roles").await.1[0]["id"].clone();
@@ -301,15 +303,16 @@ async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_provider_only_opens_its_tenant(pool: PgPool) {
     let provider = Provider::start(false).await;
-    let app = app(&pool).await;
+    let db = db(&pool).await;
+    let app = app(&db);
     let guest = guest(&app);
-    let first = tenant(&pool, &app, "First", &provider).await;
-    let second = tenant(&pool, &app, "Second", &provider).await;
+    let first = tenant(&db, &app, "First", &provider).await;
+    let second = tenant(&db, &app, "Second", &provider).await;
 
     // Ada works with both, and signs in with a password.
     let mut session = Value::Null;
     for tenant in [&first, &second] {
-        let token = tenant.invite(&pool, "ada@example.com").await;
+        let token = tenant.invite(&db, "ada@example.com").await;
         let accept = json!({ "token": token, "password": PASSWORD, "name": "Ada" });
         session = guest.ok("POST", "/auth/invitation", accept).await;
     }
@@ -332,7 +335,7 @@ async fn a_provider_only_opens_its_tenant(pool: PgPool) {
     let me = in_first.get("/auth/me").await.1;
     assert_eq!(me["tenants"].as_array().unwrap().len(), 1);
     // Nor does it lend a right on the whole CRM: its tenant chose the provider.
-    auth::set_tenant_creator(&pool, "ada@example.com", true)
+    auth::set_tenant_creator(&db, "ada@example.com", true)
         .await
         .unwrap();
     for (client, allowed, status) in [(&in_first, false, 403), (&ada, true, 200)] {
@@ -352,7 +355,7 @@ async fn a_provider_only_opens_its_tenant(pool: PgPool) {
     let start = "/auth/oidc/start";
     assert_eq!(guest.status("POST", start, mixed).await, 422);
     let mut foreign = first.choice();
-    foreign["invitation"] = json!(second.invite(&pool, "bob@example.com").await);
+    foreign["invitation"] = json!(second.invite(&db, "bob@example.com").await);
     assert_eq!(guest.status("POST", start, foreign).await, 422);
 
     // Turning the provider off closes the sessions it opened, not the others.
@@ -372,25 +375,26 @@ async fn a_provider_only_opens_its_tenant(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn an_invitation_does_not_give_the_account_of_someone_else(pool: PgPool) {
     let provider = Provider::start(false).await;
-    let app = app(&pool).await;
+    let db = db(&pool).await;
+    let app = app(&db);
     let guest = guest(&app);
-    let first = tenant(&pool, &app, "First", &provider).await;
-    let second = tenant(&pool, &app, "Second", &provider).await;
+    let first = tenant(&db, &app, "First", &provider).await;
+    let second = tenant(&db, &app, "Second", &provider).await;
 
     // An account with a password: its owner must use it.
-    let token = first.invite(&pool, "ada@example.com").await;
+    let token = first.invite(&db, "ada@example.com").await;
     let accept = json!({ "token": token, "password": PASSWORD, "name": "Ada" });
     guest.ok("POST", "/auth/invitation", accept).await;
-    let token = second.invite(&pool, "ada@example.com").await;
+    let token = second.invite(&db, "ada@example.com").await;
     let finish = provider.authorize(&second.start(Some(&token)).await, "ada-1");
     provider.alter(&finish, |g| g.email = Some("ada@example.com".to_owned()));
     assert_eq!(guest.status("POST", FINISH, finish).await, 409);
 
     // An account without one: the address must be confirmed by the provider.
-    let token = first.invite(&pool, "bob@example.com").await;
+    let token = first.invite(&db, "bob@example.com").await;
     let finish = provider.authorize(&first.start(Some(&token)).await, "bob-1");
     let bob = guest.ok("POST", FINISH, finish).await;
-    let token = second.invite(&pool, "bob@example.com").await;
+    let token = second.invite(&db, "bob@example.com").await;
     let finish = provider.authorize(&second.start(Some(&token)).await, "mallory");
     provider.alter(&finish, |g| {
         g.email = Some("mallory@example.com".to_owned())
@@ -407,8 +411,9 @@ async fn an_invitation_does_not_give_the_account_of_someone_else(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn doubtful_answers_are_refused(pool: PgPool) {
     let provider = Provider::start(false).await;
-    let app = app(&pool).await;
-    let tenant_a = tenant(&pool, &app, "Tenant", &provider).await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let tenant_a = tenant(&db, &app, "Tenant", &provider).await;
     let client = guest(&app);
     let finish = async |body: Value| client.status("POST", FINISH, body).await;
 
@@ -418,7 +423,7 @@ async fn doubtful_answers_are_refused(pool: PgPool) {
     assert_eq!(finish(stolen).await, 422);
 
     // Nor can the return page of another provider.
-    let other = tenant(&pool, &app, "Other", &provider).await;
+    let other = tenant(&db, &app, "Other", &provider).await;
     let mut mixed_up = provider.authorize(&tenant_a.start(None).await, "ada-1");
     mixed_up["provider_id"] = other.provider_id.clone();
     assert_eq!(finish(mixed_up).await, 422);
@@ -432,7 +437,7 @@ async fn doubtful_answers_are_refused(pool: PgPool) {
     assert_eq!(finish(misdirected).await, 502);
 
     let forger = Provider::start(true).await;
-    let forged_tenant = tenant(&pool, &app, "Forged", &forger).await;
+    let forged_tenant = tenant(&db, &app, "Forged", &forger).await;
     let forged = forger.authorize(&forged_tenant.start(None).await, "ada-1");
     assert_eq!(finish(forged).await, 502);
 }
@@ -440,8 +445,9 @@ async fn doubtful_answers_are_refused(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn only_administrators_declare_working_providers(pool: PgPool) {
     let provider = Provider::start(false).await;
-    let app = app(&pool).await;
-    let tenant = tenant(&pool, &app, "Tenant", &provider).await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let tenant = tenant(&db, &app, "Tenant", &provider).await;
     let admin = &tenant.admin;
     let path = "/oidc-providers";
     let same_name = declaration(&provider.issuer);
@@ -469,7 +475,7 @@ async fn only_administrators_declare_working_providers(pool: PgPool) {
         .await
         .unwrap();
     let stored: Vec<u8> =
-        sqlx::query_scalar("SELECT client_secret FROM kernel.oidc_provider_secrets")
+        sqlx::query_scalar("SELECT client_secret FROM system.oidc_provider_secrets")
             .fetch_one(&mut *tx)
             .await
             .unwrap();

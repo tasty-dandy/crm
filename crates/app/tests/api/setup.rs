@@ -1,19 +1,16 @@
 //! First opening of an empty CRM.
 
-use axum::Router;
-use crm_kernel::auth::{self, Oidc};
+use crm_kernel::Db;
+use crm_kernel::auth;
 use crm_kernel::culture::Culture;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::Client;
+use crate::common::{Client, app, db};
 
-async fn empty(pool: &PgPool) -> Client {
-    let registry = crm_app::registry().unwrap();
-    registry.prepare_database(pool).await.unwrap();
-    let app: Router = crm_app::router(&registry, pool.clone(), Oidc::disabled());
+fn empty(db: &Db) -> Client {
     Client {
-        app,
+        app: app(db),
         token: String::new(),
         tenant: None,
     }
@@ -47,7 +44,8 @@ async fn count(pool: &PgPool, table: &str) -> i64 {
 
 #[sqlx::test(migrations = false)]
 async fn an_account_then_its_company(pool: PgPool) {
-    let anonymous = empty(&pool).await;
+    let db = db(&pool).await;
+    let anonymous = empty(&db);
     assert_eq!(needed(&anonymous).await, true);
     let company = json!({ "name": " Norélia " });
     let status = anonymous.status("POST", "/auth/tenants", company.clone());
@@ -68,7 +66,6 @@ async fn an_account_then_its_company(pool: PgPool) {
     let tenant = &profile["tenants"][0];
     assert_eq!(tenant["name"], "Norélia");
     assert_eq!(tenant["slug"], "norelia");
-    assert_eq!(tenant["is_admin"], true);
     assert_eq!(needed(&anonymous).await, false);
     // Then as many as needed.
     let second = json!({ "name": "Atelier Brun" });
@@ -82,7 +79,8 @@ async fn an_account_then_its_company(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn a_refused_answer_creates_nothing(pool: PgPool) {
-    let anonymous = empty(&pool).await;
+    let db = db(&pool).await;
+    let anonymous = empty(&db);
     for (field, value) in [("name", ""), ("email", "ada"), ("password", "too short")] {
         let mut body = account();
         body[field] = json!(value);
@@ -90,13 +88,14 @@ async fn a_refused_answer_creates_nothing(pool: PgPool) {
         assert_eq!(status, 422, "{field}: {body}");
         assert_eq!(body["error"]["field"], field);
     }
-    assert_eq!(count(&pool, "kernel.users").await, 0);
+    assert_eq!(count(&pool, "system.users").await, 0);
     anonymous.ok("POST", "/auth/setup", account()).await;
 }
 
 #[sqlx::test(migrations = false)]
 async fn twice_at_once_counts_only_once(pool: PgPool) {
-    let anonymous = empty(&pool).await;
+    let db = db(&pool).await;
+    let anonymous = empty(&db);
     let mut other = account();
     other["email"] = json!("grace@example.com");
     let (first, second) = tokio::join!(
@@ -106,13 +105,14 @@ async fn twice_at_once_counts_only_once(pool: PgPool) {
     let mut answers = [first, second];
     answers.sort_by_key(|(status, _)| *status);
     assert_eq!(answers.each_ref().map(|a| a.0.as_u16()), [200, 409]);
-    assert_eq!(count(&pool, "kernel.users").await, 1);
+    assert_eq!(count(&pool, "system.users").await, 1);
 }
 
 #[sqlx::test(migrations = false)]
 async fn a_company_made_from_the_command_line_ends_the_setup(pool: PgPool) {
-    let anonymous = empty(&pool).await;
-    auth::create_tenant(&pool, "Norélia", None, Culture::DEFAULT)
+    let db = db(&pool).await;
+    let anonymous = empty(&db);
+    auth::create_tenant(&db, "Norélia", None, Culture::DEFAULT)
         .await
         .unwrap();
     assert_eq!(needed(&anonymous).await, false);
@@ -122,13 +122,14 @@ async fn a_company_made_from_the_command_line_ends_the_setup(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn creating_a_company_takes_the_right_to(pool: PgPool) {
-    let anonymous = empty(&pool).await;
-    let id = auth::create_tenant(&pool, "Norélia", None, Culture::DEFAULT)
+    let db = db(&pool).await;
+    let anonymous = empty(&db);
+    let id = auth::create_tenant(&db, "Norélia", None, Culture::DEFAULT)
         .await
         .unwrap()
         .id;
     let email = "grace@example.com";
-    let token = auth::invite_administrator(&pool, id, email).await.unwrap();
+    let token = auth::invite_administrator(&db, id, email).await.unwrap();
     let body = json!({ "token": token, "name": "Grace", "password": "a long enough password" });
     let session = anonymous.ok("POST", "/auth/invitation", body).await;
     // Administering a company says nothing about the others.
@@ -137,10 +138,10 @@ async fn creating_a_company_takes_the_right_to(pool: PgPool) {
     let create = || grace.status("POST", "/auth/tenants", json!({ "name": "Atelier Brun" }));
     assert_eq!(create().await, 403);
 
-    auth::set_tenant_creator(&pool, email, true).await.unwrap();
+    auth::set_tenant_creator(&db, email, true).await.unwrap();
     assert_eq!(grace.get("/auth/me").await.1["can_create_tenants"], true);
     assert_eq!(create().await, 200);
 
-    auth::set_tenant_creator(&pool, email, false).await.unwrap();
+    auth::set_tenant_creator(&db, email, false).await.unwrap();
     assert_eq!(create().await, 403);
 }

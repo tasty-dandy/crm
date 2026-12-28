@@ -33,6 +33,9 @@ pub enum Error {
     Conflict(Refusal),
     #[error("requête illisible : {detail}")]
     BadRequest { status: StatusCode, detail: String },
+    /// The database of the tenant does not answer, or is not ready.
+    #[error("indisponible pour le moment")]
+    Unavailable,
     #[error("erreur interne")]
     Database(#[from] sqlx::Error),
     #[error("erreur interne")]
@@ -79,6 +82,7 @@ pub enum ErrorCode {
     Invalid,
     Conflict,
     BadRequest,
+    Unavailable,
     Internal,
 }
 
@@ -136,6 +140,7 @@ impl Error {
             Self::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::Invalid),
             Self::Conflict(_) => (StatusCode::CONFLICT, ErrorCode::Conflict),
             Self::BadRequest { status, .. } => (*status, ErrorCode::BadRequest),
+            Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable),
             Self::Database(_) | Self::Serialization(_) | Self::Internal(_) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal)
             }
@@ -179,7 +184,9 @@ impl Error {
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        if self.status_and_code().0.is_server_error() {
+        // The reason of an unavailable database is logged where it is known.
+        let logged = matches!(self, Self::Unavailable);
+        if !logged && self.status_and_code().0.is_server_error() {
             // Details go to the logs only, never to the client.
             tracing::error!(error = ?self, "request failed");
         }

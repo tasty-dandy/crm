@@ -17,6 +17,7 @@ function field(key: string, type: Field["type"], more: Partial<Field> = {}): Fie
     nested_schema_id: null,
     position: 0,
     archived_at: null,
+    column_name: null,
     ...more,
   };
 }

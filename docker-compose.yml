@@ -11,7 +11,7 @@ services:
       - source: create_database
         target: /docker-entrypoint-initdb.d/create-database.sh
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - databases:/var/lib/postgresql/data
     healthcheck:
       # Par le réseau : pendant sa préparation, la base ne répond que localement.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crm -d crm"]
@@ -36,12 +36,13 @@ services:
 configs:
   # Joué une seule fois, à la création de la base. Le CRM a son propre compte :
   # un superutilisateur passerait outre la séparation entre les entreprises.
+  # CREATEDB : il crée une base pour chacune.
   create_database:
     content: |
       psql -v ON_ERROR_STOP=1 -v password="$$CRM_DATABASE_PASSWORD" -U postgres <<'SQL'
-      CREATE ROLE crm LOGIN PASSWORD :'password';
+      CREATE ROLE crm LOGIN PASSWORD :'password' CREATEDB;
       CREATE DATABASE crm OWNER crm;
       SQL
 
 volumes:
-  postgres_data:
+  databases:

@@ -28,17 +28,42 @@ crate::declare_events! { USER_EVENTS:
         "Sprachauswahl",
         "Scelta della lingua",
     );
-    USER_IDENTITY_LINKED = "user.identity_linked", Names::new(
-        "Ajout d'un service de connexion",
-        "Sign-in service added",
-        "Servicio de conexión añadido",
-        "Anmeldedienst hinzugefügt",
-        "Servizio di accesso aggiunto",
+}
+
+crate::declare_events! { SETTINGS_EVENTS:
+    SETTINGS_CREATED = "settings.created", CREATED;
+    SETTINGS_CULTURES_CHANGED = "settings.cultures_changed", Names::new(
+        "Changement de langues",
+        "Change of languages",
+        "Cambio de idiomas",
+        "Änderung der Sprachen",
+        "Cambio di lingue",
     );
 }
 
 crate::declare_events! { TENANT_EVENTS:
     TENANT_CREATED = "tenant.created", CREATED;
+    TENANT_OPENED = "tenant.opened", Names::new(
+        "Ouverture",
+        "Opening",
+        "Apertura",
+        "Eröffnung",
+        "Apertura",
+    );
+    TENANT_ABANDONED = "tenant.abandoned", Names::new(
+        "Création abandonnée",
+        "Creation given up",
+        "Creación abandonada",
+        "Erstellung abgebrochen",
+        "Creazione abbandonata",
+    );
+    TENANT_MOVED = "tenant.moved", Names::new(
+        "Changement de base de données",
+        "Change of database",
+        "Cambio de base de datos",
+        "Wechsel der Datenbank",
+        "Cambio di database",
+    );
     TENANT_RENAMED = "tenant.renamed", RENAMED;
     TENANT_SLUG_CHANGED = "tenant.slug_changed", Names::new(
         "Changement d'adresse",
@@ -47,12 +72,29 @@ crate::declare_events! { TENANT_EVENTS:
         "Adressänderung",
         "Cambio di indirizzo",
     );
-    TENANT_CULTURES_CHANGED = "tenant.cultures_changed", Names::new(
-        "Changement de langues",
-        "Change of languages",
-        "Cambio de idiomas",
-        "Änderung der Sprachen",
-        "Cambio di lingue",
+}
+
+crate::declare_events! { ACCESS_EVENTS:
+    ACCESS_GRANTED = "access.granted", Names::new(
+        "Ouverture",
+        "Opening",
+        "Apertura",
+        "Freigabe",
+        "Apertura",
+    );
+    ACCESS_WITHDRAWN = "access.withdrawn", Names::new(
+        "Retrait",
+        "Withdrawal",
+        "Retirada",
+        "Entzug",
+        "Ritiro",
+    );
+    ACCESS_IDENTITY_LINKED = "access.identity_linked", Names::new(
+        "Ajout d'un service de connexion",
+        "Sign-in service added",
+        "Servicio de conexión añadido",
+        "Anmeldedienst hinzugefügt",
+        "Servizio di accesso aggiunto",
     );
 }
 
@@ -153,33 +195,36 @@ const REVOKED_AT: Column = Column {
     ),
 };
 
-pub(crate) static OBJECTS: [ObjectType; 6] = [
+/// The first ones are in the database of each tenant, the others in the system
+/// one.
+pub(crate) static OBJECTS: [ObjectType; 8] = [
     ObjectType {
         name: "user",
         names: Names::new("Membre", "Member", "Miembro", "Mitglied", "Membro"),
-        table: "kernel.memberships",
+        table: "kernel.members",
         id: "user_id",
-        fields: &[ROLE, ACTIVE, CULTURE, IDENTITIES],
+        fields: &[NAME, ROLE, ACTIVE, CULTURE],
         archivable: false,
-        parts: &[Part {
-            field: "identities",
-            table: "kernel.user_identities",
-            owner: "user_id",
-            columns: &["provider_id"],
-        }],
+        parts: &[],
         properties: None,
         events: USER_EVENTS,
     },
     ObjectType {
-        name: "tenant",
-        names: Names::new("Entreprise", "Company", "Empresa", "Unternehmen", "Azienda"),
-        table: "kernel.tenants",
+        name: "settings",
+        names: Names::new(
+            "Réglages",
+            "Settings",
+            "Ajustes",
+            "Einstellungen",
+            "Impostazioni",
+        ),
+        table: "kernel.settings",
         id: "id",
-        fields: &[NAME, SLUG, CULTURE, CULTURES],
+        fields: &[CULTURE, CULTURES],
         archivable: false,
         parts: &[],
         properties: None,
-        events: TENANT_EVENTS,
+        events: SETTINGS_EVENTS,
     },
     ObjectType {
         name: "role",
@@ -193,6 +238,33 @@ pub(crate) static OBJECTS: [ObjectType; 6] = [
         events: ROLE_EVENTS,
     },
     ObjectType {
+        name: "tenant",
+        names: Names::new("Entreprise", "Company", "Empresa", "Unternehmen", "Azienda"),
+        table: "system.tenants",
+        id: "id",
+        fields: &[NAME, SLUG],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: TENANT_EVENTS,
+    },
+    ObjectType {
+        name: "access",
+        names: Names::new("Accès", "Access", "Acceso", "Zugang", "Accesso"),
+        table: "system.accesses",
+        id: "user_id",
+        fields: &[IDENTITIES],
+        archivable: false,
+        parts: &[Part {
+            field: "identities",
+            table: "system.user_identities",
+            owner: "user_id",
+            columns: &["provider_id"],
+        }],
+        properties: None,
+        events: ACCESS_EVENTS,
+    },
+    ObjectType {
         name: "invitation",
         names: Names::new(
             "Invitation",
@@ -201,7 +273,7 @@ pub(crate) static OBJECTS: [ObjectType; 6] = [
             "Einladung",
             "Invito",
         ),
-        table: "kernel.invitations",
+        table: "system.invitations",
         id: "id",
         fields: &[EMAIL, ROLE, REVOKED_AT],
         archivable: false,
@@ -218,7 +290,7 @@ pub(crate) static OBJECTS: [ObjectType; 6] = [
             "Zugriffstoken",
             "Token di accesso",
         ),
-        table: "kernel.api_tokens",
+        table: "system.api_tokens",
         id: "id",
         fields: &[LABEL, REVOKED_AT],
         archivable: false,
@@ -235,7 +307,7 @@ pub(crate) static OBJECTS: [ObjectType; 6] = [
             "Anmeldedienst",
             "Servizio di accesso",
         ),
-        table: "kernel.oidc_providers",
+        table: "system.oidc_providers",
         id: "id",
         fields: &[NAME, ISSUER, CLIENT_ID, ACTIVE],
         archivable: false,

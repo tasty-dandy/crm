@@ -1,21 +1,27 @@
-//! The values of the custom properties, kept by each module in a table of its
-//! own: one row per record and property.
-
-use std::collections::HashMap;
+//! The values of the custom properties: each property is a column of the table
+//! of the records, with a type of its own.
 
 use chrono::{DateTime, Utc};
 use crm_kernel::{Error, Result, TenantTx, history};
-use serde::Deserialize;
 use serde_json::{Map, Value};
-use sqlx::AssertSqlSafe;
+use sqlx::types::Json;
+use sqlx::{AssertSqlSafe, Row};
 use uuid::Uuid;
 
-use crate::{Definition, Reason, Table, store};
+use crate::{Definition, Field, FieldType, Reason, Table, store};
 
-// The names of a `Table` only come from literals in the code.
+// The name of a `Table` only comes from literals in the code. Keys and columns
+// of the fields are made of [a-z0-9_]: see `FieldInput::validated`.
 impl Table {
-    /// The properties of these records, if the tenant defined some.
+    /// The properties of these records, if the tenant defined some. None of
+    /// their columns goes away until the end of the transaction.
     pub async fn definition(&self, tx: &mut TenantTx) -> Result<Option<Definition>> {
+        sqlx::query(AssertSqlSafe(format!(
+            "LOCK TABLE {} IN ACCESS SHARE MODE",
+            self.name
+        )))
+        .execute(tx.conn())
+        .await?;
         store::for_target(tx, self.target).await
     }
 
@@ -26,47 +32,46 @@ impl Table {
         id: Uuid,
         definition: Option<&Definition>,
     ) -> Result<Map<String, Value>> {
-        let Some(definition) = definition else {
+        let columns: Vec<String> = columns(definition)
+            .map(|(field, column)| format!("\"{column}\" AS \"{}\"", field.key))
+            .collect();
+        if columns.is_empty() {
             return Ok(Map::new());
-        };
-        let Self { values, owner, .. } = self;
-        let rows: Vec<(Uuid, Value)> = sqlx::query_as(AssertSqlSafe(format!(
-            "SELECT field_id, value FROM {values} WHERE {owner} = $1"
+        }
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "SELECT to_jsonb(r) FROM (SELECT {} FROM {} WHERE id = $1) r",
+            columns.join(", "),
+            self.name
         )))
         .bind(id)
-        .fetch_all(tx.conn())
-        .await?;
-        let mut values: HashMap<_, _> = rows.into_iter().collect();
-        Ok(definition
-            .active_fields()
-            .filter_map(|field| Some((field.key.clone(), values.remove(&field.id)?)))
-            .collect())
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or(Error::NotFound)?;
+        let Json(mut values): Json<Map<String, Value>> = row.try_get(0)?;
+        values.retain(|_, value| !value.is_null());
+        Ok(values)
     }
 
-    /// The same at a past time.
+    /// The same at a past time, with the properties of that time.
     pub async fn read_at(
         &self,
         tx: &mut TenantTx,
         id: Uuid,
         at: DateTime<Utc>,
     ) -> Result<Map<String, Value>> {
-        #[derive(Deserialize)]
-        struct PastValue {
-            field_id: Uuid,
-            value: Value,
-        }
-        let mut keys = store::active_keys_at(tx, self.target, at).await?;
-        let values: Vec<PastValue> =
-            history::children_at(tx, self.values, self.owner, id, at).await?;
-        Ok(values
+        let keys = store::active_columns_at(tx, self.target, at).await?;
+        let row: Option<Map<String, Value>> = history::row_at(tx, self.name, id, at).await?;
+        let mut row = row.unwrap_or_default();
+        Ok(keys
             .into_iter()
-            .filter_map(|past| Some((keys.remove(&past.field_id)?, past.value)))
+            .filter_map(|(column, key)| Some((key, row.remove(&column)?)))
+            .filter(|(_, value)| !value.is_null())
             .collect())
     }
 
-    /// Writes the values that differ from the current ones, and only those:
-    /// the history shows real changes. Values of archived properties are left
-    /// untouched, so that restoring a property brings them back.
+    /// Writes the values that differ from the current ones, and only those.
+    /// Values of archived properties are left untouched, so that restoring a
+    /// property brings them back.
     pub async fn save(
         &self,
         tx: &mut TenantTx,
@@ -75,44 +80,68 @@ impl Table {
         extended: &Map<String, Value>,
         current: &Map<String, Value>,
     ) -> Result<()> {
-        let (mut removed, mut ids, mut values) = (Vec::new(), Vec::new(), Vec::new());
-        for field in definition.iter().flat_map(|d| d.active_fields()) {
-            match extended.get(&field.key) {
-                value if value == current.get(&field.key) => {}
-                Some(value) => {
-                    ids.push(field.id);
-                    values.push(value);
-                }
-                None => removed.push(field.id),
-            }
+        let changes: Vec<String> = columns(definition)
+            .filter(|(field, _)| extended.get(&field.key) != current.get(&field.key))
+            .map(|(field, column)| format!("\"{column}\" = {}", typed(field)))
+            .collect();
+        if changes.is_empty() {
+            return Ok(());
         }
-        let Self {
-            values: table,
-            owner,
-            ..
-        } = self;
-        if !removed.is_empty() {
-            sqlx::query(AssertSqlSafe(format!(
-                "DELETE FROM {table} WHERE {owner} = $1 AND field_id = ANY($2)"
-            )))
-            .bind(id)
-            .bind(removed)
-            .execute(tx.conn())
-            .await?;
-        }
-        if !ids.is_empty() {
-            sqlx::query(AssertSqlSafe(format!(
-                "INSERT INTO {table} ({owner}, field_id, value)
-                 SELECT $1, * FROM unnest($2::uuid[], $3::jsonb[])
-                 ON CONFLICT (tenant_id, {owner}, field_id) DO UPDATE SET value = EXCLUDED.value"
-            )))
-            .bind(id)
-            .bind(ids)
-            .bind(values)
-            .execute(tx.conn())
-            .await?;
-        }
+        sqlx::query(AssertSqlSafe(format!(
+            "UPDATE {} SET {} WHERE id = $1",
+            self.name,
+            changes.join(", ")
+        )))
+        .bind(id)
+        .bind(Json(extended))
+        .execute(tx.conn())
+        .await?;
         Ok(())
+    }
+}
+
+/// The active properties, with their column.
+fn columns(definition: Option<&Definition>) -> impl Iterator<Item = (&Field, &str)> {
+    definition
+        .into_iter()
+        .flat_map(Definition::active_fields)
+        .filter_map(|field| Some((field, field.column_name.as_deref()?)))
+}
+
+/// Type of the column of a property.
+pub(crate) fn column_type(field_type: FieldType, multiple: bool) -> String {
+    let list = if multiple && field_type != FieldType::Object {
+        "[]"
+    } else {
+        ""
+    };
+    format!("{}{list}", base_type(field_type))
+}
+
+fn base_type(field_type: FieldType) -> &'static str {
+    match field_type {
+        FieldType::Text | FieldType::Choice => "text",
+        FieldType::Number => "numeric",
+        FieldType::Boolean => "boolean",
+        FieldType::Date => "date",
+        // A structure, or a list of them.
+        FieldType::Object => "jsonb",
+    }
+}
+
+/// Takes the value of a property from the JSON object $2, NULL without one.
+fn typed(field: &Field) -> String {
+    let (key, base) = (&field.key, base_type(field.field_type));
+    if field.field_type == FieldType::Object {
+        format!("$2::jsonb -> '{key}'")
+    } else if field.multiple {
+        format!(
+            "(SELECT array_agg(item::{base} ORDER BY rank)
+              FROM jsonb_array_elements_text($2::jsonb -> '{key}')
+                  WITH ORDINALITY items (item, rank))"
+        )
+    } else {
+        format!("($2::jsonb ->> '{key}')::{base}")
     }
 }
 

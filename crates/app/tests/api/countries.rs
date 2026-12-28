@@ -4,12 +4,12 @@ use crm_kernel::culture::Culture;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{Client, app, client};
+use crate::common::{Client, app, client, db};
 
 #[sqlx::test(migrations = false)]
 async fn countries_have_cultures_and_these_a_language(pool: PgPool) {
     let anyone = Client {
-        app: app(&pool).await,
+        app: app(&db(&pool).await),
         token: String::new(),
         tenant: None,
     };
@@ -56,8 +56,9 @@ async fn countries_have_cultures_and_these_a_language(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn addresses_are_in_a_known_country(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Norélia").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Norélia").await;
     let id = client.create("Brasserie", None).await;
     let addresses = format!("/accounts/{id}/addresses");
     let address = |country: &str| json!({ "kind": "billing", "line1": "1 rue X", "city": "Paris", "country": country });
@@ -79,7 +80,7 @@ async fn addresses_are_in_a_known_country(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn countries_have_public_holidays(pool: PgPool) {
     let anyone = Client {
-        app: app(&pool).await,
+        app: app(&db(&pool).await),
         token: String::new(),
         tenant: None,
     };

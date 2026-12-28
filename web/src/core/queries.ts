@@ -4,12 +4,20 @@ import type { Member } from "../api/types/Member.ts";
 import type { Profile } from "../api/types/Profile.ts";
 import type { SetupState } from "../api/types/SetupState.ts";
 import type { SignInPage } from "../api/types/SignInPage.ts";
+import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import { useTenant } from "./tenant.ts";
 
 export const profileQuery = queryOptions({
   queryKey: ["profile"],
   queryFn: () => request<Profile>("GET", "/auth/me"),
 });
+
+/** What the person may do in a tenant: only its own database tells it. */
+export const accessQuery = (tenant: string) =>
+  queryOptions({
+    queryKey: ["access", tenant],
+    queryFn: () => request<TenantAccess>("GET", `/auth/access/${tenant}`),
+  });
 
 /** Whether the CRM is still empty. */
 export const setupQuery = queryOptions({

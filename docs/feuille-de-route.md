@@ -11,9 +11,9 @@ Ces deux logiciels sont sous licences AGPL et GPL, le nôtre sous licence MIT : 
 | **Module** | Un dossier de code, avec des fichiers JSON qui décrivent les objets, les écrans et les droits | Une classe par module, qui déclare ses droits, ses menus et ses tables. 97 classes dans le cœur | Un module Rust avec ses tables, ses règles et son API |
 | **Dépendances** | Un simple ordre de chargement entre modules | `depends` et `requiredby` : activer un module active ceux dont il a besoin | Dépendances déclarées et vérifiées au démarrage ✅ |
 | **Réagir à un changement** | Des *hooks* avant et après l'enregistrement | Des *triggers* nommés, comme `COMPANY_CREATE` | Des événements nommés, comme `account.created` ✅ |
-| **Propriétés personnalisées** | Une vraie colonne ajoutée à la table | Une table `societe_extrafields` à côté, avec une colonne par propriété | Une table de valeurs, une ligne par propriété ✅ |
+| **Propriétés personnalisées** | Une vraie colonne ajoutée à la table | Une table `societe_extrafields` à côté, avec une colonne par propriété | Une vraie colonne, dans la base de l'entreprise ✅ |
 | **Portée des propriétés** | Une définition par type d'objet | Une définition par type d'objet (`elementtype`) et par société | **Un schéma par table et par entreprise** ✅ |
-| **Plusieurs entreprises** | Non prévu : une installation par entreprise | Une colonne `entity`, avec un filtre à écrire dans chaque requête et un module complémentaire | Isolation faite par la base ✅ |
+| **Plusieurs entreprises** | Non prévu : une installation par entreprise | Une colonne `entity`, avec un filtre à écrire dans chaque requête et un module complémentaire | **Une base par entreprise**, et une base système commune ✅ |
 
 **Ce qu'on retient**
 
@@ -23,8 +23,8 @@ Ces deux logiciels sont sous licences AGPL et GPL, le nôtre sous licence MIT : 
 
 **Ce qu'on évite**
 
-- **Ajouter une colonne par propriété personnalisée.** Dans une base partagée, la propriété d'une entreprise modifierait la table de toutes les autres.
 - **Filtrer les entreprises à la main.** Un seul oubli suffit pour montrer les données d'un autre.
+- **Mettre toutes les entreprises dans une base.** La propriété de l'une modifierait la table de toutes les autres, et on ne pourrait ni copier, ni sauvegarder, ni déplacer une seule entreprise. C'était notre premier choix, abandonné le 28 décembre 2026.
 - **La table fourre-tout.** Dans Dolibarr, `societe` sert de client, de prospect et de fournisseur, et une opportunité est un projet avec une case cochée. C'est difficile à faire évoluer.
 
 ## 2. Les utilisateurs d'une entreprise
@@ -36,7 +36,8 @@ EspoCRM relie des utilisateurs, des équipes et des rôles. Dolibarr utilise des
 | Table | Contenu |
 |---|---|
 | `users` | La personne : nom, e-mail (unique), mot de passe chiffré |
-| `memberships` | Son accès à une entreprise : rôle, actif ou non |
+| `accesses` | Les entreprises où elle peut entrer |
+| `members` | Son rôle dans une entreprise, dans la base de celle-ci |
 | `roles` | Les droits déclarés par les modules, par exemple : voir, modifier, archiver les sociétés |
 | `invitations` | Les accès proposés, pas encore acceptés |
 | `oidc_providers` | Les services de connexion externes déclarés par l'entreprise |
@@ -46,7 +47,7 @@ EspoCRM relie des utilisateurs, des équipes et des rôles. Dolibarr utilise des
 Un comptable externe, par exemple, suit ainsi plusieurs entreprises avec un seul compte.
 
 - Connexion par e-mail et mot de passe, ou avec un service externe (OpenID Connect). Chaque entreprise déclare les siens, et ils n'ouvrent que cette entreprise.
-- La personne et ses connexions sont communes à toutes les entreprises. Ces tables appartiennent donc au noyau.
+- La personne et ses connexions sont communes à toutes les entreprises. Ces tables appartiennent donc au noyau, dans la base système.
 - Les équipes, et le niveau « mon équipe », viendront quand le besoin apparaîtra.
 - Les jetons d'API restent, pour les connexions entre logiciels.
 
@@ -106,10 +107,9 @@ Trois niveaux, reliés par un même numéro d'opération :
 |---|---|---|
 | `kernel.events` | **Pourquoi ?** | Marie a modifié la société ACME |
 | `kernel.tracking` | **Quoi ?** | Table `accounts.accounts`, ligne `01a2…`, modification |
-| `accounts.accounts_history` | **Quel contenu ?** | L'état complet de la ligne après le changement |
-| `accounts.account_extended_values_history` | **Quel contenu ?** | L'état de la propriété après le changement |
+| `accounts.accounts_history` | **Quel contenu ?** | L'état complet de la ligne après le changement, propriétés comprises |
 
-`kernel.tracking` contient : numéro, entreprise, opération, date, auteur, table, identifiant de la ligne, action (ajout, modification, suppression).
+`kernel.tracking` contient : numéro, opération, date, auteur, table, identifiant de la ligne, action (ajout, modification, suppression).
 
 ### Les règles
 
@@ -117,7 +117,7 @@ Trois niveaux, reliés par un même numéro d'opération :
 - **Tout ou rien** : le changement et sa trace sont enregistrés ensemble.
 - **Rien sans auteur** : une écriture sans opération connue est refusée.
 - **L'historique ne se modifie pas.** L'effacement RGPD demandera une procédure dédiée, à venir.
-- **Aucune table oubliée** : le programme refuse de démarrer si une table de module n'est pas suivie, comme il le fait déjà pour l'isolation.
+- **Aucune table oubliée** : une base d'entreprise ne s'ouvre pas si une table de module n'est pas suivie.
 - **Contenu en JSON** : ajouter une colonne à une table n'oblige pas à modifier son historique.
 
 ## 5. La feuille de route
@@ -134,6 +134,8 @@ Trois niveaux, reliés par un même numéro d'opération :
 | ✅ | **Pays** | Un référentiel commun des pays (ISO2, ISO3), de leurs cultures (LCID) et de leurs langues. Le pays d'une adresse y est choisi | Aucune adresse n'a un pays inconnu |
 | ✅ | **Jours fériés** | Chaque pays est relié à son calendrier du package calendarium, qui calcule ses jours fériés | L'administrateur global voit les jours fériés d'un pays, année par année |
 | ✅ | **Évènements** | Un catalogue de ce qui peut arriver, transmis aux modules sans perte et dans l'ordre, avec sa cause et des rappels à une date | Un module peut réagir à ce qui se passe dans un autre |
+| ✅ | **Une base par entreprise** | Une base système et une base par entreprise. Les propriétés personnalisées deviennent de vraies colonnes. Départ d'une base neuve | Créer une entreprise crée sa base, et la panne de l'une ne gêne pas les autres |
+| | **Suite** | Reprendre une création interrompue, limiter le total des connexions, puis des environnements de test (copie, réglages dans git, mise en production) et des serveurs de bases à distance | Un réglage est essayé sur une copie avant d'aller en production |
 | 5 | **Processus** | Un état associé à un objet, que les évènements font évoluer. Moteur : urban-workflow. À cadrer | Une fiche avance toute seule d'une étape à l'autre |
 | 6 | **Opportunités** | Pipelines, étapes, montants, tableau de suivi | On voit les ventes en cours et leur montant |
 | 7 | **Leads** | Leads, doublons, conversion | Un lead devient société, contact et opportunité en une action |

@@ -45,7 +45,7 @@ function ownDifferences<Key extends string>(
     if (value === undefined || value === null) return null;
     return words.own?.(key as Key, value) ?? String(value);
   };
-  return Object.entries<string>({ ...kind.labels, ...kind.past })
+  return Object.entries<string>(kind.labels)
     .filter(([key]) => !same(before[key] ?? null, after[key] ?? null))
     .map(([key, label]) => {
       if (kind.opaque?.includes(key as Key)) return { key, label, text: t.records.fieldChanged };
@@ -99,6 +99,32 @@ export interface Line {
   details: string[];
 }
 
+/** Start of the names of the columns made for properties. */
+const PROPERTY = /^x_/;
+
+/** What changed in the columns of the properties. */
+function columnDifferences(
+  before: Values,
+  after: Values,
+  words: Pick<Words<never>, "fields" | "schemas">,
+): Difference[] {
+  const changed = (column: string) => !same(before[column] ?? null, after[column] ?? null);
+  const known = words.fields.filter(({ column_name }) => column_name && changed(column_name));
+  const names = words.fields.map((field) => field.column_name);
+  const deleted = Object.keys({ ...before, ...after }).filter(
+    (column) => PROPERTY.test(column) && !names.includes(column) && changed(column),
+  );
+  return [
+    ...known.map((field) => {
+      const column = field.column_name!;
+      return propertyDifference(field, before[column], after[column], words.schemas);
+    }),
+    ...deleted.map((column) =>
+      propertyDifference(undefined, before[column], after[column], words.schemas),
+    ),
+  ];
+}
+
 /** What changed in the record itself or in its properties. */
 export function changedFields<Key extends string>(
   kind: RecordKind<Key>,
@@ -106,15 +132,13 @@ export function changedFields<Key extends string>(
   words: Words<Key>,
 ): Difference[] {
   return event.changes.flatMap((change: Change) => {
+    if (change.table_name !== `${kind.name}.${kind.name}`) return [];
     const before = (change.before ?? {}) as Values;
     const after = (change.after ?? {}) as Values;
-    if (change.table_name === `${kind.name}.${kind.name}`) {
-      return ownDifferences(kind, before, after, words);
-    }
-    if (change.table_name !== kind.values) return [];
-    const id = after["field_id"] ?? before["field_id"];
-    const field = words.fields.find((field) => field.id === id);
-    return [propertyDifference(field, before["value"], after["value"], words.schemas)];
+    return [
+      ...ownDifferences(kind, before, after, words),
+      ...columnDifferences(before, after, words),
+    ];
   });
 }
 

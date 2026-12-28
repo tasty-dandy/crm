@@ -3,8 +3,8 @@
 //! Other modules plug in through [`find`], inside their own transaction, and
 //! by reading the `account.*` events. They store the account id, nothing else.
 //!
-//! Custom properties are defined in the `schemas` module; their values live in
-//! `accounts.account_extended_values`.
+//! Custom properties are defined in the `schemas` module; each is a
+//! column of `accounts.accounts`.
 
 mod industries;
 mod model;
@@ -137,8 +137,7 @@ pub const TABLE: Table = Table {
             },
         },
     ],
-    values: "accounts.account_extended_values",
-    owner: "account_id",
+    name: "accounts.accounts",
 };
 
 pub struct Accounts;
@@ -153,44 +152,10 @@ impl Module for Accounts {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[
-            Migration {
-                version: 1,
-                sql: include_str!("../migrations/0001_accounts.sql"),
-            },
-            Migration {
-                version: 2,
-                sql: include_str!("../migrations/0002_extended_values.sql"),
-            },
-            Migration {
-                version: 3,
-                sql: include_str!("../migrations/0003_tracking_and_single_schema.sql"),
-            },
-            Migration {
-                version: 4,
-                sql: include_str!("../migrations/0004_assigned_user.sql"),
-            },
-            Migration {
-                version: 5,
-                sql: include_str!("../migrations/0005_address_types.sql"),
-            },
-            Migration {
-                version: 6,
-                sql: include_str!("../migrations/0006_no_phone.sql"),
-            },
-            Migration {
-                version: 7,
-                sql: include_str!("../migrations/0007_names_per_language.sql"),
-            },
-            Migration {
-                version: 8,
-                sql: include_str!("../migrations/0008_industries.sql"),
-            },
-            Migration {
-                version: 9,
-                sql: include_str!("../migrations/0009_known_countries.sql"),
-            },
-        ]
+        &[Migration {
+            version: 1,
+            sql: include_str!("../migrations/0001_accounts.sql"),
+        }]
     }
 
     fn permissions(&self) -> &'static [Permission] {

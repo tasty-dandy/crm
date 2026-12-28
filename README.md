@@ -35,7 +35,7 @@ export DATABASE_URL=postgres://crm:crm@localhost:5432/crm
 cargo run -- serve
 ```
 
-La base se met à jour toute seule au démarrage. Ouvrir ensuite http://127.0.0.1:3000 : tant que le CRM est vide, il propose de créer votre compte, puis, une fois connecté, votre entreprise. Le premier visiteur en devient l'administrateur : créer son compte dès la mise en ligne.
+Les bases se mettent à jour toutes seules. Ouvrir ensuite http://127.0.0.1:3000 : tant que le CRM est vide, il propose de créer votre compte, puis, une fois connecté, votre entreprise. Le premier visiteur en devient l'administrateur : créer son compte dès la mise en ligne.
 
 La personne qui installe le CRM peut créer d'autres entreprises depuis l'écran de choix. `allow-tenants <e-mail>` donne ce droit à quelqu'un d'autre, `--revoke` le retire. Il ne vient d'aucun rôle : administrer une entreprise ne permet pas d'en créer.
 
@@ -58,6 +58,20 @@ La personne qui installe le CRM peut régler un host commun, par exemple `yoops.
 
 Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entreprise> <jeton>` pour relier un autre logiciel, `reset-password <e-mail>` pour quelqu'un qui a perdu son mot de passe.
 
+## Une base par entreprise
+
+| Base | Contenu |
+|---|---|
+| La base système, celle de `DATABASE_URL` | Les entreprises et l'emplacement de leur base, les personnes et leurs connexions, qui a accès à quoi, les services de connexion, l'adresse du site, les pays |
+| La base d'une entreprise, comme `norelia_production` | Ses membres et leurs rôles, ses réglages, ses comptes, ses contacts, ses propriétés, son historique et ses évènements |
+
+- **Créer une entreprise** crée sa base. Le nom de cette base ne change plus, même si l'entreprise change de nom. Le compte PostgreSQL du CRM a donc besoin du droit `CREATEDB`, mais ne doit jamais être superutilisateur.
+- **Étanchéité** : chaque base porte l'identifiant de son entreprise. Il est vérifié à chaque transaction : une mauvaise adresse donne une erreur, jamais les données d'une autre. Dans la base système, PostgreSQL filtre lui-même les lignes de chaque entreprise.
+- **Mise à jour** : la base d'une entreprise est mise à jour à sa première ouverture après le démarrage.
+- **En cas de panne** : une base qui ne répond pas rend son entreprise « indisponible pour le moment » (503, `unavailable`). Les autres continuent.
+- **Deux bases, pas de transaction commune** : un accès est donné d'abord dans la base de l'entreprise, puis dans la base système, et retiré dans l'ordre inverse. Un arrêt entre les deux n'ouvre rien, et recommencer termine le travail.
+- **Connexions** : une base que personne n'utilise n'en garde aucune.
+
 ## Connexion et droits
 
 Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un rôle dans chacune.
@@ -79,6 +93,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET /api/auth/site` | Host commun et adresse générale, sans jeton |
 | `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Demande le droit de créer des entreprises |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
+| `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `role_name`, `is_admin`, `permissions`, et ses langues |
 | `PUT /api/tenant` | Changer le `name` et le `slug` de l'entreprise. Réservé à ses administrateurs |
 | `PUT /api/tenant/cultures` | Ouvrir des langues : `cultures`, et celle de référence (`culture`). Réservé à ses administrateurs |
 | `PUT /api/auth/culture` | Choisir sa langue dans une entreprise : `tenant_id`, `culture` (vide pour suivre le navigateur) |
@@ -138,7 +153,7 @@ Les écrans existent en français, anglais, espagnol, allemand et italien, avec 
 
 ## Pays, cultures et langues
 
-Un référentiel commun à toutes les entreprises, livré avec le programme et que personne ne modifie : `kernel.countries`, `kernel.cultures`, `kernel.languages`.
+Un référentiel commun à toutes les entreprises, livré avec le programme et que personne ne modifie : `system.countries`, `system.cultures`, `system.languages`.
 
 - **Un pays** a ses codes ISO2 et ISO3 et ses cultures. Il y en a 250 : ceux de la norme ISO 3166-1, et le Kosovo.
 - **Une culture** relie un pays et une langue : `fr-CH` est le français de Suisse. C'est elle qui porte le LCID de Microsoft, car un pays en a autant que de langues. Toutes n'en ont pas reçu un.
@@ -194,15 +209,13 @@ Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droi
 
 ### Propriétés personnalisées
 
-Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Propriétés », où elle choisit d'abord la table. Il y a un seul schéma par table et par entreprise :
+Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Propriétés », où elle choisit d'abord la table. Chaque propriété devient une vraie colonne, dans la base de cette entreprise seulement :
 
 ```
 accounts.accounts          schemas.schemas (target = "accounts")
         ▲                          ▲
-        │                   schemas.fields
-        │                          ▲
-        └── accounts.account_extended_values
-            (une ligne par compte et par propriété)
+        │                          │
+        └── colonne x_effectif ◀── schemas.fields (column_name = "x_effectif")
 ```
 
 | Appel | Effet |
@@ -230,7 +243,9 @@ Un compte donne ses valeurs dans `extended` :
 - Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville` dans `field`.
 - La clé, le type et la structure d'une propriété ne changent plus après sa création. Pour en changer, archiver la propriété et en créer une autre.
 - Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
-- Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée.
+- Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée : sa colonne disparaît.
+- Le nom de la colonne vient de la clé et ne change jamais. Une nouvelle propriété qui reprend la clé d'une propriété supprimée a une autre colonne, comme `x_effectif_2` : l'historique ne les confond pas.
+- Ajouter ou supprimer une propriété demande un court instant sans autre travail sur la table. Si elle reste occupée 3 secondes, la demande est refusée (`table_busy`), sans rien changer.
 - Si un schéma évolue, les valeurs déjà enregistrées restent acceptées tant qu'on ne les modifie pas. Une propriété devenue obligatoire est demandée à la prochaine modification de la fiche.
 
 ### Suivi des changements
@@ -243,7 +258,7 @@ La base de données écrit elle-même la trace de chaque changement, dans la mê
 | `kernel.tracking` | Quoi : la table, l'identifiant de la ligne, l'action |
 | `<table>_history` | Le contenu de la ligne après le changement |
 
-Les trois sont reliées par `operation_id`. Ces tables refusent toute modification ou suppression, et une écriture sans auteur connu est refusée. Un changement sans évènement l'est aussi : la base le vérifie à la fin de la transaction. À l'inverse, enregistrer une fiche sans rien y changer ne crée pas d'évènement.
+Les trois sont reliées par `operation_id`. La base système a les siennes (`system.events`, `system.tracking`), pour les entreprises et leurs accès. Ces tables refusent toute modification ou suppression, et une écriture sans auteur connu est refusée. Un changement sans évènement l'est aussi : la base le vérifie à la fin de la transaction. À l'inverse, enregistrer une fiche sans rien y changer ne crée pas d'évènement.
 
 ### Les évènements
 
@@ -272,17 +287,17 @@ Règles à respecter :
 
 - **Ses propres tables** : un module range ses tables dans le schéma PostgreSQL qui porte son nom et ne lit jamais celles d'un autre.
 - **Les autres modules** : les déclarer dans `dependencies()` et appeler leurs fonctions publiques, par exemple `crm_accounts::find`, dans la même transaction.
-- **Isolation** : chaque table a une colonne `tenant_id` et appelle `kernel.protect_table`. Sinon, le programme refuse de démarrer.
-- **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise. Toujours inclure `tenant_id` dans les clés étrangères, car PostgreSQL ne leur applique pas l'isolation.
-- **Propriétés personnalisées** : créer une table de valeurs, déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, puis utiliser ses fonctions (`definition`, `read`, `save`) et `crm_schemas::validate`, comme `accounts`. L'écran « Propriétés » la propose alors tout seul.
-- **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique. Sinon, le programme refuse de démarrer.
+- **Isolation** : un module ne voit que la base de l'entreprise en cours. Ses tables n'ont pas de colonne pour l'entreprise, et il n'accède jamais à la base système.
+- **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise.
+- **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, puis utiliser ses fonctions (`definition`, `read`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Propriétés » la propose alors tout seul.
+- **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique. Sinon, aucune base d'entreprise ne s'ouvre.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
-- **Personnes** : pour désigner un membre, clé étrangère vers `kernel.memberships (tenant_id, user_id)`.
+- **Personnes** : pour désigner un membre, clé étrangère vers `kernel.members (user_id)`.
 - **Événements** : déclarer ses types d'objets dans `objects()` et leurs évènements avec `declare_events!`, puis appeler `events::record` à côté de chaque changement. Ne jamais renommer un évènement livré. Les champs déclarés sont ceux que les autres modules reçoivent : n'y mettre aucun secret.
 - **Réagir** : écrire un `events::Listener` et le donner dans `listeners()`. Il reçoit l'objet tel que l'évènement l'a laissé, les champs changés et les objets liés. Par défaut, il ne reçoit pas les évènements d'avant son installation (`wants_past`). Pour un effet hors de la base, comme un e-mail, transmettre l'identifiant de l'évènement : après une panne, il peut être présenté deux fois.
 - **Plus tard** : `events::remind` demande un évènement à une date, `events::cancel_reminder` l'annule. Il arrive au plus tôt à cette date, au redémarrage si le programme était arrêté. Ses données restent dans le journal : y mettre des identifiants, jamais de données personnelles.
 - **Anciennes versions** : une colonne ajoutée plus tard est absente des historiques plus anciens, le code qui les relit doit l'accepter.
-- **Migrations** : ne jamais modifier une migration déjà livrée, en ajouter une nouvelle. Pour changer des données, appeler d'abord `kernel.migrate_as_tenant` pour chaque entreprise.
+- **Migrations** : ne jamais modifier une migration déjà livrée, en ajouter une nouvelle. Elles sont appliquées à la base de chaque entreprise.
 
 ### Ses écrans
 
@@ -306,12 +321,13 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 | Réglages | `deploy/komodo/dev.toml` | `deploy/komodo/uat.toml` |
 | Port sur le serveur | 8530 | 8540 |
 
-Un push sur une de ces branches suffit : GitHub construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer. La base se met à jour toute seule au démarrage.
+Un push sur une de ces branches suffit : GitHub construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer. Les bases se mettent à jour toutes seules.
 
 - **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change.
 - **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le faire dès la mise en ligne : le premier visiteur devient l'administrateur.
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
-- **Compte de la base** : le CRM se connecte avec son propre compte, `crm`. Un superutilisateur passerait outre la séparation entre les entreprises.
+- **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.
+- **Volume `databases`** : il contient la base système et toutes celles des entreprises. L'ancien volume `postgres_data`, d'avant la séparation des bases, n'est plus utilisé.
 
 ## Tests
 
@@ -327,4 +343,4 @@ cargo test --workspace
 cargo build && (cd web && npx playwright install chromium && npm run e2e)
 ```
 
-`DATABASE_URL` doit être défini. Chaque test Rust crée sa propre base temporaire. La dernière commande essaie les écrans dans un navigateur, avec le vrai programme et une base `crm_e2e` recréée à chaque fois ; elle utilise `psql`.
+`DATABASE_URL` doit être défini. Chaque test Rust crée sa propre base système temporaire ; les bases de ses entreprises sont supprimées au lancement suivant. La dernière commande essaie les écrans dans un navigateur, avec le vrai programme et une base `crm_e2e` recréée à chaque fois ; elle utilise `psql`.

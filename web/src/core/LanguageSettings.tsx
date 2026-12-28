@@ -9,7 +9,7 @@ import { t } from "../i18n/index.ts";
 import { cultureName } from "../i18n/words.ts";
 import { Button, Checkbox, ErrorNote, Select } from "../ui/controls.tsx";
 import { cultureIn } from "./culture.ts";
-import { profileQuery } from "./queries.ts";
+import { accessQuery } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 
 /** The languages of the tenant: those its members can choose, and its own one. */
@@ -36,13 +36,9 @@ export function LanguageSettings({
     onSuccess: (kept) => {
       setCultures(kept.cultures);
       setReference(kept.culture);
-      queryClient.setQueryData(profileQuery.queryKey, (profile) =>
-        profile && {
-          ...profile,
-          tenants: profile.tenants.map((other) =>
-            other.id === tenant.id ? { ...other, ...kept } : other,
-          ),
-        },
+      queryClient.setQueryData(
+        accessQuery(tenant.id).queryKey,
+        (access) => access && { ...access, ...kept },
       );
       const shown = cultureIn({ ...tenant, ...kept }, navigator.languages);
       if (shown !== i18n.culture || kept.culture !== i18n.reference) reload();

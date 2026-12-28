@@ -46,8 +46,8 @@ pub async fn site(State(db): State<Db>, State(oidc): State<Arc<Oidc>>) -> Result
 }
 
 async fn find(db: &Db, oidc: &Oidc) -> Result<Site> {
-    let mut site: Site = sqlx::query_as("SELECT id, host FROM kernel.site")
-        .fetch_one(db.pool())
+    let mut site: Site = sqlx::query_as("SELECT id, host FROM system.site")
+        .fetch_one(db.system())
         .await?;
     match oidc.general_address() {
         Some(general) => site.general = Some(general.url.origin().ascii_serialization()),
@@ -94,12 +94,12 @@ fn check_right(signed_in: &SignedIn) -> Result<()> {
 
 pub async fn settings(State(db): State<Db>, signed_in: SignedIn) -> Result<Json<SiteSettings>> {
     check_right(&signed_in)?;
-    Ok(Json(current(db.pool()).await?))
+    Ok(Json(current(db.system()).await?))
 }
 
 async fn current(pool: &PgPool) -> Result<SiteSettings> {
     Ok(
-        sqlx::query_as("SELECT host, reserved_names FROM kernel.site")
+        sqlx::query_as("SELECT host, reserved_names FROM system.site")
             .fetch_one(pool)
             .await?,
     )
@@ -139,26 +139,26 @@ pub async fn update_settings(
         if let Some(own) = own.and_then(|name| name.strip_suffix('.')) {
             names.push(own.to_owned());
         }
-        if current(db.pool()).await?.host.as_ref() != Some(host) {
+        if current(db.system()).await?.host.as_ref() != Some(host) {
             check_host(&db, &general, host).await?;
         }
     }
     names.sort();
     names.dedup();
-    Ok(Json(save(db.pool(), host, names).await?))
+    Ok(Json(save(db.system(), host, names).await?))
 }
 
 async fn save(pool: &PgPool, host: Option<String>, names: Vec<String>) -> Result<SiteSettings> {
     let mut tx = pool.begin().await?;
     // Nobody takes one of these names between the check and the end.
-    sqlx::query("LOCK TABLE kernel.tenants IN SHARE ROW EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE system.tenants IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut *tx)
         .await?;
     let taken: Option<(String, String)> = sqlx::query_as(
         "SELECT a.slug, t.name
-         FROM (SELECT slug, id FROM kernel.tenants
-               UNION ALL SELECT slug, tenant_id FROM kernel.former_slugs) a
-         JOIN kernel.tenants t ON t.id = a.id
+         FROM (SELECT slug, id FROM system.tenants
+               UNION ALL SELECT slug, tenant_id FROM system.former_slugs) a
+         JOIN system.tenants t ON t.id = a.id
          WHERE a.slug = ANY ($1) ORDER BY a.slug LIMIT 1",
     )
     .bind(&names)
@@ -170,7 +170,7 @@ async fn save(pool: &PgPool, host: Option<String>, names: Vec<String>) -> Result
         );
     }
     let saved = sqlx::query_as(
-        "UPDATE kernel.site SET host = $1, reserved_names = $2 RETURNING host, reserved_names",
+        "UPDATE system.site SET host = $1, reserved_names = $2 RETURNING host, reserved_names",
     )
     .bind(host)
     .bind(names)
@@ -182,9 +182,9 @@ async fn save(pool: &PgPool, host: Option<String>, names: Vec<String>) -> Result
 
 /// For whoever runs the server: sets the host without checking that its
 /// addresses reach the CRM, or removes it.
-pub async fn set_host(pool: &PgPool, host: &str) -> Result<()> {
-    let names = current(pool).await?.reserved_names;
-    save(pool, normalized_host(host)?, names).await?;
+pub async fn set_host(db: &Db, host: &str) -> Result<()> {
+    let names = current(db.system()).await?.reserved_names;
+    save(db.system(), normalized_host(host)?, names).await?;
     Ok(())
 }
 
@@ -234,8 +234,8 @@ fn normalized_names(names: Vec<String>) -> Result<Vec<String>> {
 /// Checks that any name under the host leads to this CRM, by calling itself
 /// at a name that nobody uses.
 async fn check_host(db: &Db, general: &GeneralAddress<'_>, host: &str) -> Result<()> {
-    let id: Uuid = sqlx::query_scalar("SELECT id FROM kernel.site")
-        .fetch_one(db.pool())
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM system.site")
+        .fetch_one(db.system())
         .await?;
     let name = format!("verification-{:08x}", rand::random::<u32>());
     let origin = origin_under(general.url, &name, host);

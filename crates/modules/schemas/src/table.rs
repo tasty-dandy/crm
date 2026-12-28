@@ -5,7 +5,6 @@ use crm_kernel::{Result, TenantTx};
 use serde::Serialize;
 use std::collections::HashMap;
 use ts_rs::TS;
-use uuid::Uuid;
 
 use crate::store;
 
@@ -18,15 +17,11 @@ pub struct Table {
     pub names: Names,
     /// What every record already has: a property cannot bear the same name.
     pub columns: &'static [Column],
-    /// Full name of the table of the values, with its columns `field_id`,
-    /// `value`, and `owner`.
+    /// Full name of the table of the records, e.g. `accounts.accounts`. Each
+    /// property is a column of it, so queries name the columns they read.
     #[serde(skip)]
     #[ts(skip)]
-    pub values: &'static str,
-    /// Its column pointing to the record, e.g. `account_id`.
-    #[serde(skip)]
-    #[ts(skip)]
-    pub owner: &'static str,
+    pub name: &'static str,
 }
 
 impl Table {
@@ -34,17 +29,15 @@ impl Table {
     pub const fn properties(&self) -> Properties {
         Properties {
             target: self.target,
-            values: self.values,
-            owner: self.owner,
-            keys,
+            columns,
         }
     }
 }
 
-fn keys<'a>(
+fn columns<'a>(
     tx: &'a mut TenantTx,
     target: &'static str,
     at: DateTime<Utc>,
-) -> BoxFuture<'a, Result<HashMap<Uuid, String>>> {
-    Box::pin(store::active_keys_at(tx, target, at))
+) -> BoxFuture<'a, Result<HashMap<String, String>>> {
+    Box::pin(store::active_columns_at(tx, target, at))
 }

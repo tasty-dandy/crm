@@ -4,9 +4,8 @@ mod web;
 
 use axum::Router;
 use crm_kernel::auth::Oidc;
-use crm_kernel::{Module, Registry, RegistryError};
+use crm_kernel::{Db, Module, Registry, RegistryError};
 use crm_schemas::Table;
-use sqlx::PgPool;
 
 /// What tenants can extend with their own properties.
 pub const TABLES: &[Table] = &[crm_accounts::TABLE, crm_contacts::TABLE];
@@ -26,6 +25,6 @@ pub fn modules() -> Vec<Box<dyn Module>> {
 }
 
 /// Everything the program serves: the API, and the screens elsewhere.
-pub fn router(registry: &Registry, pool: PgPool, oidc: Oidc) -> Router {
-    registry.router(pool, oidc).fallback(web::serve)
+pub fn router(registry: &Registry, db: Db, oidc: Oidc) -> Router {
+    registry.router(db, oidc).fallback(web::serve)
 }

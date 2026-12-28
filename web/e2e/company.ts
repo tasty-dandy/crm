@@ -10,6 +10,11 @@ function crm(...args: string[]): string {
   return execFileSync(PROGRAM, args, { env, encoding: "utf8" });
 }
 
+function psql(url: string, sql: string): string {
+  const options = ["-qtA", "-v", "ON_ERROR_STOP=1", "-c", sql];
+  return execFileSync("psql", [url, ...options], { encoding: "utf8" }).trim();
+}
+
 type Json = Record<string, unknown>;
 
 /** Someone who can sign in, and their access to the API. */
@@ -70,6 +75,25 @@ export class Company {
     this.slug = `norelia-${randomUUID().slice(0, 8)}`;
     const created = crm("create-tenant", name, "--slug", this.slug);
     this.id = /id\s+(\S+)/.exec(created)![1]!;
+  }
+
+  private database(): string {
+    return psql(DATABASE_URL, `SELECT database_name FROM system.tenants WHERE id = '${this.id}'`);
+  }
+
+  /** Runs commands in its database. */
+  sql(commands: string) {
+    psql(Object.assign(new URL(DATABASE_URL), { pathname: `/${this.database()}` }).href, commands);
+  }
+
+  /** Nobody can reach its database any more. */
+  close() {
+    const name = this.database();
+    psql(DATABASE_URL, `ALTER DATABASE "${name}" ALLOW_CONNECTIONS false`);
+    psql(
+      DATABASE_URL,
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${name}'`,
+    );
   }
 
   /** Address of the invitation of the first administrator. */

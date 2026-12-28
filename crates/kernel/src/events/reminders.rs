@@ -54,9 +54,8 @@ pub async fn cancel_reminder(tx: &mut TenantTx, id: Uuid) -> Result<()> {
 pub(super) async fn fire_next(tx: &mut TenantTx) -> Result<bool> {
     // One at a time, or two programs could swap those of a same object.
     let free: bool = sqlx::query_scalar(
-        "SELECT pg_try_advisory_xact_lock(hashtextextended('kernel.reminders:' || $1, 0))",
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('kernel.reminders', 0))",
     )
-    .bind(tx.tenant_id().to_string())
     .fetch_one(tx.conn())
     .await?;
     if !free {

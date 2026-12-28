@@ -1,8 +1,8 @@
 -- Name of the country in calendarium, the package that computes public
 -- holidays. NULL when it does not know the country.
-ALTER TABLE kernel.countries ADD COLUMN calendar text UNIQUE;
+ALTER TABLE system.countries ADD COLUMN calendar text UNIQUE;
 
-UPDATE kernel.countries
+UPDATE system.countries
 SET calendar = known.calendar
 FROM (
     VALUES

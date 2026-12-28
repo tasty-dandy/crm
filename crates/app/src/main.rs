@@ -85,7 +85,7 @@ async fn main() -> anyhow::Result<()> {
     let pool = PgPool::connect(&cli.database_url)
         .await
         .context("connexion à la base impossible")?;
-    registry.prepare_database(&pool).await?;
+    let db = registry.open(pool).await?;
 
     match cli.command {
         Command::Serve {
@@ -105,8 +105,8 @@ async fn main() -> anyhow::Result<()> {
             };
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
-            let events = registry.dispatcher(pool.clone()).start();
-            axum::serve(listener, crm_app::router(&registry, pool, oidc))
+            let events = registry.dispatcher(db.clone()).start();
+            axum::serve(listener, crm_app::router(&registry, db, oidc))
                 .with_graceful_shutdown(shutdown())
                 .await?;
             events.stop().await;
@@ -116,28 +116,25 @@ async fn main() -> anyhow::Result<()> {
             slug,
             culture,
         } => {
-            let tenant = auth::create_tenant(&pool, &name, slug.as_deref(), culture).await?;
+            let tenant = auth::create_tenant(&db, &name, slug.as_deref(), culture).await?;
             println!("id       {}\nadresse  /{}", tenant.id, tenant.slug);
         }
-        Command::SetSlug { tenant_id, slug } => auth::set_slug(&pool, tenant_id, &slug).await?,
-        Command::SetHost { host } => auth::set_host(&pool, &host).await?,
+        Command::SetSlug { tenant_id, slug } => auth::set_slug(&db, tenant_id, &slug).await?,
+        Command::SetHost { host } => auth::set_host(&db, &host).await?,
         Command::CreateToken { tenant_id, label } => {
-            let token = auth::create_token(&pool, tenant_id, &label).await?;
+            let token = auth::create_token(&db, tenant_id, &label).await?;
             println!("id     {}\njeton  {}", token.id, token.secret);
         }
-        Command::RevokeToken { tenant_id, id } => auth::revoke_token(&pool, tenant_id, id).await?,
+        Command::RevokeToken { tenant_id, id } => auth::revoke_token(&db, tenant_id, id).await?,
         Command::InviteAdmin { tenant_id, email } => {
-            let token = auth::invite_administrator(&pool, tenant_id, &email).await?;
+            let token = auth::invite_administrator(&db, tenant_id, &email).await?;
             println!("jeton    {token}\nadresse  /invitation#{token}");
         }
         Command::AllowTenants { email, revoke } => {
-            auth::set_tenant_creator(&pool, &email, !revoke).await?;
+            auth::set_tenant_creator(&db, &email, !revoke).await?;
         }
         Command::ResetPassword { email } => {
-            println!(
-                "mot de passe  {}",
-                auth::reset_password(&pool, &email).await?
-            );
+            println!("mot de passe  {}", auth::reset_password(&db, &email).await?);
         }
     }
     Ok(())

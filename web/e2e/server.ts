@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { DATABASE_URL, PROGRAM } from "./environment.ts";
+import { DATABASE_URL, EMPTY, PROGRAM } from "./environment.ts";
 
 /** An empty CRM of its own, for tests that change what all the others share. */
 export async function startEmpty(
@@ -8,12 +8,8 @@ export async function startEmpty(
   settings: Record<string, string> = {},
 ): Promise<() => void> {
   const database = `crm_e2e_${name}`;
-  for (const command of [
-    `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`,
-    `CREATE DATABASE ${database}`,
-  ]) {
-    execFileSync("psql", [process.env["DATABASE_URL"]!, "-q", "-c", command]);
-  }
+  const create = ["-q", "-v", "ON_ERROR_STOP=1", "-v", `name=${database}`, "-f", EMPTY];
+  execFileSync("psql", [process.env["DATABASE_URL"]!, ...create]);
   const url = Object.assign(new URL(DATABASE_URL), { pathname: `/${database}` }).href;
   const server = spawn(PROGRAM, ["serve", "--listen", address], {
     env: { ...process.env, ...settings, DATABASE_URL: url, RUST_LOG: "info", NO_COLOR: "1" },

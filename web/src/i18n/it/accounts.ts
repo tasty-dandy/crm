@@ -3,7 +3,6 @@ import { plural } from "../words.ts";
 
 const accounts: Texts["accounts"] = {
   statuses: { prospect: "Potenziale cliente", customer: "Cliente", inactive: "Inattivo" },
-  formerPhone: "Telefono",
   kind: {
     edit: "Modifica l'azienda",
     toEdit: "Per modificare le aziende",

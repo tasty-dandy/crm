@@ -172,8 +172,7 @@ impl TypeList {
         let Self { table, used_by, .. } = self;
         Ok(sqlx::query_as(AssertSqlSafe(format!(
             "SELECT t.id, t.key, t.labels, t.position, t.archived_at,
-                    EXISTS (SELECT FROM {used_by} u
-                            WHERE u.tenant_id = t.tenant_id AND u.kind = t.key) AS used
+                    EXISTS (SELECT FROM {used_by} u WHERE u.kind = t.key) AS used
              FROM {table} t ORDER BY t.position, t.id"
         )))
         .fetch_all(tx.conn())

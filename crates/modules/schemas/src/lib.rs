@@ -2,8 +2,9 @@
 //!
 //! Each type of record has at most one schema per tenant, created with its
 //! first property. A module that wants custom properties declares its [`Table`]
-//! when the program is assembled, creates the table of its values, then reads,
-//! checks and writes them with the functions of [`Table`] and [`validate`].
+//! when the program is assembled, then reads, checks and writes their values
+//! with the functions of [`Table`] and [`validate`]. Each property becomes a
+//! column of the table of the module, in the database of that tenant only.
 //! See `accounts` for an example.
 //!
 //! Lists of types that tenants change are here too: see [`TypeList`].
@@ -43,24 +44,10 @@ impl Module for Schemas {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[
-            Migration {
-                version: 1,
-                sql: include_str!("../migrations/0001_schemas.sql"),
-            },
-            Migration {
-                version: 2,
-                sql: include_str!("../migrations/0002_one_schema_per_table.sql"),
-            },
-            Migration {
-                version: 3,
-                sql: include_str!("../migrations/0003_plain_labels.sql"),
-            },
-            Migration {
-                version: 4,
-                sql: include_str!("../migrations/0004_names_per_language.sql"),
-            },
-        ]
+        &[Migration {
+            version: 1,
+            sql: include_str!("../migrations/0001_schemas.sql"),
+        }]
     }
 
     fn permissions(&self) -> &'static [Permission] {

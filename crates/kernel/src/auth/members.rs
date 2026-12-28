@@ -1,5 +1,6 @@
 //! Members, invitations and roles of a tenant.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -11,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::access::{grant, has_access, withdraw};
 use super::{Context, Permission, hash_secret, new_secret, objects, tenant};
 use crate::http::{Json, Path};
 use crate::text::normalized_email;
@@ -39,7 +41,7 @@ pub fn routes(permissions: Vec<Permission>) -> Router<Db> {
 /// Whether a person currently has access to the tenant.
 pub async fn is_active_member(tx: &mut TenantTx, user_id: Uuid) -> Result<bool> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM kernel.memberships WHERE user_id = $1 AND active)",
+        "SELECT EXISTS (SELECT FROM kernel.members WHERE user_id = $1 AND active)",
     )
     .bind(user_id)
     .fetch_one(tx.conn())
@@ -58,19 +60,49 @@ struct Member {
     active: bool,
 }
 
-const MEMBERS: &str = "SELECT u.id, u.name, u.email, r.id AS role_id, r.name AS role_name, m.active
-     FROM kernel.memberships m
-     JOIN kernel.users u ON u.id = m.user_id
-     JOIN kernel.roles r ON r.id = m.role_id";
+/// Members, sorted by name. One of them if `only` is given.
+async fn members(db: &Db, tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<Member>> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: Uuid,
+        name: String,
+        role_id: Uuid,
+        role_name: String,
+        active: bool,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT m.user_id AS id, m.name, r.id AS role_id, r.name AS role_name, m.active
+         FROM kernel.members m JOIN kernel.roles r ON r.id = m.role_id
+         WHERE $1::uuid IS NULL OR m.user_id = $1
+         ORDER BY lower(m.name), m.user_id",
+    )
+    .bind(only)
+    .fetch_all(tx.conn())
+    .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let emails: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, email FROM system.users WHERE id = ANY ($1)")
+            .bind(ids)
+            .fetch_all(db.system())
+            .await?;
+    let mut emails: HashMap<Uuid, String> = emails.into_iter().collect();
+    // Someone whose account is still being created has none yet.
+    let members = rows.into_iter().filter_map(|row| {
+        Some(Member {
+            email: emails.remove(&row.id)?,
+            id: row.id,
+            name: row.name,
+            role_id: row.role_id,
+            role_name: row.role_name,
+            active: row.active,
+        })
+    });
+    Ok(members.collect())
+}
 
 async fn list_members(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Member>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    let members = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{MEMBERS} ORDER BY lower(u.name), u.id"
-    )))
-    .fetch_all(tx.conn())
-    .await?;
-    Ok(Json(members))
+    Ok(Json(members(&db, &mut tx, None).await?))
 }
 
 #[derive(Deserialize)]
@@ -89,14 +121,12 @@ async fn update_member(
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     check_role(&mut tx, input.role_id).await?;
     // One change at a time, or two administrators could remove each other.
-    let tenant_id = tx.tenant_id();
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('kernel.members:' || $1, 0))")
-        .bind(tenant_id.to_string())
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('kernel.members', 0))")
         .execute(tx.conn())
         .await?;
     let had_admin = has_admin(&mut tx).await?;
     let updated =
-        sqlx::query("UPDATE kernel.memberships SET role_id = $2, active = $3 WHERE user_id = $1")
+        sqlx::query("UPDATE kernel.members SET role_id = $2, active = $3 WHERE user_id = $1")
             .bind(id)
             .bind(input.role_id)
             .bind(input.active)
@@ -110,17 +140,26 @@ async fn update_member(
         return Err(Error::conflict(Reason::LastAdministrator));
     }
     events::record(&mut tx, objects::USER_UPDATED, id).await?;
-    let member = sqlx::query_as(sqlx::AssertSqlSafe(format!("{MEMBERS} WHERE u.id = $1")))
-        .bind(id)
-        .fetch_one(tx.conn())
-        .await?;
-    tx.commit().await?;
+    let member = members(&db, &mut tx, Some(id)).await?.pop();
+    let member = member.ok_or(Error::NotFound)?;
+    // Whatever fails in between, nobody enters without a role, and asking
+    // again finishes the job.
+    let mut system = db.begin_system(&ctx, Permission::Admin).await?;
+    if input.active {
+        tx.commit().await?;
+        grant(&mut system, id).await?;
+        system.commit().await?;
+    } else {
+        withdraw(&mut system, id).await?;
+        system.commit().await?;
+        tx.commit().await?;
+    }
     Ok(Json(member))
 }
 
 async fn has_admin(tx: &mut TenantTx) -> Result<bool> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM kernel.memberships m JOIN kernel.roles r ON r.id = m.role_id
+        "SELECT EXISTS (SELECT FROM kernel.members m JOIN kernel.roles r ON r.id = m.role_id
                         WHERE m.active AND r.is_admin)",
     )
     .fetch_one(tx.conn())
@@ -147,23 +186,25 @@ pub struct NewInvitation {
     pub expires_at: DateTime<Utc>,
 }
 
-pub async fn invite(tx: &mut TenantTx, email: &str, role_id: Uuid) -> Result<NewInvitation> {
+pub async fn invite(db: &Db, ctx: &Context, email: &str, role_id: Uuid) -> Result<NewInvitation> {
     let email = normalized_email(email)?;
-    check_role(tx, role_id).await?;
-    let member: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM kernel.memberships m JOIN kernel.users u ON u.id = m.user_id
-                        WHERE u.email = $1 AND m.active)",
-    )
-    .bind(&email)
-    .fetch_one(tx.conn())
-    .await?;
-    if member {
+    let mut tenant = db.begin(ctx, Permission::Admin).await?;
+    check_role(&mut tenant, role_id).await?;
+    drop(tenant);
+    let mut tx = db.begin_system(ctx, Permission::Admin).await?;
+    let known: Option<Uuid> = sqlx::query_scalar("SELECT id FROM system.users WHERE email = $1")
+        .bind(&email)
+        .fetch_optional(tx.conn())
+        .await?;
+    if let Some(user_id) = known
+        && has_access(&mut tx, user_id).await?
+    {
         return Err(Error::conflict(Reason::AlreadyMember));
     }
     let id = Uuid::now_v7();
     let token = new_secret("inv");
     let expires_at = sqlx::query_scalar(
-        "INSERT INTO kernel.invitations (id, email, role_id, token_hash, expires_at)
+        "INSERT INTO system.invitations (id, email, role_id, token_hash, expires_at)
          VALUES ($1, $2, $3, $4, now() + interval '7 days') RETURNING expires_at",
     )
     .bind(id)
@@ -172,7 +213,8 @@ pub async fn invite(tx: &mut TenantTx, email: &str, role_id: Uuid) -> Result<New
     .bind(hash_secret(&token))
     .fetch_one(tx.conn())
     .await?;
-    events::record(tx, objects::INVITATION_CREATED, id).await?;
+    events::record_system(&mut tx, objects::INVITATION_CREATED, id).await?;
+    tx.commit().await?;
     Ok(NewInvitation {
         id,
         token,
@@ -192,9 +234,7 @@ async fn create_invitation(
     ctx: Context,
     Json(input): Json<InvitationInput>,
 ) -> Result<(StatusCode, Json<NewInvitation>)> {
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
-    let invitation = invite(&mut tx, &input.email, input.role_id).await?;
-    tx.commit().await?;
+    let invitation = invite(&db, &ctx, &input.email, input.role_id).await?;
     Ok((StatusCode::CREATED, Json(invitation)))
 }
 
@@ -211,9 +251,9 @@ async fn list_invitations(
     State(db): State<Db>,
     ctx: Context,
 ) -> Result<Json<Vec<PendingInvitation>>> {
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let invitations = sqlx::query_as(
-        "SELECT id, email, role_id, created_at, expires_at FROM kernel.invitations
+        "SELECT id, email, role_id, created_at, expires_at FROM system.invitations
          WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now() ORDER BY id",
     )
     .fetch_all(tx.conn())
@@ -226,9 +266,9 @@ async fn revoke_invitation(
     ctx: Context,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let revoked = sqlx::query(
-        "UPDATE kernel.invitations SET revoked_at = now()
+        "UPDATE system.invitations SET revoked_at = now()
          WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL",
     )
     .bind(id)
@@ -238,7 +278,7 @@ async fn revoke_invitation(
     if revoked == 0 {
         return Err(Error::NotFound);
     }
-    events::record(&mut tx, objects::INVITATION_REVOKED, id).await?;
+    events::record_system(&mut tx, objects::INVITATION_REVOKED, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

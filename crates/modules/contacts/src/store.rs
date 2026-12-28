@@ -13,15 +13,20 @@ use crate::model::{
 use crate::reach::{EMAILS, PHONES};
 use crate::{Reason, TABLE, objects};
 
+/// Columns of a [`Contact`]. Never `*`: tenants add columns to the table.
+const COLUMNS: &str = "id, first_name, last_name, version, created_at, updated_at, archived_at";
+
 /// Type of the other object given with some events.
 const ACCOUNT: &str = "account";
 
 pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Contact> {
-    sqlx::query_as("SELECT * FROM contacts.contacts WHERE id = $1")
-        .bind(id)
-        .fetch_optional(tx.conn())
-        .await?
-        .ok_or(Error::NotFound)
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM contacts.contacts WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(Error::NotFound)
 }
 
 /// Makes the other changes of a contact wait until the end of the transaction.
@@ -63,7 +68,7 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Contact>, i
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT * {MATCHES} ORDER BY lower(last_name), lower(first_name), id LIMIT $4 OFFSET $5"
+        "SELECT {COLUMNS} {MATCHES} ORDER BY lower(last_name), lower(first_name), id LIMIT $4 OFFSET $5"
     )))
     .bind(&filter.search)
     .bind(filter.account_id)
@@ -124,10 +129,10 @@ pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContac
     let id = Uuid::now_v7();
     let definition = TABLE.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
-    let contact: Contact = sqlx::query_as(
+    let contact: Contact = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO contacts.contacts (id, first_name, last_name)
-         VALUES ($1, $2, $3) RETURNING *",
-    )
+         VALUES ($1, $2, $3) RETURNING {COLUMNS}"
+    )))
     .bind(id)
     .bind(input.first_name)
     .bind(input.last_name)
@@ -174,12 +179,12 @@ pub async fn update(
         });
     }
     // The version is checked again: someone else may have saved meanwhile.
-    let contact: Contact = sqlx::query_as(
+    let contact: Contact = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE contacts.contacts
          SET first_name = $3, last_name = $4, version = version + 1,
              updated_at = now()
-         WHERE id = $1 AND version = $2 RETURNING *",
-    )
+         WHERE id = $1 AND version = $2 RETURNING {COLUMNS}"
+    )))
     .bind(id)
     .bind(version)
     .bind(input.first_name)
@@ -196,11 +201,11 @@ pub async fn update(
 
 /// Archives or restores a contact. Does nothing if already in that state.
 pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<Contact> {
-    let changed: Option<Contact> = sqlx::query_as(
+    let changed: Option<Contact> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE contacts.contacts
          SET archived_at = CASE WHEN $2 THEN now() END, version = version + 1, updated_at = now()
-         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2 RETURNING *",
-    )
+         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2 RETURNING {COLUMNS}"
+    )))
     .bind(id)
     .bind(archived)
     .fetch_optional(tx.conn())
@@ -224,15 +229,6 @@ pub async fn get_extended(tx: &mut TenantTx, id: Uuid) -> Result<ExtendedContact
     Ok(ExtendedContact { contact, extended })
 }
 
-/// What a contact had before its e-mails and phones had tables of their own.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Former {
-    email: Option<String>,
-    phone: Option<String>,
-    mobile: Option<String>,
-}
-
 /// The whole record as it was at a past time. Accounts bear their current name.
 pub async fn get_at(tx: &mut TenantTx, id: Uuid, at: DateTime<Utc>) -> Result<Detail> {
     let contact = history::row_at(tx, "contacts.contacts", id, at)
@@ -241,14 +237,10 @@ pub async fn get_at(tx: &mut TenantTx, id: Uuid, at: DateTime<Utc>) -> Result<De
     let extended = TABLE.read_at(tx, id, at).await?;
     let links = history::children_at(tx, "contacts.links", "contact_id", id, at).await?;
     let accounts = named(tx, links).await?.remove(&id).unwrap_or_default();
-    let former: Option<Former> = history::row_at(tx, "contacts.contacts", id, at).await?;
-    let former = former.unwrap_or_default();
-    let emails = vec![("work", former.email)];
-    let phones = vec![("mobile", former.mobile), ("landline", former.phone)];
     Ok(Detail {
         contact: ExtendedContact { contact, extended },
-        emails: EMAILS.at(tx, id, at, emails).await?,
-        phones: PHONES.at(tx, id, at, phones).await?,
+        emails: EMAILS.at(tx, id, at).await?,
+        phones: PHONES.at(tx, id, at).await?,
         accounts,
     })
 }
@@ -268,7 +260,7 @@ async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()
     }
     let added = sqlx::query(
         "INSERT INTO contacts.links (id, contact_id, account_id, job_title)
-         VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, contact_id, account_id) DO NOTHING",
+         VALUES ($1, $2, $3, $4) ON CONFLICT (contact_id, account_id) DO NOTHING",
     )
     .bind(Uuid::now_v7())
     .bind(id)

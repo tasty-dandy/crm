@@ -1,19 +1,12 @@
-import { execFileSync } from "node:child_process";
-import { expect, test } from "./company.ts";
-import { DATABASE_URL } from "./environment.ts";
+import { type Company, expect, test } from "./company.ts";
 
 /** No module listens to events yet: one that failed is made up. */
-function fail(tenant: string) {
-  const sql = `
-    BEGIN;
-    SELECT set_config('app.tenant_id', '${tenant}', true);
-    INSERT INTO kernel.deliveries
-        (tenant_id, listener, event_id, object_id, attempts, set_aside_at, error)
-    SELECT tenant_id, 'sales.next', id, entity_id, 6, now(),
+function fail(company: Company) {
+  company.sql(`
+    INSERT INTO kernel.deliveries (listener, event_id, object_id, attempts, set_aside_at, error)
+    SELECT 'sales.next', id, entity_id, 6, now(),
            '{"code": "conflict", "reason": "record_changed"}'
-    FROM kernel.events WHERE kind = 'account.created';
-    COMMIT;`;
-  execFileSync("psql", [DATABASE_URL, "-q", "-v", "ON_ERROR_STOP=1", "-c", sql]);
+    FROM kernel.events WHERE kind = 'account.created'`);
 }
 
 test("a failed reaction is seen and tried again by an administrator", async ({
@@ -27,7 +20,7 @@ test("a failed reaction is seen and tried again by an administrator", async ({
   const section = page.getByRole("region", { name: "Réactions en échec" });
   await expect(section).toHaveCount(0);
 
-  fail(company.id);
+  fail(company);
   await page.reload();
   await expect(section).toContainText("Compte : Création");
   await expect(section).toContainText("Quelqu'un d'autre a modifié cette fiche entre-temps.");

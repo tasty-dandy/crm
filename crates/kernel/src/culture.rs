@@ -98,13 +98,9 @@ impl PgHasArrayType for Culture {
 
 /// The culture that the names of a tenant always have.
 pub async fn reference(tx: &mut TenantTx) -> Result<Culture> {
-    let id = tx.tenant_id();
-    Ok(
-        sqlx::query_scalar("SELECT culture FROM kernel.tenants WHERE id = $1")
-            .bind(id)
-            .fetch_one(tx.conn())
-            .await?,
-    )
+    Ok(sqlx::query_scalar("SELECT culture FROM kernel.settings")
+        .fetch_one(tx.conn())
+        .await?)
 }
 
 /// A name typed by a tenant, in one or several languages.

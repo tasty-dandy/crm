@@ -9,6 +9,11 @@ export type Field = { id: string, schema_id: string,
  */
 key: string, 
 /**
+ * Column of the records that holds its values: a change in the history
+ * bears this name. None inside a structure. Never changes.
+ */
+column_name: string | null, 
+/**
  * Name shown to people.
  */
 labels: Labels, type: FieldType, 

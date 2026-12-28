@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use crm_kernel::{Error, Reason as Common, Result};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -123,7 +123,9 @@ impl Definition {
             (FieldType::Boolean, Value::Bool(_)) => Some(value.clone()),
             (FieldType::Boolean, _) => return expected(Reason::BooleanExpected),
             (FieldType::Date, _) => match value.as_str().map(str::parse::<NaiveDate>) {
-                Some(Ok(date)) => Some(date.to_string().into()),
+                Some(Ok(date)) if (1..=9999).contains(&date.year()) => {
+                    Some(date.to_string().into())
+                }
                 _ => return expected(Reason::DateExpected),
             },
             (FieldType::Choice, _) => match value.as_str() {

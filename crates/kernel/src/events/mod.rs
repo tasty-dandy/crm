@@ -12,21 +12,24 @@ mod catalogue;
 mod dispatch;
 mod failures;
 mod history;
+mod looks;
 mod occurrence;
 mod reminders;
 
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::db::SystemTx;
 use crate::{Result, TenantTx};
 
 pub use catalogue::{
-    BoxFuture, Catalogue, Column, EventType, ObjectType, Part, Properties, PropertyKeys, names,
+    BoxFuture, Catalogue, Column, EventType, ObjectType, Part, Properties, PropertyColumns, names,
 };
 pub(crate) use dispatch::register;
 pub use dispatch::{Dispatcher, Listener, Running};
 pub(crate) use failures::routes;
 pub use history::{Change, Event, history};
+pub(crate) use looks::Looks;
 pub use occurrence::{Occurrence, Related};
 pub use reminders::{cancel_reminder, remind};
 
@@ -42,7 +45,7 @@ pub const MAX_CHAIN: i32 = 20;
 ///
 /// The content of the change needs not be given: the database keeps it.
 pub async fn record(tx: &mut TenantTx, event: EventType, object_id: Uuid) -> Result<()> {
-    insert(tx, event, object_id, &[], false).await
+    record_about(tx, event, object_id, &[]).await
 }
 
 /// The same with the other objects concerned, and their type.
@@ -51,21 +54,6 @@ pub async fn record_about(
     event: EventType,
     object_id: Uuid,
     related: &[(&str, Uuid)],
-) -> Result<()> {
-    insert(tx, event, object_id, related, false).await
-}
-
-/// The same for a change that no tracked table shows, such as that of a secret.
-pub async fn record_untracked(tx: &mut TenantTx, event: EventType, object_id: Uuid) -> Result<()> {
-    insert(tx, event, object_id, &[], true).await
-}
-
-async fn insert(
-    tx: &mut TenantTx,
-    event: EventType,
-    object_id: Uuid,
-    related: &[(&str, Uuid)],
-    untracked: bool,
 ) -> Result<()> {
     lock_object(tx, object_id).await?;
     let related: Value = related
@@ -80,13 +68,48 @@ async fn insert(
                 c.uid, COALESCE(c.root_id, c.uid), COALESCE(c.depth + 1, 0),
                 COALESCE(c.root_actor, c.actor)
          FROM (SELECT) one LEFT JOIN kernel.events c ON c.uid = kernel.current_cause()
-         WHERE $5 OR EXISTS (SELECT FROM kernel.tracking t
-                             WHERE t.operation_id = kernel.current_operation())",
+         WHERE EXISTS (SELECT FROM kernel.tracking t
+                       WHERE t.operation_id = kernel.current_operation())",
     )
     .bind(event.name)
     .bind(object_id)
     .bind(event.version)
     .bind(related)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// Records an event in the system database, about something it holds. Nothing
+/// reacts to it. Does nothing if nothing changed.
+pub(crate) async fn record_system(tx: &mut SystemTx, event: EventType, id: Uuid) -> Result<()> {
+    insert_system(tx, event, id, false).await
+}
+
+/// The same for a change that no tracked table shows, such as that of a secret.
+pub(crate) async fn record_system_untracked(
+    tx: &mut SystemTx,
+    event: EventType,
+    id: Uuid,
+) -> Result<()> {
+    insert_system(tx, event, id, true).await
+}
+
+async fn insert_system(
+    tx: &mut SystemTx,
+    event: EventType,
+    id: Uuid,
+    untracked: bool,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO system.events (kind, version, entity_id)
+         SELECT $1, $2, $3
+         WHERE $4 OR EXISTS (SELECT FROM system.tracking t
+                             WHERE t.operation_id = system.current_operation())",
+    )
+    .bind(event.name)
+    .bind(event.version)
+    .bind(id)
     .bind(untracked)
     .execute(tx.conn())
     .await?;

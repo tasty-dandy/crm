@@ -16,8 +16,6 @@ export interface RecordKind<Key extends string> {
   name: string;
   /** Name of one record in the events and in what is sent. */
   one: string;
-  /** Table of the values of its properties. */
-  values: string;
   /** Address of its screens. */
   path: string;
   icon: IconName;
@@ -29,8 +27,6 @@ export interface RecordKind<Key extends string> {
   required: Key[];
   /** Those whose value means nothing to people. */
   opaque?: Key[];
-  /** Fields that no longer exist, still found in the history. */
-  readonly past?: Record<string, string>;
   readonly texts: {
     edit: string;
     /** « Pour modifier… », before saying whom to ask. */

@@ -7,7 +7,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { NewTenant } from "./NewTenant.tsx";
-import { profileQuery, setupQuery } from "./queries.ts";
+import { accessQuery, profileQuery, setupQuery } from "./queries.ts";
 import { Setup } from "./Setup.tsx";
 import { AnySignIn } from "./SignIn.tsx";
 import { SignOutButton } from "./SignOutButton.tsx";
@@ -24,6 +24,13 @@ function Welcome() {
   const setup = useQuery(setupQuery);
   if (setup.isPending) return null;
   return setup.data?.needed ? <Setup /> : <AnySignIn />;
+}
+
+/** What the person is in one of their tenants, as soon as it tells it. */
+function Role({ tenant }: { tenant: string }) {
+  const { data, error } = useQuery(accessQuery(tenant));
+  if (data) return <span className="muted">{roleOf(data)}</span>;
+  return <span className="muted">{error ? t.core.outOfReach : "\u00a0"}</span>;
 }
 
 function TenantChoice() {
@@ -66,7 +73,7 @@ function TenantChoice() {
                     <LetterTile name={tenant.name} color={colorOf(tenant.id)} />
                     <span className="lines grow">
                       <strong>{tenant.name}</strong>
-                      <span className="muted">{roleOf(tenant)}</span>
+                      <Role tenant={tenant.id} />
                     </span>
                     <Icon name="right" />
                   </Link>

@@ -5,6 +5,7 @@ export const failures: FailureTexts = {
   unreachable: "Der Server antwortet nicht. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
   unreadable: "Der Server antwortet nicht richtig. Versuchen Sie es gleich noch einmal.",
   internal: "Auf dem Server ist ein Problem aufgetreten. Versuchen Sie es gleich noch einmal.",
+  unavailable: "Dieses Unternehmen ist derzeit nicht verfügbar. Versuchen Sie es gleich noch einmal.",
   unfinished: "Die Anmeldung wurde nicht abgeschlossen. Beginnen Sie von vorn.",
   unauthorized: "Ihre Sitzung ist beendet. Melden Sie sich erneut an.",
   forbidden: "Dazu sind Sie nicht berechtigt.",
@@ -91,6 +92,8 @@ export const reasons: ReasonTexts = {
   property_exists: ({ name, archived }) =>
     `Die Eigenschaft „${name}“ gibt es bereits.${archived ? " Sie ist archiviert: Stellen Sie sie wieder her." : ""}`,
   property_used: "Einträge verwenden diese Eigenschaft: Archivieren Sie sie.",
+  table_busy: "An diesen Einträgen wird gerade gearbeitet. Versuchen Sie es gleich noch einmal.",
+  too_many_properties: "Diese Tabelle hat die maximale Anzahl an Eigenschaften erreicht.",
   options_mismatch: "Mindestens eine Auswahl ist nötig.",
   duplicate_option: ({ name }) => `Die Auswahl „${name}“ kommt doppelt vor.`,
   nested_only_in_groups: "Nur eine Feldgruppe kann andere Felder enthalten.",

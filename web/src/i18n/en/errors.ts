@@ -5,6 +5,7 @@ export const failures: FailureTexts = {
   unreachable: "The server is not answering. Check your connection, then try again.",
   unreadable: "The server is not answering properly. Try again in a moment.",
   internal: "The server ran into a problem. Try again in a moment.",
+  unavailable: "This company is unavailable for now. Try again in a moment.",
   unfinished: "Sign-in was not completed. Start again.",
   unauthorized: "Your session has ended. Sign in again.",
   forbidden: "You are not allowed to do this.",
@@ -90,6 +91,8 @@ export const reasons: ReasonTexts = {
   property_exists: ({ name, archived }) =>
     `The property “${name}” already exists.${archived ? " It is archived: restore it." : ""}`,
   property_used: "Some records use this property: archive it instead.",
+  table_busy: "People are working on these records right now. Try again in a moment.",
+  too_many_properties: "This table has reached its maximum number of properties.",
   options_mismatch: "At least one choice is needed.",
   duplicate_option: ({ name }) => `The choice “${name}” appears twice.`,
   nested_only_in_groups: "Only a group of fields can contain others.",

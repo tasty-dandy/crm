@@ -11,9 +11,10 @@ use uuid::Uuid;
 
 use super::oidc::{Oidc, Provider, Service};
 use super::{Context, Permission, objects};
+use crate::db::SystemTx;
 use crate::http::{Json, Path};
 use crate::text::required;
-use crate::{Db, Error, Reason, Result, TenantTx, events};
+use crate::{Db, Error, Reason, Result, events};
 
 pub fn routes(oidc: Arc<Oidc>) -> Router<Db> {
     Router::new()
@@ -23,10 +24,10 @@ pub fn routes(oidc: Arc<Oidc>) -> Router<Db> {
 }
 
 /// An active provider, ready to be used.
-pub async fn find(tx: &mut TenantTx, service: &Service, id: Uuid) -> Result<Provider> {
+pub async fn find(tx: &mut SystemTx, service: &Service, id: Uuid) -> Result<Provider> {
     let (issuer, client_id, secret): (String, String, Vec<u8>) = sqlx::query_as(
         "SELECT p.issuer, p.client_id, s.client_secret
-         FROM kernel.oidc_providers p JOIN kernel.oidc_provider_secrets s ON s.provider_id = p.id
+         FROM system.oidc_providers p JOIN system.oidc_provider_secrets s ON s.provider_id = p.id
          WHERE p.id = $1 AND p.active",
     )
     .bind(id)
@@ -80,10 +81,10 @@ async fn list(
     Extension(oidc): Extension<Arc<Oidc>>,
     ctx: Context,
 ) -> Result<Json<Vec<View>>> {
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let service = oidc.service()?;
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, name, issuer, client_id, active FROM kernel.oidc_providers
+        "SELECT id, name, issuer, client_id, active FROM system.oidc_providers
          ORDER BY lower(name), id",
     )
     .fetch_all(tx.conn())
@@ -118,9 +119,9 @@ async fn create(
     service.check_issuer(&issuer).await?;
 
     let id = Uuid::now_v7();
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let row: Row = sqlx::query_as(
-        "INSERT INTO kernel.oidc_providers (id, name, issuer, client_id) VALUES ($1, $2, $3, $4)
+        "INSERT INTO system.oidc_providers (id, name, issuer, client_id) VALUES ($1, $2, $3, $4)
          RETURNING id, name, issuer, client_id, active",
     )
     .bind(id)
@@ -131,7 +132,7 @@ async fn create(
     .await
     .map_err(name_taken)?;
     store_secret(&mut tx, service, id, &client_secret).await?;
-    events::record(&mut tx, objects::PROVIDER_CREATED, id).await?;
+    events::record_system(&mut tx, objects::PROVIDER_CREATED, id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(row.view(service))))
 }
@@ -153,10 +154,10 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(input): Json<Update>,
 ) -> Result<Json<View>> {
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let service = oidc.service()?;
     let row: Row = sqlx::query_as(
-        "UPDATE kernel.oidc_providers SET name = $2, client_id = $3, active = $4 WHERE id = $1
+        "UPDATE system.oidc_providers SET name = $2, client_id = $3, active = $4 WHERE id = $1
          RETURNING id, name, issuer, client_id, active",
     )
     .bind(id)
@@ -175,30 +176,30 @@ async fn update(
     if !row.active {
         // People signed in with it lose access at once.
         for query in [
-            "DELETE FROM kernel.sessions WHERE provider_id = $1",
-            "DELETE FROM kernel.oidc_flows WHERE provider_id = $1",
+            "DELETE FROM system.sessions WHERE provider_id = $1",
+            "DELETE FROM system.oidc_flows WHERE provider_id = $1",
         ] {
             sqlx::query(query).bind(id).execute(tx.conn()).await?;
         }
     }
     if new_secret {
         // No tracked table shows it.
-        events::record_untracked(&mut tx, objects::PROVIDER_UPDATED, id).await?;
+        events::record_system_untracked(&mut tx, objects::PROVIDER_UPDATED, id).await?;
     } else {
-        events::record(&mut tx, objects::PROVIDER_UPDATED, id).await?;
+        events::record_system(&mut tx, objects::PROVIDER_UPDATED, id).await?;
     }
     tx.commit().await?;
     Ok(Json(row.view(service)))
 }
 
 async fn store_secret(
-    tx: &mut TenantTx,
+    tx: &mut SystemTx,
     service: &Service,
     provider_id: Uuid,
     secret: &str,
 ) -> Result<()> {
     sqlx::query(
-        "INSERT INTO kernel.oidc_provider_secrets (provider_id, client_secret) VALUES ($1, $2)
+        "INSERT INTO system.oidc_provider_secrets (provider_id, client_secret) VALUES ($1, $2)
          ON CONFLICT (provider_id) DO UPDATE SET client_secret = EXCLUDED.client_secret",
     )
     .bind(provider_id)

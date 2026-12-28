@@ -20,6 +20,9 @@ pub enum Reason {
         archived: bool,
     },
     PropertyUsed,
+    /// Someone is using the records: to try again a little later.
+    TableBusy,
+    TooManyProperties,
     /// A choice needs options, and nothing else has any.
     OptionsMismatch,
     DuplicateOption {
