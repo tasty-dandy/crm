@@ -62,14 +62,14 @@ async fn an_account_then_its_company(pool: PgPool) {
     let mut ada = signed_in(&anonymous, &session);
     let unnamed = json!({ "name": " " });
     assert_eq!(ada.status("POST", "/auth/tenants", unnamed).await, 422);
-    let profile = ada.ok("POST", "/auth/tenants", company).await;
+    let profile = ada.create_tenant(company).await;
     let tenant = &profile["tenants"][0];
     assert_eq!(tenant["name"], "Norélia");
     assert_eq!(tenant["slug"], "norelia");
     assert_eq!(needed(&anonymous).await, false);
     // Then as many as needed.
     let second = json!({ "name": "Atelier Brun" });
-    let both = ada.ok("POST", "/auth/tenants", second).await;
+    let both = ada.create_tenant(second).await;
     assert_eq!(both["tenants"].as_array().unwrap().len(), 2);
 
     ada.tenant = Some(tenant["id"].as_str().unwrap().to_owned());
