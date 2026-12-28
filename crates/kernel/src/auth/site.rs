@@ -240,21 +240,24 @@ async fn check_host(db: &Db, general: &GeneralAddress<'_>, host: &str) -> Result
     let name = format!("verification-{:08x}", rand::random::<u32>());
     let origin = origin_under(general.url, &name, host);
     let found = ask_id(general, &format!("{name}.{host}"), &origin).await;
-    if matches!(found, Ok(found) if found == id) {
+    if matches!(found, Ok(Some(found)) if found == id) {
         return Ok(());
     }
     tracing::info!(host, ?found, "host refused");
-    Err(Error::invalid(Reason::HostUnreachable {
-        host: host.to_owned(),
-    })
-    .on("host"))
+    let host = host.to_owned();
+    let reason = match found {
+        Ok(_) => Reason::HostElsewhere { host },
+        Err(_) => Reason::HostUnreachable { host },
+    };
+    Err(Error::invalid(reason).on("host"))
 }
 
+/// Returns `None` if what answers is not a CRM, an error if nothing does.
 async fn ask_id(
     general: &GeneralAddress<'_>,
     name: &str,
     origin: &str,
-) -> std::result::Result<Uuid, Box<dyn std::error::Error + Send + Sync>> {
+) -> std::result::Result<Option<Uuid>, Box<dyn std::error::Error + Send + Sync>> {
     let mut client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10));
@@ -265,11 +268,18 @@ async fn ask_id(
         client = client.no_proxy().dns_resolver(Arc::new(PublicOnly));
     }
     let url = format!("{origin}/api/auth/site");
-    let mut response = client.build()?.get(url).send().await?.error_for_status()?;
+    let mut response = client.build()?.get(url).send().await?;
+    // What stands in front of a stopped site answers so.
+    if response.status().is_server_error() {
+        return Err(response.status().to_string().into());
+    }
+    if !response.status().is_success() {
+        return Ok(None);
+    }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await? {
         if body.len() + chunk.len() > MAX_ANSWER_BYTES {
-            return Err("answer too large".into());
+            return Ok(None);
         }
         body.extend_from_slice(&chunk);
     }
@@ -277,7 +287,8 @@ async fn ask_id(
     struct Answer {
         id: Uuid,
     }
-    Ok(serde_json::from_slice::<Answer>(&body)?.id)
+    let answer = serde_json::from_slice::<Answer>(&body);
+    Ok(answer.ok().map(|answer| answer.id))
 }
 
 #[cfg(test)]
