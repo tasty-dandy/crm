@@ -112,6 +112,12 @@ pub async fn reference(tx: &mut TenantTx) -> Result<Culture> {
 #[ts(export)]
 pub struct Labels(BTreeMap<Language, String>);
 
+impl FromIterator<(Language, String)> for Labels {
+    fn from_iter<I: IntoIterator<Item = (Language, String)>>(names: I) -> Self {
+        Self(names.into_iter().collect())
+    }
+}
+
 impl Labels {
     pub fn get(&self, language: Language) -> Option<&str> {
         self.0.get(&language).map(String::as_str)

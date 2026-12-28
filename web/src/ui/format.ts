@@ -3,6 +3,9 @@ import { perCulture, t } from "../i18n/index.ts";
 const time = perCulture((of) => new Intl.DateTimeFormat(of, { hour: "2-digit", minute: "2-digit" }));
 const day = perCulture((of) => new Intl.DateTimeFormat(of, { day: "numeric", month: "long" }));
 const dayAndYear = perCulture((of) => new Intl.DateTimeFormat(of, { dateStyle: "long" }));
+const weekDay = perCulture(
+  (of) => new Intl.DateTimeFormat(of, { weekday: "short", day: "numeric", month: "long" }),
+);
 const lists = perCulture((of) => new Intl.ListFormat(of));
 
 /** « Aujourd'hui, 09:12 », « 23 décembre, 15:40 »… */
@@ -23,8 +26,17 @@ export function moment(iso: string, now = new Date()): string {
 
 /** A calendar date, the same in every time zone. */
 export function calendarDate(date: string): string {
+  return dayAndYear().format(localDay(date));
+}
+
+/** « mer. 14 juillet », when the year is known. */
+export function weekDate(date: string): string {
+  return weekDay().format(localDay(date));
+}
+
+function localDay(date: string): Date {
   const [year, month, day] = date.split("-").map(Number);
-  return dayAndYear().format(new Date(year!, month! - 1, day));
+  return new Date(year!, month! - 1, day);
 }
 
 /** « Alice, Bruno et Chloé ». */

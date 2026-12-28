@@ -10,4 +10,8 @@ iso2: string,
 /**
  * ISO 3166-1, three letters.
  */
-iso3: string, names: Labels, cultures: Array<CountryCulture>, };
+iso3: string, names: Labels, cultures: Array<CountryCulture>, 
+/**
+ * Whether its public holidays are known.
+ */
+has_holidays: boolean, };

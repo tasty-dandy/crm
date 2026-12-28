@@ -115,5 +115,16 @@ const core: Texts["core"] = {
   noCulture: "Nessuna",
   cultureTag: "Cultura",
   cultureLanguage: "Lingua",
+  holidays: "Giorni festivi",
+  showHolidays: "Vedi i festivi",
+  unknownHolidays: "Non noti",
+  holidaysOf: (country) => `Giorni festivi: ${country}`,
+  previousYear: "Anno precedente",
+  nextYear: "Anno successivo",
+  holidayDate: "Data",
+  holiday: "Festa",
+  dayOff: "Giorno non lavorativo",
+  onlyRegions: (regions) => `Solo: ${regions}`,
+  unpublishedHolidays: (names) => `Date ufficiali non ancora pubblicate: ${names}.`,
 };
 export default core;

@@ -3,11 +3,12 @@ import type { Country } from "../api/types/Country.ts";
 import type { SpokenLanguage } from "../api/types/SpokenLanguage.ts";
 import { t } from "../i18n/index.ts";
 import { named } from "../i18n/names.ts";
-import { LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
+import { Button, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { IconTile } from "../ui/tiles.tsx";
 import { useCountries, useLanguages } from "./countries.ts";
 import { languageNames, searchCountries, sortedByName } from "./countryList.ts";
+import { Holidays } from "./Holidays.tsx";
 
 /** The countries of the reference, with their cultures. Nobody edits them. */
 export function Countries() {
@@ -35,6 +36,7 @@ export function Countries() {
 
 function List({ countries, languages }: { countries: Country[]; languages: SpokenLanguage[] }) {
   const [search, setSearch] = useState("");
+  const [opened, setOpened] = useState<Country>();
   const names = useMemo(() => languageNames(languages), [languages]);
   const sorted = useMemo(() => sortedByName(countries), [countries]);
   const found = searchCountries(sorted, names, search);
@@ -59,6 +61,7 @@ function List({ countries, languages }: { countries: Country[]; languages: Spoke
                 <th scope="col">ISO2</th>
                 <th scope="col">ISO3</th>
                 <th scope="col">{t.core.cultures}</th>
+                <th scope="col">{t.core.holidays}</th>
               </tr>
             </thead>
             <tbody>
@@ -70,6 +73,18 @@ function List({ countries, languages }: { countries: Country[]; languages: Spoke
                   <td>
                     <Cultures country={country} languages={names} />
                   </td>
+                  <td>
+                    {country.has_holidays ? (
+                      <Button
+                        aria-label={t.core.holidaysOf(named(country.names))}
+                        onClick={() => setOpened(country)}
+                      >
+                        {t.core.showHolidays}
+                      </Button>
+                    ) : (
+                      <span className="muted">{t.core.unknownHolidays}</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -79,6 +94,7 @@ function List({ countries, languages }: { countries: Country[]; languages: Spoke
       <output className="muted">
         {found.length > 0 ? t.core.countryCount(found.length) : t.core.noCountry}
       </output>
+      {opened && <Holidays country={opened} onClose={() => setOpened(undefined)} />}
     </>
   );
 }

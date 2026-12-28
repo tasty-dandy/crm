@@ -277,6 +277,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "calendarium"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f48df586058b9178959341938b74eda5b56207aa2369a27f23edd68626a2421"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "url",
+]
+
+[[package]]
 name = "cc"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -520,6 +533,7 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "axum",
+ "calendarium",
  "chacha20poly1305",
  "chrono",
  "hex",
