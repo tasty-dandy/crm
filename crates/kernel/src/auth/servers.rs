@@ -59,6 +59,9 @@ struct DatabaseServer {
     #[ts(type = "number | null")]
     used: Option<i64>,
     databases: usize,
+    /// What customer accounts were given there, in billions of bytes.
+    #[ts(type = "number")]
+    allocated_gb: i64,
     /// Since when it was found not to answer.
     unreachable_since: Option<DateTime<Utc>>,
 }
@@ -118,6 +121,7 @@ struct Row {
     #[sqlx(flatten)]
     server: Server,
     space_gb: Option<i32>,
+    allocated_gb: i64,
     unreachable_since: Option<DateTime<Utc>>,
 }
 
@@ -131,7 +135,9 @@ struct TenantDatabase {
 async fn rows(pool: &PgPool, id: Option<Uuid>) -> Result<Vec<Row>> {
     Ok(sqlx::query_as(
         "SELECT name, id AS server_id, host, port, username, password, space_gb,
-                unreachable_since
+                unreachable_since,
+                (SELECT COALESCE(sum(r.space_gb), 0) FROM system.customer_resources r
+                 WHERE r.server_id = servers.id) AS allocated_gb
          FROM system.servers WHERE $1 IS NULL OR id = $1
          ORDER BY host IS NOT NULL, lower(name)",
     )
@@ -241,6 +247,7 @@ async fn look(db: &Db, row: Row, tenants: Vec<TenantDatabase>) -> Result<ServerC
             space_gb: row.space_gb,
             used: known.map(|sizes| sizes.values().sum()),
             databases: databases.len(),
+            allocated_gb: row.allocated_gb,
             unreachable_since,
         },
         databases,
@@ -276,6 +283,23 @@ async fn sizes(server: impl PgExecutor<'_>, names: &[String]) -> Result<HashMap<
     .await?;
     let known = |(name, size): (String, Option<i64>)| Some((name, size?));
     Ok(sizes.into_iter().filter_map(known).collect())
+}
+
+/// What each server says of its databases of these names. `None` for a server
+/// that does not answer. At once: one does not hold up the others.
+pub async fn sizes_by_server(
+    db: &Db,
+    names: HashMap<Uuid, Vec<String>>,
+) -> Result<HashMap<Uuid, Option<HashMap<String, i64>>>> {
+    let asked = names.into_iter().map(async |(id, names)| {
+        let found = match db.login(&row(db.system(), id).await?.server) {
+            Ok(None) => Some(sizes(db.system(), &names).await?),
+            Ok(Some(login)) => remote_sizes(&login, &names).await.ok(),
+            Err(_) => None,
+        };
+        Ok((id, found))
+    });
+    join_all(asked).await.into_iter().collect()
 }
 
 async fn remote_sizes(login: &Login, names: &[String]) -> Result<HashMap<String, i64>> {
@@ -481,7 +505,16 @@ async fn remove(
         Ok(_) => Ok(StatusCode::NO_CONTENT),
         Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => {
             let count = tenant_databases(db.system(), Some(id)).await?.len();
-            Err(Error::conflict(Reason::ServerInUse { count }))
+            if count > 0 {
+                return Err(Error::conflict(Reason::ServerInUse { count }));
+            }
+            let count = sqlx::query_scalar(
+                "SELECT count(*) FROM system.customer_resources WHERE server_id = $1",
+            )
+            .bind(id)
+            .fetch_one(db.system())
+            .await?;
+            Err(Error::conflict(Reason::ServerAllocated { count }))
         }
         Err(error) => Err(error.into()),
     }
@@ -539,7 +572,7 @@ fn check_password(password: String) -> Result<String> {
     Err(Error::invalid(reason).on("password"))
 }
 
-fn check_space(space: i64) -> Result<i32> {
+pub fn check_space(space: i64) -> Result<i32> {
     let allowed = i32::try_from(space).ok();
     let allowed = allowed.filter(|space| (1..=MAX_SPACE).contains(&i64::from(*space)));
     allowed.ok_or_else(|| {

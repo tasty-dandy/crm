@@ -6,7 +6,7 @@ import { LinkButton, LoadFailure, Loading, usePageTitle } from "../ui/controls.t
 import { moment, size } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { IconTile } from "../ui/tiles.tsx";
-import { SERVERS_PAGE, serversQuery, spaceOf } from "./servers.ts";
+import { GIGABYTE, SERVERS_PAGE, serversQuery, spaceOf } from "./servers.ts";
 
 /** Servers that hold the databases of the companies. That of the CRM comes first. */
 export function Servers() {
@@ -54,6 +54,9 @@ function Summary({ server }: { server: DatabaseServer }) {
         <Space server={server} />
         <span className="lines muted">
           <span>{server.databases ? t.servers.count(server.databases) : t.servers.none}</span>
+          {server.allocated_gb > 0 && (
+            <span>{t.customers.allocated(size(server.allocated_gb * GIGABYTE))}</span>
+          )}
           {server.unreachable_since && (
             <span>{t.servers.since(moment(server.unreachable_since))}</span>
           )}

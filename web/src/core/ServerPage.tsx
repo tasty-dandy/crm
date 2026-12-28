@@ -19,7 +19,7 @@ import {
 } from "../ui/controls.tsx";
 import { moment, size } from "../ui/format.ts";
 import { Gauge, Reachable } from "./Servers.tsx";
-import { SERVERS_PAGE, serverQuery, serversQuery, spaceOf } from "./servers.ts";
+import { GIGABYTE, SERVERS_PAGE, serverQuery, serversQuery, spaceOf } from "./servers.ts";
 
 /** The databases of the CRM on a server, and the room that is left. */
 export function ServerPage() {
@@ -42,6 +42,7 @@ export function ServerPage() {
 function Content({ content: { server, databases } }: { content: ServerContent }) {
   const [removing, setRemoving] = useState(false);
   const used = databases.length > 0;
+  const allocated = server.allocated_gb > 0;
   return (
     <>
       <div className="row apart">
@@ -52,19 +53,24 @@ function Content({ content: { server, databases } }: { content: ServerContent })
         <div className="row">
           <LinkButton to={`${SERVERS_PAGE}/${server.id}/modifier`}>{t.common.edit}</LinkButton>
           {server.host !== null && (
-            <Button locked={used} onClick={() => setRemoving(true)}>
+            <Button locked={used || allocated} onClick={() => setRemoving(true)}>
               {t.servers.remove}
             </Button>
           )}
         </div>
       </div>
-      {server.host !== null && used && (
+      {server.host !== null && (used || allocated) && (
         <p id={LOCK_NOTE} className="muted">
-          {t.servers.inUse}
+          {used ? t.servers.inUse : t.customers.inUse}
         </p>
       )}
       <section className="card stack tight">
         <Space server={server} />
+        {allocated && (
+          <p className="muted">
+            {t.customers.allocated(size(server.allocated_gb * GIGABYTE))}
+          </p>
+        )}
       </section>
       <section className="card stack">
         <h2>{used ? t.servers.count(databases.length) : t.servers.none}</h2>

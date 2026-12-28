@@ -102,6 +102,9 @@ export const reasons: ReasonTexts = {
     `Dieser Server hat PostgreSQL ${found}. Version ${min} oder neuer ist nötig.`,
   server_in_use: ({ count }) =>
     `Dieser Server enthält noch ${plural(count, "Datenbank", "Datenbanken")}. Er kann nicht entfernt werden.`,
+  server_allocated: ({ count }) =>
+    `Dieser Server ist zugeteilt an ${plural(count, "Kundenkonto", "Kundenkonten")}. Er kann nicht entfernt werden.`,
+  server_gone: "Dieser Server wurde gerade entfernt. Wählen Sie einen anderen.",
   server_lacks_databases: ({ count }) =>
     `Unter dieser Adresse fehlen: ${plural(count, "Unternehmensdatenbank", "Unternehmensdatenbanken")}.`,
   main_server: "Das ist der Server des CRM selbst: Seine Verbindung wird hier nicht geändert.",
