@@ -108,6 +108,19 @@ const core: Texts["core"] = {
     `Shared by all companies. Each one has its address in front: norelia.${host}, atelier-brun.${host}.`,
   noHostHelp: (general) =>
     `Shared by all companies. Without a host, their address is ${general}/norelia.`,
+  hostActive: "Active: this host is in use.",
+  hostChecking: (host) => `Checking addresses ending in .${host}…`,
+  hostWaiting: "Waiting.",
+  hostObstacles: {
+    unreachable: (host) =>
+      `Nothing answers yet at addresses ending in .${host}. Their DNS or certificate still has to be set up.`,
+    elsewhere: (host) =>
+      `Another site answers at addresses ending in .${host}. They must lead to this CRM.`,
+    insecure: () => "The address of the CRM (CRM_PUBLIC_URL) must use https.",
+    no_public_address: () => "The address of the CRM (CRM_PUBLIC_URL) is not set.",
+  },
+  hostWaitingHelp:
+    "Companies keep their current address. The CRM checks every minute, and will use this host as soon as it is ready.",
   reservedNames: "Names already used by other sites",
   reservedNamesHelp: "No company will be able to take them.",
   newReservedName: "Name to add",

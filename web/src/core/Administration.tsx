@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { request } from "../api/client.ts";
 import { useToken } from "../api/session.ts";
@@ -30,6 +30,10 @@ import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 
 type Page = "site" | "countries";
+
+/** Between two looks at a host being checked, then at one that is not ready. */
+const SOON = 1_000;
+const LATER = 15_000;
 
 /** What concerns the whole CRM. Only at the general address, which always works. */
 export function Administration({ page }: { page: Page }) {
@@ -109,8 +113,9 @@ function SiteAddress() {
   const settings = useQuery({
     queryKey: ["site-settings"],
     queryFn: () => request<SiteSettings>("GET", "/auth/site/settings"),
-    // Typing would be lost.
     refetchOnWindowFocus: false,
+    refetchInterval: ({ state: { data } }) =>
+      data?.obstacle ? (data.obstacle === "checking" ? SOON : LATER) : false,
   });
   return (
     <div className="stack">
@@ -132,30 +137,34 @@ function SiteAddress() {
 function SiteForm({ saved }: { saved: SiteSettings }) {
   const queryClient = useQueryClient();
   const { site, update } = usePlace();
-  const savedHost = saved.host ?? "";
+  const savedHost = saved.waiting_host ?? saved.host ?? "";
   const [host, setHost] = useState(savedHost);
   const [names, setNames] = useState(saved.reserved_names);
   // Not added to the list yet. Saving adds it.
   const [typed, setTyped] = useState("");
   const wanted = withTyped(names, typed);
-  const changed = host !== savedHost || wanted.join() !== saved.reserved_names.join();
+  const wantedHost = host.trim().toLowerCase();
+  const changed = wantedHost !== savedHost || wanted.join() !== saved.reserved_names.join();
   const { dialog } = useUnsavedChanges(changed);
+  // It may start being used at any time.
+  const inUse = site.general ? saved.host : null;
+  useEffect(() => {
+    if (site.host !== inUse) update(inUse);
+  }, [site.host, inUse, update]);
   const save = useAction({
     mutationFn: (body: SiteInput) =>
       request<SiteSettings>("PUT", "/auth/site/settings", { body }),
     onSuccess: (kept) => {
       queryClient.setQueryData(["site-settings"], kept);
-      setHost(kept.host ?? "");
+      setHost(kept.waiting_host ?? kept.host ?? "");
       setNames(kept.reserved_names);
       setTyped("");
-      update(kept.host);
     },
   });
   const problems = {
     host: problemOf(save.error, "host"),
     names: problemOf(save.error, "reserved_names"),
   };
-  const example = host.trim().toLowerCase();
   const general = site.general ?? window.location.origin;
   return (
     <form
@@ -165,7 +174,7 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
         if (changed && !save.isPending) {
           setNames(wanted);
           setTyped("");
-          save.mutate({ host, reserved_names: wanted });
+          save.mutate({ host: wantedHost, reserved_names: wanted });
         }
       }}
     >
@@ -180,9 +189,10 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
         onChange={setHost}
         error={problems.host}
         help={
-          example ? t.core.hostHelp(example) : t.core.noHostHelp(general)
+          wantedHost ? t.core.hostHelp(wantedHost) : t.core.noHostHelp(general)
         }
       />
+      {!changed && !problems.host && <HostState saved={saved} />}
       <ReservedNames
         names={names}
         typed={typed}
@@ -215,5 +225,27 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+function HostState({ saved: { host, waiting_host, obstacle } }: { saved: SiteSettings }) {
+  if (!waiting_host || !obstacle) {
+    return host && <output className="banner good">{t.core.hostActive}</output>;
+  }
+  if (obstacle === "checking") {
+    return (
+      <output className="banner info">
+        <span>{t.core.hostChecking(waiting_host)}</span>
+        <span className="spinner" aria-hidden="true" />
+      </output>
+    );
+  }
+  return (
+    <output className="banner warm">
+      <span>
+        <strong>{t.core.hostWaiting}</strong> {t.core.hostObstacles[obstacle](waiting_host)}{" "}
+        {t.core.hostWaitingHelp}
+      </span>
+    </output>
   );
 }

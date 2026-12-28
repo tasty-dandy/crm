@@ -109,6 +109,19 @@ const core: Texts["core"] = {
     `Comune a tutte le società. Ognuna ha il proprio indirizzo davanti: norelia.${host}, atelier-brun.${host}.`,
   noHostHelp: (general) =>
     `Comune a tutte le società. Senza host, il loro indirizzo è ${general}/norelia.`,
+  hostActive: "Attivo: questo host è in uso.",
+  hostChecking: (host) => `Verifica degli indirizzi in .${host}…`,
+  hostWaiting: "In attesa.",
+  hostObstacles: {
+    unreachable: (host) =>
+      `Nessuno risponde ancora agli indirizzi in .${host}. Restano da configurare il DNS o il certificato.`,
+    elsewhere: (host) =>
+      `Un altro sito risponde agli indirizzi in .${host}. Devono portare a questo CRM.`,
+    insecure: () => "L'indirizzo del CRM (CRM_PUBLIC_URL) deve usare https.",
+    no_public_address: () => "L'indirizzo del CRM (CRM_PUBLIC_URL) non è impostato.",
+  },
+  hostWaitingHelp:
+    "Le società mantengono il loro indirizzo attuale. Il CRM verifica ogni minuto e userà questo host appena sarà pronto.",
   reservedNames: "Nomi già usati da altri siti",
   reservedNamesHelp: "Nessuna società potrà usarli.",
   newReservedName: "Nome da aggiungere",

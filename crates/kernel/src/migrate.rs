@@ -27,6 +27,10 @@ const SYSTEM: &[Migration] = &[
         version: 4,
         sql: include_str!("../migrations/system/0004_creations.sql"),
     },
+    Migration {
+        version: 5,
+        sql: include_str!("../migrations/system/0005_waiting_host.sql"),
+    },
 ];
 
 const TENANT: &[Migration] = &[Migration {

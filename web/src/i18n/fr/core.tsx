@@ -113,6 +113,19 @@ export default {
     `Commun à toutes les entreprises. Chacune a son adresse devant : norelia.${host}, atelier-brun.${host}.`,
   noHostHelp: (general: string) =>
     `Commun à toutes les entreprises. Sans host, leur adresse est ${general}/norelia.`,
+  hostActive: "Actif : ce host est utilisé.",
+  hostChecking: (host: string) => `Vérification des adresses en .${host}…`,
+  hostWaiting: "En attente.",
+  hostObstacles: {
+    unreachable: (host: string) =>
+      `Rien ne répond encore aux adresses en .${host}. Leur DNS ou leur certificat reste à régler.`,
+    elsewhere: (host: string) =>
+      `Un autre site répond aux adresses en .${host}. Elles doivent mener à ce CRM.`,
+    insecure: () => "L'adresse du CRM (CRM_PUBLIC_URL) doit être en https.",
+    no_public_address: () => "L'adresse du CRM (CRM_PUBLIC_URL) n'est pas réglée.",
+  },
+  hostWaitingHelp:
+    "Les entreprises gardent leur adresse actuelle. Le CRM vérifie chaque minute, et utilisera ce host dès qu'il sera prêt.",
   reservedNames: "Noms déjà utilisés par d'autres sites",
   reservedNamesHelp: "Aucune entreprise ne pourra les prendre.",
   newReservedName: "Nom à ajouter",

@@ -35,7 +35,7 @@ pub use operator::{
 pub(crate) use providers::routes as provider_routes;
 pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;
-pub use site::set_host;
+pub use site::{check_waiting_host, keep_checking_host, set_host};
 
 use sha2::{Digest, Sha256};
 
