@@ -9,4 +9,8 @@ host: string | null,
 /**
  * Replaces it as soon as its addresses lead to this CRM.
  */
-waiting_host: string | null, obstacle: Obstacle | null, reserved_names: Array<string>, };
+waiting_host: string | null, obstacle: Obstacle | null, reserved_names: Array<string>, 
+/**
+ * Whether people who sign up must prove that their e-mail is theirs.
+ */
+validate_emails: boolean, };

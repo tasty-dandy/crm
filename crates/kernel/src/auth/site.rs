@@ -105,6 +105,8 @@ pub struct SiteSettings {
     waiting_host: Option<String>,
     obstacle: Option<Obstacle>,
     reserved_names: Vec<String>,
+    /// Whether people who sign up must prove that their e-mail is theirs.
+    validate_emails: bool,
 }
 
 fn check_right(signed_in: &SignedIn) -> Result<()> {
@@ -123,11 +125,12 @@ pub async fn settings(State(db): State<Db>, signed_in: SignedIn) -> Result<Json<
 }
 
 async fn current(pool: &PgPool) -> Result<SiteSettings> {
-    Ok(
-        sqlx::query_as("SELECT host, waiting_host, obstacle, reserved_names FROM system.site")
-            .fetch_one(pool)
-            .await?,
+    Ok(sqlx::query_as(
+        "SELECT host, waiting_host, obstacle, reserved_names, validate_emails
+             FROM system.site",
     )
+    .fetch_one(pool)
+    .await?)
 }
 
 #[derive(Deserialize, TS)]
@@ -288,7 +291,7 @@ async fn save(
                  ELSE 'checking'
              END,
              reserved_names = $2
-         RETURNING host, waiting_host, obstacle, reserved_names",
+         RETURNING host, waiting_host, obstacle, reserved_names, validate_emails",
     )
     .bind(host)
     .bind(names)

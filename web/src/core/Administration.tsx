@@ -9,6 +9,7 @@ import type { SiteSettings } from "../api/types/SiteSettings.ts";
 import { useAction } from "../api/useAction.ts";
 import {
   Button,
+  Checkbox,
   ErrorNote,
   LoadFailure,
   Loading,
@@ -124,13 +125,27 @@ function SiteAddress() {
         <h1>{t.core.siteAddress}</h1>
       </div>
       {settings.data ? (
-        <SiteForm saved={settings.data} />
+        <>
+          <SiteForm saved={settings.data} />
+          <SignUps validated={settings.data.validate_emails} />
+        </>
       ) : settings.error ? (
         <LoadFailure error={settings.error} retry={() => void settings.refetch()} />
       ) : (
         <Loading />
       )}
     </div>
+  );
+}
+
+/** Nothing to change yet: the CRM sends no e-mail. */
+function SignUps({ validated }: { validated: boolean }) {
+  return (
+    <section className="card stack form">
+      <h2>{t.core.signUps}</h2>
+      <Checkbox label={t.core.validateEmails} checked={validated} disabled onChange={() => {}} />
+      <p className="muted">{t.core.validateEmailsLocked}</p>
+    </section>
   );
 }
 

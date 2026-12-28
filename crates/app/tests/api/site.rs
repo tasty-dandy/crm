@@ -86,6 +86,7 @@ fn settings(host: Option<&str>, waiting: Option<(&str, &str)>, names: &[&str]) -
         "waiting_host": waiting.map(|(host, _)| host),
         "obstacle": waiting.map(|(_, obstacle)| obstacle),
         "reserved_names": names,
+        "validate_emails": false,
     })
 }
 

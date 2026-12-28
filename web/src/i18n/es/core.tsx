@@ -32,6 +32,26 @@ const core: Texts["core"] = {
   createAccount: "Crear mi acceso",
   goToSignIn: "Ir al inicio de sesión",
 
+  newHere: "¿Aún no tiene acceso?",
+  signUpLink: "Registrarse",
+  signUp: "Cree su acceso",
+  signUpIntro: "Después creará su cuenta de cliente.",
+  signUpAction: "Crear mi acceso",
+  alreadySignedUp: "Ya tengo un acceso",
+  helloNewCustomer: (name) => `Hola, ${name}: cree su cuenta de cliente`,
+  newCustomerIntro: "Reunirá sus empresas.",
+  customerName: "Nombre de la cuenta de cliente",
+  createCustomer: "Crear la cuenta de cliente",
+  expectingTenant: "¿Tenía que unirse a una empresa? Pida una invitación a su administrador.",
+  inPreparation: "En preparación",
+  customerCreated:
+    "Su cuenta de cliente está creada. Ahora un administrador del CRM debe asignarle un servidor y espacio.",
+  comeBackLater: "Vuelva aquí después: podrá crear su primera empresa.",
+  signUps: "Registros",
+  validateEmails: "Validar las direcciones de correo",
+  validateEmailsLocked:
+    "Aún no disponible: el CRM no envía correos. Mientras tanto, quien se registra entra sin que se compruebe su dirección.",
+
   invitation: "Invitación",
   invitationIntro: "Únase a su equipo en el CRM.",
   askNewLink: "Pida un nuevo enlace a la persona que le invitó.",
