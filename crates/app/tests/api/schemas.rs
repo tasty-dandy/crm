@@ -1,6 +1,6 @@
 //! Custom properties: schemas, and the values accounts store for them.
 
-use crate::common::{Client, app, client};
+use crate::common::{Client, app, client, db, inside};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -57,8 +57,9 @@ async fn update(client: &Client, path: &str, version: i32, account: Value) -> (S
 
 #[sqlx::test(migrations = false)]
 async fn accounts_store_simple_and_nested_values(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let site = schema(
         &client,
         "Site",
@@ -93,7 +94,8 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
     let (_, body) = client.get(&path).await;
     assert_eq!(body["extended"], extended);
     let (_, history) = client.get(&format!("{path}/history")).await;
-    assert_eq!(history[0]["changes"].as_array().unwrap().len(), 6);
+    // The record, then all its properties at once.
+    assert_eq!(history[0]["changes"].as_array().unwrap().len(), 2);
 
     for (wrong, location) in [
         (json!({}), "headcount"),
@@ -139,8 +141,9 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
     let renamed = |name: &str, extended: &Value| json!({ "name": name, "status": "customer", "extended": extended });
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let id = account_schema(&client, json!([])).await;
     let color = add_field(
         &client,
@@ -206,8 +209,9 @@ async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn inconsistent_schemas_are_refused(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let inner = schema(&client, "Inner", json!([])).await;
     let nested = json!({
         "key": "inner", "labels": { "fr": "x" }, "type": "object", "nested_schema_id": inner
@@ -244,9 +248,10 @@ async fn inconsistent_schemas_are_refused(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn schemas_belong_to_one_tenant(pool: PgPool) {
-    let app = app(&pool).await;
-    let first = client(&pool, &app, "First").await;
-    let second = client(&pool, &app, "Second").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let first = client(&db, &app, "First").await;
+    let second = client(&db, &app, "Second").await;
     let secret = json!([{ "key": "secret", "labels": { "fr": "x" }, "type": "text" }]);
     let id = account_schema(&first, secret).await;
     // Asking again returns the same schema.
@@ -279,8 +284,9 @@ async fn schemas_belong_to_one_tenant(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn fields_are_listed_and_put_in_order(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let schema = client
         .ok("PUT", "/schemas/tables/accounts", Value::Null)
         .await;
@@ -313,8 +319,9 @@ async fn fields_are_listed_and_put_in_order(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn a_name_is_only_used_once_per_table(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let tables = client.ok("GET", "/schemas/tables", Value::Null).await;
     assert_eq!(tables[0]["names"]["fr"], "Comptes");
     assert_eq!(
@@ -366,8 +373,9 @@ async fn a_name_is_only_used_once_per_table(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn only_unused_fields_are_deleted(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let id = account_schema(&client, json!([])).await;
     let note = json!({ "key": "note", "labels": { "fr": "Note" }, "type": "text" });
     let note = add_field(&client, &id, note).await;
@@ -416,7 +424,7 @@ async fn only_unused_fields_are_deleted(pool: PgPool) {
         assert_eq!(delete(schema, field).await, status);
     }
     // Another tenant sees and deletes nothing.
-    let other = crate::common::client(&pool, &app, "Other").await;
+    let other = crate::common::client(&db, &app, "Other").await;
     assert_eq!(other.get("/schemas/used").await.1, json!([]));
     let path = format!("/schemas/{id}/fields/{note}");
     assert_eq!(other.status("DELETE", &path, Value::Null).await, 404);
@@ -440,4 +448,155 @@ async fn only_unused_fields_are_deleted(pool: PgPool) {
         .ok("GET", &format!("{path}?at={at}"), Value::Null)
         .await;
     assert_eq!(past["extended"]["note"], "x");
+}
+
+/// Name and type of the columns made for the properties of the accounts.
+async fn columns(pool: &PgPool, tenant: &str) -> Vec<(String, String)> {
+    sqlx::query_as(
+        "SELECT attname::text, format_type(atttypid, atttypmod) FROM pg_attribute
+         WHERE attrelid = 'accounts.accounts'::regclass AND NOT attisdropped
+             AND starts_with(attname, 'x_') ORDER BY attnum",
+    )
+    .fetch_all(&inside(pool, tenant).await)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_property_is_a_column_of_one_tenant(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let first = client(&db, &app, "First").await;
+    client(&db, &app, "Second").await;
+    let id = account_schema(&first, json!([])).await;
+    let long = "k".repeat(63);
+    let fields = format!("/schemas/{id}/fields");
+    let mut expected = Vec::new();
+    for (key, kind, multiple, column) in [
+        ("order", "text", false, "text"),
+        ("name", "number", false, "numeric"),
+        ("select", "boolean", false, "boolean"),
+        ("since", "date", false, "date"),
+        ("size", "choice", false, "text"),
+        ("place", "object", false, "jsonb"),
+        ("tags", "text", true, "text[]"),
+        ("notes", "number", true, "numeric[]"),
+        ("flags", "boolean", true, "boolean[]"),
+        ("dates", "date", true, "date[]"),
+        ("sizes", "choice", true, "text[]"),
+        ("places", "object", true, "jsonb"),
+        (long.as_str(), "text", false, "text"),
+    ] {
+        let mut field =
+            json!({ "key": key, "labels": { "fr": key }, "type": kind, "multiple": multiple });
+        // A name of the table itself is refused, not its key.
+        field["labels"]["fr"] = json!(format!("p {key}"));
+        if kind == "choice" {
+            field["options"] = choices(&["PME", "l'autre \"une\""]);
+        }
+        let field = first.ok("POST", &fields, field).await;
+        let name = field["column_name"].as_str().unwrap().to_owned();
+        assert_eq!(name, format!("x_{}", &key[..key.len().min(54)]));
+        expected.push((name, column.to_owned()));
+    }
+    assert_eq!(columns(&pool, "First").await, expected);
+    assert_eq!(columns(&pool, "Second").await, []);
+
+    // Each type comes back as it was given.
+    let values = json!({
+        "order": "l'un, {\"deux\"} \\ NULL", "name": -0.1, "select": false,
+        "since": "0001-01-01", "size": "l'autre \"une\"",
+        "tags": ["a,b", "NULL", "\"", "{}"], "notes": [3, 1.5, 2], "flags": [true, false],
+        "dates": ["9999-12-31", "2024-02-29"], "sizes": ["PME", "PME"], long: "x",
+    });
+    let created = first.ok("POST", "/accounts", account(values.clone())).await;
+    let path = format!("/accounts/{}", created["id"].as_str().unwrap());
+    assert_eq!(first.get(&path).await.1["extended"], values);
+    let far = json!({ "since": "+10000-01-01" });
+    assert_eq!(update(&first, &path, 1, account(far)).await.0, 422);
+    assert_eq!(update(&first, &path, 1, account(json!({}))).await.0, 200);
+    assert_eq!(first.get(&path).await.1["extended"], json!({}));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_column_goes_with_its_property(pool: PgPool) {
+    let db = db(&pool).await;
+    let client = client(&db, &app(&db), "Tenant").await;
+    let id = account_schema(&client, json!([])).await;
+    let size = json!({ "key": "size", "labels": { "fr": "Effectif" }, "type": "number" });
+    let field = add_field(&client, &id, size.clone()).await;
+    let created = client
+        .ok("POST", "/accounts", account(json!({ "size": 10 })))
+        .await;
+    let path = format!("/accounts/{}", created["id"].as_str().unwrap());
+    let act = async |action: &str| {
+        let path = format!("/schemas/{id}/fields/{field}/{action}");
+        client.ok("POST", &path, Value::Null).await;
+    };
+
+    // Archived, it keeps its values.
+    act("archive").await;
+    assert_eq!(client.get(&path).await.1["extended"], json!({}));
+    assert_eq!(update(&client, &path, 1, account(json!({}))).await.0, 200);
+    assert_eq!(columns(&pool, "Tenant").await.len(), 1);
+    let delete = format!("/schemas/{id}/fields/{field}");
+    assert_eq!(client.status("DELETE", &delete, Value::Null).await, 409);
+    act("restore").await;
+    assert_eq!(client.get(&path).await.1["extended"], json!({ "size": 10 }));
+
+    // Deleted, its column goes. Another with the same key gets a new one: the
+    // history still has values of the first.
+    assert_eq!(update(&client, &path, 1, account(json!({}))).await.0, 200);
+    client.ok("DELETE", &delete, Value::Null).await;
+    assert_eq!(columns(&pool, "Tenant").await, []);
+    let mut text = size;
+    text["type"] = json!("text");
+    add_field(&client, &id, text).await;
+    let expected = [("x_size_2".to_owned(), "text".to_owned())];
+    assert_eq!(columns(&pool, "Tenant").await, expected);
+    // Those already connected write in the table as it became.
+    let second = client
+        .ok("POST", "/accounts", account(json!({ "size": "big" })))
+        .await;
+    assert_eq!(second["extended"], json!({ "size": "big" }));
+}
+
+/// Someone reads the accounts for a long time: a property must not make
+/// everybody wait behind.
+#[sqlx::test(migrations = false)]
+async fn a_busy_table_gets_no_property(pool: PgPool) {
+    let db = db(&pool).await;
+    let client = client(&db, &app(&db), "Tenant").await;
+    let id = account_schema(&client, json!([])).await;
+    let mut reader = inside(&pool, "Tenant").await.begin().await.unwrap();
+    sqlx::query("SELECT FROM accounts.accounts")
+        .execute(&mut *reader)
+        .await
+        .unwrap();
+    let field = |key: &str| json!({ "key": key, "labels": { "fr": key }, "type": "text" });
+    let fields = format!("/schemas/{id}/fields");
+    let (status, body) = client.send("POST", &fields, field("note")).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["reason"], "table_busy");
+    // Neither the property nor its column.
+    let kept = client.get(&format!("/schemas/{id}")).await.1;
+    assert_eq!(kept["fields"], json!([]));
+    drop(reader);
+    assert_eq!(columns(&pool, "Tenant").await, []);
+
+    // Two people at once: only one has the key.
+    let (one, two) = tokio::join!(
+        client.send("POST", &fields, field("note")),
+        client.send(
+            "POST",
+            &fields,
+            json!({ "key": "note", "labels": { "fr": "Autre" }, "type": "number" })
+        ),
+    );
+    let mut answers = [one, two];
+    answers.sort_by_key(|(status, _)| *status);
+    assert_eq!(answers[0].0, StatusCode::CREATED);
+    assert_eq!(answers[1].0, StatusCode::CONFLICT);
+    assert_eq!(answers[1].1["error"]["reason"], "key_taken");
+    assert_eq!(columns(&pool, "Tenant").await.len(), 1);
 }

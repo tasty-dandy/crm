@@ -124,24 +124,15 @@ impl Channel {
         Ok(result)
     }
 
-    /// Those of a contact at a past time. `former` are the ones it had then,
-    /// when it had one of each at most.
+    /// Those of a contact at a past time.
     pub async fn at(
         &self,
         tx: &mut TenantTx,
         contact_id: Uuid,
         at: DateTime<Utc>,
-        former: Vec<(&str, Option<String>)>,
     ) -> Result<Vec<Reach>> {
         let mut reaches: Vec<Reach> =
             history::children_at(tx, self.table, "contact_id", contact_id, at).await?;
-        reaches.extend(former.into_iter().filter_map(|(kind, value)| {
-            Some(Reach {
-                id: Uuid::now_v7(),
-                kind: kind.to_owned(),
-                value: value?,
-            })
-        }));
         sort(&mut reaches, &self.types.positions(tx).await?);
         Ok(reaches)
     }

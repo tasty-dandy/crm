@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{Client, app, client};
+use crate::common::{Client, app, client, db};
 
 const TYPES: &str = "/accounts/address-types";
 
@@ -33,9 +33,10 @@ fn address(kind: &str) -> Value {
 
 #[sqlx::test(migrations = false)]
 async fn each_tenant_has_its_own_list(pool: PgPool) {
-    let app = app(&pool).await;
-    let one = client(&pool, &app, "One").await;
-    let two = client(&pool, &app, "Two").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let one = client(&db, &app, "One").await;
+    let two = client(&db, &app, "Two").await;
     let first = ["Facturation", "Livraison", "Autre"];
     assert_eq!(labels(&one).await, first);
 
@@ -83,8 +84,9 @@ async fn each_tenant_has_its_own_list(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn a_used_type_is_archived_and_another_deleted(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let account = format!("/accounts/{}", client.create("A", None).await);
     let addresses = format!("{account}/addresses");
     let kept = client.ok("POST", &addresses, address("billing")).await;

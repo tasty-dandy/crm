@@ -9,7 +9,7 @@ import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { type MenuItem, Modules, type ScreenModule } from "./module.ts";
 import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
-import { profileQuery, signInPageQuery } from "./queries.ts";
+import { accessQuery, profileQuery, signInPageQuery } from "./queries.ts";
 import { TenantSignIn } from "./SignIn.tsx";
 import { basePath, usePlace } from "./site.ts";
 import { SignOutButton } from "./SignOutButton.tsx";
@@ -37,7 +37,9 @@ export function TenantShell({ modules }: { modules: ScreenModule[] }) {
 function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) {
   const profile = useQuery(profileQuery);
   const user = profile.data?.user;
-  const tenant = profile.data?.tenants.find((tenant) => tenant.slug === slug);
+  const known = profile.data?.tenants.find((tenant) => tenant.slug === slug);
+  const access = useQuery({ ...accessQuery(known?.id ?? ""), enabled: Boolean(known) });
+  const tenant = known && access.data;
   const place = usePlace();
   const base = basePath(place, slug);
   const context = useMemo(
@@ -52,10 +54,18 @@ function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) 
     );
   }
   if (!user) return null;
-  if (!context) {
+  if (!known) {
     return (
       <WithCulture culture={browserCulture()}>
         <NoAccess slug={slug} />
+      </WithCulture>
+    );
+  }
+  if (!context) {
+    if (!access.error) return null;
+    return (
+      <WithCulture culture={browserCulture()}>
+        <OutOfReach name={known.name} error={access.error} retry={() => void access.refetch()} />
       </WithCulture>
     );
   }
@@ -141,6 +151,22 @@ export function FirstPage({ modules }: { modules: ScreenModule[] }) {
   const { tenant, path } = useTenant();
   const first = allowedMenu(modules, tenant)[0];
   return first ? <Navigate to={path(first.path)} replace /> : <UnknownPage />;
+}
+
+/** This tenant cannot be opened for now: the others still can. */
+function OutOfReach({ name, error, retry }: { name: string; error: Error; retry: () => void }) {
+  usePageTitle(name);
+  return (
+    <Entrance title={name} intro={t.core.tagline}>
+      <div className="stack tight">
+        <LoadFailure error={error} retry={retry} />
+        <div className="row apart">
+          <GeneralLink page="/?choix">{t.core.seeMyTenants}</GeneralLink>
+          <SignOutButton />
+        </div>
+      </div>
+    </Entrance>
+  );
 }
 
 function NoAccess({ slug }: { slug: string }) {

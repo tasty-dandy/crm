@@ -6,6 +6,7 @@ export const failures: FailureTexts = {
   unreachable: "Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.",
   unreadable: "Le serveur ne répond pas correctement. Réessayez dans un instant.",
   internal: "Le serveur a rencontré un problème. Réessayez dans un instant.",
+  unavailable: "Cette entreprise est indisponible pour le moment. Réessayez dans un instant.",
   unfinished: "La connexion n'a pas abouti. Recommencez.",
   unauthorized: "Votre session est terminée. Reconnectez-vous.",
   forbidden: "Vous n'avez pas le droit de faire cela.",
@@ -92,6 +93,8 @@ export const reasons: ReasonTexts = {
   property_exists: ({ name, archived }) =>
     `La propriété « ${name} » existe déjà.${archived ? " Elle est archivée : restaurez-la." : ""}`,
   property_used: "Des fiches utilisent cette propriété : archivez-la.",
+  table_busy: "Des personnes travaillent sur ces fiches en ce moment. Réessayez dans un instant.",
+  too_many_properties: "Cette table a atteint son nombre maximum de propriétés.",
   options_mismatch: "Il faut au moins un choix.",
   duplicate_option: ({ name }) => `Le choix « ${name} » est en double.`,
   nested_only_in_groups: "Seul un groupe de champs peut en contenir d'autres.",

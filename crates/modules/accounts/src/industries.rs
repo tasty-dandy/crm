@@ -69,8 +69,7 @@ impl Tree {
     async fn read(tx: &mut TenantTx) -> Result<Self> {
         let all = sqlx::query_as(
             "SELECT i.id, i.parent_id, i.labels, i.position, i.archived_at,
-                    EXISTS (SELECT FROM accounts.accounts a
-                            WHERE a.tenant_id = i.tenant_id AND a.industry_id = i.id) AS used
+                    EXISTS (SELECT FROM accounts.accounts a WHERE a.industry_id = i.id) AS used
              FROM accounts.industries i ORDER BY i.position, i.id",
         )
         .fetch_all(tx.conn())
@@ -81,12 +80,9 @@ impl Tree {
     /// The tree, that nobody else changes or uses until the end of the
     /// transaction.
     async fn read_locked(tx: &mut TenantTx) -> Result<Self> {
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('accounts.industries:' || $1, 0))",
-        )
-        .bind(tx.tenant_id().to_string())
-        .execute(tx.conn())
-        .await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('accounts.industries', 0))")
+            .execute(tx.conn())
+            .await?;
         Self::read(tx).await
     }
 
@@ -154,12 +150,9 @@ pub async fn check(tx: &mut TenantTx, id: Option<Uuid>, current: Option<Uuid>) -
     let Some(id) = id.filter(|id| Some(*id) != current) else {
         return Ok(());
     };
-    sqlx::query(
-        "SELECT pg_advisory_xact_lock_shared(hashtextextended('accounts.industries:' || $1, 0))",
-    )
-    .bind(tx.tenant_id().to_string())
-    .execute(tx.conn())
-    .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended('accounts.industries', 0))")
+        .execute(tx.conn())
+        .await?;
     let archived: Option<bool> = sqlx::query_scalar(
         "WITH RECURSIVE path AS (
              SELECT id, parent_id, archived_at FROM accounts.industries WHERE id = $1

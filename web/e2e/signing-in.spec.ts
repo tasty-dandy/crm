@@ -54,6 +54,20 @@ test("choosing between companies", async ({ page, company, request }) => {
   await expect(page.getByText("Votre premier client vous attend")).toBeVisible();
 });
 
+test("a company out of reach does not close the others", async ({ page, company, request }) => {
+  const admin = await company.admin();
+  const other = new Company(request, "Atelier Brun");
+  await other.join(other.inviteAdmin(admin.email), "", admin.email);
+  company.close();
+  await admin.open(page, "comptes");
+  await expect(page.getByText("Cette entreprise est indisponible pour le moment.")).toBeVisible();
+  await page.getByRole("link", { name: "Voir mes entreprises" }).click();
+  await expect(page.getByRole("link", { name: "Norélia" })).toContainText("Indisponible");
+  await expect(page.getByRole("link", { name: "Atelier Brun" })).toContainText("Administrateur");
+  await page.getByRole("link", { name: "Atelier Brun" }).click();
+  await expect(page.getByText("Votre premier client vous attend")).toBeVisible();
+});
+
 test("addresses that lead nowhere", async ({ page, company, request }) => {
   await page.goto("/entreprise-inconnue/comptes");
   await expect(page.getByRole("heading", { name: "Adresse inconnue" })).toBeVisible();

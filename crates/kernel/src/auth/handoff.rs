@@ -47,11 +47,11 @@ pub async fn give(
         // Other sites live under the same host: only tenants get a code.
         Some(slug) => {
             let known: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT FROM kernel.tenants WHERE slug = $1)
-                     OR EXISTS (SELECT FROM kernel.former_slugs WHERE slug = $1)",
+                "SELECT EXISTS (SELECT FROM system.tenants WHERE slug = $1)
+                     OR EXISTS (SELECT FROM system.former_slugs WHERE slug = $1)",
             )
             .bind(slug)
-            .fetch_one(db.pool())
+            .fetch_one(db.system())
             .await?;
             if !known {
                 return Err(Error::NotFound);
@@ -61,17 +61,17 @@ pub async fn give(
     }
     .ok_or(Error::NotFound)?;
     let code = new_secret("rel");
-    sqlx::query("DELETE FROM kernel.handoffs WHERE expires_at <= now()")
-        .execute(db.pool())
+    sqlx::query("DELETE FROM system.handoffs WHERE expires_at <= now()")
+        .execute(db.system())
         .await?;
     sqlx::query(
-        "INSERT INTO kernel.handoffs (code_hash, session_id, challenge, expires_at)
+        "INSERT INTO system.handoffs (code_hash, session_id, challenge, expires_at)
          VALUES ($1, $2, $3, now() + interval '1 minute')",
     )
     .bind(hash_secret(&code))
     .bind(signed_in.session_id)
     .bind(input.challenge)
-    .execute(db.pool())
+    .execute(db.system())
     .await?;
     Ok(Json(Handoff { origin, code }))
 }
@@ -90,21 +90,21 @@ pub async fn receive(
 ) -> Result<Json<NewSession>> {
     // Deleted at once: a code is only good once.
     let session_id: Uuid = sqlx::query_scalar(
-        "DELETE FROM kernel.handoffs
+        "DELETE FROM system.handoffs
          WHERE code_hash = $1 AND challenge = $2 AND expires_at > now() RETURNING session_id",
     )
     .bind(hash_secret(&input.code))
     .bind(hash_secret(&input.verifier))
-    .fetch_optional(db.pool())
+    .fetch_optional(db.system())
     .await?
     .ok_or(Error::Unauthorized)?;
     let user: User = sqlx::query_as(
         "SELECT u.id, u.email, u.name
-         FROM kernel.sessions s JOIN kernel.users u ON u.id = s.user_id
+         FROM system.sessions s JOIN system.users u ON u.id = s.user_id
          WHERE s.id = $1 AND s.expires_at > now()",
     )
     .bind(session_id)
-    .fetch_optional(db.pool())
+    .fetch_optional(db.system())
     .await?
     .ok_or(Error::Unauthorized)?;
     Ok(Json(copy_session(&db, user, session_id).await?))

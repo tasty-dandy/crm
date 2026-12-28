@@ -70,18 +70,15 @@ struct Row {
     related: Vec<Related>,
     payload: Option<Value>,
     /// Last change known then.
-    until: Option<i64>,
+    tracking_id: i64,
 }
 
 /// Reads an event, and the object as the event left it. `id` is its number.
 pub(super) async fn read(tx: &mut TenantTx, catalogue: &Catalogue, id: i64) -> Result<Occurrence> {
     let row: Row = sqlx::query_as(
         "SELECT uid, kind, object_type, entity_id, version, occurred_at, actor, operation_id,
-                cause_id, root_id, root_actor, related, payload,
-                -- The former events do not have it.
-                COALESCE(tracking_id, (SELECT max(t.id) FROM kernel.tracking t
-                                       WHERE t.operation_id = e.operation_id)) AS until
-         FROM kernel.events e WHERE id = $1",
+                cause_id, root_id, root_actor, related, payload, tracking_id
+         FROM kernel.events WHERE id = $1",
     )
     .bind(id)
     .fetch_one(tx.conn())
@@ -91,7 +88,7 @@ pub(super) async fn read(tx: &mut TenantTx, catalogue: &Catalogue, id: i64) -> R
         .ok_or_else(|| Error::Internal(format!("unknown type of object: {}", row.object_type)))?;
     let past = Past {
         id: row.entity_id,
-        until: row.until.unwrap_or(0),
+        until: row.tracking_id,
         at: row.occurred_at,
     };
     let (state, changed) = past.read(tx, object, row.operation_id).await?;
@@ -131,12 +128,11 @@ impl Past {
         operation: Uuid,
     ) -> Result<(Fields, Vec<String>)> {
         let own = self.rows(tx, object.table, object.id, true).await?;
+        let own = own.into_iter().next().unwrap_or_default();
         let mut state = Map::new();
-        if let Some(mut row) = own.into_iter().next() {
-            for column in object.all_fields() {
-                if let Some(value) = row.remove(column.key) {
-                    state.insert(column.key.to_owned(), value);
-                }
+        for column in object.all_fields() {
+            if let Some(value) = own.get(column.key) {
+                state.insert(column.key.to_owned(), value.clone());
             }
         }
         for part in object.parts {
@@ -160,29 +156,21 @@ impl Past {
         }
 
         if let Some(properties) = &object.properties {
-            let keys = (properties.keys)(tx, properties.target, self.at).await?;
-            let key = |row: &Value| -> Option<&String> {
-                keys.get(&Uuid::parse_str(row.get("field_id")?.as_str()?).ok()?)
-            };
-            let rows = self
-                .rows(tx, properties.values, properties.owner, false)
-                .await?;
-            let extended: Map<String, Value> = rows
-                .into_iter()
-                .filter_map(|mut row| {
-                    let value = row.remove("value")?;
-                    Some((key(&Value::Object(row))?.clone(), value))
-                })
-                .collect();
-            state.insert("extended".to_owned(), extended.into());
-            for change in changes {
-                if change.table_name == properties.values
-                    && change.belongs_to(properties.owner, self.id)
-                    && let Some(key) = change.either().and_then(key)
-                {
+            // Each is a column of the table of the object.
+            let columns = (properties.columns)(tx, properties.target, self.at).await?;
+            let mut extended = Map::new();
+            for (column, key) in &columns {
+                if let Some(value) = own.get(column).filter(|value| !value.is_null()) {
+                    extended.insert(key.clone(), value.clone());
+                }
+                let ours = |change: &&Change| {
+                    change.table_name == object.table && change.belongs_to(object.id, self.id)
+                };
+                if changes.iter().filter(ours).any(|c| c.differs(column)) {
                     changed.insert(format!("extended.{key}"));
                 }
             }
+            state.insert("extended".to_owned(), extended.into());
         }
         Ok((state, changed.into_iter().collect()))
     }

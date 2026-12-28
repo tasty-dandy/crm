@@ -90,6 +90,5 @@ const contacts: Texts["contacts"] = {
     example: "Beispiel: Zentrale",
   },
   /** Fields that a contact had before its lists. */
-  former: { email: "E-Mail", phone: "Telefon", mobile: "Mobil" },
 };
 export default contacts;

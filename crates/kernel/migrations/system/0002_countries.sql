@@ -1,30 +1,30 @@
 -- Countries, their cultures and the language of each: a reference common to
 -- all tenants, which nobody edits. Written by reference/countries.mjs, from
 -- ISO 3166-1, the LCIDs of Microsoft and the names of Unicode CLDR 49.
-CREATE TABLE kernel.countries (
+CREATE TABLE system.countries (
     -- ISO 3166-1. Kosovo has none yet: XK and XKX are those in use.
     iso2  text PRIMARY KEY CHECK (iso2 ~ '^[A-Z]{2}$'),
     iso3  text NOT NULL UNIQUE CHECK (iso3 ~ '^[A-Z]{3}$'),
     names jsonb NOT NULL
 );
 
-CREATE TABLE kernel.languages (
+CREATE TABLE system.languages (
     -- ISO 639, of two letters, or three when there is none.
     code  text PRIMARY KEY CHECK (code ~ '^[a-z]{2,3}$'),
     names jsonb NOT NULL
 );
 
-CREATE TABLE kernel.cultures (
+CREATE TABLE system.cultures (
     tag      text PRIMARY KEY,
-    country  text NOT NULL REFERENCES kernel.countries,
-    language text NOT NULL REFERENCES kernel.languages,
+    country  text NOT NULL REFERENCES system.countries,
+    language text NOT NULL REFERENCES system.languages,
     -- Microsoft did not give one to every culture.
     lcid     int UNIQUE CHECK (lcid > 0)
 );
 
-CREATE INDEX cultures_country_idx ON kernel.cultures (country);
+CREATE INDEX cultures_country_idx ON system.cultures (country);
 
-INSERT INTO kernel.countries (iso2, iso3, names) VALUES
+INSERT INTO system.countries (iso2, iso3, names) VALUES
 ('AD', 'AND', '{"fr":"Andorre","en":"Andorra","es":"Andorra","de":"Andorra","it":"Andorra"}'),
 ('AE', 'ARE', '{"fr":"Émirats arabes unis","en":"United Arab Emirates","es":"Emiratos Árabes Unidos","de":"Vereinigte Arabische Emirate","it":"Emirati Arabi Uniti"}'),
 ('AF', 'AFG', '{"fr":"Afghanistan","en":"Afghanistan","es":"Afganistán","de":"Afghanistan","it":"Afghanistan"}'),
@@ -276,7 +276,7 @@ INSERT INTO kernel.countries (iso2, iso3, names) VALUES
 ('ZM', 'ZMB', '{"fr":"Zambie","en":"Zambia","es":"Zambia","de":"Sambia","it":"Zambia"}'),
 ('ZW', 'ZWE', '{"fr":"Zimbabwe","en":"Zimbabwe","es":"Zimbabue","de":"Simbabwe","it":"Zimbabwe"}');
 
-INSERT INTO kernel.languages (code, names) VALUES
+INSERT INTO system.languages (code, names) VALUES
 ('ady', '{"fr":"adyguéen","en":"Adyghe","es":"adigué","de":"Adygeisch","it":"adyghe"}'),
 ('af', '{"fr":"afrikaans","en":"Afrikaans","es":"afrikáans","de":"Afrikaans","it":"afrikaans"}'),
 ('agq', '{"fr":"aghem","en":"Aghem","es":"aghem","de":"Aghem","it":"aghem"}'),
@@ -540,7 +540,7 @@ INSERT INTO kernel.languages (code, names) VALUES
 ('zh', '{"fr":"chinois","en":"Chinese","es":"chino","de":"Chinesisch","it":"cinese"}'),
 ('zu', '{"fr":"zoulou","en":"Zulu","es":"zulú","de":"Zulu","it":"zulu"}');
 
-INSERT INTO kernel.cultures (tag, country, language, lcid) VALUES
+INSERT INTO system.cultures (tag, country, language, lcid) VALUES
 ('ady-JO', 'JO', 'ady', NULL),
 ('ady-RU', 'RU', 'ady', NULL),
 ('ady-TR', 'TR', 'ady', NULL),

@@ -71,8 +71,8 @@ const spoken = new Map();
 for (const { language, otherwise } of sorted) {
   if (!spoken.has(language)) spoken.set(language, named(languages, language, otherwise));
 }
-insert("kernel.countries", "iso2, iso3, names",
+insert("system.countries", "iso2, iso3, names",
   countries.map(([iso2, iso3]) => [text(iso2), text(iso3), json(named(territories, iso2))]));
-insert("kernel.languages", "code, names", [...spoken].map(([code, names]) => [text(code), json(names)]));
-insert("kernel.cultures", "tag, country, language, lcid",
+insert("system.languages", "code, names", [...spoken].map(([code, names]) => [text(code), json(names)]));
+insert("system.cultures", "tag, country, language, lcid",
   sorted.map(({ tag, country, language, lcid }) => [text(tag), text(country), text(language), lcid ?? "NULL"]));

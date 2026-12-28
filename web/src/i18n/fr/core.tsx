@@ -64,6 +64,7 @@ export default {
   changeTenant: (tenant: string) => `${tenant}, changer d'entreprise`,
   settings: "Réglages",
   language: "Langue",
+  outOfReach: "Indisponible pour le moment",
   noAccess: "Accès impossible",
   noAccessIntro: "Votre connexion n'ouvre pas cette entreprise.",
   noAccessHelp: "Demandez une invitation à son administrateur, ou connectez-vous autrement.",

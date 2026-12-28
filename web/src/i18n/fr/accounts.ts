@@ -2,7 +2,6 @@ import { plural } from "../words.ts";
 
 export default {
   statuses: { prospect: "Prospect", customer: "Client", inactive: "Inactif" },
-  formerPhone: "Téléphone",
   kind: {
     edit: "Modifier le compte",
     toEdit: "Pour modifier les comptes",

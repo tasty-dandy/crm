@@ -55,12 +55,12 @@ pub async fn verify(
     // The attempt is counted before knowing its result, so that simultaneous
     // ones cannot exceed the limit.
     sqlx::query(
-        "DELETE FROM kernel.login_failures WHERE started_at < now() - interval '15 minutes'",
+        "DELETE FROM system.login_failures WHERE started_at < now() - interval '15 minutes'",
     )
     .execute(pool)
     .await?;
     let failures: i32 = sqlx::query_scalar(
-        "INSERT INTO kernel.login_failures AS f (email, failures) VALUES ($1, 1)
+        "INSERT INTO system.login_failures AS f (email, failures) VALUES ($1, 1)
          ON CONFLICT (email) DO UPDATE SET failures = LEAST(f.failures, 1000) + 1
          RETURNING failures",
     )
@@ -95,7 +95,7 @@ pub async fn verify(
     if !(known && matches) {
         return Err(wrong_credentials());
     }
-    sqlx::query("DELETE FROM kernel.login_failures WHERE email = $1")
+    sqlx::query("DELETE FROM system.login_failures WHERE email = $1")
         .bind(email)
         .execute(pool)
         .await?;

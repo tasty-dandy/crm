@@ -10,21 +10,21 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::access::check_access;
 use super::oidc::{Identity, Oidc};
 use super::sign_in::{
-    Account, Joining, NewIdentity, NewSession, Services, SignedIn, User, account_exists,
-    find_by_email, find_invitation, insert_identity, join, open_session,
+    Account, Invitation, Joining, NewIdentity, NewSession, Services, SignedIn, User,
+    account_exists, find_by_email, find_invitation, insert_identity, join, open_session,
 };
-use super::{
-    Context, Permission, hash_secret, is_active_member, new_secret, objects, providers, site,
-};
+use super::{Context, Permission, hash_secret, new_secret, objects, providers, site};
+use crate::db::SystemTx;
 use crate::http::{Json, Path};
 use crate::text::required;
-use crate::{Db, Error, Reason, Result, TenantTx, events};
+use crate::{Db, Error, Reason, Result, events};
 
-pub async fn begin(db: &Db, tenant_id: Uuid) -> Result<TenantTx> {
+async fn begin(db: &Db, tenant_id: Uuid) -> Result<SystemTx> {
     let context = Context::unrestricted(tenant_id, "sign-in");
-    db.begin(&context, Permission::Member).await
+    db.begin_system(&context, Permission::Member).await
 }
 
 #[derive(Serialize, sqlx::FromRow, TS)]
@@ -55,20 +55,21 @@ pub async fn sign_in_page(
 /// A former slug also finds the tenant: the answer bears the current one.
 pub async fn find_sign_in_page(db: &Db, oidc: &Oidc, slug: &str) -> Result<SignInPage> {
     let (id, name, slug): (Uuid, String, String) = sqlx::query_as(
-        "SELECT id, name, slug FROM kernel.tenants WHERE slug = lower($1)
+        "SELECT id, name, slug FROM system.tenants
+             WHERE slug = lower($1) AND state = 'open'
              UNION ALL
              SELECT t.id, t.name, t.slug
-             FROM kernel.former_slugs f JOIN kernel.tenants t ON t.id = f.tenant_id
-             WHERE f.slug = lower($1)",
+             FROM system.former_slugs f JOIN system.tenants t ON t.id = f.tenant_id
+             WHERE f.slug = lower($1) AND t.state = 'open'",
     )
     .bind(slug)
-    .fetch_optional(db.pool())
+    .fetch_optional(db.system())
     .await?
     .ok_or(Error::NotFound)?;
     let providers = if oidc.service().is_ok() {
         let mut tx = begin(db, id).await?;
         sqlx::query_as(
-            "SELECT id, name FROM kernel.oidc_providers WHERE active ORDER BY lower(name), id",
+            "SELECT id, name FROM system.oidc_providers WHERE active ORDER BY lower(name), id",
         )
         .fetch_all(tx.conn())
         .await?
@@ -136,17 +137,9 @@ pub async fn link(
 ) -> Result<Json<StartedFlow>> {
     signed_in.check_tenant(input.tenant_id)?;
     let user_id = signed_in.user.id;
-    check_member(&services.db, input.tenant_id, user_id).await?;
+    check_access(&services.db, input.tenant_id, user_id).await?;
     let provider = (input.tenant_id, input.provider_id);
     start_flow(&services, provider, None, Some(user_id)).await
-}
-
-async fn check_member(db: &Db, tenant_id: Uuid, user_id: Uuid) -> Result<()> {
-    if is_active_member(&mut begin(db, tenant_id).await?, user_id).await? {
-        Ok(())
-    } else {
-        Err(Error::forbidden(Reason::NoAccess))
-    }
 }
 
 async fn start_flow(
@@ -161,11 +154,11 @@ async fn start_flow(
     drop(tx);
     let started = service.start(&provider).await?;
     let flow_token = new_secret("flw");
-    sqlx::query("DELETE FROM kernel.oidc_flows WHERE expires_at <= now()")
-        .execute(db.pool())
+    sqlx::query("DELETE FROM system.oidc_flows WHERE expires_at <= now()")
+        .execute(db.system())
         .await?;
     sqlx::query(
-        "INSERT INTO kernel.oidc_flows
+        "INSERT INTO system.oidc_flows
              (state_hash, flow_hash, tenant_id, provider_id, nonce, pkce_verifier,
               invitation_hash, link_user_id, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + interval '10 minutes')",
@@ -178,7 +171,7 @@ async fn start_flow(
     .bind(started.pkce_verifier)
     .bind(invitation_hash)
     .bind(link_user_id)
-    .execute(db.pool())
+    .execute(db.system())
     .await?;
     Ok(Json(StartedFlow {
         authorization_url: started.authorization_url,
@@ -205,11 +198,11 @@ pub async fn return_address(
     Json(input): Json<ReturnInput>,
 ) -> Result<Json<ReturnAddress>> {
     let slug: String = sqlx::query_scalar(
-        "SELECT t.slug FROM kernel.oidc_flows f JOIN kernel.tenants t ON t.id = f.tenant_id
+        "SELECT t.slug FROM system.oidc_flows f JOIN system.tenants t ON t.id = f.tenant_id
          WHERE f.state_hash = $1 AND f.expires_at > now()",
     )
     .bind(hash_secret(&input.state))
-    .fetch_optional(db.pool())
+    .fetch_optional(db.system())
     .await?
     .ok_or_else(expired)?;
     let origin = site::tenant_origin(&db, &oidc, &slug).await?;
@@ -258,14 +251,14 @@ pub async fn finish(
     let service = oidc.service()?;
     // Deleted at once: a flow can only be finished once.
     let flow: Flow = sqlx::query_as(
-        "DELETE FROM kernel.oidc_flows
+        "DELETE FROM system.oidc_flows
          WHERE state_hash = $1 AND flow_hash = $2 AND provider_id = $3 AND expires_at > now()
          RETURNING tenant_id, nonce, pkce_verifier, invitation_hash, link_user_id",
     )
     .bind(hash_secret(&input.state))
     .bind(hash_secret(&input.flow_token))
     .bind(input.provider_id)
-    .fetch_optional(db.pool())
+    .fetch_optional(db.system())
     .await?
     .ok_or_else(expired)?;
 
@@ -278,16 +271,16 @@ pub async fn finish(
     let known = find_by_identity(&db, flow.tenant_id, provider.id, &identity.subject).await?;
 
     if let Some(user_id) = flow.link_user_id {
-        check_member(&db, flow.tenant_id, user_id).await?;
+        check_access(&db, flow.tenant_id, user_id).await?;
         if known.is_none_or(|known| known.id != user_id) {
             let context = Context::unrestricted(flow.tenant_id, format!("user:{user_id}"));
-            let mut tx = db.begin(&context, Permission::Member).await?;
+            let mut tx = db.begin_system(&context, Permission::Member).await?;
             let identity = NewIdentity {
                 provider_id: provider.id,
                 subject: identity.subject,
             };
             insert_identity(&mut tx, user_id, &identity).await?;
-            events::record(&mut tx, objects::USER_IDENTITY_LINKED, user_id).await?;
+            events::record_system(&mut tx, objects::ACCESS_IDENTITY_LINKED, user_id).await?;
             tx.commit().await?;
         }
         return Ok(Json(Finished::Linked { linked: true }));
@@ -302,13 +295,13 @@ pub async fn finish(
                 account: Account::Existing,
                 identity: None,
             },
-            None => joining(&db, &invitation.email, provider.id, identity).await?,
+            None => joining(&db, &invitation, provider.id, identity).await?,
         };
         join(&db, invitation, joining).await?
     } else {
         // Never matched by e-mail address: not all providers check them.
         let user = known.ok_or_else(|| Error::forbidden(Reason::UnknownIdentity))?;
-        check_member(&db, flow.tenant_id, user.id).await?;
+        check_access(&db, flow.tenant_id, user.id).await?;
         user
     };
     let session = open_session(&db, user, Some((flow.tenant_id, provider.id))).await?;
@@ -324,7 +317,7 @@ async fn find_by_identity(
     let mut tx = begin(db, tenant_id).await?;
     Ok(sqlx::query_as(
         "SELECT u.id, u.email, u.name
-         FROM kernel.user_identities i JOIN kernel.users u ON u.id = i.user_id
+         FROM system.user_identities i JOIN system.users u ON u.id = i.user_id
          WHERE i.provider_id = $1 AND i.subject = $2",
     )
     .bind(provider_id)
@@ -336,19 +329,19 @@ async fn find_by_identity(
 /// Accepting an invitation with an identity seen for the first time.
 async fn joining(
     db: &Db,
-    invited_email: &str,
+    invitation: &Invitation,
     provider_id: Uuid,
     identity: Identity,
 ) -> Result<Joining> {
-    let email = invited_email.to_owned();
-    let (user, account) = match find_by_email(db, invited_email).await? {
+    let email = invitation.email.clone();
+    let (user, account) = match find_by_email(db, &email).await? {
         // Someone who only signs in with the providers of other tenants. No
         // password means that nobody can hold a session wider than one tenant,
         // so this gives nothing beyond the tenant that invites.
         Some(found) if found.password_hash.is_none() => {
             let same = identity
                 .email
-                .is_some_and(|email| email.trim().to_lowercase() == invited_email);
+                .is_some_and(|given| given.trim().to_lowercase() == email);
             if !same {
                 return Err(Error::forbidden(Reason::InvitedEmailExpected));
             }
@@ -362,7 +355,7 @@ async fn joining(
                 .and_then(|name| required("name", name).ok())
                 .unwrap_or_else(|| email.clone());
             let user = User {
-                id: Uuid::now_v7(),
+                id: invitation.new_user_id(),
                 email,
                 name,
             };

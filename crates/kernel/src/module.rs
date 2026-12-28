@@ -5,11 +5,12 @@ use axum::{Router, middleware};
 use sqlx::PgPool;
 
 use crate::auth::{self, Oidc};
+use crate::db::Content;
 use crate::events::{Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{Db, Migration, Permission, countries, events, http::Json, migrate};
 
-/// A functional block of the system. A module owns the database schema that
-/// bears its name and is served under `/api/<name>`.
+/// A functional block of the system. A module owns the schema that bears its
+/// name in the database of each tenant, and is served under `/api/<name>`.
 ///
 /// To use another module, declare it in `dependencies` and call the public
 /// functions of its crate. Never query its tables directly.
@@ -45,7 +46,7 @@ pub trait Module: Send + Sync {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 10] = [
+const RESERVED: [&str; 11] = [
     "auth",
     "events",
     "kernel",
@@ -54,6 +55,7 @@ const RESERVED: [&str; 10] = [
     "public",
     "reference",
     "roles",
+    "system",
     "tenant",
     "users",
 ];
@@ -96,14 +98,14 @@ pub enum RegistryError {
     Cycle(Vec<&'static str>),
     #[error("migration {version} of module {module} was modified after being applied")]
     MigrationChanged { module: &'static str, version: i32 },
-    #[error("table {module}.{table} is not isolated by tenant: call kernel.protect_table")]
-    UnprotectedTable { module: &'static str, table: String },
     #[error("changes to table {module}.{table} are not tracked: call kernel.track_table")]
     UntrackedTable { module: &'static str, table: String },
     #[error(
         "the database role bypasses tenant isolation: use a role without SUPERUSER nor BYPASSRLS"
     )]
     PrivilegedRole,
+    #[error("the database role cannot create the database of a tenant: give it CREATEDB")]
+    CannotCreateDatabases,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -181,7 +183,10 @@ impl Registry {
                     return Err(RegistryError::InvalidListener(name));
                 }
                 for event in listener.events() {
-                    if catalogue.event(event).is_none() {
+                    // Those of the system database are not handed to anyone.
+                    let object = event.split_once('.').and_then(|(o, _)| catalogue.object(o));
+                    let common = object.is_none_or(|object| object.is_common());
+                    if common || catalogue.event(event).is_none() {
                         return Err(RegistryError::UnknownEvent {
                             listener: name,
                             event,
@@ -204,12 +209,8 @@ impl Registry {
     }
 
     /// Hands events to the modules that listen, once started.
-    pub fn dispatcher(&self, pool: PgPool) -> Dispatcher {
-        Dispatcher::new(
-            Db::new(pool),
-            self.catalogue.clone(),
-            self.listeners.clone(),
-        )
+    pub fn dispatcher(&self, db: Db) -> Dispatcher {
+        Dispatcher::new(db, self.catalogue.clone(), self.listeners.clone())
     }
 
     pub fn names(&self) -> Vec<&'static str> {
@@ -222,29 +223,36 @@ impl Registry {
         permissions.copied().collect()
     }
 
-    /// Checks that the database enforces tenant isolation, then brings its
-    /// schema up to date and tells it which modules listen to events.
-    pub async fn prepare_database(&self, pool: &PgPool) -> Result<(), RegistryError> {
-        let privileged: bool = sqlx::query_scalar(
-            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user",
+    /// Checks that the system database is safe to use, and brings its schema
+    /// up to date. Those of the tenants are when they are first opened: one in
+    /// trouble does not prevent the others from working.
+    pub async fn open(&self, system: PgPool) -> Result<Db, RegistryError> {
+        let (privileged, creator): (bool, bool) = sqlx::query_as(
+            "SELECT rolsuper OR rolbypassrls, rolcreatedb
+             FROM pg_roles WHERE rolname = current_user",
         )
-        .fetch_one(pool)
+        .fetch_one(&system)
         .await?;
         if privileged {
             return Err(RegistryError::PrivilegedRole);
         }
-        migrate::run(
-            pool,
-            self.modules.iter().map(|m| (m.name(), m.migrations())),
-        )
-        .await?;
-        Ok(events::register(pool, &self.listeners).await?)
+        if !creator {
+            return Err(RegistryError::CannotCreateDatabases);
+        }
+        migrate::system(&system).await?;
+        let modules = self.modules.iter().map(|m| (m.name(), m.migrations()));
+        Ok(Db::new(
+            system,
+            Content {
+                modules: modules.collect(),
+                listeners: self.listeners.clone(),
+            },
+        ))
     }
 
     /// The whole HTTP API. Everything under `/api` requires authentication,
     /// except signing in and installing under `/api/auth`.
-    pub fn router(&self, pool: PgPool, oidc: Oidc) -> Router {
-        let db = Db::new(pool);
+    pub fn router(&self, db: Db, oidc: Oidc) -> Router {
         let names = self.names();
         let oidc = Arc::new(oidc);
         let mut api = Router::new()
@@ -305,7 +313,7 @@ fn check_events(catalogue: &Catalogue) -> Result<(), RegistryError> {
 }
 
 async fn health(axum::extract::State(db): axum::extract::State<Db>) -> crate::Result<&'static str> {
-    sqlx::query("SELECT 1").execute(db.pool()).await?;
+    sqlx::query("SELECT 1").execute(db.system()).await?;
     Ok("ok")
 }
 

@@ -51,14 +51,16 @@ pub trait Listener: Send + Sync {
 
 /// Events handled at the same time by this program.
 const WORKERS: usize = 4;
-/// Longest wait before an event is noticed.
+/// Between two rounds.
 const PAUSE: Duration = Duration::from_secs(1);
+/// Wait after an unexpected failure.
+const REST: Duration = Duration::from_secs(5);
 /// Longest query of a listener: one that is stuck would keep a worker.
 const STATEMENT_TIMEOUT: &str = "30s";
 /// Seconds before each new attempt. Then the event is set aside.
 const RETRIES: [i32; 5] = [10, 60, 5 * 60, 30 * 60, 2 * 60 * 60];
 
-/// Tells the database who listens to what.
+/// Tells the database of a tenant who listens to what.
 pub(crate) async fn register(pool: &PgPool, listeners: &[Arc<dyn Listener>]) -> sqlx::Result<()> {
     let names: Vec<_> = listeners.iter().map(|listener| listener.name()).collect();
     let mut tx = pool.begin().await?;
@@ -92,23 +94,14 @@ pub(crate) async fn register(pool: &PgPool, listeners: &[Arc<dyn Listener>]) -> 
         .execute(&mut *tx)
         .await?;
         if past {
-            let tenants: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM kernel.tenants")
-                .fetch_all(&mut *tx)
-                .await?;
-            for tenant in tenants {
-                sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-                    .bind(tenant.to_string())
-                    .execute(&mut *tx)
-                    .await?;
-                sqlx::query(
-                    "INSERT INTO kernel.deliveries (tenant_id, listener, event_id, object_id)
-                     SELECT tenant_id, $1, id, entity_id FROM kernel.events WHERE kind = ANY ($2)",
-                )
-                .bind(listener.name())
-                .bind(listener.events())
-                .execute(&mut *tx)
-                .await?;
-            }
+            sqlx::query(
+                "INSERT INTO kernel.deliveries (listener, event_id, object_id)
+                 SELECT $1, id, entity_id FROM kernel.events WHERE kind = ANY ($2)",
+            )
+            .bind(listener.name())
+            .bind(listener.events())
+            .execute(&mut *tx)
+            .await?;
         }
     }
     tx.commit().await
@@ -152,12 +145,11 @@ struct Delivery {
     depth: i32,
 }
 
-/// Neither too early, nor behind another one of the same object: that one may
-/// be waiting for a new attempt, or set aside.
-const READY: &str =
-    "d.listener = ANY ($1) AND d.set_aside_at IS NULL AND d.next_attempt_at <= now()
+/// Not behind another one of the same object: that one may be waiting for a new
+/// attempt, or set aside.
+const FIRST: &str = "d.listener = ANY ($1) AND d.set_aside_at IS NULL
      AND NOT EXISTS (SELECT FROM kernel.deliveries p
-                     WHERE p.tenant_id = d.tenant_id AND p.listener = d.listener
+                     WHERE p.listener = d.listener
                          AND p.object_id = d.object_id AND p.event_id < d.event_id)";
 
 impl Dispatcher {
@@ -180,7 +172,7 @@ impl Dispatcher {
 
     async fn work(self, mut stopped: watch::Receiver<bool>) {
         while !*stopped.borrow() {
-            match self.round(&stopped).await {
+            match self.round(&stopped, false).await {
                 Ok(true) => continue,
                 Ok(false) => {}
                 Err(error) => tracing::error!(?error, "events cannot be handled"),
@@ -195,22 +187,32 @@ impl Dispatcher {
     /// Handles all that is ready now, and what follows from it.
     pub async fn run_pending(&self) -> Result<()> {
         let (_stop, stopped) = watch::channel(false);
-        while self.round(&stopped).await? {}
+        while self.round(&stopped, true).await? {}
         Ok(())
     }
 
     /// One reminder and one event of each tenant, so that a busy one does not
     /// keep the others waiting. Returns whether something was done.
-    async fn round(&self, stopped: &watch::Receiver<bool>) -> Result<bool> {
+    ///
+    /// Unless `everywhere`, leaves alone those where nothing is expected.
+    async fn round(&self, stopped: &watch::Receiver<bool>, everywhere: bool) -> Result<bool> {
         let mut done = false;
-        for tenant in self.tenants_waiting().await? {
+        for tenant in self.db.open_tenants().await? {
             if *stopped.borrow() {
                 break;
+            }
+            if !self.db.looks().take(tenant) && !everywhere {
+                continue;
             }
             // The trouble of a tenant is not that of the others.
             match self.advance(tenant).await {
                 Ok(advanced) => done |= advanced,
-                Err(error) => tracing::error!(?error, %tenant, "events cannot be handled"),
+                // Already logged, and tried again later.
+                Err(Error::Unavailable) => {}
+                Err(error) => {
+                    tracing::error!(?error, %tenant, "events cannot be handled");
+                    self.db.looks().within(tenant, REST);
+                }
             }
         }
         Ok(done)
@@ -224,7 +226,30 @@ impl Dispatcher {
         } else {
             drop(tx);
         }
-        Ok(self.deliver_next(tenant).await? || fired)
+        let delivered = self.deliver_next(tenant).await?;
+        if !fired && !delivered {
+            self.plan(tenant).await?;
+        }
+        Ok(fired || delivered)
+    }
+
+    /// Nothing is ready: notes when something will be.
+    async fn plan(&self, tenant: Uuid) -> Result<()> {
+        let mut tx = self.begin(tenant).await?;
+        let seconds: Option<f64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT extract(epoch FROM least(
+                 (SELECT min(due_at) FROM kernel.reminders),
+                 (SELECT min(d.next_attempt_at) FROM kernel.deliveries d WHERE {FIRST})
+             ) - now())::float8"
+        )))
+        .bind(self.listener_names())
+        .fetch_one(tx.conn())
+        .await?;
+        if let Some(seconds) = seconds {
+            let wait = Duration::try_from_secs_f64(seconds).unwrap_or_default();
+            self.db.looks().within(tenant, wait);
+        }
+        Ok(())
     }
 
     fn listener_names(&self) -> Vec<&'static str> {
@@ -236,20 +261,6 @@ impl Dispatcher {
         self.db.begin(&context, Permission::Admin).await
     }
 
-    async fn tenants_waiting(&self) -> Result<Vec<Uuid>> {
-        let mut tx = self.db.pool().begin().await?;
-        sqlx::query("SELECT set_config('app.dispatching', 'on', true)")
-            .execute(&mut *tx)
-            .await?;
-        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT tenant_id FROM kernel.deliveries d WHERE {READY}
-             UNION SELECT tenant_id FROM kernel.reminders WHERE due_at <= now()"
-        )))
-        .bind(self.listener_names())
-        .fetch_all(&mut *tx)
-        .await?)
-    }
-
     /// Handles one event. Returns whether there was one.
     async fn deliver_next(&self, tenant_id: Uuid) -> Result<bool> {
         let mut tx = self.begin(tenant_id).await?;
@@ -258,7 +269,8 @@ impl Dispatcher {
         let next: Option<Delivery> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT d.id, d.listener, d.event_id, d.attempts, d.approved, e.uid, e.kind, e.depth
              FROM kernel.deliveries d JOIN kernel.events e ON e.id = d.event_id
-             WHERE {READY} ORDER BY d.event_id LIMIT 1 FOR UPDATE OF d SKIP LOCKED"
+             WHERE {FIRST} AND d.next_attempt_at <= now()
+             ORDER BY d.event_id LIMIT 1 FOR UPDATE OF d SKIP LOCKED"
         )))
         .bind(self.listener_names())
         .fetch_optional(tx.conn())
@@ -266,6 +278,8 @@ impl Dispatcher {
         let Some(delivery) = next else {
             return Ok(false);
         };
+        // Meanwhile, another worker can take care of another object.
+        self.db.looks().now(tenant_id);
         let listener = self
             .listeners
             .iter()

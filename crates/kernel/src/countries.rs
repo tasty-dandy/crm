@@ -61,9 +61,9 @@ pub(crate) fn routes(db: Db) -> Router {
 
 async fn countries(State(db): State<Db>) -> Result<Json<Vec<Country>>> {
     let rows: Vec<CountryCulture> = sqlx::query_as(
-        "SELECT tag, country, language, lcid FROM kernel.cultures ORDER BY tag COLLATE \"C\"",
+        "SELECT tag, country, language, lcid FROM system.cultures ORDER BY tag COLLATE \"C\"",
     )
-    .fetch_all(db.pool())
+    .fetch_all(db.system())
     .await?;
     let mut cultures: HashMap<String, Vec<CountryCulture>> = HashMap::new();
     for culture in rows {
@@ -73,9 +73,9 @@ async fn countries(State(db): State<Db>) -> Result<Json<Vec<Country>>> {
             .push(culture);
     }
     let rows: Vec<(String, String, Jsonb<Labels>, bool)> = sqlx::query_as(
-        "SELECT iso2, iso3, names, calendar IS NOT NULL FROM kernel.countries ORDER BY iso2",
+        "SELECT iso2, iso3, names, calendar IS NOT NULL FROM system.countries ORDER BY iso2",
     )
-    .fetch_all(db.pool())
+    .fetch_all(db.system())
     .await?;
     let countries = rows
         .into_iter()
@@ -91,8 +91,8 @@ async fn countries(State(db): State<Db>) -> Result<Json<Vec<Country>>> {
 
 async fn languages(State(db): State<Db>) -> Result<Json<Vec<SpokenLanguage>>> {
     let rows: Vec<(String, Jsonb<Labels>)> =
-        sqlx::query_as("SELECT code, names FROM kernel.languages ORDER BY code")
-            .fetch_all(db.pool())
+        sqlx::query_as("SELECT code, names FROM system.languages ORDER BY code")
+            .fetch_all(db.system())
             .await?;
     let languages = rows
         .into_iter()
@@ -101,11 +101,11 @@ async fn languages(State(db): State<Db>) -> Result<Json<Vec<SpokenLanguage>>> {
 }
 
 /// Refuses a country that is not in the reference.
-pub async fn check(tx: &mut TenantTx, field: &str, iso2: &str) -> Result<()> {
+pub async fn check(tx: &TenantTx, field: &str, iso2: &str) -> Result<()> {
     let known: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT FROM kernel.countries WHERE iso2 = $1)")
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM system.countries WHERE iso2 = $1)")
             .bind(iso2)
-            .fetch_one(tx.conn())
+            .fetch_one(&tx.system)
             .await?;
     if known {
         Ok(())

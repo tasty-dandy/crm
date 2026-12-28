@@ -60,6 +60,9 @@ pub struct Field {
     pub schema_id: Uuid,
     /// Name used in the data. Never changes.
     pub key: String,
+    /// Column of the records that holds its values: a change in the history
+    /// bears this name. None inside a structure. Never changes.
+    pub column_name: Option<String>,
     /// Name shown to people.
     #[sqlx(json)]
     pub labels: Labels,

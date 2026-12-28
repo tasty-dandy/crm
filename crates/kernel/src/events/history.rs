@@ -53,8 +53,8 @@ pub async fn history(
         "SELECT e.id, e.operation_id, e.occurred_at, e.actor, u.name AS actor_name, e.kind,
                 e.root_actor AS origin, o.name AS origin_name
          FROM kernel.events e
-             LEFT JOIN kernel.users u ON e.actor = 'user:' || u.id
-             LEFT JOIN kernel.users o ON e.root_actor = 'user:' || o.id
+             LEFT JOIN kernel.members u ON e.actor = 'user:' || u.user_id
+             LEFT JOIN kernel.members o ON e.root_actor = 'user:' || o.user_id
          WHERE e.entity_id = $1 AND ($2::bigint IS NULL OR e.id < $2)
          ORDER BY e.id DESC LIMIT $3",
     )

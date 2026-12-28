@@ -1,4 +1,5 @@
 use sqlx::{AssertSqlSafe, PgPool, Postgres, Transaction};
+use uuid::Uuid;
 
 use crate::RegistryError;
 
@@ -9,103 +10,95 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
-const KERNEL: &[Migration] = &[
+const SYSTEM: &[Migration] = &[
     Migration {
         version: 1,
-        sql: include_str!("../migrations/0001_kernel.sql"),
+        sql: include_str!("../migrations/system/0001_system.sql"),
     },
     Migration {
         version: 2,
-        sql: include_str!("../migrations/0002_tracking.sql"),
+        sql: include_str!("../migrations/system/0002_countries.sql"),
     },
     Migration {
         version: 3,
-        sql: include_str!("../migrations/0003_users.sql"),
-    },
-    Migration {
-        version: 4,
-        sql: include_str!("../migrations/0004_tenant_oidc_providers.sql"),
-    },
-    Migration {
-        version: 5,
-        sql: include_str!("../migrations/0005_tenant_slugs.sql"),
-    },
-    Migration {
-        version: 6,
-        sql: include_str!("../migrations/0006_own_roles.sql"),
-    },
-    Migration {
-        version: 7,
-        sql: include_str!("../migrations/0007_tenant_creators.sql"),
-    },
-    Migration {
-        version: 8,
-        sql: include_str!("../migrations/0008_site.sql"),
-    },
-    Migration {
-        version: 9,
-        sql: include_str!("../migrations/0009_cultures.sql"),
-    },
-    Migration {
-        version: 10,
-        sql: include_str!("../migrations/0010_countries.sql"),
-    },
-    Migration {
-        version: 11,
-        sql: include_str!("../migrations/0011_holidays.sql"),
-    },
-    Migration {
-        version: 12,
-        sql: include_str!("../migrations/0012_events.sql"),
+        sql: include_str!("../migrations/system/0003_holidays.sql"),
     },
 ];
 
-/// Applies pending migrations, all or nothing. `modules` must be sorted so
-/// that each one comes after its dependencies.
-pub(crate) async fn run(
+const TENANT: &[Migration] = &[Migration {
+    version: 1,
+    sql: include_str!("../migrations/company/0001_kernel.sql"),
+}];
+
+/// Brings the system database up to date, all or nothing.
+pub(crate) async fn system(pool: &PgPool) -> Result<(), RegistryError> {
+    let mut tx = begin(pool, "system").await?;
+    apply(&mut tx, "system", "system", SYSTEM).await?;
+    Ok(tx.commit().await?)
+}
+
+/// Brings the database of a tenant up to date, all or nothing. `modules` must
+/// be sorted so that each one comes after its dependencies.
+pub(crate) async fn tenant(
     pool: &PgPool,
-    modules: impl Iterator<Item = (&'static str, &'static [Migration])>,
+    modules: &[(&'static str, &'static [Migration])],
 ) -> Result<(), RegistryError> {
-    let mut tx = pool.begin().await?;
-    // Several instances may start at once: only one migrates at a time.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('crm.migrations', 0))")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::raw_sql(
-        "CREATE SCHEMA IF NOT EXISTS kernel;
-         CREATE TABLE IF NOT EXISTS kernel.migrations (
-             module     text NOT NULL,
-             version    int NOT NULL,
-             sql        text NOT NULL,
-             applied_at timestamptz NOT NULL DEFAULT now(),
-             PRIMARY KEY (module, version)
-         )",
+    let mut tx = begin(pool, "kernel").await?;
+    // Migrations can put the first rows of a table, which is tracked.
+    sqlx::query(
+        "SELECT set_config('app.operation_id', $1, true),
+                set_config('app.actor', 'migration', true)",
     )
+    .bind(Uuid::now_v7().to_string())
     .execute(&mut *tx)
     .await?;
-
-    apply(&mut tx, "kernel", KERNEL).await?;
+    apply(&mut tx, "kernel", "kernel", TENANT).await?;
     for (name, migrations) in modules {
         // The registry only accepts names made of [a-z_].
         sqlx::raw_sql(AssertSqlSafe(format!("CREATE SCHEMA IF NOT EXISTS {name}")))
             .execute(&mut *tx)
             .await?;
-        apply(&mut tx, name, migrations).await?;
+        apply(&mut tx, "kernel", name, migrations).await?;
         check_tables(&mut tx, name).await?;
     }
-    tx.commit().await?;
-    Ok(())
+    Ok(tx.commit().await?)
+}
+
+/// `schema` holds the list of the migrations applied.
+async fn begin(
+    pool: &PgPool,
+    schema: &'static str,
+) -> Result<Transaction<'static, Postgres>, RegistryError> {
+    let mut tx = pool.begin().await?;
+    // Several instances may start at once: only one migrates at a time.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('crm.migrations', 0))")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(AssertSqlSafe(format!(
+        "CREATE SCHEMA IF NOT EXISTS {schema};
+         CREATE TABLE IF NOT EXISTS {schema}.migrations (
+             module     text NOT NULL,
+             version    int NOT NULL,
+             sql        text NOT NULL,
+             applied_at timestamptz NOT NULL DEFAULT now(),
+             PRIMARY KEY (module, version)
+         )"
+    )))
+    .execute(&mut *tx)
+    .await?;
+    Ok(tx)
 }
 
 async fn apply(
     tx: &mut Transaction<'static, Postgres>,
+    schema: &'static str,
     module: &'static str,
     migrations: &'static [Migration],
 ) -> Result<(), RegistryError> {
     for Migration { version, sql } in migrations {
-        let applied: Option<String> = sqlx::query_scalar(
-            "SELECT sql FROM kernel.migrations WHERE module = $1 AND version = $2",
-        )
+        let applied: Option<String> = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT sql FROM {schema}.migrations WHERE module = $1 AND version = $2"
+        )))
         .bind(module)
         .bind(version)
         .fetch_optional(&mut **tx)
@@ -121,26 +114,26 @@ async fn apply(
             None => {}
         }
         sqlx::raw_sql(*sql).execute(&mut **tx).await?;
-        sqlx::query("INSERT INTO kernel.migrations (module, version, sql) VALUES ($1, $2, $3)")
-            .bind(module)
-            .bind(version)
-            .bind(*sql)
-            .execute(&mut **tx)
-            .await?;
+        sqlx::query(AssertSqlSafe(format!(
+            "INSERT INTO {schema}.migrations (module, version, sql) VALUES ($1, $2, $3)"
+        )))
+        .bind(module)
+        .bind(version)
+        .bind(*sql)
+        .execute(&mut **tx)
+        .await?;
         tracing::info!(module, version, "migration applied");
     }
     Ok(())
 }
 
-/// Refuses a module that forgot `kernel.protect_table` or `kernel.track_table`
-/// on one of its tables.
+/// Refuses a module that forgot `kernel.track_table` on one of its tables.
 async fn check_tables(
     tx: &mut Transaction<'static, Postgres>,
     module: &'static str,
 ) -> Result<(), RegistryError> {
-    let tables: Vec<(String, bool, bool)> = sqlx::query_as(
+    let tables: Vec<(String, bool)> = sqlx::query_as(
         "SELECT c.relname::text,
-                c.relrowsecurity AND c.relforcerowsecurity,
                 -- History tables are append-only instead of being tracked.
                 EXISTS (SELECT FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
                         WHERE t.tgrelid = c.oid AND t.tgenabled <> 'D'
@@ -152,10 +145,7 @@ async fn check_tables(
     .bind(module)
     .fetch_all(&mut **tx)
     .await?;
-    for (table, protected, tracked) in tables {
-        if !protected {
-            return Err(RegistryError::UnprotectedTable { module, table });
-        }
+    for (table, tracked) in tables {
         if !tracked {
             return Err(RegistryError::UntrackedTable { module, table });
         }

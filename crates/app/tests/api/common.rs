@@ -3,12 +3,15 @@
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
-use crm_kernel::Registry;
 use crm_kernel::auth::{self, Oidc};
 use crm_kernel::culture::Culture;
+use crm_kernel::{Db, Registry};
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::{AssertSqlSafe, PgPool, Postgres, Transaction};
+use tokio::sync::OnceCell;
 use tower::ServiceExt;
+use uuid::Uuid;
 
 pub struct Client {
     pub app: Router,
@@ -66,28 +69,82 @@ impl Client {
     }
 }
 
-pub async fn app(pool: &PgPool) -> Router {
-    app_with(pool, Oidc::disabled()).await
+/// Opens the CRM whose system database is that of the test.
+pub async fn db(pool: &PgPool) -> Db {
+    db_of(pool, &crm_app::registry().unwrap()).await
 }
 
-pub async fn app_with(pool: &PgPool, oidc: Oidc) -> Router {
-    app_of(pool, &crm_app::registry().unwrap(), oidc).await
+pub async fn db_of(pool: &PgPool, registry: &Registry) -> Db {
+    // Once, before any other is made: a name given up is soon taken again.
+    static SWEPT: OnceCell<()> = OnceCell::const_new();
+    SWEPT.get_or_init(|| drop_leftovers(pool)).await;
+    registry.open(pool.clone()).await.unwrap()
 }
 
-pub async fn app_of(pool: &PgPool, registry: &Registry, oidc: Oidc) -> Router {
-    registry.prepare_database(pool).await.unwrap();
-    crm_app::router(registry, pool.clone(), oidc)
+pub fn app(db: &Db) -> Router {
+    app_with(db, Oidc::disabled())
 }
 
-pub async fn client(pool: &PgPool, app: &Router, tenant: &str) -> Client {
-    let tenant_id = auth::create_tenant(pool, tenant, None, Culture::DEFAULT)
+pub fn app_with(db: &Db, oidc: Oidc) -> Router {
+    crm_app::router(&crm_app::registry().unwrap(), db.clone(), oidc)
+}
+
+pub async fn client(db: &Db, app: &Router, tenant: &str) -> Client {
+    let tenant_id = auth::create_tenant(db, tenant, None, Culture::DEFAULT)
         .await
         .unwrap()
         .id;
-    let token = auth::create_token(pool, tenant_id, "test").await.unwrap();
+    let token = auth::create_token(db, tenant_id, "test").await.unwrap();
     Client {
         app: app.clone(),
         token: token.secret,
         tenant: None,
+    }
+}
+
+/// Goes straight into the database of the tenant of this name.
+pub async fn inside(pool: &PgPool, tenant: &str) -> PgPool {
+    let database: String =
+        sqlx::query_scalar("SELECT database_name FROM system.tenants WHERE name = $1")
+            .bind(tenant)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    let options = PgConnectOptions::clone(&pool.connect_options()).database(&database);
+    PgPoolOptions::new()
+        .max_connections(2)
+        .connect_with(options)
+        .await
+        .unwrap()
+}
+
+/// Reads and changes the rows of a tenant in the system database.
+pub async fn as_tenant(pool: &PgPool, id: Uuid) -> Transaction<'static, Postgres> {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query(
+        "SELECT set_config('app.tenant_id', $1, true), set_config('app.actor', 'test', true),
+                set_config('app.operation_id', gen_random_uuid()::text, true)",
+    )
+    .bind(id.to_string())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx
+}
+
+/// sqlx deletes the database of a test that passed, and knows nothing of those
+/// made for its tenants: they go at the next run.
+async fn drop_leftovers(pool: &PgPool) {
+    let leftovers: Vec<String> = sqlx::query_scalar(
+        "SELECT datname::text FROM pg_database
+         WHERE starts_with(shobj_description(oid, 'pg_database'), 'crm _sqlx_test_')",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    for name in leftovers {
+        let drop = format!("DROP DATABASE \"{name}\" WITH (FORCE)");
+        let dropped = sqlx::raw_sql(AssertSqlSafe(drop)).execute(pool).await;
+        dropped.unwrap();
     }
 }

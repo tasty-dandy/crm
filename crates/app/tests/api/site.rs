@@ -1,6 +1,7 @@
 //! Addresses: the host common to all tenants, and going from one to another.
 
 use axum::Router;
+use crm_kernel::Db;
 use crm_kernel::auth::{self, Oidc, OidcConfig};
 use crm_kernel::culture::Culture;
 use serde_json::{Value, json};
@@ -8,18 +9,18 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::common::{Client, app_with};
+use crate::common::{Client, app_with, as_tenant, db};
 
 const PASSWORD: &str = "a long enough password";
 const SETTINGS: &str = "/auth/site/settings";
 
-async fn app_at(pool: &PgPool, public_url: &str) -> Router {
+fn app_at(db: &Db, public_url: &str) -> Router {
     let config = OidcConfig {
         public_url: public_url.to_owned(),
         secret_key: "ab".repeat(32),
         allow_private_network: false,
     };
-    app_with(pool, Oidc::new(config).unwrap()).await
+    app_with(db, Oidc::new(config).unwrap())
 }
 
 fn with_token(app: &Router, session: &Value) -> Client {
@@ -44,10 +45,8 @@ async fn installer(app: &Router) -> Client {
     ada
 }
 
-async fn member(pool: &PgPool, app: &Router, tenant: Uuid, email: &str) -> Client {
-    let token = auth::invite_administrator(pool, tenant, email)
-        .await
-        .unwrap();
+async fn member(db: &Db, app: &Router, tenant: Uuid, email: &str) -> Client {
+    let token = auth::invite_administrator(db, tenant, email).await.unwrap();
     let body = json!({ "token": token, "name": "Bob", "password": PASSWORD });
     let session = with_token(app, &Value::Null)
         .ok("POST", "/auth/invitation", body)
@@ -70,7 +69,8 @@ async fn refusal(client: &Client, path: &str, body: Value) -> (u16, Value) {
 async fn the_host_is_only_kept_if_it_leads_here(pool: PgPool) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let app = app_at(&pool, &format!("http://127.0.0.1:{port}")).await;
+    let db = db(&pool).await;
+    let app = app_at(&db, &format!("http://127.0.0.1:{port}"));
     let served = app.clone();
     tokio::spawn(async move { axum::serve(listener, served).await });
     let ada = installer(&app).await;
@@ -92,7 +92,7 @@ async fn the_host_is_only_kept_if_it_leads_here(pool: PgPool) {
 
     // Nothing answers there, or something else does.
     let safe = Client {
-        app: app_at(&pool, "https://crm.example.com").await,
+        app: app_at(&db, "https://crm.example.com"),
         token: ada.token.clone(),
         tenant: None,
     };
@@ -102,12 +102,12 @@ async fn the_host_is_only_kept_if_it_leads_here(pool: PgPool) {
     assert_eq!(refused["reason"], "host_unreachable");
     assert_eq!(refused["host"], "crm.invalid");
     assert_eq!(ada.get(SETTINGS).await.1, saved);
-    sqlx::query("UPDATE kernel.site SET host = NULL")
+    sqlx::query("UPDATE system.site SET host = NULL")
         .execute(&pool)
         .await
         .unwrap();
     let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let elsewhere = app_at(&pool, &format!("http://{}", other.local_addr().unwrap())).await;
+    let elsewhere = app_at(&db, &format!("http://{}", other.local_addr().unwrap()));
     let stranger = Router::new().route(
         "/api/auth/site",
         axum::routing::get(async || axum::Json(json!({ "id": Uuid::now_v7() }))),
@@ -133,10 +133,11 @@ async fn the_host_is_only_kept_if_it_leads_here(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn only_the_global_administrator_sets_it(pool: PgPool) {
-    let app = app_at(&pool, "https://crm.example.com").await;
+    let db = db(&pool).await;
+    let app = app_at(&db, "https://crm.example.com");
     let ada = installer(&app).await;
     let norelia: Uuid = ada.tenant.as_ref().unwrap().parse().unwrap();
-    let bob = member(&pool, &app, norelia, "bob@example.com").await;
+    let bob = member(&db, &app, norelia, "bob@example.com").await;
     assert_eq!(bob.get(SETTINGS).await.0, 403);
     assert_eq!(bob.status("PUT", SETTINGS, input("", &[])).await, 403);
     let anonymous = with_token(&app, &Value::Null);
@@ -156,20 +157,20 @@ async fn only_the_global_administrator_sets_it(pool: PgPool) {
     assert_eq!(refused["tenant"], "Norélia");
 
     // The general address, under the host, is kept for itself.
-    auth::set_host(&pool, "example.com").await.unwrap();
+    auth::set_host(&db, "example.com").await.unwrap();
     let saved = ada
         .ok("PUT", SETTINGS, input("example.com", &["doc"]))
         .await;
     assert_eq!(saved["reserved_names"], json!(["crm", "doc"]));
 
     // Names of other sites are not given to tenants.
-    let slug = auth::create_tenant(&pool, "Doc", None, Culture::DEFAULT)
+    let slug = auth::create_tenant(&db, "Doc", None, Culture::DEFAULT)
         .await
         .unwrap()
         .slug;
     assert_eq!(slug, "doc-2");
     assert!(
-        auth::create_tenant(&pool, "Doc", Some("doc"), Culture::DEFAULT)
+        auth::create_tenant(&db, "Doc", Some("doc"), Culture::DEFAULT)
             .await
             .is_err()
     );
@@ -181,11 +182,12 @@ async fn only_the_global_administrator_sets_it(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn renaming_a_tenant(pool: PgPool) {
-    let app = app_at(&pool, "https://crm.example.com").await;
+    let db = db(&pool).await;
+    let app = app_at(&db, "https://crm.example.com");
     let ada = installer(&app).await;
     let id: Uuid = ada.tenant.as_ref().unwrap().parse().unwrap();
     let anonymous = with_token(&app, &Value::Null);
-    auth::create_tenant(&pool, "Atelier Brun", None, Culture::DEFAULT)
+    auth::create_tenant(&db, "Atelier Brun", None, Culture::DEFAULT)
         .await
         .unwrap();
 
@@ -215,14 +217,14 @@ async fn renaming_a_tenant(pool: PgPool) {
     }
     // Nobody else gets it.
     assert_eq!(
-        auth::create_tenant(&pool, "Norélia", None, Culture::DEFAULT)
+        auth::create_tenant(&db, "Norélia", None, Culture::DEFAULT)
             .await
             .unwrap()
             .slug,
         "norelia-2"
     );
     assert!(
-        auth::create_tenant(&pool, "Norélia", Some("norelia"), Culture::DEFAULT)
+        auth::create_tenant(&db, "Norélia", Some("norelia"), Culture::DEFAULT)
             .await
             .is_err()
     );
@@ -251,42 +253,37 @@ async fn renaming_a_tenant(pool: PgPool) {
     assert_eq!(page["slug"], "norelia");
 
     let kinds: Vec<String> =
-        sqlx::query_scalar("SELECT kind FROM kernel.events WHERE entity_id = $1 ORDER BY id")
+        sqlx::query_scalar("SELECT kind FROM system.events WHERE entity_id = $1 ORDER BY id")
             .bind(id)
             .fetch_all(&mut *as_tenant(&pool, id).await)
             .await
             .unwrap();
+    // The name of its database may be taken by another test meanwhile.
+    let kinds: Vec<_> = kinds.iter().filter(|k| *k != "tenant.moved").collect();
     assert_eq!(
         kinds,
         [
             "tenant.created",
+            "tenant.opened",
             "tenant.renamed",
             "tenant.slug_changed",
             "tenant.slug_changed"
         ]
     );
-    let names: Vec<String> = sqlx::query_scalar(
-        "SELECT data ->> 'name' FROM kernel.tenants_history ORDER BY tracking_id",
+    let mut names: Vec<String> = sqlx::query_scalar(
+        "SELECT data ->> 'name' FROM system.tenants_history ORDER BY tracking_id",
     )
     .fetch_all(&mut *as_tenant(&pool, id).await)
     .await
     .unwrap();
-    assert_eq!(names[..2], ["Norélia", "Norélia Groupe"]);
-}
-
-async fn as_tenant(pool: &PgPool, id: Uuid) -> sqlx::Transaction<'static, sqlx::Postgres> {
-    let mut tx = pool.begin().await.unwrap();
-    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-        .bind(id.to_string())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx
+    names.dedup();
+    assert_eq!(names, ["Norélia", "Norélia Groupe"]);
 }
 
 #[sqlx::test(migrations = false)]
 async fn a_session_goes_from_one_address_to_another(pool: PgPool) {
-    let app = app_at(&pool, "https://crm.example.com").await;
+    let db = db(&pool).await;
+    let app = app_at(&db, "https://crm.example.com");
     let ada = installer(&app).await;
     let anonymous = with_token(&app, &Value::Null);
     let ask = |slug: Value, verifier: &str| json!({ "slug": slug, "challenge": hex::encode(Sha256::digest(verifier)) });
@@ -299,7 +296,7 @@ async fn a_session_goes_from_one_address_to_another(pool: PgPool) {
         ada.status("POST", give, ask(json!("norelia"), "s")).await,
         404
     );
-    auth::set_host(&pool, "example.com").await.unwrap();
+    auth::set_host(&db, "example.com").await.unwrap();
     // Not to the other sites of the host.
     assert_eq!(ada.status("POST", give, ask(json!("doc"), "s")).await, 404);
     assert_eq!(
@@ -336,7 +333,7 @@ async fn a_session_goes_from_one_address_to_another(pool: PgPool) {
 
     // Expired.
     let given = ada.ok("POST", give, ask(json!("norelia"), "secret")).await;
-    sqlx::query("UPDATE kernel.handoffs SET expires_at = now()")
+    sqlx::query("UPDATE system.handoffs SET expires_at = now()")
         .execute(&pool)
         .await
         .unwrap();

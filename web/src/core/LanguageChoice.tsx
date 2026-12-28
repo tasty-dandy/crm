@@ -2,7 +2,7 @@ import { useId } from "react";
 import { request } from "../api/client.ts";
 import type { Culture } from "../api/types/Culture.ts";
 import type { CultureChoice } from "../api/types/CultureChoice.ts";
-import type { Profile } from "../api/types/Profile.ts";
+import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import { useAction } from "../api/useAction.ts";
 import { culture, t } from "../i18n/index.ts";
 import { cultureName } from "../i18n/words.ts";
@@ -16,7 +16,7 @@ export function LanguageChoice() {
   const choose = useAction({
     mutationFn: (chosen: Culture) => {
       const body: CultureChoice = { tenant_id: tenant.id, culture: chosen };
-      return request<Profile>("PUT", "/auth/culture", { body });
+      return request<TenantAccess>("PUT", "/auth/culture", { body });
     },
     // The browser warns if something being typed would be lost.
     onSuccess: () => window.location.reload(),

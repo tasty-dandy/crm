@@ -5,6 +5,7 @@ export const failures: FailureTexts = {
   unreachable: "El servidor no responde. Compruebe su conexión y vuelva a intentarlo.",
   unreadable: "El servidor no responde correctamente. Vuelva a intentarlo en un momento.",
   internal: "El servidor ha tenido un problema. Vuelva a intentarlo en un momento.",
+  unavailable: "Esta empresa no está disponible por ahora. Vuelva a intentarlo en un momento.",
   unfinished: "No se ha completado el inicio de sesión. Vuelva a empezar.",
   unauthorized: "Su sesión ha terminado. Inicie sesión de nuevo.",
   forbidden: "No tiene permiso para hacer esto.",
@@ -90,6 +91,8 @@ export const reasons: ReasonTexts = {
   property_exists: ({ name, archived }) =>
     `La propiedad «${name}» ya existe.${archived ? " Está archivada: restáurela." : ""}`,
   property_used: "Hay fichas que usan esta propiedad: archívela.",
+  table_busy: "Hay personas trabajando en estas fichas ahora mismo. Vuelva a intentarlo en un momento.",
+  too_many_properties: "Esta tabla ha alcanzado su número máximo de propiedades.",
   options_mismatch: "Se necesita al menos una opción.",
   duplicate_option: ({ name }) => `La opción «${name}» está repetida.`,
   nested_only_in_groups: "Solo un grupo de campos puede contener otros.",

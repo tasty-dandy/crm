@@ -2,21 +2,24 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, countries, events, history};
-use serde::Deserialize;
 use serde_json::Map;
 use uuid::Uuid;
 
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
 use crate::{ADDRESS_TYPES, Reason, Status, TABLE, industries, objects};
 
+/// Columns of an [`Account`]. Never `*`: tenants add columns to the table.
+const COLUMNS: &str = "id, name, status, registration_number, vat_number, website, industry_id,
+    parent_id, assigned_user_id, version, created_at, updated_at, archived_at";
+
 /// Reads an account of the current tenant, archived or not.
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Account>> {
-    Ok(
-        sqlx::query_as("SELECT * FROM accounts.accounts WHERE id = $1")
-            .bind(id)
-            .fetch_optional(tx.conn())
-            .await?,
-    )
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM accounts.accounts WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(tx.conn())
+    .await?)
 }
 
 pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Account> {
@@ -67,7 +70,7 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Account>, i
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT * {MATCHES} ORDER BY lower(name), id LIMIT $6 OFFSET $7"
+        "SELECT {COLUMNS} {MATCHES} ORDER BY lower(name), id LIMIT $6 OFFSET $7"
     )))
     .bind(&filter.search)
     .bind(filter.status)
@@ -89,12 +92,12 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     industries::check(tx, input.industry_id, None).await?;
     let definition = TABLE.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
-    let account: Account = sqlx::query_as(
+    let account: Account = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.accounts
              (id, name, status, registration_number, vat_number, website, industry_id, parent_id,
               assigned_user_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
-    )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {COLUMNS}"
+    )))
     .bind(id)
     .bind(input.name)
     .bind(input.status)
@@ -140,13 +143,13 @@ pub async fn update(
         });
     }
     // The version is checked again: someone else may have saved meanwhile.
-    let account: Account = sqlx::query_as(
+    let account: Account = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.accounts
          SET name = $3, status = $4, registration_number = $5, vat_number = $6, website = $7,
              industry_id = $8, parent_id = $9, assigned_user_id = $10,
              version = version + 1, updated_at = now()
-         WHERE id = $1 AND version = $2 RETURNING *",
-    )
+         WHERE id = $1 AND version = $2 RETURNING {COLUMNS}"
+    )))
     .bind(id)
     .bind(version)
     .bind(input.name)
@@ -169,11 +172,11 @@ pub async fn update(
 
 /// Archives or restores an account. Does nothing if already in that state.
 pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<Account> {
-    let changed: Option<Account> = sqlx::query_as(
+    let changed: Option<Account> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.accounts
          SET archived_at = CASE WHEN $2 THEN now() END, version = version + 1, updated_at = now()
-         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2 RETURNING *",
-    )
+         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2 RETURNING {COLUMNS}"
+    )))
     .bind(id)
     .bind(archived)
     .fetch_optional(tx.conn())
@@ -197,33 +200,15 @@ pub async fn get_extended(tx: &mut TenantTx, id: Uuid) -> Result<ExtendedAccount
     Ok(ExtendedAccount { account, extended })
 }
 
-/// A past state of an account.
-#[derive(Deserialize)]
-struct PastAccount {
-    #[serde(flatten)]
-    account: Account,
-    /// The industry was a text, before being one of a tree.
-    industry: Option<String>,
-}
-
 /// The whole record as it was at a past time.
 pub async fn get_at(
     tx: &mut TenantTx,
     id: Uuid,
     at: DateTime<Utc>,
 ) -> Result<(ExtendedAccount, Vec<Address>)> {
-    let PastAccount {
-        mut account,
-        industry,
-    } = history::row_at(tx, "accounts.accounts", id, at)
+    let account = history::row_at(tx, TABLE.name, id, at)
         .await?
         .ok_or(Error::NotFound)?;
-    if let Some(name) = industry {
-        account.industry_id = sqlx::query_scalar("SELECT accounts.former_industry($1)")
-            .bind(name)
-            .fetch_one(tx.conn())
-            .await?;
-    }
     let addresses = history::children_at(tx, "accounts.addresses", "account_id", id, at).await?;
     let extended = TABLE.read_at(tx, id, at).await?;
     Ok((ExtendedAccount { account, extended }, addresses))
@@ -252,9 +237,7 @@ async fn check_parent(tx: &mut TenantTx, id: Uuid, parent_id: Option<Uuid>) -> R
     };
     // Two simultaneous changes could each be valid and form a loop together,
     // so group changes run one at a time within a tenant.
-    let tenant_id = tx.tenant_id();
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('accounts.parent:' || $1, 0))")
-        .bind(tenant_id.to_string())
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('accounts.parent', 0))")
         .execute(tx.conn())
         .await?;
     let ancestors: Vec<Uuid> = sqlx::query_scalar(

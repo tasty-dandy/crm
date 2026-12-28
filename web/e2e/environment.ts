@@ -7,3 +7,4 @@ if (!source) throw new Error("DATABASE_URL doit être défini");
 export const DATABASE_URL = Object.assign(new URL(source), { pathname: "/crm_e2e" }).href;
 export const PUBLIC_URL = "http://127.0.0.1:3100";
 export const PROGRAM = fileURLToPath(new URL("../../target/debug/crm", import.meta.url));
+export const EMPTY = fileURLToPath(new URL("empty.sql", import.meta.url));

@@ -37,6 +37,7 @@ const size: Field = {
   nested_schema_id: null,
   position: 0,
   archived_at: null,
+  column_name: "x_size",
 };
 const names = { member: (id: string) => `membre ${id}`, addressType: (key: string) => `type ${key}`, industry: (id: string) => `secteur ${id}` };
 const words: Words<AccountField> = { schemas: [], fields: [size], own: ownWords(names) };
@@ -86,9 +87,8 @@ test("differences are told with the words of the screens", () => {
 test("events are told in plain words", () => {
   const status = { before: { status: "prospect" }, after: { status: "customer" } };
   const value = {
-    table_name: "accounts.account_extended_values",
-    before: { field_id: "f", value: 10 },
-    after: { field_id: "f", value: 12 },
+    before: { x_size: 10 },
+    after: { x_size: 12 },
   };
   expect(describe(event("account.updated", [status]), words, names)).toMatchObject({
     verb: "a changé le statut",
@@ -111,13 +111,14 @@ test("events are told in plain words", () => {
   expect([authorOf(reaction), originOf(reaction)]).toEqual(["Le système", "Zoé"]);
 });
 
-test("the numbers accounts used to have are still told", () => {
-  const phone = { before: { phone: "01" }, after: { phone: null } };
-  expect(describe(event("account.updated", [phone]), words, names).details).toEqual([
-    "Téléphone : 01 → vide",
+test("the properties of the time are still told", () => {
+  // Deleted since, it has no name any more.
+  const old = { before: { x_note: "a" }, after: { x_note: null } };
+  expect(describe(event("account.updated", [old]), words, names).details).toEqual([
+    "Une propriété supprimée depuis : modifié",
   ]);
-  // Once the field itself is gone, nothing changes any more.
-  const name = { before: { phone: null, name: "a" }, after: { name: "b" } };
+  // A column added or dropped in between changes nothing.
+  const name = { before: { name: "a", x_size: null, x_note: null }, after: { name: "b" } };
   expect(describe(event("account.updated", [name]), words, names).details).toEqual(["Nom : a → b"]);
 });
 

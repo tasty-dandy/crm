@@ -6,12 +6,13 @@ use serde_json::json;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-use crate::common::{app, client};
+use crate::common::{app, client, db};
 
 #[sqlx::test(migrations = false)]
 async fn screens_never_hide_the_api(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let (status, body) = client.get("/nothing").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body["error"]["code"], json!("not_found"));

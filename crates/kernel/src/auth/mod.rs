@@ -24,11 +24,12 @@ pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
 pub use members::is_active_member;
 pub(crate) use members::routes as member_routes;
+pub use new_tenant::NewTenant;
 pub(crate) use objects::OBJECTS;
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
-    NewTenant, NewToken, create_tenant, create_token, invite_administrator, reset_password,
-    revoke_token, set_slug, set_tenant_creator,
+    NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,
+    set_slug, set_tenant_creator,
 };
 pub(crate) use providers::routes as provider_routes;
 pub(crate) use setup::routes as setup_routes;

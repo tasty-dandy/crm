@@ -20,7 +20,7 @@ export default defineConfig({
   },
   webServer: {
     command: [
-      `psql "$SOURCE_URL" -q -c "DROP DATABASE IF EXISTS ${database} WITH (FORCE)" -c "CREATE DATABASE ${database}"`,
+      `psql "$SOURCE_URL" -q -v ON_ERROR_STOP=1 -v name=${database} -f e2e/empty.sql`,
       `exec ${PROGRAM} serve --listen ${new URL(PUBLIC_URL).host}`,
     ].join(" && "),
     env: { DATABASE_URL, SOURCE_URL: process.env["DATABASE_URL"] ?? "", RUST_LOG: "warn" },

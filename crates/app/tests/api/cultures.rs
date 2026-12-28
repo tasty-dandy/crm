@@ -4,7 +4,7 @@ use axum::Router;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{Client, app};
+use crate::common::{Client, app, db};
 
 const CULTURES: &str = "/tenant/cultures";
 const PASSWORD: &str = "a long enough password";
@@ -41,7 +41,8 @@ async fn member(app: &Router, admin: &Client) -> Client {
 }
 
 async fn access(client: &Client) -> Value {
-    client.ok("GET", "/auth/me", Value::Null).await["tenants"][0].clone()
+    let path = format!("/auth/access/{}", client.tenant.as_ref().unwrap());
+    client.ok("GET", &path, Value::Null).await
 }
 
 async fn choose(client: &Client, culture: Value) -> (u16, Value) {
@@ -52,7 +53,8 @@ async fn choose(client: &Client, culture: Value) -> (u16, Value) {
 
 #[sqlx::test(migrations = false)]
 async fn members_choose_among_those_of_their_tenant(pool: PgPool) {
-    let app = app(&pool).await;
+    let db = db(&pool).await;
+    let app = app(&db);
     let ada = administrator(&app, Value::Null).await;
     let bob = member(&app, &ada).await;
     let first = access(&ada).await;
@@ -77,9 +79,9 @@ async fn members_choose_among_those_of_their_tenant(pool: PgPool) {
     let unknown = json!({ "cultures": ["xx-XX"], "culture": "xx-XX" });
     assert_eq!(ada.status("PUT", CULTURES, unknown).await, 422);
 
-    let (status, profile) = choose(&bob, json!("de-CH")).await;
+    let (status, chosen) = choose(&bob, json!("de-CH")).await;
     assert_eq!(status, 200);
-    assert_eq!(profile["tenants"][0]["own_culture"], "de-CH");
+    assert_eq!(chosen["own_culture"], "de-CH");
     assert_eq!(access(&ada).await["own_culture"], Value::Null);
     let (status, refused) = choose(&bob, json!("it-IT")).await;
     assert_eq!(status, 422);
@@ -101,7 +103,8 @@ async fn members_choose_among_those_of_their_tenant(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn names_exist_in_the_reference_language_at_least(pool: PgPool) {
-    let app = app(&pool).await;
+    let db = db(&pool).await;
+    let app = app(&db);
     let ada = administrator(&app, json!("en-GB")).await;
     assert_eq!(access(&ada).await["cultures"], json!(["en-GB"]));
     let types = "/accounts/address-types";

@@ -8,7 +8,6 @@ export type ContactField = (typeof FIELDS)[number];
 export const CONTACTS: RecordKind<ContactField> = {
   name: "contacts",
   one: "contact",
-  values: "contacts.extended_values",
   path: "contacts",
   icon: "person",
   color: "pink",
@@ -17,9 +16,6 @@ export const CONTACTS: RecordKind<ContactField> = {
     return columnNames("contacts", FIELDS);
   },
   required: ["last_name"],
-  get past() {
-    return t.contacts.former;
-  },
   get texts() {
     return t.contacts.kind;
   },

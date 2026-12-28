@@ -95,8 +95,7 @@ pub const TABLE: Table = Table {
             },
         },
     ],
-    values: "contacts.extended_values",
-    owner: "contact_id",
+    name: "contacts.contacts",
 };
 
 pub struct Contacts;
@@ -111,16 +110,10 @@ impl Module for Contacts {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[
-            Migration {
-                version: 1,
-                sql: include_str!("../migrations/0001_contacts.sql"),
-            },
-            Migration {
-                version: 2,
-                sql: include_str!("../migrations/0002_emails_and_phones.sql"),
-            },
-        ]
+        &[Migration {
+            version: 1,
+            sql: include_str!("../migrations/0001_contacts.sql"),
+        }]
     }
 
     fn permissions(&self) -> &'static [Permission] {

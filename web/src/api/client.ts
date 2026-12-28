@@ -40,8 +40,8 @@ export async function request<T>(
 
 async function errorOf(response: Response): Promise<ApiError> {
   const { status } = response;
-  // 502 is also the answer when another service did not work.
-  if (status >= 500 && status !== 502) return new ApiError(status, "internal");
+  // Those two also tell that something else than the CRM did not work.
+  if (status >= 500 && status !== 502 && status !== 503) return new ApiError(status, "internal");
   try {
     const { error } = (await response.json()) as { error: Refusal };
     return refusal(error, status);

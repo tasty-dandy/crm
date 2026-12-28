@@ -64,9 +64,9 @@ pub(crate) async fn of_country(
         .on("year"));
     }
     let calendar: Option<String> =
-        sqlx::query_scalar("SELECT calendar FROM kernel.countries WHERE iso2 = $1")
+        sqlx::query_scalar("SELECT calendar FROM system.countries WHERE iso2 = $1")
             .bind(iso2)
-            .fetch_optional(db.pool())
+            .fetch_optional(db.system())
             .await?
             .flatten();
     let calendar = calendar.ok_or(Error::NotFound)?;
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn every_calendar_has_its_country() {
-        let migration = include_str!("../migrations/0011_holidays.sql");
+        let migration = include_str!("../migrations/system/0003_holidays.sql");
         for calendar in CALENDARS.countries() {
             assert!(
                 migration.contains(&format!("', '{calendar}')")),

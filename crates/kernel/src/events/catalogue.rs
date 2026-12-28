@@ -6,7 +6,6 @@ use std::pin::Pin;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use ts_rs::TS;
-use uuid::Uuid;
 
 use crate::culture::Names;
 use crate::{Result, TenantTx};
@@ -185,26 +184,28 @@ pub struct Part {
     pub columns: &'static [&'static str],
 }
 
-/// Custom properties of an object, told under `extended`.
+/// Custom properties of an object, told under `extended`. Each is a column of
+/// its table.
 #[derive(Debug)]
 pub struct Properties {
     /// Name of the table for the module that manages them, e.g. `accounts`.
     pub target: &'static str,
-    /// Full name of the table of the values, with its columns `field_id`,
-    /// `value`, and `owner`.
-    pub values: &'static str,
-    pub owner: &'static str,
-    /// Keys of the properties of this target at a past time, by `field_id`.
-    pub keys: PropertyKeys,
+    /// Keys of the properties of this target at a past time, by column.
+    pub columns: PropertyColumns,
 }
 
-pub type PropertyKeys = for<'a> fn(
+pub type PropertyColumns = for<'a> fn(
     &'a mut TenantTx,
     &'static str,
     DateTime<Utc>,
-) -> BoxFuture<'a, Result<HashMap<Uuid, String>>>;
+) -> BoxFuture<'a, Result<HashMap<String, String>>>;
 
 impl ObjectType {
+    /// Whether it is in the system database. Nothing can react to its events.
+    pub(crate) fn is_common(&self) -> bool {
+        self.table.starts_with("system.")
+    }
+
     pub(super) fn all_fields(&self) -> impl Iterator<Item = &Column> {
         self.fields
             .iter()
@@ -225,9 +226,14 @@ impl Catalogue {
         self.0.iter().copied()
     }
 
-    /// Names of all the events.
+    /// Those whose events something can react to.
+    pub(super) fn choices(&self) -> impl Iterator<Item = &'static ObjectType> {
+        self.objects().filter(|object| !object.is_common())
+    }
+
+    /// Names of all the events that something can react to.
     pub fn event_names(&self) -> Vec<&'static str> {
-        self.objects()
+        self.choices()
             .flat_map(|object| object.events.iter().map(|event| event.name))
             .collect()
     }

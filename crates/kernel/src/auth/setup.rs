@@ -24,8 +24,8 @@ pub fn routes(db: Db) -> Router {
 
 async fn is_needed(executor: impl PgExecutor<'_>) -> Result<bool> {
     Ok(sqlx::query_scalar(
-        "SELECT NOT EXISTS (SELECT FROM kernel.tenants)
-            AND NOT EXISTS (SELECT FROM kernel.users)",
+        "SELECT NOT EXISTS (SELECT FROM system.tenants)
+            AND NOT EXISTS (SELECT FROM system.users)",
     )
     .fetch_one(executor)
     .await?)
@@ -44,7 +44,7 @@ struct SetupState {
 
 async fn state(State(db): State<Db>) -> Result<Json<SetupState>> {
     Ok(Json(SetupState {
-        needed: is_needed(db.pool()).await?,
+        needed: is_needed(db.system()).await?,
     }))
 }
 
@@ -61,7 +61,7 @@ async fn install(
     State(db): State<Db>,
     Json(input): Json<FirstAccount>,
 ) -> Result<Json<NewSession>> {
-    if !is_needed(db.pool()).await? {
+    if !is_needed(db.system()).await? {
         return Err(already_installed());
     }
     let user = User {
@@ -72,17 +72,17 @@ async fn install(
     password::check_strength(&input.password)?;
     let hash = password::hash(&input.password).await?;
 
-    let mut tx = db.pool().begin().await?;
+    let mut tx = db.system().begin().await?;
     // Two people may install at once, or one from the command line: nobody
     // else adds anything between the check and the end of this transaction.
-    sqlx::query("LOCK TABLE kernel.tenants, kernel.users IN SHARE ROW EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE system.tenants, system.users IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut *tx)
         .await?;
     if !is_needed(&mut *tx).await? {
         return Err(already_installed());
     }
     insert_user(&mut tx, &user, Some(hash)).await?;
-    sqlx::query("UPDATE kernel.users SET can_create_tenants = true WHERE id = $1")
+    sqlx::query("UPDATE system.users SET can_create_tenants = true WHERE id = $1")
         .bind(user.id)
         .execute(&mut *tx)
         .await?;

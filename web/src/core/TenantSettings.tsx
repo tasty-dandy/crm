@@ -14,7 +14,7 @@ import {
 } from "../ui/controls.tsx";
 import { IconTile } from "../ui/tiles.tsx";
 import type { ScreenModule } from "./module.ts";
-import { profileQuery } from "./queries.ts";
+import { accessQuery, profileQuery } from "./queries.ts";
 import { relayed } from "./relay.tsx";
 import { aroundSlug, tenantOrigin, usePlace } from "./site.ts";
 import { useTenant } from "./tenant.ts";
@@ -85,6 +85,10 @@ function SettingsForm({
         window.location.replace(relayed(origin, "/reglages", place));
         return;
       }
+      queryClient.setQueryData(
+        accessQuery(tenant.id).queryKey,
+        (access) => access && { ...access, ...kept },
+      );
       queryClient.setQueryData(profileQuery.queryKey, (profile) =>
         profile && {
           ...profile,

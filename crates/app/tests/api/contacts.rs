@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{Client, app, client};
+use crate::common::{Client, app, client, db};
 
 impl Client {
     async fn contact(&self, last_name: &str, account: Option<(&str, &str)>) -> String {
@@ -30,7 +30,8 @@ impl Client {
 
 #[sqlx::test(migrations = false)]
 async fn a_person_works_with_several_accounts(pool: PgPool) {
-    let client = client(&pool, &app(&pool).await, "Tenant").await;
+    let db = db(&pool).await;
+    let client = client(&db, &app(&db), "Tenant").await;
     let (first, second) = (
         client.create("Zinc", None).await,
         client.create("acier", None).await,
@@ -97,7 +98,8 @@ async fn a_person_works_with_several_accounts(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn contacts_are_edited_and_found(pool: PgPool) {
-    let client = client(&pool, &app(&pool).await, "Tenant").await;
+    let db = db(&pool).await;
+    let client = client(&db, &app(&db), "Tenant").await;
     let schema = client
         .ok("PUT", "/schemas/tables/contacts", Value::Null)
         .await;
@@ -154,9 +156,10 @@ async fn contacts_are_edited_and_found(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn tenants_do_not_share_contacts(pool: PgPool) {
-    let app = app(&pool).await;
-    let one = client(&pool, &app, "One").await;
-    let two = client(&pool, &app, "Two").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let one = client(&db, &app, "One").await;
+    let two = client(&db, &app, "Two").await;
     let account = one.create("ACME", None).await;
     let id = one.contact("Diallo", Some((&account, "Gérante"))).await;
     assert!(two.found("").await.is_empty());
@@ -170,8 +173,9 @@ async fn tenants_do_not_share_contacts(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn accounts_stay_hidden_from_those_who_may_not_see_them(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let account = client.create("ACME", None).await;
     let id = client.contact("Diallo", Some((&account, "Gérante"))).await;
 
@@ -181,7 +185,7 @@ async fn accounts_stay_hidden_from_those_who_may_not_see_them(pool: PgPool) {
     let invitation = client.ok("POST", "/users/invitations", invitation).await;
     let body = json!({ "token": invitation["token"], "password": "a long enough password", "name": "Paul" });
     let session = client.ok("POST", "/auth/invitation", body).await;
-    let tenant: uuid::Uuid = sqlx::query_scalar("SELECT id FROM kernel.tenants")
+    let tenant: uuid::Uuid = sqlx::query_scalar("SELECT id FROM system.tenants")
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -218,7 +222,8 @@ async fn accounts_stay_hidden_from_those_who_may_not_see_them(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn an_account_has_no_phone_any_more(pool: PgPool) {
-    let client = client(&pool, &app(&pool).await, "Tenant").await;
+    let db = db(&pool).await;
+    let client = client(&db, &app(&db), "Tenant").await;
     let body = json!({ "name": "ACME", "status": "prospect", "phone": "01" });
     let status = client.status("POST", "/accounts", body).await;
     assert!((400..500).contains(&status));
@@ -234,8 +239,9 @@ fn reaches(list: &Value) -> Vec<(&str, &str)> {
 
 #[sqlx::test(migrations = false)]
 async fn a_person_has_several_emails_and_phones(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let email = |kind: &str, value: &str| json!({ "kind": kind, "value": value });
     let new = |emails: Value| {
         json!({
@@ -320,7 +326,7 @@ async fn a_person_has_several_emails_and_phones(pool: PgPool) {
     let crossed = work.replace(path.trim_start_matches("/contacts/"), &other);
     let body = email("work", "x@y.z");
     assert_eq!(client.status("PUT", &crossed, body.clone()).await, 404);
-    let two = crate::common::client(&pool, &app, "Two").await;
+    let two = crate::common::client(&db, &app, "Two").await;
     assert_eq!(two.status("PUT", &work, body.clone()).await, 404);
     assert_eq!(two.status("POST", &emails, body).await, 404);
     assert_eq!(two.status("DELETE", &work, Value::Null).await, 404);
@@ -328,8 +334,9 @@ async fn a_person_has_several_emails_and_phones(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn emails_and_phones_have_their_own_types(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let labels = async |list: &str| -> Vec<String> {
         let types = client.ok("GET", list, Value::Null).await;
         let types = types.as_array().unwrap().iter();

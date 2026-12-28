@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{Client, app, client};
+use crate::common::{Client, app, client, db};
 
 const INDUSTRIES: &str = "/accounts/industries";
 
@@ -37,9 +37,10 @@ fn account(name: &str, industry: Option<&str>) -> Value {
 
 #[sqlx::test(migrations = false)]
 async fn a_tree_of_its_own(pool: PgPool) {
-    let app = app(&pool).await;
-    let one = client(&pool, &app, "One").await;
-    let two = client(&pool, &app, "Two").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let one = client(&db, &app, "One").await;
+    let two = client(&db, &app, "Two").await;
     let shops = add(&one, "Commerce", None).await;
     let builders = add(&one, "Bâtiment", None).await;
     let bars = add(&one, "Bar", Some(&shops)).await;
@@ -90,8 +91,9 @@ async fn a_tree_of_its_own(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn accounts_have_an_industry(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let shops = add(&client, "Commerce", None).await;
     let bars = add(&client, "Bar", Some(&shops)).await;
     let other = add(&client, "Bâtiment", None).await;

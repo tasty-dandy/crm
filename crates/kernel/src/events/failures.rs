@@ -40,7 +40,7 @@ async fn list(
     ctx: Context,
 ) -> Result<Json<Vec<ObjectView>>> {
     ctx.require(Permission::Admin)?;
-    Ok(Json(known.catalogue.objects().map(Into::into).collect()))
+    Ok(Json(known.catalogue.choices().map(Into::into).collect()))
 }
 
 #[derive(sqlx::FromRow)]

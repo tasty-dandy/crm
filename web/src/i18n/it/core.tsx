@@ -60,6 +60,7 @@ const core: Texts["core"] = {
   changeTenant: (tenant) => `${tenant}, cambia società`,
   settings: "Impostazioni",
   language: "Lingua",
+  outOfReach: "Non disponibile al momento",
   noAccess: "Accesso non possibile",
   noAccessIntro: "Il Suo accesso non apre questa società.",
   noAccessHelp: "Chieda un invito al suo amministratore oppure acceda in altro modo.",

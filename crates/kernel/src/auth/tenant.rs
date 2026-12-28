@@ -24,17 +24,17 @@ pub async fn update(
     ctx: Context,
     Json(input): Json<TenantSettings>,
 ) -> Result<Json<TenantSettings>> {
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let name = required("name", input.name)?;
     let slug = input.slug.trim().to_lowercase();
     let id = tx.tenant_id();
     let before: TenantSettings =
-        sqlx::query_as("SELECT name, slug FROM kernel.tenants WHERE id = $1 FOR UPDATE")
+        sqlx::query_as("SELECT name, slug FROM system.tenants WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_one(tx.conn())
             .await?;
     let updated = sqlx::query_as(
-        "UPDATE kernel.tenants SET name = $2, slug = $3 WHERE id = $1 RETURNING name, slug",
+        "UPDATE system.tenants SET name = $2, slug = $3 WHERE id = $1 RETURNING name, slug",
     )
     .bind(id)
     .bind(&name)
@@ -45,9 +45,9 @@ pub async fn update(
         Ok(after) => after,
         Err(Error::Conflict(_)) => {
             drop(tx);
-            let free: String = sqlx::query_scalar("SELECT kernel.free_slug($1)")
+            let free: String = sqlx::query_scalar("SELECT system.free_slug($1)")
                 .bind(&slug)
-                .fetch_one(db.pool())
+                .fetch_one(db.system())
                 .await?;
             let free = Some(free);
             return Err(Error::conflict(Reason::SlugTaken { free }).on("slug"));
@@ -55,10 +55,10 @@ pub async fn update(
         Err(error) => return Err(error),
     };
     if after.name != before.name {
-        events::record(&mut tx, objects::TENANT_RENAMED, id).await?;
+        events::record_system(&mut tx, objects::TENANT_RENAMED, id).await?;
     }
     if after.slug != before.slug {
-        events::record(&mut tx, objects::TENANT_SLUG_CHANGED, id).await?;
+        events::record_system(&mut tx, objects::TENANT_SLUG_CHANGED, id).await?;
     }
     tx.commit().await?;
     Ok(Json(after))
@@ -94,17 +94,16 @@ pub async fn update_cultures(
     }
     let id = tx.tenant_id();
     let changed = sqlx::query(
-        "UPDATE kernel.tenants SET cultures = $2, culture = $3
-         WHERE id = $1 AND (cultures, culture) IS DISTINCT FROM ($2, $3)",
+        "UPDATE kernel.settings SET cultures = $1, culture = $2
+         WHERE (cultures, culture) IS DISTINCT FROM ($1, $2)",
     )
-    .bind(id)
     .bind(&cultures)
     .bind(input.culture)
     .execute(tx.conn())
     .await?
     .rows_affected();
     if changed > 0 {
-        events::record(&mut tx, objects::TENANT_CULTURES_CHANGED, id).await?;
+        events::record(&mut tx, objects::SETTINGS_CULTURES_CHANGED, id).await?;
     }
     tx.commit().await?;
     Ok(Json(TenantCultures {

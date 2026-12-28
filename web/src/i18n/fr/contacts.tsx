@@ -90,5 +90,4 @@ export default {
     example: "Exemple : Standard",
   },
   /** Fields that a contact had before its lists. */
-  former: { email: "E-mail", phone: "Téléphone", mobile: "Mobile" },
 };
