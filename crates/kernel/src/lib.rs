@@ -8,6 +8,7 @@ pub mod db;
 mod error;
 pub mod events;
 pub mod history;
+mod holidays;
 pub mod http;
 mod migrate;
 mod module;

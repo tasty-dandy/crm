@@ -144,11 +144,13 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 - **Une culture** relie un pays et une langue : `fr-CH` est le français de Suisse. C'est elle qui porte le LCID de Microsoft, car un pays en a autant que de langues. Toutes n'en ont pas reçu un.
 - **L'adresse d'un compte** n'accepte qu'un pays de cette liste.
 - **Les 13 cultures des écrans** en font partie. Les autres n'ont pas de traduction : une entreprise ne peut pas les ouvrir.
+- **Les jours fériés** viennent du package [calendarium](https://crates.io/crates/calendarium). La colonne `calendar` relie un pays à son calendrier dans le package. Il en couvre 111 ; les autres n'ont pas de jours fériés connus. Un test échoue si une nouvelle version du package ajoute un pays sans son lien.
 - **Mettre à jour** : `crates/kernel/reference/countries.mjs` écrit les données, à placer dans une nouvelle migration.
 
 | Appel | Effet |
 |---|---|
-| `GET /api/reference/countries` | Pays et leurs cultures, sans jeton : `iso2`, `iso3`, `names`, `cultures` (`tag`, `language`, `lcid`) |
+| `GET /api/reference/countries` | Pays et leurs cultures, sans jeton : `iso2`, `iso3`, `names`, `cultures` (`tag`, `language`, `lcid`), `has_holidays` |
+| `GET /api/reference/countries/{iso2}/holidays?year=2027` | Jours fériés, sans jeton, de 2020 à 2050 : `date`, `observed` (jour chômé, parfois reporté), `name`, `names`, `free`, `regions`. `unpublished` : fêtes dont la date officielle n'est pas encore connue |
 | `GET /api/reference/languages` | Langues, sans jeton : `code`, `names` |
 
 ## API

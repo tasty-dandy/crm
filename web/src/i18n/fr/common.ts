@@ -12,6 +12,7 @@ export default {
 
   save: "Enregistrer",
   cancel: "Annuler",
+  close: "Fermer",
   edit: "Modifier",
   change: "Changer",
   delete: "Supprimer",

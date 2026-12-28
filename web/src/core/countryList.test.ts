@@ -7,6 +7,7 @@ const country = (iso2: string, iso3: string, fr: string, cultures: Country["cult
   iso3,
   names: { fr },
   cultures,
+  has_holidays: true,
 });
 const COUNTRIES: Country[] = [
   country("CH", "CHE", "Suisse", [

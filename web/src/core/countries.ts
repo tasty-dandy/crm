@@ -1,6 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { request } from "../api/client.ts";
 import type { Country } from "../api/types/Country.ts";
+import type { Holidays } from "../api/types/Holidays.ts";
 import type { SpokenLanguage } from "../api/types/SpokenLanguage.ts";
 import { named } from "../i18n/names.ts";
 
@@ -21,6 +22,12 @@ const languagesQuery = queryOptions({
 
 export const useCountries = () => useQuery(countriesQuery);
 export const useLanguages = () => useQuery(languagesQuery);
+export const useHolidays = (iso2: string, year: number) =>
+  useQuery({
+    queryKey: ["holidays", iso2, year],
+    queryFn: () => request<Holidays>("GET", `/reference/countries/${iso2}/holidays?year=${year}`),
+    ...FOREVER,
+  });
 
 /** The code itself until the names are there. */
 export function useCountryName(): (iso2: string) => string {

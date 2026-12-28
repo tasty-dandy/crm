@@ -12,7 +12,7 @@ use ts_rs::TS;
 
 use crate::culture::Labels;
 use crate::http::Json;
-use crate::{Db, Error, Reason, Result, TenantTx};
+use crate::{Db, Error, Reason, Result, TenantTx, holidays};
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
@@ -23,6 +23,8 @@ pub struct Country {
     iso3: String,
     names: Labels,
     cultures: Vec<CountryCulture>,
+    /// Whether its public holidays are known.
+    has_holidays: bool,
 }
 
 /// Not only those of the screens, which are a [`Culture`](crate::culture::Culture).
@@ -52,6 +54,7 @@ pub struct SpokenLanguage {
 pub(crate) fn routes(db: Db) -> Router {
     Router::new()
         .route("/countries", get(countries))
+        .route("/countries/{iso2}/holidays", get(holidays::of_country))
         .route("/languages", get(languages))
         .with_state(db)
 }
@@ -69,16 +72,20 @@ async fn countries(State(db): State<Db>) -> Result<Json<Vec<Country>>> {
             .or_default()
             .push(culture);
     }
-    let rows: Vec<(String, String, Jsonb<Labels>)> =
-        sqlx::query_as("SELECT iso2, iso3, names FROM kernel.countries ORDER BY iso2")
-            .fetch_all(db.pool())
-            .await?;
-    let countries = rows.into_iter().map(|(iso2, iso3, Jsonb(names))| Country {
-        cultures: cultures.remove(&iso2).unwrap_or_default(),
-        iso2,
-        iso3,
-        names,
-    });
+    let rows: Vec<(String, String, Jsonb<Labels>, bool)> = sqlx::query_as(
+        "SELECT iso2, iso3, names, calendar IS NOT NULL FROM kernel.countries ORDER BY iso2",
+    )
+    .fetch_all(db.pool())
+    .await?;
+    let countries = rows
+        .into_iter()
+        .map(|(iso2, iso3, Jsonb(names), has_holidays)| Country {
+            cultures: cultures.remove(&iso2).unwrap_or_default(),
+            iso2,
+            iso3,
+            names,
+            has_holidays,
+        });
     Ok(Json(countries.collect()))
 }
 

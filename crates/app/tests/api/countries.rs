@@ -75,3 +75,57 @@ async fn addresses_are_in_a_known_country(pool: PgPool) {
     assert_eq!(client.status("PUT", &path, address("ZZ")).await, 422);
     assert_eq!(client.status("PUT", &path, address("FR")).await, 200);
 }
+
+#[sqlx::test(migrations = false)]
+async fn countries_have_public_holidays(pool: PgPool) {
+    let anyone = Client {
+        app: app(&pool).await,
+        token: String::new(),
+        tenant: None,
+    };
+    let countries = anyone.ok("GET", "/reference/countries", Value::Null).await;
+    let countries = countries.as_array().unwrap();
+    let known: Vec<_> = countries
+        .iter()
+        .filter(|country| country["has_holidays"] == true)
+        .map(|country| country["iso2"].as_str().unwrap())
+        .collect();
+    assert_eq!(known.len(), 111);
+    // The link of each one leads to a calendar of the package.
+    for iso2 in known {
+        let path = format!("/reference/countries/{iso2}/holidays?year=2027");
+        assert_eq!(
+            anyone.status("GET", &path, Value::Null).await,
+            200,
+            "{iso2}"
+        );
+    }
+
+    let holidays = async |iso2: &str, year: i32| {
+        let path = format!("/reference/countries/{iso2}/holidays?year={year}");
+        anyone.ok("GET", &path, Value::Null).await
+    };
+    let on = |found: &Value, date: &str| {
+        let all = found["holidays"].as_array().unwrap();
+        all.iter().find(|h| h["date"] == date).unwrap().clone()
+    };
+    let french = holidays("FR", 2027).await;
+    assert_eq!(on(&french, "2027-07-14")["name"], "Bastille Day");
+    assert_eq!(on(&french, "2027-07-14")["regions"], json!([]));
+    assert_eq!(on(&french, "2027-12-26")["regions"], json!(["67", "68"]));
+    // A Saturday: the day off is the next Monday.
+    let british = holidays("GB", 2026).await;
+    assert_eq!(on(&british, "2026-12-26")["observed"], "2026-12-28");
+    let spanish = holidays("ES", 2027).await;
+    assert_eq!(on(&spanish, "2027-12-25")["names"]["es"], "Navidad");
+
+    // Without a calendar, unknown, and out of the years.
+    for iso2 in ["AQ", "ZZ"] {
+        let path = format!("/reference/countries/{iso2}/holidays?year=2027");
+        assert_eq!(anyone.status("GET", &path, Value::Null).await, 404);
+    }
+    for year in [2019, 2051] {
+        let path = format!("/reference/countries/FR/holidays?year={year}");
+        assert_eq!(anyone.status("GET", &path, Value::Null).await, 422);
+    }
+}

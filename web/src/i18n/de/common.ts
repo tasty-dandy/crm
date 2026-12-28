@@ -13,6 +13,7 @@ const common: Texts["common"] = {
 
   save: "Speichern",
   cancel: "Abbrechen",
+  close: "Schließen",
   edit: "Bearbeiten",
   change: "Ändern",
   delete: "Löschen",

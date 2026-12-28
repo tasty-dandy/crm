@@ -187,6 +187,22 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await swiss.getByText(/cultures$/).click();
   await expect(swiss.getByRole("row", { name: "fr-CH français 4108" })).toBeVisible();
   await noOverflow(page);
+
+  // The public holidays of a country, year by year.
+  await page.getByRole("button", { name: "Jours fériés : Suisse" }).click();
+  const holidays = page.getByRole("dialog", { name: "Jours fériés : Suisse" });
+  await expect(holidays.getByRole("row", { name: /1 août National Day Oui$/ })).toBeVisible();
+  const year = new Date().getFullYear();
+  await holidays.getByRole("button", { name: "Année suivante" }).click();
+  await expect(holidays.getByText(String(year + 1), { exact: true })).toBeVisible();
+  await expect(holidays.getByRole("row", { name: /1 août National Day Oui$/ })).toBeVisible();
+  await holidays.getByRole("button", { name: "Fermer" }).click();
+  await expect(holidays).toBeHidden();
+  await page.getByRole("searchbox").fill("Antarctique");
+  await expect(
+    page.getByRole("row", { name: "Antarctique AQ ATA Aucune Non connus" }),
+  ).toBeVisible();
+
   await page.getByRole("searchbox").fill("Atlantide");
   await expect(page.getByText("Aucun pays ne correspond.")).toBeVisible();
 });
