@@ -6,6 +6,7 @@
 //! Custom properties are defined in the `schemas` module; their values live in
 //! `accounts.account_extended_values`.
 
+mod industries;
 mod model;
 mod reason;
 mod routes;
@@ -74,7 +75,7 @@ pub const TABLE: Table = Table {
             },
         },
         Column {
-            key: "industry",
+            key: "industry_id",
             names: Names {
                 fr: "Secteur",
                 en: "Industry",
@@ -178,6 +179,10 @@ impl Module for Accounts {
             Migration {
                 version: 7,
                 sql: include_str!("../migrations/0007_names_per_language.sql"),
+            },
+            Migration {
+                version: 8,
+                sql: include_str!("../migrations/0008_industries.sql"),
             },
         ]
     }

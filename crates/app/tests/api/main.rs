@@ -6,6 +6,7 @@ mod common;
 mod contacts;
 mod cultures;
 mod history;
+mod industries;
 mod oidc;
 mod schemas;
 mod setup;

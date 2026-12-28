@@ -109,6 +109,14 @@ export const reasons: ReasonTexts = {
   unknown_account: "Esta cuenta no existe.",
   group_in_itself: "Una cuenta no puede formar parte de su propio grupo.",
   country_format: "País desconocido.",
+  unknown_industry: "Este sector no existe.",
+  industry_archived: "Este sector está archivado, o situado en uno archivado.",
+  industry_in_itself: "Un sector no puede situarse en sí mismo.",
+  too_many_levels: ({ max }) => `El árbol tiene ${max} niveles como máximo.`,
+  industry_exists: ({ name, archived }) =>
+    `El sector «${name}» ya existe en ese lugar.${archived ? " Está archivado: restáurelo." : ""}`,
+  industry_used: "Hay cuentas que usan este sector: archívelo.",
+  industry_not_empty: "Este sector contiene otros: muévalos o elimínelos primero.",
   last_type: "Debe quedar al menos un tipo.",
   type_exists: ({ name, archived }) =>
     `El tipo «${name}» ya existe.${archived ? " Está archivado: restáurelo." : ""}`,

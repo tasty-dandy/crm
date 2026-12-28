@@ -86,7 +86,7 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
           registration_number: null,
           vat_number: null,
           website: null,
-          industry: null,
+          industry_id: null,
           parent_id: null,
           extended: valuesOf(required, extended, schemas),
         });

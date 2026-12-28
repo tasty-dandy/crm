@@ -40,6 +40,14 @@ class Person {
     return this.api("POST", "/accounts", { name, status: "prospect", ...more });
   }
 
+  /** Adds an industry, and returns its id. */
+  async industry(name: string, parent: string | null = null): Promise<string> {
+    const input = { labels: { fr: name }, parent_id: parent };
+    type Row = { id: string; parent_id: string | null; labels: { fr: string } };
+    const all = await this.api<Row[]>("POST", "/accounts/industries", input);
+    return all.find((row) => row.labels.fr === name && row.parent_id === parent)!.id;
+  }
+
   /** Opens a page as this person, already signed in. */
   async open(page: Page, path: string) {
     await page.addInitScript((token) => {

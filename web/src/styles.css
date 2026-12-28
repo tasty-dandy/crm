@@ -117,6 +117,22 @@ a,
   flex: 1 1 200px;
   min-width: 0;
 }
+/* Each level is shifted under the one it is a part of. */
+.tree,
+.tree li {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tree .tree {
+  margin-left: 6px;
+  padding-left: 18px;
+  border-left: 2px solid var(--line);
+}
+.tree .name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .columns {
   display: flex;
   flex-wrap: wrap;
@@ -718,6 +734,8 @@ button.choice {
 .filters > select {
   flex: 0 1 220px;
   width: auto;
+  /* Not as wide as its longest choice. */
+  min-width: 0;
 }
 .search {
   position: relative;

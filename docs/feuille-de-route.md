@@ -130,6 +130,7 @@ Trois niveaux, reliés par un même numéro d'opération :
 | ✅ | **Étape 3 : premiers écrans** | Connexion, liste et fiche des sociétés, historique, réglage des propriétés | Le CRM s'utilise sans passer par l'API |
 | ✅ | **Étape 4 : contacts** | Contacts, liés à plusieurs comptes avec une fonction dans chacun. Le téléphone quitte le compte pour le contact, qui a autant d'e-mails et de téléphones que voulu, chacun avec un type choisi par l'administrateur. L'effacement RGPD viendra plus tard | Un compte affiche ses contacts |
 | ✅ | **Langues** | Écrans en français, anglais, espagnol, allemand et italien. L'administrateur choisit les cultures ouvertes à son entreprise | Chacun lit le CRM dans sa langue |
+| ✅ | **Secteurs d'activité** | Un arbre de secteurs et de sous-secteurs, réglé par l'administrateur, remplace le texte libre. Le filtre sur un secteur trouve aussi ses sous-secteurs | On retrouve tous les comptes d'un secteur |
 | 5 | **Opportunités** | Pipelines, étapes, montants, tableau de suivi | On voit les ventes en cours et leur montant |
 | 6 | **Leads** | Leads, doublons, conversion | Un lead devient société, contact et opportunité en une action |
 | 7 | **Ensuite, selon le besoin** | Activités (appels, rendez-vous, tâches), recherche sur les propriétés, import et export, devis | À décider |
