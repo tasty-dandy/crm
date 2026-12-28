@@ -136,17 +136,22 @@ Trois niveaux, reliés par un même numéro d'opération :
 | ✅ | **Évènements** | Un catalogue de ce qui peut arriver, transmis aux modules sans perte et dans l'ordre, avec sa cause et des rappels à une date | Un module peut réagir à ce qui se passe dans un autre |
 | ✅ | **Une base par entreprise** | Une base système et une base par entreprise. Les propriétés personnalisées deviennent de vraies colonnes. Départ d'une base neuve | Créer une entreprise crée sa base, et la panne de l'une ne gêne pas les autres |
 | ✅ | **Création interrompue** | Le CRM finit seul une création arrêtée en route. Après un échec, la personne réessaie ou abandonne | Un arrêt ou une panne ne laisse ni doublon, ni entreprise à moitié créée |
-| | **Suite** | Limiter le total des connexions, puis des environnements de test (copie, réglages dans git, mise en production) et des serveurs de bases à distance | Un réglage est essayé sur une copie avant d'aller en production |
-| 5 | **Processus** | Un état associé à un objet, que les évènements font évoluer. Moteur : urban-workflow. À cadrer | Une fiche avance toute seule d'une étape à l'autre |
-| 6 | **Opportunités** | Pipelines, étapes, montants, tableau de suivi | On voit les ventes en cours et leur montant |
-| 7 | **Leads** | Leads, doublons, conversion | Un lead devient société, contact et opportunité en une action |
-| 8 | **Ensuite, selon le besoin** | Activités (appels, rendez-vous, tâches), recherche sur les propriétés, import et export, devis | À décider |
+| 5 | **Initialisation d'une société** | Inscription, compte client et ressources, envoi d'e-mails, membres et rôles, mises à jour société par société, limite du total des connexions | Une personne s'inscrit, crée sa société et y fait venir ses collègues, sans aide technique |
+| 6 | **Modules et composants graphiques** | Revoir ce qu'est un module, où on le range et comment il s'ajoute. Une nouvelle société a de base les objets Account, Contact et Address. À cadrer | Un module s'ajoute à une société sans toucher aux autres |
+| 7 | **Environnements** | Copie d'une société, réglages dans git, mise en production | Un réglage est essayé sur une copie avant d'aller en production |
+| 8 | **Personnalisation des objets** | Propriétés, listes et arbres d'un objet, au même endroit | Une société adapte ses fiches sans développement |
+| 9 | **Évènements et suivi** | Les écrans : journal et catalogue des évènements | On voit ce qui s'est passé dans le CRM, et pourquoi |
+| 10 | **Processus** | Un état associé à un objet, que les évènements font évoluer. Moteur : urban-workflow. À cadrer | Une fiche avance toute seule d'une étape à l'autre |
+| 11 | **Opportunities et Cases** | Deux nouveaux modules, qui s'ajoutent à l'existant : ils éprouvent l'étape 6 | On les ajoute à une société sans modifier Account ni Contact |
+| | **Ensuite, selon le besoin** | Leads, activités (appels, rendez-vous, tâches), recherche sur les propriétés, import et export, devis | À décider |
 
 **Pourquoi cet ordre**
 
 - **Le suivi d'abord** : un historique ne se rattrape pas, et chaque table créée ensuite en profitera automatiquement.
 - **Les utilisateurs avant les écrans** : sinon, il faudrait reprendre tous les écrans pour y ajouter la connexion.
-- **Les leads en dernier** : leur conversion crée une société, un contact et une opportunité, qui doivent déjà exister.
+- **Les modules avant les objets suivants** : Opportunities et Cases viennent s'ajouter à l'existant. Il faut donc savoir d'abord comment un module se range et s'intègre.
+- **Les étapes 5 à 11** : ordre choisi le 28 décembre 2026.
+- **Les leads après** : leur conversion crée une société, un contact et une opportunité, qui doivent déjà exister.
 - À partir de l'étape 4, chaque bloc est livré avec ses écrans.
 
 **Décisions pour les écrans (étape 3)**
