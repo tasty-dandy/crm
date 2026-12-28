@@ -2,9 +2,10 @@ import { useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { Address } from "../../api/types/Address.ts";
 import type { AddressInput } from "../../api/types/AddressInput.ts";
+import { useCountries, useCountryName } from "../../core/countries.ts";
+import { countryOptions } from "../../core/countryList.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Button, Dialog, ErrorNote, Select, TextInput } from "../../ui/controls.tsx";
-import { countries, country } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
 import { typeOptions, useTypeNames, useTypes } from "../schemas/typeLists.ts";
 import { ADDRESS_TYPES } from "./kind.ts";
@@ -23,6 +24,7 @@ interface Props {
 export function Addresses({ account, frozen, locked }: Props) {
   const [open, setOpen] = useState<{ address?: Address; removing?: boolean } | null>(null);
   const typeName = useTypeNames(ADDRESS_TYPES);
+  const countryName = useCountryName();
   const close = () => setOpen(null);
   return (
     <section className="card stack">
@@ -49,7 +51,7 @@ export function Addresses({ account, frozen, locked }: Props) {
                   <span>
                     {address.postal_code} {address.city}
                   </span>
-                  {address.country !== homeCountry() && <span>{country(address.country)}</span>}
+                  {address.country !== homeCountry() && <span>{countryName(address.country)}</span>}
                 </span>
               </span>
               {!frozen && (
@@ -105,6 +107,7 @@ function AddressForm({
     line2: address?.line2 ?? "",
     postal_code: address?.postal_code ?? "",
   });
+  const countries = countryOptions(useCountries().data ?? [], draft.country);
   const types = typeOptions(useTypes(ADDRESS_TYPES).data ?? [], address?.kind);
   const kind = draft.kind || (types[0]?.value ?? "");
   const save = useAccountChange(
@@ -156,7 +159,8 @@ function AddressForm({
           label={t.accounts.country}
           value={draft.country}
           onChange={(value) => setDraft({ ...draft, country: value })}
-          options={countries()}
+          options={countries}
+          error={problemOf(save.error, "country")}
         />
         <ErrorNote error={save.error} />
         <div className="row">

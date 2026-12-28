@@ -1,4 +1,5 @@
 import type { Texts } from "../index.ts";
+import { plural } from "../words.ts";
 
 const core: Texts["core"] = {
   tagline: "Your client accounts, all in one place.",
@@ -102,5 +103,16 @@ const core: Texts["core"] = {
   reservedNamesHelp: "No company will be able to take them.",
   newReservedName: "Name to add",
   reservedNameExample: "Example: doc",
+
+  countries: "Countries",
+  countriesHelp: "Common to all companies. Addresses take their country from this list.",
+  searchCountries: "Country, code, culture, language or LCID",
+  countryCount: (count) => plural(count, "country", "countries"),
+  noCountry: "No country matches.",
+  cultures: "Cultures",
+  cultureCount: (count) => plural(count, "culture", "cultures"),
+  noCulture: "None",
+  cultureTag: "Culture",
+  cultureLanguage: "Language",
 };
 export default core;

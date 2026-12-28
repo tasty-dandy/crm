@@ -3,7 +3,6 @@ import { perCulture, t } from "../i18n/index.ts";
 const time = perCulture((of) => new Intl.DateTimeFormat(of, { hour: "2-digit", minute: "2-digit" }));
 const day = perCulture((of) => new Intl.DateTimeFormat(of, { day: "numeric", month: "long" }));
 const dayAndYear = perCulture((of) => new Intl.DateTimeFormat(of, { dateStyle: "long" }));
-const regions = perCulture((of) => new Intl.DisplayNames(of, { type: "region" }));
 const lists = perCulture((of) => new Intl.ListFormat(of));
 
 /** « Aujourd'hui, 09:12 », « 23 décembre, 15:40 »… */
@@ -32,30 +31,3 @@ export function calendarDate(date: string): string {
 export function list(names: string[]): string {
   return lists().format(names);
 }
-
-export function country(code: string): string {
-  try {
-    return regions().of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
-// Regions of the standard that are not countries.
-const NOT_COUNTRIES = new Set("AC CP CQ DG EA EU EZ IC QO TA UN XA XB ZZ".split(" "));
-
-/** Every country, sorted by name. */
-export const countries = perCulture((of) => {
-  const letters = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
-  return letters
-    .flatMap((first) => letters.map((second) => first + second))
-    .filter(
-      (code) =>
-        !NOT_COUNTRIES.has(code) &&
-        country(code) !== code &&
-        // Former codes, such as DD, are replaced by the current one.
-        Intl.getCanonicalLocales(`und-${code}`)[0] === `und-${code}`,
-    )
-    .map((code) => ({ value: code, label: country(code) }))
-    .sort((a, b) => a.label.localeCompare(b.label, of));
-});

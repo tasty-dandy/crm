@@ -2,6 +2,7 @@
 //! the contract every functional module implements to plug into the system.
 
 pub mod auth;
+pub mod countries;
 pub mod culture;
 pub mod db;
 mod error;

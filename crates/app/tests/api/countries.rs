@@ -1,0 +1,77 @@
+//! The reference of countries, and the addresses that use it.
+
+use crm_kernel::culture::Culture;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+use crate::common::{Client, app, client};
+
+#[sqlx::test(migrations = false)]
+async fn countries_have_cultures_and_these_a_language(pool: PgPool) {
+    let anyone = Client {
+        app: app(&pool).await,
+        token: String::new(),
+        tenant: None,
+    };
+    let countries = anyone.ok("GET", "/reference/countries", Value::Null).await;
+    let countries = countries.as_array().unwrap();
+    // The 249 of ISO, and Kosovo.
+    assert_eq!(countries.len(), 250);
+    let find = |iso2| countries.iter().find(|c| c["iso2"] == iso2).unwrap();
+    let swiss = find("CH");
+    assert_eq!(swiss["iso3"], "CHE");
+    assert_eq!(swiss["names"]["de"], "Schweiz");
+    let culture = |country: &Value, tag: &str| {
+        let cultures = country["cultures"].as_array().unwrap();
+        cultures.iter().find(|c| c["tag"] == tag).unwrap().clone()
+    };
+    assert_eq!(
+        culture(swiss, "fr-CH"),
+        json!({ "tag": "fr-CH", "language": "fr", "lcid": 4108 })
+    );
+    assert_eq!(culture(swiss, "de-CH")["lcid"], 2055);
+    assert_eq!(culture(swiss, "gsw-CH")["lcid"], Value::Null);
+    assert_eq!(find("AQ")["cultures"], json!([]));
+
+    let languages = anyone.ok("GET", "/reference/languages", Value::Null).await;
+    let languages = languages.as_array().unwrap();
+    let name = |code| &languages.iter().find(|l| l["code"] == code).unwrap()["names"];
+    for country in countries {
+        for culture in country["cultures"].as_array().unwrap() {
+            for language in ["fr", "en", "es", "de", "it"] {
+                assert!(name(culture["language"].as_str().unwrap())[language].is_string());
+                assert!(country["names"][language].is_string());
+            }
+        }
+    }
+
+    // Those of the screens are among them.
+    for known in Culture::ALL {
+        let country = find(known.tag().split_once('-').unwrap().1);
+        let found = culture(country, known.tag());
+        assert_eq!(found["language"], known.language().code());
+        assert!(found["lcid"].is_number());
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn addresses_are_in_a_known_country(pool: PgPool) {
+    let app = app(&pool).await;
+    let client = client(&pool, &app, "Norélia").await;
+    let id = client.create("Brasserie", None).await;
+    let addresses = format!("/accounts/{id}/addresses");
+    let address = |country: &str| json!({ "kind": "billing", "line1": "1 rue X", "city": "Paris", "country": country });
+
+    for unknown in ["ZZ", "EU", "FRA"] {
+        let (status, body) = client.send("POST", &addresses, address(unknown)).await;
+        assert_eq!(status, 422);
+        let expected =
+            json!({ "code": "invalid", "field": "country", "reason": "unknown_country" });
+        assert_eq!(body["error"], expected);
+    }
+    let kept = client.ok("POST", &addresses, address("xk")).await;
+    assert_eq!(kept["country"], "XK");
+    let path = format!("{addresses}/{}", kept["id"].as_str().unwrap());
+    assert_eq!(client.status("PUT", &path, address("ZZ")).await, 422);
+    assert_eq!(client.status("PUT", &path, address("FR")).await, 200);
+}

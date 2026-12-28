@@ -136,8 +136,12 @@ test("going back in time, archiving and restoring", async ({ page, company }) =>
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Adresse", { exact: true }).fill("3 quai des Brasseurs");
   await dialog.getByLabel("Ville").fill("Nantes");
+  // That of the company, unless another one is chosen.
+  await expect(dialog.getByLabel("Pays")).toHaveValue("FR");
+  await dialog.getByLabel("Pays").selectOption("Suisse");
   await dialog.getByRole("button", { name: "Enregistrer l'adresse" }).click();
   await expect(page.getByText("Facturation, Nantes")).toBeVisible();
+  await expect(page.getByText("Suisse", { exact: true })).toBeVisible();
   await expect(page.getByText("Secteur : Bar → Hôtel")).toBeVisible();
 
   await page.getByRole("link", { name: "Voir la fiche à ce moment" }).last().click();

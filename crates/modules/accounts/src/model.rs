@@ -1,12 +1,10 @@
 use chrono::{DateTime, Utc};
+use crm_kernel::Result;
 use crm_kernel::text::{optional, required};
-use crm_kernel::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
-
-use crate::Reason;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
 #[serde(rename_all = "lowercase")]
@@ -118,23 +116,19 @@ pub struct AddressInput {
     pub line2: Option<String>,
     pub postal_code: Option<String>,
     pub city: String,
-    /// Two-letter ISO 3166 code.
+    /// Two-letter ISO 3166 code, among those of the reference.
     pub country: String,
 }
 
 impl AddressInput {
     pub fn validated(self) -> Result<Self> {
-        let country = required("country", self.country)?.to_ascii_uppercase();
-        if country.len() != 2 || !country.bytes().all(|b| b.is_ascii_uppercase()) {
-            return Err(Error::invalid(Reason::CountryFormat).on("country"));
-        }
         Ok(Self {
             kind: self.kind,
             line1: required("line1", self.line1)?,
             line2: optional("line2", self.line2)?,
             postal_code: optional("postal_code", self.postal_code)?,
             city: required("city", self.city)?,
-            country,
+            country: required("country", self.country)?.to_ascii_uppercase(),
         })
     }
 }

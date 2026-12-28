@@ -18,6 +18,7 @@ import {
 } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
+import { Countries } from "./Countries.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { profileQuery } from "./queries.ts";
 import { ReservedNames, withTyped } from "./ReservedNames.tsx";
@@ -28,17 +29,19 @@ import { usePlace } from "./site.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 
+type Page = "site" | "countries";
+
 /** What concerns the whole CRM. Only at the general address, which always works. */
-export function Administration() {
-  return useToken() ? <SignedIn /> : <AnySignIn />;
+export function Administration({ page }: { page: Page }) {
+  return useToken() ? <SignedIn page={page} /> : <AnySignIn />;
 }
 
-export function ToAdministration() {
+export function ToAdministration({ page }: { page: string }) {
   const { site } = usePlace();
-  return site.general && <Leave origin={site.general} page="/administration" />;
+  return site.general && <Leave origin={site.general} page={`/administration${page}`} />;
 }
 
-function SignedIn() {
+function SignedIn({ page }: { page: Page }) {
   const profile = useQuery(profileQuery);
   if (profile.error && !profile.data) {
     return (
@@ -48,7 +51,7 @@ function SignedIn() {
     );
   }
   if (!profile.data) return null;
-  return profile.data.can_create_tenants ? <Shell profile={profile.data} /> : <Refused />;
+  return profile.data.can_create_tenants ? <Shell profile={profile.data} page={page} /> : <Refused />;
 }
 
 function Refused() {
@@ -63,14 +66,8 @@ function Refused() {
   );
 }
 
-function Shell({ profile: { user } }: { profile: Profile }) {
-  usePageTitle(t.core.siteAddress);
-  const settings = useQuery({
-    queryKey: ["site-settings"],
-    queryFn: () => request<SiteSettings>("GET", "/auth/site/settings"),
-    // Typing would be lost.
-    refetchOnWindowFocus: false,
-  });
+function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
+  const here = (other: Page) => (page === other ? "page" : undefined);
   return (
     <div className="shell">
       <nav aria-label={t.core.administration}>
@@ -81,9 +78,13 @@ function Shell({ profile: { user } }: { profile: Profile }) {
           <span className="grow">{t.core.administration}</span>
         </div>
         <div className="menu">
-          <Link to="/administration" aria-current="page">
+          <Link to="/administration" aria-current={here("site")}>
             <IconTile icon="globe" color="teal" />
             {t.core.siteAddress}
+          </Link>
+          <Link to="/administration/pays" aria-current={here("countries")}>
+            <IconTile icon="pin" color="pink" />
+            {t.core.countries}
           </Link>
         </div>
         <Link className="back" to="/?choix">
@@ -98,21 +99,32 @@ function Shell({ profile: { user } }: { profile: Profile }) {
           </span>
         </div>
       </nav>
-      <main>
-        <div className="stack">
-          <div className="page-title">
-            <IconTile icon="globe" color="teal" size="large" />
-            <h1>{t.core.siteAddress}</h1>
-          </div>
-          {settings.data ? (
-            <SiteForm saved={settings.data} />
-          ) : settings.error ? (
-            <LoadFailure error={settings.error} retry={() => void settings.refetch()} />
-          ) : (
-            <Loading />
-          )}
-        </div>
-      </main>
+      <main>{page === "site" ? <SiteAddress /> : <Countries />}</main>
+    </div>
+  );
+}
+
+function SiteAddress() {
+  usePageTitle(t.core.siteAddress);
+  const settings = useQuery({
+    queryKey: ["site-settings"],
+    queryFn: () => request<SiteSettings>("GET", "/auth/site/settings"),
+    // Typing would be lost.
+    refetchOnWindowFocus: false,
+  });
+  return (
+    <div className="stack">
+      <div className="page-title">
+        <IconTile icon="globe" color="teal" size="large" />
+        <h1>{t.core.siteAddress}</h1>
+      </div>
+      {settings.data ? (
+        <SiteForm saved={settings.data} />
+      ) : settings.error ? (
+        <LoadFailure error={settings.error} retry={() => void settings.refetch()} />
+      ) : (
+        <Loading />
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ mod accounts;
 mod address_types;
 mod common;
 mod contacts;
+mod countries;
 mod cultures;
 mod history;
 mod industries;

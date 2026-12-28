@@ -792,6 +792,17 @@ tbody tr:last-child > * {
   border-radius: 16px;
   overflow-x: auto;
 }
+summary {
+  color: var(--blue);
+  cursor: pointer;
+}
+details[open] > summary {
+  margin-bottom: 10px;
+}
+/* The rest of the line stays next to the title of what is open. */
+tr:has(> td > details[open]) > * {
+  vertical-align: top;
+}
 .identity {
   display: flex;
   align-items: center;
@@ -1050,6 +1061,9 @@ dialog::backdrop {
     gap: 8px 14px;
     padding: 14px 16px;
     border-bottom: 1px solid var(--line);
+  }
+  .table-card tr:has(> td > details[open]) {
+    align-items: flex-start;
   }
   .table-card tr:last-child {
     border-bottom: 0;

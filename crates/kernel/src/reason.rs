@@ -50,6 +50,7 @@ pub enum Reason {
     SlugFormat,
     CultureRequired,
     ClosedCulture,
+    UnknownCountry,
 
     AlreadyInstalled,
     PasswordLength {

@@ -5,7 +5,7 @@ use axum::{Router, middleware};
 use sqlx::PgPool;
 
 use crate::auth::{self, Oidc};
-use crate::{Db, Migration, Permission, http::Json, migrate};
+use crate::{Db, Migration, Permission, countries, http::Json, migrate};
 
 /// A functional block of the system. A module owns the database schema that
 /// bears its name and is served under `/api/<name>`.
@@ -33,12 +33,13 @@ pub trait Module: Send + Sync {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 8] = [
+const RESERVED: [&str; 9] = [
     "auth",
     "kernel",
     "modules",
     "permissions",
     "public",
+    "reference",
     "roles",
     "tenant",
     "users",
@@ -183,6 +184,7 @@ impl Registry {
             .route("/health", get(health))
             .nest("/api", api)
             .with_state(db.clone())
+            .nest("/api/reference", countries::routes(db.clone()))
             .nest(
                 "/api/auth",
                 auth::sign_in_routes(db.clone(), oidc).merge(auth::setup_routes(db)),

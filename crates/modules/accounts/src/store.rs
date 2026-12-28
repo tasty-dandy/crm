@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
+use crm_kernel::{Error, Reason as Common, Result, TenantTx, countries, events, history};
 use serde::Deserialize;
 use serde_json::Map;
 use uuid::Uuid;
@@ -295,6 +295,7 @@ pub async fn add_address(
     let input = input.validated()?;
     get(tx, account_id).await?;
     ADDRESS_TYPES.check(tx, &input.kind, None).await?;
+    countries::check(tx, "country", &input.country).await?;
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.addresses
              (id, account_id, kind, line1, line2, postal_code, city, country)
@@ -330,6 +331,7 @@ pub async fn update_address(
     .await?
     .ok_or(Error::NotFound)?;
     ADDRESS_TYPES.check(tx, &input.kind, Some(&current)).await?;
+    countries::check(tx, "country", &input.country).await?;
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.addresses
          SET kind = $3, line1 = $4, line2 = $5, postal_code = $6, city = $7, country = $8

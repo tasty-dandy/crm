@@ -136,6 +136,21 @@ Les écrans existent en français, anglais, espagnol, allemand et italien, avec 
 - **Les noms créés par l'entreprise** (propriétés, choix, types d'adresse, d'e-mail et de téléphone, secteurs d'activité) ont un nom par langue : `{ "labels": { "fr": "Effectif", "en": "Headcount" } }`. Seul celui de la langue de référence est obligatoire : il remplace les autres quand ils manquent.
 - **Le serveur n'écrit aucun texte.** Une erreur est un code, avec au besoin une raison et le champ en cause : `{ "error": { "code": "invalid", "field": "name", "reason": "required" } }`. L'écran la traduit.
 
+## Pays, cultures et langues
+
+Un référentiel commun à toutes les entreprises, livré avec le programme et que personne ne modifie : `kernel.countries`, `kernel.cultures`, `kernel.languages`.
+
+- **Un pays** a ses codes ISO2 et ISO3 et ses cultures. Il y en a 250 : ceux de la norme ISO 3166-1, et le Kosovo.
+- **Une culture** relie un pays et une langue : `fr-CH` est le français de Suisse. C'est elle qui porte le LCID de Microsoft, car un pays en a autant que de langues. Toutes n'en ont pas reçu un.
+- **L'adresse d'un compte** n'accepte qu'un pays de cette liste.
+- **Les 13 cultures des écrans** en font partie. Les autres n'ont pas de traduction : une entreprise ne peut pas les ouvrir.
+- **Mettre à jour** : `crates/kernel/reference/countries.mjs` écrit les données, à placer dans une nouvelle migration.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/reference/countries` | Pays et leurs cultures, sans jeton : `iso2`, `iso3`, `names`, `cultures` (`tag`, `language`, `lcid`) |
+| `GET /api/reference/languages` | Langues, sans jeton : `code`, `names` |
+
 ## API
 
 | Appel | Effet |

@@ -10,7 +10,6 @@ pub enum Reason {
     /// Also when a contact is linked to an account.
     UnknownAccount,
     GroupInItself,
-    CountryFormat,
 
     UnknownIndustry,
     IndustryArchived,
