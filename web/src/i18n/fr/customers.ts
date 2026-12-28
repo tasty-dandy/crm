@@ -26,6 +26,21 @@ export default {
   moved: "Ses entreprises actuelles restent sur leur serveur. Seules les prochaines iront sur celui-ci.",
   allocated: (size: string) => `${size} attribués à des comptes clients`,
   inUse: "Ce serveur est attribué à des comptes clients : il ne peut pas être retiré.",
+  levels: { soon_full: "Bientôt plein", full: "Espace plein", blocked: "Saisie bloquée" },
+  addSpace: "Ajouter de l'espace",
+  addSpaceTo: (name: string) => `Ajouter de l'espace à ${name}`,
+  warnings: {
+    soon_full: "L'espace est bientôt plein.",
+    full: "L'espace est plein.",
+    blocked: "La saisie est bloquée.",
+    soonHelp: "Demandez plus d'espace avant d'atteindre la limite.",
+    fullHelp: (limit: string) =>
+      `À ${limit}, plus personne ne pourra enregistrer. Vous ne pouvez plus créer d'entreprise.`,
+    blockedHelp:
+      "Vos équipes peuvent consulter et supprimer, mais plus rien enregistrer, jusqu'à ce qu'un administrateur du CRM ajoute de l'espace.",
+    blockedForMembers:
+      "L'espace de votre entreprise est plein. Vous pouvez consulter et supprimer, mais plus rien ajouter ni modifier. Prévenez l'administrateur de votre entreprise.",
+  },
   mine: {
     tenants: "Entreprises",
     countOf: (count: number, max: number | null) =>

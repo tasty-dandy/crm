@@ -5,9 +5,11 @@ import { LinkButton, LoadFailure, Loading, usePageTitle } from "../ui/controls.t
 import { moment, size } from "../ui/format.ts";
 import { IconTile } from "../ui/tiles.tsx";
 import { CUSTOMERS_PAGE, customersQuery } from "./customers.ts";
+import { Gauge } from "./Servers.tsx";
 import { GIGABYTE } from "./servers.ts";
+import { LEVEL_CHIPS } from "./SpaceNote.tsx";
 
-/** Customer accounts. Those that wait for resources come first. */
+/** Customer accounts. Those that wait for resources come first, then those that lack space. */
 export function Customers() {
   usePageTitle(t.customers.title);
   const customers = useQuery(customersQuery);
@@ -40,7 +42,9 @@ export function Customers() {
 }
 
 function Summary({ customer }: { customer: CustomerAccount }) {
-  const { resources, tenants, used } = customer;
+  const { resources, tenants, used, space_level: level } = customer;
+  const space = resources && resources.space_gb !== null && resources.space_gb * GIGABYTE;
+  const lacking = level === "full" || level === "blocked";
   const page = `${CUSTOMERS_PAGE}/${customer.id}`;
   return (
     <>
@@ -55,10 +59,13 @@ function Summary({ customer }: { customer: CustomerAccount }) {
           <span>
             {used === null
               ? t.customers.unknownUse
-              : resources.space_gb === null
-                ? t.servers.used(size(used))
-                : t.customers.spaceOf(size(used), size(resources.space_gb * GIGABYTE))}
+              : space
+                ? t.customers.spaceOf(size(used), size(space))
+                : t.servers.used(size(used))}
           </span>
+          {space && used !== null && (
+            <Gauge used={used} space={space} look={lacking ? "grave" : level ? "full" : ""} />
+          )}
         </span>
       ) : (
         <span>
@@ -66,9 +73,20 @@ function Summary({ customer }: { customer: CustomerAccount }) {
         </span>
       )}
       {resources ? (
-        <LinkButton to={page} aria-label={t.common.editThis(customer.name)}>
-          {t.common.edit}
-        </LinkButton>
+        <span className="lines">
+          {level && (
+            <span className={`chip ${LEVEL_CHIPS[level]}`}>{t.customers.levels[level]}</span>
+          )}
+          {lacking ? (
+            <LinkButton primary to={page} aria-label={t.customers.addSpaceTo(customer.name)}>
+              {t.customers.addSpace}
+            </LinkButton>
+          ) : (
+            <LinkButton to={page} aria-label={t.common.editThis(customer.name)}>
+              {t.common.edit}
+            </LinkButton>
+          )}
+        </span>
       ) : (
         <LinkButton primary to={page}>
           {t.customers.allocate}

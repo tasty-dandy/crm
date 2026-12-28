@@ -22,6 +22,7 @@ mod setup;
 mod sign_in;
 mod sign_up;
 mod site;
+mod space;
 mod tenant;
 mod tenant_database;
 
@@ -42,6 +43,7 @@ pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;
 pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};
+pub use space::{keep_measuring, measure_tenants};
 
 use sha2::{Digest, Sha256};
 

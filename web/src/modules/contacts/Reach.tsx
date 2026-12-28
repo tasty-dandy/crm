@@ -82,6 +82,7 @@ export function Reaches({
                 {!frozen && (
                   <span className="actions">
                     <Button
+                      writes
                       aria-label={t.common.editThis(reach.value)}
                       locked={locked}
                       onClick={() => setOpen({ channel, reach })}
@@ -105,7 +106,7 @@ export function Reaches({
       {!frozen && (
         <div className="row">
           {CHANNELS.map((channel) => (
-            <Button key={channel.name} locked={locked} onClick={() => setOpen({ channel })}>
+            <Button writes key={channel.name} locked={locked} onClick={() => setOpen({ channel })}>
               {channel.texts.add}
             </Button>
           ))}

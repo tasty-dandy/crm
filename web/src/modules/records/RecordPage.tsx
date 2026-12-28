@@ -122,6 +122,7 @@ export function RecordNotices({
             <strong>{kind.texts.archived}</strong> {t.records.outOfList}
           </span>
           <Button
+            writes
             locked={!mayArchive}
             busy={archiving.isPending}
             onClick={() => state.archive(false)}
@@ -161,13 +162,14 @@ export function RecordActions({
   return (
     <div className="row">
       <Button
+        writes
         locked={!state.mayArchive}
         busy={state.archiving.isPending}
         onClick={() => state.archive(true)}
       >
         {t.common.archive}
       </Button>
-      <LinkButton to={path(`${kind.path}/${id}/modifier`)} locked={state.locked}>
+      <LinkButton writes to={path(`${kind.path}/${id}/modifier`)} locked={state.locked}>
         {t.common.edit}
       </LinkButton>
     </div>

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import type { Profile } from "../api/types/Profile.ts";
 import { t } from "../i18n/index.ts";
+import { size } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../ui/tiles.tsx";
 import { accessQuery } from "./queries.ts";
@@ -15,11 +16,21 @@ function Role({ tenant }: { tenant: string }) {
   return <span className="muted">{error ? t.core.outOfReach : "\u00a0"}</span>;
 }
 
+const weight = (bytes: number | null | undefined) =>
+  typeof bytes === "number" && <span className="muted">{size(bytes)}</span>;
+
 export const goesOn = (profile: Profile | undefined) =>
   profile?.creations.find((tenant) => !tenant.failure);
 
 /** Those that the person may enter, then those that they are creating. */
-export function TenantList({ profile }: { profile: Profile }) {
+export function TenantList({
+  profile,
+  sizes,
+}: {
+  profile: Profile;
+  /** In bytes, for those that are known. */
+  sizes?: Map<string, number | null>;
+}) {
   const inProgress = goesOn(profile);
   return (
     <>
@@ -33,6 +44,7 @@ export function TenantList({ profile }: { profile: Profile }) {
                 <strong>{tenant.name}</strong>
                 <Role tenant={tenant.id} />
               </span>
+              {weight(sizes?.get(tenant.id))}
               <Icon name="right" />
             </Link>
           </li>

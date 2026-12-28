@@ -144,6 +144,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
           )}
           {!frozen && account.status !== "customer" && (
             <Button
+              writes
               primary
               locked={locked}
               busy={save.isPending}
@@ -167,7 +168,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
                   t.accounts.customerAgain(account.name)
                 )}
               </span>
-              <Button busy={save.isPending} onClick={() => changeStatus(statusBefore, true)}>
+              <Button writes busy={save.isPending} onClick={() => changeStatus(statusBefore, true)}>
                 {t.common.cancel}
               </Button>
             </output>

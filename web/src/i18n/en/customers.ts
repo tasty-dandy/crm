@@ -27,6 +27,21 @@ const customers: Texts["customers"] = {
   moved: "Its current companies stay on their server. Only the next ones will go to this one.",
   allocated: (size) => `${size} given to customer accounts`,
   inUse: "This server is given to customer accounts: it cannot be removed.",
+  levels: { soon_full: "Almost full", full: "Out of space", blocked: "Entries blocked" },
+  addSpace: "Add space",
+  addSpaceTo: (name) => `Add space to ${name}`,
+  warnings: {
+    soon_full: "The space is almost full.",
+    full: "The space is full.",
+    blocked: "Entries are blocked.",
+    soonHelp: "Ask for more space before you reach the limit.",
+    fullHelp: (limit) =>
+      `At ${limit}, nobody will be able to save anything. You can no longer create companies.`,
+    blockedHelp:
+      "Your teams can view and delete, but no longer save anything, until an administrator of the CRM adds space.",
+    blockedForMembers:
+      "Your company has run out of space. You can view and delete, but no longer add or change anything. Tell the administrator of your company.",
+  },
   mine: {
     tenants: "Companies",
     countOf: (count, max) =>

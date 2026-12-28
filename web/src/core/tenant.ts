@@ -1,5 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { request } from "../api/client.ts";
+import { ApiError } from "../api/error.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import type { User } from "../api/types/User.ts";
 import { t } from "../i18n/index.ts";
@@ -28,12 +30,23 @@ export function useTenant() {
   const context = useContext(CurrentTenant);
   if (!context) throw new Error("useTenant is only available inside a tenant");
   const { tenant, user, base } = context;
+  const queryClient = useQueryClient();
+  async function api<T>(method: string, path: string, body?: unknown) {
+    try {
+      return await request<T>(method, path, { body, tenant: tenant.id });
+    } catch (error) {
+      // The space was filled meanwhile: every screen must tell it.
+      if (error instanceof ApiError && error.reason?.reason === "entry_blocked") {
+        void queryClient.invalidateQueries({ queryKey: ["access", tenant.id] });
+      }
+      throw error;
+    }
+  }
   return {
     tenant,
     user,
     can: (permission: string) => isAllowed(tenant, permission),
     path: (path: string) => `${base}/${path}`,
-    api: <T>(method: string, path: string, body?: unknown) =>
-      request<T>(method, path, { body, tenant: tenant.id }),
+    api,
   };
 }

@@ -10,7 +10,7 @@ function crm(...args: string[]): string {
   return execFileSync(PROGRAM, args, { env, encoding: "utf8" });
 }
 
-function psql(url: string, sql: string): string {
+export function psql(url: string, sql: string): string {
   const options = ["-qtA", "-v", "ON_ERROR_STOP=1", "-c", sql];
   return execFileSync("psql", [url, ...options], { encoding: "utf8" }).trim();
 }

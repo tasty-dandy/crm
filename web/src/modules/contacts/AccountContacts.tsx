@@ -34,7 +34,7 @@ function Contacts({ id, name, frozen }: SectionProps) {
       <div className="row apart">
         <h2>{tableName(CONTACTS.name)}</h2>
         {!frozen && (
-          <Button locked={locked} onClick={() => setOpen("add")}>
+          <Button writes locked={locked} onClick={() => setOpen("add")}>
             {t.contacts.addContact}
           </Button>
         )}

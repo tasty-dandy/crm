@@ -457,6 +457,20 @@ legend {
   background: #fbefe8;
   color: #7a2e0e;
 }
+.banner.grave {
+  background: #fde2e0;
+  color: #8a1c13;
+}
+.banner.stop {
+  background: #b42318;
+  color: #fff;
+}
+.banner.stop a {
+  color: inherit;
+}
+.shell > main > .banner {
+  margin-bottom: 24px;
+}
 .banner ul {
   padding: 4px 0;
 }
@@ -545,12 +559,24 @@ legend {
   color: #4a5369;
 }
 
+.chip.grave {
+  background: #fde2e0;
+  color: #8a1c13;
+}
+.chip.stop {
+  background: #b42318;
+  color: #fff;
+}
+
 /* How full a disk is */
 .gauge {
   height: 10px;
   border-radius: 5px;
   background: #e6e9f1;
   overflow: hidden;
+}
+.lines > .gauge {
+  margin-top: 6px;
 }
 .gauge > span {
   display: block;
@@ -559,6 +585,9 @@ legend {
 }
 .gauge.full > span {
   background: var(--orange);
+}
+.gauge.grave > span {
+  background: #b42318;
 }
 .server {
   display: flex;

@@ -63,7 +63,7 @@ function FailedReaction({ failure }: { failure: EventFailure }) {
             {failure.waiting > 0 && ` · ${t.core.waitingBehind(failure.waiting)}`}
           </small>
         </div>
-        <Button busy={retry.isPending} onClick={() => retry.mutate()}>
+        <Button writes busy={retry.isPending} onClick={() => retry.mutate()}>
           {t.core.tryAgain}
         </Button>
       </div>

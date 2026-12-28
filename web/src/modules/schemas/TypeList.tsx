@@ -83,6 +83,7 @@ function Types({ list, types }: { list: TypeListKind; types: RecordType[] }) {
             <strong>{named(type.labels)}</strong>
             <span className="actions">
               <Button
+                writes
                 className="square"
                 aria-label={t.common.moveUp(named(type.labels))}
                 locked={locked}
@@ -93,6 +94,7 @@ function Types({ list, types }: { list: TypeListKind; types: RecordType[] }) {
                 <Icon name="arrowUp" />
               </Button>
               <Button
+                writes
                 className="square"
                 aria-label={t.common.moveDown(named(type.labels))}
                 locked={locked}
@@ -103,6 +105,7 @@ function Types({ list, types }: { list: TypeListKind; types: RecordType[] }) {
                 <Icon name="arrowDown" />
               </Button>
               <Button
+                writes
                 aria-label={t.common.editThis(named(type.labels))}
                 locked={locked}
                 onClick={() => setOpen({ type, deleting: false })}
@@ -111,6 +114,7 @@ function Types({ list, types }: { list: TypeListKind; types: RecordType[] }) {
               </Button>
               {type.used ? (
                 <Button
+                  writes
                   aria-label={t.common.archiveThis(named(type.labels))}
                   locked={locked}
                   idle={last}
@@ -138,6 +142,7 @@ function Types({ list, types }: { list: TypeListKind; types: RecordType[] }) {
                 <span>{named(type.labels)}</span>
                 <span className="actions">
                   <Button
+                    writes
                     aria-label={t.common.restoreThis(named(type.labels))}
                     locked={locked}
                     busy={change.isPending}

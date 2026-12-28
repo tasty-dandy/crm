@@ -5,6 +5,7 @@ import { request } from "../api/client.ts";
 import type { Customer } from "../api/types/Customer.ts";
 import type { CustomerUse } from "../api/types/CustomerUse.ts";
 import type { Profile } from "../api/types/Profile.ts";
+import type { SpaceLevel } from "../api/types/SpaceLevel.ts";
 import { t } from "../i18n/index.ts";
 import { Button, LinkButton, usePageTitle } from "../ui/controls.tsx";
 import { size } from "../ui/format.ts";
@@ -12,14 +13,24 @@ import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
 import { CUSTOMERS_PAGE } from "./customers.ts";
 import { NewTenant } from "./NewTenant.tsx";
+import { Gauge } from "./Servers.tsx";
 import { GIGABYTE } from "./servers.ts";
 import { SignOutButton } from "./SignOutButton.tsx";
+import { LEVEL_LOOKS, spaceHelp } from "./SpaceNote.tsx";
 import { TenantList } from "./TenantList.tsx";
 
 /** What a customer account has, and its tenants, for whoever administers it. */
 export function MyTenants({ profile, customer }: { profile: Profile; customer: Customer }) {
   usePageTitle(t.core.myTenants);
   const { user, tenants, creations, administers_crm } = profile;
+  const use = useQuery({
+    // Changes with each tenant.
+    queryKey: ["customer-use", customer.id, customer.tenants],
+    queryFn: () => request<CustomerUse>("GET", `/auth/customers/${customer.id}/use`),
+    enabled: customer.limits !== null,
+  });
+  const level = use.data ? use.data.level : customer.space_level;
+  const sizes = new Map(use.data?.tenants.map(({ id, used }) => [id, used]));
   return (
     <div className="shell">
       <nav aria-label={t.core.mainMenu}>
@@ -55,15 +66,29 @@ export function MyTenants({ profile, customer }: { profile: Profile; customer: C
             <IconTile icon="building" color="purple" size="large" />
             <h1>{t.core.myTenants}</h1>
           </div>
+          {level && (
+            <output className={`banner ${LEVEL_LOOKS[level]}`}>
+              <span>
+                <strong>{t.customers.warnings[level]}</strong>{" "}
+                {spaceHelp(level, customer.limits?.space_gb ?? null)}
+              </span>
+            </output>
+          )}
           {customer.limits ? (
-            <Resources customer={customer} limits={customer.limits} />
+            <Resources
+              customer={customer}
+              limits={customer.limits}
+              used={use.data?.used ?? null}
+              level={level}
+              waiting={use.isPending}
+            />
           ) : (
             <section className="card stack tight">
               <Waiting customer={customer} administrator={administers_crm} />
             </section>
           )}
-          {tenants.length + creations.length > 0 && <TenantList profile={profile} />}
-          {customer.limits && <Creation profile={profile} customer={customer} />}
+          {tenants.length + creations.length > 0 && <TenantList profile={profile} sizes={sizes} />}
+          {customer.limits && (!level || level === "soon_full") && <Creation profile={profile} customer={customer} />}
         </div>
       </main>
     </div>
@@ -102,15 +127,21 @@ export function Waiting({
 
 type Limits = NonNullable<Customer["limits"]>;
 
-function Resources({ customer, limits }: { customer: Customer; limits: Limits }) {
+function Resources({
+  customer,
+  limits,
+  used,
+  level,
+  waiting,
+}: {
+  customer: Customer;
+  limits: Limits;
+  used: number | null;
+  level: SpaceLevel | null;
+  waiting: boolean;
+}) {
   const texts = t.customers.mine;
-  const use = useQuery({
-    // Changes with each tenant.
-    queryKey: ["customer-use", customer.id, customer.tenants],
-    queryFn: () => request<CustomerUse>("GET", `/auth/customers/${customer.id}/use`),
-    enabled: limits.space_gb !== null,
-  });
-  const left = (space: number, used: number) => size(Math.max(0, space * GIGABYTE - used));
+  const space = limits.space_gb === null ? null : limits.space_gb * GIGABYTE;
   return (
     <dl className="halves">
       <div className="card lines">
@@ -123,16 +154,19 @@ function Resources({ customer, limits }: { customer: Customer; limits: Limits })
         <dt className="muted">{texts.space}</dt>
         <dd>
           <strong>
-            {limits.space_gb === null
+            {space === null
               ? t.customers.unlimited
-              : use.data
-                ? use.data.used === null
+              : waiting
+                ? "\u00a0"
+                : used === null
                   ? t.customers.unknownUse
-                  : texts.free(left(limits.space_gb, use.data.used))
-                : use.error
-                  ? t.customers.unknownUse
-                  : "\u00a0"}
+                  : level
+                    ? t.customers.spaceOf(size(used), size(space))
+                    : texts.free(size(space - used))}
           </strong>
+          {level && space !== null && used !== null && (
+            <Gauge used={used} space={space} look={level === "soon_full" ? "full" : "grave"} />
+          )}
         </dd>
       </div>
     </dl>

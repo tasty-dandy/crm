@@ -1,7 +1,9 @@
 import {
   type ButtonHTMLAttributes,
+  createContext,
   type InputHTMLAttributes,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -15,10 +17,30 @@ import { Icon } from "./Icon.tsx";
 /** Id of the text explaining why some buttons are greyed. */
 export const LOCK_NOTE = "droits";
 
+/** Id of the text telling that nothing can be added or changed for now. */
+export const ENTRY_NOTE = "saisie";
+
+/** Whether nothing can be added or changed for now, whatever the rights. */
+export const EntryBlocked = createContext(false);
+
 interface Look {
   primary?: boolean;
   /** Shown, but the person may not use it. The page explains why. */
   locked?: boolean;
+}
+
+interface Purpose {
+  /**
+   * Adds or changes something in the tenant, or leads there: greyed when
+   * entries are blocked. Always so for a button that submits a form.
+   */
+  writes?: boolean;
+}
+
+/** Id of the text that explains why it is greyed. */
+function useLock(locked: boolean | undefined, writes: boolean | undefined) {
+  const blocked = useContext(EntryBlocked);
+  return locked ? LOCK_NOTE : blocked && writes ? ENTRY_NOTE : undefined;
 }
 
 function look({ primary, locked }: Look) {
@@ -26,22 +48,33 @@ function look({ primary, locked }: Look) {
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
-  Look & {
+  Look &
+  Purpose & {
     busy?: boolean;
     /** Has nothing to do for now. Keeps the focus, unlike `disabled`. */
     idle?: boolean;
   };
 
-export function Button({ primary, locked, busy, idle, onClick, className, ...rest }: ButtonProps) {
-  const inactive = locked || busy || idle;
+export function Button({
+  primary,
+  locked,
+  writes,
+  busy,
+  idle,
+  onClick,
+  className,
+  ...rest
+}: ButtonProps) {
+  const lock = useLock(locked, writes || rest.type === "submit");
+  const inactive = lock || busy || idle;
   return (
     <button
       type="button"
       {...rest}
-      className={`${look({ primary, locked: locked || idle })} ${className ?? ""}`}
-      aria-disabled={inactive || undefined}
+      className={`${look({ primary, locked: Boolean(lock) || idle })} ${className ?? ""}`}
+      aria-disabled={inactive ? true : undefined}
       aria-busy={busy || undefined}
-      aria-describedby={locked ? LOCK_NOTE : undefined}
+      aria-describedby={lock}
       onClick={(event) => {
         if (inactive) event.preventDefault();
         else onClick?.(event);
@@ -54,9 +87,16 @@ export function LinkButton({
   to,
   children,
   "aria-label": label,
+  writes,
   ...props
-}: Look & { to: string; children: ReactNode; "aria-label"?: string }) {
-  if (props.locked) return <Button locked>{children}</Button>;
+}: Look & Purpose & { to: string; children: ReactNode; "aria-label"?: string }) {
+  if (useLock(props.locked, writes)) {
+    return (
+      <Button locked={props.locked} writes={writes} aria-label={label}>
+        {children}
+      </Button>
+    );
+  }
   return (
     <Link className={look(props)} to={to} aria-label={label}>
       {children}

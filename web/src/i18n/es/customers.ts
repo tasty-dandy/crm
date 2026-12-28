@@ -27,6 +27,21 @@ const customers: Texts["customers"] = {
   moved: "Sus empresas actuales se quedan en su servidor. Solo las próximas irán a este.",
   allocated: (size) => `${size} asignados a cuentas de cliente`,
   inUse: "Este servidor está asignado a cuentas de cliente: no se puede quitar.",
+  levels: { soon_full: "Casi lleno", full: "Espacio lleno", blocked: "Registro bloqueado" },
+  addSpace: "Añadir espacio",
+  addSpaceTo: (name) => `Añadir espacio a ${name}`,
+  warnings: {
+    soon_full: "El espacio está casi lleno.",
+    full: "El espacio está lleno.",
+    blocked: "El registro de datos está bloqueado.",
+    soonHelp: "Pida más espacio antes de alcanzar el límite.",
+    fullHelp: (limit) =>
+      `A partir de ${limit}, nadie podrá guardar nada. Ya no puede crear empresas.`,
+    blockedHelp:
+      "Sus equipos pueden consultar y eliminar, pero no guardar nada, hasta que un administrador del CRM añada espacio.",
+    blockedForMembers:
+      "El espacio de su empresa está lleno. Puede consultar y eliminar, pero no añadir ni modificar nada. Avise al administrador de su empresa.",
+  },
   mine: {
     tenants: "Empresas",
     countOf: (count, max) =>

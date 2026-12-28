@@ -38,8 +38,9 @@ export function NewTenant({ customer, known, onCancel, onUnfinished }: Props) {
       else onUnfinished();
     },
     onError: async (error) => {
-      // The last place was taken meanwhile: the profile tells it.
+      // The last place, or the space, was taken meanwhile: these tell it.
       if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ["customer-use", customer] });
         await queryClient.invalidateQueries({ queryKey: profileQuery.queryKey });
       }
     },

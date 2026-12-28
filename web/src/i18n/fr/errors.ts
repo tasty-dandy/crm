@@ -71,6 +71,8 @@ export const reasons: ReasonTexts = {
   customer_exists: "Vous avez déjà un compte client.",
   no_resources: "Votre compte client n'a pas encore de ressources. L'administrateur du CRM doit lui en attribuer.",
   tenant_limit_reached: ({ max }) => `Votre compte client a atteint sa limite : ${plural(max, "entreprise", "entreprises")}.`,
+  space_full: "Votre compte client n'a plus d'espace pour une nouvelle entreprise. Demandez-en à l'administrateur du CRM.",
+  entry_blocked: "La saisie est bloquée : l'espace de l'entreprise est plein. Vous pouvez encore consulter et supprimer.",
   providers_disabled: "La connexion par un autre service n'est pas activée sur ce CRM.",
   unknown_provider: "Ce service de connexion n'existe pas ou n'est plus actif.",
   provider_name_taken: "Un service de connexion porte déjà ce nom.",
