@@ -298,8 +298,8 @@ struct Unfinished {
 
 async fn find(db: &Db, id: Uuid) -> Result<Option<Unfinished>> {
     Ok(sqlx::query_as(
-        "SELECT t.id, t.name, s.host, s.port, t.database_name AS database, c.culture,
-                c.founder_id, c.failure
+        "SELECT t.id, t.name, t.server_id, s.host, s.port, s.username, s.password,
+                t.database_name AS database, c.culture, c.founder_id, c.failure
          FROM system.creations c
              JOIN system.tenants t ON t.id = c.tenant_id
              JOIN system.servers s ON s.id = t.server_id
@@ -377,7 +377,7 @@ impl Unfinished {
             tx.commit().await?;
         }
         self.reach(db).await?;
-        let pool = db.connect(&self.address);
+        let pool = db.connect(&self.address)?;
         let filled = self.fill(db, &context, &pool).await;
         pool.close().await;
         filled?;
@@ -400,7 +400,7 @@ impl Unfinished {
 
     /// A pool tries for long, and does not tell what prevents it.
     async fn reach(&self, db: &Db) -> Result<()> {
-        let options = db.options(&self.address);
+        let options = db.options(&self.address)?;
         let connection = tokio::time::timeout(ANSWER, PgConnection::connect_with(&options))
             .await
             .map_err(|_| Error::Unavailable)??;

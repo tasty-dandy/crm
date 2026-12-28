@@ -545,6 +545,54 @@ legend {
   color: #4a5369;
 }
 
+/* How full a disk is */
+.gauge {
+  height: 10px;
+  border-radius: 5px;
+  background: #e6e9f1;
+  overflow: hidden;
+}
+.gauge > span {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+}
+.gauge.full > span {
+  background: var(--orange);
+}
+.server {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+}
+.server > :nth-child(1),
+.server > :nth-child(2) {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.server > .lines:last-child {
+  align-items: flex-end;
+  gap: 12px;
+}
+.address-row {
+  display: flex;
+  gap: 12px;
+}
+.address-row > .port {
+  flex: 0 1 110px;
+}
+.databases > li {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.checks > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* Signing in */
 .entrance {
   display: flex;

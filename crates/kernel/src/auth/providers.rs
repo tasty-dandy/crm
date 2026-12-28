@@ -38,7 +38,7 @@ pub async fn find(tx: &mut SystemTx, service: &Service, id: Uuid) -> Result<Prov
         id,
         issuer,
         client_id,
-        client_secret: service.decrypt(id, &secret)?,
+        client_secret: service.secret_key.decrypt(id, &secret)?,
     })
 }
 
@@ -203,7 +203,7 @@ async fn store_secret(
          ON CONFLICT (provider_id) DO UPDATE SET client_secret = EXCLUDED.client_secret",
     )
     .bind(provider_id)
-    .bind(service.encrypt(provider_id, secret)?)
+    .bind(service.secret_key.encrypt(provider_id, secret)?)
     .execute(tx.conn())
     .await?;
     Ok(())

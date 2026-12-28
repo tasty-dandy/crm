@@ -9,8 +9,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chacha20poly1305::aead::{Aead, Generate, KeyInit, Payload};
-use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use openidconnect::core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata};
 use openidconnect::reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use openidconnect::url::{Host, Url};
@@ -22,6 +20,7 @@ use openidconnect::{
 use uuid::Uuid;
 
 use super::site::GeneralAddress;
+use crate::secrets::SecretKey;
 use crate::{Error, Reason, Result};
 
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
@@ -30,8 +29,8 @@ const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 pub struct OidcConfig {
     /// Address of the application, where providers send people back.
     pub public_url: String,
-    /// 32 bytes in hexadecimal, encrypting the secrets of the providers.
-    pub secret_key: String,
+    /// Encrypts the secrets of the providers.
+    pub secret_key: SecretKey,
     /// Allows providers on the internal network, or on this machine. Any
     /// tenant administrator can then make the server contact them.
     pub allow_private_network: bool,
@@ -41,8 +40,6 @@ pub struct OidcConfig {
 pub enum OidcConfigError {
     #[error("invalid public URL: https is required, except on this machine")]
     PublicUrl,
-    #[error("invalid secret key: 64 hexadecimal characters are required")]
-    SecretKey,
     #[error(transparent)]
     Http(#[from] reqwest::Error),
 }
@@ -51,7 +48,7 @@ pub struct Oidc(Option<Service>);
 
 pub(super) struct Service {
     public_url: Url,
-    cipher: XChaCha20Poly1305,
+    pub secret_key: SecretKey,
     http: Http,
 }
 
@@ -98,9 +95,6 @@ impl Oidc {
             .filter(|url| url.scheme() == "https" || is_local_http(url))
             .filter(|url| url.query().is_none() && url.fragment().is_none())
             .ok_or(OidcConfigError::PublicUrl)?;
-        let key = hex::decode(&config.secret_key).map_err(|_| OidcConfigError::SecretKey)?;
-        let cipher =
-            XChaCha20Poly1305::new_from_slice(&key).map_err(|_| OidcConfigError::SecretKey)?;
         let mut client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(10));
@@ -110,7 +104,7 @@ impl Oidc {
         }
         Ok(Self(Some(Service {
             public_url,
-            cipher,
+            secret_key: config.secret_key,
             http: Http {
                 client: client.build()?,
                 allow_private_network: config.allow_private_network,
@@ -138,33 +132,6 @@ impl Service {
     pub fn redirect_url(&self, provider_id: Uuid) -> String {
         let base = self.public_url.as_str().trim_end_matches('/');
         format!("{base}/connexion/{provider_id}")
-    }
-
-    /// The provider id is bound to the result: a secret copied to another
-    /// provider cannot be decrypted.
-    pub fn encrypt(&self, provider_id: Uuid, secret: &str) -> Result<Vec<u8>> {
-        let nonce = XNonce::generate();
-        let payload = Payload {
-            msg: secret.as_bytes(),
-            aad: provider_id.as_bytes(),
-        };
-        let encrypted = self
-            .cipher
-            .encrypt(&nonce, payload)
-            .map_err(|_| Error::Internal("encryption failed".to_owned()))?;
-        Ok([nonce.as_slice(), &encrypted].concat())
-    }
-
-    pub fn decrypt(&self, provider_id: Uuid, stored: &[u8]) -> Result<String> {
-        let failed = || Error::Internal("provider secret unreadable: wrong key?".to_owned());
-        let (nonce, encrypted) = stored.split_at_checked(24).ok_or_else(failed)?;
-        let nonce = XNonce::try_from(nonce).map_err(|_| failed())?;
-        let payload = Payload {
-            msg: encrypted,
-            aad: provider_id.as_bytes(),
-        };
-        let secret = self.cipher.decrypt(&nonce, payload).map_err(|_| failed())?;
-        String::from_utf8(secret).map_err(|_| failed())
     }
 
     /// Checks that a provider answers at this address.
@@ -371,10 +338,14 @@ fn is_public(ip: IpAddr) -> bool {
 mod tests {
     use super::*;
 
+    fn key() -> SecretKey {
+        SecretKey::new(&"ab".repeat(32)).unwrap()
+    }
+
     fn service(allow_private_network: bool) -> Service {
         let config = OidcConfig {
             public_url: "https://crm.example.com/".to_owned(),
-            secret_key: "ab".repeat(32),
+            secret_key: key(),
             allow_private_network,
         };
         Oidc::new(config).unwrap().0.unwrap()
@@ -382,28 +353,14 @@ mod tests {
 
     #[test]
     fn settings_are_checked() {
-        for (public_url, secret_key) in [
-            ("http://crm.example.com", "ab".repeat(32)),
-            ("https://crm.example.com", "ab".repeat(16)),
-            ("https://crm.example.com", "zz".repeat(32)),
-        ] {
+        for public_url in ["http://crm.example.com", "https://crm.example.com/?a=b"] {
             let config = OidcConfig {
                 public_url: public_url.to_owned(),
-                secret_key,
+                secret_key: key(),
                 allow_private_network: false,
             };
             assert!(Oidc::new(config).is_err(), "{public_url}");
         }
-    }
-
-    #[test]
-    fn secrets_belong_to_one_provider() {
-        let service = service(false);
-        let id = Uuid::now_v7();
-        let stored = service.encrypt(id, "secret").unwrap();
-        assert_eq!(service.decrypt(id, &stored).unwrap(), "secret");
-        assert!(service.decrypt(Uuid::now_v7(), &stored).is_err());
-        assert!(service.decrypt(id, &stored[..10]).is_err());
     }
 
     #[tokio::test]

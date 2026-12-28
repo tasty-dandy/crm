@@ -47,6 +47,10 @@ const generalAddress = () => [
     { path: "/inscription", element: <SignUp /> },
     { path: "/administration", element: <Administration page="site" /> },
     { path: "/administration/pays", element: <Administration page="countries" /> },
+    { path: "/administration/serveurs", element: <Administration page="servers" /> },
+    { path: "/administration/serveurs/nouveau", element: <Administration page="newServer" /> },
+    { path: "/administration/serveurs/:id", element: <Administration page="server" /> },
+    { path: "/administration/serveurs/:id/modifier", element: <Administration page="editServer" /> },
   ]),
   { path: "/:slug", ...tenantPages },
 ];
@@ -54,8 +58,7 @@ const ownAddress = () => [
   inBrowserCulture([
     ...everywhere,
     { path: "/connexion", element: <Navigate to="/" replace /> },
-    { path: "/administration", element: <ToAdministration page="" /> },
-    { path: "/administration/pays", element: <ToAdministration page="/pays" /> },
+    { path: "/administration/*", element: <ToAdministration /> },
   ]),
   { path: "/", ...tenantPages },
 ];

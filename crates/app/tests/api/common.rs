@@ -7,7 +7,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use crm_kernel::auth::{self, Oidc};
 use crm_kernel::culture::Culture;
-use crm_kernel::{Db, Registry};
+use crm_kernel::{Db, Registry, SecretKey};
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, PgPool, Postgres, Transaction};
@@ -102,7 +102,12 @@ pub async fn db_of(pool: &PgPool, registry: &Registry) -> Db {
     // Once, before any other is made: a name given up is soon taken again.
     static SWEPT: OnceCell<()> = OnceCell::const_new();
     SWEPT.get_or_init(|| drop_leftovers(pool)).await;
-    registry.open(pool.clone()).await.unwrap()
+    let opened = registry.open(pool.clone(), Some(secret_key())).await;
+    opened.unwrap()
+}
+
+pub fn secret_key() -> SecretKey {
+    SecretKey::new(&"ab".repeat(32)).unwrap()
 }
 
 pub fn app(db: &Db) -> Router {

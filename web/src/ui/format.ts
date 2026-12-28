@@ -39,6 +39,23 @@ function localDay(date: string): Date {
   return new Date(year!, month! - 1, day);
 }
 
+const sizes = perCulture((of) => {
+  const format = (unit: string, digits: number) =>
+    new Intl.NumberFormat(of, { style: "unit", unit, maximumFractionDigits: digits });
+  return {
+    kilobyte: format("kilobyte", 0),
+    megabyte: format("megabyte", 0),
+    gigabyte: format("gigabyte", 1),
+  };
+});
+
+/** « 2,4 Go », as disks are sold: a gigabyte is a billion bytes. */
+export function size(bytes: number): string {
+  const { kilobyte, megabyte, gigabyte } = sizes();
+  if (bytes >= 999.5e6) return gigabyte.format(bytes / 1e9);
+  return bytes >= 999.5e3 ? megabyte.format(bytes / 1e6) : kilobyte.format(bytes / 1e3);
+}
+
 /** « Alice, Bruno et Chloé ». */
 export function list(names: string[]): string {
   return lists().format(names);

@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::common::{Client, app_with, db};
+use crate::common::{Client, app_with, db, secret_key};
 
 /// What the provider remembers about a code it gave.
 #[derive(Clone)]
@@ -165,7 +165,7 @@ const FINISH: &str = "/auth/oidc/finish";
 fn app(db: &Db) -> Router {
     let config = OidcConfig {
         public_url: "https://crm.example.com".to_owned(),
-        secret_key: "ab".repeat(32),
+        secret_key: secret_key(),
         allow_private_network: true,
     };
     app_with(db, Oidc::new(config).unwrap())

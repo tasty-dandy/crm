@@ -7,7 +7,7 @@ use sqlx::PgPool;
 use crate::auth::{self, Oidc};
 use crate::db::Content;
 use crate::events::{Catalogue, Dispatcher, Listener, ObjectType};
-use crate::{Db, Migration, Permission, countries, events, http::Json, migrate};
+use crate::{Db, Migration, Permission, SecretKey, countries, events, http::Json, migrate};
 
 /// A functional block of the system. A module owns the schema that bears its
 /// name in the database of each tenant, and is served under `/api/<name>`.
@@ -226,7 +226,13 @@ impl Registry {
     /// Checks that the system database is safe to use, and brings its schema
     /// up to date. Those of the tenants are when they are first opened: one in
     /// trouble does not prevent the others from working.
-    pub async fn open(&self, system: PgPool) -> Result<Db, RegistryError> {
+    ///
+    /// Without the secret key, only the server of the system database can be used.
+    pub async fn open(
+        &self,
+        system: PgPool,
+        secret_key: Option<SecretKey>,
+    ) -> Result<Db, RegistryError> {
         let (privileged, creator): (bool, bool) = sqlx::query_as(
             "SELECT rolsuper OR rolbypassrls, rolcreatedb
              FROM pg_roles WHERE rolname = current_user",
@@ -243,6 +249,7 @@ impl Registry {
         let modules = self.modules.iter().map(|m| (m.name(), m.migrations()));
         Ok(Db::new(
             system,
+            secret_key,
             Content {
                 modules: modules.collect(),
                 listeners: self.listeners.clone(),

@@ -94,4 +94,36 @@ pub enum Reason {
         name: String,
         tenant: String,
     },
+
+    /// Nothing can encrypt a password: the server started without its key.
+    NoSecretKey,
+    ServerNameTaken,
+    /// `name` is that of the connection to the same server.
+    ServerExists {
+        name: String,
+    },
+    ServerHostFormat,
+    /// No PostgreSQL there.
+    ServerUnreachable,
+    ServerUnencrypted,
+    /// Wrong user or password, or the server does not let the CRM in.
+    ServerRefuses,
+    /// `code` is that of PostgreSQL.
+    ServerFails {
+        code: String,
+    },
+    ServerCannotCreate,
+    ServerTooOld {
+        found: i32,
+        min: i32,
+    },
+    ServerInUse {
+        count: usize,
+    },
+    /// `count` databases of tenants are not at the new address.
+    ServerLacksDatabases {
+        count: usize,
+    },
+    /// The one of the system database: it stays, and is reached as it is.
+    MainServer,
 }

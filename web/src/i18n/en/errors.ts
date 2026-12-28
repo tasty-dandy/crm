@@ -1,5 +1,5 @@
 import { tableName } from "../names.ts";
-import { type FailureTexts, number, type PermissionTexts, type ReasonTexts } from "../words.ts";
+import { type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "The server is not answering. Check your connection, then try again.",
@@ -82,6 +82,28 @@ export const reasons: ReasonTexts = {
     `“${name}” is not possible: lowercase letters without accents, digits and hyphens.`,
   too_many_names: ({ max }) => `${number(max)} names at most.`,
   site_name_used: ({ name, tenant }) => `“${name}” is already the address of ${tenant}.`,
+  no_secret_key:
+    "The CRM cannot keep a password: it started without an encryption key (CRM_SECRET_KEY).",
+  server_name_taken: "A connection already has this name.",
+  server_exists: ({ name }) =>
+    `This server is already connected under the name “${name}”.`,
+  server_host_format:
+    "Only an address is expected, such as db.example.com, without https:// or port.",
+  server_unreachable: "No PostgreSQL server answers at this address and port.",
+  server_unencrypted:
+    "This server does not accept encrypted connections. Turn on SSL in PostgreSQL.",
+  server_refuses:
+    "The server refuses entry. Check the user, the password, and that the server accepts connections from the CRM.",
+  server_fails: ({ code }) =>
+    `The server answered with an error (PostgreSQL code ${code}).`,
+  server_cannot_create: "This user is not allowed to create databases (CREATEDB).",
+  server_too_old: ({ found, min }) =>
+    `This server has PostgreSQL ${found}. Version ${min} or later is needed.`,
+  server_in_use: ({ count }) =>
+    `This server still holds ${plural(count, "database", "databases")}. It cannot be removed.`,
+  server_lacks_databases: ({ count }) =>
+    `Missing at this address: ${plural(count, "company database", "company databases")}.`,
+  main_server: "This is the server of the CRM itself: its connection does not change here.",
 
   key_format: "Key: a letter, then letters without accents, digits or underscores.",
   key_taken: ({ key }) => `The key “${key}” is already taken.`,
