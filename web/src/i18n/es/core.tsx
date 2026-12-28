@@ -84,6 +84,18 @@ const core: Texts["core"] = {
   nameHelp: "Cambiarlo no modifica la dirección.",
   address: "Dirección en el CRM",
   addressHelp: "Minúsculas sin acentos, cifras y guiones.",
+  ownAddress: "Dirección web",
+  noOwnAddress: "Todavía no hay ningún host configurado. Se elige en «Administrar el CRM».",
+  ownAddressWaiting: "Aún no se usa: mientras tanto, la dirección de arriba sigue siendo la correcta.",
+  testAddress: "Probar",
+  addressLeadsHere: "Esta dirección lleva a este CRM.",
+  addressObstacles: {
+    checking: "Sin comprobar todavía.",
+    unreachable: "Nada responde en esta dirección. Falta configurar su DNS o su certificado.",
+    elsewhere: "Otro sitio responde en esta dirección. Debe llevar a este CRM.",
+    insecure: "La dirección del CRM (CRM_PUBLIC_URL) debe usar https.",
+    no_public_address: "La dirección del CRM (CRM_PUBLIC_URL) no está configurada.",
+  },
   moving: (former) => (
     <>
       La dirección anterior, {former}, llevará a la nueva. Los enlaces y favoritos de sus compañeros
@@ -109,6 +121,19 @@ const core: Texts["core"] = {
     `Común a todas las empresas. Cada una tiene su dirección delante: norelia.${host}, atelier-brun.${host}.`,
   noHostHelp: (general) =>
     `Común a todas las empresas. Sin host, su dirección es ${general}/norelia.`,
+  hostActive: "Activo: este host está en uso.",
+  hostChecking: (host) => `Comprobando las direcciones en .${host}…`,
+  hostWaiting: "En espera.",
+  hostObstacles: {
+    unreachable: (host) =>
+      `Nada responde todavía en las direcciones en .${host}. Falta configurar su DNS o su certificado.`,
+    elsewhere: (host) =>
+      `Otro sitio responde en las direcciones en .${host}. Deben llevar a este CRM.`,
+    insecure: () => "La dirección del CRM (CRM_PUBLIC_URL) debe usar https.",
+    no_public_address: () => "La dirección del CRM (CRM_PUBLIC_URL) no está configurada.",
+  },
+  hostWaitingHelp:
+    "Las empresas conservan su dirección actual. El CRM lo comprueba cada minuto y usará este host en cuanto esté listo.",
   reservedNames: "Nombres ya usados por otros sitios",
   reservedNamesHelp: "Ninguna empresa podrá usarlos.",
   newReservedName: "Nombre que añadir",

@@ -1,5 +1,7 @@
 //! Helpers shared by the test files.
 
+use std::time::Duration;
+
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
@@ -54,6 +56,28 @@ impl Client {
 
     pub async fn get(&self, path: &str) -> (StatusCode, Value) {
         self.send("GET", path, Value::Null).await
+    }
+
+    /// Asks for a tenant. Returns the profile once it is open, or failed.
+    pub async fn create_tenant(&self, tenant: Value) -> Value {
+        let name = tenant["name"].as_str().unwrap().trim().to_owned();
+        let profile = self.ok("POST", "/auth/tenants", tenant).await;
+        self.settled(profile, &name).await
+    }
+
+    /// Waits for the end of a creation: on a busy machine, the answer comes
+    /// before.
+    pub async fn settled(&self, mut profile: Value, name: &str) -> Value {
+        for _ in 0..300 {
+            let creations = profile["creations"].as_array().unwrap();
+            let goes_on = |c: &Value| c["name"] == name && c["failure"].is_null();
+            if !creations.iter().any(goes_on) {
+                return profile;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            profile = self.get("/auth/me").await.1;
+        }
+        panic!("the creation never ends: {profile}");
     }
 
     pub async fn create(&self, name: &str, parent: Option<&str>) -> String {

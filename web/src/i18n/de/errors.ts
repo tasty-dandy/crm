@@ -75,13 +75,7 @@ export const reasons: ReasonTexts = {
   other_tenant_invitation: "Diese Einladung gilt für ein anderes Unternehmen.",
   invited_email_expected: "Melden Sie sich mit der eingeladenen E-Mail-Adresse an.",
   sign_in_expired: "Diese Anmeldung ist abgelaufen. Beginnen Sie von vorn.",
-  no_public_address: "Zuerst muss die Adresse des CRM (CRM_PUBLIC_URL) eingestellt werden.",
-  insecure_public_address: "Zuerst muss die Adresse des CRM (CRM_PUBLIC_URL) https verwenden.",
   host_format: "Erwartet wird ein Domainname, zum Beispiel yoops.org.",
-  host_unreachable: ({ host }) =>
-    `Unter den Adressen mit .${host} antwortet nichts. Prüfen Sie DNS und Zertifikat, oder lassen Sie dieses Feld leer.`,
-  host_elsewhere: ({ host }) =>
-    `Unter den Adressen mit .${host} antwortet bereits eine andere Website. Wählen Sie einen Host nur für dieses CRM, oder lassen Sie dieses Feld leer.`,
   site_name_format: ({ name }) =>
     `„${name}“ ist nicht möglich: Kleinbuchstaben ohne Umlaute, Ziffern und Bindestriche.`,
   too_many_names: ({ max }) => `Höchstens ${number(max)} Namen.`,

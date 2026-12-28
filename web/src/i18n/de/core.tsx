@@ -88,6 +88,18 @@ const core: Texts["core"] = {
   nameHelp: "Eine Änderung ändert die Adresse nicht.",
   address: "Adresse im CRM",
   addressHelp: "Kleinbuchstaben ohne Umlaute, Ziffern und Bindestriche.",
+  ownAddress: "Webadresse",
+  noOwnAddress: "Es ist noch kein Host eingestellt. Er wird unter „CRM verwalten“ gewählt.",
+  ownAddressWaiting: "Noch nicht verwendet: Bis dahin gilt weiterhin die Adresse oben.",
+  testAddress: "Testen",
+  addressLeadsHere: "Diese Adresse führt zu diesem CRM.",
+  addressObstacles: {
+    checking: "Noch nicht geprüft.",
+    unreachable: "Unter dieser Adresse antwortet nichts. DNS oder Zertifikat müssen noch eingerichtet werden.",
+    elsewhere: "Unter dieser Adresse antwortet eine andere Website. Sie muss zu diesem CRM führen.",
+    insecure: "Die Adresse des CRM (CRM_PUBLIC_URL) muss https verwenden.",
+    no_public_address: "Die Adresse des CRM (CRM_PUBLIC_URL) ist nicht eingestellt.",
+  },
   moving: (former) => (
     <>
       Die bisherige Adresse, {former}, führt künftig zur neuen. Die Links und Lesezeichen Ihrer
@@ -113,6 +125,19 @@ const core: Texts["core"] = {
     `Für alle Unternehmen gleich. Davor steht die Adresse jedes Unternehmens: norelia.${host}, atelier-brun.${host}.`,
   noHostHelp: (general) =>
     `Für alle Unternehmen gleich. Ohne Host lautet ihre Adresse ${general}/norelia.`,
+  hostActive: "Aktiv: Dieser Host wird verwendet.",
+  hostChecking: (host) => `Adressen mit .${host} werden geprüft…`,
+  hostWaiting: "Wartet.",
+  hostObstacles: {
+    unreachable: (host) =>
+      `Unter den Adressen mit .${host} antwortet noch nichts. DNS oder Zertifikat müssen noch eingerichtet werden.`,
+    elsewhere: (host) =>
+      `Unter den Adressen mit .${host} antwortet eine andere Website. Sie müssen zu diesem CRM führen.`,
+    insecure: () => "Die Adresse des CRM (CRM_PUBLIC_URL) muss https verwenden.",
+    no_public_address: () => "Die Adresse des CRM (CRM_PUBLIC_URL) ist nicht eingestellt.",
+  },
+  hostWaitingHelp:
+    "Die Unternehmen behalten ihre aktuelle Adresse. Das CRM prüft jede Minute und verwendet diesen Host, sobald er bereit ist.",
   reservedNames: "Bereits von anderen Websites verwendete Namen",
   reservedNamesHelp: "Kein Unternehmen kann sie verwenden.",
   newReservedName: "Hinzuzufügender Name",

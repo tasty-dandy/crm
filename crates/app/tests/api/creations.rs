@@ -115,8 +115,7 @@ async fn a_creation_stopped_anywhere_is_finished_once(pool: PgPool) {
     );
     run(&pool, ours).await;
     // Everything is in it, but nobody may enter.
-    ada.ok("POST", "/auth/tenants", json!({ "name": "Filled" }))
-        .await;
+    ada.create_tenant(json!({ "name": "Filled" })).await;
     let filled: Uuid = sqlx::query_scalar("SELECT id FROM system.tenants WHERE name = 'Filled'")
         .fetch_one(&pool)
         .await
@@ -205,11 +204,12 @@ async fn a_failure_waits_for_the_person(pool: PgPool) {
     let retry = format!("/auth/creations/{id}/retry");
     place(&pool, id, "Dead").await;
     let profile = ada.ok("POST", &retry, Value::Null).await;
+    let profile = ada.settled(profile, "Norélia").await;
     assert_eq!(profile["creations"], failed);
     place(&pool, id, "CRM").await;
     // Asking for the same name is the same as trying again.
     let same = json!({ "name": "Norélia" });
-    let profile = ada.ok("POST", "/auth/tenants", same).await;
+    let profile = ada.create_tenant(same).await;
     assert_eq!(profile["creations"], json!([]));
     assert_eq!(profile["tenants"][0]["id"], json!(id));
     assert_eq!(profile["tenants"].as_array().unwrap().len(), 1);
@@ -252,7 +252,7 @@ async fn giving_up_frees_the_name(pool: PgPool) {
     let profile = ada.ok("DELETE", &path, Value::Null).await;
     assert_eq!(profile["creations"], json!([]));
     assert_eq!(databases(&pool, id).await, 0);
-    let again = ada.ok("POST", "/auth/tenants", json!({ "name": "Norélia" }));
+    let again = ada.create_tenant(json!({ "name": "Norélia" }));
     assert_eq!(again.await["tenants"][0]["slug"], "norelia");
 }
 
@@ -260,7 +260,7 @@ async fn giving_up_frees_the_name(pool: PgPool) {
 async fn asking_twice_at_once_makes_one(pool: PgPool) {
     let db = db(&pool).await;
     let ada = founder(&db).await;
-    let create = || ada.ok("POST", "/auth/tenants", json!({ "name": "Norélia" }));
+    let create = || ada.create_tenant(json!({ "name": "Norélia" }));
     let (first, second) = tokio::join!(create(), create());
     assert_eq!(names(&first["tenants"]), ["Norélia"]);
     assert_eq!(first["tenants"], second["tenants"]);

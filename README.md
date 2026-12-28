@@ -49,7 +49,8 @@ Chaque entreprise a un nom court dans l'adresse, par exemple `/norelia`. Il est 
 
 La personne qui installe le CRM peut régler un host commun, par exemple `yoops.org`, depuis « Administrer le CRM ». Chaque entreprise a alors sa propre adresse : `norelia.yoops.org`.
 
-- **Avant** : choisir un host dont `*.host` ne sert à rien d'autre, puis le faire pointer vers le CRM, avec un certificat qui couvre ces adresses. Le CRM le vérifie en s'appelant lui-même, et refuse le host sinon.
+- **Enregistrer ne bloque pas** : le host est gardé même s'il n'est pas prêt. Il est « en attente », et les entreprises gardent leur adresse. Le CRM vérifie chaque minute, en s'appelant lui-même, et l'utilise dès que ses adresses arrivent chez lui.
+- **Pour qu'il soit prêt** : choisir un host dont `*.host` ne sert à rien d'autre, et le faire pointer vers le CRM, avec un certificat qui couvre ces adresses.
 - **Adresse générale** : `CRM_PUBLIC_URL`, en https, est nécessaire et continue de marcher. C'est là que se trouvent l'administration et le retour des services de connexion.
 - **Autres sites du même host** : indiquer leurs noms, pour qu'aucune entreprise ne les prenne.
 - **Un host par CRM** : deux CRM ne peuvent pas partager le même.
@@ -96,10 +97,11 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |
 | `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
 | `GET /api/auth/site` | Host commun et adresse générale, sans jeton |
-| `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Demande le droit de créer des entreprises |
+| `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Un host pas encore prêt est rendu dans `waiting_host`, avec ce qui manque dans `obstacle`. Demande le droit de créer des entreprises |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
 | `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `role_name`, `is_admin`, `permissions`, et ses langues |
 | `PUT /api/tenant` | Changer le `name` et le `slug` de l'entreprise. Réservé à ses administrateurs |
+| `GET /api/tenant/address`, `POST /api/tenant/address/test` | Adresse de l'entreprise sous le host commun, utilisée ou non, et vérification qu'elle mène à ce CRM. Réservé à ses administrateurs |
 | `PUT /api/tenant/cultures` | Ouvrir des langues : `cultures`, et celle de référence (`culture`). Réservé à ses administrateurs |
 | `PUT /api/auth/culture` | Choisir sa langue dans une entreprise : `tenant_id`, `culture` (vide pour suivre le navigateur) |
 | `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |

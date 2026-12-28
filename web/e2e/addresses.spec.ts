@@ -46,6 +46,8 @@ test("an address of its own for each company", async ({ page, browser }) => {
 
   // Without host: the name changes, not the address, then the address.
   await page.getByRole("link", { name: "Réglages" }).click();
+  await expect(page.getByText("Aucun host n'est réglé pour l'instant.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tester" })).toBeDisabled();
   await page.getByLabel("Nom", { exact: true }).fill("Norélia Groupe");
   await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
@@ -68,13 +70,30 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await page.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" }).click();
   await page.getByRole("link", { name: "Administrer le CRM" }).click();
   await expect(page.getByRole("heading", { name: "Adresse du site" })).toBeVisible();
-  await page.getByLabel("Host").fill("crm.invalid");
+  // Kept even though it is not ready, and companies stay where they are.
+  await page.getByLabel("Host").fill(" T.Example.com ");
   await page.getByRole("button", { name: "Enregistrer" }).first().click();
-  await expect(page.getByText("L'adresse du CRM (CRM_PUBLIC_URL) doit d'abord être en https.")).toBeVisible({
-    timeout: 12_000,
-  });
-  await expect(page.getByLabel("Host")).toHaveValue("crm.invalid");
+  await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
+  await expect(page.getByLabel("Host")).toHaveValue("t.example.com");
+  const waiting = page.getByRole("status").filter({ hasText: "En attente." });
+  await expect(waiting).toContainText("CRM_PUBLIC_URL");
   await noOverflow(page);
+  await page.reload();
+  await expect(waiting).toBeVisible();
+  await expect(page.getByLabel("Host")).toHaveValue("t.example.com");
+  await page.getByRole("link", { name: "Mes entreprises" }).click();
+  await page.getByRole("link", { name: "Norélia Groupe" }).click();
+  await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/comptes`);
+  // The address to come can be tested before it is used.
+  await page.getByRole("link", { name: "Réglages" }).click();
+  await expect(page.getByLabel("Adresse web")).toHaveValue(
+    `http://norelia-groupe.t.example.com:${PORT}`,
+  );
+  await expect(page.getByText("Pas encore utilisée")).toBeVisible();
+  await page.getByRole("button", { name: "Tester" }).click();
+  await expect(page.getByText("L'adresse du CRM (CRM_PUBLIC_URL) doit être en https.")).toBeVisible();
+  await noOverflow(page);
+  await page.goto(`${GENERAL}/administration`);
   await page.getByLabel("Host").fill("localhost");
   const taken = page.getByRole("group", { name: "Noms déjà utilisés par d'autres sites" });
   for (const name of ["Doc", "roles", "doc"]) {
@@ -95,6 +114,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await noOverflow(page);
   await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
+  await expect(page.getByText("Actif : ce host est utilisé.")).toBeVisible();
 
   // The person stays signed in from one address to the other.
   await page.getByRole("link", { name: "Mes entreprises" }).click();
@@ -104,6 +124,9 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await page.getByRole("link", { name: "Réglages" }).click();
   await expect(page).toHaveURL(`${at("norelia-groupe")}/reglages`);
   await expect(page.getByText(`.localhost`, { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Adresse web")).toHaveValue(at("norelia-groupe"));
+  await page.getByRole("button", { name: "Tester" }).click();
+  await expect(page.getByText("Cette adresse mène bien à ce CRM.")).toBeVisible();
   await noOverflow(page);
 
   // Links made before lead to the same page.

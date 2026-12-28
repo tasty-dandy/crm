@@ -26,7 +26,7 @@ async fn administrator(app: &Router, culture: Value) -> Client {
     let ada = json!({ "name": "Ada", "email": "ada@example.com", "password": PASSWORD });
     let mut ada = sign_in(app, "/auth/setup", ada).await;
     let tenant = json!({ "name": "Norélia", "culture": culture });
-    let profile = ada.ok("POST", "/auth/tenants", tenant).await;
+    let profile = ada.create_tenant(tenant).await;
     ada.tenant = profile["tenants"][0]["id"].as_str().map(str::to_owned);
     ada
 }

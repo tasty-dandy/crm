@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use clap::{Parser, Subcommand};
@@ -106,12 +107,15 @@ async fn main() -> anyhow::Result<()> {
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
             let events = registry.dispatcher(db.clone()).start();
+            let oidc = Arc::new(oidc);
             let creations = tokio::spawn(auth::keep_finishing_creations(db.clone()));
+            let host = tokio::spawn(auth::keep_checking_host(db.clone(), oidc.clone()));
             axum::serve(listener, crm_app::router(&registry, db, oidc))
                 .with_graceful_shutdown(shutdown())
                 .await?;
             // Half-way, the next program takes over.
             creations.abort();
+            host.abort();
             events.stop().await;
         }
         Command::CreateTenant {

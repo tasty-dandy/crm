@@ -83,6 +83,18 @@ const core: Texts["core"] = {
   nameHelp: "Changing it does not change the address.",
   address: "Address in the CRM",
   addressHelp: "Lowercase letters without accents, digits and hyphens.",
+  ownAddress: "Web address",
+  noOwnAddress: "No host is set yet. It is chosen in “Administer the CRM”.",
+  ownAddressWaiting: "Not used yet: the address above stays the right one meanwhile.",
+  testAddress: "Test",
+  addressLeadsHere: "This address leads to this CRM.",
+  addressObstacles: {
+    checking: "Not checked yet.",
+    unreachable: "Nothing answers at this address. Its DNS or certificate still has to be set up.",
+    elsewhere: "Another site answers at this address. It must lead to this CRM.",
+    insecure: "The address of the CRM (CRM_PUBLIC_URL) must use https.",
+    no_public_address: "The address of the CRM (CRM_PUBLIC_URL) is not set.",
+  },
   moving: (former) => (
     <>
       The former address, {former}, will lead to the new one. Your colleagues' links and bookmarks
@@ -108,6 +120,19 @@ const core: Texts["core"] = {
     `Shared by all companies. Each one has its address in front: norelia.${host}, atelier-brun.${host}.`,
   noHostHelp: (general) =>
     `Shared by all companies. Without a host, their address is ${general}/norelia.`,
+  hostActive: "Active: this host is in use.",
+  hostChecking: (host) => `Checking addresses ending in .${host}…`,
+  hostWaiting: "Waiting.",
+  hostObstacles: {
+    unreachable: (host) =>
+      `Nothing answers yet at addresses ending in .${host}. Their DNS or certificate still has to be set up.`,
+    elsewhere: (host) =>
+      `Another site answers at addresses ending in .${host}. They must lead to this CRM.`,
+    insecure: () => "The address of the CRM (CRM_PUBLIC_URL) must use https.",
+    no_public_address: () => "The address of the CRM (CRM_PUBLIC_URL) is not set.",
+  },
+  hostWaitingHelp:
+    "Companies keep their current address. The CRM checks every minute, and will use this host as soon as it is ready.",
   reservedNames: "Names already used by other sites",
   reservedNamesHelp: "No company will be able to take them.",
   newReservedName: "Name to add",

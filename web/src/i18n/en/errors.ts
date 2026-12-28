@@ -74,13 +74,7 @@ export const reasons: ReasonTexts = {
   other_tenant_invitation: "This invitation is for another company.",
   invited_email_expected: "Sign in with the email address that was invited.",
   sign_in_expired: "This sign-in has expired. Start again.",
-  no_public_address: "The address of the CRM (CRM_PUBLIC_URL) must be set first.",
-  insecure_public_address: "The address of the CRM (CRM_PUBLIC_URL) must use https first.",
   host_format: "A domain name is expected, such as yoops.org.",
-  host_unreachable: ({ host }) =>
-    `Nothing answers at addresses ending in .${host}. Check their DNS and certificate, or leave this field empty.`,
-  host_elsewhere: ({ host }) =>
-    `Another site already answers at addresses ending in .${host}. Choose a host used only by this CRM, or leave this field empty.`,
   site_name_format: ({ name }) =>
     `“${name}” is not possible: lowercase letters without accents, digits and hyphens.`,
   too_many_names: ({ max }) => `${number(max)} names at most.`,

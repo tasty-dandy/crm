@@ -77,16 +77,7 @@ pub enum Reason {
     InvitedEmailExpected,
     SignInExpired,
 
-    NoPublicAddress,
-    InsecurePublicAddress,
     HostFormat,
-    HostUnreachable {
-        host: String,
-    },
-    /// Another site is already there.
-    HostElsewhere {
-        host: String,
-    },
     SiteNameFormat {
         name: String,
     },

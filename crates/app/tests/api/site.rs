@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use axum::Router;
 use axum::http::StatusCode;
@@ -42,9 +43,7 @@ async fn installer(app: &Router) -> Client {
         .ok("POST", "/auth/setup", account)
         .await;
     let mut ada = with_token(app, &session);
-    let profile = ada
-        .ok("POST", "/auth/tenants", json!({ "name": "Norélia" }))
-        .await;
+    let profile = ada.create_tenant(json!({ "name": "Norélia" })).await;
     ada.tenant = Some(profile["tenants"][0]["id"].as_str().unwrap().to_owned());
     ada
 }
@@ -69,51 +68,120 @@ async fn refusal(client: &Client, path: &str, body: Value) -> (u16, Value) {
     (status.as_u16(), body["error"].clone())
 }
 
+/// The settings, once the host has been looked at.
+async fn checked(client: &Client) -> Value {
+    for _ in 0..200 {
+        let settings = client.get(SETTINGS).await.1;
+        if settings["obstacle"] != "checking" {
+            return settings;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the host is never checked");
+}
+
+fn settings(host: Option<&str>, waiting: Option<(&str, &str)>, names: &[&str]) -> Value {
+    json!({
+        "host": host,
+        "waiting_host": waiting.map(|(host, _)| host),
+        "obstacle": waiting.map(|(_, obstacle)| obstacle),
+        "reserved_names": names,
+    })
+}
+
 #[sqlx::test(migrations = false)]
-async fn the_host_is_only_kept_if_it_leads_here(pool: PgPool) {
+async fn a_host_is_kept_and_used_once_it_leads_here(pool: PgPool) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let db = db(&pool).await;
-    let app = app_at(&db, &format!("http://127.0.0.1:{port}"));
+    let oidc = |url: String| {
+        let config = OidcConfig {
+            public_url: url,
+            secret_key: "ab".repeat(32),
+            allow_private_network: false,
+        };
+        Arc::new(Oidc::new(config).unwrap())
+    };
+    let here = oidc(format!("http://127.0.0.1:{port}"));
+    let app = crm_app::router(&crm_app::registry().unwrap(), db.clone(), here.clone());
     let served = app.clone();
     tokio::spawn(async move { axum::serve(listener, served).await });
     let ada = installer(&app).await;
     let anonymous = with_token(&app, &Value::Null);
+    let address = "/tenant/address";
+    let test = "/tenant/address/test";
+    let nowhere = json!({ "url": null, "in_use": false });
+    assert_eq!(ada.get(address).await.1, nowhere);
+    assert_eq!(ada.status("POST", test, Value::Null).await, 404);
 
     let before = anonymous.ok("GET", "/auth/site", Value::Null).await;
     assert_eq!(before["host"], Value::Null);
     assert_eq!(before["general"], format!("http://127.0.0.1:{port}"));
 
+    // Kept at once, without spaces nor capitals, then used.
     let saved = ada
-        .ok("PUT", SETTINGS, input(" Localhost ", &["Doc", "doc", " "]))
+        .ok("PUT", SETTINGS, input(" Localhost ", &[" Doc", "doc", " "]))
         .await;
     assert_eq!(
         saved,
-        json!({ "host": "localhost", "reserved_names": ["doc"] })
+        settings(None, Some(("localhost", "checking")), &["doc"])
     );
-    assert_eq!(ada.get(SETTINGS).await.1, saved);
+    assert_eq!(
+        checked(&ada).await,
+        settings(Some("localhost"), None, &["doc"])
+    );
     assert_eq!(anonymous.get("/auth/site").await.1["host"], "localhost");
 
-    // Nothing answers there, or something else does.
+    let own = format!("http://norelia.localhost:{port}");
+    assert_eq!(
+        ada.get(address).await.1,
+        json!({ "url": own, "in_use": true })
+    );
+    let leads_here = json!({ "obstacle": null });
+    assert_eq!(ada.ok("POST", test, Value::Null).await, leads_here);
+
+    // Another one that is not ready leaves the first in use.
+    ada.ok("PUT", SETTINGS, input("t.example.com", &[])).await;
+    let waiting = settings(Some("localhost"), Some(("t.example.com", "insecure")), &[]);
+    assert_eq!(checked(&ada).await, waiting);
+    assert_eq!(anonymous.get("/auth/site").await.1["host"], "localhost");
+    // Its address is known, and can be tested, before it is used.
+    let own = format!("http://norelia.t.example.com:{port}");
+    assert_eq!(
+        ada.get(address).await.1,
+        json!({ "url": own, "in_use": false })
+    );
+    assert_eq!(
+        ada.ok("POST", test, Value::Null).await,
+        json!({ "obstacle": "insecure" })
+    );
+    // Other settings can change meanwhile.
+    let saved = ada
+        .ok("PUT", SETTINGS, input("t.example.com", &["doc"]))
+        .await;
+    assert_eq!(saved["obstacle"], "insecure");
+    // Giving it up.
+    let saved = ada.ok("PUT", SETTINGS, input("localhost", &[])).await;
+    assert_eq!(saved, settings(Some("localhost"), None, &[]));
+    let saved = ada.ok("PUT", SETTINGS, input("", &[])).await;
+    assert_eq!(saved, settings(None, None, &[]));
+
+    // Nothing answers there.
     let safe = Client {
         app: app_at(&db, "https://crm.example.com"),
         token: ada.token.clone(),
         tenant: None,
     };
-    let (status, refused) = refusal(&safe, SETTINGS, input("crm.invalid", &[])).await;
-    assert_eq!(status, 422);
-    assert_eq!(refused["field"], "host");
-    assert_eq!(refused["reason"], "host_unreachable");
-    assert_eq!(refused["host"], "crm.invalid");
-    assert_eq!(ada.get(SETTINGS).await.1, saved);
-    sqlx::query("UPDATE system.site SET host = NULL")
-        .execute(&pool)
-        .await
-        .unwrap();
-    let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let elsewhere = app_at(&db, &format!("http://{}", other.local_addr().unwrap()));
+    safe.ok("PUT", SETTINGS, input("crm.invalid", &[])).await;
+    assert_eq!(
+        checked(&ada).await,
+        settings(None, Some(("crm.invalid", "unreachable")), &[])
+    );
+
     // Another CRM, a site with an empty page, one without this page, and
     // one that is stopped behind what answers for it.
+    let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let elsewhere = oidc(format!("http://{}", other.local_addr().unwrap()));
     let asked = Arc::new(AtomicUsize::new(0));
     let stranger =
         Router::new().fallback(async move || match asked.fetch_add(1, Ordering::Relaxed) {
@@ -123,28 +191,28 @@ async fn the_host_is_only_kept_if_it_leads_here(pool: PgPool) {
             _ => (StatusCode::BAD_GATEWAY, String::new()),
         });
     tokio::spawn(async move { axum::serve(other, stranger).await });
-    let ada = Client {
-        app: elsewhere,
-        ..ada
-    };
-    for reason in [
-        "host_elsewhere",
-        "host_elsewhere",
-        "host_elsewhere",
-        "host_unreachable",
-    ] {
-        let (status, refused) = refusal(&ada, SETTINGS, input("localhost", &[])).await;
-        assert_eq!(status, 422);
-        assert_eq!(refused["reason"], reason);
+    sqlx::query("UPDATE system.site SET waiting_host = 'localhost', obstacle = 'checking'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for obstacle in ["elsewhere", "elsewhere", "elsewhere", "unreachable"] {
+        auth::check_waiting_host(&db, &elsewhere).await.unwrap();
+        assert_eq!(
+            ada.get(SETTINGS).await.1,
+            settings(None, Some(("localhost", obstacle)), &[])
+        );
     }
+    auth::check_waiting_host(&db, &Oidc::disabled())
+        .await
+        .unwrap();
+    assert_eq!(ada.get(SETTINGS).await.1["obstacle"], "no_public_address");
 
-    // Without https, browsers could not hand sessions over.
-    let (status, refused) = refusal(&ada, SETTINGS, input("example.com", &[])).await;
-    assert_eq!(status, 422);
-    assert_eq!(refused["reason"], "insecure_public_address");
-
-    // Back to addresses without host.
-    ada.ok("PUT", SETTINGS, input("", &[])).await;
+    // Ready at last: a later look is enough.
+    auth::check_waiting_host(&db, &here).await.unwrap();
+    assert_eq!(
+        ada.get(SETTINGS).await.1,
+        settings(Some("localhost"), None, &[])
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -216,6 +284,9 @@ async fn renaming_a_tenant(pool: PgPool) {
     bob.tenant = ada.tenant.clone();
     let change = |name: &str, slug: &str| json!({ "name": name, "slug": slug });
     assert_eq!(bob.status("PUT", "/tenant", change("B", "bob")).await, 403);
+    assert_eq!(bob.get("/tenant/address").await.0, 403);
+    let test = "/tenant/address/test";
+    assert_eq!(bob.status("POST", test, Value::Null).await, 403);
 
     // The address does not follow the name.
     let renamed = ada

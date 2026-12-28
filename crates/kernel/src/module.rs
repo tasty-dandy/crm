@@ -252,13 +252,14 @@ impl Registry {
 
     /// The whole HTTP API. Everything under `/api` requires authentication,
     /// except signing in and installing under `/api/auth`.
-    pub fn router(&self, db: Db, oidc: Oidc) -> Router {
+    pub fn router(&self, db: Db, oidc: impl Into<Arc<Oidc>>) -> Router {
         let names = self.names();
-        let oidc = Arc::new(oidc);
+        let oidc = oidc.into();
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
             .merge(auth::member_routes(self.permissions()))
             .merge(auth::provider_routes(oidc.clone()))
+            .merge(auth::site_routes(oidc.clone()))
             .merge(events::routes(
                 self.catalogue.clone(),
                 self.listeners.clone(),

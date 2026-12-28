@@ -22,6 +22,7 @@ import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 import { FailedReactions } from "./FailedReactions.tsx";
 import { LanguageSettings } from "./LanguageSettings.tsx";
+import { TenantAddress } from "./TenantAddress.tsx";
 
 /** Name, address and languages of the tenant, then what each module lets it choose. */
 export function TenantSettings({ modules }: { modules: ScreenModule[] }) {
@@ -156,6 +157,7 @@ function SettingsForm({
           </span>
         </p>
       )}
+      {!locked && <TenantAddress />}
       {!problems.name && !problems.slug && <ErrorNote error={save.error} />}
       {save.isSuccess && !changed && (
         <output className="banner good">{t.core.settingsSaved}</output>
