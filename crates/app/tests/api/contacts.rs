@@ -108,17 +108,23 @@ async fn contacts_are_edited_and_found(pool: PgPool) {
     let id = client.contact("Diallo", None).await;
     let path = format!("/contacts/{id}");
     let contact = json!({
-        "first_name": " Awa ", "last_name": "Diallo", "email": "Awa@Example.com",
-        "phone": "+33 (0)1 02-03", "mobile": "06.11.22", "extended": { "lang": "wolof" }
+        "first_name": " Awa ", "last_name": "Diallo", "extended": { "lang": "wolof" }
     });
     let update = |version: i32| json!({ "version": version, "contact": contact });
     let saved = client.ok("PUT", &path, update(1)).await;
     assert_eq!(saved["first_name"], "Awa");
-    assert_eq!(saved["email"], "awa@example.com");
     assert_eq!(saved["version"], 2);
     assert_eq!(saved["extended"], json!({ "lang": "wolof" }));
     assert_eq!(client.status("PUT", &path, update(1)).await, 409);
 
+    for (channel, kind, value) in [
+        ("emails", "work", "Awa@Example.com"),
+        ("phones", "landline", "+33 (0)1 02-03"),
+        ("phones", "mobile", "06.11.22"),
+    ] {
+        let reach = json!({ "kind": kind, "value": value });
+        client.ok("POST", &format!("{path}/{channel}"), reach).await;
+    }
     client.contact("Zed", None).await;
     for query in [
         "search=awa%20diallo",
@@ -132,14 +138,12 @@ async fn contacts_are_edited_and_found(pool: PgPool) {
     assert_eq!(client.found("").await, ["Diallo", "Zed"]);
     assert!(client.found("search=()").await.is_empty());
 
-    for (field, value) in [("last_name", " "), ("email", "awa")] {
-        let mut contact = contact.clone();
-        contact[field] = json!(value);
-        let body = json!({ "version": 2, "contact": contact });
-        let (status, body) = client.send("PUT", &path, body).await;
-        assert_eq!(status, 422);
-        assert_eq!(body["error"]["field"], field);
-    }
+    let mut nameless = contact.clone();
+    nameless["last_name"] = json!(" ");
+    let body = json!({ "version": 2, "contact": nameless });
+    let (status, body) = client.send("PUT", &path, body).await;
+    assert_eq!(status, 422);
+    assert_eq!(body["error"]["field"], "last_name");
 
     client
         .ok("POST", &format!("{path}/archive"), Value::Null)
@@ -212,4 +216,150 @@ async fn an_account_has_no_phone_any_more(pool: PgPool) {
     let body = json!({ "name": "ACME", "status": "prospect", "phone": "01" });
     let status = client.status("POST", "/accounts", body).await;
     assert!((400..500).contains(&status));
+}
+
+/// Types and values, in the order given.
+fn reaches(list: &Value) -> Vec<(&str, &str)> {
+    let text = |value: &Value| value.as_str().unwrap().to_owned().leak() as &str;
+    let list = list.as_array().unwrap().iter();
+    list.map(|r| (text(&r["kind"]), text(&r["value"])))
+        .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_person_has_several_emails_and_phones(pool: PgPool) {
+    let app = app(&pool).await;
+    let client = client(&pool, &app, "Tenant").await;
+    let email = |kind: &str, value: &str| json!({ "kind": kind, "value": value });
+    let new = |emails: Value| {
+        json!({
+            "contact": { "last_name": "Diallo" }, "emails": emails,
+            "phones": [email("other", "03"), email("mobile", "06"), email("mobile", "07")],
+        })
+    };
+    for (emails, status, field) in [
+        (
+            json!([email("work", "a@b.c"), email("work", "a")]),
+            422,
+            "emails[1].value",
+        ),
+        (
+            json!([email("work", "a@b.c"), email("other", "A@b.c")]),
+            409,
+            "emails[1].value",
+        ),
+        (json!([email("mobile", "a@b.c")]), 422, "emails[0].kind"),
+        (json!([email("work", " ")]), 422, "emails[0].value"),
+    ] {
+        let (found, body) = client.send("POST", "/contacts", new(emails)).await;
+        assert_eq!(found, status, "{body}");
+        assert_eq!(body["error"]["field"], field);
+    }
+    assert!(client.found("").await.is_empty());
+    let emails = json!([email("personal", "Me@home.test"), email("work", "a@b.c")]);
+    let contact = client.ok("POST", "/contacts", new(emails)).await;
+    let path = format!("/contacts/{}", contact["id"].as_str().unwrap());
+
+    // In the order of the types, then of the additions.
+    let detail = client.ok("GET", &path, Value::Null).await;
+    let expected = [("work", "a@b.c"), ("personal", "me@home.test")];
+    assert_eq!(reaches(&detail["emails"]), expected);
+    let phones = [("mobile", "06"), ("mobile", "07"), ("other", "03")];
+    assert_eq!(reaches(&detail["phones"]), phones);
+    let page = client.ok("GET", "/contacts", Value::Null).await;
+    assert_eq!(page["items"][0]["emails"], detail["emails"]);
+    assert_eq!(page["items"][0]["phones"], detail["phones"]);
+
+    let one = |channel: &str| {
+        let id = detail[channel][0]["id"].as_str().unwrap();
+        format!("{path}/{channel}/{id}")
+    };
+    let work = one("emails");
+    let taken = email("work", "ME@home.test");
+    assert_eq!(client.status("PUT", &work, taken.clone()).await, 409);
+    let emails = format!("{path}/emails");
+    assert_eq!(client.status("POST", &emails, taken).await, 409);
+    // The second time changes nothing.
+    for _ in 0..2 {
+        client.ok("PUT", &work, email("other", "x@y.z")).await;
+    }
+    client.ok("DELETE", &one("phones"), Value::Null).await;
+    let gone = client.status("DELETE", &one("phones"), Value::Null).await;
+    assert_eq!(gone, 404);
+    let now = client.ok("GET", &path, Value::Null).await;
+    let expected = [("personal", "me@home.test"), ("other", "x@y.z")];
+    assert_eq!(reaches(&now["emails"]), expected);
+    assert_eq!(reaches(&now["phones"]), phones[1..]);
+
+    let events = client
+        .ok("GET", &format!("{path}/history"), Value::Null)
+        .await;
+    let events = events.as_array().unwrap();
+    let kinds: Vec<&str> = events.iter().map(|e| e["kind"].as_str().unwrap()).collect();
+    let expected = [
+        "contact.phone_removed",
+        "contact.email_updated",
+        "contact.created",
+    ];
+    assert_eq!(kinds, expected);
+    assert_eq!(events[1]["changes"][0]["before"]["value"], "a@b.c");
+    let created = events[2]["occurred_at"].as_str().unwrap();
+    let past = client
+        .ok("GET", &format!("{path}?at={created}"), Value::Null)
+        .await;
+    assert_eq!(past, detail);
+
+    // Nobody reaches them through another contact, or from another tenant.
+    let other = client.contact("Zed", None).await;
+    let crossed = work.replace(path.trim_start_matches("/contacts/"), &other);
+    let body = email("work", "x@y.z");
+    assert_eq!(client.status("PUT", &crossed, body.clone()).await, 404);
+    let two = crate::common::client(&pool, &app, "Two").await;
+    assert_eq!(two.status("PUT", &work, body.clone()).await, 404);
+    assert_eq!(two.status("POST", &emails, body).await, 404);
+    assert_eq!(two.status("DELETE", &work, Value::Null).await, 404);
+}
+
+#[sqlx::test(migrations = false)]
+async fn emails_and_phones_have_their_own_types(pool: PgPool) {
+    let app = app(&pool).await;
+    let client = client(&pool, &app, "Tenant").await;
+    let labels = async |list: &str| -> Vec<String> {
+        let types = client.ok("GET", list, Value::Null).await;
+        let types = types.as_array().unwrap().iter();
+        types
+            .filter(|t| t["archived_at"].is_null())
+            .map(|t| t["labels"]["fr"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    const EMAILS: &str = "/contacts/email-types";
+    const PHONES: &str = "/contacts/phone-types";
+    assert_eq!(
+        labels(EMAILS).await,
+        ["Professionnel", "Personnel", "Autre"]
+    );
+    assert_eq!(labels(PHONES).await, ["Mobile", "Fixe", "Autre"]);
+
+    let types = client
+        .ok("POST", PHONES, json!({ "labels": { "fr": "Standard" } }))
+        .await;
+    assert_eq!(labels(PHONES).await.last().unwrap(), "Standard");
+    assert_eq!(labels(EMAILS).await.len(), 3);
+
+    let id = client.contact("Diallo", None).await;
+    let phones = format!("/contacts/{id}/phones");
+    let phone = json!({ "kind": "standard", "value": "01" });
+    let phone = client.ok("POST", &phones, phone).await;
+    let standard = format!("{PHONES}/{}", types[3]["id"].as_str().unwrap());
+    assert_eq!(client.status("DELETE", &standard, Value::Null).await, 409);
+    client
+        .ok("POST", &format!("{standard}/archive"), Value::Null)
+        .await;
+    // Kept by the phone that has it, no longer given to another.
+    let another = json!({ "kind": "standard", "value": "02" });
+    assert_eq!(client.status("POST", &phones, another.clone()).await, 422);
+    let phone = format!("{phones}/{}", phone["id"].as_str().unwrap());
+    client.ok("PUT", &phone, another).await;
+    client.ok("DELETE", &phone, Value::Null).await;
+    client.ok("DELETE", &standard, Value::Null).await;
 }

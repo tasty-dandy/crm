@@ -12,7 +12,6 @@ import { History } from "../records/History.tsx";
 import { propertiesOf, readOf } from "../records/kind.ts";
 import { recordQuery, useHistory } from "../records/queries.ts";
 import {
-  Fact,
   RecordActions,
   RecordNotices,
   RecordPage,
@@ -23,7 +22,7 @@ import {
 import { describe } from "./changes.ts";
 import { CONTACTS, fullName } from "./kind.ts";
 import { AddLink, EditLink, type LinkShown, RemoveLink } from "./LinkDialogs.tsx";
-import { Mail, Phone } from "./Reach.tsx";
+import { Reaches, useNames } from "./Reach.tsx";
 import { t } from "../../i18n/index.ts";
 import { tableName } from "../../i18n/names.ts";
 
@@ -42,7 +41,7 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
   const state = useRecordState(CONTACTS, contact, at);
   const accountName = useAccountNames(contact);
   const words = { schemas, fields: propertiesOf(CONTACTS, schemas) };
-  const { labels } = CONTACTS;
+  const typeNames = useNames();
   return (
     <>
       <RecordNotices kind={CONTACTS} record={contact} at={at} schemas={schemas} state={state} />
@@ -54,29 +53,10 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
           </div>
           <RecordActions kind={CONTACTS} id={contact.id} state={state} />
         </div>
-        <dl className="facts">
-          <Fact
-            icon="mail"
-            color="purple"
-            label={labels.email}
-            value={contact.email && <Mail address={contact.email} />}
-          />
-          <Fact
-            icon="phone"
-            color="green"
-            label={labels.phone}
-            value={contact.phone && <Phone number={contact.phone} />}
-          />
-          <Fact
-            icon="mobile"
-            color="teal"
-            label={labels.mobile}
-            value={contact.mobile && <Phone number={contact.mobile} />}
-          />
-        </dl>
       </section>
       <div className="columns">
         <div className="wide stack">
+          <Reaches contact={contact} frozen={state.frozen} locked={state.locked} />
           {can(readOf(ACCOUNTS)) && (
             <Accounts contact={contact} frozen={state.frozen} locked={state.locked} />
           )}
@@ -87,7 +67,7 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
             kind={CONTACTS}
             id={contact.id}
             at={at}
-            describe={(event) => describe(event, words, accountName)}
+            describe={(event) => describe(event, words, { account: accountName, ...typeNames })}
           />
         </div>
       </div>

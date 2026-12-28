@@ -47,5 +47,6 @@ const records: Texts["records"] = {
   mergeFirst: "Accetti prima le modifiche indicate in cima alla pagina.",
 
   items: (count) => plural(count, "elemento", "elementi"),
+  staysInHistory: "Resterà visibile nella cronologia.",
 };
 export default records;

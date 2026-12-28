@@ -1,6 +1,8 @@
 import type { Event } from "../../api/types/Event.ts";
+import type { Reach } from "../../api/types/Reach.ts";
 import { arrow, describeCommon, type Line, rowOf } from "../records/changes.ts";
 import type { Words } from "../records/kind.ts";
+import { CHANNELS } from "./channels.ts";
 import { type ContactField, CONTACTS, jobTitleLabel } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 
@@ -9,12 +11,29 @@ interface Link {
   job_title: string | null;
 }
 
+/** Names of what is only known by its id or its key. */
+export interface Names {
+  account: (id: string) => string;
+  emails: (kind: string) => string;
+  phones: (kind: string) => string;
+}
+
 /** An event of the history of a contact, in plain words. */
 export function describe(
   event: Event,
   words: Words<ContactField>,
-  accountName: (id: string) => string,
+  names: Names,
 ): Line {
+  const channel = CHANNELS.find(({ event: name }) => event.kind.startsWith(`${name}_`));
+  if (channel) {
+    const { icon, color, texts, name } = channel;
+    const { before, after } = rowOf<Reach>(event, `contacts.${name}`);
+    const what = event.kind.slice(channel.event.length + 1) as "added" | "updated" | "removed";
+    const told = [before, after].flatMap((row) =>
+      row ? [`${row.value}, ${names[name](row.kind)}`] : [],
+    );
+    return { icon, color, verb: texts[what], details: told.length > 0 ? [told.join(" → ")] : [] };
+  }
   const { before, after } = rowOf<Link>(event, "contacts.links");
   const row = after ?? before;
   const line = (verb: string, details: string[]): Line => ({
@@ -24,7 +43,7 @@ export function describe(
     // Nothing is sent to those who may not see accounts.
     details: row ? details : [],
   });
-  const account = row ? accountName(row.account_id) : "";
+  const account = row ? names.account(row.account_id) : "";
   const linked = [row?.job_title ? `${account}, ${row.job_title}` : account];
   switch (event.kind) {
     case "contact.account_added":

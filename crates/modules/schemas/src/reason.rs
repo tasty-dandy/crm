@@ -43,4 +43,14 @@ pub enum Reason {
     DateExpected,
     ChoiceExpected,
     GroupExpected,
+
+    /// Of a [`crate::TypeList`], as those below.
+    LastType,
+    TypeExists {
+        name: String,
+        archived: bool,
+    },
+    TypeUsed,
+    TypeArchived,
+    UnknownType,
 }

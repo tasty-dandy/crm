@@ -22,8 +22,9 @@ import {
 import { Addresses } from "./Addresses.tsx";
 import { describe, ownWords } from "./changes.ts";
 import { GroupLink } from "./GroupLink.tsx";
-import { ACCOUNTS } from "./kind.ts";
-import { inputOf, useAddressTypeNames, useMemberNames } from "./queries.ts";
+import { useTypeNames } from "../schemas/typeLists.ts";
+import { ACCOUNTS, ADDRESS_TYPES } from "./kind.ts";
+import { inputOf, useMemberNames } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
 
 export function AccountPage() {
@@ -37,7 +38,7 @@ export function AccountPage() {
 function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   usePageTitle(account.name);
   const member = useMemberNames();
-  const addressType = useAddressTypeNames();
+  const addressType = useTypeNames(ADDRESS_TYPES);
   const sections = useSections(ACCOUNTS.name);
   // What was just done here, and can be undone at once.
   const [statusBefore, setStatusBefore] = useState<Status | null>(null);

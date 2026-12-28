@@ -47,4 +47,5 @@ export default {
   mergeFirst: "Reprenez d'abord les changements signalés en haut de la page.",
 
   items: (count: number) => plural(count, "élément", "éléments"),
+  staysInHistory: "L'historique en garde la trace.",
 };

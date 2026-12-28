@@ -11,13 +11,12 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
-use crate::{ARCHIVE, READ, Status, WRITE};
-use crate::{address_types, store};
+use crate::{ADDRESS_TYPES, ARCHIVE, READ, Status, WRITE, store};
 
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
-        .nest("/address-types", address_types::routes())
+        .nest("/address-types", ADDRESS_TYPES.routes())
         .route("/{id}", get(detail).put(update))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))

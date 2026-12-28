@@ -109,12 +109,13 @@ export const reasons: ReasonTexts = {
   unknown_account: "Questa azienda non esiste.",
   group_in_itself: "Un'azienda non può far parte del proprio gruppo.",
   country_format: "Paese sconosciuto.",
-  last_address_type: "Deve restare almeno un tipo.",
-  address_type_exists: ({ name, archived }) =>
+  last_type: "Deve restare almeno un tipo.",
+  type_exists: ({ name, archived }) =>
     `Il tipo «${name}» esiste già.${archived ? " È archiviato: lo ripristini." : ""}`,
-  address_type_used: "Alcuni indirizzi hanno questo tipo: lo archivi.",
-  address_type_archived: "Questo tipo è archiviato.",
-  unknown_address_type: "Questo tipo di indirizzo non esiste.",
+  type_used: "Alcune schede usano questo tipo: lo archivi.",
+  type_archived: "Questo tipo è archiviato.",
+  unknown_type: "Questo tipo non esiste.",
 
   already_linked: "Questo contatto è già collegato a questa azienda.",
+  already_there: "Questo contatto ce l'ha già.",
 };

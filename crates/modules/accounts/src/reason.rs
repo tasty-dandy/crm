@@ -11,12 +11,4 @@ pub enum Reason {
     UnknownAccount,
     GroupInItself,
     CountryFormat,
-    LastAddressType,
-    AddressTypeExists {
-        name: String,
-        archived: bool,
-    },
-    AddressTypeUsed,
-    AddressTypeArchived,
-    UnknownAddressType,
 }

@@ -14,6 +14,12 @@ export function tableName(table: string): string {
   return found ? ownName(found[1].names) : table;
 }
 
+/** Name of a column, if the table has it. */
+export function columnName(table: string, column: string): string | undefined {
+  const columns: Record<string, Names> = TABLES[table as TableName].columns;
+  return columns[column] && ownName(columns[column]);
+}
+
 /** Names of some columns of a table, in this order. */
 export function columnNames<Table extends TableName, Column extends string>(
   table: Table,

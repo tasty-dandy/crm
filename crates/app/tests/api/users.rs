@@ -327,6 +327,8 @@ async fn changes_of_access_are_tracked(pool: PgPool) {
         tables,
         [
             "accounts.address_types",
+            "contacts.email_types",
+            "contacts.phone_types",
             "kernel.api_tokens",
             "kernel.invitations",
             "kernel.memberships",

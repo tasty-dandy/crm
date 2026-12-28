@@ -10,7 +10,7 @@ afterEach(() => load("fr-FR"));
 
 test("a refusal is told in the language of the screens", async () => {
   const refused = new ApiError(409, "conflict", "labels.fr", {
-    reason: "address_type_exists",
+    reason: "type_exists",
     name: "Dépôt",
     archived: true,
   });

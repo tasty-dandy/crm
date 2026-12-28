@@ -10,16 +10,23 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{Contact, ContactAccount, ContactInput, ExtendedContact, LinkInput};
+use crate::model::{
+    Contact, ContactAccount, ContactInput, Detail, ExtendedContact, LinkInput, NewContact,
+};
+use crate::reach::{EMAILS, PHONES, Reach};
 use crate::{ARCHIVE, READ, WRITE, store};
 
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
+        .nest("/email-types", EMAILS.types.routes())
+        .nest("/phone-types", PHONES.types.routes())
         .route("/{id}", get(detail).put(update))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
         .route("/{id}/history", get(history))
+        .nest("/{id}/emails", EMAILS.routes())
+        .nest("/{id}/phones", PHONES.routes())
         .route("/{id}/accounts", post(link))
         .route(
             "/{id}/accounts/{account_id}",
@@ -45,6 +52,8 @@ struct ListQuery {
 struct Summary {
     #[serde(flatten)]
     contact: Contact,
+    emails: Vec<Reach>,
+    phones: Vec<Reach>,
     /// Empty for people who may not see accounts.
     accounts: Vec<ContactAccount>,
 }
@@ -82,10 +91,14 @@ async fn list(
     let mut tx = db.begin(&ctx, READ).await?;
     let (contacts, total) = store::list(&mut tx, &filter).await?;
     let ids: Vec<Uuid> = contacts.iter().map(|contact| contact.id).collect();
+    let mut emails = EMAILS.of(&mut tx, &ids).await?;
+    let mut phones = PHONES.of(&mut tx, &ids).await?;
     let mut accounts = visible_accounts(&mut tx, &ctx, &ids).await?;
     let items = contacts
         .into_iter()
         .map(|contact| Summary {
+            emails: emails.remove(&contact.id).unwrap_or_default(),
+            phones: phones.remove(&contact.id).unwrap_or_default(),
             accounts: accounts.remove(&contact.id).unwrap_or_default(),
             contact,
         })
@@ -105,35 +118,18 @@ async fn visible_accounts(
     }
 }
 
-#[derive(Deserialize, TS)]
-#[ts(export, rename = "NewContact")]
-struct CreateBody {
-    contact: ContactInput,
-    /// First account of the contact.
-    account: Option<LinkInput>,
-}
-
 async fn create(
     State(db): State<Db>,
     ctx: Context,
-    Json(body): Json<CreateBody>,
+    Json(new): Json<NewContact>,
 ) -> Result<(StatusCode, Json<ExtendedContact>)> {
-    if body.account.is_some() {
+    if new.account.is_some() {
         ctx.require(crm_accounts::READ)?;
     }
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let contact = store::create(&mut tx, body.contact, body.account).await?;
+    let contact = store::create(&mut tx, new).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(contact)))
-}
-
-#[derive(Serialize, TS)]
-#[ts(export, rename = "ContactDetail")]
-struct Detail {
-    #[serde(flatten)]
-    contact: ExtendedContact,
-    /// Empty for people who may not see accounts.
-    accounts: Vec<ContactAccount>,
 }
 
 #[derive(Deserialize)]
@@ -150,16 +146,20 @@ async fn detail(
 ) -> Result<Json<Detail>> {
     let mut tx = db.begin(&ctx, READ).await?;
     if let Some(at) = query.at {
-        let (contact, mut accounts) = store::get_at(&mut tx, id, at).await?;
+        let mut detail = store::get_at(&mut tx, id, at).await?;
         if !ctx.allows(crm_accounts::READ) {
-            accounts.clear();
+            detail.accounts.clear();
         }
-        return Ok(Json(Detail { contact, accounts }));
+        return Ok(Json(detail));
     }
     let contact = store::get_extended(&mut tx, id).await?;
     let mut accounts = visible_accounts(&mut tx, &ctx, &[id]).await?;
+    let mut emails = EMAILS.of(&mut tx, &[id]).await?;
+    let mut phones = PHONES.of(&mut tx, &[id]).await?;
     Ok(Json(Detail {
         contact,
+        emails: emails.remove(&id).unwrap_or_default(),
+        phones: phones.remove(&id).unwrap_or_default(),
         accounts: accounts.remove(&id).unwrap_or_default(),
     }))
 }

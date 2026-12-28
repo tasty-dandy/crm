@@ -60,25 +60,16 @@ const accounts: Texts["accounts"] = {
   country: "Land",
   saveAddress: "Adresse speichern",
   removingAddress: "Diese Adresse entfernen?",
-  staysInHistory: "Sie bleibt im Verlauf sichtbar.",
   removeAddress: "Adresse entfernen",
   addressAdded: "hat eine Adresse hinzugefügt",
   addressUpdated: "hat eine Adresse bearbeitet",
   addressRemoved: "hat eine Adresse entfernt",
   statusChanged: "hat den Status geändert",
 
-  addressTypes: "Adresstypen",
-  addressTypesHelp:
-    "Die Auswahl beim Hinzufügen einer Adresse zu einer Firma, in dieser Reihenfolge.",
-  keepOneType: "Mindestens ein Typ muss bleiben.",
-  archivedTypes: "Archivierte Typen",
-  archivedTypesHelp: "Adressen, die sie haben, behalten sie.",
-  newType: "Neuer Typ",
-  newTypeExample: "Beispiel: Hauptsitz",
-  addType: "Typ hinzufügen",
-  typeNameHelp: "Der neue Name erscheint bei allen Adressen dieses Typs.",
-  typeUnused: "Keine Adresse verwendet ihn.",
-  deleteType: "Typ löschen",
-  deletedType: "Gelöschter Typ",
+  addressTypes: {
+    title: "Adresstypen",
+    help: "Die Auswahl beim Hinzufügen einer Adresse zu einer Firma, in dieser Reihenfolge.",
+    example: "Beispiel: Hauptsitz",
+  },
 };
 export default accounts;

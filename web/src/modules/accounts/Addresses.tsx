@@ -6,10 +6,12 @@ import { useTenant } from "../../core/tenant.ts";
 import { Button, Dialog, ErrorNote, Select, TextInput } from "../../ui/controls.tsx";
 import { countries, country } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
-import { useAccountChange, useAddressTypeNames, useAddressTypes } from "./queries.ts";
+import { typeOptions, useTypeNames, useTypes } from "../schemas/typeLists.ts";
+import { ADDRESS_TYPES } from "./kind.ts";
+import { useAccountChange } from "./queries.ts";
 import { reference, t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
-import { columnNames, named } from "../../i18n/names.ts";
+import { columnNames } from "../../i18n/names.ts";
 
 interface Props {
   account: AccountDetail;
@@ -20,7 +22,7 @@ interface Props {
 
 export function Addresses({ account, frozen, locked }: Props) {
   const [open, setOpen] = useState<{ address?: Address; removing?: boolean } | null>(null);
-  const typeName = useAddressTypeNames();
+  const typeName = useTypeNames(ADDRESS_TYPES);
   const close = () => setOpen(null);
   return (
     <section className="card stack">
@@ -103,10 +105,8 @@ function AddressForm({
     line2: address?.line2 ?? "",
     postal_code: address?.postal_code ?? "",
   });
-  const types = useAddressTypes().data ?? [];
-  // An archived type stays on the addresses that have it.
-  const offered = types.filter((type) => !type.archived_at || type.key === address?.kind);
-  const kind = draft.kind || (offered[0]?.key ?? "");
+  const types = typeOptions(useTypes(ADDRESS_TYPES).data ?? [], address?.kind);
+  const kind = draft.kind || (types[0]?.value ?? "");
   const save = useAccountChange(
     (input: AddressInput) =>
       address
@@ -145,7 +145,7 @@ function AddressForm({
           label={t.accounts.usedFor}
           value={kind}
           onChange={(value) => setDraft({ ...draft, kind: value })}
-          options={offered.map((type) => ({ value: type.key, label: named(type.labels) }))}
+          options={types}
           error={problemOf(save.error, "kind")}
         />
         {text("line1", t.accounts.addressLine)}
@@ -187,7 +187,7 @@ function RemoveAddress({
   return (
     <Dialog title={t.accounts.removingAddress} onClose={onClose}>
       <p>
-        {address.line1}, {address.city}. {t.accounts.staysInHistory}
+        {address.line1}, {address.city}. {t.records.staysInHistory}
       </p>
       <ErrorNote error={remove.error} />
       <div className="row">

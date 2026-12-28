@@ -5,6 +5,8 @@
 //! when the program is assembled, creates the table of its values, then reads,
 //! checks and writes them with the functions of [`Table`] and [`validate`].
 //! See `accounts` for an example.
+//!
+//! Lists of types that tenants change are here too: see [`TypeList`].
 
 mod definition;
 mod model;
@@ -12,6 +14,7 @@ mod reason;
 mod routes;
 mod store;
 mod table;
+mod types;
 mod values;
 
 use axum::Router;
@@ -21,6 +24,7 @@ pub use definition::Definition;
 pub use model::{Choice, Field, FieldType, Schema};
 pub use reason::Reason;
 pub use table::{Column, Table};
+pub use types::TypeList;
 pub use values::validate;
 
 /// Definitions are visible to every member: forms need them.

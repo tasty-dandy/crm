@@ -1,6 +1,10 @@
 import { useState } from "react";
-import type { AddressType } from "../../api/types/AddressType.ts";
+import type { Labels } from "../../api/types/Labels.ts";
+import type { RecordType } from "../../api/types/RecordType.ts";
+import { isAboutNames, NameInputs } from "../../core/NameInputs.tsx";
 import { useTenant } from "../../core/tenant.ts";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 import {
   Button,
   Dialog,
@@ -9,30 +13,22 @@ import {
   Loading,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { readOf } from "../records/kind.ts";
-import { ACCOUNTS } from "./kind.ts";
-import { useAddressTypeChange, useAddressTypes } from "./queries.ts";
-import type { Labels } from "../../api/types/Labels.ts";
-import { isAboutNames, NameInputs } from "../../core/NameInputs.tsx";
-import { t } from "../../i18n/index.ts";
-import { named } from "../../i18n/names.ts";
+import { type TypeListKind, urlOf, useTypeChange, useTypes } from "./typeLists.ts";
 
-/** What the addresses of the accounts can be used for, changed by administrators. */
-export function AddressTypes() {
+/** A list of types in the settings, changed by administrators. */
+export function TypeList({ list }: { list: TypeListKind }) {
   const { can } = useTenant();
-  return can(readOf(ACCOUNTS)) ? <Section /> : null;
+  return can(`${list.record}.read`) ? <Section list={list} /> : null;
 }
 
-const url = (type: AddressType) => `/accounts/address-types/${type.id}`;
-
-function Section() {
-  const types = useAddressTypes();
+function Section({ list }: { list: TypeListKind }) {
+  const types = useTypes(list);
   return (
-    <section className="card stack form" aria-labelledby="address-types">
-      <h2 id="address-types">{t.accounts.addressTypes}</h2>
-      <p className="muted">{t.accounts.addressTypesHelp}</p>
+    <section className="card stack form" aria-labelledby={list.path}>
+      <h2 id={list.path}>{list.texts.title}</h2>
+      <p className="muted">{list.texts.help}</p>
       {types.data ? (
-        <TypeList types={types.data} />
+        <Types list={list} types={types.data} />
       ) : types.error ? (
         <LoadFailure error={types.error} retry={() => void types.refetch()} />
       ) : (
@@ -42,14 +38,14 @@ function Section() {
   );
 }
 
-function TypeList({ types }: { types: AddressType[] }) {
+function Types({ list, types }: { list: TypeListKind; types: RecordType[] }) {
   const { tenant, api } = useTenant();
-  const [open, setOpen] = useState<{ type: AddressType; deleting: boolean } | null>(null);
-  const change = useAddressTypeChange((type: AddressType & { to: "archive" | "restore" }) =>
-    api("POST", `${url(type)}/${type.to}`),
+  const [open, setOpen] = useState<{ type: RecordType; deleting: boolean } | null>(null);
+  const change = useTypeChange(list, (type: RecordType & { to: "archive" | "restore" }) =>
+    api("POST", `${urlOf(list)}/${type.id}/${type.to}`),
   );
-  const reorder = useAddressTypeChange((ids: string[]) =>
-    api("PUT", "/accounts/address-types/order", { types: ids }),
+  const reorder = useTypeChange(list, (ids: string[]) =>
+    api("PUT", `${urlOf(list)}/order`, { types: ids }),
   );
   const locked = !tenant.is_admin;
   const active = types.filter((type) => !type.archived_at);
@@ -63,11 +59,11 @@ function TypeList({ types }: { types: AddressType[] }) {
     change.reset();
     reorder.mutate(ids);
   }
-  function setArchived(type: AddressType, to: "archive" | "restore") {
+  function setArchived(type: RecordType, to: "archive" | "restore") {
     reorder.reset();
     change.mutate({ ...type, to });
   }
-  const deleteButton = (type: AddressType, idle = false) => (
+  const deleteButton = (type: RecordType, idle = false) => (
     <Button
       aria-label={t.common.deleteThis(named(type.labels))}
       locked={locked}
@@ -130,12 +126,12 @@ function TypeList({ types }: { types: AddressType[] }) {
           </li>
         ))}
       </ul>
-      {last && <p className="help">{t.accounts.keepOneType}</p>}
-      <AddType />
+      {last && <p className="help">{t.schemas.keepOneType}</p>}
+      <AddType list={list} />
       {archived.length > 0 && (
         <>
-          <h3>{t.accounts.archivedTypes}</h3>
-          <p className="muted">{t.accounts.archivedTypesHelp}</p>
+          <h3>{t.schemas.archivedTypes}</h3>
+          <p className="muted">{t.schemas.archivedTypesHelp}</p>
           <ul className="stack tight">
             {archived.map((type) => (
               <li key={type.id} className="row apart">
@@ -158,20 +154,20 @@ function TypeList({ types }: { types: AddressType[] }) {
       )}
       {open &&
         (open.deleting ? (
-          <DeleteType type={open.type} onClose={() => setOpen(null)} />
+          <DeleteType list={list} type={open.type} onClose={() => setOpen(null)} />
         ) : (
-          <RenameType type={open.type} onClose={() => setOpen(null)} />
+          <RenameType list={list} type={open.type} onClose={() => setOpen(null)} />
         ))}
     </>
   );
 }
 
-function AddType() {
+function AddType({ list }: { list: TypeListKind }) {
   const { tenant, api } = useTenant();
   const [labels, setLabels] = useState<Labels>({});
   const locked = !tenant.is_admin;
-  const add = useAddressTypeChange(
-    () => api("POST", "/accounts/address-types", { labels }),
+  const add = useTypeChange(list, 
+    () => api("POST", urlOf(list), { labels }),
     () => setLabels({}),
   );
   return (
@@ -183,8 +179,8 @@ function AddType() {
       }}
     >
       <NameInputs
-        label={t.accounts.newType}
-        placeholder={t.accounts.newTypeExample}
+        label={t.schemas.newType}
+        placeholder={list.texts.example}
         readOnly={locked}
         value={labels}
         onChange={setLabels}
@@ -193,7 +189,7 @@ function AddType() {
       {!isAboutNames(add.error, tenant) && <ErrorNote error={add.error} />}
       <div className="row">
         <Button type="submit" locked={locked} busy={add.isPending}>
-          {t.accounts.addType}
+          {t.schemas.addType}
         </Button>
       </div>
     </form>
@@ -201,14 +197,15 @@ function AddType() {
 }
 
 interface DialogProps {
-  type: AddressType;
+  list: TypeListKind;
+  type: RecordType;
   onClose: () => void;
 }
 
-function RenameType({ type, onClose }: DialogProps) {
+function RenameType({ list, type, onClose }: DialogProps) {
   const { tenant, api } = useTenant();
   const [labels, setLabels] = useState(type.labels);
-  const save = useAddressTypeChange(() => api("PUT", url(type), { labels }), onClose);
+  const save = useTypeChange(list, () => api("PUT", `${urlOf(list)}/${type.id}`, { labels }), onClose);
   return (
     <Dialog title={t.common.editing(named(type.labels))} onClose={onClose}>
       <form
@@ -219,7 +216,7 @@ function RenameType({ type, onClose }: DialogProps) {
         }}
       >
         <NameInputs
-          help={t.accounts.typeNameHelp}
+          help={t.schemas.typeNameHelp}
           value={labels}
           onChange={setLabels}
           error={save.error}
@@ -236,18 +233,18 @@ function RenameType({ type, onClose }: DialogProps) {
   );
 }
 
-function DeleteType({ type, onClose }: DialogProps) {
+function DeleteType({ list, type, onClose }: DialogProps) {
   const { api } = useTenant();
-  const remove = useAddressTypeChange(() => api("DELETE", url(type)), onClose);
+  const remove = useTypeChange(list, () => api("DELETE", `${urlOf(list)}/${type.id}`), onClose);
   return (
     <Dialog title={t.common.deleting(named(type.labels))} onClose={onClose}>
       <p>
-        {t.accounts.typeUnused} {t.common.noWayBack}
+        {t.schemas.unusedType} {t.common.noWayBack}
       </p>
       <ErrorNote error={remove.error} />
       <div className="row">
         <Button primary busy={remove.isPending} onClick={() => remove.mutate(undefined)}>
-          {t.accounts.deleteType}
+          {t.schemas.deleteType}
         </Button>
         <Button onClick={onClose}>{t.common.cancel}</Button>
       </div>

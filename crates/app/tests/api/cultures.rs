@@ -127,7 +127,7 @@ async fn names_exist_in_the_reference_language_at_least(pool: PgPool) {
     let taken = json!({ "labels": { "en": "Registered office", "fr": "siege" } });
     assert_eq!(
         refused(types, taken).await,
-        json!(["labels.fr", "address_type_exists"])
+        json!(["labels.fr", "type_exists"])
     );
     let elsewhere = json!({ "labels": { "en": "Siège" } });
     ada.ok("POST", types, elsewhere).await;

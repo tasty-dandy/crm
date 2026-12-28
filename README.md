@@ -11,7 +11,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
-| `crates/modules/contacts` | Les contacts : fiche, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
+| `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
 | `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
 
@@ -133,7 +133,7 @@ Les écrans existent en français, anglais, espagnol, allemand et italien, avec 
 
 - **L'administrateur** ouvre des cultures à son entreprise dans « Réglages » et désigne celle de référence, toujours ouverte.
 - **Chacun** choisit la sienne dans le menu. Sans choix, celle du navigateur si elle est ouverte, sinon la référence. Si elle est fermée ensuite, la référence, et le choix revient à la réouverture.
-- **Les noms créés par l'entreprise** (propriétés, choix, types d'adresse) ont un nom par langue : `{ "labels": { "fr": "Effectif", "en": "Headcount" } }`. Seul celui de la langue de référence est obligatoire : il remplace les autres quand ils manquent.
+- **Les noms créés par l'entreprise** (propriétés, choix, types d'adresse, d'e-mail et de téléphone) ont un nom par langue : `{ "labels": { "fr": "Effectif", "en": "Headcount" } }`. Seul celui de la langue de référence est obligatoire : il remplace les autres quand ils manquent.
 - **Le serveur n'écrit aucun texte.** Une erreur est un code, avec au besoin une raison et le champ en cause : `{ "error": { "code": "invalid", "field": "name", "reason": "required" } }`. L'écran la traduit.
 
 ## API
@@ -160,8 +160,11 @@ Les écrans existent en français, anglais, espagnol, allemand et italien, avec 
 | Appel | Effet |
 |---|---|
 | `GET /api/contacts` | Liste, avec les comptes de chacun. Filtres : `search` (nom, e-mail ou numéro), `account_id`, `archived`, `limit`, `offset` |
-| `POST /api/contacts` | Créer : `{ "contact": { "last_name": … }, "account": { "account_id": …, "job_title": … } }`. `account`, facultatif, est son premier compte |
+| `POST /api/contacts` | Créer : `{ "contact": { "last_name": … }, "emails": [{ "kind": "work", "value": … }], "phones": [{ "kind": "mobile", "value": … }], "account": { "account_id": …, "job_title": … } }`. Seul `contact` est obligatoire. `account` est son premier compte |
 | `GET`, `PUT /api/contacts/{id}`, `/archive`, `/restore`, `/history` | Comme pour les comptes |
+| `POST /api/contacts/{id}/emails`, `…/phones` | Ajouter un e-mail, un téléphone : `kind` est la clé de son type, `value` l'adresse ou le numéro |
+| `PUT`, `DELETE /api/contacts/{id}/emails/{id}`, `…/phones/{id}` | Le modifier, le retirer |
+| `/api/contacts/email-types`, `/api/contacts/phone-types` | Les types de l'entreprise, avec les mêmes appels que `/api/accounts/address-types`. Au départ : `work`, `personal`, `other` et `mobile`, `landline`, `other` |
 | `POST /api/contacts/{id}/accounts` | Lier à un compte de plus : `account_id`, `job_title` |
 | `PUT`, `DELETE /api/contacts/{id}/accounts/{compte}` | Changer sa fonction, retirer le lien |
 

@@ -4,7 +4,7 @@ import type { JsonValue } from "./serde_json/JsonValue";
 /**
  * A contact with the values of its custom properties.
  */
-export type ExtendedContact = { extended: { [key in string]: JsonValue }, id: string, first_name: string | null, last_name: string, email: string | null, phone: string | null, mobile: string | null, 
+export type ExtendedContact = { extended: { [key in string]: JsonValue }, id: string, first_name: string | null, last_name: string, 
 /**
  * Incremented by each change, to detect concurrent edits.
  */

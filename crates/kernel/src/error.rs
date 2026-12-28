@@ -115,6 +115,17 @@ impl Error {
         self
     }
 
+    /// Says where in the request the refused part is, e.g. `emails[0]`.
+    pub fn within(mut self, parent: &str) -> Self {
+        if let Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) =
+            &mut self
+            && let Some(field) = &mut refusal.field
+        {
+            *field = format!("{parent}.{field}");
+        }
+        self
+    }
+
     fn status_and_code(&self) -> (StatusCode, ErrorCode) {
         match self {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized),

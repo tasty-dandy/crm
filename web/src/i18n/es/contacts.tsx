@@ -58,5 +58,38 @@ const contacts: Texts["contacts"] = {
   accountAdded: "ha añadido una cuenta",
   accountRemoved: "ha quitado una cuenta",
   jobTitleChanged: "ha cambiado el cargo",
+
+  reach: "Datos de contacto",
+  noReach: "Ningún correo ni teléfono",
+  emails: {
+    label: "Correo electrónico",
+    add: "Añadir un correo",
+    edit: "Modificar el correo",
+    removing: "¿Quitar este correo?",
+    added: "ha añadido un correo",
+    updated: "ha modificado un correo",
+    removed: "ha quitado un correo",
+  },
+  phones: {
+    label: "Teléfono",
+    add: "Añadir un teléfono",
+    edit: "Modificar el teléfono",
+    removing: "¿Quitar este teléfono?",
+    added: "ha añadido un teléfono",
+    updated: "ha modificado un teléfono",
+    removed: "ha quitado un teléfono",
+  },
+  emailTypes: {
+    title: "Tipos de correo",
+    help: "Las opciones que se ofrecen para el correo de un contacto, en este orden.",
+    example: "Ejemplo: Facturación",
+  },
+  phoneTypes: {
+    title: "Tipos de teléfono",
+    help: "Las opciones que se ofrecen para el teléfono de un contacto, en este orden.",
+    example: "Ejemplo: Centralita",
+  },
+  /** Fields that a contact had before its lists. */
+  former: { email: "Correo electrónico", phone: "Teléfono", mobile: "Móvil" },
 };
 export default contacts;

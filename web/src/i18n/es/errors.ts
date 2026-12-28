@@ -109,12 +109,13 @@ export const reasons: ReasonTexts = {
   unknown_account: "Esta cuenta no existe.",
   group_in_itself: "Una cuenta no puede formar parte de su propio grupo.",
   country_format: "País desconocido.",
-  last_address_type: "Debe quedar al menos un tipo.",
-  address_type_exists: ({ name, archived }) =>
+  last_type: "Debe quedar al menos un tipo.",
+  type_exists: ({ name, archived }) =>
     `El tipo «${name}» ya existe.${archived ? " Está archivado: restáurelo." : ""}`,
-  address_type_used: "Hay direcciones con este tipo: archívelo.",
-  address_type_archived: "Este tipo está archivado.",
-  unknown_address_type: "Este tipo de dirección no existe.",
+  type_used: "Hay fichas que usan este tipo: archívelo.",
+  type_archived: "Este tipo está archivado.",
+  unknown_type: "Este tipo no existe.",
 
   already_linked: "Este contacto ya está vinculado a esta cuenta.",
+  already_there: "Este contacto ya lo tiene.",
 };

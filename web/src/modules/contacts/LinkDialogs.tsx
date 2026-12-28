@@ -70,7 +70,7 @@ export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) 
               choiceOf={(contact) => ({
                 id: contact.id,
                 name: fullName(contact),
-                note: contact.accounts.map(({ name }) => name).join(", ") || contact.email,
+                note: contact.accounts.map(({ name }) => name).join(", ") || (contact.emails[0]?.value ?? null),
               })}
               value={choice}
               onChange={setChoice}

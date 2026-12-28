@@ -7,4 +7,6 @@ use ts_rs::TS;
 #[ts(export, rename = "ContactsReason")]
 pub enum Reason {
     AlreadyLinked,
+    /// The contact has this e-mail or this phone already.
+    AlreadyThere,
 }
