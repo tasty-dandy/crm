@@ -172,6 +172,7 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
       {dialog}
       <TextInput
         label={t.core.host}
+        optional
         placeholder="yoops.org"
         autoCapitalize="none"
         spellCheck={false}

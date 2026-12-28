@@ -49,7 +49,7 @@ Chaque entreprise a un nom court dans l'adresse, par exemple `/norelia`. Il est 
 
 La personne qui installe le CRM peut régler un host commun, par exemple `yoops.org`, depuis « Administrer le CRM ». Chaque entreprise a alors sa propre adresse : `norelia.yoops.org`.
 
-- **Avant** : faire pointer `*.yoops.org` vers le CRM, avec un certificat qui couvre ces adresses. Le CRM le vérifie en s'appelant lui-même, et refuse le host sinon.
+- **Avant** : choisir un host dont `*.host` ne sert à rien d'autre, puis le faire pointer vers le CRM, avec un certificat qui couvre ces adresses. Le CRM le vérifie en s'appelant lui-même, et refuse le host sinon.
 - **Adresse générale** : `CRM_PUBLIC_URL`, en https, est nécessaire et continue de marcher. C'est là que se trouvent l'administration et le retour des services de connexion.
 - **Autres sites du même host** : indiquer leurs noms, pour qu'aucune entreprise ne les prenne.
 - **Un host par CRM** : deux CRM ne peuvent pas partager le même.

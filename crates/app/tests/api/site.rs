@@ -1,6 +1,10 @@
 //! Addresses: the host common to all tenants, and going from one to another.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use axum::Router;
+use axum::http::StatusCode;
 use crm_kernel::Db;
 use crm_kernel::auth::{self, Oidc, OidcConfig};
 use crm_kernel::culture::Culture;
@@ -108,19 +112,31 @@ async fn the_host_is_only_kept_if_it_leads_here(pool: PgPool) {
         .unwrap();
     let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let elsewhere = app_at(&db, &format!("http://{}", other.local_addr().unwrap()));
-    let stranger = Router::new().route(
-        "/api/auth/site",
-        axum::routing::get(async || axum::Json(json!({ "id": Uuid::now_v7() }))),
-    );
+    // Another CRM, a site with an empty page, one without this page, and
+    // one that is stopped behind what answers for it.
+    let asked = Arc::new(AtomicUsize::new(0));
+    let stranger =
+        Router::new().fallback(async move || match asked.fetch_add(1, Ordering::Relaxed) {
+            0 => (StatusCode::OK, json!({ "id": Uuid::now_v7() }).to_string()),
+            1 => (StatusCode::OK, String::new()),
+            2 => (StatusCode::NOT_FOUND, String::new()),
+            _ => (StatusCode::BAD_GATEWAY, String::new()),
+        });
     tokio::spawn(async move { axum::serve(other, stranger).await });
     let ada = Client {
         app: elsewhere,
         ..ada
     };
-    assert_eq!(
-        refusal(&ada, SETTINGS, input("localhost", &[])).await.0,
-        422
-    );
+    for reason in [
+        "host_elsewhere",
+        "host_elsewhere",
+        "host_elsewhere",
+        "host_unreachable",
+    ] {
+        let (status, refused) = refusal(&ada, SETTINGS, input("localhost", &[])).await;
+        assert_eq!(status, 422);
+        assert_eq!(refused["reason"], reason);
+    }
 
     // Without https, browsers could not hand sessions over.
     let (status, refused) = refusal(&ada, SETTINGS, input("example.com", &[])).await;

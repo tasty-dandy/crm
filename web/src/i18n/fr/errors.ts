@@ -80,7 +80,9 @@ export const reasons: ReasonTexts = {
   insecure_public_address: "L'adresse du CRM (CRM_PUBLIC_URL) doit d'abord être en https.",
   host_format: "Un nom de domaine est attendu, comme yoops.org.",
   host_unreachable: ({ host }) =>
-    `Les adresses en .${host} ne mènent pas encore à ce CRM. Réglez d'abord le DNS.`,
+    `Rien ne répond aux adresses en .${host}. Vérifiez leur DNS et leur certificat, ou laissez ce champ vide.`,
+  host_elsewhere: ({ host }) =>
+    `Un autre site répond déjà aux adresses en .${host}. Choisissez un host réservé à ce CRM, ou laissez ce champ vide.`,
   site_name_format: ({ name }) =>
     `« ${name} » n'est pas possible : minuscules sans accent, chiffres et tirets.`,
   too_many_names: ({ max }) => `${number(max)} noms au maximum.`,

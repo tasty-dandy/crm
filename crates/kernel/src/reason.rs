@@ -83,6 +83,10 @@ pub enum Reason {
     HostUnreachable {
         host: String,
     },
+    /// Another site is already there.
+    HostElsewhere {
+        host: String,
+    },
     SiteNameFormat {
         name: String,
     },

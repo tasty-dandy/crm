@@ -78,7 +78,9 @@ export const reasons: ReasonTexts = {
   insecure_public_address: "The address of the CRM (CRM_PUBLIC_URL) must use https first.",
   host_format: "A domain name is expected, such as yoops.org.",
   host_unreachable: ({ host }) =>
-    `Addresses ending in .${host} do not lead to this CRM yet. Set up the DNS first.`,
+    `Nothing answers at addresses ending in .${host}. Check their DNS and certificate, or leave this field empty.`,
+  host_elsewhere: ({ host }) =>
+    `Another site already answers at addresses ending in .${host}. Choose a host used only by this CRM, or leave this field empty.`,
   site_name_format: ({ name }) =>
     `“${name}” is not possible: lowercase letters without accents, digits and hyphens.`,
   too_many_names: ({ max }) => `${number(max)} names at most.`,
