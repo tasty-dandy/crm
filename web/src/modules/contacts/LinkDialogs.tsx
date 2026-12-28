@@ -4,6 +4,7 @@ import type { Account } from "../../api/types/Account.ts";
 import type { ContactSummary } from "../../api/types/ContactSummary.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Button, Dialog, ErrorNote, TextInput } from "../../ui/controls.tsx";
+import { useIndustryNames } from "../accounts/industries.ts";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { type Choice, Picker } from "../records/Picker.tsx";
 import { CONTACTS, fullName, jobTitleLabel } from "./kind.ts";
@@ -18,13 +19,14 @@ export function AccountPicker(props: {
   onChange: (choice: Choice | null) => void;
   error?: string | null;
 }) {
+  const industry = useIndustryNames().short;
   return (
     <Picker<Account>
       {...props}
       kind={ACCOUNTS}
       search={t.contacts.searchAccount}
       noMatch={t.contacts.noAccountFound}
-      choiceOf={(account) => ({ id: account.id, name: account.name, note: account.industry })}
+      choiceOf={(account) => ({ id: account.id, name: account.name, note: account.industry_id && industry(account.industry_id) })}
     />
   );
 }

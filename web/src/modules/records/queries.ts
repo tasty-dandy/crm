@@ -63,31 +63,42 @@ export function useHistory(kind: Kind, id: string) {
   });
 }
 
-/** A change of a record, after which everything about its type is read again. */
+/**
+ * A change of a record, after which everything about its type is read again.
+ * `onSaved` does not wait for that: leaving no longer loses anything.
+ */
 export function useRecordChange<Input, Output>(
   kind: Kind,
   change: (input: Input) => Promise<Output>,
   onDone?: (output: Output) => void,
+  onSaved?: () => void,
 ) {
   const { tenant } = useTenant();
   const queryClient = useQueryClient();
   return useAction({
     mutationFn: change,
-    onSuccess: async (output) => {
-      await queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name] });
-      onDone?.(output);
+    onSuccess: () => {
+      onSaved?.();
+      return queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name] });
     },
+    onDone,
   });
 }
 
 /** Saves the fields of a record, on top of the version that was read. */
-export function useSave<Input>(kind: Kind, id: string, onDone?: () => void) {
+export function useSave<Input>(
+  kind: Kind,
+  id: string,
+  onDone?: () => void,
+  onSaved?: () => void,
+) {
   const { api } = useTenant();
   return useRecordChange(
     kind,
     ({ version, input }: { version: number; input: Input }) =>
       api("PUT", `/${kind.name}/${id}`, { version, [kind.one]: input }),
     onDone,
+    onSaved,
   );
 }
 

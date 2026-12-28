@@ -2,11 +2,12 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
+use serde::Deserialize;
 use serde_json::Map;
 use uuid::Uuid;
 
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
-use crate::{ADDRESS_TYPES, Reason, Status, TABLE};
+use crate::{ADDRESS_TYPES, Reason, Status, TABLE, industries};
 
 /// Reads an account of the current tenant, archived or not.
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Account>> {
@@ -36,6 +37,8 @@ pub struct Filter {
     pub search: Option<String>,
     pub status: Option<Status>,
     pub assigned_user_id: Option<Uuid>,
+    /// With those below it.
+    pub industry_id: Option<Uuid>,
     pub archived: bool,
     pub limit: i64,
     pub offset: i64,
@@ -48,21 +51,29 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Account>, i
                 OR strpos(lower(registration_number), lower($1)) > 0)
            AND ($2::text IS NULL OR status = $2)
            AND (archived_at IS NOT NULL) = $3
-           AND ($4::uuid IS NULL OR assigned_user_id = $4)";
+           AND ($4::uuid IS NULL OR assigned_user_id = $4)
+           AND ($5::uuid IS NULL OR industry_id IN (
+                WITH RECURSIVE below AS (
+                    SELECT $5 AS id
+                    UNION
+                    SELECT i.id FROM accounts.industries i JOIN below b ON i.parent_id = b.id
+                ) SELECT id FROM below))";
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {MATCHES}")))
         .bind(&filter.search)
         .bind(filter.status)
         .bind(filter.archived)
         .bind(filter.assigned_user_id)
+        .bind(filter.industry_id)
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT * {MATCHES} ORDER BY lower(name), id LIMIT $5 OFFSET $6"
+        "SELECT * {MATCHES} ORDER BY lower(name), id LIMIT $6 OFFSET $7"
     )))
     .bind(&filter.search)
     .bind(filter.status)
     .bind(filter.archived)
     .bind(filter.assigned_user_id)
+    .bind(filter.industry_id)
     .bind(filter.limit)
     .bind(filter.offset)
     .fetch_all(tx.conn())
@@ -75,11 +86,12 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     let id = Uuid::now_v7();
     check_parent(tx, id, input.parent_id).await?;
     check_assigned_user(tx, input.assigned_user_id, None).await?;
+    industries::check(tx, input.industry_id, None).await?;
     let definition = TABLE.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
     let account: Account = sqlx::query_as(
         "INSERT INTO accounts.accounts
-             (id, name, status, registration_number, vat_number, website, industry, parent_id,
+             (id, name, status, registration_number, vat_number, website, industry_id, parent_id,
               assigned_user_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
     )
@@ -89,7 +101,7 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     .bind(input.registration_number)
     .bind(input.vat_number)
     .bind(input.website)
-    .bind(input.industry)
+    .bind(input.industry_id)
     .bind(input.parent_id)
     .bind(input.assigned_user_id)
     .fetch_one(tx.conn())
@@ -117,6 +129,7 @@ pub async fn update(
     }
     check_parent(tx, id, input.parent_id).await?;
     check_assigned_user(tx, input.assigned_user_id, before.assigned_user_id).await?;
+    industries::check(tx, input.industry_id, before.industry_id).await?;
     let definition = TABLE.definition(tx).await?;
     let current = TABLE.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
@@ -130,7 +143,7 @@ pub async fn update(
     let account: Account = sqlx::query_as(
         "UPDATE accounts.accounts
          SET name = $3, status = $4, registration_number = $5, vat_number = $6, website = $7,
-             industry = $8, parent_id = $9, assigned_user_id = $10,
+             industry_id = $8, parent_id = $9, assigned_user_id = $10,
              version = version + 1, updated_at = now()
          WHERE id = $1 AND version = $2 RETURNING *",
     )
@@ -141,7 +154,7 @@ pub async fn update(
     .bind(input.registration_number)
     .bind(input.vat_number)
     .bind(input.website)
-    .bind(input.industry)
+    .bind(input.industry_id)
     .bind(input.parent_id)
     .bind(input.assigned_user_id)
     .fetch_optional(tx.conn())
@@ -184,15 +197,33 @@ pub async fn get_extended(tx: &mut TenantTx, id: Uuid) -> Result<ExtendedAccount
     Ok(ExtendedAccount { account, extended })
 }
 
+/// A past state of an account.
+#[derive(Deserialize)]
+struct PastAccount {
+    #[serde(flatten)]
+    account: Account,
+    /// The industry was a text, before being one of a tree.
+    industry: Option<String>,
+}
+
 /// The whole record as it was at a past time.
 pub async fn get_at(
     tx: &mut TenantTx,
     id: Uuid,
     at: DateTime<Utc>,
 ) -> Result<(ExtendedAccount, Vec<Address>)> {
-    let account = history::row_at(tx, "accounts.accounts", id, at)
+    let PastAccount {
+        mut account,
+        industry,
+    } = history::row_at(tx, "accounts.accounts", id, at)
         .await?
         .ok_or(Error::NotFound)?;
+    if let Some(name) = industry {
+        account.industry_id = sqlx::query_scalar("SELECT accounts.former_industry($1)")
+            .bind(name)
+            .fetch_one(tx.conn())
+            .await?;
+    }
     let addresses = history::children_at(tx, "accounts.addresses", "account_id", id, at).await?;
     let extended = TABLE.read_at(tx, id, at).await?;
     Ok((ExtendedAccount { account, extended }, addresses))

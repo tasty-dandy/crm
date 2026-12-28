@@ -4,6 +4,7 @@ import { TypeList } from "../schemas/TypeList.tsx";
 import { AccountList } from "./AccountList.tsx";
 import { AccountPage } from "./AccountPage.tsx";
 import { EditAccount } from "./EditAccount.tsx";
+import { Industries } from "./Industries.tsx";
 import { NewAccount } from "./NewAccount.tsx";
 import { ACCOUNTS, ADDRESS_TYPES } from "./kind.ts";
 
@@ -16,5 +17,10 @@ export const accounts: ScreenModule = {
     { path: "comptes/:id", element: <AccountPage /> },
     { path: "comptes/:id/modifier", element: <EditAccount /> },
   ],
-  settings: () => <TypeList list={ADDRESS_TYPES} />,
+  settings: () => (
+    <>
+      <TypeList list={ADDRESS_TYPES} />
+      <Industries />
+    </>
+  ),
 };

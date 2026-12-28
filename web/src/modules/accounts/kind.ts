@@ -1,6 +1,6 @@
 import type { Status } from "../../api/types/Status.ts";
 import { t } from "../../i18n/index.ts";
-import { columnNames } from "../../i18n/names.ts";
+import { columnName, columnNames } from "../../i18n/names.ts";
 import type { RecordKind } from "../records/kind.ts";
 import type { TypeListKind } from "../schemas/typeLists.ts";
 
@@ -15,7 +15,7 @@ const FIELDS = [
   "name",
   "status",
   "assigned_user_id",
-  "industry",
+  "industry_id",
   "website",
   "registration_number",
   "vat_number",
@@ -37,7 +37,11 @@ export const ACCOUNTS: RecordKind<AccountField> = {
   required: ["name", "status"],
   opaque: ["parent_id"],
   get past() {
-    return { phone: t.accounts.formerPhone };
+    return {
+      phone: t.accounts.formerPhone,
+      // It was a text.
+      industry: columnName("accounts", "industry_id")!,
+    };
   },
   get texts() {
     return t.accounts.kind;

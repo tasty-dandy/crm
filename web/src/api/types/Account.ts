@@ -5,7 +5,7 @@ export type Account = { id: string, name: string, status: Status,
 /**
  * Official company number (SIREN in France).
  */
-registration_number: string | null, vat_number: string | null, website: string | null, industry: string | null, 
+registration_number: string | null, vat_number: string | null, website: string | null, industry_id: string | null, 
 /**
  * Group this company belongs to.
  */

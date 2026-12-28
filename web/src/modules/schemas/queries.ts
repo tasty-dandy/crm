@@ -50,10 +50,8 @@ export function useSchemaChange<Input, Output>(
   const queryClient = useQueryClient();
   return useAction({
     mutationFn: change,
-    onSuccess: async (output) => {
-      await queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] });
-      onDone?.(output);
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] }),
+    onDone,
     // Someone else changed them: show what they are now.
     onError: () => void queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] }),
   });

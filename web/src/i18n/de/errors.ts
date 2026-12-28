@@ -110,6 +110,14 @@ export const reasons: ReasonTexts = {
   unknown_account: "Diese Firma gibt es nicht.",
   group_in_itself: "Eine Firma kann nicht zu ihrem eigenen Konzern gehören.",
   country_format: "Unbekanntes Land.",
+  unknown_industry: "Diese Branche gibt es nicht.",
+  industry_archived: "Diese Branche ist archiviert oder gehört zu einer archivierten.",
+  industry_in_itself: "Eine Branche kann nicht zu sich selbst gehören.",
+  too_many_levels: ({ max }) => `Der Baum hat höchstens ${max} Ebenen.`,
+  industry_exists: ({ name, archived }) =>
+    `Die Branche „${name}“ gibt es dort bereits.${archived ? " Sie ist archiviert: Stellen Sie sie wieder her." : ""}`,
+  industry_used: "Firmen verwenden diese Branche: Archivieren Sie sie.",
+  industry_not_empty: "Diese Branche enthält weitere: Verschieben oder löschen Sie diese zuerst.",
   last_type: "Mindestens ein Typ muss bleiben.",
   type_exists: ({ name, archived }) =>
     `Den Typ „${name}“ gibt es bereits.${archived ? " Er ist archiviert: Stellen Sie ihn wieder her." : ""}`,

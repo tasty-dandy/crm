@@ -22,6 +22,7 @@ import {
 import { Addresses } from "./Addresses.tsx";
 import { describe, ownWords } from "./changes.ts";
 import { GroupLink } from "./GroupLink.tsx";
+import { useIndustryNames } from "./industries.ts";
 import { useTypeNames } from "../schemas/typeLists.ts";
 import { ACCOUNTS, ADDRESS_TYPES } from "./kind.ts";
 import { inputOf, useMemberNames } from "./queries.ts";
@@ -38,6 +39,7 @@ export function AccountPage() {
 function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   usePageTitle(account.name);
   const member = useMemberNames();
+  const industry = useIndustryNames().full;
   const addressType = useTypeNames(ADDRESS_TYPES);
   const sections = useSections(ACCOUNTS.name);
   // What was just done here, and can be undone at once.
@@ -54,7 +56,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   };
   const { frozen, locked } = state;
   const { labels } = ACCOUNTS;
-  const words = { schemas, fields: propertiesOf(ACCOUNTS, schemas), own: ownWords(member) };
+  const words = { schemas, fields: propertiesOf(ACCOUNTS, schemas), own: ownWords({ member, industry }) };
 
   function changeStatus(status: Status, undo = false) {
     state.archiving.reset();
@@ -89,7 +91,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
           <div className="page-title">
             <LetterTile
               name={account.name}
-              color={colorOf(account.industry ?? account.name)}
+              color={colorOf(account.industry_id ?? account.name)}
               size="large"
             />
             <h1>{account.name}</h1>
@@ -97,7 +99,12 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
           <RecordActions kind={ACCOUNTS} id={account.id} state={state} />
         </div>
         <dl className="facts">
-          <Fact icon="building" color="blue" label={labels.industry} value={account.industry} />
+          <Fact
+            icon="building"
+            color="blue"
+            label={labels.industry_id}
+            value={account.industry_id && industry(account.industry_id)}
+          />
           <Fact icon="pin" color="pink" label={t.accounts.city} value={city} />
           {account.website && (
             <Fact icon="globe" color="teal" label={labels.website} value={website || account.website} />
@@ -194,7 +201,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
             kind={ACCOUNTS}
             id={account.id}
             at={at}
-            describe={(event) => describe(event, words, { member, addressType })}
+            describe={(event) => describe(event, words, { member, addressType, industry })}
           />
         </div>
       </div>

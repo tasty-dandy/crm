@@ -14,8 +14,9 @@ export function useAccount(id: string) {
 export function useAccountChange<Input, Output>(
   change: (input: Input) => Promise<Output>,
   onDone?: (output: Output) => void,
+  onSaved?: () => void,
 ) {
-  return useRecordChange(ACCOUNTS, change, onDone);
+  return useRecordChange(ACCOUNTS, change, onDone, onSaved);
 }
 
 /** What to send to change some fields and leave the others as they are. */
@@ -26,7 +27,7 @@ export function inputOf(account: AccountDetail, changes: Partial<AccountInput>):
     registration_number: account.registration_number,
     vat_number: account.vat_number,
     website: account.website,
-    industry: account.industry,
+    industry_id: account.industry_id,
     parent_id: account.parent_id,
     assigned_user_id: account.assigned_user_id,
     extended: account.extended,

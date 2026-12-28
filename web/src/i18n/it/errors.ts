@@ -109,6 +109,14 @@ export const reasons: ReasonTexts = {
   unknown_account: "Questa azienda non esiste.",
   group_in_itself: "Un'azienda non può far parte del proprio gruppo.",
   country_format: "Paese sconosciuto.",
+  unknown_industry: "Questo settore non esiste.",
+  industry_archived: "Questo settore è archiviato, o inserito in uno archiviato.",
+  industry_in_itself: "Un settore non può essere inserito in se stesso.",
+  too_many_levels: ({ max }) => `L'albero ha al massimo ${max} livelli.`,
+  industry_exists: ({ name, archived }) =>
+    `Il settore «${name}» esiste già in quel punto.${archived ? " È archiviato: lo ripristini." : ""}`,
+  industry_used: "Alcune aziende usano questo settore: lo archivi.",
+  industry_not_empty: "Questo settore ne contiene altri: li sposti o li elimini prima.",
   last_type: "Deve restare almeno un tipo.",
   type_exists: ({ name, archived }) =>
     `Il tipo «${name}» esiste già.${archived ? " È archiviato: lo ripristini." : ""}`,

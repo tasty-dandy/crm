@@ -133,7 +133,7 @@ Les écrans existent en français, anglais, espagnol, allemand et italien, avec 
 
 - **L'administrateur** ouvre des cultures à son entreprise dans « Réglages » et désigne celle de référence, toujours ouverte.
 - **Chacun** choisit la sienne dans le menu. Sans choix, celle du navigateur si elle est ouverte, sinon la référence. Si elle est fermée ensuite, la référence, et le choix revient à la réouverture.
-- **Les noms créés par l'entreprise** (propriétés, choix, types d'adresse, d'e-mail et de téléphone) ont un nom par langue : `{ "labels": { "fr": "Effectif", "en": "Headcount" } }`. Seul celui de la langue de référence est obligatoire : il remplace les autres quand ils manquent.
+- **Les noms créés par l'entreprise** (propriétés, choix, types d'adresse, d'e-mail et de téléphone, secteurs d'activité) ont un nom par langue : `{ "labels": { "fr": "Effectif", "en": "Headcount" } }`. Seul celui de la langue de référence est obligatoire : il remplace les autres quand ils manquent.
 - **Le serveur n'écrit aucun texte.** Une erreur est un code, avec au besoin une raison et le champ en cause : `{ "error": { "code": "invalid", "field": "name", "reason": "required" } }`. L'écran la traduit.
 
 ## API
@@ -142,8 +142,8 @@ Les écrans existent en français, anglais, espagnol, allemand et italien, avec 
 |---|---|
 | `GET /health` | État du serveur (sans jeton) |
 | `GET /api/modules` | Modules installés |
-| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `archived`, `limit`, `offset` |
-| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable |
+| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry_id` (avec ses sous-secteurs), `archived`, `limit`, `offset` |
+| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry_id` : son secteur |
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
@@ -154,6 +154,11 @@ Les écrans existent en français, anglais, espagnol, allemand et italien, avec 
 | `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter, renommer (`labels`), ranger (`types`). Réservé aux administrateurs, comme les deux suivants |
 | `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Archiver, restaurer : les adresses qui ont ce type le gardent |
 | `DELETE /api/accounts/address-types/{id}` | Supprimer un type qu'aucune adresse n'utilise |
+| `GET /api/accounts/industries` | Les secteurs d'activité de l'entreprise. `parent_id` : celui qui le contient. Aucun au départ |
+| `POST /api/accounts/industries`, `PUT …/{id}` | Ajouter, renommer (`labels`) ou déplacer (`parent_id`) un secteur, sur cinq niveaux au plus. Réservé aux administrateurs, comme les suivants |
+| `PUT /api/accounts/industries/order` | Ranger ceux d'un même secteur : `parent_id`, `industries` |
+| `POST /api/accounts/industries/{id}/archive`, `…/restore` | Archiver, restaurer : ses sous-secteurs ne sont plus proposés non plus, les comptes qui les ont les gardent |
+| `DELETE /api/accounts/industries/{id}` | Supprimer un secteur qu'aucun compte n'utilise et qui n'en contient aucun |
 
 ### Contacts
 

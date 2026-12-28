@@ -5,6 +5,8 @@ import { useTenant } from "../../core/tenant.ts";
 import { moment } from "../../ui/format.ts";
 import { Avatar, colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { RecordList } from "../records/RecordList.tsx";
+import { useIndustries, useIndustryNames } from "./industries.ts";
+import { industryOptions } from "./industryTree.ts";
 import { ACCOUNTS, statusOptions } from "./kind.ts";
 import { useMemberNames } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
@@ -12,12 +14,14 @@ import { t } from "../../i18n/index.ts";
 export function AccountList() {
   const { path } = useTenant();
   const members = useMembers();
+  const industries = useIndustries();
+  const industryName = useIndustryNames().short;
   const memberName = useMemberNames();
   const { labels } = ACCOUNTS;
   return (
     <RecordList<Account>
       kind={ACCOUNTS}
-      filters={{ statut: "status", responsable: "assigned_user_id" }}
+      filters={{ statut: "status", responsable: "assigned_user_id", secteur: "industry_id" }}
       controls={({ value, set }) => (
         <>
           <select
@@ -44,6 +48,18 @@ export function AccountList() {
               </option>
             ))}
           </select>
+          <select
+            aria-label={labels.industry_id}
+            value={value("secteur")}
+            onChange={(event) => set("secteur", event.target.value)}
+          >
+            <option value="">{t.accounts.allIndustries}</option>
+            {industryOptions(industries.data ?? [], value("secteur")).map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
         </>
       )}
       columns={[
@@ -58,10 +74,12 @@ export function AccountList() {
           <>
             <th scope="row">
               <span className="identity">
-                <LetterTile name={account.name} color={colorOf(account.industry ?? account.name)} />
+                <LetterTile name={account.name} color={colorOf(account.industry_id ?? account.name)} />
                 <span className="lines">
                   <Link to={path(`comptes/${account.id}`)}>{account.name}</Link>
-                  {account.industry && <span className="muted">{account.industry}</span>}
+                  {account.industry_id && (
+                    <span className="muted">{industryName(account.industry_id)}</span>
+                  )}
                 </span>
               </span>
             </th>

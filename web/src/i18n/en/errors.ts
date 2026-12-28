@@ -109,6 +109,14 @@ export const reasons: ReasonTexts = {
   unknown_account: "This account does not exist.",
   group_in_itself: "An account cannot belong to its own group.",
   country_format: "Unknown country.",
+  unknown_industry: "This industry does not exist.",
+  industry_archived: "This industry is archived, or placed in an archived one.",
+  industry_in_itself: "An industry cannot be placed in itself.",
+  too_many_levels: ({ max }) => `The tree has ${max} levels at most.`,
+  industry_exists: ({ name, archived }) =>
+    `The industry “${name}” already exists there.${archived ? " It is archived: restore it." : ""}`,
+  industry_used: "Some accounts use this industry: archive it instead.",
+  industry_not_empty: "This industry contains others: move or delete them first.",
   last_type: "At least one type must remain.",
   type_exists: ({ name, archived }) =>
     `The type “${name}” already exists.${archived ? " It is archived: restore it." : ""}`,

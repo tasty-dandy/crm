@@ -23,6 +23,7 @@ import { keysOf, propertiesOf, readOf, writeOf } from "../records/kind.ts";
 import type { Choice } from "../records/Picker.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
+import { useIndustryNames } from "../accounts/industries.ts";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { activeOnly, type DraftObject, valuesOf } from "../schemas/values.ts";
@@ -51,11 +52,13 @@ export function NewContact() {
 
 function OfAccount({ id }: { id: string }) {
   const account = useAccount(id);
+  const industry = useIndustryNames().short;
   if (account.error) {
     return <LoadFailure error={account.error} retry={() => void account.refetch()} />;
   }
   if (!account.data) return <Loading />;
-  return <Page account={{ id, name: account.data.name, note: account.data.industry }} />;
+  const { name, industry_id } = account.data;
+  return <Page account={{ id, name, note: industry_id && industry(industry_id) }} />;
 }
 
 function Page({ account }: { account: Choice | null }) {
@@ -129,11 +132,9 @@ function Form({
   const create = useRecordChange(
     CONTACTS,
     (body: Body) => api<ExtendedContact>("POST", "/contacts", body),
-    (contact) => {
-      unsaved.release();
-      // Back where the contact was missing, or on to complete it.
-      void navigate(from ? back : path(`contacts/${contact.id}`), { replace: true });
-    },
+    // Back where the contact was missing, or on to complete it.
+    (contact) => void navigate(from ? back : path(`contacts/${contact.id}`), { replace: true }),
+    unsaved.release,
   );
   const form = useFocusOnRefusal(create.error);
   const locked = !can(writeOf(CONTACTS));

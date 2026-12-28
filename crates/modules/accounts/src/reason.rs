@@ -11,4 +11,19 @@ pub enum Reason {
     UnknownAccount,
     GroupInItself,
     CountryFormat,
+
+    UnknownIndustry,
+    IndustryArchived,
+    IndustryInItself,
+    TooManyLevels {
+        max: usize,
+    },
+    /// By another one of the same parent.
+    IndustryExists {
+        name: String,
+        archived: bool,
+    },
+    IndustryUsed,
+    /// There are others below it.
+    IndustryNotEmpty,
 }

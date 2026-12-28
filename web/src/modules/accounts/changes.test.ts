@@ -15,7 +15,7 @@ const account: AccountDetail = {
   registration_number: null,
   vat_number: null,
   website: "a.fr",
-  industry: null,
+  industry_id: null,
   parent_id: null,
   assigned_user_id: null,
   version: 1,
@@ -38,8 +38,8 @@ const size: Field = {
   position: 0,
   archived_at: null,
 };
-const names = { member: (id: string) => `membre ${id}`, addressType: (key: string) => `type ${key}` };
-const words: Words<AccountField> = { schemas: [], fields: [size], own: ownWords(names.member) };
+const names = { member: (id: string) => `membre ${id}`, addressType: (key: string) => `type ${key}`, industry: (id: string) => `secteur ${id}` };
+const words: Words<AccountField> = { schemas: [], fields: [size], own: ownWords(names) };
 
 function event(kind: string, changes: Partial<Event["changes"][number]>[]): Event {
   return {
@@ -65,12 +65,14 @@ test("differences are told with the words of the screens", () => {
     ...account,
     website: null,
     assigned_user_id: "7",
+    industry_id: "3",
     parent_id: "9",
     extended: { size: 12 },
   };
   const told = differences(ACCOUNTS, account, after, words);
   expect(told.map(({ label, text }) => `${label} : ${text}`)).toEqual([
     "Responsable : vide → membre 7",
+    "Secteur : vide → secteur 3",
     "Site web : a.fr → vide",
     "Groupe : modifié",
     "Effectif : 10 → 12",
@@ -119,11 +121,11 @@ test("a merge keeps what was typed and takes the rest", () => {
     draftOf(ACCOUNTS, { ...account, ...changes }, [size], []);
   const base = draft({});
   const mine = draft({ name: "Ma brasserie", website: "c.fr" });
-  const theirs = draft({ website: "b.fr", industry: "Restauration", extended: { size: 12 } });
+  const theirs = draft({ website: "b.fr", industry_id: "9", extended: { size: 12 } });
   expect(merge(ACCOUNTS, base, mine, theirs)).toMatchObject({
     name: "Ma brasserie",
     website: "c.fr",
-    industry: "Restauration",
+    industry_id: "9",
     extended: { size: "12" },
   });
   expect(isTouched(base, mine, "website")).toBe(true);
