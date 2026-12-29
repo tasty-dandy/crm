@@ -1,5 +1,5 @@
 import type { Texts } from "../index.ts";
-import { plural } from "../words.ts";
+import { number, plural } from "../words.ts";
 
 const accounts: Texts["accounts"] = {
   statuses: { prospect: "Potenziale cliente", customer: "Cliente", inactive: "Inattivo" },
@@ -32,6 +32,8 @@ const accounts: Texts["accounts"] = {
   noIndustry: "Senza settore",
   lastChange: "Ultima modifica",
   noOwner: "Senza responsabile",
+  successor: (count) =>
+    count === 1 ? "La sua azienda sarà seguita da" : `Le sue ${number(count)} aziende saranno seguite da`,
   accessClosed: (name) => `${name} (accesso chiuso)`,
 
   create: "Crea l'azienda",

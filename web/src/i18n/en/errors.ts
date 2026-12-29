@@ -48,6 +48,7 @@ export const reasons: ReasonTexts = {
   single_tenant_session: "Your sign-in only opens one company.",
   last_administrator: "At least one administrator must remain.",
   unknown_role: "This role does not exist.",
+  unknown_member: "This person is not a member of the company.",
   unknown_permission: ({ name }) => `The permission “${name}” does not exist.`,
   role_name_taken: "A role already has this name.",
   already_member: "This person already has access to the company.",
@@ -140,7 +141,6 @@ export const reasons: ReasonTexts = {
   choice_expected: "Choose from the list.",
   group_expected: "A group of fields is expected.",
 
-  unknown_member: "This person is not a member of the company.",
   unknown_account: "This account does not exist.",
   group_in_itself: "An account cannot belong to its own group.",
   unknown_industry: "This industry does not exist.",

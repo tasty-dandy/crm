@@ -9,6 +9,7 @@ export default {
   no: "Non",
   notFilled: "Non renseigné",
   administrator: "Administrateur",
+  member: "Membre",
 
   save: "Enregistrer",
   cancel: "Annuler",

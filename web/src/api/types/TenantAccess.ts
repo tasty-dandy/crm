@@ -13,7 +13,11 @@ space: TenantSpace | null, id: string, name: string, slug: string, role_name: st
 /**
  * Everything is allowed.
  */
-is_admin: boolean, permissions: Array<string>, 
+is_admin: boolean, 
+/**
+ * The role that every tenant has for its other members.
+ */
+is_default: boolean, permissions: Array<string>, 
 /**
  * Those opened by the tenant.
  */

@@ -7,7 +7,9 @@ use sqlx::PgPool;
 use crate::auth::{self, Oidc};
 use crate::db::Content;
 use crate::events::{Catalogue, Dispatcher, Listener, ObjectType};
-use crate::{Db, Migration, Permission, SecretKey, countries, events, http::Json, migrate};
+use crate::{
+    Assignment, Db, Migration, Permission, SecretKey, countries, events, http::Json, migrate,
+};
 
 /// A functional block of the system. A module owns the schema that bears its
 /// name in the database of each tenant, and is served under `/api/<name>`.
@@ -27,6 +29,14 @@ pub trait Module: Send + Sync {
 
     /// Permissions that roles can grant, named `<module>.<action>`.
     fn permissions(&self) -> &'static [Permission] {
+        &[]
+    }
+
+    /// Which of its records have a member in charge.
+    ///
+    /// Those who work on all the records need nothing more: a migration of the
+    /// module adds its permissions to the role that is `is_default`.
+    fn assignments(&self) -> &'static [Assignment] {
         &[]
     }
 
@@ -223,6 +233,10 @@ impl Registry {
         permissions.copied().collect()
     }
 
+    fn assignments(&self) -> Vec<&'static Assignment> {
+        self.modules.iter().flat_map(|m| m.assignments()).collect()
+    }
+
     /// Checks that the system database is safe to use, and brings its schema
     /// up to date. Those of the tenants are when they are first opened: one in
     /// trouble does not prevent the others from working.
@@ -264,7 +278,7 @@ impl Registry {
         let oidc = oidc.into();
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
-            .merge(auth::member_routes(self.permissions()))
+            .merge(auth::member_routes(self.permissions(), self.assignments()))
             .merge(auth::provider_routes(oidc.clone()))
             .merge(auth::site_routes(oidc.clone()))
             .merge(events::routes(

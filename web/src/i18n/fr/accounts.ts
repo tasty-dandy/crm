@@ -1,4 +1,4 @@
-import { plural } from "../words.ts";
+import { number, plural } from "../words.ts";
 
 export default {
   statuses: { prospect: "Prospect", customer: "Client", inactive: "Inactif" },
@@ -31,6 +31,8 @@ export default {
   noIndustry: "Sans secteur",
   lastChange: "Dernière modification",
   noOwner: "Sans responsable",
+  successor: (count: number) =>
+    count === 1 ? "Son compte sera suivi par" : `Ses ${number(count)} comptes seront suivis par`,
   accessClosed: (name: string) => `${name} (accès coupé)`,
 
   create: "Créer le compte",

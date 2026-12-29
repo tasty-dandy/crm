@@ -123,12 +123,17 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `PUT /api/tenant/cultures` | Ouvrir des langues : `cultures`, et celle de référence (`culture`). Réservé à ses administrateurs |
 | `PUT /api/auth/culture` | Choisir sa langue dans une entreprise : `tenant_id`, `culture` (vide pour suivre le navigateur) |
 | `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |
-| `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un accès : `role_id`, `active` |
+| `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un rôle : `role_id` |
+| `GET /api/users/{id}/assigned` | Combien de fiches une personne a en charge, par type |
+| `DELETE /api/users/{id}?successor=…` | Couper un accès. Ses fiches passent à `successor`, ou restent sans responsable |
+| `POST /api/users/{id}/restore` | Rendre un accès, avec le rôle d'avant |
 | `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `role_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
 | `GET`, `POST /api/roles`, `PUT /api/roles/{id}` | Rôles : `name`, `permissions` |
 | `GET /api/permissions` | Droits proposés par les modules installés |
 
 - Seuls les administrateurs gèrent les membres et les rôles. Il en reste toujours au moins un.
+- Chaque entreprise a deux rôles d'office. « Administrateur » permet tout. « Membre » (`is_default`) permet de lire, créer, modifier et archiver les fiches de tous les modules, sans toucher aux réglages ; il ne se modifie pas.
+- Couper un accès garde le nom de la personne dans l'historique. Chaque fiche qui change de responsable y a une ligne. Rendre l'accès ne rend pas ces fiches.
 - Un changement de rôle ou un retrait d'accès prend effet immédiatement.
 - Après 10 mots de passe faux en 15 minutes, l'adresse e-mail est bloquée jusqu'à la fin de ce délai.
 - Après 10 inscriptions en 15 minutes depuis la même adresse réseau, les suivantes sont refusées jusqu'à la fin de ce délai. Derrière un proxy, `CRM_CLIENT_ADDRESS_HEADER` donne l'en-tête où il écrit l'adresse du visiteur (`CF-Connecting-IP` pour Cloudflare) : sans lui, tous les visiteurs comptent ensemble. Sans proxy, ne pas le régler : chacun pourrait l'écrire.
@@ -321,6 +326,8 @@ Règles à respecter :
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
 - **Personnes** : pour désigner un membre, clé étrangère vers `kernel.members (user_id)`.
 - **Événements** : déclarer ses types d'objets dans `objects()` et leurs évènements avec `declare_events!`, puis appeler `events::record` à côté de chaque changement. Ne jamais renommer un évènement livré. Les champs déclarés sont ceux que les autres modules reçoivent : n'y mettre aucun secret.
+- **Droits du rôle « Membre »** : une migration du module ajoute ses droits de travail au rôle `is_default` de `kernel.roles`, sur le modèle de `accounts` (`0002_member_role.sql`).
+- **Responsable d'une fiche** : le déclarer dans `assignments()`. Le noyau confie alors ces fiches à quelqu'un d'autre quand la personne s'en va, et l'écran pose la question avec le texte donné dans `successor`.
 - **Réagir** : écrire un `events::Listener` et le donner dans `listeners()`. Il reçoit l'objet tel que l'évènement l'a laissé, les champs changés et les objets liés. Par défaut, il ne reçoit pas les évènements d'avant son installation (`wants_past`). Pour un effet hors de la base, comme un e-mail, transmettre l'identifiant de l'évènement : après une panne, il peut être présenté deux fois.
 - **Plus tard** : `events::remind` demande un évènement à une date, `events::cancel_reminder` l'annule. Il arrive au plus tôt à cette date, au redémarrage si le programme était arrêté. Ses données restent dans le journal : y mettre des identifiants, jamais de données personnelles.
 - **Anciennes versions** : une colonne ajoutée plus tard est absente des historiques plus anciens, le code qui les relit doit l'accepter.

@@ -15,9 +15,13 @@ export interface TenantContext {
 
 export const CurrentTenant = createContext<TenantContext | null>(null);
 
-/** The role of the administrators is the only one the CRM names itself. */
-export function roleOf({ is_admin, role_name }: Pick<TenantAccess, "is_admin" | "role_name">) {
-  return is_admin ? t.common.administrator : role_name;
+/** The CRM names itself the two roles that every tenant has. */
+export function roleOf({
+  is_admin,
+  is_default,
+  role_name,
+}: Pick<TenantAccess, "is_admin" | "is_default" | "role_name">) {
+  return is_admin ? t.common.administrator : is_default ? t.common.member : role_name;
 }
 
 /** For display only: the server checks again. */

@@ -6,9 +6,11 @@ import { CustomerAdmins } from "./core/CustomerAdmins.tsx";
 import { browserCulture } from "./core/culture.ts";
 import { Home } from "./core/Home.tsx";
 import { Invitation } from "./core/Invitation.tsx";
+import { Members } from "./core/Members.tsx";
 import { Objects } from "./core/Objects.tsx";
 import { ProviderReturn } from "./core/oidc.tsx";
 import { Relay } from "./core/relay.tsx";
+import { Settings } from "./core/Settings.tsx";
 import { SignUp } from "./core/SignUp.tsx";
 import { usePlace } from "./core/site.ts";
 import { TenantSettings } from "./core/TenantSettings.tsx";
@@ -22,7 +24,14 @@ const tenantPages = {
     { index: true, element: <FirstPage modules={modules} /> },
     ...modules.flatMap((module) => module.routes),
     { path: "objets", element: <Objects modules={modules} /> },
-    { path: "reglages", element: <TenantSettings /> },
+    {
+      path: "reglages",
+      element: <Settings />,
+      children: [
+        { index: true, element: <TenantSettings /> },
+        { path: "membres", element: <Members /> },
+      ],
+    },
     { path: "*", element: <UnknownPage /> },
   ],
 };

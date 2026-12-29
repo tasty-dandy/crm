@@ -158,15 +158,14 @@ async fn roles_limit_what_members_can_do(pool: PgPool) {
         users.iter().find(|u| u["name"] == name).unwrap().clone()
     };
     let bob_path = format!("/users/{}", find("Bob")["id"].as_str().unwrap());
-    let removed = json!({ "role_id": role["id"], "active": false });
-    admin.ok("PUT", &bob_path, removed.clone()).await;
+    assert_eq!(admin.status("DELETE", &bob_path, Value::Null).await, 204);
     assert_eq!(bob.status("GET", "/accounts", Value::Null).await, 403);
     assert_eq!(bob.get("/auth/me").await.1["tenants"], json!([]));
 
     // The last administrator cannot be removed, nor demoted.
     let ada_path = format!("/users/{}", find("Ada")["id"].as_str().unwrap());
-    assert_eq!(admin.status("PUT", &ada_path, removed).await, 409);
-    let demoted = json!({ "role_id": role["id"], "active": true });
+    assert_eq!(admin.status("DELETE", &ada_path, Value::Null).await, 409);
+    let demoted = json!({ "role_id": role["id"] });
     assert_eq!(admin.status("PUT", &ada_path, demoted).await, 409);
     // The administrator role cannot be weakened.
     let admin_role = format!("/roles/{}", find("Ada")["role_id"].as_str().unwrap());
@@ -211,8 +210,11 @@ async fn one_person_works_with_several_tenants(pool: PgPool) {
     let eve_id = eve.get("/auth/me").await.1["user"]["id"].clone();
     let user_path = format!("/users/{}", eve_id.as_str().unwrap());
     let own_role = ada.get("/roles").await.1[0]["id"].clone();
-    let update = json!({ "role_id": own_role, "active": false });
+    let update = json!({ "role_id": own_role });
     assert_eq!(ada.status("PUT", &user_path, update).await, 404);
+    assert_eq!(ada.status("DELETE", &user_path, Value::Null).await, 404);
+    let restore = format!("{user_path}/restore");
+    assert_eq!(ada.status("POST", &restore, Value::Null).await, 404);
     let foreign = json!({ "email": "x@example.com", "role_id": role["id"] });
     assert_eq!(ada.status("POST", "/users/invitations", foreign).await, 422);
 
@@ -226,11 +228,19 @@ async fn one_person_works_with_several_tenants(pool: PgPool) {
 async fn invitations_work_once(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
-    let (_, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let role = admin.get("/roles").await.1[0].clone();
 
     let token = invite(&admin, "bob@example.com", &role).await;
-    let second_link = invite(&admin, "bob@example.com", &role).await;
+    let twice = json!({ "email": " Bob@example.com", "role_id": role["id"] });
+    let (status, refused) = admin.send("POST", "/users/invitations", twice).await;
+    assert_eq!(status, 409);
+    assert_eq!(refused["error"]["reason"], "already_invited");
+    assert_eq!(refused["error"]["field"], "email");
+    // Whoever installed the CRM can always make another one.
+    let second_link = auth::invite_administrator(&db, tenant_id, "bob@example.com")
+        .await
+        .unwrap();
     let short = json!({ "token": token, "password": "short", "name": "Bob" });
     let guest = anonymous(&app);
     assert_eq!(guest.status("POST", "/auth/invitation", short).await, 422);
@@ -309,16 +319,80 @@ async fn accounts_have_a_member_in_charge(pool: PgPool) {
     let filter = format!("/accounts?assigned_user_id={}", bob.as_str().unwrap());
     assert_eq!(admin.get(&filter).await.1["total"], 1);
 
-    // Bob leaves: the account can still be edited, but not given to them.
-    let removed = json!({ "role_id": role["id"], "active": false });
-    let bob_path = format!("/users/{}", bob.as_str().unwrap());
-    admin.ok("PUT", &bob_path, removed).await;
-    assert_eq!(admin.status("POST", "/accounts", account(&bob)).await, 422);
-    let mut renamed = account(&bob);
-    renamed["name"] = json!("ACME 2");
+    // Bob leaves: what they were in charge of goes to someone else.
     let path = format!("/accounts/{}", created["id"].as_str().unwrap());
-    let update = json!({ "version": 1, "account": renamed });
-    assert_eq!(admin.ok("PUT", &path, update).await["version"], 2);
+    let bob_path = format!("/users/{}", bob.as_str().unwrap());
+    let assigned = format!("{bob_path}/assigned");
+    assert_eq!(
+        admin.get(&assigned).await.1,
+        json!([{ "object": "account", "count": 1 }])
+    );
+    let leave = |successor: &Value| format!("{bob_path}?successor={}", successor.as_str().unwrap());
+    for refused in [&eve, &bob] {
+        let (status, body) = admin.send("DELETE", &leave(refused), Value::Null).await;
+        assert_eq!(status, 422);
+        assert_eq!(body["error"]["reason"], "unknown_member");
+    }
+    assert_eq!(admin.get(&path).await.1["version"], 1);
+    let ada = admin.get("/auth/me").await.1["user"]["id"].clone();
+    assert_eq!(admin.status("DELETE", &leave(&ada), Value::Null).await, 204);
+    let kept = admin.get(&path).await.1;
+    assert_eq!(kept["assigned_user_id"], ada);
+    assert_eq!(kept["version"], 2);
+    let history = admin.get(&format!("{path}/history")).await.1;
+    assert_eq!(history[0]["kind"], "account.updated");
+    assert_eq!(history[0]["actor_name"], "Ada");
+    assert_eq!(admin.get(&assigned).await.1, json!([]));
+    assert_eq!(admin.status("POST", "/accounts", account(&bob)).await, 422);
+
+    // Back with the same role, but not with the accounts.
+    let back = admin
+        .ok("POST", &format!("{bob_path}/restore"), Value::Null)
+        .await;
+    assert_eq!(back["active"], true);
+    assert_eq!(back["role_id"], role["id"]);
+    assert_eq!(admin.get(&assigned).await.1, json!([]));
+    admin.ok("POST", "/accounts", account(&bob)).await;
+    // Nobody has to take over.
+    assert_eq!(admin.status("DELETE", &bob_path, Value::Null).await, 204);
+    let alone = admin.get("/accounts?q=ACME").await.1;
+    let mut owners = alone["items"].as_array().unwrap().iter();
+    assert!(owners.any(|a| a["assigned_user_id"].is_null()));
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_tenant_has_a_role_for_its_members(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let roles = admin.get("/roles").await.1;
+    let role = &roles[1];
+    assert_eq!(role["name"], "Membre");
+    assert_eq!(role["is_default"], true);
+    assert_eq!(role["is_admin"], false);
+
+    let token = invite(&admin, "bob@example.com", role).await;
+    let bob = member(&app, &accept(&app, &token, "Bob").await.1, tenant_id);
+    // On all the records, but no setting.
+    let id = bob.create("ACME", None).await;
+    bob.ok("POST", &format!("/accounts/{id}/archive"), Value::Null)
+        .await;
+    let contact = json!({ "contact": { "last_name": "Morvan" } });
+    assert_eq!(bob.status("POST", "/contacts", contact).await, 201);
+    let settings = json!({ "name": "x", "slug": "x" });
+    assert_eq!(bob.status("PUT", "/tenant", settings).await, 403);
+    let schemas = "/schemas/tables/accounts";
+    assert_eq!(bob.status("PUT", schemas, Value::Null).await, 403);
+    let ada = admin.get("/auth/me").await.1["user"]["id"].clone();
+    let path = format!("/users/{}", ada.as_str().unwrap());
+    assert_eq!(bob.status("DELETE", &path, Value::Null).await, 403);
+    let assigned = format!("{path}/assigned");
+    assert_eq!(bob.status("GET", &assigned, Value::Null).await, 403);
+
+    // The CRM looks after it: new modules complete it.
+    let path = format!("/roles/{}", role["id"].as_str().unwrap());
+    let changed = json!({ "name": "x", "permissions": [] });
+    assert_eq!(admin.status("PUT", &path, changed).await, 404);
 }
 
 #[sqlx::test(migrations = false)]

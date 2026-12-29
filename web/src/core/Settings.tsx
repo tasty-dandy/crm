@@ -1,0 +1,30 @@
+import { NavLink, Outlet } from "react-router";
+import { t } from "../i18n/index.ts";
+import { LockNote } from "../ui/controls.tsx";
+import { IconTile } from "../ui/tiles.tsx";
+import { useTenant } from "./tenant.ts";
+
+/** What concerns the tenant itself. Each part has its own address. */
+export function Settings() {
+  const { tenant, path } = useTenant();
+  return (
+    <div className="stack">
+      {!tenant.is_admin && (
+        <LockNote title={t.common.readOnly}>{t.core.settingsLocked(tenant.name)}</LockNote>
+      )}
+      <div className="page-title">
+        <IconTile icon="gear" color="teal" size="large" />
+        <h1>{t.core.settings}</h1>
+      </div>
+      {tenant.is_admin && (
+        <nav className="tabs" aria-label={t.core.settings}>
+          <NavLink to={path("reglages")} end>
+            {t.core.tenantTab}
+          </NavLink>
+          <NavLink to={path("reglages/membres")}>{t.members.title}</NavLink>
+        </nav>
+      )}
+      <Outlet />
+    </div>
+  );
+}

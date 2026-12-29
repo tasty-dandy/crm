@@ -103,7 +103,7 @@ const core: Texts["core"] = {
 
   objects: "Objekte",
   objectsHelp: (tenant) => `Die Listen und Bäume, die in den Datensätzen von ${tenant} angeboten werden.`,
-  tenantSettings: "Einstellungen des Unternehmens",
+  tenantTab: "Unternehmen",
   settingsLocked: (tenant) =>
     `Nur die Administratoren von ${tenant} können diese Einstellungen ändern.`,
   settingsSaved: "Einstellungen gespeichert.",

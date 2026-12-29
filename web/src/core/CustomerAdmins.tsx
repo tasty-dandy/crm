@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useParams } from "react-router";
 import { request } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
@@ -23,12 +23,12 @@ import {
   TextInput,
   usePageTitle,
 } from "../ui/controls.tsx";
-import { dayOf } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
 import { CustomerShell } from "./CustomerShell.tsx";
 import { useCustomerShown } from "./customers.ts";
 import { Entrance } from "./Entrance.tsx";
+import { InvitationLink, PendingInvitation } from "./invitations.tsx";
 import { profileQuery } from "./queries.ts";
 import { AnySignIn } from "./SignIn.tsx";
 
@@ -118,7 +118,7 @@ function People({
               </span>
             </span>
             {admin.id === user.id ? (
-              <span className="muted">{texts.you}</span>
+              <span className="muted">{t.members.you}</span>
             ) : (
               <Button
                 aria-label={texts.removeLabel(admin.name)}
@@ -135,7 +135,7 @@ function People({
       </ul>
       {alone && !asked && <p className="banner info">{texts.alone}</p>}
       {useful ? (
-        <NewLink key={created.id} invitation={created} onClose={() => setCreated(null)} />
+        <InvitationLink key={created.id} {...created} onClose={() => setCreated(null)} />
       ) : asked ? (
         <Invite
           customer={customer}
@@ -148,7 +148,7 @@ function People({
       ) : (
         <div className="row">
           <Button primary onClick={() => setAsked(true)}>
-            <Icon name="plus" /> {texts.invite}
+            <Icon name="plus" /> {t.members.invite}
           </Button>
         </div>
       )}
@@ -172,35 +172,12 @@ function Pending({
   customer: Customer;
   invitation: CustomerInvitation;
 }) {
-  const texts = t.customers.admins;
   const cancel = useAction({
     mutationFn: () =>
       request<void>("DELETE", `/auth/customers/${customer.id}/invitations/${invitation.id}`),
     onSettled: useRefresh(customer),
   });
-  return (
-    <li className="card stack tight">
-      <div className="row apart">
-        <span className="identity row">
-          <span aria-hidden="true" className="tile round ink medium">
-            @
-          </span>
-          <span className="lines grow">
-            <strong>{invitation.email}</strong>
-            <span className="muted">{texts.waiting(dayOf(invitation.expires_at))}</span>
-          </span>
-        </span>
-        <Button
-          aria-label={texts.cancelLabel(invitation.email)}
-          busy={cancel.isPending}
-          onClick={() => cancel.mutate()}
-        >
-          {texts.cancel}
-        </Button>
-      </div>
-      <ErrorNote error={cancel.error} />
-    </li>
-  );
+  return <PendingInvitation invitation={invitation} cancel={cancel} />;
 }
 
 function Invite({
@@ -212,7 +189,6 @@ function Invite({
   onCreated: (invitation: NewCustomerInvitation) => void;
   onCancel: () => void;
 }) {
-  const texts = t.customers.admins;
   const refresh = useRefresh(customer);
   const [email, setEmail] = useState("");
   const invite = useAction({
@@ -228,7 +204,7 @@ function Invite({
   const problem = problemOf(invite.error, "email");
   return (
     <section className="card stack">
-      <h2>{texts.invite}</h2>
+      <h2>{t.members.invite}</h2>
       <form
         className="stack tight"
         onSubmit={(event) => {
@@ -238,7 +214,7 @@ function Invite({
       >
         <TextInput
           label={t.core.email}
-          help={texts.emailHelp}
+          help={t.members.emailHelp}
           type="email"
           autoComplete="off"
           required
@@ -249,49 +225,11 @@ function Invite({
         {!problem && <ErrorNote error={invite.error} />}
         <div className="row">
           <Button type="submit" primary busy={invite.isPending}>
-            {texts.createLink}
+            {t.members.createLink}
           </Button>
           <Button onClick={onCancel}>{t.common.cancel}</Button>
         </div>
       </form>
-    </section>
-  );
-}
-
-function NewLink({
-  invitation: { email, token },
-  onClose,
-}: {
-  invitation: NewCustomerInvitation;
-  onClose: () => void;
-}) {
-  const texts = t.customers.admins;
-  const link = `${window.location.origin}/invitation#${token}`;
-  const input = useRef<HTMLInputElement>(null);
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-    } catch {
-      // Not allowed by the browser: ready to be copied by hand.
-      input.current?.select();
-    }
-  };
-  return (
-    <section className="card stack tight">
-      <h2>{texts.sendLink(email)}</h2>
-      <div className="field">
-        <input ref={input} aria-label={texts.link} readOnly value={link} />
-      </div>
-      <p className="muted">{texts.linkHelp}</p>
-      <div className="row">
-        <Button primary onClick={() => void copy()}>
-          {texts.copy}
-        </Button>
-        <Button onClick={onClose}>{t.common.close}</Button>
-        <output className="muted">{copied && texts.copied}</output>
-      </div>
     </section>
   );
 }

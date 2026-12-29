@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::{delete, get, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Extension, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -14,17 +14,21 @@ use uuid::Uuid;
 
 use super::access::{grant, has_access, withdraw};
 use super::{Context, Permission, hash_secret, new_secret, objects, tenant};
-use crate::http::{Json, Path};
+use crate::assignment::{self, Assigned, Assignment};
+use crate::http::{Json, Path, Query};
 use crate::text::normalized_email;
 use crate::text::required;
 use crate::{Db, Error, Reason, Result, TenantTx, events};
 
 type Permissions = Extension<Arc<[Permission]>>;
+type Assignments = Extension<Arc<[&'static Assignment]>>;
 
-pub fn routes(permissions: Vec<Permission>) -> Router<Db> {
+pub fn routes(permissions: Vec<Permission>, assignments: Vec<&'static Assignment>) -> Router<Db> {
     Router::new()
         .route("/users", get(list_members))
-        .route("/users/{id}", put(update_member))
+        .route("/users/{id}", put(update_member).delete(remove_member))
+        .route("/users/{id}/assigned", get(list_assigned))
+        .route("/users/{id}/restore", post(restore_member))
         .route(
             "/users/invitations",
             get(list_invitations).post(create_invitation),
@@ -36,6 +40,7 @@ pub fn routes(permissions: Vec<Permission>) -> Router<Db> {
         .route("/tenant", put(tenant::update))
         .route("/tenant/cultures", put(tenant::update_cultures))
         .layer(Extension(Arc::<[Permission]>::from(permissions)))
+        .layer(Extension(Arc::<[&'static Assignment]>::from(assignments)))
 }
 
 /// Whether a person currently has access to the tenant.
@@ -57,6 +62,8 @@ struct Member {
     email: String,
     role_id: Uuid,
     role_name: String,
+    is_admin: bool,
+    is_default: bool,
     active: bool,
 }
 
@@ -68,10 +75,13 @@ async fn members(db: &Db, tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<M
         name: String,
         role_id: Uuid,
         role_name: String,
+        is_admin: bool,
+        is_default: bool,
         active: bool,
     }
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT m.user_id AS id, m.name, r.id AS role_id, r.name AS role_name, m.active
+        "SELECT m.user_id AS id, m.name, r.id AS role_id, r.name AS role_name, r.is_admin,
+                r.is_default, m.active
          FROM kernel.members m JOIN kernel.roles r ON r.id = m.role_id
          WHERE $1::uuid IS NULL OR m.user_id = $1
          ORDER BY lower(m.name), m.user_id",
@@ -94,6 +104,8 @@ async fn members(db: &Db, tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<M
             name: row.name,
             role_id: row.role_id,
             role_name: row.role_name,
+            is_admin: row.is_admin,
+            is_default: row.is_default,
             active: row.active,
         })
     });
@@ -105,11 +117,32 @@ async fn list_members(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Mem
     Ok(Json(members(&db, &mut tx, None).await?))
 }
 
-#[derive(Deserialize)]
+/// Who has access changes one at a time, or two administrators could remove each
+/// other.
+async fn lock_members(tx: &mut TenantTx) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('kernel.members', 0))")
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+async fn check_admin_left(tx: &mut TenantTx, had_admin: bool) -> Result<()> {
+    if had_admin && !has_admin(tx).await? {
+        return Err(Error::conflict(Reason::LastAdministrator));
+    }
+    Ok(())
+}
+
+async fn one_member(db: &Db, tx: &mut TenantTx, id: Uuid) -> Result<Json<Member>> {
+    let member = members(db, tx, Some(id)).await?.pop();
+    Ok(Json(member.ok_or(Error::NotFound)?))
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
 #[serde(deny_unknown_fields)]
 struct MemberUpdate {
     role_id: Uuid,
-    active: bool,
 }
 
 async fn update_member(
@@ -120,41 +153,95 @@ async fn update_member(
 ) -> Result<Json<Member>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     check_role(&mut tx, input.role_id).await?;
-    // One change at a time, or two administrators could remove each other.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('kernel.members', 0))")
+    lock_members(&mut tx).await?;
+    let had_admin = has_admin(&mut tx).await?;
+    sqlx::query("UPDATE kernel.members SET role_id = $2 WHERE user_id = $1")
+        .bind(id)
+        .bind(input.role_id)
         .execute(tx.conn())
         .await?;
+    check_admin_left(&mut tx, had_admin).await?;
+    events::record(&mut tx, objects::USER_UPDATED, id).await?;
+    let member = one_member(&db, &mut tx, id).await?;
+    tx.commit().await?;
+    Ok(member)
+}
+
+/// What the person is in charge of, to be given to someone else before they leave.
+async fn list_assigned(
+    State(db): State<Db>,
+    ctx: Context,
+    Extension(assignments): Assignments,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<Assigned>>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    Ok(Json(assignment::count(&mut tx, &assignments, id).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Departure {
+    /// Who takes over what the person is in charge of. Nobody if missing.
+    successor: Option<Uuid>,
+}
+
+/// Withdraws the access of someone. Their name stays in the history. Unlike the
+/// other changes, it works when the space is full.
+async fn remove_member(
+    State(db): State<Db>,
+    ctx: Context,
+    Extension(assignments): Assignments,
+    Path(id): Path<Uuid>,
+    Query(Departure { successor }): Query<Departure>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    lock_members(&mut tx).await?;
     let had_admin = has_admin(&mut tx).await?;
-    let updated =
-        sqlx::query("UPDATE kernel.members SET role_id = $2, active = $3 WHERE user_id = $1")
-            .bind(id)
-            .bind(input.role_id)
-            .bind(input.active)
-            .execute(tx.conn())
-            .await?
-            .rows_affected();
-    if updated == 0 {
+    let removed = sqlx::query("UPDATE kernel.members SET active = false WHERE user_id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+    if removed == 0 {
         return Err(Error::NotFound);
     }
-    if had_admin && !has_admin(&mut tx).await? {
-        return Err(Error::conflict(Reason::LastAdministrator));
-    }
+    check_admin_left(&mut tx, had_admin).await?;
     events::record(&mut tx, objects::USER_UPDATED, id).await?;
-    let member = members(&db, &mut tx, Some(id)).await?.pop();
-    let member = member.ok_or(Error::NotFound)?;
-    // Whatever fails in between, nobody enters without a role, and asking
-    // again finishes the job.
-    let mut system = db.begin_system(&ctx, Permission::Admin).await?;
-    if input.active {
-        tx.commit().await?;
-        grant(&mut system, id).await?;
-        system.commit().await?;
-    } else {
-        withdraw(&mut system, id).await?;
-        system.commit().await?;
-        tx.commit().await?;
+    if let Some(successor) = successor
+        && !is_active_member(&mut tx, successor).await?
+    {
+        return Err(Error::invalid(Reason::UnknownMember).on("successor"));
     }
-    Ok(Json(member))
+    assignment::hand_over(&mut tx, &assignments, id, successor).await?;
+    // Whatever fails in between, nobody enters any more, and asking again
+    // finishes the job.
+    let mut system = db.begin_system(&ctx, Permission::Admin).await?;
+    withdraw(&mut system, id).await?;
+    system.commit().await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Gives someone their access back, with the role they had.
+async fn restore_member(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Member>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    lock_members(&mut tx).await?;
+    sqlx::query("UPDATE kernel.members SET active = true WHERE user_id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    events::record(&mut tx, objects::USER_UPDATED, id).await?;
+    let member = one_member(&db, &mut tx, id).await?;
+    // Nobody enters without a role: it comes first.
+    let mut system = db.begin_system(&ctx, Permission::Admin).await?;
+    tx.commit().await?;
+    grant(&mut system, id).await?;
+    system.commit().await?;
+    Ok(member)
 }
 
 async fn has_admin(tx: &mut TenantTx) -> Result<bool> {
@@ -178,7 +265,8 @@ async fn check_role(tx: &mut TenantTx, role_id: Uuid) -> Result<()> {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export)]
 pub struct NewInvitation {
     pub id: Uuid,
     /// To give to the person. Shown once: only its hash is stored.
@@ -199,7 +287,7 @@ pub async fn invite(db: &Db, ctx: &Context, email: &str, role_id: Uuid) -> Resul
     if let Some(user_id) = known
         && has_access(&mut tx, user_id).await?
     {
-        return Err(Error::conflict(Reason::AlreadyMember));
+        return Err(Error::conflict(Reason::AlreadyMember).on("email"));
     }
     let id = Uuid::now_v7();
     let token = new_secret("inv");
@@ -222,7 +310,8 @@ pub async fn invite(db: &Db, ctx: &Context, email: &str, role_id: Uuid) -> Resul
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, TS)]
+#[ts(export)]
 #[serde(deny_unknown_fields)]
 struct InvitationInput {
     email: String,
@@ -234,11 +323,25 @@ async fn create_invitation(
     ctx: Context,
     Json(input): Json<InvitationInput>,
 ) -> Result<(StatusCode, Json<NewInvitation>)> {
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
+    let invited: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM system.invitations
+                        WHERE email = $1 AND accepted_at IS NULL AND revoked_at IS NULL
+                          AND expires_at > now())",
+    )
+    .bind(normalized_email(&input.email)?)
+    .fetch_one(tx.conn())
+    .await?;
+    drop(tx);
+    if invited {
+        return Err(Error::conflict(Reason::AlreadyInvited).on("email"));
+    }
     let invitation = invite(&db, &ctx, &input.email, input.role_id).await?;
     Ok((StatusCode::CREATED, Json(invitation)))
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
 struct PendingInvitation {
     id: Uuid,
     email: String,
@@ -283,11 +386,15 @@ async fn revoke_invitation(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
 struct Role {
     id: Uuid,
     name: String,
+    /// Everything is allowed.
     is_admin: bool,
+    /// The one that every tenant has for its other members.
+    is_default: bool,
     permissions: Vec<String>,
 }
 
@@ -318,8 +425,8 @@ impl RoleInput {
 async fn list_roles(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Role>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let roles = sqlx::query_as(
-        "SELECT id, name, is_admin, permissions FROM kernel.roles
-         ORDER BY is_admin DESC, lower(name), id",
+        "SELECT id, name, is_admin, is_default, permissions FROM kernel.roles
+         ORDER BY is_admin DESC, is_default DESC, lower(name), id",
     )
     .fetch_all(tx.conn())
     .await?;
@@ -336,7 +443,7 @@ async fn create_role(
     let input = input.validated(&known)?;
     let role: Role = sqlx::query_as(
         "INSERT INTO kernel.roles (id, name, permissions) VALUES ($1, $2, $3)
-         RETURNING id, name, is_admin, permissions",
+         RETURNING id, name, is_admin, is_default, permissions",
     )
     .bind(Uuid::now_v7())
     .bind(input.name)
@@ -360,7 +467,8 @@ async fn update_role(
     let input = input.validated(&known)?;
     let role: Role = sqlx::query_as(
         "UPDATE kernel.roles SET name = $2, permissions = $3 WHERE id = $1 AND NOT is_admin
-         RETURNING id, name, is_admin, permissions",
+               AND NOT is_default
+         RETURNING id, name, is_admin, is_default, permissions",
     )
     .bind(id)
     .bind(input.name)

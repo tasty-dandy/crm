@@ -13,6 +13,11 @@ export interface ScreenModule {
   routes: RouteObject[];
   /** The lists and trees its records use, shown under the first line of its menu. */
   lists?: ComponentType;
+  /**
+   * Asks who takes over so many of its records, by name of these records on the
+   * server, when the person in charge of them leaves.
+   */
+  successor?: Record<string, (count: number) => string>;
   /** What it adds to the records of other blocks, by name of these records. */
   sections?: Record<string, ComponentType<SectionProps>>;
 }

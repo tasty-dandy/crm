@@ -98,7 +98,7 @@ const core: Texts["core"] = {
 
   objects: "Oggetti",
   objectsHelp: (tenant) => `Gli elenchi e gli alberi proposti nelle schede di ${tenant}.`,
-  tenantSettings: "Impostazioni della società",
+  tenantTab: "Società",
   settingsLocked: (tenant) =>
     `Solo gli amministratori di ${tenant} possono cambiare queste impostazioni.`,
   settingsSaved: "Impostazioni salvate.",
