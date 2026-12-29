@@ -139,7 +139,7 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByRole("link", { name: "Créer un rôle" }).click();
   await page.getByLabel("Nom", { exact: true }).fill("Ventes");
   await page.getByRole("button", { name: "Créer le rôle" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Créer le rôle" })).toHaveCount(0);
   await page.goto(`${HOME}/norelia-recette/comptes`);
   await expect(page.getByText("Saisie en pause.")).toBeVisible();
   await page.getByRole("link", { name: "Voir les changements" }).click();
@@ -155,7 +155,7 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByRole("link", { name: "Créer un rôle" }).click();
   await page.getByLabel("Nom", { exact: true }).fill("Comptabilité");
   await page.getByRole("button", { name: "Créer le rôle" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Créer le rôle" })).toHaveCount(0);
   await expect(page.getByText("Ventes")).toHaveCount(0);
   await page.getByRole("link", { name: "Voir les changements" }).click();
   await expect(page.getByText("Rôle : Comptabilité")).toBeVisible();
