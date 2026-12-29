@@ -23,15 +23,23 @@ import {
 import { dayOf, moment, size } from "../ui/format.ts";
 import { Batch } from "./Batch.tsx";
 import { WithEnvironments } from "./Environments.tsx";
-import { environmentName, ENVIRONMENTS_PAGE, pageOf, REPOSITORY_PAGE, versionName } from "./environments.ts";
+import {
+  environmentName,
+  ENVIRONMENTS_PAGE,
+  isAhead,
+  pageOf,
+  REPOSITORY_PAGE,
+  versionName,
+} from "./environments.ts";
 import { VersionTile } from "./EnvironmentTile.tsx";
 import { GeneralLink } from "./moves.tsx";
 import { useRefreshAccess } from "./queries.ts";
 import { GIGABYTE } from "./servers.ts";
 import { useTenant } from "./tenant.ts";
+import { ToProduction, UpdateNote } from "./Update.tsx";
 
 /** One that is open. Back to the list if it is gone, or still being made. */
-function WithOne({
+export function WithOne({
   children,
 }: {
   children: (one: Environment, all: Environments) => ReactNode;
@@ -77,6 +85,7 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
         <VersionTile version={one.version} production={main} />
         <h2>{name}</h2>
       </div>
+      <UpdateNote all={all} />
       <section className="card">
         <dl className="halves">
           <Fact label={texts.connection}>{one.connection}</Fact>
@@ -114,7 +123,7 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
       ) : (
         <div className="row">
           {!one.batch && (
-            <LinkButton primary writes to={path(`${pageOf(one)}/copier`)}>
+            <LinkButton primary={!isAhead(one, all)} writes to={path(`${pageOf(one)}/copier`)}>
               {texts.createCopy}
             </LinkButton>
           )}
@@ -125,6 +134,7 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
           )}
         </div>
       )}
+      <ToProduction copy={one} all={all} />
       {one.id !== tenant.id && !one.member && <p className="muted">{texts.notMember}</p>}
       {all.versions.length > 0 && (
         <section className="card stack">

@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -40,6 +41,9 @@ enum Command {
         /// par exemple CF-Connecting-IP. À ne régler que derrière un proxy
         #[arg(long, env = "CRM_CLIENT_ADDRESS_HEADER")]
         client_address_header: Option<HeaderName>,
+        /// Dossier des sauvegardes faites avant chaque mise en production de réglages
+        #[arg(long, env = "CRM_BACKUPS", default_value = "backups")]
+        backups: PathBuf,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant {
@@ -83,7 +87,10 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cli = Cli::parse();
-    let registry = crm_app::registry()?;
+    let mut registry = crm_app::registry()?;
+    if let Command::Serve { backups, .. } = &cli.command {
+        registry = registry.with_backups(backups.clone());
+    }
     let pool = PgPool::connect(&cli.database_url)
         .await
         .context("connexion à la base impossible")?;
@@ -97,6 +104,7 @@ async fn main() -> anyhow::Result<()> {
             public_url,
             oidc_allow_private_network,
             client_address_header,
+            backups: _,
         } => {
             let oidc = match public_url {
                 Some(public_url) => Oidc::new(OidcConfig {
@@ -112,6 +120,7 @@ async fn main() -> anyhow::Result<()> {
             let events = registry.dispatcher(db.clone()).start();
             let oidc = Arc::new(oidc);
             let creations = tokio::spawn(auth::keep_finishing_creations(db.clone()));
+            let updates = tokio::spawn(crm_kernel::keep_finishing_updates(db.clone()));
             let host = tokio::spawn(auth::keep_checking_host(db.clone(), oidc.clone()));
             let measures = tokio::spawn(auth::keep_measuring(db.clone()));
             let router = crm_app::router(&registry, db, oidc);
@@ -122,6 +131,7 @@ async fn main() -> anyhow::Result<()> {
                 .await?;
             // Half-way, the next program takes over.
             creations.abort();
+            updates.abort();
             host.abort();
             measures.abort();
             events.stop().await;

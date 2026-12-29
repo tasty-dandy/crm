@@ -17,7 +17,7 @@ import { type Color, IconTile } from "../../ui/tiles.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { type AnyRecord, archiveOf, propertiesOf, type RecordKind } from "./kind.ts";
-import { RecordLockNote, useRecordLock } from "./lock.tsx";
+import { RecordLockNote, usePause, useRecordLock } from "./lock.tsx";
 import { useArchive, useRecord } from "./queries.ts";
 import { Refusal } from "./Refusal.tsx";
 import { t } from "../../i18n/index.ts";
@@ -74,7 +74,8 @@ export function RecordPage<Detail extends AnyRecord>({
 
 /** Archiving a record, and what must be known about its state. */
 export function useRecordState(kind: RecordKind<string>, record: AnyRecord, at: string | null) {
-  const { tenant, can } = useTenant();
+  const { can } = useTenant();
+  const paused = usePause();
   const archiving = useArchive(kind, record.id);
   // Can be undone at once.
   const [justArchived, setJustArchived] = useState(false);
@@ -88,7 +89,8 @@ export function useRecordState(kind: RecordKind<string>, record: AnyRecord, at: 
     /** Past or archived: nothing can be changed. */
     frozen: at !== null || archived,
     locked: useRecordLock(kind),
-    mayArchive: !tenant.records_locked && can(archiveOf(kind)),
+    paused,
+    mayArchive: !paused && can(archiveOf(kind)),
   };
 }
 
@@ -104,7 +106,7 @@ export function RecordNotices({
   error,
 }: RecordProps<AnyRecord> & { kind: RecordKind<string>; state: State; error?: unknown }) {
   const { tenant, path } = useTenant();
-  const { archived, archiving, locked, mayArchive } = state;
+  const { archived, archiving, locked, paused, mayArchive } = state;
   return (
     <>
       {at !== null ? (
@@ -134,7 +136,7 @@ export function RecordNotices({
       ) : (
         locked && <RecordLockNote what={kind.texts.toEdit} />
       )}
-      {at === null && !mayArchive && !tenant.records_locked && (archived || !locked) && (
+      {at === null && !mayArchive && !paused && (archived || !locked) && (
         <LockNote title={t.records.archiveLocked}>
           {t.common.askAccess(t.records.toArchive, tenant.name)}
         </LockNote>

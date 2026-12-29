@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import type { Environment } from "../api/types/Environment.ts";
 import type { NewVersion } from "../api/types/NewVersion.ts";
 import type { SettingAction } from "../api/types/SettingAction.ts";
@@ -35,19 +35,28 @@ const CHIPS: Record<SettingAction, string> = {
 };
 
 /** What the settings were, and what they are, in plain words. */
-export function SettingChanges({ changes }: { changes: SettingChange[] }) {
+export function SettingChanges<Change extends SettingChange>({
+  changes,
+  below,
+}: {
+  changes: Change[];
+  /** What to add to one of them. */
+  below?: (change: Change) => ReactNode;
+}) {
   return (
     <ul className="versions">
       {changes.map((change, index) => (
         // Two of them can look the same.
         // oxlint-disable-next-line react/no-array-index-key
-        <Line key={index} change={change} />
+        <Line key={index} change={change}>
+          {below?.(change)}
+        </Line>
       ))}
     </ul>
   );
 }
 
-function Line({ change }: { change: SettingChange }) {
+function Line({ change, children }: { change: SettingChange; children: ReactNode }) {
   const texts = t.environments;
   const { action, object, names, title, old_title, owner, fields } = change;
   const look = lookOf(object, useContext(Modules));
@@ -71,7 +80,8 @@ function Line({ change }: { change: SettingChange }) {
     }
   }
   return (
-    <li className="row apart">
+    <li className="stack tight">
+      <div className="row apart">
       <span className="lines grow">
         <strong>
           {ownName(names)}
@@ -80,6 +90,8 @@ function Line({ change }: { change: SettingChange }) {
         {details.length > 0 && <span className="muted">{details.join(" · ")}</span>}
       </span>
       <span className={`chip ${CHIPS[action]}`}>{texts.actions[action]}</span>
+      </div>
+      {children}
     </li>
   );
 }

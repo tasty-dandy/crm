@@ -1,0 +1,217 @@
+//! Settings that a version takes away while records may still have them.
+
+use serde::Serialize;
+use serde_json::Value;
+use sqlx::AssertSqlSafe;
+use ts_rs::TS;
+
+use super::settings::{Settings, SettingsState, literal};
+use crate::{Result, TenantTx};
+
+/// Column that tells since when a row is put aside.
+const ARCHIVED: &str = "archived_at";
+pub(super) const ROLES: &str = "kernel.roles";
+
+/// What becomes of the records if such a setting really goes away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Held {
+    /// The value they have there is erased.
+    Value,
+    /// What has it is deleted, and the rest of the record stays.
+    Part,
+    /// People, who get the role that every tenant has.
+    Role,
+}
+
+/// A setting that goes away. It is a row of one of the tables of settings.
+#[derive(Debug)]
+pub struct Removal {
+    /// The `id` of that row.
+    pub(super) id: String,
+    pub(super) held: Held,
+    /// Queries that give, each one, how many records have it.
+    pub(super) used: Vec<String>,
+    /// What to put back to keep it. `None` if a new setting took its
+    /// place.
+    pub(super) keep: Option<Vec<Kept>>,
+    /// What to do to the records before it goes.
+    pub(super) erase: Vec<String>,
+}
+
+/// A row that stays among the settings.
+#[derive(Clone, Debug)]
+pub struct Kept {
+    table: &'static str,
+    row: Value,
+    archived: bool,
+}
+
+impl Kept {
+    /// `table` is the full name.
+    pub fn as_it_was(table: &'static str, row: Value) -> Self {
+        Self {
+            table,
+            row,
+            archived: false,
+        }
+    }
+
+    /// Nobody can choose it any more.
+    pub fn archived(table: &'static str, row: Value) -> Self {
+        Self {
+            table,
+            row,
+            archived: true,
+        }
+    }
+}
+
+impl Removal {
+    /// `None` if the row has no id. It can be kept with [`Removal::keeping`].
+    pub fn new(row: &Value, held: Held) -> Option<Self> {
+        Some(Self {
+            id: row["id"].as_str()?.to_owned(),
+            held,
+            used: Vec::new(),
+            keep: None,
+            erase: Vec::new(),
+        })
+    }
+
+    /// `count` is a query that gives how many records have it.
+    pub fn used(mut self, count: String) -> Self {
+        self.used.push(count);
+        self
+    }
+
+    /// A statement that takes it away from the records.
+    pub fn erase(mut self, statement: String) -> Self {
+        self.erase.push(statement);
+        self
+    }
+
+    pub fn keeping(mut self, rows: Vec<Kept>) -> Self {
+        self.keep = Some(rows);
+        self
+    }
+}
+
+/// A text inside SQL.
+pub fn quoted(text: &str) -> String {
+    literal(text)
+}
+
+impl Settings {
+    pub fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+        let modules = self.modules().iter();
+        roles(before, after)
+            .into_iter()
+            .chain(modules.flat_map(|module| module.removals(before, after)))
+            .collect()
+    }
+}
+
+fn roles(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+    let (old, new) = (rows(before, ROLES), rows(after, ROLES));
+    let gone = old.iter().filter(|role| !has(new, "id", role));
+    gone.filter_map(|role| {
+        let removal = Removal::new(role, Held::Role)?;
+        let id = literal(&removal.id);
+        let removal = removal
+            .used(format!(
+                "SELECT count(*) FROM kernel.members WHERE role_id = {id}"
+            ))
+            .erase(format!(
+                "UPDATE kernel.members
+                 SET role_id = (SELECT id FROM kernel.roles WHERE is_default) WHERE role_id = {id};"
+            ));
+        Some(if has(new, "name", role) {
+            removal
+        } else {
+            removal.keeping(vec![Kept::as_it_was(ROLES, role.clone())])
+        })
+    })
+    .collect()
+}
+
+pub(super) fn rows<'a>(state: &'a SettingsState, table: &str) -> &'a [Value] {
+    state.get(table).map_or(&[], Vec::as_slice)
+}
+
+fn has(rows: &[Value], column: &str, row: &Value) -> bool {
+    rows.iter().any(|other| other[column] == row[column])
+}
+
+/// How many records have it. Only the program writes these queries.
+pub(super) async fn count(tx: &mut TenantTx, removal: &Removal) -> Result<i64> {
+    let mut total = 0;
+    for query in &removal.used {
+        let found: i64 = sqlx::query_scalar(AssertSqlSafe(query.clone()))
+            .fetch_one(tx.conn())
+            .await?;
+        total += found;
+    }
+    Ok(total)
+}
+
+/// Puts back what is kept. `now` is when it is archived.
+pub(super) fn put_back(state: &mut SettingsState, kept: Vec<Kept>, now: &str) {
+    for Kept {
+        table,
+        mut row,
+        archived,
+    } in kept
+    {
+        let rows = state.entry(table.to_owned()).or_default();
+        if has(rows, "id", &row) {
+            continue;
+        }
+        if let Some(date) = row.get_mut(ARCHIVED)
+            && date.is_null()
+            && archived
+        {
+            *date = Value::from(now);
+        }
+        rows.push(row);
+        rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn what_is_kept_is_archived_once() {
+        let mut state = SettingsState::from([("t".to_owned(), vec![json!({ "id": "b" })])]);
+        let row = json!({ "id": "a", "archived_at": null });
+        put_back(
+            &mut state,
+            vec![Kept::archived("t", row.clone()), Kept::as_it_was("t", row)],
+            "today",
+        );
+        assert_eq!(
+            state["t"],
+            [
+                json!({ "id": "a", "archived_at": "today" }),
+                json!({ "id": "b" })
+            ]
+        );
+    }
+
+    #[test]
+    fn a_role_whose_name_is_taken_cannot_be_kept() {
+        let state = |id: &str, name: &str| {
+            SettingsState::from([(ROLES.to_owned(), vec![json!({ "id": id, "name": name })])])
+        };
+        let removals = roles(&state("a", "Ventes"), &state("b", "Ventes"));
+        assert!(removals[0].keep.is_none());
+        let removals = roles(&state("a", "Ventes"), &state("b", "Achats"));
+        assert!(removals[0].keep.is_some());
+        assert!(roles(&state("a", "Ventes"), &state("a", "Vendeurs")).is_empty());
+    }
+}

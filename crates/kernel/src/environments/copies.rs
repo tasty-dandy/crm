@@ -13,7 +13,7 @@ use sqlx::postgres::PgConnectOptions;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::{batches, repository, tools, versions};
+use super::{batches, repository, tools, updates, versions};
 use crate::auth::{
     Copy, Creation, Failure, Oidc, Share, SpaceLevel, abandon, probe, retry, see_to_it,
     sizes_by_server, use_of,
@@ -49,10 +49,14 @@ pub(crate) async fn check_production(db: &Db, id: Uuid) -> Result<()> {
 pub(crate) struct Locks {
     pub settings: bool,
     pub records: bool,
+    /// Only for a moment.
+    pub updating: bool,
 }
 
 pub(crate) async fn locks(tx: &mut TenantTx) -> Result<Locks> {
-    let query = "SELECT locked AS settings, batch IS NOT NULL AS records FROM kernel.settings_lock";
+    let query = "SELECT locked AS settings, batch IS NOT NULL AS records,
+                        update_id IS NOT NULL AS updating
+                 FROM kernel.settings_lock";
     Ok(sqlx::query_as(query).fetch_one(tx.conn()).await?)
 }
 
@@ -65,6 +69,8 @@ pub(super) struct Environments {
     /// The latest one first.
     versions: Vec<versions::View>,
     repository: Option<repository::View>,
+    /// The last time that the production got a version tried in a copy.
+    update: Option<updates::View>,
 }
 
 /// Where a tenant works, or tries its settings.
@@ -103,7 +109,7 @@ struct Environment {
     version_id: Option<Uuid>,
 }
 
-async fn find(db: &Db, ctx: &Context) -> Result<Environments> {
+pub(super) async fn find(db: &Db, ctx: &Context) -> Result<Environments> {
     ctx.require(Permission::Admin)?;
     let production = production_of(db, ctx.tenant_id).await?;
     let root = production.unwrap_or(ctx.tenant_id);
@@ -145,6 +151,7 @@ async fn find(db: &Db, ctx: &Context) -> Result<Environments> {
     let mut tx = db.begin_system(&ctx.of(root), Permission::Admin).await?;
     let versions = versions::all(&mut tx).await?;
     let mut batches = batches::opened(&mut tx).await?;
+    let update = updates::latest(&mut tx).await?;
     let repository = match production {
         None => repository::find(&mut tx).await?,
         Some(_) => None,
@@ -162,6 +169,7 @@ async fn find(db: &Db, ctx: &Context) -> Result<Environments> {
         environments,
         versions,
         repository,
+        update,
     })
 }
 
@@ -334,6 +342,9 @@ pub(super) async fn create(
     {
         return Err(Error::conflict(Reason::BatchOpen));
     }
+    if input.source_id == ctx.tenant_id && updates::is_running(&mut tx).await? {
+        return Err(Error::conflict(Reason::UpdateInProgress));
+    }
     let customer = customer_of(tx.conn(), ctx.tenant_id).await?;
     drop(tx);
     let creation = Creation {
@@ -352,19 +363,14 @@ pub(super) async fn create(
     // Making the copy starts with it too. Done here for the version to leave
     // for the git repository, that nothing waits for.
     if versions::settle(&db, &ctx).await.is_ok() {
-        let (db, ctx) = (db.clone(), ctx.clone());
-        tokio::spawn(async move {
-            if let Err(error) = repository::send(&db, &oidc, &ctx).await {
-                tracing::error!(?error, "a version was not sent to its git repository");
-            }
-        });
+        repository::send_soon(&db, &oidc, &ctx);
     }
     see_to_it(&db, copy.id).await;
     Ok(Json(find(&db, &ctx).await?))
 }
 
 /// The copy of this tenant that is still to be made.
-async fn check_copy(db: &Db, ctx: &Context, id: Uuid) -> Result<()> {
+pub(super) async fn check_copy(db: &Db, ctx: &Context, id: Uuid) -> Result<()> {
     ctx.require(Permission::Admin)?;
     if production_of(db, id).await? == Some(ctx.tenant_id) {
         Ok(())
@@ -460,7 +466,7 @@ pub(crate) async fn fill(
     drop(tx);
     // Brings the tables of the source up to date with the program.
     drop(db.begin(&ctx.of(copy.source), Permission::Admin).await?);
-    tools::apply(to, &files).await?;
+    tools::apply(to, &[], &files).await?;
     let modules = db.settings().modules().iter();
     let tables: Vec<_> = modules.flat_map(|module| module.copied(&state)).collect();
     tools::copy(from, to, &tables).await?;

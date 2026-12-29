@@ -12,8 +12,12 @@ use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Labels, Language};
 use crm_kernel::events::EventType;
 use crm_kernel::http::{Json, Path};
-use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events};
+use crm_kernel::{
+    Context, Db, Error, Held, Kept, Permission, Reason as Common, Removal, Result, SettingsState,
+    TenantTx, events, quoted,
+};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -358,4 +362,36 @@ async fn set_archived(
         objects::INDUSTRY_RESTORED
     };
     done(tx, event, id).await
+}
+
+/// Those that go away with a change of the settings.
+pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+    const TABLE: &str = "accounts.industries";
+    let rows = |state: &SettingsState| state.get(TABLE).cloned().unwrap_or_default();
+    let (old, new) = (rows(before), rows(after));
+    let find = |rows: &[Value], id: &Value| rows.iter().find(|row| row["id"] == *id).cloned();
+    let gone = old.iter().filter(|row| find(&new, &row["id"]).is_none());
+    gone.filter_map(|row| {
+        // With those it is a part of, up to one that stays.
+        let mut kept = Vec::new();
+        let mut next = Some(row.clone());
+        while let Some(row) = next.take_if(|_| kept.len() < old.len()) {
+            if find(&new, &row["id"]).is_none() {
+                next = find(&old, &row["parent_id"]);
+                kept.push(Kept::archived(TABLE, row));
+            }
+        }
+        let id = quoted(row["id"].as_str()?);
+        let removal = Removal::new(row, Held::Value)?
+            .used(format!(
+                "SELECT count(*) FROM accounts.accounts WHERE industry_id = {id}"
+            ))
+            .erase(format!(
+                "UPDATE accounts.accounts
+                 SET industry_id = NULL, version = version + 1, updated_at = now()
+                 WHERE industry_id = {id};"
+            ));
+        Some(removal.keeping(kept))
+    })
+    .collect()
 }

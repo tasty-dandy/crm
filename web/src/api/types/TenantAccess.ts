@@ -16,6 +16,10 @@ settings_locked: boolean,
  */
 records_locked: boolean, 
 /**
+ * A version of the settings is being applied: the records wait a moment.
+ */
+updating: boolean, 
+/**
  * Nothing as long as there is room.
  */
 space: TenantSpace | null, id: string, name: string, slug: string, 

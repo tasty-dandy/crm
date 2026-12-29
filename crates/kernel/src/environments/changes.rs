@@ -45,6 +45,9 @@ pub struct Change {
     owner: Option<Value>,
     /// Those that differ, or that say something for a new or a former setting.
     fields: Vec<FieldChange>,
+    /// Id of its row. `Null` for an order, or for a table that has one row.
+    #[serde(skip)]
+    pub row: Value,
 }
 
 /// What the rows of a table are.
@@ -161,7 +164,7 @@ pub fn describe(
             let title = kind.title(row);
             let old_title = was.and_then(|was| kind.title(was));
             changes.push((
-                (name, row["id"].clone()),
+                name,
                 Change {
                     action,
                     object: kind.object.name,
@@ -170,6 +173,7 @@ pub fn describe(
                     title,
                     owner,
                     fields,
+                    row: row["id"].clone(),
                 },
             ));
         }
@@ -182,14 +186,15 @@ pub fn describe(
                 old_title: None,
                 owner,
                 fields: Vec::new(),
+                row: Value::Null,
             };
-            ((name, Value::Null), change)
+            (name, change)
         }));
     }
-    let changes = changes.into_iter().filter(|((table, id), change)| {
-        !told_by_parts
-            .iter()
-            .any(|(t, action, owner)| t == table && *action == change.action && owner == id)
+    let changes = changes.into_iter().filter(|(table, change)| {
+        !told_by_parts.iter().any(|(t, action, owner)| {
+            t == table && *action == change.action && *owner == change.row
+        })
     });
     Ok(changes.map(|(_, change)| change).collect())
 }

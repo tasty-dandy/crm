@@ -56,6 +56,57 @@ crate::declare_events! { BATCH_EVENTS:
     );
 }
 
+crate::declare_events! { UPDATE_EVENTS:
+    UPDATE_STARTED = "settings_update.started", Names::new(
+        "Début",
+        "Start",
+        "Inicio",
+        "Beginn",
+        "Inizio",
+    );
+    UPDATE_BACKED_UP = "settings_update.backed_up", Names::new(
+        "Sauvegarde",
+        "Backup",
+        "Copia de seguridad",
+        "Sicherung",
+        "Backup",
+    );
+    UPDATE_APPLIED = "settings_update.applied", Names::new(
+        "Fin",
+        "End",
+        "Fin",
+        "Ende",
+        "Fine",
+    );
+    UPDATE_FAILED = "settings_update.failed", Names::new(
+        "Échec, rien n'a changé",
+        "Failure, nothing changed",
+        "Error, nada ha cambiado",
+        "Fehler, nichts wurde geändert",
+        "Errore, nulla è cambiato",
+    );
+}
+
+const UPDATE: ObjectType = ObjectType {
+    name: "settings_update",
+    names: Names::new(
+        "Mise en production de réglages",
+        "Settings put in production",
+        "Puesta en producción de ajustes",
+        "Übernahme von Einstellungen in die Produktion",
+        "Messa in produzione delle impostazioni",
+    ),
+    table: "system.settings_updates",
+    id: "id",
+    title: &["source"],
+    links: &[],
+    fields: &[],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: UPDATE_EVENTS,
+};
+
 const BATCH: ObjectType = ObjectType {
     name: "settings_batch",
     names: Names::new(
@@ -99,9 +150,10 @@ const VERSION: ObjectType = ObjectType {
     events: VERSION_EVENTS,
 };
 
-pub(crate) static OBJECTS: [ObjectType; 3] = [
+pub(crate) static OBJECTS: [ObjectType; 4] = [
     VERSION,
     BATCH,
+    UPDATE,
     ObjectType {
         name: "git_repository",
         names: Names::new(

@@ -1,4 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DATABASE_URL, EMPTY, PROGRAM } from "./environment.ts";
 
 /** An empty CRM of its own, for tests that change what all the others share. */
@@ -12,7 +14,14 @@ export async function startEmpty(
   execFileSync("psql", [process.env["DATABASE_URL"]!, ...create]);
   const url = Object.assign(new URL(DATABASE_URL), { pathname: `/${database}` }).href;
   const server = spawn(PROGRAM, ["serve", "--listen", address], {
-    env: { ...process.env, ...settings, DATABASE_URL: url, RUST_LOG: "info", NO_COLOR: "1" },
+    env: {
+      ...process.env,
+      CRM_BACKUPS: join(tmpdir(), "crm-e2e-backups"),
+      ...settings,
+      DATABASE_URL: url,
+      RUST_LOG: "info",
+      NO_COLOR: "1",
+    },
     stdio: ["ignore", "ignore", "pipe"],
   });
   await new Promise<void>((started, failed) => {

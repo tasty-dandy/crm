@@ -25,6 +25,8 @@ const LINES: usize = 40;
 
 /// Where Greenmask keeps what it copies, in between.
 const DUMPS: &str = "dumps";
+/// What tells Greenmask what to do.
+const GREENMASK: &str = "greenmask.yml";
 
 /// A database, as these programs are told where it is. The password goes apart:
 /// anyone on the machine can read the arguments of a program.
@@ -61,10 +63,15 @@ fn without_password(url: &mut Url) -> Result<()> {
         .map_err(|()| Error::Internal("no address for the database".to_owned()))
 }
 
-/// Applies files to a database, in the order of their paths, once each.
-pub async fn apply(database: &PgConnectOptions, files: &[(String, String)]) -> Result<()> {
+/// Applies files to a database, in the order of their paths, once each. What
+/// those of `known` do is already done there, whether Supabase did it or not.
+pub async fn apply(
+    database: &PgConnectOptions,
+    known: &[(String, String)],
+    files: &[(String, String)],
+) -> Result<()> {
     let folder = Folder::new()?;
-    for (path, content) in files {
+    for (path, content) in known.iter().chain(files) {
         let path = folder.0.join(path);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(file_error)?;
@@ -73,15 +80,85 @@ pub async fn apply(database: &PgConnectOptions, files: &[(String, String)]) -> R
     }
     let target = Target::new(database)?;
     let remote = format!("--remote={}", target.url);
-    let arguments = ["db", "push", "--yes", "--agent", "no", &remote];
-    run(
-        "supabase",
-        &arguments,
-        &folder,
-        &target,
-        &[("DO_NOT_TRACK", "1")],
-    )
-    .await
+    let supabase = async |arguments: &[&str]| {
+        let arguments = [arguments, &["--yes", "--agent", "no", &remote]].concat();
+        let settings = [("DO_NOT_TRACK", "1")];
+        run("supabase", &arguments, &folder, &target, &settings).await
+    };
+    let done: Vec<&str> = known
+        .iter()
+        .filter_map(|(path, _)| moment_of(path))
+        .collect();
+    if !done.is_empty() {
+        let repair = ["migration", "repair", "--status", "applied"];
+        supabase(&[&repair[..], &done].concat()).await?;
+    }
+    supabase(&["db", "push"]).await
+}
+
+/// How Supabase calls a file: `20260101000000` for
+/// `supabase/migrations/20260101000000_v1.sql`.
+pub fn moment_of(path: &str) -> Option<&str> {
+    Some(path.rsplit('/').next()?.split_once('_')?.0)
+}
+
+/// Saves a whole database, as it is, in a new folder. Nothing remains there
+/// after a failure.
+pub async fn back_up(database: &PgConnectOptions, place: &Path) -> Result<()> {
+    let folder = Folder::new()?;
+    let target = Target::new(database)?;
+    let place = std::path::absolute(place).map_err(file_error)?;
+    let settings = json!({
+        "common": { "pg_bin_path": programs()?, "tmp_dir": "." },
+        "log": { "level": "warn" },
+        "storage": { "type": "directory", "directory": { "path": place } },
+        "dump": { "pg_dump_options": { "dbname": target.url } },
+    });
+    let settings = serde_json::to_vec_pretty(&settings)?;
+    fs::write(folder.0.join(GREENMASK), settings).map_err(file_error)?;
+    let mut builder = DirBuilder::new();
+    builder.recursive(true).mode(0o700);
+    builder.create(&place).map_err(file_error)?;
+    let place = Unfinished(Some(place));
+    let arguments = ["--config", GREENMASK, "dump"];
+    run("greenmask", &arguments, &folder, &target, &[]).await?;
+    place.keep();
+    Ok(())
+}
+
+/// Removes the oldest backups of a folder, whose names follow the order of
+/// time.
+pub fn keep_backups(folder: &Path, count: usize) -> Result<()> {
+    let entries = fs::read_dir(folder).map_err(file_error)?;
+    let mut backups = entries
+        .map(|entry| Ok(entry?.path()))
+        .collect::<io::Result<Vec<_>>>()
+        .map_err(file_error)?;
+    backups.sort();
+    let old = backups.len().saturating_sub(count);
+    for backup in &backups[..old] {
+        fs::remove_dir_all(backup).map_err(file_error)?;
+    }
+    Ok(())
+}
+
+/// A backup, that goes away unless it is whole.
+struct Unfinished(Option<PathBuf>);
+
+impl Unfinished {
+    fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        if let Some(path) = &self.0
+            && let Err(error) = fs::remove_dir_all(path)
+        {
+            tracing::error!(%error, path = %path.display(), "a half-made backup remains");
+        }
+    }
 }
 
 /// Copies these tables from a database to another, that has the same ones,
@@ -97,8 +174,8 @@ pub async fn copy(
     // JSON is YAML too.
     let settings = settings(&from.url, &to.url, tables, &programs()?);
     let settings = serde_json::to_vec_pretty(&settings)?;
-    fs::write(folder.0.join("greenmask.yml"), settings).map_err(file_error)?;
-    let settings = ["--config", "greenmask.yml"];
+    fs::write(folder.0.join(GREENMASK), settings).map_err(file_error)?;
+    let settings = ["--config", GREENMASK];
     run(
         "greenmask",
         &[&settings[..], &["dump"]].concat(),
@@ -256,7 +333,7 @@ impl Drop for Folder {
 }
 
 fn file_error(error: io::Error) -> Error {
-    Error::Internal(format!("temporary files: {error}"))
+    Error::Internal(format!("files: {error}"))
 }
 
 #[cfg(test)]
@@ -272,6 +349,17 @@ mod tests {
             "postgres://crm@db.example.com:5433/norelia?sslmode=require"
         );
         assert_eq!(target.password.as_deref(), Some("p@ss/"));
+    }
+
+    #[test]
+    fn only_the_latest_backups_are_kept() {
+        let folder = Folder::new().unwrap();
+        for name in ["3", "1", "2"] {
+            fs::create_dir(folder.0.join(name)).unwrap();
+        }
+        keep_backups(&folder.0, 2).unwrap();
+        let left = |name| folder.0.join(name).exists();
+        assert_eq!([left("1"), left("2"), left("3")], [false, true, true]);
     }
 
     #[test]

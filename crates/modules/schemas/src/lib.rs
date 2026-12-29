@@ -22,7 +22,7 @@ mod values;
 
 use axum::Router;
 use crm_kernel::events::ObjectType;
-use crm_kernel::{Db, Migration, Module, Permission, SettingsState, SettingsTable};
+use crm_kernel::{Db, Migration, Module, Permission, Removal, SettingsState, SettingsTable};
 
 pub use definition::Definition;
 pub use model::{Choice, Field, FieldType, Schema};
@@ -63,6 +63,10 @@ impl Module for Schemas {
                 version: 3,
                 sql: include_str!("../migrations/0003_settings_lock.sql"),
             },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_erased_values.sql"),
+            },
         ]
     }
 
@@ -81,6 +85,10 @@ impl Module for Schemas {
     /// Each property of a table is one of its columns.
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
         structure::changes(self.tables, before, after)
+    }
+
+    fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+        structure::removals(self.tables, before, after)
     }
 
     fn routes(&self) -> Router<Db> {

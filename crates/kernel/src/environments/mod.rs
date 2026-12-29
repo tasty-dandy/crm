@@ -8,9 +8,11 @@ mod copies;
 mod git;
 mod objects;
 mod pack;
+mod removed;
 mod repository;
 mod settings;
 mod tools;
+mod updates;
 mod versions;
 
 use std::sync::Arc;
@@ -24,8 +26,10 @@ use crate::auth::Oidc;
 pub use copied::{CopiedTable, Mask};
 pub(crate) use copies::{check_production, fill, keep_locked, locks, place, production_of, unlock};
 pub(crate) use objects::OBJECTS;
+pub use removed::{Held, Kept, Removal, quoted};
 pub(crate) use settings::Settings;
 pub use settings::{SettingsState, SettingsTable};
+pub use updates::{finish_all as finish_updates, keep_finishing as keep_finishing_updates};
 
 pub(crate) fn routes(oidc: Arc<Oidc>) -> Router<Db> {
     Router::new()
@@ -39,6 +43,10 @@ pub(crate) fn routes(oidc: Arc<Oidc>) -> Router<Db> {
         )
         .route("/environments/batch/close", post(batches::close))
         .route("/environments/{id}", delete(copies::give_up))
+        .route(
+            "/environments/{id}/update",
+            get(updates::preview).post(updates::start),
+        )
         .route("/environments/{id}/retry", post(copies::try_again))
         .route("/environments/repository", put(repository::save))
         .route("/environments/repository/check", post(repository::check))

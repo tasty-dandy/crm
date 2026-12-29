@@ -106,18 +106,21 @@ impl Settings {
     }
 
     /// The SQL that leads from some settings to others. Without any before, from
-    /// those that every tenant starts with, whatever they are.
+    /// those that every tenant starts with, whatever they are. `erase` is what
+    /// becomes of the records, before the settings that they have go away.
     pub fn migration(
         &self,
         version: i32,
         before: Option<&SettingsState>,
         after: &SettingsState,
+        erase: &[String],
     ) -> String {
         let nothing = SettingsState::new();
         let mut steps = vec![format!("SELECT kernel.start_version('v{version}');")];
         for module in self.0.iter() {
             steps.extend(module.restructure(before.unwrap_or(&nothing), after));
         }
+        steps.extend(erase.iter().cloned());
         // First, since names can be given again.
         for table in self.tables().rev().filter(|table| table.only.is_none()) {
             let name = table.name;
@@ -208,7 +211,7 @@ fn source(table: &str, rows: &[Value]) -> String {
 }
 
 /// A text inside SQL, whatever the settings of the server.
-fn literal(text: &str) -> String {
+pub(super) fn literal(text: &str) -> String {
     let text = text.replace('\'', "''");
     if text.contains('\\') {
         format!(" E'{}'", text.replace('\\', "\\\\"))

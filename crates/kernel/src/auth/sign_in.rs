@@ -260,6 +260,8 @@ struct TenantAccess {
     settings_locked: bool,
     /// The settings are being changed: the records wait until it is over.
     records_locked: bool,
+    /// A version of the settings is being applied: the records wait a moment.
+    updating: bool,
     /// Nothing as long as there is room.
     space: Option<TenantSpace>,
 }
@@ -325,6 +327,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
         membership,
         settings_locked: locks.settings,
         records_locked: locks.records,
+        updating: locks.updating,
         space: space::told_to(db, tenant_id, signed_in).await?,
     })
 }

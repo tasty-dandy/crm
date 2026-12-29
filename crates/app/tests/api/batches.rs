@@ -11,11 +11,11 @@ use crate::common::{Client, db, inside};
 use crate::copies::{Company, ENVIRONMENTS, company, count, named, reason};
 use crate::git::Trouble;
 
-const BATCH: &str = "/environments/batch";
-const CLOSE: &str = "/environments/batch/close";
+pub const BATCH: &str = "/environments/batch";
+pub const CLOSE: &str = "/environments/batch/close";
 
 /// Norelia with a property on its accounts, an industry, and room for copies.
-async fn norelia(db: &crm_kernel::Db) -> Company {
+pub async fn norelia(db: &crm_kernel::Db) -> Company {
     let norelia = company(db).await;
     let claire = &norelia.client;
     let schema = schema(claire).await;
@@ -27,25 +27,31 @@ async fn norelia(db: &crm_kernel::Db) -> Company {
     norelia
 }
 
-async fn schema(client: &Client) -> Value {
+pub async fn schema(client: &Client) -> Value {
     let schema = client
         .ok("PUT", "/schemas/tables/accounts", Value::Null)
         .await;
     schema["id"].clone()
 }
 
-async fn add_field(client: &Client, schema: &Value, key: &str, label: &str, kind: &str) -> Value {
+pub async fn add_field(
+    client: &Client,
+    schema: &Value,
+    key: &str,
+    label: &str,
+    kind: &str,
+) -> Value {
     let path = format!("/schemas/{}/fields", schema.as_str().unwrap());
     let field = json!({ "key": key, "labels": { "fr": label }, "type": kind, "multiple": false });
     client.ok("POST", &path, field).await["id"].clone()
 }
 
-async fn open(client: &Client) {
+pub async fn open(client: &Client) {
     let answer = client.send("POST", BATCH, Value::Null).await;
     assert_eq!(answer.0, StatusCode::NO_CONTENT, "{}", answer.1);
 }
 
-async fn locks(client: &Client) -> (Value, Value) {
+pub async fn locks(client: &Client) -> (Value, Value) {
     let path = format!("/auth/access/{}", client.tenant.as_ref().unwrap());
     let access = client.ok("GET", &path, Value::Null).await;
     (
@@ -55,7 +61,7 @@ async fn locks(client: &Client) -> (Value, Value) {
 }
 
 /// Each change in one line: what, on what, and its name.
-fn lines(shown: &Value) -> Vec<String> {
+pub fn lines(shown: &Value) -> Vec<String> {
     let changes = shown["changes"].as_array().unwrap();
     let text = |change: &Value| {
         let title = |title: &Value| match title {
@@ -77,7 +83,7 @@ fn lines(shown: &Value) -> Vec<String> {
 }
 
 /// All the settings, as the screens read them.
-async fn settings(client: &Client) -> Vec<Value> {
+pub async fn settings(client: &Client) -> Vec<Value> {
     let mut all = Vec::new();
     for path in [
         "/roles",
@@ -94,7 +100,7 @@ async fn settings(client: &Client) -> Vec<Value> {
     all
 }
 
-async fn schema_of(client: &Client) -> String {
+pub async fn schema_of(client: &Client) -> String {
     let all = client.ok("GET", "/schemas", Value::Null).await;
     let all = all.as_array().unwrap();
     let ours = all.iter().find(|one| one["target"] == "accounts").unwrap();

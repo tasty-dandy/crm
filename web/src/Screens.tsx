@@ -5,6 +5,7 @@ import { Administration, ToAdministration } from "./core/Administration.tsx";
 import { CustomerAdmins } from "./core/CustomerAdmins.tsx";
 import { browserCulture } from "./core/culture.ts";
 import { EnvironmentPage, NewCopyPage } from "./core/EnvironmentPage.tsx";
+import { UpdatePage } from "./core/UpdatePage.tsx";
 import { EnvironmentsPage, RepositoryPage } from "./core/Environments.tsx";
 import { EventCatalogue } from "./core/EventCatalogue.tsx";
 import { Home } from "./core/Home.tsx";
@@ -47,6 +48,7 @@ const tenantPages = {
         { path: "environnements/depot", element: <RepositoryPage /> },
         { path: "environnements/:id", element: <EnvironmentPage /> },
         { path: "environnements/:id/copier", element: <NewCopyPage /> },
+        { path: "environnements/:id/production", element: <UpdatePage /> },
         { path: "evenements", element: <Journal /> },
         { path: "evenements/possibles", element: <EventCatalogue /> },
         { path: "evenements/:id", element: <JournalEntry /> },

@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::routing::get;
@@ -9,8 +10,8 @@ use crate::db::Content;
 use crate::environments::Settings;
 use crate::events::{Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{
-    Assignment, CopiedTable, Db, Migration, Permission, SecretKey, SettingsState, SettingsTable,
-    countries, environments, events, http::Json, migrate,
+    Assignment, CopiedTable, Db, Migration, Permission, Removal, SecretKey, SettingsState,
+    SettingsTable, countries, environments, events, http::Json, migrate,
 };
 
 /// A functional block of the system. A module owns the schema that bears its
@@ -60,6 +61,13 @@ pub trait Module: Send + Sync {
     /// Changes of the tables themselves that go with a change of settings, as
     /// SQL statements.
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
+        let _ = (before, after);
+        Vec::new()
+    }
+
+    /// The settings that go away with such a change while records may still
+    /// have them. Whoever applies it chooses what becomes of each one.
+    fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
         let _ = (before, after);
         Vec::new()
     }
@@ -161,6 +169,7 @@ pub struct Registry {
     modules: Vec<Arc<dyn Module>>,
     catalogue: Catalogue,
     listeners: Vec<Arc<dyn Listener>>,
+    backups: PathBuf,
 }
 
 impl std::fmt::Debug for Registry {
@@ -249,7 +258,15 @@ impl Registry {
             modules,
             catalogue,
             listeners,
+            backups: std::env::temp_dir().join("crm-backups"),
         })
+    }
+
+    /// Where databases are saved before their settings change. In the temporary
+    /// files otherwise, that do not last.
+    pub fn with_backups(mut self, folder: PathBuf) -> Self {
+        self.backups = folder;
+        self
     }
 
     /// What can happen in the installed modules.
@@ -302,6 +319,7 @@ impl Registry {
         Ok(Db::new(
             system,
             secret_key,
+            self.backups.clone(),
             Content {
                 settings: Settings::new(self.modules.clone()),
                 listeners: self.listeners.clone(),
