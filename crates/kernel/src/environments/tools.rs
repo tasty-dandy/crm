@@ -12,8 +12,8 @@ use std::process::Stdio;
 use openidconnect::url::Url;
 use percent_encoding::percent_decode_str;
 use serde_json::{Value, json};
-use sqlx::ConnectOptions;
 use sqlx::postgres::PgConnectOptions;
+use sqlx::{ConnectOptions, Connection};
 use tokio::process::Command;
 use uuid::Uuid;
 
@@ -109,7 +109,7 @@ pub async fn back_up(database: &PgConnectOptions, place: &Path) -> Result<()> {
     let target = Target::new(database)?;
     let place = std::path::absolute(place).map_err(file_error)?;
     let settings = json!({
-        "common": { "pg_bin_path": programs()?, "tmp_dir": "." },
+        "common": { "pg_bin_path": programs(&[database]).await?, "tmp_dir": "." },
         "log": { "level": "warn" },
         "storage": { "type": "directory", "directory": { "path": place } },
         "dump": { "pg_dump_options": { "dbname": target.url } },
@@ -132,7 +132,7 @@ pub async fn restore(place: &Path, database: &PgConnectOptions) -> Result<()> {
     let target = Target::new(database)?;
     let place = std::path::absolute(place).map_err(file_error)?;
     let settings = json!({
-        "common": { "pg_bin_path": programs()?, "tmp_dir": "." },
+        "common": { "pg_bin_path": programs(&[database]).await?, "tmp_dir": "." },
         "log": { "level": "warn" },
         "storage": { "type": "directory", "directory": { "path": place } },
         "restore": { "pg_restore_options": {
@@ -207,10 +207,11 @@ pub async fn copy(
     tables: &[CopiedTable],
 ) -> Result<()> {
     let folder = Folder::new()?;
+    let programs = programs(&[from, to]).await?;
     let (from, to) = (Target::new(from)?, Target::new(to)?);
     fs::create_dir(folder.0.join(DUMPS)).map_err(file_error)?;
     // JSON is YAML too.
-    let settings = settings(&from.url, &to.url, tables, &programs()?);
+    let settings = settings(&from.url, &to.url, tables, &programs);
     let settings = serde_json::to_vec_pretty(&settings)?;
     fs::write(folder.0.join(GREENMASK), settings).map_err(file_error)?;
     let settings = ["--config", GREENMASK];
@@ -294,12 +295,57 @@ fn transformer(mask: &Mask) -> Value {
     json!({ "name": name, "params": parameters })
 }
 
-/// Where the programs of PostgreSQL are, that Greenmask uses.
-fn programs() -> Result<PathBuf> {
+/// Where the programs of PostgreSQL are, that Greenmask uses with these
+/// databases. A program older than its server refuses to read it, and a newer
+/// one gives it orders that it does not know: the closest one is taken.
+async fn programs(databases: &[&PgConnectOptions]) -> Result<PathBuf> {
+    let mut server = 0;
+    for database in databases {
+        server = server.max(version_of(database).await?);
+    }
     let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .find(|folder| folder.join("pg_dump").is_file())
-        .ok_or_else(|| Error::Internal("pg_dump is not installed".to_owned()))
+    let mut found = Vec::new();
+    for folder in std::env::split_paths(&path) {
+        let program = folder.join("pg_dump");
+        if program.is_file() {
+            let said = Command::new(&program).arg("--version").output().await;
+            let said = said.map_err(file_error)?.stdout;
+            if let Some(version) = major(&String::from_utf8_lossy(&said)) {
+                found.push((version, folder));
+            }
+        }
+    }
+    closest(found, server).ok_or_else(|| {
+        Error::Internal(format!(
+            "no pg_dump is installed for PostgreSQL {server}, or a newer one"
+        ))
+    })
+}
+
+/// `16` for a server in version 16.4.
+async fn version_of(database: &PgConnectOptions) -> Result<u32> {
+    let mut connection = database.connect().await?;
+    let version: i32 = sqlx::query_scalar("SELECT current_setting('server_version_num')::int")
+        .fetch_one(&mut connection)
+        .await?;
+    connection.close().await?;
+    Ok(version.unsigned_abs() / 10_000)
+}
+
+/// `16` for `pg_dump (PostgreSQL) 16.4 (Debian 16.4-1)`.
+fn major(said: &str) -> Option<u32> {
+    let (_, version) = said.split_once("(PostgreSQL) ")?;
+    version
+        .split(|letter: char| !letter.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// The first one of the oldest version that knows this server.
+fn closest(found: Vec<(u32, PathBuf)>, server: u32) -> Option<PathBuf> {
+    let known = found.into_iter().filter(|(version, _)| *version >= server);
+    Some(known.min_by_key(|(version, _)| *version)?.1)
 }
 
 async fn run(
@@ -387,6 +433,18 @@ mod tests {
             "postgres://crm@db.example.com:5433/norelia?sslmode=require"
         );
         assert_eq!(target.password.as_deref(), Some("p@ss/"));
+    }
+
+    #[test]
+    fn the_programs_of_the_closest_version_are_taken() {
+        assert_eq!(major("pg_dump (PostgreSQL) 16.4 (Debian 16.4-1)"), Some(16));
+        assert_eq!(major("pg_dump (PostgreSQL) 18beta1"), Some(18));
+        assert_eq!(major("something else"), None);
+        let found = || vec![(17, "new".into()), (16, "old".into()), (16, "other".into())];
+        assert_eq!(closest(found(), 16), Some("old".into()));
+        assert_eq!(closest(found(), 17), Some("new".into()));
+        assert_eq!(closest(found(), 15), Some("old".into()));
+        assert_eq!(closest(found(), 18), None);
     }
 
     #[test]

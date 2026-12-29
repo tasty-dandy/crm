@@ -21,10 +21,17 @@ RUN ./tools.sh /usr/local/bin
 
 FROM debian:trixie-slim
 # ca-certificates : pour joindre les services de connexion externes.
-# postgresql-client : Greenmask s'en sert pour lire les bases.
+# postgresql-client : Greenmask s'en sert pour lire et remplir les bases. Il en
+# faut un de la même version que chaque serveur : 17 vient de Debian, 16 de
+# l'image officielle, qui a la même Debian.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates postgresql-client \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=postgres:16-trixie /usr/lib/postgresql/16/bin/pg_dump \
+    /usr/lib/postgresql/16/bin/pg_restore /usr/lib/postgresql/16/bin/
+ENV PATH=/usr/lib/postgresql/16/bin:/usr/lib/postgresql/17/bin:$PATH
+RUN pg_restore --version | grep --fixed-strings ' 16.' \
+    && /usr/lib/postgresql/17/bin/pg_restore --version | grep --fixed-strings ' 17.'
 COPY --from=tools /usr/local/bin/supabase /usr/local/bin/greenmask /usr/local/bin/
 COPY --from=server /src/target/release/crm /usr/local/bin/crm
 # Un volume neuf monté ici garde ce propriétaire.
