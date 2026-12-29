@@ -6,7 +6,8 @@ import customers from "./customers.ts";
 import { failures, permissions, reasons } from "./errors.ts";
 import members from "./members.ts";
 import records from "./records.ts";
+import roles from "./roles.ts";
 import schemas from "./schemas.ts";
 import servers from "./servers.ts";
 
-export default { accounts, common, contacts, core, customers, failures, members, permissions, reasons, records, schemas, servers };
+export default { accounts, common, contacts, core, customers, failures, members, permissions, reasons, records, roles, schemas, servers };

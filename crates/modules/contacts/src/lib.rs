@@ -20,8 +20,8 @@ use crm_schemas::Table;
 pub use reason::Reason;
 
 pub const READ: Permission = Permission::new("contacts.read");
-pub const WRITE: Permission = Permission::new("contacts.write");
-pub const ARCHIVE: Permission = Permission::new("contacts.archive");
+pub const WRITE: Permission = Permission::needing("contacts.write", READ);
+pub const ARCHIVE: Permission = Permission::needing("contacts.archive", READ);
 
 /// What tenants can extend with their own properties.
 pub const TABLE: Table = Table {

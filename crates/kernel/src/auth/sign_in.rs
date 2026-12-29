@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::access::{bearer, begin_reading, check_access, grant, has_access, no_access};
 use super::external::SignInPage;
+use super::members::lock_invitations;
 use super::new_tenant::{UnfinishedTenant, unfinished};
 use super::oidc::Oidc;
 use super::sign_up::Customer;
@@ -520,30 +521,30 @@ pub async fn join(db: &Db, invitation: Invitation, joining: Joining) -> Result<U
     let user = joining.user;
     let context = Context::unrestricted(invitation.tenant_id, format!("user:{}", user.id));
     let mut system = db.begin_system(&context, Permission::Admin).await?;
+    lock_invitations(&mut system).await?;
     if let Account::New { password_hash } = joining.account {
         insert_user(system.conn(), &user, password_hash).await?;
     }
     if let Some(identity) = &joining.identity {
         insert_identity(&mut system, user.id, identity).await?;
     }
-    // Checked again here: the same link may be used twice at once.
-    let used = sqlx::query(
+    // Read again here: the same link may be used twice at once, and its role
+    // may have been deleted meanwhile, for another one.
+    let role_id: Uuid = sqlx::query_scalar(
         "UPDATE system.invitations SET accepted_at = now()
-         WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()",
+         WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+         RETURNING role_id",
     )
     .bind(invitation.id)
-    .execute(system.conn())
+    .fetch_optional(system.conn())
     .await?
-    .rows_affected();
-    if used == 0 {
-        return Err(invalid_invitation());
-    }
+    .ok_or_else(invalid_invitation)?;
     // An active member keeps their role.
     if has_access(&mut system, user.id).await? {
         return Err(Error::conflict(Reason::AlreadyJoined));
     }
     let mut tx = db.begin(&context, Permission::Admin).await?;
-    insert_member(&mut tx, &user, invitation.role_id).await?;
+    insert_member(&mut tx, &user, role_id).await?;
     tx.commit().await?;
     grant(&mut system, user.id).await?;
     system.commit().await?;

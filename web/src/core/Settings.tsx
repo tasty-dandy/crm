@@ -22,6 +22,7 @@ export function Settings() {
             {t.core.tenantTab}
           </NavLink>
           <NavLink to={path("reglages/membres")}>{t.members.title}</NavLink>
+          <NavLink to={path("reglages/roles")}>{t.roles.title}</NavLink>
         </nav>
       )}
       <Outlet />

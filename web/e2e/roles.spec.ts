@@ -1,0 +1,102 @@
+import { randomUUID } from "node:crypto";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./company.ts";
+
+const row = (page: Page, text: string) => page.getByRole("listitem").filter({ hasText: text });
+
+test("an administrator chooses what each role allows", async ({
+  page,
+  company,
+  browser,
+  baseURL,
+}) => {
+  const claire = await company.admin();
+  await claire.open(page, "reglages");
+  await page.getByRole("link", { name: "Rôles" }).click();
+  await expect(page.getByText("Ce que chacun peut faire dans Norélia")).toBeVisible();
+  await expect(row(page, "Administrateur")).toContainText("1 personne");
+  await expect(row(page, "Toujours là")).toHaveCount(2);
+  await expect(page.getByRole("link", { name: /^Modifier/ })).toHaveCount(0);
+
+  // From what a member may do, the permissions that go together stay together.
+  await page.getByRole("link", { name: "Créer un rôle" }).click();
+  await expect(page.getByRole("heading", { name: "Créer un rôle" })).toBeVisible();
+  const box = (name: string) => page.getByRole("checkbox", { name, exact: true });
+  const read = box("Contacts : voir");
+  const write = box("Contacts : créer et modifier");
+  const archive = box("Contacts : archiver");
+  await expect(archive).toBeChecked();
+  await read.uncheck();
+  await expect(write).not.toBeChecked();
+  await expect(archive).not.toBeChecked();
+  await write.check();
+  await expect(read).toBeChecked();
+  await expect(archive).not.toBeChecked();
+
+  await page.getByRole("link", { name: "Membres" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Continuer la saisie" }).click();
+  const submit = page.getByRole("button", { name: "Créer le rôle" });
+  const name = page.getByLabel("Nom", { exact: true });
+  await name.fill("Membre");
+  await submit.click();
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(write).toBeChecked();
+  await name.fill("Commercial");
+  await submit.click();
+  await expect(row(page, "Commercial")).toContainText(
+    "Comptes : tout. Contacts : voir, créer et modifier.",
+  );
+  await expect(row(page, "Commercial")).toContainText("Personne");
+
+  // Paul has the role, and loses a permission at once.
+  type Role = { id: string; name: string };
+  const roles = await claire.api<Role[]>("GET", "/roles");
+  const role = roles.find((one) => one.name === "Commercial")!;
+  const email = `paul-${randomUUID().slice(0, 8)}@norelia.test`;
+  const input = { email, role_id: role.id };
+  const { token } = await claire.api<{ token: string }>("POST", "/users/invitations", input);
+  const session = await company.join(`#${token}`, "Paul Renaud", email);
+  const context = await browser.newContext(baseURL ? { baseURL } : {});
+  const paul = await context.newPage();
+  await session.open(paul, "contacts");
+  await expect(paul.getByRole("link", { name: "Contacts", exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(row(page, "Commercial")).toContainText("1 personne");
+  await page.getByRole("link", { name: "Modifier Commercial" }).click();
+  await expect(page.getByText("à la personne qui a ce rôle")).toBeVisible();
+  await read.uncheck();
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(row(page, "Commercial")).toContainText("Comptes : tout.");
+  await expect(row(page, "Commercial")).not.toContainText("Contacts");
+  await paul.goto(`/${company.slug}/comptes`);
+  await expect(paul.getByRole("link", { name: "Nouveau compte" }).first()).toBeVisible();
+  await expect(paul.getByRole("link", { name: "Contacts", exact: true })).toHaveCount(0);
+  await paul.goto(`/${company.slug}/reglages/roles`);
+  await expect(paul.getByText("Ces réglages sont réservés aux administrateurs")).toBeVisible();
+
+  // Without the role, he becomes a member.
+  await page.getByRole("link", { name: "Modifier Commercial" }).click();
+  await page.getByRole("button", { name: "Supprimer le rôle…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Commercial" });
+  const successor = dialog.getByLabel("La personne qui a ce rôle passera à");
+  await expect(successor.getByRole("option")).toHaveText(["Membre", "Administrateur"]);
+  await dialog.getByRole("button", { name: "Supprimer le rôle" }).click();
+  await expect(row(page, "Commercial")).toHaveCount(0);
+  await expect(row(page, "MembreTravaille")).toContainText("1 personne");
+  await paul.goto(`/${company.slug}/contacts`);
+  await expect(paul.getByRole("link", { name: "Contacts", exact: true })).toBeVisible();
+  await context.close();
+
+  // Nobody has this one: no question.
+  await claire.api("POST", "/roles", { name: "Lecture", permissions: ["accounts.read"] });
+  await page.reload();
+  await expect(row(page, "Lecture")).toContainText("Comptes : voir.");
+  await page.getByRole("link", { name: "Modifier Lecture" }).click();
+  await page.getByRole("button", { name: "Supprimer le rôle…" }).click();
+  const unused = page.getByRole("dialog", { name: "Lecture" });
+  await expect(unused).toContainText("Personne n'a ce rôle.");
+  await expect(unused.getByRole("combobox")).toHaveCount(0);
+  await unused.getByRole("button", { name: "Supprimer le rôle" }).click();
+  await expect(row(page, "Lecture")).toHaveCount(0);
+});

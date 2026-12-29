@@ -10,6 +10,7 @@ import { Members } from "./core/Members.tsx";
 import { Objects } from "./core/Objects.tsx";
 import { ProviderReturn } from "./core/oidc.tsx";
 import { Relay } from "./core/relay.tsx";
+import { NewRole, RolePage, Roles } from "./core/Roles.tsx";
 import { Settings } from "./core/Settings.tsx";
 import { SignUp } from "./core/SignUp.tsx";
 import { usePlace } from "./core/site.ts";
@@ -30,6 +31,9 @@ const tenantPages = {
       children: [
         { index: true, element: <TenantSettings /> },
         { path: "membres", element: <Members /> },
+        { path: "roles", element: <Roles /> },
+        { path: "roles/nouveau", element: <NewRole /> },
+        { path: "roles/:id", element: <RolePage /> },
       ],
     },
     { path: "*", element: <UnknownPage /> },

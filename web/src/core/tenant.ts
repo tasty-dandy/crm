@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { request } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
+import type { Role } from "../api/types/Role.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import type { User } from "../api/types/User.ts";
 import { t } from "../i18n/index.ts";
@@ -23,6 +24,8 @@ export function roleOf({
 }: Pick<TenantAccess, "is_admin" | "is_default" | "role_name">) {
   return is_admin ? t.common.administrator : is_default ? t.common.member : role_name;
 }
+
+export const roleName = ({ name, ...role }: Role) => roleOf({ ...role, role_name: name });
 
 /** For display only: the server checks again. */
 export function isAllowed(tenant: TenantAccess, permission: string) {

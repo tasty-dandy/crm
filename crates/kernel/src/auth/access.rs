@@ -25,20 +25,40 @@ pub enum Permission {
     /// Only granted to administrators.
     Admin,
     /// Granted by roles, and to administrators.
-    Grantable { name: &'static str },
+    Grantable {
+        name: &'static str,
+        /// Another one, without which it is of no use. Roles have both.
+        needs: Option<&'static str>,
+    },
 }
 
 impl Permission {
     /// `name` is `<module>.<action>`. Screens have a text for each.
     pub const fn new(name: &'static str) -> Self {
-        Self::Grantable { name }
+        Self::Grantable { name, needs: None }
     }
 
-    pub fn name(&self) -> &'static str {
+    /// The same, for what makes no sense without `needed`: nobody changes
+    /// records that they do not see.
+    pub const fn needing(name: &'static str, needed: Self) -> Self {
+        Self::Grantable {
+            name,
+            needs: Some(needed.name()),
+        }
+    }
+
+    pub const fn name(&self) -> &'static str {
         match self {
             Self::Member => "member",
             Self::Admin => "admin",
-            Self::Grantable { name } => name,
+            Self::Grantable { name, .. } => name,
+        }
+    }
+
+    pub const fn needs(&self) -> Option<&'static str> {
+        match self {
+            Self::Member | Self::Admin => None,
+            Self::Grantable { needs, .. } => *needs,
         }
     }
 }
@@ -71,7 +91,7 @@ impl Context {
         match (&self.access, permission) {
             (Access::Everything, _) | (_, Permission::Member) => true,
             (Access::Granted(_), Permission::Admin) => false,
-            (Access::Granted(names), Permission::Grantable { name }) => names.contains(name),
+            (Access::Granted(names), Permission::Grantable { name, .. }) => names.contains(name),
         }
     }
 
