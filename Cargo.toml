@@ -44,3 +44,10 @@ uuid = { version = "1", features = ["v7", "serde"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# Tests connect to PostgreSQL all the time, and each password takes thousands of
+# hashes.
+[profile.dev.package]
+hmac.opt-level = 3
+sha2.opt-level = 3
+sqlx-postgres.opt-level = 3

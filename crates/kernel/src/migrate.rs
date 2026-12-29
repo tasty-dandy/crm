@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sqlx::{AssertSqlSafe, PgPool, Postgres, Transaction};
+use sqlx::{AssertSqlSafe, Connection, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{Module, RegistryError};
@@ -155,7 +155,8 @@ pub(crate) fn tenant_steps(modules: &[Arc<dyn Module>]) -> usize {
 
 /// Brings the system database up to date, all or nothing.
 pub(crate) async fn system(pool: &PgPool) -> Result<(), RegistryError> {
-    let mut tx = begin(pool, "system").await?;
+    let mut tx = pool.begin().await?;
+    start(&mut tx, "system").await?;
     apply(&mut tx, "system", "system", SYSTEM).await?;
     Ok(tx.commit().await?)
 }
@@ -163,10 +164,11 @@ pub(crate) async fn system(pool: &PgPool) -> Result<(), RegistryError> {
 /// Brings the database of a tenant up to date, all or nothing. `modules` must
 /// be sorted so that each one comes after its dependencies.
 pub(crate) async fn tenant(
-    pool: &PgPool,
+    database: &mut PgConnection,
     modules: &[Arc<dyn Module>],
 ) -> Result<(), RegistryError> {
-    let mut tx = begin(pool, "kernel").await?;
+    let mut tx = database.begin().await?;
+    start(&mut tx, "kernel").await?;
     // Migrations can put the first rows of a table, which is tracked.
     sqlx::query(
         "SELECT set_config('app.operation_id', $1, true),
@@ -190,11 +192,7 @@ pub(crate) async fn tenant(
 }
 
 /// `schema` holds the list of the migrations applied.
-async fn begin(
-    pool: &PgPool,
-    schema: &'static str,
-) -> Result<Transaction<'static, Postgres>, RegistryError> {
-    let mut tx = pool.begin().await?;
+async fn start(tx: &mut PgConnection, schema: &'static str) -> Result<(), RegistryError> {
     // Several instances may start at once: only one migrates at a time.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('crm.migrations', 0))")
         .execute(&mut *tx)
@@ -213,11 +211,11 @@ async fn begin(
     )))
     .execute(&mut *tx)
     .await?;
-    Ok(tx)
+    Ok(())
 }
 
 async fn apply(
-    tx: &mut Transaction<'static, Postgres>,
+    tx: &mut PgConnection,
     schema: &'static str,
     module: &'static str,
     migrations: &'static [Migration],
@@ -228,7 +226,7 @@ async fn apply(
         )))
         .bind(module)
         .bind(version)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *tx)
         .await?;
         match applied {
             Some(applied) if applied == *sql => continue,
@@ -240,14 +238,14 @@ async fn apply(
             }
             None => {}
         }
-        sqlx::raw_sql(*sql).execute(&mut **tx).await?;
+        sqlx::raw_sql(*sql).execute(&mut *tx).await?;
         sqlx::query(AssertSqlSafe(format!(
             "INSERT INTO {schema}.migrations (module, version, sql) VALUES ($1, $2, $3)"
         )))
         .bind(module)
         .bind(version)
         .bind(*sql)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
         tracing::info!(module, version, "migration applied");
     }
@@ -255,10 +253,7 @@ async fn apply(
 }
 
 /// Refuses a module that forgot `kernel.track_table` on one of its tables.
-async fn check_tables(
-    tx: &mut Transaction<'static, Postgres>,
-    module: &'static str,
-) -> Result<(), RegistryError> {
+async fn check_tables(tx: &mut PgConnection, module: &'static str) -> Result<(), RegistryError> {
     let tables: Vec<(String, bool)> = sqlx::query_as(
         "SELECT c.relname::text,
                 -- History tables are append-only instead of being tracked.
@@ -270,7 +265,7 @@ async fn check_tables(
          WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')",
     )
     .bind(module)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     for (table, tracked) in tables {
         if !tracked {
@@ -282,10 +277,7 @@ async fn check_tables(
 
 /// Refuses a module that forgot `kernel.guard_settings` or `kernel.guard_records`
 /// on one of its tables: it could be written while it must not.
-async fn check_guards(
-    tx: &mut Transaction<'static, Postgres>,
-    module: &'static str,
-) -> Result<(), RegistryError> {
+async fn check_guards(tx: &mut PgConnection, module: &'static str) -> Result<(), RegistryError> {
     let table: Option<String> = sqlx::query_scalar(
         "SELECT c.relname::text
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -298,7 +290,7 @@ async fn check_guards(
          LIMIT 1",
     )
     .bind(module)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(&mut *tx)
     .await?;
     match table {
         Some(table) => Err(RegistryError::UnguardedTable { module, table }),

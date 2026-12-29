@@ -1,0 +1,160 @@
+//! Many tenants share few connections.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::time::{Duration, Instant};
+
+use axum::Router;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::get;
+use crm_kernel::auth::{self, Oidc};
+use crm_kernel::culture::Culture;
+use crm_kernel::{Context, Db, Migration, Module, Permission, Registry, Result};
+use futures_util::future::join_all;
+use serde_json::Value;
+use sqlx::PgPool;
+
+use crate::common::{Client, db_of};
+
+const LIMIT: u32 = 20;
+
+/// Connections to the databases of tenants.
+async fn connections(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_activity a
+         JOIN system.tenants t ON t.database_name = a.datname",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn quiet(pool: &PgPool) {
+    let start = Instant::now();
+    while connections(pool).await > 0 {
+        assert!(start.elapsed() < Duration::from_secs(25));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+async fn tenant(db: &Db, name: &str) -> String {
+    let tenant = auth::create_tenant(db, name, None, Culture::DEFAULT);
+    let id = tenant.await.unwrap().id;
+    let token = auth::create_token(db, id, "test").await.unwrap();
+    token.secret
+}
+
+#[sqlx::test(migrations = false)]
+async fn sixty_tenants_share_twenty_connections(pool: PgPool) {
+    let registry = crm_app::registry().unwrap().with_connections(LIMIT);
+    let db = db_of(&pool, &registry).await;
+    let mut clients = Vec::new();
+    for part in 0..20 {
+        let names: Vec<_> = (0..3).map(|i| format!("Tenant {part} {i}")).collect();
+        let made = join_all(names.iter().map(|name| tenant(&db, name)));
+        clients.extend(made.await.into_iter().map(|token| Client {
+            app: crm_app::router(&registry, db.clone(), Oidc::disabled()),
+            token,
+            tenant: None,
+        }));
+    }
+    quiet(&pool).await;
+
+    // As after a restart: everything is to be opened again.
+    let db = db_of(&pool, &registry).await;
+    for client in &mut clients {
+        client.app = crm_app::router(&registry, db.clone(), Oidc::disabled());
+    }
+    let most = Arc::new(AtomicI64::new(0));
+    let done = Arc::new(AtomicBool::new(false));
+    let watch = tokio::spawn({
+        let (pool, most, done) = (pool.clone(), most.clone(), done.clone());
+        async move {
+            while !done.load(Ordering::Relaxed) {
+                most.fetch_max(connections(&pool).await, Ordering::Relaxed);
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        }
+    });
+    let running = registry.dispatcher(db.clone()).start();
+    // In a test, connecting takes far longer: not all at once.
+    for size in [10, 60, 60] {
+        for some in clients.chunks(size) {
+            let asked = some
+                .iter()
+                .map(|client| client.status("GET", "/accounts", Value::Null));
+            let answers = join_all(asked).await;
+            assert!(answers.iter().all(|status| *status == 200), "{answers:?}");
+        }
+    }
+    done.store(true, Ordering::Relaxed);
+    watch.await.unwrap();
+    let most = most.load(Ordering::Relaxed);
+    let allowed = i64::from(LIMIT - pool.options().get_max_connections());
+    assert!(0 < most && most <= allowed, "{most} connections");
+
+    quiet(&pool).await;
+    running.stop().await;
+}
+
+/// Keeps a connection for a while.
+struct Slow;
+
+impl Module for Slow {
+    fn name(&self) -> &'static str {
+        "slow"
+    }
+    fn migrations(&self) -> &'static [Migration] {
+        &[]
+    }
+    fn routes(&self) -> Router<Db> {
+        Router::new().route("/hold", get(hold))
+    }
+}
+
+async fn hold(State(db): State<Db>, ctx: Context) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    sqlx::query("SELECT pg_sleep(7)").execute(tx.conn()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_busy_tenant_leaves_room_to_the_others(pool: PgPool) {
+    let registry = Registry::new(vec![Box::new(Slow)]).unwrap();
+    let registry = registry.with_connections(LIMIT);
+    let db = db_of(&pool, &registry).await;
+    let mut clients = Vec::new();
+    for name in ["Busy", "Other"] {
+        clients.push(Client {
+            app: registry.router(db.clone(), Oidc::disabled()),
+            token: tenant(&db, name).await,
+            tenant: None,
+        });
+    }
+    let status = async |client: &Client, path| client.status("GET", path, Value::Null).await;
+    let [busy, other] = &clients[..] else {
+        panic!()
+    };
+    assert_eq!(status(busy, "/users").await, 200);
+
+    let start = Instant::now();
+    let held = join_all((0..5).map(|_| status(busy, "/slow/hold")));
+    // They give up after a moment, and take nobody's place meanwhile.
+    let refused = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let refused = join_all((0..40).map(|_| status(busy, "/users"))).await;
+        assert!(start.elapsed() < Duration::from_secs(7));
+        refused
+    };
+    let quick = async {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert_eq!(status(other, "/users").await, 200);
+        start.elapsed()
+    };
+    let (held, refused, quick) = tokio::join!(held, refused, quick);
+    assert_eq!(held, [204; 5]);
+    assert_eq!(refused, [503; 40]);
+    assert!(quick < Duration::from_secs(2), "{quick:?}");
+    assert_eq!(status(busy, "/users").await, 200);
+}

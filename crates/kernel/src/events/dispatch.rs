@@ -6,14 +6,15 @@
 //! saved once. Events of a same object are handled in order, those of others
 //! in parallel, by any number of programs.
 
+use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use sqlx::PgPool;
-use tokio::sync::watch;
-use tokio::task::JoinHandle;
+use sqlx::{Connection, PgConnection};
+use tokio::sync::{Semaphore, watch};
+use tokio::task::{JoinHandle, JoinSet};
 use uuid::Uuid;
 
 use super::{BoxFuture, Catalogue, MAX_CHAIN, Occurrence, SYSTEM, occurrence, reminders};
@@ -50,9 +51,9 @@ pub trait Listener: Send + Sync {
     ) -> BoxFuture<'a, Result<()>>;
 }
 
-/// Events handled at the same time by this program.
+/// Events handled at the same time by this program, and at most for a tenant.
 const WORKERS: usize = 4;
-/// Between two rounds.
+/// Between two looks at what is expected.
 const PAUSE: Duration = Duration::from_secs(1);
 /// Wait after an unexpected failure.
 const REST: Duration = Duration::from_secs(5);
@@ -62,9 +63,12 @@ const STATEMENT_TIMEOUT: &str = "30s";
 const RETRIES: [i32; 5] = [10, 60, 5 * 60, 30 * 60, 2 * 60 * 60];
 
 /// Tells the database of a tenant who listens to what.
-pub(crate) async fn register(pool: &PgPool, listeners: &[Arc<dyn Listener>]) -> sqlx::Result<()> {
+pub(crate) async fn register(
+    database: &mut PgConnection,
+    listeners: &[Arc<dyn Listener>],
+) -> sqlx::Result<()> {
     let names: Vec<_> = listeners.iter().map(|listener| listener.name()).collect();
-    let mut tx = pool.begin().await?;
+    let mut tx = database.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('kernel.listeners', 0))")
         .execute(&mut *tx)
         .await?;
@@ -120,17 +124,15 @@ pub struct Dispatcher {
 /// A [`Dispatcher`] at work until it is stopped.
 pub struct Running {
     stop: watch::Sender<bool>,
-    workers: Vec<JoinHandle<()>>,
+    work: JoinHandle<()>,
 }
 
 impl Running {
     /// Lets what is being handled finish.
     pub async fn stop(self) {
         self.stop.send_replace(true);
-        for worker in self.workers {
-            if let Err(error) = worker.await {
-                tracing::error!(%error, "event worker failed");
-            }
+        if let Err(error) = self.work.await {
+            tracing::error!(%error, "the handling of events failed");
         }
     }
 }
@@ -166,60 +168,93 @@ impl Dispatcher {
     /// Works in the background from now on.
     pub fn start(self) -> Running {
         let (stop, stopped) = watch::channel(false);
-        let workers = (0..WORKERS)
-            .map(|_| tokio::spawn(self.clone().work(stopped.clone())))
-            .collect();
-        Running { stop, workers }
+        let work = tokio::spawn(self.work(stopped));
+        Running { stop, work }
     }
 
+    /// Visits the tenants where something is expected.
     async fn work(self, mut stopped: watch::Receiver<bool>) {
+        let turns = Arc::new(Semaphore::new(WORKERS));
+        let mut visits = JoinSet::new();
+        let mut visited: HashMap<Uuid, usize> = HashMap::new();
         while !*stopped.borrow() {
-            match self.round(&stopped, false).await {
-                Ok(true) => continue,
-                Ok(false) => {}
+            match self.db.open_tenants().await {
+                Ok(tenants) => {
+                    for tenant in tenants {
+                        let count = visited.entry(tenant).or_default();
+                        if *count < WORKERS && self.db.looks().take(tenant) {
+                            *count += 1;
+                            let visit = self.clone().visit(tenant, turns.clone(), stopped.clone());
+                            // Told even if it panics.
+                            let visit = AssertUnwindSafe(visit).catch_unwind();
+                            visits.spawn(async move { (tenant, visit.await.is_ok()) });
+                        }
+                    }
+                }
                 Err(error) => tracing::error!(?error, "events cannot be handled"),
             }
             tokio::select! {
                 _ = tokio::time::sleep(PAUSE) => {}
                 _ = stopped.changed() => {}
             }
+            while let Some(ended) = visits.try_join_next() {
+                let Ok((tenant, fine)) = ended else { continue };
+                if !fine {
+                    tracing::error!(%tenant, "a visit panicked");
+                }
+                visited.entry(tenant).and_modify(|count| *count -= 1);
+            }
+            visited.retain(|_, count| *count > 0);
         }
+        visits.join_all().await;
     }
 
-    /// Handles all that is ready now, and what follows from it.
-    pub async fn run_pending(&self) -> Result<()> {
-        let (_stop, stopped) = watch::channel(false);
-        while self.round(&stopped, true).await? {}
-        Ok(())
-    }
-
-    /// One reminder and one event of each tenant, so that a busy one does not
-    /// keep the others waiting. Returns whether something was done.
-    ///
-    /// Unless `everywhere`, leaves alone those where nothing is expected.
-    async fn round(&self, stopped: &watch::Receiver<bool>, everywhere: bool) -> Result<bool> {
-        let mut done = false;
-        for tenant in self.db.open_tenants().await? {
-            if *stopped.borrow() {
-                break;
-            }
-            if !self.db.looks().take(tenant) && !everywhere {
-                continue;
-            }
-            // The trouble of a tenant is not that of the others.
-            match self.advance(tenant).await {
-                Ok(advanced) => done |= advanced,
-                // Already logged, and tried again later.
-                Err(Error::Unavailable) => {}
+    /// Handles all that is ready for a tenant. Each event waits for its turn,
+    /// so that a busy tenant does not keep the others waiting.
+    async fn visit(self, tenant: Uuid, turns: Arc<Semaphore>, mut stopped: watch::Receiver<bool>) {
+        // Without a turn: a database that does not answer only delays itself.
+        let answers = tokio::select! {
+            answer = self.db.knock(tenant) => answer.is_ok(),
+            _ = stopped.wait_for(|stopped| *stopped) => false,
+        };
+        // Already logged, and tried again later.
+        while answers && !*stopped.borrow() {
+            let turn = turns.acquire().await.expect("never closed");
+            let advanced = self.advance(tenant).await;
+            drop(turn);
+            match advanced {
+                Ok(true) => {}
+                Ok(false) => break,
                 Err(error) => {
-                    tracing::error!(?error, %tenant, "events cannot be handled");
+                    if !matches!(error, Error::Unavailable) {
+                        tracing::error!(?error, %tenant, "events cannot be handled");
+                    }
                     self.db.looks().within(tenant, REST);
+                    break;
                 }
             }
         }
-        Ok(done)
     }
 
+    /// Handles all that is ready now, everywhere, and what follows from it.
+    pub async fn run_pending(&self) -> Result<()> {
+        loop {
+            let mut done = false;
+            for tenant in self.db.open_tenants().await? {
+                // The trouble of a tenant is not that of the others.
+                match self.advance(tenant).await {
+                    Ok(advanced) => done |= advanced,
+                    Err(error) => tracing::error!(?error, %tenant, "events cannot be handled"),
+                }
+            }
+            if !done {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Handles one reminder and one event of a tenant, if there are. Returns
+    /// whether something was done.
     async fn advance(&self, tenant: Uuid) -> Result<bool> {
         let mut tx = self.begin(tenant).await?;
         let fired = reminders::fire_next(&mut tx).await?;

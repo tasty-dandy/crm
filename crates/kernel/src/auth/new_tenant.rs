@@ -575,10 +575,14 @@ impl Unfinished {
     /// Puts the tables in the new database, and its first administrator. Returns
     /// the version of its settings, if they have one.
     async fn fill(&self, db: &Db, context: &Context, pool: &PgPool) -> Result<Option<Uuid>> {
-        db.prepare(pool).await.map_err(|error| match error {
-            RegistryError::Database(error) => error.into(),
-            error => Error::Internal(error.to_string()),
-        })?;
+        let mut database = pool.acquire().await?;
+        db.prepare(&mut database)
+            .await
+            .map_err(|error| match error {
+                RegistryError::Database(error) => error.into(),
+                error => Error::Internal(error.to_string()),
+            })?;
+        drop(database);
         let (mut tx, owner) = db.start(pool, context).await?;
         match owner {
             None => {}

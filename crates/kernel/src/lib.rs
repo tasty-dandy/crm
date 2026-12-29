@@ -3,6 +3,7 @@
 
 mod assignment;
 pub mod auth;
+mod connections;
 pub mod countries;
 pub mod culture;
 pub mod db;

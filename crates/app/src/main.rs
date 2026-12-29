@@ -44,6 +44,11 @@ enum Command {
         /// Dossier des sauvegardes faites avant chaque mise en production de réglages
         #[arg(long, env = "CRM_BACKUPS", default_value = "backups")]
         backups: PathBuf,
+        /// Nombre maximum de connexions à un même serveur PostgreSQL. À garder sous
+        /// son max_connections, 100 par défaut
+        #[arg(long, env = "CRM_CONNECTIONS", default_value_t = 50,
+              value_parser = clap::value_parser!(u32).range(20..))]
+        connections: u32,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant {
@@ -95,8 +100,15 @@ async fn main() -> anyhow::Result<()> {
 
     let cli = Cli::parse();
     let mut registry = crm_app::registry()?;
-    if let Command::Serve { backups, .. } = &cli.command {
-        registry = registry.with_backups(backups.clone());
+    if let Command::Serve {
+        backups,
+        connections,
+        ..
+    } = &cli.command
+    {
+        registry = registry
+            .with_backups(backups.clone())
+            .with_connections(*connections);
     }
     let pool = PgPool::connect(&cli.database_url)
         .await
@@ -112,6 +124,7 @@ async fn main() -> anyhow::Result<()> {
             oidc_allow_private_network,
             client_address_header,
             backups: _,
+            connections: _,
         } => {
             let oidc = match public_url {
                 Some(public_url) => Oidc::new(OidcConfig {

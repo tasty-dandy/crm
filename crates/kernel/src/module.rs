@@ -170,6 +170,7 @@ pub struct Registry {
     catalogue: Catalogue,
     listeners: Vec<Arc<dyn Listener>>,
     backups: PathBuf,
+    connections: u32,
 }
 
 impl std::fmt::Debug for Registry {
@@ -259,6 +260,7 @@ impl Registry {
             catalogue,
             listeners,
             backups: std::env::temp_dir().join("crm-backups"),
+            connections: 50,
         })
     }
 
@@ -266,6 +268,13 @@ impl Registry {
     /// files otherwise, that do not last.
     pub fn with_backups(mut self, folder: PathBuf) -> Self {
         self.backups = folder;
+        self
+    }
+
+    /// Most connections to one server, with those to the system database. Those
+    /// that make, copy or measure a database, a few at most, come on top.
+    pub fn with_connections(mut self, most: u32) -> Self {
+        self.connections = most;
         self
     }
 
@@ -320,6 +329,7 @@ impl Registry {
             system,
             secret_key,
             self.backups.clone(),
+            self.connections,
             Content {
                 settings: Settings::new(self.modules.clone()),
                 listeners: self.listeners.clone(),

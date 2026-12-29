@@ -518,6 +518,7 @@ dependencies = [
  "crm-contacts",
  "crm-kernel",
  "crm-schemas",
+ "futures-util",
  "hex",
  "openidconnect",
  "rand 0.10.5",
