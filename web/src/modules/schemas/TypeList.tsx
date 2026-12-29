@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { RecordType } from "../../api/types/RecordType.ts";
 import { isAboutNames, NameInputs } from "../../core/NameInputs.tsx";
+import { useSettingsLock } from "../../core/SettingsLock.tsx";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
@@ -47,7 +48,8 @@ function Types({ list, types }: { list: TypeListKind; types: RecordType[] }) {
   const reorder = useTypeChange(list, (ids: string[]) =>
     api("PUT", `${urlOf(list)}/order`, { types: ids }),
   );
-  const locked = !tenant.is_admin;
+  const settingsLocked = useSettingsLock();
+  const locked = !tenant.is_admin || settingsLocked;
   const active = types.filter((type) => !type.archived_at);
   const archived = types.filter((type) => type.archived_at);
   const last = active.length === 1;
@@ -170,7 +172,8 @@ function Types({ list, types }: { list: TypeListKind; types: RecordType[] }) {
 function AddType({ list }: { list: TypeListKind }) {
   const { tenant, api } = useTenant();
   const [labels, setLabels] = useState<Labels>({});
-  const locked = !tenant.is_admin;
+  const settingsLocked = useSettingsLock();
+  const locked = !tenant.is_admin || settingsLocked;
   const add = useTypeChange(list, 
     () => api("POST", urlOf(list), { labels }),
     () => setLabels({}),

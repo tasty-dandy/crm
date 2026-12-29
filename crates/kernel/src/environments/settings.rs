@@ -21,6 +21,10 @@ impl SettingsTable {
     pub const fn new(name: &'static str) -> Self {
         Self { name, only: None }
     }
+
+    pub(crate) fn name(&self) -> &'static str {
+        self.name
+    }
 }
 
 const KERNEL: [SettingsTable; 2] = [
@@ -37,11 +41,15 @@ pub type SettingsState = BTreeMap<String, Vec<Value>>;
 
 /// The settings of the installed modules.
 #[derive(Clone)]
-pub struct Settings(Arc<[Arc<dyn Module>]>);
+pub(crate) struct Settings(Arc<[Arc<dyn Module>]>);
 
 impl Settings {
     pub fn new(modules: Vec<Arc<dyn Module>>) -> Self {
         Self(modules.into())
+    }
+
+    pub fn modules(&self) -> &[Arc<dyn Module>] {
+        &self.0
     }
 
     /// Each table comes after those it refers to.

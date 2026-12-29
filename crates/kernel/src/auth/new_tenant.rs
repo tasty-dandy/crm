@@ -24,12 +24,16 @@ use crate::culture::Culture;
 use crate::db::{Address, SystemTx, reach};
 use crate::http::{Json, Path};
 use crate::text::required;
-use crate::{Db, Error, Reason, RegistryError, Result, events};
+use crate::{Db, Error, Reason, RegistryError, Result, TenantTx, environments, events};
 
 /// How long a screen waits for the end before showing that it goes on.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// Longest a creation takes. Beyond, its server no longer answers.
 const LIMIT: Duration = Duration::from_secs(120);
+/// The same for a copy, that reads the records of another tenant.
+const COPY_LIMIT: Duration = Duration::from_secs(900);
+/// Ends the name of the database of a tenant that is not a copy.
+const PRODUCTION: &str = "_production";
 /// Between two looks for creations that nobody finishes.
 const PAUSE: Duration = Duration::from_secs(5);
 
@@ -85,12 +89,13 @@ impl Failure {
     }
 }
 
-/// The tenants that someone is creating.
+/// The tenants that someone is creating. Copies are followed in the tenant
+/// that they are copies of.
 pub async fn unfinished(db: &Db, founder: Uuid) -> Result<Vec<UnfinishedTenant>> {
     Ok(sqlx::query_as(
         "SELECT t.id, t.name, c.failure
          FROM system.creations c JOIN system.tenants t ON t.id = c.tenant_id
-         WHERE c.founder_id = $1 ORDER BY lower(t.name), t.id",
+         WHERE c.founder_id = $1 AND t.production_id IS NULL ORDER BY lower(t.name), t.id",
     )
     .bind(founder)
     .fetch_all(db.system())
@@ -111,6 +116,7 @@ pub async fn from_screens(
         culture: input.culture.unwrap_or(Culture::DEFAULT),
         founder: Some(signed_in.user.id),
         customer: Some(input.customer_id),
+        copy: None,
     };
     let tenant = creation.reserve(&db).await?;
     see_to_it(&db, tenant.id).await;
@@ -118,25 +124,38 @@ pub async fn from_screens(
 }
 
 /// Tries again to create the same tenant.
-pub async fn retry(
+pub async fn try_again(
     State(db): State<Db>,
     signed_in: SignedIn,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Profile>> {
     signed_in.check_whole()?;
-    let found = sqlx::query(
-        "UPDATE system.creations SET failure = NULL WHERE tenant_id = $1 AND founder_id = $2",
-    )
-    .bind(id)
-    .bind(signed_in.user.id)
-    .execute(db.system())
-    .await?
-    .rows_affected();
+    check_founder(&db, id, signed_in.user.id).await?;
+    retry(&db, id).await?;
+    Ok(Json(profile(&db, signed_in.user, None).await?))
+}
+
+/// Whoever creates a tenant is alone to see it. A copy is seen in its
+/// production.
+async fn check_founder(db: &Db, id: Uuid, person: Uuid) -> Result<()> {
+    let creation = find(db, id).await?;
+    match creation {
+        Some(one) if one.founder_id == Some(person) && one.copy.is_none() => Ok(()),
+        _ => Err(Error::NotFound),
+    }
+}
+
+pub async fn retry(db: &Db, id: Uuid) -> Result<()> {
+    let found = sqlx::query("UPDATE system.creations SET failure = NULL WHERE tenant_id = $1")
+        .bind(id)
+        .execute(db.system())
+        .await?
+        .rows_affected();
     if found == 0 {
         return Err(Error::NotFound);
     }
-    see_to_it(&db, id).await;
-    Ok(Json(profile(&db, signed_in.user, None).await?))
+    see_to_it(db, id).await;
+    Ok(())
 }
 
 /// Gives up a creation that failed.
@@ -146,14 +165,15 @@ pub async fn give_up(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Profile>> {
     // A provider only vouches for its tenant.
-    signed_in.check_tenant(id)?;
-    abandon(&db, id, Some(signed_in.user.id)).await?;
+    signed_in.check_tenant(&db, id).await?;
+    check_founder(&db, id, signed_in.user.id).await?;
+    abandon(&db, id, &context(id, Some(signed_in.user.id))).await?;
     Ok(Json(profile(&db, signed_in.user, None).await?))
 }
 
 /// Finishes the creation, even if the person closes the page meanwhile. Only
 /// waits a little: how it ended is in the profile, then or later.
-async fn see_to_it(db: &Db, id: Uuid) {
+pub async fn see_to_it(db: &Db, id: Uuid) {
     let db = db.clone();
     let work = tokio::spawn(async move {
         // Already logged.
@@ -178,6 +198,16 @@ pub struct Creation {
     /// The customer account that it counts for. Without one, nothing limits it,
     /// and it goes to the server of the system database.
     pub customer: Option<Uuid>,
+    pub copy: Option<Copy>,
+}
+
+/// What a copy is made from, and where it goes.
+#[derive(Clone)]
+pub struct Copy {
+    pub production: Uuid,
+    /// The production itself, or another of its copies.
+    pub source: Uuid,
+    pub server: Uuid,
 }
 
 impl Creation {
@@ -185,7 +215,8 @@ impl Creation {
     pub async fn run(self, db: &Db) -> Result<NewTenant> {
         let tenant = self.reserve(db).await?;
         if let Err(error) = finish(db, tenant.id, Turn::Wait).await {
-            if let Err(error) = abandon(db, tenant.id, self.founder).await {
+            let context = context(tenant.id, self.founder);
+            if let Err(error) = abandon(db, tenant.id, &context).await {
                 tracing::error!(?error, tenant_id = %tenant.id, "a half-made tenant remains");
             }
             return Err(error);
@@ -195,21 +226,24 @@ impl Creation {
 
     /// Takes the slug and the name of the database. Someone who asks again for
     /// a tenant that they are creating gets the same one.
-    async fn reserve(&self, db: &Db) -> Result<NewTenant> {
+    pub async fn reserve(&self, db: &Db) -> Result<NewTenant> {
         let id = Uuid::now_v7();
         let context = context(id, self.founder);
         let mut tx = db.begin_system(&context, Permission::Admin).await?;
         // From here on, one creation at a time.
         tenant_database::lock_names(&mut tx).await?;
+        let production = self.copy.as_ref().map(|copy| copy.production);
         let known: Option<(Uuid, String)> = sqlx::query_as(
             "UPDATE system.creations c SET failure = NULL FROM system.tenants t
              WHERE t.id = c.tenant_id AND c.founder_id = $1 AND t.name = $2
                AND t.customer_id IS NOT DISTINCT FROM $3
+               AND t.production_id IS NOT DISTINCT FROM $4
              RETURNING t.id, t.slug",
         )
         .bind(self.founder)
         .bind(&self.name)
         .bind(self.customer)
+        .bind(production)
         .fetch_optional(tx.conn())
         .await?;
         if let Some((id, slug)) = known {
@@ -222,10 +256,14 @@ impl Creation {
             true => tenant_database::names(tx.conn()).await?,
             false => Vec::new(),
         };
-        let database = tenant_database::free_name(&mut tx, server_id, &self.name, &taken).await?;
+        let (full_name, ending) = full_name(&mut tx, &self.name, production).await?;
+        let database =
+            tenant_database::free_name(&mut tx, server_id, &full_name, ending, &taken).await?;
         let slug = sqlx::query_scalar(
-            "INSERT INTO system.tenants (id, name, slug, server_id, database_name, customer_id)
-             VALUES ($1, $2, COALESCE($3, system.free_slug($2)), $4, $5, $6) RETURNING slug",
+            "INSERT INTO system.tenants (id, name, slug, server_id, database_name, customer_id,
+                                         production_id, source_id)
+             VALUES ($1, $2, COALESCE($3, system.free_slug($7)), $4, $5, $6, $8, $9)
+             RETURNING slug",
         )
         .bind(id)
         .bind(&self.name)
@@ -233,6 +271,9 @@ impl Creation {
         .bind(server_id)
         .bind(&database)
         .bind(self.customer)
+        .bind(&full_name)
+        .bind(production)
+        .bind(self.copy.as_ref().map(|copy| copy.source))
         .fetch_one(tx.conn())
         .await
         .map_err(slug_error)?;
@@ -253,6 +294,9 @@ impl Creation {
     /// database. Refused if the customer account has no room for one more: the
     /// lock on names keeps another creation from taking the last place.
     async fn place(&self, tx: &mut SystemTx) -> Result<(Uuid, bool)> {
+        if let Some(copy) = &self.copy {
+            return environments::place(tx.conn(), self.customer, copy).await;
+        }
         let Some(customer) = self.customer else {
             let id = sqlx::query_scalar("SELECT id FROM system.servers WHERE host IS NULL")
                 .fetch_one(tx.conn())
@@ -291,6 +335,23 @@ impl Creation {
             Some((server_id, main, ..)) => Ok((server_id, main)),
         }
     }
+}
+
+/// What the slug and the name of the database are made from, and how the latter
+/// ends. Those of a copy also tell which tenant it is a copy of.
+async fn full_name(
+    tx: &mut SystemTx,
+    name: &str,
+    production: Option<Uuid>,
+) -> Result<(String, &'static str)> {
+    let Some(production) = production else {
+        return Ok((name.to_owned(), PRODUCTION));
+    };
+    let production: String = sqlx::query_scalar("SELECT name FROM system.tenants WHERE id = $1")
+        .bind(production)
+        .fetch_one(tx.conn())
+        .await?;
+    Ok((format!("{production} {name}"), ""))
 }
 
 fn context(tenant_id: Uuid, founder: Option<Uuid>) -> Context {
@@ -344,10 +405,12 @@ struct Unfinished {
     culture: Culture,
     founder_id: Option<Uuid>,
     failure: Option<Failure>,
+    #[sqlx(skip)]
+    copy: Option<Copy>,
 }
 
 async fn find(db: &Db, id: Uuid) -> Result<Option<Unfinished>> {
-    Ok(sqlx::query_as(
+    let found: Option<Unfinished> = sqlx::query_as(
         "SELECT t.id, t.name, t.server_id, s.host, s.port, s.username, s.password,
                 t.database_name AS database, c.culture, c.founder_id, c.failure
          FROM system.creations c
@@ -357,7 +420,23 @@ async fn find(db: &Db, id: Uuid) -> Result<Option<Unfinished>> {
     )
     .bind(id)
     .fetch_optional(db.system())
-    .await?)
+    .await?;
+    let Some(mut found) = found else {
+        return Ok(None);
+    };
+    let origin: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT production_id, source_id FROM system.tenants
+         WHERE id = $1 AND production_id IS NOT NULL AND source_id IS NOT NULL",
+    )
+    .bind(id)
+    .fetch_optional(db.system())
+    .await?;
+    found.copy = origin.map(|(production, source)| Copy {
+        production,
+        source,
+        server: found.address.server.id,
+    });
+    Ok(Some(found))
 }
 
 /// Held as long as the transaction is open, so also until the program stops.
@@ -398,8 +477,12 @@ async fn finish_or_fail(db: &Db, id: Uuid, turn: Turn) -> Result<()> {
     if creation.failure.is_some() {
         return Err(Error::Unavailable);
     }
+    let limit = match creation.copy {
+        Some(_) => COPY_LIMIT,
+        None => LIMIT,
+    };
     let work = AssertUnwindSafe(creation.build(db)).catch_unwind();
-    let error = match tokio::time::timeout(LIMIT, work).await {
+    let error = match tokio::time::timeout(limit, work).await {
         Err(_) => Error::Unavailable,
         Ok(Ok(Ok(()))) => return Ok(()),
         Ok(Ok(Err(error))) => error,
@@ -418,13 +501,19 @@ impl Unfinished {
         let context = context(self.tenant_id, self.founder_id);
         let mark = tenant_database::mark(db.system(), self.tenant_id).await?;
         let mut server = db.enter(&self.address.server).await?;
+        if self.copy.is_some() {
+            // Half filled, nobody knows with what.
+            tenant_database::drop(&mut server, &self.address.database, &mark).await?;
+        }
         // Another program may have the name: that database is not ours.
         while !tenant_database::make(&mut server, &self.address.database, &mark).await? {
             let taken = tenant_database::names(&mut server).await?;
             let mut tx = db.begin_system(&context, Permission::Admin).await?;
+            let production = self.copy.as_ref().map(|copy| copy.production);
+            let (name, ending) = full_name(&mut tx, &self.name, production).await?;
+            let server_id = self.address.server.id;
             self.address.database =
-                tenant_database::free_name(&mut tx, self.address.server.id, &self.name, &taken)
-                    .await?;
+                tenant_database::free_name(&mut tx, server_id, &name, ending, &taken).await?;
             sqlx::query("UPDATE system.tenants SET database_name = $2 WHERE id = $1")
                 .bind(self.tenant_id)
                 .bind(&self.address.database)
@@ -440,11 +529,15 @@ impl Unfinished {
         let pool = db.connect(&self.address)?;
         let filled = self.fill(db, &context, &pool).await;
         pool.close().await;
-        filled?;
+        let version = filled?;
+        if let Some(copy) = &self.copy {
+            environments::keep_locked(db, &context.of(copy.production)).await?;
+        }
 
         let mut tx = db.begin_system(&context, Permission::Admin).await?;
-        sqlx::query("UPDATE system.tenants SET state = 'open' WHERE id = $1")
+        sqlx::query("UPDATE system.tenants SET state = 'open', version_id = $2 WHERE id = $1")
             .bind(self.tenant_id)
+            .bind(version)
             .execute(tx.conn())
             .await?;
         if let Some(founder) = self.founder_id {
@@ -469,8 +562,9 @@ impl Unfinished {
         done.unwrap_or(Err(Error::Unavailable))
     }
 
-    /// Puts the tables in the new database, and its first administrator.
-    async fn fill(&self, db: &Db, context: &Context, pool: &PgPool) -> Result<()> {
+    /// Puts the tables in the new database, and its first administrator. Returns
+    /// the version of its settings, if they have one.
+    async fn fill(&self, db: &Db, context: &Context, pool: &PgPool) -> Result<Option<Uuid>> {
         db.prepare(pool).await.map_err(|error| match error {
             RegistryError::Database(error) => error.into(),
             error => Error::Internal(error.to_string()),
@@ -479,7 +573,7 @@ impl Unfinished {
         match owner {
             None => {}
             // Saved all at once, so there is nothing left to do.
-            Some(owner) if owner == self.tenant_id => return Ok(()),
+            Some(owner) if owner == self.tenant_id => return Ok(None),
             Some(owner) => {
                 return Err(Error::Internal(format!("the database is that of {owner}")));
             }
@@ -491,6 +585,11 @@ impl Unfinished {
         .bind(self.culture)
         .execute(tx.conn())
         .await?;
+        if let Some(copy) = &self.copy {
+            events::record(&mut tx, objects::SETTINGS_CREATED, self.tenant_id).await?;
+            tx.commit().await?;
+            return self.fill_copy(db, context, pool, copy).await.map(Some);
+        }
         let role_id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO kernel.roles (id, name, is_admin) VALUES ($1, 'Administrateur', true)",
@@ -499,24 +598,66 @@ impl Unfinished {
         .execute(tx.conn())
         .await?;
         events::record(&mut tx, objects::SETTINGS_CREATED, self.tenant_id).await?;
-        if let Some(founder) = self.founder_id {
-            let founder: User =
-                sqlx::query_as("SELECT id, email, name FROM system.users WHERE id = $1")
-                    .bind(founder)
-                    .fetch_one(db.system())
-                    .await?;
-            insert_member(&mut tx, &founder, role_id).await?;
-        }
-        tx.commit().await
+        self.let_founder_in(db, &mut tx, role_id).await?;
+        tx.commit().await?;
+        Ok(None)
+    }
+
+    /// Puts the settings and the records of its source in a copy. Whoever makes
+    /// it is its only member.
+    async fn fill_copy(
+        &self,
+        db: &Db,
+        context: &Context,
+        pool: &PgPool,
+        copy: &Copy,
+    ) -> Result<Uuid> {
+        let from = db.options(&address_of(db, copy.source).await?)?;
+        let to = db.options(&self.address)?;
+        let version = environments::fill(db, context, copy, (&from, &to)).await?;
+        let (mut tx, _) = db.start(pool, context).await?;
+        let role_id = sqlx::query_scalar("SELECT id FROM kernel.roles WHERE is_admin ORDER BY id")
+            .fetch_one(tx.conn())
+            .await?;
+        self.let_founder_in(db, &mut tx, role_id).await?;
+        // As everywhere, until it is time to change them.
+        sqlx::query("UPDATE kernel.settings_lock SET locked = true")
+            .execute(tx.conn())
+            .await?;
+        tx.commit().await?;
+        Ok(version)
+    }
+
+    async fn let_founder_in(&self, db: &Db, tx: &mut TenantTx, role_id: Uuid) -> Result<()> {
+        let Some(founder) = self.founder_id else {
+            return Ok(());
+        };
+        let founder: User =
+            sqlx::query_as("SELECT id, email, name FROM system.users WHERE id = $1")
+                .bind(founder)
+                .fetch_one(db.system())
+                .await?;
+        insert_member(tx, &founder, role_id).await
     }
 }
 
-/// Undoes a creation that failed, and frees its short name.
-async fn abandon(db: &Db, id: Uuid, founder: Option<Uuid>) -> Result<()> {
+async fn address_of(db: &Db, id: Uuid) -> Result<Address> {
+    Ok(sqlx::query_as(
+        "SELECT t.server_id, s.host, s.port, s.username, s.password, t.database_name AS database
+         FROM system.tenants t JOIN system.servers s ON s.id = t.server_id WHERE t.id = $1",
+    )
+    .bind(id)
+    .fetch_one(db.system())
+    .await?)
+}
+
+/// Undoes a creation that failed, and frees its short name. The caller checks
+/// who asks.
+pub async fn abandon(db: &Db, id: Uuid, context: &Context) -> Result<()> {
     let failed = async || -> Result<Unfinished> {
         find(db, id)
             .await?
-            .filter(|creation| creation.failure.is_some() && creation.founder_id == founder)
+            .filter(|creation| creation.failure.is_some())
             .ok_or(Error::NotFound)
     };
     // Without waiting for the end of one that goes on.
@@ -534,9 +675,22 @@ async fn abandon(db: &Db, id: Uuid, founder: Option<Uuid>) -> Result<()> {
         let database = &creation.address.database;
         tracing::error!(?error, tenant_id = %id, database, "a half-made database may remain");
     }
-    let mut tx = db
-        .begin_system(&context(id, founder), Permission::Admin)
+    let mut tx = db.begin_system(context, Permission::Admin).await?;
+    if let Some(copy) = &creation.copy {
+        // No other copy starts meanwhile.
+        tenant_database::lock_names(&mut tx).await?;
+        let alone: bool = sqlx::query_scalar(
+            "SELECT NOT EXISTS (SELECT FROM system.tenants
+                                WHERE production_id = $1 AND id <> $2)",
+        )
+        .bind(copy.production)
+        .bind(id)
+        .fetch_one(tx.conn())
         .await?;
+        if alone {
+            environments::unlock(db, &context.of(copy.production)).await?;
+        }
+    }
     sqlx::query("DELETE FROM system.tenants WHERE id = $1 AND state = 'creating'")
         .bind(id)
         .execute(tx.conn())

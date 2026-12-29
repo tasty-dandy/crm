@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use sqlx::{AssertSqlSafe, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::RegistryError;
+use crate::{Module, RegistryError};
 
 /// One step of a module's schema. Never edit a migration once it has been
 /// released: add a new one.
@@ -75,6 +77,10 @@ const SYSTEM: &[Migration] = &[
         version: 16,
         sql: include_str!("../migrations/system/0016_copies.sql"),
     },
+    Migration {
+        version: 17,
+        sql: include_str!("../migrations/system/0017_copy_sources.sql"),
+    },
 ];
 
 const TENANT: &[Migration] = &[
@@ -94,6 +100,10 @@ const TENANT: &[Migration] = &[
         version: 4,
         sql: include_str!("../migrations/company/0004_settings_versions.sql"),
     },
+    Migration {
+        version: 5,
+        sql: include_str!("../migrations/company/0005_settings_lock.sql"),
+    },
 ];
 
 /// Last step of the schema that the kernel has in the database of a tenant.
@@ -112,7 +122,7 @@ pub(crate) async fn system(pool: &PgPool) -> Result<(), RegistryError> {
 /// be sorted so that each one comes after its dependencies.
 pub(crate) async fn tenant(
     pool: &PgPool,
-    modules: &[(&'static str, &'static [Migration])],
+    modules: &[Arc<dyn Module>],
 ) -> Result<(), RegistryError> {
     let mut tx = begin(pool, "kernel").await?;
     // Migrations can put the first rows of a table, which is tracked.
@@ -124,13 +134,15 @@ pub(crate) async fn tenant(
     .execute(&mut *tx)
     .await?;
     apply(&mut tx, "kernel", "kernel", TENANT).await?;
-    for (name, migrations) in modules {
+    for module in modules {
+        let name = module.name();
         // The registry only accepts names made of [a-z_].
         sqlx::raw_sql(AssertSqlSafe(format!("CREATE SCHEMA IF NOT EXISTS {name}")))
             .execute(&mut *tx)
             .await?;
-        apply(&mut tx, "kernel", name, migrations).await?;
+        apply(&mut tx, "kernel", name, module.migrations()).await?;
         check_tables(&mut tx, name).await?;
+        check_settings(&mut tx, module.as_ref()).await?;
     }
     Ok(tx.commit().await?)
 }
@@ -219,6 +231,27 @@ async fn check_tables(
     for (table, tracked) in tables {
         if !tracked {
             return Err(RegistryError::UntrackedTable { module, table });
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a module that forgot `kernel.guard_settings` on one of its tables of
+/// settings.
+async fn check_settings(
+    tx: &mut Transaction<'static, Postgres>,
+    module: &dyn Module,
+) -> Result<(), RegistryError> {
+    for table in module.settings() {
+        let guarded: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM pg_trigger
+                            WHERE tgrelid = to_regclass($1) AND tgname = 'refuse_locked')",
+        )
+        .bind(table.name())
+        .fetch_one(&mut **tx)
+        .await?;
+        if !guarded {
+            return Err(RegistryError::UnguardedSettings(table.name()));
         }
     }
     Ok(())

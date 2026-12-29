@@ -151,8 +151,9 @@ async fn row(pool: &PgPool, id: Uuid) -> Result<Row> {
 
 async fn tenant_databases(pool: &PgPool, id: Option<Uuid>) -> Result<Vec<TenantDatabase>> {
     Ok(sqlx::query_as(
-        "SELECT server_id, name AS tenant, database_name AS name
-         FROM system.tenants WHERE $1 IS NULL OR server_id = $1 ORDER BY name",
+        "SELECT t.server_id, concat_ws(' · ', p.name, t.name) AS tenant, t.database_name AS name
+         FROM system.tenants t LEFT JOIN system.tenants p ON p.id = t.production_id
+         WHERE $1 IS NULL OR t.server_id = $1 ORDER BY t.name",
     )
     .bind(id)
     .fetch_all(pool)
@@ -302,6 +303,22 @@ pub async fn sizes_by_server(
 
 async fn remote_sizes(login: &Login, names: &[String]) -> Result<HashMap<String, i64>> {
     enter(login.options(), async |server| sizes(server, names).await).await
+}
+
+/// Why nothing can be put in a server now, if nothing can.
+pub async fn probe(db: &Db, id: Uuid) -> Result<Option<Reason>> {
+    let Some(login) = db.login(&row(db.system(), id).await?.server)? else {
+        return Ok(None);
+    };
+    let asked = tokio::time::timeout(ANSWER, async {
+        let options = login.options().database(ENTRY);
+        PgConnection::connect_with(&options).await?.close().await
+    });
+    Ok(match asked.await {
+        Ok(Ok(())) => None,
+        Ok(Err(error)) => Some(problem(&error)),
+        Err(_) => Some(Reason::ServerUnreachable),
+    })
 }
 
 /// Does something in a server, or tells why it cannot be done.

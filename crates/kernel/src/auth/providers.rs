@@ -16,6 +16,7 @@ use super::oidc::{Oidc, Provider, Service};
 use super::sign_in::Services;
 use super::{Context, Permission, objects, site};
 use crate::db::SystemTx;
+use crate::environments::check_production;
 use crate::http::{Json, Path};
 use crate::text::required;
 use crate::{Db, Error, Reason, Result, events};
@@ -241,6 +242,8 @@ async fn create(
     Json(input): Json<Creation>,
 ) -> Result<(StatusCode, Json<View>)> {
     ctx.require(Permission::Admin)?;
+    // A copy has nothing to do with the outside.
+    check_production(&db, ctx.tenant_id).await?;
     let service = oidc.service()?;
     let name = required("name", input.name)?;
     let issuer = required("issuer", input.issuer)?;

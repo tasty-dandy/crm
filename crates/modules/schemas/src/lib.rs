@@ -59,6 +59,10 @@ impl Module for Schemas {
                 version: 2,
                 sql: include_str!("../migrations/0002_deferrable.sql"),
             },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_settings_lock.sql"),
+            },
         ]
     }
 

@@ -25,6 +25,7 @@ import {
 import { Icon } from "../ui/Icon.tsx";
 import { useInvitations, useMembers, useRefresh, useRoles } from "./queries.ts";
 import { ACTIONS, summaryOf, useRights, withPermission } from "./roles.ts";
+import { SettingsLockNote, useSettingsLock } from "./SettingsLock.tsx";
 import { roleName, useTenant } from "./tenant.ts";
 
 interface Data {
@@ -113,8 +114,10 @@ function List({ roles, members, grants }: Data) {
   const texts = t.roles;
   const { tenant, path } = useTenant();
   const rights = useRights(grants);
+  const locked = useSettingsLock();
   return (
     <>
+      <SettingsLockNote />
       <p className="muted">{texts.intro(tenant.name)}</p>
       <ul className="stack tight">
         {roles.map((role) => {
@@ -135,6 +138,7 @@ function List({ roles, members, grants }: Data) {
                 <span className="muted">{texts.always}</span>
               ) : (
                 <LinkButton
+                  locked={locked}
                   to={path(`reglages/roles/${role.id}`)}
                   aria-label={t.common.editThis(role.name)}
                 >
@@ -146,7 +150,7 @@ function List({ roles, members, grants }: Data) {
         })}
       </ul>
       <div className="row">
-        <LinkButton primary writes to={path("reglages/roles/nouveau")}>
+        <LinkButton primary writes locked={locked} to={path("reglages/roles/nouveau")}>
           <Icon name="plus" /> {texts.create}
         </LinkButton>
       </div>
@@ -180,6 +184,7 @@ function Form({
   const [deleting, setDeleting] = useState(false);
   const draft = { name, permissions };
   const unsaved = useUnsavedChanges(!same(draft, initial));
+  const locked = useSettingsLock();
   const role = existing?.role;
   const back = () => unsaved.leave(path("reglages/roles"), { replace: true });
   const save = useAction({
@@ -202,11 +207,12 @@ function Form({
   return (
     <section className="card stack edit">
       <h2>{role ? t.common.editing(role.name) : texts.create}</h2>
+      <SettingsLockNote />
       <form
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!save.isPending) save.mutate(draft);
+          if (!locked && !save.isPending) save.mutate(draft);
         }}
       >
         <TextInput
@@ -261,12 +267,16 @@ function Form({
         {!problem && <ErrorNote error={save.error} />}
         <div className="row apart">
           <div className="row">
-            <Button type="submit" primary busy={save.isPending}>
+            <Button type="submit" primary locked={locked} busy={save.isPending}>
               {role ? t.common.save : texts.submit}
             </Button>
             <LinkButton to={path("reglages/roles")}>{t.common.cancel}</LinkButton>
           </div>
-          {role && <Button onClick={() => setDeleting(true)}>{texts.askDeletion}</Button>}
+          {role && (
+            <Button locked={locked} onClick={() => setDeleting(true)}>
+              {texts.askDeletion}
+            </Button>
+          )}
         </div>
       </form>
       {deleting && existing && (

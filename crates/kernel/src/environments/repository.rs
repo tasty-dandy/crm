@@ -12,8 +12,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::git::{self, Remote, Update};
-use super::settings::Settings;
-use super::{objects, versions};
+use super::{check_production, objects, versions};
 use crate::auth::Oidc;
 use crate::db::SystemTx;
 use crate::http::Json;
@@ -79,11 +78,11 @@ pub struct Input {
 pub async fn save(
     State(db): State<Db>,
     Extension(oidc): Extension<Arc<Oidc>>,
-    Extension(settings): Extension<Settings>,
     ctx: Context,
     Json(input): Json<Input>,
 ) -> Result<Json<View>> {
     ctx.require(Permission::Admin)?;
+    check_production(&db, ctx.tenant_id).await?;
     let secret_key = db.secret_key()?;
     let http = oidc.outside()?;
     let typed = required("url", input.url)?;
@@ -140,7 +139,7 @@ pub async fn save(
     };
     events::record_system(&mut tx, event, id).await?;
     tx.commit().await?;
-    versions::start(&db, &ctx, &settings).await?;
+    versions::start(&db, &ctx).await?;
     // The repository is linked, whatever happens to the versions.
     match versions::send(&db, &ctx, &http, &mut remote).await? {
         Ok(()) => Ok(Json(view)),
@@ -153,16 +152,20 @@ pub async fn save(
 pub async fn check(
     State(db): State<Db>,
     Extension(oidc): Extension<Arc<Oidc>>,
-    Extension(settings): Extension<Settings>,
     ctx: Context,
 ) -> Result<Json<View>> {
-    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
-    let (id, mut remote) = stored(&db, &mut tx).await?.ok_or(Error::NotFound)?;
+    send(&db, &oidc, &ctx).await
+}
+
+/// Sends the versions that wait, and keeps how it went.
+pub async fn send(db: &Db, oidc: &Oidc, ctx: &Context) -> Result<Json<View>> {
+    let mut tx = db.begin_system(ctx, Permission::Admin).await?;
+    let (id, mut remote) = stored(db, &mut tx).await?.ok_or(Error::NotFound)?;
     drop(tx);
     let asked = remote.url.to_string();
-    versions::start(&db, &ctx, &settings).await?;
-    let problem = versions::send(&db, &ctx, &oidc.outside()?, &mut remote).await?;
-    note(&db, &ctx, id, &asked, problem.err()).await
+    versions::start(db, ctx).await?;
+    let problem = versions::send(db, ctx, &oidc.outside()?, &mut remote).await?;
+    note(db, ctx, id, &asked, problem.err()).await
 }
 
 /// Keeps the result of a check, unless the address changed meanwhile.

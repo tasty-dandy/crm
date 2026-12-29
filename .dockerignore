@@ -3,6 +3,7 @@
 !Cargo.lock
 !Cargo.toml
 !crates
+!docker/tools.sh
 !web
 web/dist
 web/node_modules

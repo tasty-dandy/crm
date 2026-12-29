@@ -562,6 +562,7 @@ dependencies = [
  "futures-util",
  "hex",
  "openidconnect",
+ "percent-encoding",
  "rand 0.10.5",
  "serde",
  "serde_json",

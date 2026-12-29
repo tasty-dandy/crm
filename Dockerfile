@@ -14,11 +14,18 @@ COPY crates crates
 COPY --from=web /src/web/dist web/dist
 RUN cargo build --release --locked --bin crm
 
+FROM debian:trixie-slim AS tools
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
+COPY docker/tools.sh .
+RUN ./tools.sh /usr/local/bin
+
 FROM debian:trixie-slim
-# Pour joindre les services de connexion externes.
+# ca-certificates : pour joindre les services de connexion externes.
+# postgresql-client : Greenmask s'en sert pour lire les bases.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates postgresql-client \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=tools /usr/local/bin/supabase /usr/local/bin/greenmask /usr/local/bin/
 COPY --from=server /src/target/release/crm /usr/local/bin/crm
 USER nobody
 ENV CRM_LISTEN=0.0.0.0:3000

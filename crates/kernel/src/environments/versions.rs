@@ -1,7 +1,7 @@
 //! The versions of the settings of a tenant: a single line, kept here and sent
 //! to its git repository. What is applied is only ever read from here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, Duration, SubsecRound, Utc};
 use serde::Serialize;
@@ -20,28 +20,34 @@ use crate::{Context, Db, Error, Permission, Reason, Result, events};
 /// Holds one file for each table of settings.
 const SETTINGS: &str = "settings/";
 
-#[derive(Serialize, sqlx::FromRow, TS)]
+#[derive(Clone, Serialize, sqlx::FromRow, TS)]
 #[ts(export, rename = "SettingsVersion")]
 pub struct View {
-    number: i32,
-    /// `None` for the first one: the settings when the repository was linked.
+    pub number: i32,
+    /// `None` for those taken as they were in the production: when the
+    /// repository was linked, then when the first copy was made.
     name: Option<String>,
     created_at: DateTime<Utc>,
     /// Whether it is in the git repository.
     sent: bool,
 }
 
-/// The one that the tenant has.
-pub async fn current(tx: &mut SystemTx) -> Result<Option<View>> {
-    Ok(sqlx::query_as(
-        "SELECT v.number, v.name, v.created_at, f.sent_at IS NOT NULL AS sent
-         FROM system.tenants t
-         JOIN system.settings_versions v ON v.id = t.version_id
-         JOIN system.settings_version_files f ON f.version_id = v.id
-         WHERE t.id = system.current_tenant()",
+/// Each one, by id.
+pub async fn all(tx: &mut SystemTx) -> Result<HashMap<Uuid, View>> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: Uuid,
+        #[sqlx(flatten)]
+        view: View,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT v.id, v.number, v.name, v.created_at, f.sent_at IS NOT NULL AS sent
+         FROM system.settings_versions v
+         JOIN system.settings_version_files f ON f.version_id = v.id",
     )
-    .fetch_optional(tx.conn())
-    .await?)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.view)).collect())
 }
 
 /// Number and commit of each one.
@@ -51,26 +57,89 @@ pub async fn commits(tx: &mut SystemTx) -> Result<Vec<(i32, String)>> {
 }
 
 /// Keeps the settings as they are as the first version, unless there is one.
-pub async fn start(db: &Db, ctx: &Context, settings: &Settings) -> Result<()> {
+pub async fn start(db: &Db, ctx: &Context) -> Result<()> {
     let mut tx = db.begin(ctx, Permission::Admin).await?;
-    let state = settings.read(&mut tx).await?;
+    let state = db.settings().read(&mut tx).await?;
     drop(tx);
     let mut tx = db.begin_system(ctx, Permission::Admin).await?;
-    // One version at a time.
+    lock(&mut tx).await?;
+    if last(&mut tx).await?.is_none() {
+        adopt(&mut tx, db.settings(), &state).await?;
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
+/// Locks the settings of a production, and returns the version that they are
+/// at: a new one if they changed since the last.
+pub async fn settle(db: &Db, ctx: &Context) -> Result<Uuid> {
+    let mut tx = db.begin(ctx, Permission::Admin).await?;
+    // Waits for the changes in progress.
+    sqlx::query("UPDATE kernel.settings_lock SET locked = true")
+        .execute(tx.conn())
+        .await?;
+    let state = db.settings().read(&mut tx).await?;
+    tx.commit().await?;
+    let mut tx = db.begin_system(ctx, Permission::Admin).await?;
+    lock(&mut tx).await?;
+    let current: Option<(Uuid, Json<Files>)> = sqlx::query_as(
+        "SELECT f.version_id, f.files
+         FROM system.tenants t JOIN system.settings_version_files f ON f.version_id = t.version_id
+         WHERE t.id = system.current_tenant()",
+    )
+    .fetch_optional(tx.conn())
+    .await?;
+    if let Some((id, files)) = current
+        && state_of(&files)? == state
+    {
+        return Ok(id);
+    }
+    let id = adopt(&mut tx, db.settings(), &state).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// One version at a time.
+async fn lock(tx: &mut SystemTx) -> Result<()> {
     sqlx::query("SELECT FROM system.git_repositories FOR UPDATE")
         .execute(tx.conn())
         .await?;
-    if last(&mut tx).await?.is_some() {
-        return Ok(());
-    }
-    let id = record(&mut tx, settings, &state, None).await?;
-    sqlx::query("UPDATE system.tenants SET version_id = $1 WHERE id = $2")
+    Ok(())
+}
+
+/// Records the settings that the tenant has as its new version.
+async fn adopt(tx: &mut SystemTx, settings: &Settings, state: &SettingsState) -> Result<Uuid> {
+    let id = record(tx, settings, state, None).await?;
+    sqlx::query("UPDATE system.tenants SET version_id = $1 WHERE id = system.current_tenant()")
         .bind(id)
-        .bind(ctx.tenant_id)
         .execute(tx.conn())
         .await?;
-    events::record_system(&mut tx, objects::VERSION_RECORDED, id).await?;
-    tx.commit().await
+    events::record_system(tx, objects::VERSION_RECORDED, id).await?;
+    Ok(id)
+}
+
+/// The files that lead from nothing to a version, in order, with the settings
+/// that they give.
+pub async fn files_up_to(
+    tx: &mut SystemTx,
+    id: Uuid,
+) -> Result<(Vec<(String, String)>, SettingsState)> {
+    let files = sqlx::query_as(
+        "SELECT f.migration_path, f.migration
+         FROM system.settings_versions v
+         JOIN system.settings_version_files f ON f.version_id = v.id
+         WHERE v.number <= (SELECT number FROM system.settings_versions WHERE id = $1)
+         ORDER BY v.number",
+    )
+    .bind(id)
+    .fetch_all(tx.conn())
+    .await?;
+    let Json(settings): Json<Files> =
+        sqlx::query_scalar("SELECT files FROM system.settings_version_files WHERE version_id = $1")
+            .bind(id)
+            .fetch_one(tx.conn())
+            .await?;
+    Ok((files, state_of(&settings)?))
 }
 
 #[derive(sqlx::FromRow)]

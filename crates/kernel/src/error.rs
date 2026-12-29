@@ -8,6 +8,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
+use crate::Reason;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// These texts are for whoever runs the server. Screens have their own, found
@@ -37,11 +39,24 @@ pub enum Error {
     #[error("indisponible pour le moment")]
     Unavailable,
     #[error("erreur interne")]
-    Database(#[from] sqlx::Error),
+    Database(#[source] sqlx::Error),
     #[error("erreur interne")]
     Serialization(#[from] serde_json::Error),
     #[error("erreur interne")]
     Internal(String),
+}
+
+/// Raised by the triggers of `kernel.guard_settings`.
+const SETTINGS_LOCKED: &str = "CRM01";
+
+impl From<sqlx::Error> for Error {
+    fn from(error: sqlx::Error) -> Self {
+        let code = error.as_database_error().and_then(|error| error.code());
+        if code.as_deref() == Some(SETTINGS_LOCKED) {
+            return Self::conflict(Reason::SettingsLocked);
+        }
+        Self::Database(error)
+    }
 }
 
 /// What was refused, and the reason of the kernel or of a module.

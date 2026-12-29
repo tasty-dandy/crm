@@ -11,10 +11,9 @@ use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
-use crate::{
-    Context, Error, Migration, Permission, Reason, RegistryError, Result, SecretKey, migrate,
-};
+use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, migrate};
 
 /// Most connections to the database of one tenant.
 const MAX_CONNECTIONS: u32 = 5;
@@ -49,7 +48,7 @@ struct Inner {
 
 /// What the installed modules put in the database of each tenant.
 pub(crate) struct Content {
-    pub modules: Vec<(&'static str, &'static [Migration])>,
+    pub settings: Settings,
     pub listeners: Vec<Arc<dyn Listener>>,
 }
 
@@ -137,6 +136,11 @@ impl Db {
     pub(crate) fn secret_key(&self) -> Result<&SecretKey> {
         let key = self.0.secret_key.as_ref();
         key.ok_or_else(|| Error::conflict(Reason::NoSecretKey))
+    }
+
+    /// Those of the installed modules.
+    pub(crate) fn settings(&self) -> &Settings {
+        &self.0.content.settings
     }
 
     /// When to look for events to handle.
@@ -367,7 +371,7 @@ impl Db {
     /// listen to events.
     pub(crate) async fn prepare(&self, pool: &PgPool) -> std::result::Result<(), RegistryError> {
         let content = &self.0.content;
-        migrate::tenant(pool, &content.modules).await?;
+        migrate::tenant(pool, content.settings.modules()).await?;
         Ok(events::register(pool, &content.listeners).await?)
     }
 }

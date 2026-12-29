@@ -12,9 +12,12 @@ mod routes;
 mod store;
 
 use axum::Router;
+use crm_accounts::COPIED;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
-use crm_kernel::{Db, Migration, Module, Permission, SettingsTable};
+use crm_kernel::{
+    CopiedTable, Db, Mask, Migration, Module, Permission, SettingsState, SettingsTable,
+};
 use crm_schemas::Table;
 
 pub use reason::Reason;
@@ -128,6 +131,10 @@ impl Module for Contacts {
                 version: 3,
                 sql: include_str!("../migrations/0003_deferrable.sql"),
             },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_settings_lock.sql"),
+            },
         ]
     }
 
@@ -141,6 +148,30 @@ impl Module for Contacts {
 
     fn settings(&self) -> &'static [SettingsTable] {
         &SETTINGS
+    }
+
+    /// Those of the accounts copied. Nobody can be recognised, and nothing can
+    /// be sent to them.
+    fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        let mut contacts = CopiedTable::new("contacts.contacts")
+            .only(format!(
+                "contacts.contacts.id IN (SELECT l.contact_id FROM contacts.links l
+                                          WHERE l.account_id IN ({COPIED}))"
+            ))
+            .mask(Mask::Person {
+                first_name: "first_name",
+                last_name: "last_name",
+            });
+        for column in TABLE.free_columns(settings) {
+            contacts = contacts.mask(Mask::Empty(column));
+        }
+        vec![
+            contacts,
+            CopiedTable::new("contacts.links")
+                .only(format!("contacts.links.account_id IN ({COPIED})")),
+            CopiedTable::new("contacts.emails").mask(Mask::Email("value")),
+            CopiedTable::new("contacts.phones").mask(Mask::Phone("value")),
+        ]
     }
 
     fn routes(&self) -> Router<Db> {

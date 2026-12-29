@@ -21,5 +21,7 @@ curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors 
   "http://127.0.0.1:$APP_PORT/health"
 curl --fail --silent --show-error "http://127.0.0.1:$APP_PORT/" | grep --quiet 'id="root"'
 stack exec -T app crm create-tenant "Essai"
+# Ce qui copie un environnement, avec le compte qui fait tourner le CRM.
+stack exec -T app sh -c 'export HOME=/tmp; supabase --version && greenmask --version && pg_dump --version'
 superuser=$(stack exec -T postgres psql -U postgres -tAc "SELECT rolsuper FROM pg_roles WHERE rolname = 'crm'")
 [ "$superuser" = f ] || { echo "le CRM ne doit pas être superutilisateur"; exit 1; }

@@ -9,7 +9,7 @@ use axum::http::request::Parts;
 use axum::routing::{delete, get, post, put};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -30,7 +30,7 @@ use crate::events::EventType;
 use crate::http::{Json, Path};
 use crate::text::normalized_email;
 use crate::text::required;
-use crate::{Db, Error, Reason, Result, TenantTx, events};
+use crate::{Db, Error, Reason, Result, TenantTx, environments, events};
 
 #[derive(Clone, FromRef)]
 pub struct Services {
@@ -50,7 +50,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .route("/invitation/preview", post(preview_invitation))
         .route("/tenants", post(new_tenant::from_screens))
         .route("/creations/{tenant_id}", delete(new_tenant::give_up))
-        .route("/creations/{tenant_id}/retry", post(new_tenant::retry))
+        .route("/creations/{tenant_id}/retry", post(new_tenant::try_again))
         .route("/tenants/{slug}", get(external::sign_in_page))
         .route("/oidc/find", post(external::find))
         .route("/oidc/start", post(external::start))
@@ -110,8 +110,8 @@ pub struct SignedIn {
 }
 
 impl SignedIn {
-    pub fn check_tenant(&self, tenant_id: Uuid) -> Result<()> {
-        check_session_tenant(self.tenant_id, tenant_id)
+    pub async fn check_tenant(&self, db: &Db, tenant_id: Uuid) -> Result<()> {
+        check_session_tenant(db, self.tenant_id, tenant_id).await
     }
 
     /// Refuses a session opened by a provider: it only vouches for its tenant.
@@ -123,11 +123,18 @@ impl SignedIn {
     }
 }
 
-pub fn check_session_tenant(session: Option<Uuid>, requested: Uuid) -> Result<()> {
-    if session.is_some_and(|tenant_id| tenant_id != requested) {
-        return Err(Error::forbidden(Reason::SingleTenantSession));
+/// A provider vouches for its tenant, and for the copies of it, which have no
+/// provider of their own.
+pub async fn check_session_tenant(db: &Db, session: Option<Uuid>, requested: Uuid) -> Result<()> {
+    let Some(tenant_id) = session else {
+        return Ok(());
+    };
+    if tenant_id == requested
+        || environments::production_of(db, requested).await? == Some(tenant_id)
+    {
+        return Ok(());
     }
-    Ok(())
+    Err(Error::forbidden(Reason::SingleTenantSession))
 }
 
 impl FromRequestParts<Services> for SignedIn {
@@ -177,7 +184,24 @@ struct Tenant {
     id: Uuid,
     name: String,
     slug: String,
+    /// The one that it is a copy of, if it is one.
+    #[sqlx(json(nullable))]
+    production: Option<Production>,
 }
+
+/// The tenant where people work for good, told in one of its copies.
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Production {
+    id: Uuid,
+    name: String,
+    slug: String,
+}
+
+/// Column `production` of a tenant `t`.
+pub const PRODUCTION: &str =
+    "(SELECT jsonb_build_object('id', p.id, 'name', p.name, 'slug', p.slug)
+      FROM system.tenants p WHERE p.id = t.production_id) AS production";
 
 /// `only` limits the tenants to that of the session.
 pub async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile> {
@@ -191,12 +215,13 @@ pub async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile>
         .bind(user.id.to_string())
         .execute(&mut *tx)
         .await?;
-    let tenants = sqlx::query_as(
-        "SELECT t.id, t.name, t.slug
+    let tenants = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT t.id, t.name, t.slug, {PRODUCTION}
          FROM system.accesses a JOIN system.tenants t ON t.id = a.tenant_id
-         WHERE a.user_id = $1 AND t.state = 'open' AND ($2::uuid IS NULL OR t.id = $2)
+         WHERE a.user_id = $1 AND t.state = 'open'
+           AND ($2::uuid IS NULL OR t.id = $2 OR t.production_id = $2)
          ORDER BY lower(t.name), t.id",
-    )
+    )))
     .bind(user.id)
     .bind(only)
     .fetch_all(&mut *tx)
@@ -231,6 +256,8 @@ struct TenantAccess {
     tenant: Tenant,
     #[serde(flatten)]
     membership: Membership,
+    /// The settings are only changed in a copy, then applied here.
+    settings_locked: bool,
     /// Nothing as long as there is room.
     space: Option<TenantSpace>,
 }
@@ -257,7 +284,7 @@ async fn enter(
     signed_in: SignedIn,
     Path(tenant_id): Path<Uuid>,
 ) -> Result<Json<TenantAccess>> {
-    signed_in.check_tenant(tenant_id)?;
+    signed_in.check_tenant(&db, tenant_id).await?;
     check_access(&db, tenant_id, signed_in.user.id).await?;
     Ok(Json(tenant_access(&db, tenant_id, &signed_in).await?))
 }
@@ -283,14 +310,18 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
         .execute(tx.conn())
         .await?;
     events::record(&mut tx, objects::USER_UPDATED, user.id).await?;
+    let settings_locked = environments::settings_locked(&mut tx).await?;
     tx.commit().await?;
-    let tenant = sqlx::query_as("SELECT id, name, slug FROM system.tenants WHERE id = $1")
-        .bind(tenant_id)
-        .fetch_one(db.system())
-        .await?;
+    let tenant = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT t.id, t.name, t.slug, {PRODUCTION} FROM system.tenants t WHERE t.id = $1"
+    )))
+    .bind(tenant_id)
+    .fetch_one(db.system())
+    .await?;
     Ok(TenantAccess {
         tenant,
         membership,
+        settings_locked,
         space: space::told_to(db, tenant_id, signed_in).await?,
     })
 }
@@ -404,7 +435,7 @@ async fn choose_culture(
     signed_in: SignedIn,
     Json(input): Json<CultureChoice>,
 ) -> Result<Json<TenantAccess>> {
-    signed_in.check_tenant(input.tenant_id)?;
+    signed_in.check_tenant(&db, input.tenant_id).await?;
     let user = &signed_in.user;
     check_access(&db, input.tenant_id, user.id).await?;
     let context = Context::unrestricted(input.tenant_id, format!("user:{}", user.id));

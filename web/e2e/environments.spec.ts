@@ -59,7 +59,7 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await link.click();
   await expect(page.getByRole("heading", { name: "Dépôt git" })).toBeVisible();
   await expect(page.getByText("Vérifié : À l'instant.")).toBeVisible();
-  await expect(page.getByText("v1 · Premiers réglages")).toBeVisible();
+  await expect(page.getByText("Premiers réglages")).toBeVisible();
   await expect(page.getByText("En attente d'envoi vers le dépôt git")).toBeVisible();
   git.state.full = false;
   await page.getByRole("button", { name: "Vérifier" }).click();
@@ -78,4 +78,57 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByRole("button", { name: "Vérifier et enregistrer" }).click();
   await expect(page.getByRole("heading", { name: "Dépôt git" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // Copies are given by the administrator of the CRM.
+  const production = page.getByRole("link", { name: /^v1\s*Production/ });
+  await production.click();
+  await expect(page.getByRole("heading", { name: "Versions" })).toBeVisible();
+  await page.getByRole("link", { name: "Créer une copie" }).click();
+  await expect(page.getByText("Votre compte client n'a pas encore droit à des copies.")).toBeVisible();
+  await page.goto(`${HOME}/administration/comptes-clients`);
+  await page.getByRole("link", { name: "Modifier Groupe Norélia" }).click();
+  await page.getByLabel("Autoriser les copies").check();
+  await page.getByRole("checkbox", { name: "CRM" }).check();
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByText(/^0 copie/)).toBeVisible();
+
+  await page.goto(`${HOME}/norelia/comptes/nouveau`);
+  await page.getByLabel("Nom", { exact: true }).fill("Aciéries Durand");
+  await page.getByRole("button", { name: "Créer le compte" }).click();
+  await expect(page.getByRole("heading", { name: "Aciéries Durand" })).toBeVisible();
+
+  await page.goto(`${HOME}/norelia/reglages/environnements`);
+  await production.click();
+  await page.getByRole("link", { name: "Créer une copie" }).click();
+  await expect(page.getByText("1 environnement de Norélia, dont Production")).toBeVisible();
+  const name = page.getByLabel("Nom du nouvel environnement");
+  const create = page.getByRole("button", { name: "Créer la copie" });
+  await name.fill("Production");
+  await create.click();
+  await expect(page.getByText("Un environnement porte déjà ce nom.")).toBeVisible();
+  await name.fill("Recette");
+  await create.click();
+  const copy = page.getByRole("link", { name: /^v1\s*Recette/ });
+  await expect(copy).toContainText("Comme la production", { timeout: 60_000 });
+  await expect(production).toContainText("Réglages verrouillés");
+
+  // The production shows its settings, and leads to where they are changed.
+  await page.getByRole("link", { name: "Rôles" }).click();
+  await expect(page.getByText("Ils ne se modifient plus en production")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Créer un rôle" })).toHaveAttribute("aria-disabled", "true");
+  await page.getByRole("link", { name: "Voir les environnements" }).click();
+
+  // Nobody takes the copy for the production.
+  await copy.click();
+  await expect(page.getByRole("heading", { name: "Recette" })).toBeVisible();
+  await expect(page.getByText("Copie de", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Ouvrir cet environnement" }).click();
+  await expect(page).toHaveURL(/\/norelia-recette\//);
+  await expect(page.getByText("Recette, une copie de Norélia.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Aciéries Durand" })).toBeVisible();
+  await page.goto(`${HOME}/norelia-recette/reglages`);
+  await expect(page.getByText("Recette, une copie de Norélia.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Connexion" })).toHaveCount(0);
+  await page.goto(`${HOME}/?choix`);
+  await expect(page.getByRole("link", { name: /Recette\s*Copie de Norélia/ })).toBeVisible();
 });

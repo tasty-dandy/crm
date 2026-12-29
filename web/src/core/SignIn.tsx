@@ -12,7 +12,7 @@ import { Button, ErrorNote, LoadFailure, PasswordInput, TextInput, usePageTitle 
 import { Entrance } from "./Entrance.tsx";
 import { ProviderButtons } from "./oidc.tsx";
 import { useProviderByEmail } from "./ProviderByEmail.tsx";
-import { Moved } from "./moves.tsx";
+import { GeneralLink, Moved } from "./moves.tsx";
 import { profileQuery, signInPageQuery } from "./queries.ts";
 import { t } from "../i18n/index.ts";
 
@@ -54,6 +54,14 @@ export function TenantSignIn({ slug }: { slug: string }) {
     <Entrance title={page.data.name} intro={t.core.signInIntro}>
       <div className="stack tight">
         <PasswordSignIn page={page.data} />
+        {page.data.production && (
+          <p>
+            {t.environments.signInCopy}{" "}
+            <GeneralLink page={`/${page.data.production.slug}`}>
+              {t.environments.signInThere(page.data.production.name)}
+            </GeneralLink>
+          </p>
+        )}
         <ProviderButtons page={page.data} verb={t.core.continueWith} />
         <LostPassword />
       </div>

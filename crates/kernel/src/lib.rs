@@ -22,7 +22,7 @@ pub mod text;
 pub use assignment::Assignment;
 pub use auth::{Context, Permission, is_active_member};
 pub use db::{Db, TenantTx};
-pub use environments::{SettingsState, SettingsTable};
+pub use environments::{CopiedTable, Mask, SettingsState, SettingsTable};
 pub use error::{Error, Result};
 pub use migrate::Migration;
 pub use module::{Module, Registry, RegistryError};

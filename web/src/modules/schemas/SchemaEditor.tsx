@@ -6,6 +6,7 @@ import type { FieldType } from "../../api/types/FieldType.ts";
 import type { FieldUpdate } from "../../api/types/FieldUpdate.ts";
 import type { Schema } from "../../api/types/Schema.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import { SettingsLockNote, useSettingsLock } from "../../core/SettingsLock.tsx";
 import { useTenant } from "../../core/tenant.ts";
 import {
   Button,
@@ -32,7 +33,7 @@ export const WRITE = "schemas.write";
 /** Explains why the buttons are greyed. */
 export function SchemaLockNote() {
   const { tenant, can } = useTenant();
-  if (can(WRITE)) return null;
+  if (can(WRITE)) return <SettingsLockNote />;
   return (
     <LockNote title={t.common.readOnly}>
       {t.common.askAccess(t.schemas.toEdit, tenant.name)}
@@ -59,7 +60,8 @@ export function FieldTable({ schema, schemas, used }: TableProps & { used: strin
   const archive = useSchemaChange((field: Field) =>
     api("POST", `/schemas/${field.schema_id}/fields/${field.id}/archive`),
   );
-  const locked = !can(WRITE);
+  const settingsLocked = useSettingsLock();
+  const locked = !can(WRITE) || settingsLocked;
   const fields = activeFields(schema);
   const archived = schema?.fields.filter((field) => field.archived_at) ?? [];
 
@@ -300,6 +302,8 @@ interface AddProps {
 
 export function AddField({ schema, create }: AddProps) {
   const { tenant, api, can, path } = useTenant();
+  const settingsLocked = useSettingsLock();
+  const locked = !can(WRITE) || settingsLocked;
   const reference = languagesOf(tenant)[0];
   const navigate = useNavigate();
   const [labels, setLabels] = useState<Labels>({});
@@ -328,7 +332,7 @@ export function AddField({ schema, create }: AddProps) {
       className="card stack"
       onSubmit={(event) => {
         event.preventDefault();
-        if (add.isPending || !can(WRITE)) return;
+        if (add.isPending || locked) return;
         const rows = type === "choice" ? filledRows(choices) : [];
         if (type === "choice") setChoices(rows);
         add.mutate({
@@ -370,7 +374,7 @@ export function AddField({ schema, create }: AddProps) {
       />
       <Checkbox label={t.common.required} checked={required} onChange={setRequired} />
       {!isAboutNames(add.error, tenant) && <ErrorNote error={add.error} />}
-      <Button type="submit" primary locked={!can(WRITE)} busy={add.isPending}>
+      <Button type="submit" primary locked={locked} busy={add.isPending}>
         {t.schemas.addThis}
       </Button>
     </form>
