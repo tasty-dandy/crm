@@ -201,6 +201,9 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `POST /api/environments/version` | Dans une copie : prendre la dernière version, faite dans une autre. La suite se lit dans `update` de `GET /api/environments` |
 | `GET /api/environments/{id}/update` | En production : ce que la version de cette copie y changerait. `used` : le réglage disparaît, mais des fiches l'ont |
 | `POST /api/environments/{id}/update` | La mettre en production : `version`, le numéro qui a été montré, et `choices`, `keep` ou `erase` pour chaque réglage utilisé. La suite se lit dans `update` de `GET /api/environments` |
+| `GET /api/environments/backups` | En production : les 5 dernières sauvegardes, avec la version ou le retour qui les a suivies |
+| `GET /api/environments/backups/{id}` | Ce que ferait un retour à cette sauvegarde. `lost` : combien de fiches ont changé depuis, par type |
+| `POST /api/environments/backups/{id}` | Y revenir. La suite se lit dans `update` de `GET /api/environments` |
 | `PUT /api/environments/repository` | Relier un dépôt ou changer sa clé : `url`, `username`, `key`. Rien n'est gardé si le CRM ne peut pas y écrire |
 | `POST /api/environments/repository/check` | Vérifier de nouveau, et envoyer les versions en attente. `problem` dit ce qui ne va pas |
 
@@ -217,6 +220,8 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 - **Mettre en production** : la saisie est bloquée, Greenmask sauvegarde la base, puis Supabase applique tout dans une seule transaction. Si quelque chose échoue, rien n'a changé et la saisie est débloquée. Si le CRM s'arrête au milieu, il termine au redémarrage. Garder un réglage utilisé fait une version de plus, donnée aussi à la copie.
 - **Supprimer une copie** : plus personne n'y entre, puis sa base est effacée. Si son serveur ne répond pas, le CRM réessaie chaque minute. Ses versions restent, les copies faites à partir d'elle aussi, et les réglages de la production restent verrouillés.
 - **Les sauvegardes** vont dans le dossier `CRM_BACKUPS` (`backups` par défaut), lisible par le CRM seul : les 5 dernières de chaque entreprise. Elles contiennent les vraies données. Elles sont sur la même machine que le CRM : si elle est perdue, elles aussi.
+- **Revenir à une sauvegarde** : la saisie est bloquée, la base est sauvegardée, puis Greenmask remet la sauvegarde dans une base neuve du même serveur. L'entreprise passe sur cette base d'un coup, et l'ancienne est effacée. Jusque-là, rien n'a changé et la consultation reste possible. Il faut donc sur le serveur la place d'une seconde base, le temps de l'opération. Les personnes gardent l'accès qu'elles ont aujourd'hui : un retour ne rouvre jamais un accès retiré.
+- **Une fiche supprimée reste dans les sauvegardes déjà faites**, jusqu'à ce que de plus récentes les remplacent.
 - **Les changements se lisent en clair** grâce aux objets que déclarent les modules (`Module::objects`) : une table de réglages dont aucun objet ne parle empêche le CRM de démarrer.
 - **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes à créer ou à retirer. `Module::removals` dit quelles fiches ont un réglage qui disparaît, et comment le garder ou l'effacer. Leurs clés étrangères doivent être `DEFERRABLE`.
 - **La clé** est chiffrée avec `CRM_SECRET_KEY`, jamais relue, et ne part jamais vers une autre adresse que celle pour laquelle elle a été donnée.
@@ -431,4 +436,4 @@ cargo test --workspace
 cargo build && (cd web && npx playwright install chromium && npm run e2e)
 ```
 
-`DATABASE_URL` doit être défini. Chaque test Rust crée sa propre base système temporaire ; les bases de ses entreprises sont supprimées au lancement suivant. La dernière commande essaie les écrans dans un navigateur, avec le vrai programme et une base `crm_e2e` recréée à chaque fois ; elle utilise `psql`. Les copies d'environnement ont besoin de `supabase` et `greenmask`, que `docker/tools.sh /usr/local/bin` installe, et des programmes `pg_dump` et `pg_restore`, au moins aussi récents que le serveur.
+`DATABASE_URL` doit être défini. Chaque test Rust crée sa propre base système temporaire ; les bases de ses entreprises sont supprimées au lancement suivant. La dernière commande essaie les écrans dans un navigateur, avec le vrai programme et une base `crm_e2e` recréée à chaque fois ; elle utilise `psql`. Les copies d'environnement ont besoin de `supabase` et `greenmask`, que `docker/tools.sh /usr/local/bin` installe, et des programmes `pg_dump` et `pg_restore`, de la même version que le serveur : plus anciens, ils refusent de le lire ; plus récents, ils peuvent refuser d'y remettre une sauvegarde. Le CRM prend dans `PATH` ceux de la version la plus proche ; son image a la 16 et la 17.

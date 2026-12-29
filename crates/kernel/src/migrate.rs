@@ -97,6 +97,10 @@ const SYSTEM: &[Migration] = &[
         version: 21,
         sql: include_str!("../migrations/system/0021_copies_catch_up.sql"),
     },
+    Migration {
+        version: 22,
+        sql: include_str!("../migrations/system/0022_restored_backups.sql"),
+    },
 ];
 
 const TENANT: &[Migration] = &[

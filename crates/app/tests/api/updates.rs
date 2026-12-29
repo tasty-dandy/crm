@@ -16,7 +16,7 @@ use crate::copies::{Company, ENVIRONMENTS, count, named, reason};
 const LAST: &str = "/environments/version";
 
 /// Waits until the last update is over.
-async fn ended(client: &Client) -> Value {
+pub async fn ended(client: &Client) -> Value {
     for _ in 0..600 {
         let shown = client.ok("GET", ENVIRONMENTS, Value::Null).await;
         if !shown["update"]["ended_at"].is_null() {
@@ -27,12 +27,12 @@ async fn ended(client: &Client) -> Value {
     panic!("the update never ends");
 }
 
-fn update_of(copy: &Value) -> String {
+pub fn update_of(copy: &Value) -> String {
     format!("{ENVIRONMENTS}/{}/update", copy["id"].as_str().unwrap())
 }
 
 /// What goes away and is used, by name: how many have it, and its id.
-fn used(shown: &Value) -> Vec<(String, i64, Value)> {
+pub fn used(shown: &Value) -> Vec<(String, i64, Value)> {
     let changes = shown["changes"].as_array().unwrap();
     let mut used: Vec<_> = changes
         .iter()
@@ -53,7 +53,7 @@ fn used(shown: &Value) -> Vec<(String, i64, Value)> {
 }
 
 /// Everything but the budget goes away from this copy.
-async fn change(recette: &Client) {
+pub async fn change(recette: &Client) {
     open(recette).await;
     let accounts = schema(recette).await;
     add_field(recette, &accounts, "budget", "Budget annuel", "number").await;
@@ -91,7 +91,7 @@ async fn change(recette: &Client) {
 }
 
 /// Durand, that has all that goes away.
-async fn durand(claire: &Client) -> String {
+pub async fn durand(claire: &Client) -> String {
     let industries = claire.ok("GET", "/accounts/industries", Value::Null).await;
     let account = json!({
         "name": "Aciéries Durand", "status": "customer", "industry_id": industries[0]["id"],
@@ -107,7 +107,7 @@ async fn durand(claire: &Client) -> String {
     path
 }
 
-async fn prepared(db: &crm_kernel::Db) -> (Company, Value) {
+pub async fn prepared(db: &crm_kernel::Db) -> (Company, Value) {
     let norelia = norelia(db).await;
     let claire = &norelia.client;
     let site = json!({ "name": "Site" });

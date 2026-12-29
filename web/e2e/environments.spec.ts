@@ -257,4 +257,33 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.goto(`${HOME}/norelia-essais/comptes`);
   await expect(page.getByRole("link", { name: "Aciéries Durand" })).toBeVisible();
   await expect(page.getByText("Bâtiment")).toHaveCount(0);
+
+  // Finally, the production goes back to how it was before, and forth again.
+  await page.goto(`${HOME}/norelia/comptes/nouveau`);
+  await page.getByLabel("Nom", { exact: true }).fill("Forges du Lac");
+  await page.getByRole("button", { name: "Créer le compte" }).click();
+  await expect(page.getByRole("heading", { name: "Forges du Lac" })).toBeVisible();
+  await page.goto(`${HOME}/norelia/reglages/environnements`);
+  await page.getByRole("link", { name: /^v3\s*Production/ }).click();
+  await expect(page.getByText("Avant la version 3 « Sans secteur »")).toBeVisible();
+  await page.getByRole("button", { name: "Revenir à cette sauvegarde" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("1 compte. Travail de 1 personne.")).toBeVisible();
+  await expect(dialog.getByText("Les réglages passent de la version 3 à la version 1.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Revenir à cette sauvegarde" }).click();
+  await expect(page.getByText("Votre entreprise est revenue à une sauvegarde.")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("La version 3 existe toujours.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(`${HOME}/norelia/comptes`);
+  await expect(page.getByRole("option", { name: "Bâtiment" })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Forges du Lac" })).toHaveCount(0);
+  await page.goto(`${HOME}/norelia/reglages/environnements`);
+  await page.getByRole("link", { name: /^v1\s*Production/ }).click();
+  await page.getByRole("button", { name: "Revenir à cette sauvegarde" }).first().click();
+  await expect(dialog.getByText("Aucune fiche n'a changé depuis.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Revenir à cette sauvegarde" }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.getByText("Votre entreprise est revenue à une sauvegarde.")).toBeVisible({ timeout: 60_000 });
+  await page.goto(`${HOME}/norelia/comptes`);
+  await expect(page.getByRole("link", { name: "Forges du Lac" })).toBeVisible();
 });

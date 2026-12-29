@@ -33,7 +33,7 @@ pub(super) const LIMIT: Duration = Duration::from_secs(120);
 /// The same for a copy, that reads the records of another tenant.
 const COPY_LIMIT: Duration = Duration::from_secs(900);
 /// Ends the name of the database of a tenant that is not a copy.
-const PRODUCTION: &str = "_production";
+pub(super) const PRODUCTION: &str = "_production";
 /// Between two looks for creations that nobody finishes.
 const PAUSE: Duration = Duration::from_secs(5);
 
