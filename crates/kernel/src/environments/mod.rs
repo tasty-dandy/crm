@@ -1,6 +1,7 @@
 //! Where a tenant works, and where it tries its settings. Each version of the
 //! settings is kept in a git repository that belongs to the tenant.
 
+mod backups;
 mod batches;
 mod changes;
 mod copied;
@@ -48,6 +49,11 @@ pub(crate) fn routes(oidc: Arc<Oidc>) -> Router<Db> {
         .route(
             "/environments/{id}/update",
             get(updates::preview).post(updates::start),
+        )
+        .route("/environments/backups", get(backups::list))
+        .route(
+            "/environments/backups/{id}",
+            get(backups::preview).post(backups::restore),
         )
         .route("/environments/version", post(updates::catch_up))
         .route("/environments/{id}/retry", post(copies::try_again))

@@ -87,7 +87,7 @@ pub async fn finish_all(db: &Db) -> Result<()> {
     for id in waiting {
         finish(db, id).await;
     }
-    Ok(())
+    auth::drop_spares(db, None).await
 }
 
 /// Can be done again, or twice at once.

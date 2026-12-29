@@ -54,6 +54,13 @@ crate::declare_events! { SETTINGS_EVENTS:
         "Version der Einstellungen angewendet",
         "Versione delle impostazioni applicata",
     );
+    SETTINGS_RESTORED = "settings.restored", Names::new(
+        "Retour à une sauvegarde",
+        "Return to a backup",
+        "Vuelta a una copia de seguridad",
+        "Rückkehr zu einer Sicherung",
+        "Ritorno a un backup",
+    );
 }
 
 crate::declare_events! { TENANT_EVENTS:

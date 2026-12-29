@@ -191,6 +191,9 @@ a,
   padding-left: 24px;
   list-style: decimal;
 }
+ul.steps {
+  list-style: disc;
+}
 .versions > li {
   padding: 16px 0;
   border-top: 1px solid var(--line);

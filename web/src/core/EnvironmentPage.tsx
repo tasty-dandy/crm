@@ -22,6 +22,7 @@ import {
   useUnsavedChanges,
 } from "../ui/controls.tsx";
 import { dayOf, moment, size } from "../ui/format.ts";
+import { Backups } from "./Backups.tsx";
 import { Batch } from "./Batch.tsx";
 import { WithEnvironments } from "./Environments.tsx";
 import {
@@ -143,6 +144,7 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
       )}
       <ToProduction copy={one} all={all} />
       {one.id !== tenant.id && !one.member && <p className="muted">{texts.notMember}</p>}
+      {!production && !one.production_id && all.versions.length > 0 && <Backups all={all} />}
       {all.versions.length > 0 && (
         <section className="card stack">
           <h2>{texts.versions}</h2>

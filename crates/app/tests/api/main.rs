@@ -2,6 +2,7 @@
 
 mod accounts;
 mod address_types;
+mod backups;
 mod batches;
 mod common;
 mod contacts;

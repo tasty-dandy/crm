@@ -126,6 +126,44 @@ pub async fn back_up(database: &PgConnectOptions, place: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Puts a whole backup in a database, still empty.
+pub async fn restore(place: &Path, database: &PgConnectOptions) -> Result<()> {
+    let folder = Folder::new()?;
+    let target = Target::new(database)?;
+    let place = std::path::absolute(place).map_err(file_error)?;
+    let settings = json!({
+        "common": { "pg_bin_path": programs()?, "tmp_dir": "." },
+        "log": { "level": "warn" },
+        "storage": { "type": "directory", "directory": { "path": place } },
+        "restore": { "pg_restore_options": {
+            "dbname": target.url,
+            "exit-on-error": true,
+            // The server may be entered under another name since.
+            "no-owner": true,
+            "no-privileges": true,
+        } },
+    });
+    let settings = serde_json::to_vec_pretty(&settings)?;
+    fs::write(folder.0.join(GREENMASK), settings).map_err(file_error)?;
+    let arguments = ["--config", GREENMASK, "restore", "latest"];
+    run("greenmask", &arguments, &folder, &target, &[]).await
+}
+
+/// What a folder takes, in bytes. `None` if it is not there.
+pub fn size_of(folder: &Path) -> Option<u64> {
+    let mut total = 0;
+    for entry in fs::read_dir(folder).ok()? {
+        let entry = entry.ok()?;
+        let known = entry.metadata().ok()?;
+        total += if known.is_dir() {
+            size_of(&entry.path())?
+        } else {
+            known.len()
+        };
+    }
+    Some(total)
+}
+
 /// Removes the oldest backups of a folder, whose names follow the order of
 /// time.
 pub fn keep_backups(folder: &Path, count: usize) -> Result<()> {

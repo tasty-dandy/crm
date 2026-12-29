@@ -7,9 +7,14 @@ import type { SettingsUpdateStep } from "./SettingsUpdateStep";
  */
 export type SettingsUpdate = { 
 /**
- * The copy where the version was tried, and its name then.
+ * The copy where the version was tried, and its name then. `None` for a
+ * return to a backup.
  */
-source_id: string, source: string, 
+source_id: string | null, source: string | null, 
+/**
+ * When that backup was made, and what names it.
+ */
+restored_at: string | null, restored_id: string | null, 
 /**
  * Number of the version.
  */

@@ -4,6 +4,7 @@ import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { Button, ErrorNote, LinkButton } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
+import { GoBack } from "./Backups.tsx";
 import { isAhead, numberOf, pageOf, versionName } from "./environments.ts";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
@@ -24,13 +25,17 @@ export function UpdateNote({ all }: { all: Environments }) {
   const target = production
     ? all.environments.find(({ id }) => id === tenant.id)
     : all.environments[0];
-  const { step, failure, version, author, ended_at } = update;
+  const { step, failure, version, author, ended_at, restored_id, restored_at } = update;
+  const backup = restored_at && texts.backupOf(moment(restored_at));
   if (step) {
     return (
       <output className="choice">
         <span className="lines grow">
-          <strong>{words.putting(version)}</strong>
-          <span className="muted">{texts.puttingSteps[step]}</span>
+          <strong>{backup ? texts.goingBack : words.putting(version)}</strong>
+          {backup && <span>{backup}</span>}
+          <span className="muted">
+            {backup && step === "apply" ? texts.restoring : texts.puttingSteps[step]}
+          </span>
         </span>
         <span className="spinner" aria-hidden="true" />
       </output>
@@ -39,14 +44,20 @@ export function UpdateNote({ all }: { all: Environments }) {
   if (failure) {
     const copy = all.environments.find(({ id }) => id === update.source_id);
     // Settled since.
-    if (version <= numberOf(target)) return null;
+    if (backup ? !ended_at || !isRecent(ended_at) : version <= numberOf(target)) return null;
     return (
       <div className="card stack tight failed">
         <div className="lines" role="alert">
-          <strong>{words.putFailed(version)}</strong>
+          <strong>{backup ? texts.goBackFailed : words.putFailed(version)}</strong>
+          {backup && <span>{backup}</span>}
           <span>{texts.putFailures[failure]}</span>
           <span>{texts.nothingLost}</span>
         </div>
+        {restored_id && (
+          <div className="row">
+            <GoBack id={restored_id} label={t.common.retry} />
+          </div>
+        )}
         {!production && copy && isAhead(copy, all) && (
           <div className="row">
             <LinkButton writes to={path(updatePage(copy))}>
@@ -61,7 +72,9 @@ export function UpdateNote({ all }: { all: Environments }) {
   return (
     <output className="banner good">
       <span>
-        <strong>{words.putDone(version)}</strong> {texts.putBy(author, moment(ended_at))}
+        <strong>{backup ? texts.wentBack : words.putDone(version)}</strong>{" "}
+        {backup && `${backup} · `}
+        {texts.putBy(author, moment(ended_at))}
       </span>
     </output>
   );
