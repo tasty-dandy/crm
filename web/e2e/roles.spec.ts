@@ -35,6 +35,8 @@ test("an administrator chooses what each role allows", async ({
 
   await page.getByRole("link", { name: "Membres" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Continuer la saisie" }).click();
+  // What is typed behind an open dialog is lost.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   const submit = page.getByRole("button", { name: "Créer le rôle" });
   const name = page.getByLabel("Nom", { exact: true });
   await name.fill("Membre");
