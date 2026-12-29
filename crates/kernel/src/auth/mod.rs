@@ -7,6 +7,7 @@
 
 mod access;
 mod client_address;
+mod customer_admins;
 mod customers;
 mod external;
 mod handoff;

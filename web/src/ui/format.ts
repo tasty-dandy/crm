@@ -20,8 +20,14 @@ export function moment(iso: string, now = new Date()): string {
       ? t.common.today
       : date.toDateString() === yesterday.toDateString()
         ? t.common.yesterday
-        : (date.getFullYear() === now.getFullYear() ? day() : dayAndYear()).format(date);
+        : dayOf(iso, now);
   return `${when}, ${time().format(date)}`;
+}
+
+/** « 5 janvier », with the year if it is another one. */
+export function dayOf(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  return (date.getFullYear() === now.getFullYear() ? day() : dayAndYear()).format(date);
 }
 
 /** A calendar date, the same in every time zone. */

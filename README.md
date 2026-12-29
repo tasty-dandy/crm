@@ -41,6 +41,8 @@ L'administrateur général règle les serveurs de bases et donne des ressources 
 
 Une entreprise se crée depuis un compte client, dans la limite de ses ressources : un serveur, un nombre d'entreprises et un espace, ou « sans limite ». Chacun crée le sien en s'inscrivant, l'administrateur général aussi s'il veut ses propres entreprises. Sa base va sur le serveur attribué.
 
+Plusieurs personnes peuvent administrer un compte client, et une personne peut en administrer plusieurs. On invite quelqu'un avec un lien à lui remettre soi-même : il sert une fois, pendant 7 jours, et n'ouvre un accès existant qu'avec son mot de passe. Un administrateur du compte client voit toutes ses entreprises sans y entrer d'office. Il peut s'en donner l'accès : l'évènement `user.let_in` l'écrit dans l'historique de l'entreprise. Retirer un administrateur annule aussi les invitations qu'il a faites, mais lui laisse ses accès aux entreprises. Le dernier ne peut pas être retiré.
+
 L'espace compte pour toutes les entreprises du compte client. À 85 %, ses administrateurs sont prévenus. À 100 %, il ne peut plus créer d'entreprise. À 110 %, plus rien ne peut être ajouté ni modifié dans ses entreprises : le serveur n'y accepte que `GET` et `DELETE`, pour tous les modules (`entry_blocked`). Une route qui ne change rien doit donc être un `GET`. Donner plus d'espace débloque aussitôt. Les bases sont mesurées toutes les deux minutes ; un serveur qui ne répond pas garde sa dernière mesure. Supprimer des fiches ne libère pas forcément d'espace : PostgreSQL garde la place pour la suite.
 
 En ligne de commande, sans compte client ni limite : `create-tenant "Mon entreprise"`, puis `invite-admin <id-affiché> vous@exemple.fr`, qui affiche l'adresse où créer le compte.
@@ -95,8 +97,12 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET /api/auth/setup` | Savoir si le CRM est vide, sans jeton : `needed` |
 | `POST /api/auth/setup` | Créer le premier compte, une seule fois. Il administre le CRM : `name`, `email`, `password`. Répond comme la connexion |
 | `POST /api/auth/sign-up` | S'inscrire, sans jeton : `name`, `email`, `password`. L'accès créé n'ouvre aucune entreprise. Répond comme la connexion |
-| `POST /api/auth/customers` | Créer son compte client, un par personne : `name`. La personne en devient l'administrateur. Répond comme `GET /api/auth/me`, où il est dans `customers`, avec ses limites (`limits`, vide tant qu'il attend ses ressources) et son nombre d'entreprises |
+| `POST /api/auth/customers` | Créer son compte client, un par personne : `name`. La personne en devient l'administrateur. Répond comme `GET /api/auth/me`, où il est dans `customers`, avec ses limites (`limits`, vide tant qu'il attend ses ressources) et ses entreprises (`tenants`), même celles où la personne n'entre pas |
 | `GET /api/auth/customers/{id}/use` | L'espace occupé par les entreprises de son compte client : `used`, le détail par entreprise (`tenants`) et l'alerte en cours (`level` : `soon_full`, `full`, `blocked`, ou rien) |
+| `GET /api/auth/customers/{id}/admins`, `DELETE …/admins/{personne}` | Les administrateurs de son compte client et les invitations en attente, en retirer un |
+| `POST /api/auth/customers/{id}/invitations`, `DELETE …/invitations/{invitation}` | Inviter un administrateur : `email`. Le `token` à remettre n'est affiché qu'une fois. Annuler une invitation |
+| `POST /api/auth/customer-invitation`, `POST …/preview` | Accepter une telle invitation, ou la voir avant, comme `/api/auth/invitation` |
+| `POST /api/auth/customers/{id}/tenants/{entreprise}/access` | Devenir administrateur d'une entreprise de son compte client. Répond comme `GET /api/auth/me` |
 | `POST /api/auth/tenants` | Créer une entreprise : `name`, le compte client (`customer_id`) et sa langue de référence (`culture`, `fr-FR` par défaut). Refusé si le compte client n'a pas de ressources, ou a atteint son nombre d'entreprises. La personne en devient l'administrateur. Répond comme `GET /api/auth/me` : l'entreprise est dans `tenants`, ou dans `creations` si elle n'est pas finie |
 | `POST /api/auth/creations/{entreprise}/retry` | Réessayer une création échouée (`failure` : `unreachable` ou `unexpected`). Réservé à la personne qui l'a demandée |
 | `DELETE /api/auth/creations/{entreprise}` | Abandonner une création échouée : sa base est supprimée et son nom court libéré |

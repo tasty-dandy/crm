@@ -90,11 +90,20 @@ pub struct Customer {
     #[sqlx(json(nullable))]
     limits: Option<Limits>,
     /// Those that it has, even if the person may not enter them.
-    #[ts(type = "number")]
-    tenants: i64,
+    #[sqlx(json)]
+    tenants: Vec<CustomerTenant>,
     /// From the last measures. `None` as long as there is room.
     #[sqlx(skip)]
     space_level: Option<SpaceLevel>,
+}
+
+#[derive(Deserialize, Serialize, TS)]
+#[ts(export)]
+struct CustomerTenant {
+    id: Uuid,
+    name: String,
+    /// Not as long as it is being created.
+    open: bool,
 }
 
 /// Both `None` without limit.
@@ -112,7 +121,10 @@ pub async fn customers(db: &Db, user_id: Uuid) -> Result<Vec<Customer>> {
                 CASE WHEN r.customer_id IS NOT NULL
                      THEN jsonb_build_object('tenants', r.tenants, 'space_gb', r.space_gb)
                 END AS limits,
-                (SELECT count(*) FROM system.tenants t WHERE t.customer_id = c.id) AS tenants
+                COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                                     'id', t.id, 'name', t.name, 'open', t.state = 'open')
+                                     ORDER BY lower(t.name), t.id)
+                          FROM system.tenants t WHERE t.customer_id = c.id), '[]') AS tenants
          FROM system.customer_admins a
              JOIN system.customers c ON c.id = a.customer_id
              LEFT JOIN system.customer_resources r ON r.customer_id = c.id

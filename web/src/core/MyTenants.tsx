@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
 import { request } from "../api/client.ts";
 import type { Customer } from "../api/types/Customer.ts";
 import type { CustomerUse } from "../api/types/CustomerUse.ts";
@@ -10,88 +9,60 @@ import { t } from "../i18n/index.ts";
 import { Button, LinkButton, usePageTitle } from "../ui/controls.tsx";
 import { size } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { Avatar, IconTile } from "../ui/tiles.tsx";
+import { IconTile } from "../ui/tiles.tsx";
 import { CUSTOMERS_PAGE } from "./customers.ts";
+import { CustomerShell } from "./CustomerShell.tsx";
 import { NewTenant } from "./NewTenant.tsx";
 import { Gauge } from "./Servers.tsx";
 import { GIGABYTE } from "./servers.ts";
-import { SignOutButton } from "./SignOutButton.tsx";
 import { LEVEL_LOOKS, spaceHelp } from "./SpaceNote.tsx";
-import { TenantList } from "./TenantList.tsx";
+import { Elsewhere, TenantList } from "./TenantList.tsx";
 
 /** What a customer account has, and its tenants, for whoever administers it. */
 export function MyTenants({ profile, customer }: { profile: Profile; customer: Customer }) {
   usePageTitle(t.core.myTenants);
-  const { user, tenants, creations, administers_crm } = profile;
+  const { administers_crm } = profile;
   const use = useQuery({
     // Changes with each tenant.
-    queryKey: ["customer-use", customer.id, customer.tenants],
+    queryKey: ["customer-use", customer.id, customer.tenants.length],
     queryFn: () => request<CustomerUse>("GET", `/auth/customers/${customer.id}/use`),
     enabled: customer.limits !== null,
   });
   const level = use.data ? use.data.level : customer.space_level;
   const sizes = new Map(use.data?.tenants.map(({ id, used }) => [id, used]));
   return (
-    <div className="shell">
-      <nav aria-label={t.core.mainMenu}>
-        <div className="tenant">
-          <span aria-hidden="true" className="tile round small ink">
-            {customer.name.charAt(0).toUpperCase()}
+    <CustomerShell profile={profile} customer={customer} onTenants>
+      <div className="page-title">
+        <IconTile icon="building" color="purple" size="large" />
+        <h1>{t.core.myTenants}</h1>
+      </div>
+      {level && (
+        <output className={`banner ${LEVEL_LOOKS[level]}`}>
+          <span>
+            <strong>{t.customers.warnings[level]}</strong>{" "}
+            {spaceHelp(level, customer.limits?.space_gb ?? null)}
           </span>
-          <span className="grow">{customer.name}</span>
-        </div>
-        <div className="menu">
-          <Link to="/?choix" aria-current="page">
-            <IconTile icon="building" color="purple" />
-            {t.core.myTenants}
-          </Link>
-          {administers_crm && (
-            <Link to="/administration">
-              <IconTile icon="gear" color="teal" />
-              {t.core.administerCrm}
-            </Link>
-          )}
-        </div>
-        <div className="person">
-          <Avatar name={user.name} size="medium" />
-          <span className="lines">
-            <strong>{user.name}</strong>
-            <SignOutButton />
-          </span>
-        </div>
-      </nav>
-      <main>
-        <div className="stack edit">
-          <div className="page-title">
-            <IconTile icon="building" color="purple" size="large" />
-            <h1>{t.core.myTenants}</h1>
-          </div>
-          {level && (
-            <output className={`banner ${LEVEL_LOOKS[level]}`}>
-              <span>
-                <strong>{t.customers.warnings[level]}</strong>{" "}
-                {spaceHelp(level, customer.limits?.space_gb ?? null)}
-              </span>
-            </output>
-          )}
-          {customer.limits ? (
-            <Resources
-              customer={customer}
-              limits={customer.limits}
-              used={use.data?.used ?? null}
-              level={level}
-              waiting={use.isPending}
-            />
-          ) : (
-            <section className="card stack tight">
-              <Waiting customer={customer} administrator={administers_crm} />
-            </section>
-          )}
-          {tenants.length + creations.length > 0 && <TenantList profile={profile} sizes={sizes} />}
-          {customer.limits && (!level || level === "soon_full") && <Creation profile={profile} customer={customer} />}
-        </div>
-      </main>
-    </div>
+        </output>
+      )}
+      {customer.limits ? (
+        <Resources
+          customer={customer}
+          limits={customer.limits}
+          used={use.data?.used ?? null}
+          level={level}
+          waiting={use.isPending}
+        />
+      ) : (
+        <section className="card stack tight">
+          <Waiting customer={customer} administrator={administers_crm} />
+        </section>
+      )}
+      <TenantList profile={profile} customer={customer} sizes={sizes} />
+      {customer.limits && (!level || level === "soon_full") && (
+        <Creation key={customer.id} profile={profile} customer={customer} />
+      )}
+      <Elsewhere profile={profile} />
+    </CustomerShell>
   );
 }
 
@@ -147,7 +118,7 @@ function Resources({
       <div className="card lines">
         <dt className="muted">{texts.tenants}</dt>
         <dd>
-          <strong>{texts.countOf(customer.tenants, limits.tenants)}</strong>
+          <strong>{texts.countOf(customer.tenants.length, limits.tenants)}</strong>
         </dd>
       </div>
       <div className="card lines">
@@ -179,10 +150,10 @@ function Creation({ profile, customer }: { profile: Profile; customer: Customer 
   const max = customer.limits?.tenants ?? null;
   // The person is about to enter it.
   if (creations.some((tenant) => !tenant.failure)) return null;
-  if (max !== null && customer.tenants >= max) {
+  if (max !== null && customer.tenants.length >= max) {
     return <p className="banner info">{t.customers.mine.full(max)}</p>;
   }
-  const first = customer.tenants === 0;
+  const first = customer.tenants.length === 0;
   if (!first && !asked) {
     return (
       <div className="row">

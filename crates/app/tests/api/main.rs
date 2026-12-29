@@ -7,6 +7,7 @@ mod contacts;
 mod countries;
 mod creations;
 mod cultures;
+mod customer_admins;
 mod customer_tenants;
 mod customers;
 mod databases;

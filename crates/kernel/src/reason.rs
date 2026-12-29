@@ -45,6 +45,9 @@ pub enum Reason {
     },
     RoleNameTaken,
     AlreadyMember,
+    AlreadyAdministrator,
+    /// Another link for the same person still works.
+    AlreadyInvited,
 
     /// `free` is a similar one that nobody has.
     SlugTaken {
@@ -68,6 +71,8 @@ pub enum Reason {
     InvalidInvitation,
     AlreadyJoined,
     AccountExists,
+    /// This account only signs in with a provider.
+    NoPassword,
     /// Someone signs up with the address of an account.
     EmailTaken,
     /// One customer account for each person.

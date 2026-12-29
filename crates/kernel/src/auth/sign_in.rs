@@ -20,11 +20,12 @@ use super::oidc::Oidc;
 use super::sign_up::Customer;
 use super::space::{self, TenantSpace};
 use super::{
-    Context, Permission, customers, external, handoff, hash_secret, new_secret, new_tenant,
-    objects, password, servers, sign_up, site,
+    Context, Permission, customer_admins, customers, external, handoff, hash_secret, new_secret,
+    new_tenant, objects, password, servers, sign_up, site,
 };
 use crate::culture::Culture;
 use crate::db::SystemTx;
+use crate::events::EventType;
 use crate::http::{Json, Path};
 use crate::text::normalized_email;
 use crate::text::required;
@@ -63,6 +64,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .route("/handoff/open", post(handoff::receive))
         .merge(servers::routes())
         .merge(customers::routes())
+        .merge(customer_admins::routes())
         .merge(sign_up::routes())
         .with_state(Services { db, oidc })
 }
@@ -471,7 +473,7 @@ impl Invitation {
     }
 }
 
-fn invalid_invitation() -> Error {
+pub fn invalid_invitation() -> Error {
     Error::invalid(Reason::InvalidInvitation).on("invitation")
 }
 
@@ -546,8 +548,17 @@ pub async fn join(db: &Db, invitation: Invitation, joining: Joining) -> Result<U
     Ok(user)
 }
 
-/// Adds a member, or takes back one who had left.
 pub async fn insert_member(tx: &mut TenantTx, user: &User, role_id: Uuid) -> Result<()> {
+    member_joins(tx, user, role_id, objects::USER_JOINED).await
+}
+
+/// Adds a member, or takes back one who had left. The event tells how.
+pub async fn member_joins(
+    tx: &mut TenantTx,
+    user: &User,
+    role_id: Uuid,
+    event: EventType,
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO kernel.members (user_id, name, role_id) VALUES ($1, $2, $3)
          ON CONFLICT (user_id)
@@ -558,7 +569,7 @@ pub async fn insert_member(tx: &mut TenantTx, user: &User, role_id: Uuid) -> Res
     .bind(role_id)
     .execute(tx.conn())
     .await?;
-    events::record(tx, objects::USER_JOINED, user.id).await
+    events::record(tx, event, user.id).await
 }
 
 pub async fn insert_user(conn: &mut PgConnection, user: &User, hash: Option<String>) -> Result<()> {
@@ -608,8 +619,8 @@ pub async fn insert_identity(
 
 #[derive(Deserialize, TS)]
 #[ts(export)]
-struct PresentedInvitation {
-    token: String,
+pub struct PresentedInvitation {
+    pub token: String,
 }
 
 /// What the person sees before accepting. The token proves that the
@@ -655,12 +666,35 @@ async fn preview_invitation(
 
 #[derive(Deserialize, TS)]
 #[ts(export)]
-struct Acceptance {
-    token: String,
+pub struct Acceptance {
+    pub token: String,
     /// Existing password if the person already has an account, or a new one.
     password: String,
     /// Only used for a new account.
     name: Option<String>,
+}
+
+/// Who accepts an invitation sent to this address: whoever knows the password of
+/// the account that has it, or someone new.
+pub async fn identify(
+    db: &Db,
+    email: String,
+    new_id: Uuid,
+    input: Acceptance,
+) -> Result<(User, Account)> {
+    if let Some(found) = find_by_email(db, &email).await? {
+        password::verify(db.system(), &email, &input.password, found.password_hash).await?;
+        return Ok((found.user, Account::Existing));
+    }
+    let name = required("name", input.name.unwrap_or_default())?;
+    password::check_strength(&input.password)?;
+    let user = User {
+        id: new_id,
+        email,
+        name,
+    };
+    let password_hash = Some(password::hash(&input.password).await?);
+    Ok((user, Account::New { password_hash }))
 }
 
 async fn accept_invitation(
@@ -669,30 +703,11 @@ async fn accept_invitation(
 ) -> Result<Json<NewSession>> {
     let invitation = find_invitation(&db, &hash_secret(&input.token)).await?;
     let email = invitation.email.clone();
-    let joining = match find_by_email(&db, &email).await? {
-        Some(found) => {
-            password::verify(db.system(), &email, &input.password, found.password_hash).await?;
-            Joining {
-                user: found.user,
-                account: Account::Existing,
-                identity: None,
-            }
-        }
-        None => {
-            let name = required("name", input.name.unwrap_or_default())?;
-            password::check_strength(&input.password)?;
-            Joining {
-                user: User {
-                    id: invitation.new_user_id(),
-                    email,
-                    name,
-                },
-                account: Account::New {
-                    password_hash: Some(password::hash(&input.password).await?),
-                },
-                identity: None,
-            }
-        }
+    let (user, account) = identify(&db, email, invitation.new_user_id(), input).await?;
+    let joining = Joining {
+        user,
+        account,
+        identity: None,
     };
     let user = join(&db, invitation, joining).await?;
     Ok(Json(open_session(&db, user, None).await?))

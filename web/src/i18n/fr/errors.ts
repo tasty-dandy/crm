@@ -52,6 +52,8 @@ export const reasons: ReasonTexts = {
   unknown_permission: ({ name }) => `Le droit « ${name} » n'existe pas.`,
   role_name_taken: "Un rôle porte déjà ce nom.",
   already_member: "Cette personne a déjà accès à l'entreprise.",
+  already_administrator: "Cette personne administre déjà ce compte client.",
+  already_invited: "Une invitation attend déjà cette personne. Annulez-la pour en créer une autre.",
   slug_taken: ({ free }) =>
     `Cette adresse est déjà prise.${free ? ` Essayez par exemple ${free}.` : ""}`,
   slug_reserved: "Cette adresse est réservée.",
@@ -66,6 +68,7 @@ export const reasons: ReasonTexts = {
   invalid_invitation: "Cette invitation n'est plus valable.",
   already_joined: "Vous avez déjà accès à cette entreprise. Connectez-vous.",
   account_exists: "Un compte existe déjà avec cet e-mail. Entrez son mot de passe.",
+  no_password: "Cet e-mail se connecte sans mot de passe. Demandez-en un au support du CRM, puis rouvrez ce lien.",
   not_installed: "Le CRM n'est pas encore installé. Son administrateur doit d'abord créer son compte.",
   email_taken: "Un accès existe déjà avec cet e-mail. Connectez-vous.",
   customer_exists: "Vous avez déjà un compte client.",

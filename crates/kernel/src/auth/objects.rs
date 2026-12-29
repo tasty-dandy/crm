@@ -20,6 +20,13 @@ crate::declare_events! { USER_EVENTS:
         "Beitritt",
         "Ingresso",
     );
+    USER_LET_IN = "user.let_in", Names::new(
+        "Accès pris par un administrateur du compte client",
+        "Access taken by an administrator of the customer account",
+        "Acceso tomado por un administrador de la cuenta de cliente",
+        "Zugriff durch einen Administrator des Kundenkontos",
+        "Accesso ottenuto da un amministratore dell'account cliente",
+    );
     USER_UPDATED = "user.updated", UPDATED;
     USER_CULTURE_CHOSEN = "user.culture_chosen", Names::new(
         "Choix de la langue",
