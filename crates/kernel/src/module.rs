@@ -8,7 +8,8 @@ use crate::auth::{self, Oidc};
 use crate::db::Content;
 use crate::events::{Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{
-    Assignment, Db, Migration, Permission, SecretKey, countries, events, http::Json, migrate,
+    Assignment, Db, Migration, Permission, SecretKey, countries, environments, events, http::Json,
+    migrate,
 };
 
 /// A functional block of the system. A module owns the schema that bears its
@@ -56,8 +57,9 @@ pub trait Module: Send + Sync {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 11] = [
+const RESERVED: [&str; 12] = [
     "auth",
+    "environments",
     "events",
     "kernel",
     "modules",
@@ -181,7 +183,7 @@ impl Registry {
                 }
             }
         }
-        let objects = auth::OBJECTS.iter();
+        let objects = auth::OBJECTS.iter().chain(&environments::OBJECTS);
         let objects = objects.chain(modules.iter().flat_map(|m| m.objects()));
         let catalogue = Catalogue::new(objects.collect());
         check_events(&catalogue)?;
@@ -282,6 +284,7 @@ impl Registry {
             .merge(auth::member_routes(self.permissions(), self.assignments()))
             .merge(auth::provider_routes(oidc.clone()))
             .merge(auth::site_routes(oidc.clone()))
+            .merge(environments::routes(oidc.clone()))
             .merge(events::routes(
                 self.catalogue.clone(),
                 self.listeners.clone(),

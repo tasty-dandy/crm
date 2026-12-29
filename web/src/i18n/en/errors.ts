@@ -121,6 +121,14 @@ export const reasons: ReasonTexts = {
     `Missing at this address: ${plural(count, "company database", "company databases")}.`,
   main_server: "This is the server of the CRM itself: its connection does not change here.",
 
+  repository_address: "An address starting with https:// is expected, without a password in it.",
+  repository_unreachable: "Nothing answers at the address of the git repository.",
+  repository_not_found: "No git repository at this address, or the key does not let the CRM see it.",
+  repository_key_refused: "The access key is refused. It may have expired, or was not copied correctly.",
+  repository_read_only: "The key can read, but not write. At your git service, let it write to this repository.",
+  repository_used: "This repository already holds versions of settings. Use another one, empty.",
+  repository_key_needed: "The address changed: enter the access key of this repository.",
+
   key_format: "Key: a letter, then letters without accents, digits or underscores.",
   key_taken: ({ key }) => `The key “${key}” is already taken.`,
   column_exists: ({ name, table }) =>

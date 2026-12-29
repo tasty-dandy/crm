@@ -182,6 +182,20 @@ Une entreprise pourrait déclarer un service malveillant, qui se ferait passer p
 - **Pas de lien automatique** : un compte qui a un mot de passe n'est jamais relié parce que l'e-mail est le même. Son propriétaire fait le lien lui-même, en donnant son mot de passe.
 - **Réseau interne protégé** : le serveur ne contacte que des adresses publiques. `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true` lève cette protection, pour un service interne : à réserver aux installations dont on connaît tous les administrateurs.
 
+## Environnements
+
+Une entreprise garde les versions de ses réglages dans un dépôt git à elle. Dans « Réglages › Environnements », un administrateur donne son adresse et une clé d'accès.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/environments` | Connexion de la production, et dépôt git (`null` s'il n'y en a pas) |
+| `PUT /api/environments/repository` | Relier un dépôt ou changer sa clé : `url`, `username`, `key`. Rien n'est gardé si le CRM ne peut pas y écrire |
+| `POST /api/environments/repository/check` | Vérifier de nouveau. `problem` dit ce qui ne va pas |
+
+- **Le CRM parle à git en `https`**, sans programme à installer. Il n'écrit que sur la branche `crm` et les étiquettes `v1`, `v2`… Un dépôt qui en a déjà est refusé.
+- **La clé** est chiffrée avec `CRM_SECRET_KEY`, jamais relue, et ne part jamais vers une autre adresse que celle pour laquelle elle a été donnée.
+- **L'adresse** suit les mêmes règles que celle d'un service de connexion : publique seulement, sauf avec `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true`.
+
 ## Langues
 
 Les écrans existent en français, anglais, espagnol, allemand et italien, avec 13 cultures (`fr-FR`, `en-GB`, `de-CH`…) qui règlent aussi les dates et les nombres.

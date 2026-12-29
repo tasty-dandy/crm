@@ -120,6 +120,14 @@ export const reasons: ReasonTexts = {
     `En esta dirección faltan: ${plural(count, "base de empresa", "bases de empresas")}.`,
   main_server: "Es el servidor del propio CRM: su conexión no se cambia aquí.",
 
+  repository_address: "Se espera una dirección que empiece por https://, sin contraseña dentro.",
+  repository_unreachable: "Nada responde en la dirección del repositorio git.",
+  repository_not_found: "No hay ningún repositorio git en esta dirección, o la clave no permite verlo.",
+  repository_key_refused: "La clave de acceso es rechazada. Quizá haya caducado o esté mal copiada.",
+  repository_read_only: "La clave permite leer, pero no escribir. En su servicio git, dele permiso para escribir en este repositorio.",
+  repository_used: "Este repositorio ya contiene versiones de ajustes. Use otro, vacío.",
+  repository_key_needed: "La dirección ha cambiado: introduzca la clave de acceso de este repositorio.",
+
   key_format: "Clave: una letra y después letras sin acentos, cifras o guiones bajos.",
   key_taken: ({ key }) => `La clave «${key}» ya está en uso.`,
   column_exists: ({ name, table }) =>

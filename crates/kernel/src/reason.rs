@@ -163,4 +163,17 @@ pub enum Reason {
     },
     /// The one of the system database: it stays, and is reached as it is.
     MainServer,
+
+    /// Not `https`, or with a password or parameters inside.
+    RepositoryAddress,
+    RepositoryUnreachable,
+    /// Something answers, but no git repository that the key can see.
+    RepositoryNotFound,
+    RepositoryKeyRefused,
+    /// The key only reads.
+    RepositoryReadOnly,
+    /// Versions of other settings are there already.
+    RepositoryUsed,
+    /// The key given for an address is not sent to another one.
+    RepositoryKeyNeeded,
 }

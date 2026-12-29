@@ -1,0 +1,194 @@
+//! The git repository of a tenant: its address, and the key to write there.
+
+use std::sync::Arc;
+
+use axum::Extension;
+use axum::extract::State;
+use chrono::{DateTime, Utc};
+use openidconnect::url::Url;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use super::git::{self, Remote};
+use super::objects;
+use crate::auth::Oidc;
+use crate::db::SystemTx;
+use crate::http::Json;
+use crate::text::{optional, required};
+use crate::{Context, Db, Error, Permission, Reason, Result, events};
+
+/// The key is never shown again.
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "GitRepository")]
+pub struct View {
+    url: String,
+    username: Option<String>,
+    checked_at: DateTime<Utc>,
+    /// Reason why the CRM could not write there the last time it was checked.
+    #[ts(as = "Option<Reason>")]
+    problem: Option<Problem>,
+}
+
+/// As in the answer to a request that fails.
+#[derive(Serialize, sqlx::Type)]
+#[sqlx(transparent)]
+struct Problem {
+    reason: String,
+}
+
+const COLUMNS: &str = "url, username, checked_at, problem";
+
+pub async fn find(tx: &mut SystemTx) -> Result<Option<View>> {
+    let query = format!("SELECT {COLUMNS} FROM system.git_repositories");
+    let row = sqlx::query_as(sqlx::AssertSqlSafe(query));
+    Ok(row.fetch_optional(tx.conn()).await?)
+}
+
+/// With its key, which must not leave the server.
+async fn stored(db: &Db, tx: &mut SystemTx) -> Result<Option<(Uuid, Remote)>> {
+    let row: Option<(Uuid, String, Option<String>, Vec<u8>)> = sqlx::query_as(
+        "SELECT r.id, r.url, r.username, k.access_key
+         FROM system.git_repositories r
+         JOIN system.git_repository_keys k ON k.repository_id = r.id",
+    )
+    .fetch_optional(tx.conn())
+    .await?;
+    let Some((id, url, username, key)) = row else {
+        return Ok(None);
+    };
+    let url = Url::parse(&url).map_err(|error| Error::Internal(error.to_string()))?;
+    let key = db.secret_key()?.decrypt(id, &key)?;
+    Ok(Some((id, Remote { url, username, key })))
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "GitRepositoryInput")]
+pub struct Input {
+    url: String,
+    username: Option<String>,
+    /// Unchanged if absent, which is only possible for the same address.
+    key: Option<String>,
+}
+
+/// Links a repository, or changes the way to it. Nothing is kept unless the CRM
+/// can write there.
+pub async fn save(
+    State(db): State<Db>,
+    Extension(oidc): Extension<Arc<Oidc>>,
+    ctx: Context,
+    Json(input): Json<Input>,
+) -> Result<Json<View>> {
+    ctx.require(Permission::Admin)?;
+    let secret_key = db.secret_key()?;
+    let http = oidc.outside()?;
+    let typed = required("url", input.url)?;
+    let url = git::address(&http, &typed)
+        .ok_or_else(|| Error::invalid(Reason::RepositoryAddress).on("url"))?;
+    let username = optional("username", input.username)?;
+    let typed_key = optional("key", input.key)?;
+
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
+    let before = stored(&db, &mut tx).await?;
+    // Another server is waited for without any transaction open.
+    drop(tx);
+    let key = match (&typed_key, &before) {
+        (Some(key), _) => key.clone(),
+        (None, None) => return Err(Error::invalid(Reason::Required).on("key")),
+        (None, Some((_, before))) if before.url == url => before.key.clone(),
+        (None, Some(_)) => return Err(Error::invalid(Reason::RepositoryKeyNeeded).on("key")),
+    };
+    let mut remote = Remote { url, username, key };
+    let refs = remote.check(&http).await.map_err(refused)?;
+    if git::is_used(&refs) {
+        return Err(Error::conflict(Reason::RepositoryUsed).on("url"));
+    }
+
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
+    let id = before.as_ref().map_or_else(Uuid::now_v7, |(id, _)| *id);
+    let query = format!(
+        "INSERT INTO system.git_repositories (id, url, username) VALUES ($1, $2, $3)
+         ON CONFLICT (id) DO UPDATE SET url = EXCLUDED.url, username = EXCLUDED.username,
+                                        checked_at = now(), problem = NULL
+         RETURNING {COLUMNS}"
+    );
+    let view: View = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(id)
+        .bind(remote.url.as_str())
+        .bind(&remote.username)
+        .fetch_one(tx.conn())
+        .await
+        .map_err(taken)?;
+    if typed_key.is_some() {
+        sqlx::query(
+            "INSERT INTO system.git_repository_keys (repository_id, access_key) VALUES ($1, $2)
+             ON CONFLICT (repository_id) DO UPDATE SET access_key = EXCLUDED.access_key",
+        )
+        .bind(id)
+        .bind(secret_key.encrypt(id, &remote.key)?)
+        .execute(tx.conn())
+        .await?;
+    }
+    let event = match before {
+        Some(_) => objects::REPOSITORY_UPDATED,
+        None => objects::REPOSITORY_LINKED,
+    };
+    events::record_system(&mut tx, event, id).await?;
+    tx.commit().await?;
+    Ok(Json(view))
+}
+
+/// Asks again whether the CRM can write there: a key expires.
+pub async fn check(
+    State(db): State<Db>,
+    Extension(oidc): Extension<Arc<Oidc>>,
+    ctx: Context,
+) -> Result<Json<View>> {
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
+    let (id, mut remote) = stored(&db, &mut tx).await?.ok_or(Error::NotFound)?;
+    drop(tx);
+    let asked = remote.url.to_string();
+    let problem = remote.check(&oidc.outside()?).await.err();
+    let problem = problem.as_ref().map(name_of).transpose()?;
+
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
+    let query = format!(
+        "UPDATE system.git_repositories SET checked_at = now(), problem = $3
+         WHERE id = $1 AND url = $2 RETURNING {COLUMNS}"
+    );
+    let view: Option<View> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(id)
+        .bind(asked)
+        .bind(problem)
+        .fetch_optional(tx.conn())
+        .await?;
+    let view = view.ok_or_else(|| Error::conflict(Reason::RecordChanged))?;
+    events::record_system(&mut tx, objects::REPOSITORY_CHECKED, id).await?;
+    tx.commit().await?;
+    Ok(Json(view))
+}
+
+fn name_of(reason: &Reason) -> Result<String> {
+    let value = serde_json::to_value(reason)?;
+    let name = value["reason"].as_str().unwrap_or_default();
+    Ok(name.to_owned())
+}
+
+fn refused(reason: Reason) -> Error {
+    let field = match reason {
+        Reason::RepositoryKeyRefused | Reason::RepositoryReadOnly => "key",
+        _ => "url",
+    };
+    Error::invalid(reason).on(field)
+}
+
+fn taken(error: sqlx::Error) -> Error {
+    let constraint = error.as_database_error().and_then(|e| e.constraint());
+    match constraint {
+        Some("git_repositories_url_key") => Error::conflict(Reason::RepositoryUsed).on("url"),
+        // Someone else linked one meanwhile.
+        Some("git_repositories_tenant_id_key") => Error::conflict(Reason::RecordChanged),
+        _ => error.into(),
+    }
+}
