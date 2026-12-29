@@ -242,7 +242,7 @@ pub async fn copy(
 }
 
 fn settings(from: &str, to: &str, tables: &[CopiedTable], programs: &Path) -> Value {
-    let names: Vec<_> = tables.iter().map(|table| table.name).collect();
+    let names: Vec<_> = tables.iter().map(|table| &table.name).collect();
     let transformed: Vec<_> = tables.iter().map(transformation).collect();
     json!({
         "common": { "pg_bin_path": programs, "tmp_dir": "." },

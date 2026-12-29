@@ -171,3 +171,44 @@ test("reading only", async ({ page, company }) => {
   await expect(page.getByRole("button", { name: "Téléphones, Table liée" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Types de téléphone/ })).toHaveCount(0);
 });
+
+test("from several values to a single one, and back", async ({ page, company }) => {
+  const admin = await company.admin();
+  await addProperty(admin, {
+    key: "marques",
+    labels: { fr: "Marques" },
+    type: "text",
+    multiple: true,
+  });
+  const { id } = await admin.account("Brasserie", { extended: { marques: ["Quai", "Port"] } });
+  await admin.account("Forges", { extended: { marques: ["Forge"] } });
+  await admin.open(page, "objets");
+  const diagram = page.getByRole("region", { name: "Diagramme de l'objet Compte" });
+  const several = page.getByLabel("Plusieurs");
+  const save = page.getByRole("button", { name: "Enregistrer", exact: true });
+  await diagram.getByRole("button", { name: "Marques" }).click();
+  await several.selectOption("Non");
+  await save.click();
+  const refusal = page.getByText("1 fiche a plusieurs valeurs : corrigez-les d'abord.");
+  await expect(refusal).toBeVisible();
+  await expect(several).toHaveAttribute("aria-invalid", "true");
+  await expect(several).toHaveValue("false");
+
+  await admin.api("PUT", `/accounts/${id}`, {
+    version: 1,
+    account: { name: "Brasserie", status: "prospect", extended: { marques: ["Quai"] } },
+  });
+  await save.click();
+  await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
+  await expect(refusal).toHaveCount(0);
+  await expect(page.getByText("2 comptes", { exact: true })).toBeVisible();
+  const { extended } = await admin.api<{ extended: unknown }>("GET", `/accounts/${id}`);
+  expect(extended).toEqual({ marques: "Quai" });
+
+  await several.selectOption("Oui");
+  await save.click();
+  await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
+  await page.goto(`/${company.slug}/comptes/${id}`);
+  await expect(page.locator("dt", { hasText: "Marques" })).toBeVisible();
+  await expect(page.locator("dd", { hasText: "Quai" })).toBeVisible();
+});

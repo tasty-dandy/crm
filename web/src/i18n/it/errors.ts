@@ -1,4 +1,4 @@
-import { tableName } from "../names.ts";
+import { tableName, titleText } from "../names.ts";
 import { type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts } from "../words.ts";
 
 export const failures: FailureTexts = {
@@ -140,6 +140,10 @@ export const reasons: ReasonTexts = {
   version_changed: "Questa copia è cambiata nel frattempo. Guardi di nuovo che cosa cambierà.",
   update_in_progress: "Le impostazioni sono in corso di aggiornamento. Attenda che sia finito.",
   used_settings: "Alcune schede usano un'impostazione che scompare. Indichi che cosa farne.",
+  several_values: ({ count }) =>
+    `${plural(count, "scheda ha", "schede hanno")} più valori: li corregga prima.`,
+  several_values_of: ({ name, count }) =>
+    `«${titleText(name)}»: ${plural(count, "scheda ha", "schede hanno")} più valori. Li corregga prima.`,
   copy_refuses: "Questo non si fa in una copia, ma in produzione.",
   no_repository: "Per creare una copia serve un repository git: conserva ogni versione delle impostazioni.",
   no_copy_resources: "Il Suo account cliente non ha ancora diritto a copie. L'amministratore del CRM può assegnarne.",

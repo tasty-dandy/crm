@@ -21,6 +21,7 @@ mod events;
 mod git;
 mod history;
 mod industries;
+mod inner_tables;
 mod journal;
 mod lists;
 mod oidc;

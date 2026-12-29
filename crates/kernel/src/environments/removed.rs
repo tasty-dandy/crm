@@ -40,6 +40,25 @@ pub struct Removal {
     pub(super) erase: Vec<String>,
 }
 
+/// A setting that the records do not allow yet: someone corrects them first.
+#[derive(Debug)]
+pub struct Correction {
+    /// The `id` of its row, in one of the tables of settings.
+    pub(super) id: String,
+    /// Queries that give, each one, how many records are to be corrected.
+    pub(super) counts: Vec<String>,
+}
+
+impl Correction {
+    /// Those that have several values, for something that is to have only one.
+    pub fn several_values(id: impl ToString, counts: Vec<String>) -> Self {
+        Self {
+            id: id.to_string(),
+            counts,
+        }
+    }
+}
+
 /// A row that stays among the settings.
 #[derive(Clone, Debug)]
 pub struct Kept {
@@ -104,6 +123,13 @@ pub fn quoted(text: &str) -> String {
 }
 
 impl Settings {
+    pub fn corrections(&self, before: &SettingsState, after: &SettingsState) -> Vec<Correction> {
+        let modules = self.modules().iter();
+        modules
+            .flat_map(|module| module.corrections(before, after))
+            .collect()
+    }
+
     pub fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
         let modules = self.modules().iter();
         roles(before, after)
@@ -144,10 +170,10 @@ fn has(rows: &[Value], column: &str, row: &Value) -> bool {
     rows.iter().any(|other| other[column] == row[column])
 }
 
-/// How many records have it. Only the program writes these queries.
-pub(super) async fn count(tx: &mut TenantTx, removal: &Removal) -> Result<i64> {
+/// How many records these queries find. Only the program writes them.
+pub(super) async fn count(tx: &mut TenantTx, queries: &[String]) -> Result<i64> {
     let mut total = 0;
-    for query in &removal.used {
+    for query in queries {
         let found: i64 = sqlx::query_scalar(AssertSqlSafe(query.clone()))
             .fetch_one(tx.conn())
             .await?;

@@ -1,5 +1,5 @@
 /** Every reason the server has to refuse something. */
-import { tableName } from "../names.ts";
+import { tableName, titleText } from "../names.ts";
 import { type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts } from "../words.ts";
 
 export const failures: FailureTexts = {
@@ -144,6 +144,10 @@ export const reasons: ReasonTexts = {
   version_changed: "Cette copie a changé entre-temps. Regardez de nouveau ce qui va changer.",
   update_in_progress: "Un changement de réglages est en cours. Attendez qu'il soit fini.",
   used_settings: "Des fiches utilisent un réglage qui disparaît. Dites ce qu'il faut en faire.",
+  several_values: ({ count }) =>
+    `${plural(count, "fiche a", "fiches ont")} plusieurs valeurs : corrigez-les d'abord.`,
+  several_values_of: ({ name, count }) =>
+    `« ${titleText(name)} » : ${plural(count, "fiche a", "fiches ont")} plusieurs valeurs. Corrigez-les d'abord.`,
   copy_refuses: "Cela ne se fait pas dans une copie, mais en production.",
   no_repository: "Pour créer une copie, il faut un dépôt git : il garde chaque version de vos réglages.",
   no_copy_resources: "Votre compte client n'a pas encore droit à des copies. L'administrateur du CRM peut lui en attribuer.",

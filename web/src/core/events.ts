@@ -5,9 +5,8 @@ import type { JournalEvent } from "../api/types/JournalEvent.ts";
 import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
 import type { Names } from "../api/types/Names.ts";
 import type { SchemaDetail } from "../api/types/SchemaDetail.ts";
-import type { Title } from "../api/types/Title.ts";
 import { t } from "../i18n/index.ts";
-import { named, ownName } from "../i18n/names.ts";
+import { named, ownName, titleText } from "../i18n/names.ts";
 import { cultureName, number, type PermissionTexts } from "../i18n/words.ts";
 import { moment } from "../ui/format.ts";
 import type { ObjectLook, ScreenModule } from "./module.ts";
@@ -42,8 +41,6 @@ export function eventName(
   const object = nameOr(event.object_names, event.object_type);
   return `${object}${t.common.colon}${nameOr(event.event_names, event.event)}`;
 }
-
-export const titleText = (title: Title) => (typeof title === "string" ? title : named(title));
 
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:/;
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;

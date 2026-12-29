@@ -172,13 +172,23 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         ("contacts", "note", "text"),
         ("contacts", "speaks", "text"),
         ("contacts", "vip", "boolean"),
+        ("contacts", "grades", "number"),
+        ("contacts", "home", "object"),
+        ("accounts", "tags", "text"),
     ] {
         let path = format!("/schemas/tables/{table}");
         let schema = claire.ok("PUT", &path, Value::Null).await;
         let path = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
+        let multiple = ["speaks", "grades", "tags"].contains(&key);
         let field = json!({ "key": key, "labels": { "fr": key }, "type": kind,
-                            "multiple": key == "speaks" });
-        columns.push(claire.ok("POST", &path, field).await);
+                            "multiple": multiple });
+        let made = claire.ok("POST", &path, field).await;
+        if let Some(group) = made["nested_schema_id"].as_str() {
+            let path = format!("/schemas/{group}/fields");
+            let door = json!({ "key": "door", "labels": { "fr": "Porte" }, "type": "text" });
+            claire.ok("POST", &path, door).await;
+        }
+        columns.push(made);
     }
     norelia.link().await;
     norelia.give(json!([norelia.main]), 2).await;
@@ -188,7 +198,7 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
     let me = claire.get("/auth/me").await.1["user"]["id"].clone();
     let change = json!({ "version": 1, "account": {
         "name": "Durand Nantes", "status": "customer", "parent_id": parent,
-        "assigned_user_id": me, "extended": { "headcount": 12 },
+        "assigned_user_id": me, "extended": { "headcount": 12, "tags": ["b", "a"] },
     } });
     claire
         .ok("PUT", &format!("/accounts/{child}"), change)
@@ -196,7 +206,8 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
     let contact = json!({
         "contact": {
             "first_name": "Honorine", "last_name": "Quimperlé",
-            "extended": { "note": "Honorine aime le thé", "speaks": ["Honorine"], "vip": true },
+            "extended": { "note": "Honorine aime le thé", "speaks": ["Honorine"], "vip": true,
+                          "grades": [12, 8], "home": { "door": "Chez Honorine" } },
         },
         "emails": [{ "kind": "work", "value": "honorine@quimperle.fr" }],
         "phones": [{ "kind": "mobile", "value": "+33612345678" }],
@@ -250,7 +261,10 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         .ok("GET", &format!("/accounts/{child}"), Value::Null)
         .await;
     assert_eq!(account["name"], "Durand Nantes");
-    assert_eq!(account["extended"], json!({ "headcount": 12 }));
+    assert_eq!(
+        account["extended"],
+        json!({ "headcount": 12, "tags": ["b", "a"] })
+    );
     assert_eq!(account["assigned_user_id"], Value::Null);
     let contacts = recette.ok("GET", "/contacts", Value::Null).await;
     assert!(
@@ -274,6 +288,11 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         assert!(!everything.contains(real), "{real}");
     }
     assert!(everything.contains(r#": true"#));
+    // Where anything can be written, nothing is copied.
+    for (table, expected) in [("grades", 2), ("speaks", 0), ("home", 0)] {
+        let table = format!("contacts.x_{table}");
+        assert_eq!(count(&copied, &table).await, expected, "{table}");
+    }
     // It lives on its own.
     recette.create("Forges", None).await;
     assert_eq!(count(&production, "accounts.accounts").await, 2);

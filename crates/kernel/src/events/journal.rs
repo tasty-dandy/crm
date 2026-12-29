@@ -70,7 +70,7 @@ struct Row {
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(untagged)]
 #[ts(export)]
-pub(crate) enum Title {
+pub enum Title {
     Text(String),
     Labels(BTreeMap<String, String>),
 }

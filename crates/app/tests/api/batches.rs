@@ -187,7 +187,7 @@ async fn settings_change_while_records_wait(pool: PgPool) {
     let detail = recette.ok("GET", &path, Value::Null).await;
     let headcount = &detail["fields"][0];
     let field = format!("{path}/fields/{}", headcount["id"].as_str().unwrap());
-    let change = json!({ "labels": { "fr": "Salariés" }, "required": false, "position": 0 });
+    let change = json!({ "labels": { "fr": "Salariés" }, "multiple": false, "required": false, "position": 0 });
     recette.ok("PUT", &field, change).await;
     let order = json!({ "fields": [budget, headcount["id"]] });
     recette.ok("PUT", &format!("{path}/order"), order).await;

@@ -44,6 +44,13 @@ impl Definition {
         self.fields.get(&schema_id).map_or(&[], Vec::as_slice)
     }
 
+    /// The fields of a group.
+    pub(crate) fn nested(&self, field: &Field) -> &[Field] {
+        field
+            .nested_schema_id
+            .map_or(&[], |schema| self.fields_of(schema))
+    }
+
     /// Checks values against the schema and returns them cleaned up: absent
     /// and empty ones are left out.
     ///
@@ -135,9 +142,7 @@ impl Definition {
                 _ => return expected(Reason::ChoiceExpected),
             },
             (FieldType::Object, Value::Object(object)) => {
-                let nested = field
-                    .nested_schema_id
-                    .map_or(&[][..], |id| self.fields_of(id));
+                let nested = self.nested(field);
                 if let Some(key) = object
                     .keys()
                     .find(|key| !nested.iter().any(|field| field.key == **key))

@@ -121,7 +121,7 @@ const environments: Texts["environments"] = {
   putDone: (number) => `Version ${number} is in production.`,
   putFailed: (number) => `Version ${number} did not go into production`,
   nothingLost: "Nothing has changed, and entry is unblocked.",
-  putFailures: { unreachable: "The database server was not answering.", busy: "People were working on the same records. Try again at a quieter time.", backup: "The database could not be backed up. Tell the CRM administrator.", used: "Meanwhile, records started using a setting to be deleted. Look again at what will change.", stopped: "The CRM stopped before the end.", unexpected: "Something went wrong. Tell the CRM administrator." },
+  putFailures: { unreachable: "The database server was not answering.", busy: "People were working on the same records. Try again at a quieter time.", backup: "The database could not be backed up. Tell the CRM administrator.", used: "Meanwhile, records changed and no longer allow this update. Look again at what will change.", stopped: "The CRM stopped before the end.", unexpected: "Something went wrong. Tell the CRM administrator." },
   putBy: (author, when) => (author ? `By ${author} · ${when}` : when),
   behind: "This copy does not have the latest settings",
   behindBy: ({ from, to, name }) => `It is on v${from}. The latest version is v${to} · ${name}.`,

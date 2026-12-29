@@ -8,7 +8,7 @@ import type { JournalDetail } from "../api/types/JournalDetail.ts";
 import type { JournalEvent } from "../api/types/JournalEvent.ts";
 import { ApiError } from "../api/error.ts";
 import { t } from "../i18n/index.ts";
-import { ownName } from "../i18n/names.ts";
+import { ownName, titleText } from "../i18n/names.ts";
 import { actorName, authorOf, originOf } from "../modules/records/changes.ts";
 import { useSchemas } from "../modules/schemas/queries.ts";
 import { valueText } from "../modules/schemas/values.ts";
@@ -16,7 +16,7 @@ import { BackLink, Button, LoadFailure, Loading, usePageTitle } from "../ui/cont
 import { moment, timeOf, wholeDayOf } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { IconTile } from "../ui/tiles.tsx";
-import { eventName, lookOf, nameOr, titleText, told } from "./events.ts";
+import { eventName, lookOf, nameOr, told } from "./events.ts";
 import { Modules } from "./module.ts";
 import { useTenant } from "./tenant.ts";
 

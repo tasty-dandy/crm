@@ -94,6 +94,7 @@ export function NativeFieldGrid({
 interface Draft {
   labels: Labels;
   required: boolean;
+  multiple: boolean;
   choices: ChoiceRow[];
   /** What comes before it. */
   after: string;
@@ -141,6 +142,7 @@ export function AddedFieldGrid({
   const saved: Draft = {
     labels: field.labels,
     required: field.required,
+    multiple: field.multiple,
     choices: useMemo(() => rowsOf(field.options), [field.options]),
     after: placeAmong(siblings, field.id),
   };
@@ -156,11 +158,17 @@ export function AddedFieldGrid({
 
   const url = `/schemas/${field.schema_id}/fields/${field.id}`;
   const save = useSchemaChange(
-    async ({ labels, required, choices, after }: Draft) => {
-      if (labels !== saved.labels || required !== saved.required || choices !== saved.choices) {
+    async ({ labels, required, multiple, choices, after }: Draft) => {
+      if (
+        labels !== saved.labels ||
+        required !== saved.required ||
+        multiple !== saved.multiple ||
+        choices !== saved.choices
+      ) {
         const options =
           field.type === "choice" ? choicesOf(choices, languagesOf(tenant)[0]) : field.options;
-        await api("PUT", url, { labels, required, options, position: field.position });
+        const { position } = field;
+        await api("PUT", url, { labels, required, multiple, options, position });
       }
       if (after !== saved.after) {
         const fields = reordered(siblings, field.id, after);
@@ -224,7 +232,15 @@ export function AddedFieldGrid({
       required: true,
       readOnly: frozen,
     },
-    { key: "multiple", label: t.objects.several, group: "entry", type: "boolean", readOnly: true },
+    {
+      key: "multiple",
+      label: t.objects.several,
+      group: "entry",
+      type: "boolean",
+      required: true,
+      readOnly: frozen,
+      help: field.type === "object" ? t.schemas.repeatable : t.schemas.several,
+    },
     { key: "count", label: t.objects.filledOn, group: "usage", type: "text", readOnly: true },
   ];
   if (field.type === "choice") {
@@ -269,6 +285,7 @@ export function AddedFieldGrid({
     const labels = renamed(draft.labels, key, value);
     if (labels) change({ labels });
     else if (key === "required") change({ required: value === true });
+    else if (key === "multiple") change({ multiple: value === true });
     else if (key === "after") change({ after: String(value) });
   };
   const deleteButton = !used && (
@@ -294,7 +311,7 @@ export function AddedFieldGrid({
           home: group ? named(group.labels) : ownName(table.names),
           after: draft.after,
           required: draft.required,
-          multiple: field.multiple,
+          multiple: draft.multiple,
           options: field.options.map(({ labels }) => named(labels)).join(", "),
           count:
             count !== undefined

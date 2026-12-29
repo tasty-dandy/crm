@@ -7,15 +7,15 @@
 #[derive(Debug)]
 pub struct CopiedTable {
     /// The full one.
-    pub(super) name: &'static str,
+    pub(super) name: String,
     pub(super) condition: Option<String>,
     pub(super) masks: Vec<Mask>,
 }
 
 impl CopiedTable {
-    pub fn new(name: &'static str) -> Self {
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
-            name,
+            name: name.into(),
             condition: None,
             masks: Vec::new(),
         }

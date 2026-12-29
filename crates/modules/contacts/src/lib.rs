@@ -129,6 +129,10 @@ impl Module for Contacts {
                 version: 3,
                 sql: include_str!("../migrations/0003_records_lock.sql"),
             },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_inner_tables.sql"),
+            },
         ]
     }
 
@@ -166,13 +170,17 @@ impl Module for Contacts {
         for column in TABLE.free_columns(settings) {
             contacts = contacts.mask(Mask::Empty(column));
         }
-        vec![
+        let mut tables = vec![
             contacts,
             CopiedTable::new("contacts.links")
                 .only(format!("contacts.links.account_id IN ({COPIED})")),
             CopiedTable::new("contacts.emails").mask(Mask::Email("value")),
             CopiedTable::new("contacts.phones").mask(Mask::Phone("value")),
-        ]
+        ];
+        let inner = TABLE.inner_tables(settings).into_iter();
+        let inner = inner.filter(|inner| !inner.free);
+        tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
+        tables
     }
 
     fn routes(&self) -> Router<Db> {

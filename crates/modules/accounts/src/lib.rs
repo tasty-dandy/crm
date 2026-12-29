@@ -4,7 +4,7 @@
 //! by reading the `account.*` events. They store the account id, nothing else.
 //!
 //! Custom properties are defined in the `schemas` module; each is a
-//! column of `accounts.accounts`.
+//! column of `accounts.accounts`, or a table of its own.
 
 mod industries;
 mod model;
@@ -186,6 +186,10 @@ impl Module for Accounts {
                 version: 3,
                 sql: include_str!("../migrations/0003_records_lock.sql"),
             },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_inner_tables.sql"),
+            },
         ]
     }
 
@@ -217,13 +221,16 @@ impl Module for Accounts {
     }
 
     /// Nobody is in charge there: the copy has its own members.
-    fn copied(&self, _: &SettingsState) -> Vec<CopiedTable> {
-        vec![
+    fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        let mut tables = vec![
             CopiedTable::new("accounts.accounts")
                 .only(format!("accounts.accounts.id IN ({COPIED})"))
                 .mask(Mask::Empty("assigned_user_id".to_owned())),
             CopiedTable::new("accounts.addresses"),
-        ]
+        ];
+        let inner = TABLE.inner_tables(settings).into_iter();
+        tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
+        tables
     }
 
     fn routes(&self) -> Router<Db> {

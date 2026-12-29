@@ -87,7 +87,8 @@ enum Failure {
     Busy,
     /// The database could not be saved.
     Backup,
-    /// Meanwhile, records got a setting that was going away.
+    /// Meanwhile, records got a setting that was going away, or several values
+    /// for what is to have only one.
     Used,
     /// The program stopped.
     Stopped,
@@ -140,6 +141,10 @@ struct PlannedChange {
     /// Records of the production have what goes away: someone chooses what
     /// becomes of it.
     used: Option<UsedSetting>,
+    /// How many records of the production have several values for what is to
+    /// have only one. Nothing can be done until they are corrected.
+    #[ts(type = "number | null")]
+    several: Option<i64>,
 }
 
 #[derive(Serialize, TS)]
@@ -207,7 +212,7 @@ async fn used(
 ) -> Result<Vec<(Removal, i64)>> {
     let mut used = Vec::new();
     for removal in db.settings().removals(before, after) {
-        let mut count = removed::count(company, &removal).await?;
+        let mut count = removed::count(company, &removal.used).await?;
         if removal.held == Held::Role {
             // Those who are invited have it already.
             count += auth::waiting_invitations(system, &removal.id).await?;
@@ -217,6 +222,45 @@ async fn used(
         }
     }
     Ok(used)
+}
+
+/// The changes that the records do not allow yet, by the `id` of what changes,
+/// with how many are to be corrected.
+async fn several(
+    db: &Db,
+    company: &mut TenantTx,
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Result<HashMap<String, i64>> {
+    let mut found = HashMap::new();
+    for correction in db.settings().corrections(before, after) {
+        let count = removed::count(company, &correction.counts).await?;
+        if count > 0 {
+            found.insert(correction.id, count);
+        }
+    }
+    Ok(found)
+}
+
+/// Refuses such changes, naming the first one.
+async fn check_several(
+    db: &Db,
+    company: &mut TenantTx,
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Result<()> {
+    let found = several(db, company, before, after).await?;
+    if found.is_empty() {
+        return Ok(());
+    }
+    let changes = changes::describe(db.settings(), before, after)?;
+    let first = changes.into_iter().find_map(|change| {
+        let count = *found.get(change.row.as_str()?)?;
+        Some((change.title?, count))
+    });
+    let (name, count) =
+        first.ok_or_else(|| Error::Internal("nothing tells what has several values".to_owned()))?;
+    Err(Error::conflict(Reason::SeveralValuesOf { name, count }))
 }
 
 pub(super) async fn preview(
@@ -231,6 +275,7 @@ pub(super) async fn preview(
     let source = source(&mut system, &ctx, copy).await?;
     let Source { before, after, .. } = &source;
     let mut used = used(&db, &mut system, &mut company, before, after).await?;
+    let several = several(&db, &mut company, before, after).await?;
     let mut versions = versions::all(&mut system).await?;
     let changes = changes::describe(db.settings(), before, after)?.into_iter();
     let changes = changes.map(|change| {
@@ -239,6 +284,7 @@ pub(super) async fn preview(
             .position(|(removal, _)| change.row.as_str() == Some(&removal.id));
         let used = place.map(|place| used.swap_remove(place));
         PlannedChange {
+            several: change.row.as_str().and_then(|id| several.get(id).copied()),
             used: used.map(|(removal, count)| UsedSetting {
                 id: removal.id,
                 count,
@@ -317,6 +363,7 @@ pub(super) async fn catch_up(State(db): State<Db>, ctx: Context) -> Result<Json<
 
 async fn prepare_copy(db: &Db, ctx: &Context, production: &Context) -> Result<Uuid> {
     let copy = ctx.tenant_id;
+    let mut company = db.begin(ctx, Permission::Admin).await?;
     let mut tx = db.begin_system(production, Permission::Admin).await?;
     versions::lock(&mut tx).await?;
     if is_running(&mut tx, copy).await? {
@@ -336,17 +383,26 @@ async fn prepare_copy(db: &Db, ctx: &Context, production: &Context) -> Result<Uu
     if number == last {
         return Err(Error::conflict(Reason::NothingToApply));
     }
+    let version: Uuid =
+        sqlx::query_scalar("SELECT id FROM system.settings_versions WHERE number = $1")
+            .bind(last)
+            .fetch_one(tx.conn())
+            .await?;
+    let before = versions::state(&mut tx, current).await?;
+    let after = versions::state(&mut tx, version).await?;
+    check_several(db, &mut company, &before, &after).await?;
+    drop(company);
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO system.settings_updates
              (id, source_id, source, from_id, version_id, erased, in_copy)
-         SELECT $1, $2, $3, $4, id, '{}', true FROM system.settings_versions WHERE number = $5",
+         VALUES ($1, $2, $3, $4, $5, '{}', true)",
     )
     .bind(id)
     .bind(copy)
     .bind(name)
     .bind(current)
-    .bind(last)
+    .bind(version)
     .execute(tx.conn())
     .await?;
     events::record_system(&mut tx, objects::UPDATE_STARTED, id).await?;
@@ -425,6 +481,7 @@ async fn prepare(
     if number != input.version {
         return Err(Error::conflict(Reason::VersionChanged));
     }
+    check_several(db, &mut company, &source.before, &source.after).await?;
     let used = used(db, &mut system, &mut company, &source.before, &source.after).await?;
     drop(company);
     let (mut erased, mut kept) = (Vec::new(), Vec::new());
@@ -622,6 +679,17 @@ impl From<sqlx::Error> for Failed {
     }
 }
 
+/// A record got what this version does not allow, while it was being applied.
+fn changed_since(error: Error) -> Failed {
+    match error {
+        Error::Conflict(_) => Failed {
+            failure: Failure::Used,
+            error,
+        },
+        error => error.into(),
+    }
+}
+
 fn is_busy(error: &sqlx::Error) -> bool {
     let code = error.as_database_error().and_then(|error| error.code());
     code.is_some_and(|code| code == BUSY)
@@ -714,6 +782,10 @@ impl Running {
         if self.in_copy {
             self.reach(db, Step::Apply).await?;
             self.pause(db, &ctx).await?;
+            let mut company = db.begin(&ctx, Permission::Admin).await?;
+            check_several(db, &mut company, &before, &after)
+                .await
+                .map_err(changed_since)?;
         } else {
             self.reach(db, Step::Backup).await?;
             self.pause(db, &ctx).await?;
@@ -747,6 +819,10 @@ impl Running {
     ) -> std::result::Result<(), Failed> {
         let mut system = db.begin_system(ctx, Permission::Admin).await?;
         let mut company = db.begin(ctx, Permission::Admin).await?;
+        // As when someone asked, unless a record changed since.
+        check_several(db, &mut company, before, after)
+            .await
+            .map_err(changed_since)?;
         let used = used(db, &mut system, &mut company, before, after).await?;
         drop((system, company));
         let chosen: Vec<String> = self.erased.iter().map(Uuid::to_string).collect();
