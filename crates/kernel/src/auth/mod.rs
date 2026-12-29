@@ -9,6 +9,7 @@ mod access;
 mod client_address;
 mod customer_admins;
 mod customers;
+mod deletion;
 mod external;
 mod handoff;
 mod members;
@@ -30,13 +31,14 @@ mod tenant_database;
 pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
 pub use client_address::{ClientAddress, with_client_address};
+pub(crate) use deletion::erase;
 pub use members::is_active_member;
 pub(crate) use members::routes as member_routes;
 pub(crate) use members::{move_invitations, waiting_invitations};
-pub(crate) use new_tenant::address_of;
 pub(crate) use new_tenant::{Copy, Creation, Failure, abandon, retry, see_to_it};
 pub use new_tenant::{NewTenant, finish_creations, keep_finishing_creations};
-pub(crate) use objects::{OBJECTS, TENANT_VERSION_CHANGED};
+pub(crate) use new_tenant::{address_of, is_being_made};
+pub(crate) use objects::{OBJECTS, TENANT_CLOSED, TENANT_VERSION_CHANGED};
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
     NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,
@@ -50,6 +52,7 @@ pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};
 pub(crate) use space::{Share, SpaceLevel, use_of};
 pub use space::{keep_measuring, measure_tenants};
+pub(crate) use tenant_database::lock_names;
 
 use sha2::{Digest, Sha256};
 

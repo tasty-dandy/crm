@@ -121,6 +121,7 @@ async fn main() -> anyhow::Result<()> {
             let oidc = Arc::new(oidc);
             let creations = tokio::spawn(auth::keep_finishing_creations(db.clone()));
             let updates = tokio::spawn(crm_kernel::keep_finishing_updates(db.clone()));
+            let deletions = tokio::spawn(crm_kernel::keep_finishing_deletions(db.clone()));
             let host = tokio::spawn(auth::keep_checking_host(db.clone(), oidc.clone()));
             let measures = tokio::spawn(auth::keep_measuring(db.clone()));
             let router = crm_app::router(&registry, db, oidc);
@@ -132,6 +133,7 @@ async fn main() -> anyhow::Result<()> {
             // Half-way, the next program takes over.
             creations.abort();
             updates.abort();
+            deletions.abort();
             host.abort();
             measures.abort();
             events.stop().await;

@@ -126,7 +126,7 @@ function Card({ one, main }: { one: Environment; main: Environment }) {
         {one.open ? (
           <span className="muted">{version ? versionName(version) : texts.noVersion}</span>
         ) : (
-          <span className="muted">{t.core.beingCreated}</span>
+          <span className="muted">{one.deleting ? texts.deleting : t.core.beingCreated}</span>
         )}
         <span className="muted">
           {version && !version.sent ? texts.waiting : texts.connectionOf(one.connection)}

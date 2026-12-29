@@ -25,7 +25,7 @@ const environments: Texts["environments"] = {
   createThisCopy: "Create the copy",
   open: "Open this environment",
   notMember: "You do not have access to this environment.",
-  fromProduction: "Copies are created from production.",
+  fromProduction: "Copies are created and deleted from production.",
   versions: "Versions",
   left: (parts) => `You have ${parts.join(", and ")} left.`,
   copiesLeft: (left, max) => `${plural(left, "copy", "copies")} out of ${max}`,
@@ -123,6 +123,14 @@ const environments: Texts["environments"] = {
   nothingLost: "Nothing has changed, and entry is unblocked.",
   putFailures: { unreachable: "The database server was not answering.", busy: "People were working on the same records. Try again at a quieter time.", backup: "The database could not be backed up. Tell the CRM administrator.", used: "Meanwhile, records started using a setting to be deleted. Look again at what will change.", stopped: "The CRM stopped before the end.", unexpected: "Something went wrong. Tell the CRM administrator." },
   putBy: (author, when) => (author ? `By ${author} · ${when}` : when),
+  deleteCopy: "Delete this copy",
+  deleteTitle: (name) => `Delete “${name}”?`,
+  deleteHelp: "Its database is erased for good, with everything entered there. Production does not change.",
+  deleteKeeps: "The versions of your settings stay in the git repository.",
+  deleteChanging: "The changes in progress will be lost.",
+  deleteLast: (number) => `Version ${number} is not in production, and no other environment has it.`,
+  deleteForGood: "Delete the copy",
+  deleting: "Being deleted",
 };
 
 export default environments;

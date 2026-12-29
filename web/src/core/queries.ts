@@ -79,8 +79,8 @@ export function useEnvironments() {
     queryKey: [tenant.id, "environments"],
     queryFn: () => api<Environments>("GET", "/environments"),
     refetchInterval: ({ state: { data } }) => {
-      const created = data?.environments.some(({ open, failure }) => !open && !failure);
-      return created || data?.update?.step || data?.versions.some(leaves) ? 2_000 : false;
+      const moving = data?.environments.some(({ open, failure }) => !open && !failure);
+      return moving || data?.update?.step || data?.versions.some(leaves) ? 2_000 : false;
     },
     enabled: tenant.is_admin,
   });

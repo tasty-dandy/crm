@@ -193,7 +193,8 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `GET /api/environments` | La production puis ses copies, les versions de la plus récente à la plus ancienne, et le dépôt git (`null` s'il n'y en a pas) |
 | `POST /api/environments` | Créer une copie : `name`, `source_id` (l'environnement copié) et `server_id` |
 | `GET /api/environments/copies` | Ce qui reste pour créer une copie, les serveurs possibles, et `refusal` s'il manque quelque chose |
-| `POST /api/environments/{id}/retry`, `DELETE /api/environments/{id}` | Reprendre ou abandonner une copie dont la création a échoué |
+| `POST /api/environments/{id}/retry` | Reprendre une copie dont la création a échoué |
+| `DELETE /api/environments/{id}` | Supprimer une copie, ou abandonner celle dont la création a échoué. `deleting` reste vrai tant que le serveur de sa base ne répond pas |
 | `GET /api/environments/batch` | Dans une copie : ce qui a changé depuis sa version, ou `null` si ses réglages ne sont pas en cours de modification |
 | `POST /api/environments/batch`, `DELETE /api/environments/batch` | Commencer à modifier les réglages d'une copie, ou abandonner les changements |
 | `POST /api/environments/batch/close` | Finir : `name` devient le nom de la nouvelle version. `number` est `null` si rien n'a changé |
@@ -212,6 +213,7 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 - **Les réglages se modifient par lots, dans une copie.** Lot ouvert : les réglages changent, les comptes et les contacts attendent. Lot fermé : une nouvelle version est enregistrée et tout est de nouveau utilisable. Lot abandonné : les réglages redeviennent ceux d'avant. La base elle-même refuse l'écriture dans les deux sens (`kernel.guard_settings`, `kernel.guard_records`) : une nouvelle table de fiches a besoin du second.
 - **Un seul lot à la fois par entreprise**, et seulement dans une copie qui a la dernière version.
 - **Mettre en production** : la saisie est bloquée, Greenmask sauvegarde la base, puis Supabase applique tout dans une seule transaction. Si quelque chose échoue, rien n'a changé et la saisie est débloquée. Si le CRM s'arrête au milieu, il termine au redémarrage. Garder un réglage utilisé fait une version de plus, donnée aussi à la copie.
+- **Supprimer une copie** : plus personne n'y entre, puis sa base est effacée. Si son serveur ne répond pas, le CRM réessaie chaque minute. Ses versions restent, les copies faites à partir d'elle aussi, et les réglages de la production restent verrouillés.
 - **Les sauvegardes** vont dans le dossier `CRM_BACKUPS` (`backups` par défaut), lisible par le CRM seul : les 5 dernières de chaque entreprise. Elles contiennent les vraies données. Elles sont sur la même machine que le CRM : si elle est perdue, elles aussi.
 - **Les changements se lisent en clair** grâce aux objets que déclarent les modules (`Module::objects`) : une table de réglages dont aucun objet ne parle empêche le CRM de démarrer.
 - **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes à créer ou à retirer. `Module::removals` dit quelles fiches ont un réglage qui disparaît, et comment le garder ou l'effacer. Leurs clés étrangères doivent être `DEFERRABLE`.

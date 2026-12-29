@@ -122,6 +122,37 @@ pub fn reason(answer: &(axum::http::StatusCode, Value)) -> (u16, &str) {
     (answer.0.as_u16(), reason)
 }
 
+/// Another server, that does not answer yet.
+pub async fn silent_server(pool: &PgPool) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO system.servers (id, name, host, port, username, password, space_gb)
+         VALUES ($1, 'Lyon', '127.0.0.1', 1, 'crm', $2, 100)",
+    )
+    .bind(id)
+    .bind(secret_key().encrypt(id, "wrong").unwrap())
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+/// It is that of the tests, seen from elsewhere.
+pub async fn awaken(pool: &PgPool, id: Uuid) {
+    let text = std::env::var("DATABASE_URL").unwrap();
+    let url: PgConnectOptions = text.parse().unwrap();
+    let login = text.split('@').next().unwrap();
+    let password = login.rsplit(':').next().unwrap();
+    sqlx::query("UPDATE system.servers SET port = $2, username = $3, password = $4 WHERE id = $1")
+        .bind(id)
+        .bind(i32::from(url.get_port()))
+        .bind(url.get_username())
+        .bind(secret_key().encrypt(id, password).unwrap())
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 pub async fn count(pool: &PgPool, table: &str) -> i64 {
     let query = format!("SELECT count(*) FROM {table}");
     sqlx::query_scalar(sqlx::AssertSqlSafe(query))
@@ -391,16 +422,7 @@ async fn a_copy_that_fails_leaves_nothing(pool: PgPool) {
     let norelia = company(&db).await;
     let claire = &norelia.client;
     norelia.link().await;
-    let dead = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO system.servers (id, name, host, port, username, password, space_gb)
-         VALUES ($1, 'Lyon', '127.0.0.1', 1, 'crm', $2, 100)",
-    )
-    .bind(dead)
-    .bind(secret_key().encrypt(dead, "wrong").unwrap())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let dead = silent_server(&pool).await;
     norelia.give(json!([norelia.main, dead]), 3).await;
     let offer = claire.ok("GET", OFFER, Value::Null).await;
     let lyon = &offer["servers"][1];
@@ -429,24 +451,7 @@ async fn a_copy_that_fails_leaves_nothing(pool: PgPool) {
     input["server_id"] = json!(dead);
     claire.ok("POST", ENVIRONMENTS, input).await;
     let failed = norelia.settled("Recette").await;
-    let url: PgConnectOptions = std::env::var("DATABASE_URL").unwrap().parse().unwrap();
-    let password = std::env::var("DATABASE_URL").unwrap();
-    let password = password
-        .split('@')
-        .next()
-        .unwrap()
-        .rsplit(':')
-        .next()
-        .unwrap()
-        .to_owned();
-    sqlx::query("UPDATE system.servers SET port = $2, username = $3, password = $4 WHERE id = $1")
-        .bind(dead)
-        .bind(i32::from(url.get_port()))
-        .bind(url.get_username())
-        .bind(secret_key().encrypt(dead, &password).unwrap())
-        .execute(&pool)
-        .await
-        .unwrap();
+    awaken(&pool, dead).await;
     let id = failed["id"].as_str().unwrap();
     let path = format!("{ENVIRONMENTS}/{id}/retry");
     claire.ok("POST", &path, Value::Null).await;
@@ -455,7 +460,4 @@ async fn a_copy_that_fails_leaves_nothing(pool: PgPool) {
     // The role added in between is there.
     let roles = norelia.within(&copy).ok("GET", "/roles", Value::Null).await;
     assert!(roles.to_string().contains("Ventes"));
-    // Once open, giving up is no longer possible, and the settings stay locked.
-    let path = format!("{ENVIRONMENTS}/{id}");
-    assert_eq!(claire.status("DELETE", &path, Value::Null).await, 404);
 }

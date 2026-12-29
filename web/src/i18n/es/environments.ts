@@ -25,7 +25,7 @@ const environments: Texts["environments"] = {
   createThisCopy: "Crear la copia",
   open: "Abrir este entorno",
   notMember: "No tiene acceso a este entorno.",
-  fromProduction: "Las copias se crean desde producción.",
+  fromProduction: "Las copias se crean y se eliminan desde producción.",
   versions: "Versiones",
   left: (parts) => `Le quedan ${parts.join(", y ")}.`,
   copiesLeft: (left, max) => `${plural(left, "copia", "copias")} de ${max}`,
@@ -123,6 +123,14 @@ const environments: Texts["environments"] = {
   nothingLost: "No ha cambiado nada, y la introducción de datos está desbloqueada.",
   putFailures: { unreachable: "El servidor de la base de datos no respondía.", busy: "Había personas trabajando en las mismas fichas. Vuelva a intentarlo en un momento más tranquilo.", backup: "No se ha podido hacer la copia de seguridad. Avise al administrador del CRM.", used: "Mientras tanto, unas fichas han usado un ajuste que se iba a eliminar. Mire de nuevo lo que va a cambiar.", stopped: "El CRM se ha detenido antes del final.", unexpected: "Se ha producido un error. Avise al administrador del CRM." },
   putBy: (author, when) => (author ? `Por ${author} · ${when}` : when),
+  deleteCopy: "Eliminar esta copia",
+  deleteTitle: (name) => `¿Eliminar «${name}»?`,
+  deleteHelp: "Su base se borra definitivamente, con todo lo que se introdujo en ella. Producción no cambia.",
+  deleteKeeps: "Las versiones de sus ajustes permanecen en el repositorio git.",
+  deleteChanging: "Los cambios en curso se perderán.",
+  deleteLast: (number) => `La versión ${number} no está en producción y ningún otro entorno la tiene.`,
+  deleteForGood: "Eliminar la copia",
+  deleting: "Eliminación en curso",
 };
 
 export default environments;

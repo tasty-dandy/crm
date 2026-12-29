@@ -29,7 +29,7 @@ use crate::{Db, Error, Reason, RegistryError, Result, TenantTx, environments, ev
 /// How long a screen waits for the end before showing that it goes on.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// Longest a creation takes. Beyond, its server no longer answers.
-const LIMIT: Duration = Duration::from_secs(120);
+pub(super) const LIMIT: Duration = Duration::from_secs(120);
 /// The same for a copy, that reads the records of another tenant.
 const COPY_LIMIT: Duration = Duration::from_secs(900);
 /// Ends the name of the database of a tenant that is not a copy.
@@ -407,6 +407,16 @@ struct Unfinished {
     failure: Option<Failure>,
     #[sqlx(skip)]
     copy: Option<Copy>,
+}
+
+/// Whether a tenant is not open yet, for now or for good.
+pub async fn is_being_made(db: &Db, id: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM system.tenants WHERE id = $1 AND state = 'creating')",
+    )
+    .bind(id)
+    .fetch_one(db.system())
+    .await?)
 }
 
 async fn find(db: &Db, id: Uuid) -> Result<Option<Unfinished>> {

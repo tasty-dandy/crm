@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Navigate, useParams } from "react-router";
 import type { CopyInput } from "../api/types/CopyInput.ts";
@@ -11,6 +11,7 @@ import { problemOf, textOf } from "../i18n/messages.ts";
 import {
   BackLink,
   Button,
+  Dialog,
   ErrorNote,
   LinkButton,
   LoadFailure,
@@ -27,13 +28,14 @@ import {
   environmentName,
   ENVIRONMENTS_PAGE,
   isAhead,
+  numberOf,
   pageOf,
   REPOSITORY_PAGE,
   versionName,
 } from "./environments.ts";
 import { VersionTile } from "./EnvironmentTile.tsx";
 import { GeneralLink } from "./moves.tsx";
-import { useRefreshAccess } from "./queries.ts";
+import { profileQuery, useRefreshAccess } from "./queries.ts";
 import { GIGABYTE } from "./servers.ts";
 import { useTenant } from "./tenant.ts";
 import { ToProduction, UpdateNote } from "./Update.tsx";
@@ -132,6 +134,7 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
               {texts.open}
             </GeneralLink>
           )}
+          {one.id !== tenant.id && <DeleteCopy copy={one} all={all} />}
         </div>
       )}
       <ToProduction copy={one} all={all} />
@@ -176,6 +179,52 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
             })}
           </ul>
         </section>
+      )}
+    </>
+  );
+}
+
+/** Its database goes away, not what was learnt there: the versions stay. */
+function DeleteCopy({ copy, all }: { copy: Environment; all: Environments }) {
+  const texts = t.environments;
+  const { api } = useTenant();
+  const refresh = useRefreshAccess();
+  const queryClient = useQueryClient();
+  const [asked, setAsked] = useState(false);
+  const remove = useAction({
+    mutationFn: () => api<Environments>("DELETE", `/environments/${copy.id}`),
+    // The screen leaves by itself once the copy is no longer open.
+    onSettled: () =>
+      Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: profileQuery.queryKey })]),
+  });
+  const shared = all.environments.some(
+    (other) => other.id !== copy.id && numberOf(other) >= numberOf(copy),
+  );
+  return (
+    <>
+      <Button onClick={() => setAsked(true)}>{texts.deleteCopy}</Button>
+      {asked && (
+        <Dialog title={texts.deleteTitle(copy.name)} onClose={() => setAsked(false)}>
+          <p>{texts.deleteHelp}</p>
+          {copy.batch && (
+            <p>
+              <strong>{texts.deleteChanging}</strong>
+            </p>
+          )}
+          {!shared && copy.version && (
+            <p>
+              <strong>{texts.deleteLast(copy.version.number)}</strong>
+            </p>
+          )}
+          <p className="muted">{texts.deleteKeeps}</p>
+          <ErrorNote error={remove.error} />
+          <div className="row">
+            <Button onClick={() => setAsked(false)}>{t.common.cancel}</Button>
+            <Button primary busy={remove.isPending} onClick={() => remove.mutate()}>
+              {texts.deleteForGood}
+            </Button>
+          </div>
+        </Dialog>
       )}
     </>
   );

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useParams } from "react-router";
+import { ApiError } from "../api/error.ts";
 import { useToken } from "../api/session.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import { EntryBlocked, LoadFailure, usePageTitle } from "../ui/controls.tsx";
@@ -51,6 +52,14 @@ function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) 
     enabled: Boolean(known),
     refetchInterval: ({ state: { data } }) => (data?.updating ? PAUSED : LOOK),
   });
+  // The list may still have a tenant that is gone since.
+  const refused = access.error instanceof ApiError && [403, 404].includes(access.error.status);
+  const { refetch } = profile;
+  useEffect(() => {
+    if (refused) void refetch();
+  }, [refused, refetch]);
+  const [last, setLast] = useState(known);
+  if (known && known !== last) setLast(known);
   const tenant = known && access.data;
   const production = known?.production ?? null;
   const place = usePlace();
@@ -70,7 +79,7 @@ function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) 
   if (!known) {
     return (
       <WithCulture culture={browserCulture()}>
-        <NoAccess slug={slug} />
+        <NoAccess slug={slug} copy={last?.slug === slug && last.production ? last.name : null} />
       </WithCulture>
     );
   }
@@ -191,12 +200,27 @@ function OutOfReach({ name, error, retry }: { name: string; error: Error; retry:
   );
 }
 
-function NoAccess({ slug }: { slug: string }) {
-  usePageTitle(t.core.noAccess);
+/** `copy` is the name of the copy that was there just before, if it was one. */
+function NoAccess({ slug, copy }: { slug: string; copy: string | null }) {
   // Their company may have changed of address since.
   const page = useQuery(signInPageQuery(slug));
+  const gone = page.error && copy;
+  usePageTitle(gone ? t.core.copyGone : t.core.noAccess);
   if (page.isPending) return null;
   if (page.data && page.data.slug !== slug) return <Moved from={slug} to={page.data.slug} />;
+  if (gone) {
+    return (
+      <Entrance title={t.core.copyGone} intro={t.core.copyGoneIntro(copy)}>
+        <div className="stack tight">
+          <p>{t.core.copyGoneHelp}</p>
+          <div className="row apart">
+            <GeneralLink page="/?choix">{t.core.seeMyTenants}</GeneralLink>
+            <SignOutButton />
+          </div>
+        </div>
+      </Entrance>
+    );
+  }
   return (
     <Entrance title={t.core.noAccess} intro={t.core.noAccessIntro}>
       <div className="stack tight">

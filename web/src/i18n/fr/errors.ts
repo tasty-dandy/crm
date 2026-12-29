@@ -139,7 +139,7 @@ export const reasons: ReasonTexts = {
   copy_behind: ({ version }) => `Cette copie n'a pas les derniers réglages (version ${version}). Créez une nouvelle copie à partir de l'environnement qui les a.`,
   other_batch_open: ({ environment }) => `Les réglages sont déjà en cours de modification dans « ${environment} ». Terminez d'abord là-bas.`,
   batch_open: "Les réglages de cet environnement sont en cours de modification. Terminez, puis copiez-le.",
-  copy_in_progress: "Une copie de cet environnement est en cours de création. Attendez qu'elle soit prête.",
+  copy_in_progress: "Une copie de cet environnement n'est pas terminée. Attendez qu'elle soit prête, ou abandonnez-la.",
   nothing_to_apply: "La production a déjà cette version.",
   version_changed: "Cette copie a changé entre-temps. Regardez de nouveau ce qui va changer.",
   update_in_progress: "Une mise en production est en cours. Attendez qu'elle soit finie.",
