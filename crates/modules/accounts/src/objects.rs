@@ -4,7 +4,9 @@ use crm_kernel::culture::Names;
 use crm_kernel::events::names::{ARCHIVED, CREATED, DELETED, REORDERED, RESTORED, UPDATED};
 use crm_kernel::events::{Column, ObjectType, Part};
 
-use crate::{ADDRESS_TYPES, TABLE};
+use crm_schemas::VALUES;
+
+use crate::{ADDRESS_TYPES, TABLE, industries};
 
 crm_kernel::declare_events! { ACCOUNT_EVENTS:
     ACCOUNT_CREATED = "account.created", CREATED;
@@ -30,6 +32,7 @@ pub static OBJECTS: [ObjectType; 3] = [
         name: "account",
         names: Names::new("Compte", "Account", "Cuenta", "Firma", "Azienda"),
         table: "accounts.accounts",
+        list: None,
         id: "id",
         title: &["name"],
         links: &[
@@ -96,11 +99,16 @@ pub static OBJECTS: [ObjectType; 3] = [
             "Branche",
             "Settore di attività",
         ),
-        table: "accounts.industries",
+        table: VALUES,
+        list: Some(industries::LIST),
         id: "id",
         title: &["labels"],
         links: &[("parent_id", "industry")],
         fields: &[
+            Column {
+                key: "key",
+                names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+            },
             Column {
                 key: "labels",
                 names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),

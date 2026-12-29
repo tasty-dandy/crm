@@ -41,7 +41,7 @@ pub static EMAILS: Channel = Channel {
     updated: objects::EMAIL_UPDATED,
     removed: objects::EMAIL_REMOVED,
     types: TypeList {
-        table: "contacts.email_types",
+        list: "contacts.email_types",
         used_by: "contacts.emails",
         events: type_events!("email_type"),
         read: READ,
@@ -59,7 +59,7 @@ pub static PHONES: Channel = Channel {
     updated: objects::PHONE_UPDATED,
     removed: objects::PHONE_REMOVED,
     types: TypeList {
-        table: "contacts.phone_types",
+        list: "contacts.phone_types",
         used_by: "contacts.phones",
         events: type_events!("phone_type"),
         read: READ,

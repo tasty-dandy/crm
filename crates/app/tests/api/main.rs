@@ -22,6 +22,7 @@ mod git;
 mod history;
 mod industries;
 mod journal;
+mod lists;
 mod oidc;
 mod schemas;
 mod servers;

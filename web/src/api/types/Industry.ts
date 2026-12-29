@@ -3,6 +3,10 @@ import type { Labels } from "./Labels";
 
 export type Industry = { id: string, 
 /**
+ * Never changes, whatever its name.
+ */
+key: string, 
+/**
  * The one it is a part of.
  */
 parent_id: string | null, labels: Labels, 

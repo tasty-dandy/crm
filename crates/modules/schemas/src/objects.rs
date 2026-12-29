@@ -28,6 +28,7 @@ pub static OBJECTS: [ObjectType; 1] = [ObjectType {
         "Proprietà di una tabella",
     ),
     table: "schemas.schemas",
+    list: None,
     id: "id",
     title: &["name"],
     links: &[],

@@ -11,7 +11,7 @@ services:
       - source: create_database
         target: /docker-entrypoint-initdb.d/create-database.sh
     volumes:
-      - databases:/var/lib/postgresql/data
+      - databases_v2:/var/lib/postgresql/data
     healthcheck:
       # Par le réseau : pendant sa préparation, la base ne répond que localement.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crm -d crm"]
@@ -33,7 +33,7 @@ services:
       # Dev et uat sont toujours derrière Cloudflare, qui y écrit l'adresse du visiteur.
       CRM_CLIENT_ADDRESS_HEADER: CF-Connecting-IP
     volumes:
-      - backups:/var/lib/crm/backups
+      - backups_v2:/var/lib/crm/backups
     ports:
       - "${APP_PORT:?à poser dans le .env}:3000"
 
@@ -49,6 +49,8 @@ configs:
       SQL
 
 volumes:
-  databases:
+  # `databases` et `backups`, d'avant le 2026-12-29, ne servent plus : le CRM est
+  # reparti d'une base vide.
+  databases_v2:
   # Les 5 dernières sauvegardes de chaque entreprise.
-  backups:
+  backups_v2:

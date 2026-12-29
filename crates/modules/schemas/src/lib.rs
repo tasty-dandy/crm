@@ -7,9 +7,11 @@
 //! column of the table of the module, in the database of that tenant only.
 //! See `accounts` for an example.
 //!
-//! Lists of types that tenants change are here too: see [`TypeList`].
+//! The lists of values that tenants change are here too, all in one table: see
+//! [`VALUES`], and [`TypeList`] for the simplest ones.
 
 mod definition;
+mod lists;
 mod model;
 mod objects;
 mod reason;
@@ -25,6 +27,7 @@ use crm_kernel::events::ObjectType;
 use crm_kernel::{Db, Migration, Module, Permission, Removal, SettingsState, SettingsTable};
 
 pub use definition::Definition;
+pub use lists::{VALUES, values_of};
 pub use model::{Choice, Field, FieldType, Schema};
 pub use reason::Reason;
 pub use table::Table;
@@ -39,9 +42,10 @@ pub struct Schemas {
     pub tables: &'static [Table],
 }
 
-const SETTINGS: [SettingsTable; 2] = [
+const SETTINGS: [SettingsTable; 3] = [
     SettingsTable::new("schemas.schemas"),
     SettingsTable::new("schemas.fields"),
+    SettingsTable::of_lists(VALUES),
 ];
 
 impl Module for Schemas {

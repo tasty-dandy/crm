@@ -240,7 +240,7 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         "kernel.roles",
         "schemas.fields",
         "accounts.accounts",
-        "accounts.address_types",
+        "schemas.list_values",
     ] {
         let expected = count(&production, table).await;
         assert_eq!(count(&copied, table).await, expected, "{table}");

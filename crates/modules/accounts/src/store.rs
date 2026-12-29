@@ -59,7 +59,7 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Account>, i
                 WITH RECURSIVE below AS (
                     SELECT $5 AS id
                     UNION
-                    SELECT i.id FROM accounts.industries i JOIN below b ON i.parent_id = b.id
+                    SELECT i.id FROM schemas.list_values i JOIN below b ON i.parent_id = b.id
                 ) SELECT id FROM below))";
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {MATCHES}")))
         .bind(&filter.search)

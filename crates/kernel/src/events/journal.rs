@@ -592,11 +592,14 @@ impl<'a> Journal<'a> {
                 continue;
             }
             // The index is not the same.
-            let filter = if column == "id" {
+            let mut filter = if column == "id" {
                 "h.row_id = ANY ($1::uuid[])".to_owned()
             } else {
                 format!("h.data ->> '{column}' = ANY ($1)")
             };
+            if let Some(list) = object.list {
+                filter += &format!(" AND h.data ->> 'list' = '{list}'");
+            }
             let columns: Vec<_> = object
                 .title
                 .iter()

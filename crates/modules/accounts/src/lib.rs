@@ -18,7 +18,6 @@ use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::{
     Assignment, CopiedTable, Db, Mask, Migration, Module, Permission, Removal, SettingsState,
-    SettingsTable,
 };
 use crm_schemas::{Table, TypeList, type_events};
 
@@ -32,7 +31,7 @@ pub const ARCHIVE: Permission = Permission::needing("accounts.archive", READ);
 
 /// What addresses are used for.
 static ADDRESS_TYPES: TypeList = TypeList {
-    table: "accounts.address_types",
+    list: "accounts.address_types",
     used_by: "accounts.addresses",
     events: type_events!("address_type"),
     read: READ,
@@ -160,11 +159,6 @@ pub const COPIED: &str = "\
 
 pub struct Accounts;
 
-const SETTINGS: [SettingsTable; 2] = [
-    SettingsTable::new("accounts.address_types"),
-    SettingsTable::new("accounts.industries"),
-];
-
 impl Module for Accounts {
     fn name(&self) -> &'static str {
         "accounts"
@@ -186,15 +180,7 @@ impl Module for Accounts {
             },
             Migration {
                 version: 3,
-                sql: include_str!("../migrations/0003_deferrable.sql"),
-            },
-            Migration {
-                version: 4,
-                sql: include_str!("../migrations/0004_settings_lock.sql"),
-            },
-            Migration {
-                version: 5,
-                sql: include_str!("../migrations/0005_records_lock.sql"),
+                sql: include_str!("../migrations/0003_records_lock.sql"),
             },
         ]
     }
@@ -214,10 +200,6 @@ impl Module for Accounts {
             column: "assigned_user_id",
             changed: objects::ACCOUNT_UPDATED,
         }]
-    }
-
-    fn settings(&self) -> &'static [SettingsTable] {
-        &SETTINGS
     }
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {

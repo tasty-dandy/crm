@@ -15,9 +15,7 @@ use axum::Router;
 use crm_accounts::COPIED;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
-use crm_kernel::{
-    CopiedTable, Db, Mask, Migration, Module, Permission, Removal, SettingsState, SettingsTable,
-};
+use crm_kernel::{CopiedTable, Db, Mask, Migration, Module, Permission, Removal, SettingsState};
 use crm_schemas::Table;
 
 use reach::{EMAILS, PHONES};
@@ -105,11 +103,6 @@ pub const TABLE: Table = Table {
 
 pub struct Contacts;
 
-const SETTINGS: [SettingsTable; 2] = [
-    SettingsTable::new("contacts.email_types"),
-    SettingsTable::new("contacts.phone_types"),
-];
-
 impl Module for Contacts {
     fn name(&self) -> &'static str {
         "contacts"
@@ -131,15 +124,7 @@ impl Module for Contacts {
             },
             Migration {
                 version: 3,
-                sql: include_str!("../migrations/0003_deferrable.sql"),
-            },
-            Migration {
-                version: 4,
-                sql: include_str!("../migrations/0004_settings_lock.sql"),
-            },
-            Migration {
-                version: 5,
-                sql: include_str!("../migrations/0005_records_lock.sql"),
+                sql: include_str!("../migrations/0003_records_lock.sql"),
             },
         ]
     }
@@ -150,10 +135,6 @@ impl Module for Contacts {
 
     fn objects(&self) -> &'static [ObjectType] {
         &objects::OBJECTS
-    }
-
-    fn settings(&self) -> &'static [SettingsTable] {
-        &SETTINGS
     }
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
