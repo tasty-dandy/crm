@@ -264,7 +264,14 @@ export function Radios<T extends string>({
   value: T | null;
   onChange: (value: T) => void;
   /** With a `help`, each one is in a frame of its own. */
-  options: { value: T; label: ReactNode; help?: string | undefined }[];
+  options: {
+    value: T;
+    label: ReactNode;
+    help?: string | undefined;
+    /** At the end of its frame. */
+    aside?: ReactNode;
+    disabled?: boolean;
+  }[];
   error?: string | null;
 }) {
   const name = useId();
@@ -278,13 +285,17 @@ export function Radios<T extends string>({
             type="radio"
             name={name}
             checked={option.value === value}
+            disabled={option.disabled}
             onChange={() => onChange(option.value)}
           />
           {framed ? (
-            <span className="lines">
-              <strong>{option.label}</strong>
-              {option.help && <span className="muted">{option.help}</span>}
-            </span>
+            <>
+              <span className="lines grow">
+                <strong>{option.label}</strong>
+                {option.help && <span className="muted">{option.help}</span>}
+              </span>
+              {option.aside}
+            </>
           ) : (
             option.label
           )}

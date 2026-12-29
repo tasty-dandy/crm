@@ -2,6 +2,7 @@ import { t } from "../i18n/index.ts";
 import { LockNote, usePageTitle } from "../ui/controls.tsx";
 import { IconTile } from "../ui/tiles.tsx";
 import type { MenuItem, ScreenModule } from "./module.ts";
+import { SettingsLockNote } from "./SettingsLock.tsx";
 import { isAllowed, useTenant } from "./tenant.ts";
 
 export const objectsMenu = (): MenuItem => ({
@@ -21,6 +22,7 @@ export function Objects({ modules }: { modules: ScreenModule[] }) {
       {!tenant.is_admin && (
         <LockNote title={t.common.readOnly}>{t.core.settingsLocked(tenant.name)}</LockNote>
       )}
+      {tenant.is_admin && <SettingsLockNote />}
       <div>
         <div className="page-title">
           <IconTile icon={icon} color={color} size="large" />

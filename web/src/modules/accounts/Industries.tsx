@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Industry } from "../../api/types/Industry.ts";
 import { isAboutNames, NameInputs } from "../../core/NameInputs.tsx";
+import { useSettingsLock } from "../../core/SettingsLock.tsx";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -58,7 +59,8 @@ function Tree({ all }: { all: Industry[] }) {
     api("PUT", `${INDUSTRIES}/order`, input),
   );
   const texts = t.accounts.industries;
-  const locked = !tenant.is_admin;
+  const settingsLocked = useSettingsLock();
+  const locked = !tenant.is_admin || settingsLocked;
   const archived = all.filter((industry) => industry.archived_at);
   const close = () => setOpen(null);
 

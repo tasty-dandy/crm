@@ -6,10 +6,11 @@ use sqlx::PgPool;
 
 use crate::auth::{self, Oidc};
 use crate::db::Content;
+use crate::environments::Settings;
 use crate::events::{Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{
-    Assignment, Db, Migration, Permission, SecretKey, SettingsState, SettingsTable, countries,
-    environments, events, http::Json, migrate,
+    Assignment, CopiedTable, Db, Migration, Permission, SecretKey, SettingsState, SettingsTable,
+    countries, environments, events, http::Json, migrate,
 };
 
 /// A functional block of the system. A module owns the schema that bears its
@@ -51,6 +52,7 @@ pub trait Module: Send + Sync {
     /// production. A table comes after those it refers to.
     ///
     /// Never records, people nor secrets: settings go to a git repository.
+    /// A migration calls `kernel.guard_settings` for each one.
     fn settings(&self) -> &'static [SettingsTable] {
         &[]
     }
@@ -59,6 +61,14 @@ pub trait Module: Send + Sync {
     /// SQL statements.
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
         let _ = (before, after);
+        Vec::new()
+    }
+
+    /// Which of its records go into a copy of a tenant with these settings, and
+    /// what is masked there. Nothing else leaves: a table of records that is not
+    /// here is empty in the copy.
+    fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        let _ = settings;
         Vec::new()
     }
 
@@ -128,6 +138,8 @@ pub enum RegistryError {
     MigrationChanged { module: &'static str, version: i32 },
     #[error("changes to table {module}.{table} are not tracked: call kernel.track_table")]
     UntrackedTable { module: &'static str, table: String },
+    #[error("the settings in {0} can be changed while locked: call kernel.guard_settings")]
+    UnguardedSettings(&'static str),
     #[error(
         "the database role bypasses tenant isolation: use a role without SUPERUSER nor BYPASSRLS"
     )]
@@ -278,12 +290,11 @@ impl Registry {
             return Err(RegistryError::CannotCreateDatabases);
         }
         migrate::system(&system).await?;
-        let modules = self.modules.iter().map(|m| (m.name(), m.migrations()));
         Ok(Db::new(
             system,
             secret_key,
             Content {
-                modules: modules.collect(),
+                settings: Settings::new(self.modules.clone()),
                 listeners: self.listeners.clone(),
             },
         ))
@@ -299,7 +310,7 @@ impl Registry {
             .merge(auth::member_routes(self.permissions(), self.assignments()))
             .merge(auth::provider_routes(oidc.clone()))
             .merge(auth::site_routes(oidc.clone()))
-            .merge(environments::routes(oidc.clone(), self.modules.clone()))
+            .merge(environments::routes(oidc.clone()))
             .merge(events::routes(
                 self.catalogue.clone(),
                 self.listeners.clone(),

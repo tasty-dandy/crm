@@ -1,4 +1,8 @@
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useState } from "react";
+import { Link, Navigate } from "react-router";
+import type { Environment } from "../api/types/Environment.ts";
+import type { Environments } from "../api/types/Environments.ts";
 import type { GitRepository } from "../api/types/GitRepository.ts";
 import type { GitRepositoryInput } from "../api/types/GitRepositoryInput.ts";
 import { useAction } from "../api/useAction.ts";
@@ -16,45 +20,179 @@ import {
   useUnsavedChanges,
 } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
-import { useEnvironments, useRefresh } from "./queries.ts";
+import { Icon } from "../ui/Icon.tsx";
+import {
+  environmentName,
+  ENVIRONMENTS_PAGE,
+  pageOf,
+  REPOSITORY_PAGE,
+  versionName,
+} from "./environments.ts";
+import { VersionTile } from "./EnvironmentTile.tsx";
+import { profileQuery, useEnvironments, useRefresh, useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 
-export const ENVIRONMENTS_PAGE = "reglages/environnements";
-const REPOSITORY_PAGE = `${ENVIRONMENTS_PAGE}/depot`;
+/** For administrators only: the frame of the settings says so to the others. */
+export function WithEnvironments({ children }: { children: (all: Environments) => ReactNode }) {
+  const { tenant } = useTenant();
+  const environments = useEnvironments();
+  useNewOnes(environments.data);
+  if (!tenant.is_admin) return null;
+  if (environments.data) return children(environments.data);
+  return environments.error ? (
+    <LoadFailure error={environments.error} retry={() => void environments.refetch()} />
+  ) : (
+    <Loading />
+  );
+}
 
-/** Where the tenant works, and the git repository that keeps its settings. */
+/** A copy that has just opened is one more that the person may enter. */
+function useNewOnes(all: Environments | undefined) {
+  const profile = useQuery(profileQuery);
+  const { refetch } = profile;
+  const known = new Set(profile.data?.tenants.map(({ id }) => id));
+  const missing = all?.environments
+    .filter(({ id, open, member }) => open && member && !known.has(id))
+    .map(({ id }) => id)
+    .join();
+  useEffect(() => {
+    if (missing) void refetch();
+  }, [missing, refetch]);
+}
+
+/** Where the tenant works and tries its settings, and the git repository that keeps them. */
 export function EnvironmentsPage() {
   const texts = t.environments;
   usePageTitle(texts.title);
-  const { tenant } = useTenant();
-  const environments = useEnvironments();
-  // The frame of the settings says whom they are for.
-  if (!tenant.is_admin) return null;
-  if (environments.error) {
-    return <LoadFailure error={environments.error} retry={() => void environments.refetch()} />;
-  }
-  if (!environments.data) return <Loading />;
-  const { connection, version, repository } = environments.data;
+  const { production } = useTenant();
+  return (
+    <WithEnvironments>
+      {(all) => (
+        <>
+          <p className="muted intro">{texts.intro}</p>
+          <div className="environments">
+            <Branch one={all.environments[0]!} all={all} />
+          </div>
+          {production ? null : all.repository ? (
+            <Repository repository={all.repository} />
+          ) : (
+            <Missing />
+          )}
+        </>
+      )}
+    </WithEnvironments>
+  );
+}
+
+/** One, then the copies made from it. */
+function Branch({ one, all }: { one: Environment; all: Environments }) {
+  const shown = new Set(all.environments.map(({ id }) => id));
+  // The one that a copy was made from may be gone, or not be shown.
+  const under = all.environments.filter(({ production_id, source_id }) =>
+    production_id === null
+      ? false
+      : source_id && shown.has(source_id)
+        ? source_id === one.id
+        : one.production_id === null,
+  );
   return (
     <>
-      <section className="card row apart">
-        <span className="lines grow">
-          <strong>{texts.production}</strong>
-          <span className="muted">{texts.productionHelp(connection)}</span>
-        </span>
-        {version ? (
-          <span className="lines">
-            <strong>{texts.version(version.number, version.name ?? texts.firstVersion)}</strong>
-            <span className="muted">
-              {version.sent ? moment(version.created_at) : texts.waiting}
-            </span>
-          </span>
-        ) : (
-          <span className="muted">{texts.noVersion}</span>
-        )}
-      </section>
-      {repository ? <Repository repository={repository} /> : <Missing />}
+      <Card one={one} main={all.environments[0]!} />
+      {under.length > 0 && (
+        <ul>
+          {under.map((copy) => (
+            <li key={copy.id}>
+              <Branch one={copy} all={all} />
+            </li>
+          ))}
+        </ul>
+      )}
     </>
+  );
+}
+
+function Card({ one, main }: { one: Environment; main: Environment }) {
+  const texts = t.environments;
+  const { tenant, path } = useTenant();
+  if (one.failure) return <FailedCopy copy={one} />;
+  const { version } = one;
+  const content = (
+    <>
+      <VersionTile version={version} production={main} />
+      <span className="lines grow">
+        <strong>{environmentName(one)}</strong>
+        {one.open ? (
+          <span className="muted">{version ? versionName(version) : texts.noVersion}</span>
+        ) : (
+          <span className="muted">{t.core.beingCreated}</span>
+        )}
+        <span className="muted">
+          {version && !version.sent ? texts.waiting : texts.connectionOf(one.connection)}
+        </span>
+      </span>
+    </>
+  );
+  if (!one.open) {
+    return (
+      <output className="choice">
+        {content}
+        <span className="spinner" aria-hidden="true" />
+      </output>
+    );
+  }
+  const chip =
+    one.id === main.id
+      ? one.id === tenant.id && tenant.settings_locked && texts.settingsLocked
+      : version?.number === main.version?.number && texts.likeProduction;
+  return (
+    <Link className="choice" to={path(pageOf(one))}>
+      {content}
+      {chip && <span className="chip inactive">{chip}</span>}
+      <Icon name="right" />
+    </Link>
+  );
+}
+
+function FailedCopy({ copy }: { copy: Environment }) {
+  const { api, production } = useTenant();
+  // The settings may be changed again once given up.
+  const again = useRefreshAccess();
+  const retry = useAction({
+    mutationFn: () => api("POST", `/environments/${copy.id}/retry`),
+    onSettled: again,
+  });
+  const giveUp = useAction({
+    mutationFn: () => api("DELETE", `/environments/${copy.id}`),
+    onSettled: again,
+  });
+  return (
+    <div className="card stack tight failed">
+      <div className="lines" role="alert">
+        <strong>{copy.name}</strong>
+        <span>{t.core.creationFailed}</span>
+      </div>
+      <p>
+        {copy.failure === "unreachable" && `${t.core.serverSilent} `}
+        {t.core.creationFailedHelp}
+      </p>
+      <ErrorNote error={retry.error ?? giveUp.error} />
+      {!production && (
+        <div className="row">
+          <Button
+            primary
+            writes
+            busy={retry.isPending}
+            idle={giveUp.isPending}
+            onClick={() => retry.mutate()}
+          >
+            {t.common.retry}
+          </Button>
+          <Button busy={giveUp.isPending} idle={retry.isPending} onClick={() => giveUp.mutate()}>
+            {t.core.giveUp}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -115,16 +253,10 @@ function Repository({ repository }: { repository: GitRepository }) {
 }
 
 export function RepositoryPage() {
-  const { tenant } = useTenant();
-  const environments = useEnvironments();
   usePageTitle(t.environments.repository);
-  if (!tenant.is_admin) return null;
-  if (environments.data) return <Form repository={environments.data.repository} />;
-  return environments.error ? (
-    <LoadFailure error={environments.error} retry={() => void environments.refetch()} />
-  ) : (
-    <Loading />
-  );
+  const { path, production } = useTenant();
+  if (production) return <Navigate to={path(ENVIRONMENTS_PAGE)} replace />;
+  return <WithEnvironments>{({ repository }) => <Form repository={repository} />}</WithEnvironments>;
 }
 
 const CODE = { autoCapitalize: "none", autoComplete: "off", spellCheck: false };

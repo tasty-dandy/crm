@@ -13,6 +13,7 @@ import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
 import { accessQuery, profileQuery, signInPageQuery } from "./queries.ts";
 import { TenantSignIn } from "./SignIn.tsx";
 import { basePath, usePlace } from "./site.ts";
+import { CopyBand } from "./SettingsLock.tsx";
 import { SignOutButton } from "./SignOutButton.tsx";
 import { TenantSpaceNote } from "./SpaceNote.tsx";
 import { CurrentTenant, isAllowed, useTenant } from "./tenant.ts";
@@ -49,11 +50,12 @@ function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) 
     refetchInterval: LOOK,
   });
   const tenant = known && access.data;
+  const production = known?.production ?? null;
   const place = usePlace();
   const base = basePath(place, slug);
   const context = useMemo(
-    () => (user && tenant ? { user, tenant, base } : null),
-    [user, tenant, base],
+    () => (user && tenant ? { user, tenant, production, base } : null),
+    [user, tenant, production, base],
   );
   if (profile.error && !profile.data) {
     return (
@@ -101,7 +103,7 @@ function Shell({ modules }: { modules: ScreenModule[] }) {
 }
 
 function Frame({ modules }: { modules: ScreenModule[] }) {
-  const { tenant, user, path } = useTenant();
+  const { tenant, user, production, path } = useTenant();
   return (
     <div className="shell">
       <nav aria-label={t.core.mainMenu}>
@@ -113,7 +115,10 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
           <span aria-hidden="true" className="tile round small ink">
             {tenant.name.charAt(0).toUpperCase()}
           </span>
-          <span className="grow">{tenant.name}</span>
+          <span className="lines grow">
+            {production && <span className="muted">{production.name}</span>}
+            <span>{tenant.name}</span>
+          </span>
           <Icon name="down" />
         </GeneralLink>
         <div className="menu">
@@ -134,6 +139,7 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
         </div>
       </nav>
       <main>
+        <CopyBand />
         <TenantSpaceNote />
         <EntryBlocked value={tenant.space?.level === "blocked"}>
           <Modules value={modules}>

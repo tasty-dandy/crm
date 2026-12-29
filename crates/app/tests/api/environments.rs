@@ -32,7 +32,12 @@ async fn a_repository_is_linked_once_the_crm_can_write_there(pool: PgPool) {
 
     let shown = client.ok("GET", "/environments", Value::Null).await;
     assert_eq!(shown["repository"], Value::Null);
-    assert!(!shown["connection"].as_str().unwrap().is_empty());
+    assert!(
+        !shown["environments"][0]["connection"]
+            .as_str()
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(client.status("POST", CHECK, Value::Null).await, 404);
 
     let nobody = "http://127.0.0.1:1/crm".to_owned();
@@ -230,9 +235,9 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     let input = |url: &str| json!({ "url": url, "username": null, "key": KEY });
     norelia.ok("PUT", REPOSITORY, input(&url)).await;
     let shown = norelia.ok("GET", "/environments", Value::Null).await;
-    assert_eq!(shown["version"]["number"], 1);
-    assert_eq!(shown["version"]["name"], Value::Null);
-    assert_eq!(shown["version"]["sent"], true);
+    assert_eq!(shown["environments"][0]["version"]["number"], 1);
+    assert_eq!(shown["environments"][0]["version"]["name"], Value::Null);
+    assert_eq!(shown["environments"][0]["version"]["sent"], true);
     assert_eq!(shown["repository"]["problem"], Value::Null);
     git.git("norelia", &["fsck", "--strict"]).await;
     let log = git
@@ -323,8 +328,8 @@ async fn a_version_waits_until_the_repository_takes_it(pool: PgPool) {
     let linked = client.ok("PUT", REPOSITORY, input(&url)).await;
     assert_eq!(linked["problem"]["reason"], "repository_unreachable");
     let shown = client.ok("GET", "/environments", Value::Null).await;
-    assert_eq!(shown["version"]["number"], 1);
-    assert_eq!(shown["version"]["sent"], false);
+    assert_eq!(shown["environments"][0]["version"]["number"], 1);
+    assert_eq!(shown["environments"][0]["version"]["sent"], false);
     assert_eq!(git.git("first", &count).await, "0");
 
     *git.trouble.lock().unwrap() = Trouble::LostAnswer;
@@ -332,7 +337,7 @@ async fn a_version_waits_until_the_repository_takes_it(pool: PgPool) {
         let checked = client.ok("POST", CHECK, Value::Null).await;
         assert_eq!(checked["problem"], Value::Null);
         let shown = client.ok("GET", "/environments", Value::Null).await;
-        assert_eq!(shown["version"]["sent"], true);
+        assert_eq!(shown["environments"][0]["version"]["sent"], true);
         assert_eq!(git.git("first", &count).await, "1");
     }
 

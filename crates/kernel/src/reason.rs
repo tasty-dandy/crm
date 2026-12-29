@@ -180,4 +180,23 @@ pub enum Reason {
     RepositoryRejects,
     /// The key given for an address is not sent to another one.
     RepositoryKeyNeeded,
+
+    /// The tenant has copies: settings are tried there first.
+    SettingsLocked,
+    /// This is done in the production, not in its copies.
+    CopyRefuses,
+    /// Copies need versions, and those need a git repository.
+    NoRepository,
+    /// Nobody gave the customer account anything to make copies with.
+    NoCopyResources,
+    /// The customer account has as many copies as it may.
+    CopyLimitReached {
+        max: i32,
+    },
+    /// The copies of the customer account have no space left.
+    CopySpaceFull,
+    /// Another environment has it.
+    CopyNameTaken,
+    /// An access token is nobody: who would open the copy?
+    PersonExpected,
 }

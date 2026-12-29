@@ -22,6 +22,21 @@ function Role({ tenant }: { tenant: string }) {
   return <span className="muted">{error ? t.core.outOfReach : "\u00a0"}</span>;
 }
 
+const rootOf = (tenant: Tenant) => tenant.production ?? tenant;
+
+/** Each copy after the one that it is a copy of. */
+function withCopies(tenants: Tenant[]): Tenant[] {
+  const roots = new Map<string, Tenant[]>();
+  for (const tenant of tenants) {
+    const { id } = rootOf(tenant);
+    const group = roots.get(id) ?? [];
+    if (tenant.production) group.push(tenant);
+    else group.unshift(tenant);
+    roots.set(id, group);
+  }
+  return [...roots.values()].flat();
+}
+
 /** In bytes, for those that are known. */
 type Sizes = Map<string, number | null>;
 
@@ -37,7 +52,11 @@ function OpenTenant({ tenant, bytes }: { tenant: Tenant; bytes?: number | null }
       <LetterTile name={tenant.name} color={colorOf(tenant.id)} />
       <span className="lines grow">
         <strong>{tenant.name}</strong>
-        <Role tenant={tenant.id} />
+        {tenant.production ? (
+          <span className="muted">{t.environments.copyOfThis(tenant.production.name)}</span>
+        ) : (
+          <Role tenant={tenant.id} />
+        )}
       </span>
       {weight(bytes)}
       <Icon name="right" />
@@ -104,18 +123,18 @@ export function TenantList({
 }) {
   const its = customer && new Set(customer.tenants.map(({ id }) => id));
   const isShown = ({ id }: { id: string }) => !its || its.has(id);
-  const tenants = profile.tenants.filter(isShown);
+  const tenants = withCopies(profile.tenants.filter((tenant) => isShown(rootOf(tenant))));
   const creations = profile.creations.filter(isShown);
-  const mine = new Set([...tenants, ...creations].map(({ id }) => id));
+  const mine = new Set([...profile.tenants, ...creations].map(({ id }) => id));
   const closed = customer?.tenants.filter(({ id }) => !mine.has(id)) ?? [];
   const inProgress = creations.find((tenant) => !tenant.failure);
-  if (mine.size + closed.length === 0) return null;
+  if (tenants.length + creations.length + closed.length === 0) return null;
   return (
     <>
       <h2>{t.core.where}</h2>
       <ul className="stack tight">
         {tenants.map((tenant) => (
-          <li key={tenant.id}>
+          <li key={tenant.id} className={tenant.production ? "under" : undefined}>
             <OpenTenant tenant={tenant} bytes={sizes?.get(tenant.id)} />
           </li>
         ))}
@@ -141,14 +160,14 @@ export function Elsewhere({ profile }: { profile: Profile }) {
   const known = new Set(
     profile.customers?.flatMap((customer) => customer.tenants.map(({ id }) => id)),
   );
-  const tenants = profile.tenants.filter(({ id }) => !known.has(id));
+  const tenants = withCopies(profile.tenants.filter((tenant) => !known.has(rootOf(tenant).id)));
   if (tenants.length === 0) return null;
   return (
     <>
       <h2>{t.customers.mine.elsewhere}</h2>
       <ul className="stack tight">
         {tenants.map((tenant) => (
-          <li key={tenant.id}>
+          <li key={tenant.id} className={tenant.production ? "under" : undefined}>
             <OpenTenant tenant={tenant} />
           </li>
         ))}

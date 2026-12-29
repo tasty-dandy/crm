@@ -294,6 +294,7 @@ async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
         json!({
             "id": tenant.id, "name": "Tenant", "slug": "tenant",
             "providers": [{ "id": tenant.provider_id, "name": "Test" }], "by_email": false,
+            "production": null,
         })
     );
 

@@ -39,18 +39,34 @@ pub fn changes(tables: &[Table], before: &SettingsState, after: &SettingsState) 
     gone.chain(added).collect()
 }
 
+pub fn free_columns(table: &Table, settings: &SettingsState) -> Vec<String> {
+    let fields = extended(std::slice::from_ref(table), settings);
+    let free = |field: &Field| matches!(field.field_type, FieldType::Text | FieldType::Object);
+    let fields = fields.into_iter().map(|(_, field)| field).filter(free);
+    fields.filter_map(|field| field.column_name).collect()
+}
+
 /// Table, name and type of each column.
 fn columns(tables: &[Table], state: &SettingsState) -> Vec<(&'static str, String, String)> {
+    let column = |(table, field): (&'static str, Field)| {
+        let kind = crate::values::column_type(field.field_type, field.multiple);
+        Some((table, field.column_name?, kind))
+    };
+    let fields = extended(tables, state);
+    fields.into_iter().filter_map(column).collect()
+}
+
+/// The properties of these tables, with the name of the table.
+fn extended(tables: &[Table], state: &SettingsState) -> Vec<(&'static str, Field)> {
     let schemas: Vec<Schema> = read(state, "schemas.schemas");
     let fields: Vec<Field> = read(state, "schemas.fields");
-    let column = |field: Field| {
+    let owned = |field: Field| {
         let schema = schemas.iter().find(|schema| schema.id == field.schema_id)?;
         let target = schema.target.as_deref()?;
         let table = tables.iter().find(|table| table.target == target)?;
-        let kind = crate::values::column_type(field.field_type, field.multiple);
-        Some((table.name, field.column_name?, kind))
+        Some((table.name, field))
     };
-    fields.into_iter().filter_map(column).collect()
+    fields.into_iter().filter_map(owned).collect()
 }
 
 fn read<T: for<'a> Deserialize<'a>>(state: &SettingsState, table: &str) -> Vec<T> {

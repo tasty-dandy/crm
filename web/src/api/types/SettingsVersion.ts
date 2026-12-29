@@ -2,7 +2,8 @@
 
 export type SettingsVersion = { number: number, 
 /**
- * `None` for the first one: the settings when the repository was linked.
+ * `None` for those taken as they were in the production: when the
+ * repository was linked, then when the first copy was made.
  */
 name: string | null, created_at: string, 
 /**

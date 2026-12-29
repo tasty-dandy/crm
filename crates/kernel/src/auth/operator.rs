@@ -32,6 +32,7 @@ pub async fn create_tenant(
         culture,
         founder: None,
         customer: None,
+        copy: None,
     };
     creation.run(db).await
 }
@@ -57,6 +58,7 @@ pub async fn set_slug(db: &Db, tenant_id: Uuid, slug: &str) -> Result<()> {
 pub(super) fn slug_error(error: sqlx::Error) -> Error {
     match error.as_database_error().and_then(|e| e.constraint()) {
         Some("tenants_slug_key") => Error::conflict(Reason::SlugTaken { free: None }).on("slug"),
+        Some("tenants_copy_name_key") => Error::invalid(Reason::CopyNameTaken).on("name"),
         Some("tenants_slug_reserved") => Error::invalid(Reason::SlugReserved).on("slug"),
         Some("tenants_slug_format") => Error::invalid(Reason::SlugFormat).on("slug"),
         _ => error.into(),

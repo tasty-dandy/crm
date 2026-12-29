@@ -8,6 +8,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -15,9 +16,9 @@ use super::access::check_access;
 use super::client_address::ClientAddress;
 use super::oidc::{Failure, Identity, Oidc, Provider};
 use super::sign_in::{
-    Account, Invitation, Joining, NewIdentity, NewSession, Services, SignedIn, User,
-    account_exists, find_by_email, find_invitation, insert_identity, join, open_session,
-    sign_in_with_password,
+    Account, Invitation, Joining, NewIdentity, NewSession, PRODUCTION, Production, Services,
+    SignedIn, User, account_exists, find_by_email, find_invitation, insert_identity, join,
+    open_session, sign_in_with_password,
 };
 use super::sign_up::count;
 use super::{Context, Permission, hash_secret, new_secret, objects, providers, site};
@@ -45,6 +46,9 @@ pub struct SignInPage {
     id: Uuid,
     name: String,
     slug: String,
+    /// The one that it is a copy of, if it is one. Those who only use a
+    /// provider sign in there.
+    production: Option<Production>,
     providers: Vec<ProviderView>,
     /// An e-mail address may be enough to tell which one someone uses.
     by_email: bool,
@@ -60,18 +64,23 @@ pub async fn sign_in_page(
 
 /// A former slug also finds the tenant: the answer bears the current one.
 pub async fn find_sign_in_page(db: &Db, oidc: &Oidc, slug: &str) -> Result<SignInPage> {
-    let (id, name, slug): (Uuid, String, String) = sqlx::query_as(
-        "SELECT id, name, slug FROM system.tenants
-             WHERE slug = lower($1) AND state = 'open'
+    let query = format!(
+        "SELECT t.id, t.name, t.slug, {PRODUCTION} FROM system.tenants t
+         WHERE t.state = 'open' AND t.id IN (
+             SELECT id FROM system.tenants WHERE slug = lower($1)
              UNION ALL
-             SELECT t.id, t.name, t.slug
-             FROM system.former_slugs f JOIN system.tenants t ON t.id = f.tenant_id
-             WHERE f.slug = lower($1) AND t.state = 'open'",
-    )
-    .bind(slug)
-    .fetch_optional(db.system())
-    .await?
-    .ok_or(Error::NotFound)?;
+             SELECT tenant_id FROM system.former_slugs WHERE slug = lower($1))"
+    );
+    let (id, name, slug, production): (
+        Uuid,
+        String,
+        String,
+        Option<sqlx::types::Json<Production>>,
+    ) = sqlx::query_as(AssertSqlSafe(query))
+        .bind(slug)
+        .fetch_optional(db.system())
+        .await?
+        .ok_or(Error::NotFound)?;
     let mut providers = Vec::new();
     let mut by_email = false;
     if oidc.service().is_ok() {
@@ -91,6 +100,7 @@ pub async fn find_sign_in_page(db: &Db, oidc: &Oidc, slug: &str) -> Result<SignI
         id,
         name,
         slug,
+        production: production.map(|production| production.0),
         providers,
         by_email,
     })
@@ -231,7 +241,9 @@ pub async fn link(
     signed_in: SignedIn,
     Json(input): Json<LinkInput>,
 ) -> Result<Json<StartedFlow>> {
-    signed_in.check_tenant(input.tenant_id)?;
+    signed_in
+        .check_tenant(&services.db, input.tenant_id)
+        .await?;
     let user_id = signed_in.user.id;
     check_access(&services.db, input.tenant_id, user_id).await?;
     let provider = (input.tenant_id, input.provider_id);

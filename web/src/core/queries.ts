@@ -77,6 +77,8 @@ export function useEnvironments() {
   return useQuery({
     queryKey: [tenant.id, "environments"],
     queryFn: () => api<Environments>("GET", "/environments"),
+    refetchInterval: ({ state: { data } }) =>
+      data?.environments.some(({ open, failure }) => !open && !failure) ? 2_000 : false,
     enabled: tenant.is_admin,
   });
 }
@@ -97,4 +99,16 @@ export function useRefresh() {
   const { tenant } = useTenant();
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey: [tenant.id] });
+}
+
+/** The same, with what the person may do: the first copy locks the settings. */
+export function useRefreshAccess() {
+  const { tenant } = useTenant();
+  const queryClient = useQueryClient();
+  const refresh = useRefresh();
+  return () =>
+    Promise.all([
+      refresh(),
+      queryClient.invalidateQueries({ queryKey: accessQuery(tenant.id).queryKey }),
+    ]);
 }

@@ -16,7 +16,9 @@ mod store;
 use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
-use crm_kernel::{Assignment, Db, Migration, Module, Permission, SettingsTable};
+use crm_kernel::{
+    Assignment, CopiedTable, Db, Mask, Migration, Module, Permission, SettingsState, SettingsTable,
+};
 use crm_schemas::{Table, TypeList, type_events};
 
 pub use model::{Account, Status};
@@ -140,6 +142,21 @@ pub const TABLE: Table = Table {
     name: "accounts.accounts",
 };
 
+/// The accounts that a copy of a tenant has: the latest ones, never without
+/// those they belong to. Gives their ids.
+///
+/// Whole groups are taken one after the other, each account after its parent:
+/// wherever the list is cut, the parents of those taken are there.
+pub const COPIED: &str = "\
+    WITH RECURSIVE tree (id, path) AS (
+        SELECT a.id, ARRAY[-extract(epoch FROM a.created_at)]
+        FROM accounts.accounts a WHERE a.parent_id IS NULL
+        UNION ALL
+        SELECT a.id, t.path || -extract(epoch FROM a.created_at)
+        FROM accounts.accounts a JOIN tree t ON a.parent_id = t.id
+    )
+    SELECT id FROM (SELECT id FROM tree ORDER BY path, id LIMIT 1000) chosen";
+
 pub struct Accounts;
 
 const SETTINGS: [SettingsTable; 2] = [
@@ -170,6 +187,10 @@ impl Module for Accounts {
                 version: 3,
                 sql: include_str!("../migrations/0003_deferrable.sql"),
             },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_settings_lock.sql"),
+            },
         ]
     }
 
@@ -192,6 +213,16 @@ impl Module for Accounts {
 
     fn settings(&self) -> &'static [SettingsTable] {
         &SETTINGS
+    }
+
+    /// Nobody is in charge there: the copy has its own members.
+    fn copied(&self, _: &SettingsState) -> Vec<CopiedTable> {
+        vec![
+            CopiedTable::new("accounts.accounts")
+                .only(format!("accounts.accounts.id IN ({COPIED})"))
+                .mask(Mask::Empty("assigned_user_id".to_owned())),
+            CopiedTable::new("accounts.addresses"),
+        ]
     }
 
     fn routes(&self) -> Router<Db> {

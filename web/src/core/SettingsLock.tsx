@@ -1,0 +1,35 @@
+import { Link } from "react-router";
+import { t } from "../i18n/index.ts";
+import { LockNote } from "../ui/controls.tsx";
+import { ENVIRONMENTS_PAGE } from "./environments.ts";
+import { useTenant } from "./tenant.ts";
+
+/** Whether the settings kept in versions cannot be changed here, whatever the rights. */
+export const useSettingsLock = () => useTenant().tenant.settings_locked;
+
+/** Tells why, and where they can be. */
+export function SettingsLockNote() {
+  const { tenant, path, production } = useTenant();
+  const texts = t.environments;
+  if (!tenant.settings_locked) return null;
+  return (
+    <LockNote title={`${texts.settingsLocked}.`}>
+      {production ? texts.lockedInCopy : texts.lockedInProduction}{" "}
+      {tenant.is_admin && <Link to={path(ENVIRONMENTS_PAGE)}>{texts.seeEnvironments}</Link>}
+    </LockNote>
+  );
+}
+
+/** Told on every page of a copy: nobody takes it for the place where people work. */
+export function CopyBand() {
+  const { tenant, production } = useTenant();
+  if (!production) return null;
+  return (
+    <p className="banner copy">
+      <span>
+        <strong>{t.environments.copyBand(tenant.name, production.name)}</strong>{" "}
+        {t.environments.copyBandHelp}
+      </span>
+    </p>
+  );
+}

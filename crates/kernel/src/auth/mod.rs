@@ -32,6 +32,7 @@ pub use access::{Context, Permission};
 pub use client_address::{ClientAddress, with_client_address};
 pub use members::is_active_member;
 pub(crate) use members::routes as member_routes;
+pub(crate) use new_tenant::{Copy, Creation, Failure, abandon, retry, see_to_it};
 pub use new_tenant::{NewTenant, finish_creations, keep_finishing_creations};
 pub(crate) use objects::OBJECTS;
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
@@ -40,10 +41,12 @@ pub use operator::{
     set_crm_administrator, set_slug,
 };
 pub(crate) use providers::routes as provider_routes;
+pub(crate) use servers::{probe, sizes_by_server};
 pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;
 pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};
+pub(crate) use space::{Share, SpaceLevel, use_of};
 pub use space::{keep_measuring, measure_tenants};
 
 use sha2::{Digest, Sha256};

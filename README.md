@@ -190,13 +190,20 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 
 | Appel | Effet |
 |---|---|
-| `GET /api/environments` | Connexion et version de la production, et dépôt git (`null` s'il n'y en a pas) |
+| `GET /api/environments` | La production puis ses copies, les versions de la plus récente à la plus ancienne, et le dépôt git (`null` s'il n'y en a pas) |
+| `POST /api/environments` | Créer une copie : `name`, `source_id` (l'environnement copié) et `server_id` |
+| `GET /api/environments/copies` | Ce qui reste pour créer une copie, les serveurs possibles, et `refusal` s'il manque quelque chose |
+| `POST /api/environments/{id}/retry`, `DELETE /api/environments/{id}` | Reprendre ou abandonner une copie dont la création a échoué |
 | `PUT /api/environments/repository` | Relier un dépôt ou changer sa clé : `url`, `username`, `key`. Rien n'est gardé si le CRM ne peut pas y écrire |
 | `POST /api/environments/repository/check` | Vérifier de nouveau, et envoyer les versions en attente. `problem` dit ce qui ne va pas |
 
 - **Le CRM parle à git en `https`**, sans programme à installer. Il n'écrit que sur la branche `crm` et les étiquettes `v1`, `v2`… Un dépôt qui en a déjà, écrites par un autre, est refusé.
 - **Une version** contient les réglages (`settings/`, un fichier par table), la forme de tables qu'il lui faut (`crm.json`) et un fichier SQL qui y mène depuis la version précédente (`supabase/migrations/`). Jamais de fiche, de personne ni de secret. Relier un dépôt enregistre la première, `v1`.
 - **Les versions sont d'abord dans la base système.** Ce qui sera appliqué vient de là, jamais de git. Si l'envoi échoue, la version attend (`sent: false`) et « Vérifier » la renvoie. Si quelqu'un a changé la branche ou une étiquette, le CRM le dit et n'écrit plus rien.
+- **Une copie est une entreprise à part**, avec sa base et son adresse. Seule la personne qui l'a créée y entre au départ. Elle ne se crée que depuis la production.
+- **Deux programmes la remplissent** : [Supabase](https://github.com/supabase/cli) applique les versions des réglages, [Greenmask](https://github.com/GreenmaskIO/greenmask) copie les comptes et masque les contacts. Le CRM n'écrit que leur configuration (`crates/kernel/src/environments/tools.rs`). Chaque module dit dans `copied()` quelles tables copier, et ce qu'il faut masquer : une nouvelle colonne qui contient des données personnelles s'y ajoute.
+- **Ce qui est copié** : 1 000 comptes au plus, avec leurs comptes parents, et leurs contacts masqués. Ni l'historique, ni les évènements, ni les membres, ni les services de connexion.
+- **Les réglages sont verrouillés dès la première copie**, pour toujours en production. La base elle-même refuse de les modifier (`kernel.settings_lock`) : une nouvelle table de réglages a besoin du même déclencheur.
 - **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes à créer ou à retirer. Leurs clés étrangères doivent être `DEFERRABLE`.
 - **La clé** est chiffrée avec `CRM_SECRET_KEY`, jamais relue, et ne part jamais vers une autre adresse que celle pour laquelle elle a été donnée.
 - **L'adresse** suit les mêmes règles que celle d'un service de connexion : publique seulement, sauf avec `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true`.
@@ -410,4 +417,4 @@ cargo test --workspace
 cargo build && (cd web && npx playwright install chromium && npm run e2e)
 ```
 
-`DATABASE_URL` doit être défini. Chaque test Rust crée sa propre base système temporaire ; les bases de ses entreprises sont supprimées au lancement suivant. La dernière commande essaie les écrans dans un navigateur, avec le vrai programme et une base `crm_e2e` recréée à chaque fois ; elle utilise `psql`.
+`DATABASE_URL` doit être défini. Chaque test Rust crée sa propre base système temporaire ; les bases de ses entreprises sont supprimées au lancement suivant. La dernière commande essaie les écrans dans un navigateur, avec le vrai programme et une base `crm_e2e` recréée à chaque fois ; elle utilise `psql`. Les copies d'environnement ont besoin de `supabase` et `greenmask`, que `docker/tools.sh /usr/local/bin` installe, et des programmes `pg_dump` et `pg_restore`, au moins aussi récents que le serveur.

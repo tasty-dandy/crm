@@ -33,19 +33,20 @@ pub async fn mark(system: &PgPool, tenant_id: Uuid) -> Result<String> {
     )
 }
 
-/// A name for the database of a tenant, that no other tenant has on the server
+/// A name for the database of a tenant, made from its own, that no other tenant has on the server
 /// and that is not among those `taken`.
 pub async fn free_name(
     tx: &mut SystemTx,
     server_id: Uuid,
     name: &str,
+    ending: &str,
     taken: &[String],
 ) -> Result<String> {
     // Two tenants created at once do not choose the same.
     lock_names(tx).await?;
     Ok(sqlx::query_scalar(
         "SELECT candidate FROM (
-             SELECT i, CASE WHEN plain ~ '^[a-z]' THEN '' ELSE 'crm_' END || plain || '_production'
+             SELECT i, CASE WHEN plain ~ '^[a-z]' THEN '' ELSE 'crm_' END || plain || $4
                        || CASE WHEN i > 1 THEN '_' || i ELSE '' END AS candidate
              FROM replace(system.plain_name($1), '-', '_') plain, generate_series(1, 100000) i
          ) candidates
@@ -57,6 +58,7 @@ pub async fn free_name(
     .bind(name)
     .bind(server_id)
     .bind(taken)
+    .bind(ending)
     .fetch_one(tx.conn())
     .await?)
 }

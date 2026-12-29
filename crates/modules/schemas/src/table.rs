@@ -1,12 +1,12 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Names;
 use crm_kernel::events::{BoxFuture, Column, Properties};
-use crm_kernel::{Result, TenantTx};
+use crm_kernel::{Result, SettingsState, TenantTx};
 use serde::Serialize;
 use std::collections::HashMap;
 use ts_rs::TS;
 
-use crate::store;
+use crate::{store, structure};
 
 /// A type of record that tenants can extend with their own properties.
 #[derive(Debug, Serialize, TS)]
@@ -31,6 +31,12 @@ impl Table {
             target: self.target,
             columns,
         }
+    }
+
+    /// Columns of the properties where anything can be written: nobody knows
+    /// what they say of someone.
+    pub fn free_columns(&self, settings: &SettingsState) -> Vec<String> {
+        structure::free_columns(self, settings)
     }
 }
 

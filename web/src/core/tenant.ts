@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { request } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
+import type { Production } from "../api/types/Production.ts";
 import type { Role } from "../api/types/Role.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import type { User } from "../api/types/User.ts";
@@ -10,6 +11,8 @@ import { t } from "../i18n/index.ts";
 export interface TenantContext {
   tenant: TenantAccess;
   user: User;
+  /** The tenant that this one is a copy of, if it is one. */
+  production: Production | null;
   /** Start of its paths: empty at its own address. */
   base: string;
 }
@@ -36,14 +39,17 @@ export function isAllowed(tenant: TenantAccess, permission: string) {
 export function useTenant() {
   const context = useContext(CurrentTenant);
   if (!context) throw new Error("useTenant is only available inside a tenant");
-  const { tenant, user, base } = context;
+  const { tenant, user, production, base } = context;
   const queryClient = useQueryClient();
   async function api<T>(method: string, path: string, body?: unknown) {
     try {
       return await request<T>(method, path, { body, tenant: tenant.id });
     } catch (error) {
-      // The space was filled meanwhile: every screen must tell it.
-      if (error instanceof ApiError && error.reason?.reason === "entry_blocked") {
+      // Blocked meanwhile: every screen must tell it.
+      if (
+        error instanceof ApiError &&
+        ["entry_blocked", "settings_locked"].includes(error.reason?.reason ?? "")
+      ) {
         void queryClient.invalidateQueries({ queryKey: ["access", tenant.id] });
       }
       throw error;
@@ -52,6 +58,7 @@ export function useTenant() {
   return {
     tenant,
     user,
+    production,
     can: (permission: string) => isAllowed(tenant, permission),
     path: (path: string) => `${base}/${path}`,
     api,

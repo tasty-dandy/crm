@@ -87,6 +87,16 @@ impl Context {
         }
     }
 
+    /// The same person or program, with every right in another tenant.
+    pub(crate) fn of(&self, tenant_id: Uuid) -> Self {
+        Self::unrestricted(tenant_id, self.actor.clone())
+    }
+
+    /// `None` for an access token.
+    pub(crate) fn user_id(&self) -> Option<Uuid> {
+        self.actor.strip_prefix("user:")?.parse().ok()
+    }
+
     pub fn allows(&self, permission: Permission) -> bool {
         match (&self.access, permission) {
             (Access::Everything, _) | (_, Permission::Member) => true,
@@ -187,8 +197,8 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
     .ok_or(Error::Unauthorized)?;
     let tenant_id =
         tenant_id.ok_or_else(|| Error::invalid(Reason::MissingTenant).on("X-Tenant"))?;
-    check_session_tenant(only, tenant_id)?;
     drop(tx);
+    check_session_tenant(db, only, tenant_id).await?;
     check_access(db, tenant_id, user_id).await?;
 
     let mut tx = begin_reading(db, tenant_id).await?;
