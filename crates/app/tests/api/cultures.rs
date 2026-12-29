@@ -130,7 +130,7 @@ async fn names_exist_in_the_reference_language_at_least(pool: PgPool) {
     let taken = json!({ "labels": { "en": "Registered office", "fr": "siege" } });
     assert_eq!(
         refused(types, taken).await,
-        json!(["labels.fr", "type_exists"])
+        json!(["labels.fr", "value_exists"])
     );
     let elsewhere = json!({ "labels": { "en": "Siège" } });
     ada.ok("POST", types, elsewhere).await;
@@ -144,28 +144,36 @@ async fn names_exist_in_the_reference_language_at_least(pool: PgPool) {
         refused(&fields, column).await,
         json!(["labels.fr", "column_exists"])
     );
-    let duplicate = json!([
-        { "value": "s", "labels": { "en": "Small", "fr": "Petite" } },
-        { "value": "m", "labels": { "en": "Medium", "fr": "Petite" } },
-    ]);
-    let size = json!({ "key": "size", "type": "choice", "labels": { "en": "Size" }, "options": duplicate });
+    // Nor two values of a list, whatever the language.
+    let size = json!({ "key": "size", "type": "list", "labels": { "en": "Size" },
+                       "new_list": { "labels": { "en": "Sizes", "fr": "Tailles" } } });
+    ada.ok("POST", &fields, size).await;
+    let values = "/schemas/lists/sizes/values";
+    let small = json!({ "labels": { "en": "Small", "fr": "Petite" } });
+    let small = ada.ok("POST", values, small).await;
+    assert_eq!(small[0]["key"], "small");
+    let medium = json!({ "labels": { "en": "Medium", "fr": "petite" } });
     assert_eq!(
-        refused(&fields, size).await,
-        json!(["options[1]", "duplicate_option"])
+        refused(values, medium).await,
+        json!(["labels.fr", "value_exists"])
+    );
+    let again = json!({ "key": "other", "type": "list", "labels": { "en": "Other" },
+                        "new_list": { "labels": { "en": "Dimensions", "fr": "tailles" } } });
+    assert_eq!(
+        refused(&fields, again).await,
+        json!(["new_list.labels.fr", "list_exists"])
     );
 
-    // A choice changes its name, not its value.
-    let named = |name: &str| json!([{ "value": "s", "labels": { "en": name } }]);
-    let size = json!({ "key": "size", "type": "choice", "labels": { "en": "Size" }, "options": named("Small") });
-    let size = ada.ok("POST", &fields, size).await;
+    // A value changes its name, not its key.
     let account = |value: &str| json!({ "name": "ACME", "status": "prospect", "extended": { "size": value } });
-    let created = ada.ok("POST", "/accounts", account("s")).await;
+    let created = ada.ok("POST", "/accounts", account("small")).await;
     assert_eq!(ada.status("POST", "/accounts", account("Small")).await, 422);
-    let renamed = json!({ "labels": { "en": "Size" }, "multiple": false, "required": false, "position": 0, "options": named("Tiny") });
-    let path = format!("{fields}/{}", size["id"].as_str().unwrap());
+    let path = format!("{values}/{}", small[0]["id"].as_str().unwrap());
+    let renamed = json!({ "labels": { "en": "Tiny" } });
     let renamed = ada.ok("PUT", &path, renamed).await;
-    assert_eq!(renamed["options"], named("Tiny"));
+    assert_eq!(renamed[0]["labels"], json!({ "en": "Tiny" }));
+    assert_eq!(renamed[0]["key"], "small");
     let path = format!("/accounts/{}", created["id"].as_str().unwrap());
     let read = ada.ok("GET", &path, Value::Null).await;
-    assert_eq!(read["extended"]["size"], "s");
+    assert_eq!(read["extended"]["size"], "small");
 }

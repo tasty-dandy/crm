@@ -1,6 +1,6 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "./schema.ts";
 import { isObject, nestedFields, type Values, valueText } from "./values.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
@@ -8,7 +8,7 @@ import { named } from "../../i18n/names.ts";
 interface Props {
   fields: Field[];
   values: Values;
-  schemas: SchemaDetail[];
+  schemas: ExtendedSchema[];
 }
 
 /** The properties of a record. Archived ones only show if they have a value. */
@@ -36,7 +36,7 @@ function Value({
 }: {
   field: Field;
   value: JsonValue | undefined;
-  schemas: SchemaDetail[];
+  schemas: ExtendedSchema[];
 }) {
   if (value === undefined || value === null) return <span className="plain muted">{t.common.notFilled}</span>;
   if (field.type !== "object") return <span className="pre">{valueText(field, value, schemas)}</span>;

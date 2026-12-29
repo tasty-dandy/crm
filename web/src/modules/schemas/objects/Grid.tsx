@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ApiError } from "../../../api/error.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
+import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
 import { languagesOf } from "../../../core/NameInputs.tsx";
 import { SettingsLockText } from "../../../core/SettingsLock.tsx";
@@ -15,6 +16,7 @@ import {
   type Value,
 } from "../../../property-grid/index.ts";
 import { Button, Dialog, ErrorNote, LOCK_NOTE } from "../../../ui/controls.tsx";
+import { isOwn } from "./ownLists.ts";
 
 type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice"> & {
   /** Why nothing can be changed. */
@@ -60,9 +62,14 @@ export function useFieldLock(): ReactNode {
   return tenant.settings_locked && <SettingsLockText />;
 }
 
-/** The same for the lists, which only administrators change. */
-export function useListLock(): ReactNode {
+/**
+ * The same for the lists. Only administrators change those of the CRM, and whoever changes the
+ * fields changes those that come with them.
+ */
+export function useListLock(table: StructureTable): ReactNode {
   const { tenant } = useTenant();
+  const fieldLock = useFieldLock();
+  if (isOwn(table)) return fieldLock;
   if (!tenant.is_admin) return <ReadOnly>{t.core.settingsLocked(tenant.name)}</ReadOnly>;
   return tenant.settings_locked && <SettingsLockText />;
 }
@@ -131,8 +138,7 @@ export function errorsOf(error: unknown, properties: Property[]): Record<string,
 /** What it refuses, when it is about none of them. */
 export function OtherError({ error, properties }: { error: unknown; properties: Property[] }) {
   const field = error instanceof ApiError ? error.field : null;
-  const told =
-    field && properties.some(({ key }) => key === field || (key === "options" && field.startsWith(key)));
+  const told = field && properties.some(({ key }) => key === field);
   return told ? null : <ErrorNote error={error} />;
 }
 

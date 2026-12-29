@@ -11,8 +11,10 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::EventType;
 use crm_kernel::http::{Json, Path};
 use crm_kernel::text::{normalized_email, required};
-use crm_kernel::{Context, Db, Error, Result, TenantTx, events, history};
-use crm_schemas::{TypeList, type_events};
+use crm_kernel::{
+    Context, Db, Error, Held, Removal, Result, SettingsState, TenantTx, events, history,
+};
+use crm_schemas::{ValueList, value_events};
 use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
 use ts_rs::TS;
@@ -30,7 +32,7 @@ pub struct Channel {
     added: EventType,
     updated: EventType,
     removed: EventType,
-    pub types: TypeList,
+    pub types: ValueList,
     clean: fn(String) -> Result<String>,
 }
 
@@ -40,10 +42,11 @@ pub static EMAILS: Channel = Channel {
     added: objects::EMAIL_ADDED,
     updated: objects::EMAIL_UPDATED,
     removed: objects::EMAIL_REMOVED,
-    types: TypeList {
+    types: ValueList {
         list: "contacts.email_types",
-        used_by: "contacts.emails",
-        events: type_events!("email_type"),
+        column: "kind",
+        never_empty: true,
+        events: value_events!("email_type"),
         read: READ,
     },
     clean: |value| {
@@ -58,10 +61,11 @@ pub static PHONES: Channel = Channel {
     added: objects::PHONE_ADDED,
     updated: objects::PHONE_UPDATED,
     removed: objects::PHONE_REMOVED,
-    types: TypeList {
+    types: ValueList {
         list: "contacts.phone_types",
-        used_by: "contacts.phones",
-        events: type_events!("phone_type"),
+        column: "kind",
+        never_empty: true,
+        events: value_events!("phone_type"),
         read: READ,
     },
     clean: |value| required("value", value),
@@ -98,6 +102,18 @@ impl Channel {
             .route("/", post(add))
             .route("/{reach_id}", put(update).delete(remove))
             .layer(Extension(self))
+    }
+
+    /// The types that go away with a change of the settings.
+    pub fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+        let table = self.table;
+        self.types.removals(
+            Held::Part,
+            |key| format!("SELECT count(DISTINCT contact_id) FROM {table} WHERE kind = {key}"),
+            |key| format!("DELETE FROM {table} WHERE kind = {key};"),
+            before,
+            after,
+        )
     }
 
     /// Those of some contacts, in the order of the types.

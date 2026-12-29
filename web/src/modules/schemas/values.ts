@@ -1,10 +1,12 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "./schema.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { t } from "../../i18n/index.ts";
-import { choiceName, named } from "../../i18n/names.ts";
+import { named } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
+import type { ValueList } from "../../api/types/ValueList.ts";
+import { pathName } from "./valueTree.ts";
 import { readNumber, typedNumber } from "./numbers.ts";
 
 /** What is being typed for a value: text, even for a number or a date. */
@@ -22,23 +24,23 @@ export function activeOnly(fields: Field[]): Field[] {
   return fields.filter((field) => !field.archived_at);
 }
 
-export function activeFields(schema: SchemaDetail | undefined): Field[] {
+export function activeFields(schema: ExtendedSchema | undefined): Field[] {
   return activeOnly(schema?.fields ?? []);
 }
 
 /** Fields of the structure a property is made of, archived ones included. */
-export function nestedFields(field: Field, schemas: SchemaDetail[]): Field[] {
+export function nestedFields(field: Field, schemas: ExtendedSchema[]): Field[] {
   return schemas.find((schema) => schema.id === field.nested_schema_id)?.fields ?? [];
 }
 
-export function draftOf(field: Field, value: JsonValue | undefined, schemas: SchemaDetail[]): Draft {
+export function draftOf(field: Field, value: JsonValue | undefined, schemas: ExtendedSchema[]): Draft {
   if (field.multiple) {
     return Array.isArray(value) ? value.map((item) => draftOne(field, item, schemas)) : [];
   }
   return draftOne(field, value, schemas);
 }
 
-export function draftOne(field: Field, value: JsonValue | undefined, schemas: SchemaDetail[]): Draft {
+export function draftOne(field: Field, value: JsonValue | undefined, schemas: ExtendedSchema[]): Draft {
   if (field.type === "object") {
     return draftsOf(nestedFields(field, schemas), isObject(value) ? value : {}, schemas);
   }
@@ -46,17 +48,32 @@ export function draftOne(field: Field, value: JsonValue | undefined, schemas: Sc
   return field.type === "number" ? typedNumber(Number(value)) : String(value);
 }
 
-export function draftsOf(fields: Field[], values: Values, schemas: SchemaDetail[]): DraftObject {
+export function draftsOf(fields: Field[], values: Values, schemas: ExtendedSchema[]): DraftObject {
   return Object.fromEntries(
     fields.map((field) => [field.key, draftOf(field, values[field.key], schemas)]),
   );
+}
+
+/** The list of a property, once it is read. */
+export function listOf(field: Field, schemas: ExtendedSchema[]): ValueList | undefined {
+  const schema = schemas.find(({ id }) => id === field.schema_id);
+  return schema?.lists.find(({ key }) => key === field.list);
+}
+
+/** Name of a value of the list, even if it was withdrawn since. */
+function listText(field: Field, value: string, schemas: ExtendedSchema[]): string {
+  const list = listOf(field, schemas);
+  const current = list?.values.find(({ key }) => key === value);
+  if (list && current) return pathName(list.values, current.id);
+  const former = list?.former.find(({ key }) => key === value);
+  return former ? named(former.labels) : value;
 }
 
 /** The value typed, or nothing if it was left empty. */
 export function valueOf(
   field: Field,
   draft: Draft | undefined,
-  schemas: SchemaDetail[],
+  schemas: ExtendedSchema[],
 ): JsonValue | undefined {
   if (field.multiple) {
     if (!Array.isArray(draft) || draft.length === 0) return undefined;
@@ -69,7 +86,7 @@ export function valueOf(
 function valueOfOne(
   field: Field,
   draft: Draft | undefined,
-  schemas: SchemaDetail[],
+  schemas: ExtendedSchema[],
 ): JsonValue | undefined {
   if (field.type === "object") {
     if (typeof draft !== "object" || Array.isArray(draft)) return undefined;
@@ -90,7 +107,7 @@ function valueOfOne(
 export function valuesOf(
   fields: Field[],
   drafts: DraftObject,
-  schemas: SchemaDetail[],
+  schemas: ExtendedSchema[],
 ): { [key: string]: JsonValue } {
   const values: { [key: string]: JsonValue } = {};
   for (const field of fields) {
@@ -101,7 +118,7 @@ export function valuesOf(
 }
 
 /** A value on one line. */
-export function valueText(field: Field, value: JsonValue, schemas: SchemaDetail[]): string {
+export function valueText(field: Field, value: JsonValue, schemas: ExtendedSchema[]): string {
   if (Array.isArray(value)) {
     return field.type === "object"
       ? t.records.items(value.length)
@@ -118,6 +135,6 @@ export function valueText(field: Field, value: JsonValue, schemas: SchemaDetail[
   if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
   if (typeof value === "number") return number(value);
   if (field.type === "date" && typeof value === "string") return calendarDate(value);
-  if (field.type === "choice") return choiceName(field.options, String(value));
+  if (field.type === "list") return listText(field, String(value), schemas);
   return String(value);
 }

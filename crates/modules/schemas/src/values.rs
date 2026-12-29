@@ -126,7 +126,14 @@ impl Table {
             .bind(id)
             .bind(Json(extended))
             .execute(tx.conn())
-            .await?;
+            .await
+            // Someone has just deleted a value of a list.
+            .map_err(|error| match error.as_database_error() {
+                Some(cause) if cause.is_foreign_key_violation() => {
+                    Error::invalid(Reason::UnknownValue).on("extended")
+                }
+                _ => error.into(),
+            })?;
         Ok(())
     }
 }

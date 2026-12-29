@@ -6,10 +6,10 @@ use serde_json::Map;
 use uuid::Uuid;
 
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
-use crate::{ADDRESS_TYPES, Reason, Status, TABLE, industries, objects};
+use crate::{ADDRESS_TYPES, INDUSTRIES, Reason, Status, TABLE, objects};
 
 /// Columns of an [`Account`]. Never `*`: tenants add columns to the table.
-const COLUMNS: &str = "id, name, status, registration_number, vat_number, website, industry_id,
+const COLUMNS: &str = "id, name, status, registration_number, vat_number, website, industry,
     parent_id, assigned_user_id, version, created_at, updated_at, archived_at";
 
 /// Reads an account of the current tenant, archived or not.
@@ -41,7 +41,7 @@ pub struct Filter {
     pub status: Option<Status>,
     pub assigned_user_id: Option<Uuid>,
     /// With those below it.
-    pub industry_id: Option<Uuid>,
+    pub industry: Option<String>,
     pub archived: bool,
     pub limit: i64,
     pub offset: i64,
@@ -55,18 +55,20 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Account>, i
            AND ($2::text IS NULL OR status = $2)
            AND (archived_at IS NOT NULL) = $3
            AND ($4::uuid IS NULL OR assigned_user_id = $4)
-           AND ($5::uuid IS NULL OR industry_id IN (
+           AND ($5::text IS NULL OR industry IN (
                 WITH RECURSIVE below AS (
-                    SELECT $5 AS id
+                    SELECT id, key FROM schemas.list_values
+                    WHERE list = 'accounts.industries' AND key = $5
                     UNION
-                    SELECT i.id FROM schemas.list_values i JOIN below b ON i.parent_id = b.id
-                ) SELECT id FROM below))";
+                    SELECT i.id, i.key
+                    FROM schemas.list_values i JOIN below b ON i.parent_id = b.id
+                ) SELECT key FROM below))";
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {MATCHES}")))
         .bind(&filter.search)
         .bind(filter.status)
         .bind(filter.archived)
         .bind(filter.assigned_user_id)
-        .bind(filter.industry_id)
+        .bind(&filter.industry)
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -76,7 +78,7 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Account>, i
     .bind(filter.status)
     .bind(filter.archived)
     .bind(filter.assigned_user_id)
-    .bind(filter.industry_id)
+    .bind(&filter.industry)
     .bind(filter.limit)
     .bind(filter.offset)
     .fetch_all(tx.conn())
@@ -89,12 +91,14 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     let id = Uuid::now_v7();
     check_parent(tx, id, input.parent_id).await?;
     check_assigned_user(tx, input.assigned_user_id, None).await?;
-    industries::check(tx, input.industry_id, None).await?;
+    if let Some(industry) = &input.industry {
+        INDUSTRIES.check(tx, industry, None).await?;
+    }
     let definition = TABLE.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
     let account: Account = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.accounts
-             (id, name, status, registration_number, vat_number, website, industry_id, parent_id,
+             (id, name, status, registration_number, vat_number, website, industry, parent_id,
               assigned_user_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {COLUMNS}"
     )))
@@ -104,7 +108,7 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     .bind(input.registration_number)
     .bind(input.vat_number)
     .bind(input.website)
-    .bind(input.industry_id)
+    .bind(input.industry)
     .bind(input.parent_id)
     .bind(input.assigned_user_id)
     .fetch_one(tx.conn())
@@ -132,7 +136,11 @@ pub async fn update(
     }
     check_parent(tx, id, input.parent_id).await?;
     check_assigned_user(tx, input.assigned_user_id, before.assigned_user_id).await?;
-    industries::check(tx, input.industry_id, before.industry_id).await?;
+    if let Some(industry) = &input.industry {
+        INDUSTRIES
+            .check(tx, industry, before.industry.as_deref())
+            .await?;
+    }
     let definition = TABLE.definition(tx).await?;
     let current = TABLE.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
@@ -146,7 +154,7 @@ pub async fn update(
     let account: Account = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.accounts
          SET name = $3, status = $4, registration_number = $5, vat_number = $6, website = $7,
-             industry_id = $8, parent_id = $9, assigned_user_id = $10,
+             industry = $8, parent_id = $9, assigned_user_id = $10,
              version = version + 1, updated_at = now()
          WHERE id = $1 AND version = $2 RETURNING {COLUMNS}"
     )))
@@ -157,7 +165,7 @@ pub async fn update(
     .bind(input.registration_number)
     .bind(input.vat_number)
     .bind(input.website)
-    .bind(input.industry_id)
+    .bind(input.industry)
     .bind(input.parent_id)
     .bind(input.assigned_user_id)
     .fetch_optional(tx.conn())

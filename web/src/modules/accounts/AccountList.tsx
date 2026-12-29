@@ -6,7 +6,7 @@ import { moment } from "../../ui/format.ts";
 import { Avatar, colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { RecordList } from "../records/RecordList.tsx";
 import { useIndustries, useIndustryNames } from "./industries.ts";
-import { valueOptions } from "../schemas/valueTree.ts";
+import { keyOptions } from "../schemas/valueTree.ts";
 import { ACCOUNTS, statusOptions } from "./kind.ts";
 import { useMemberNames } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
@@ -21,7 +21,7 @@ export function AccountList() {
   return (
     <RecordList<Account>
       kind={ACCOUNTS}
-      filters={{ statut: "status", responsable: "assigned_user_id", secteur: "industry_id" }}
+      filters={{ statut: "status", responsable: "assigned_user_id", secteur: "industry" }}
       controls={({ value, set }) => (
         <>
           <select
@@ -49,12 +49,12 @@ export function AccountList() {
             ))}
           </select>
           <select
-            aria-label={labels.industry_id}
+            aria-label={labels.industry}
             value={value("secteur")}
             onChange={(event) => set("secteur", event.target.value)}
           >
             <option value="">{t.accounts.allIndustries}</option>
-            {valueOptions(industries.data ?? [], value("secteur")).map(({ value, label }) => (
+            {keyOptions(industries.data ?? [], value("secteur")).map(({ value, label }) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -74,11 +74,11 @@ export function AccountList() {
           <>
             <th scope="row">
               <span className="identity">
-                <LetterTile name={account.name} color={colorOf(account.industry_id ?? account.name)} />
+                <LetterTile name={account.name} color={colorOf(account.industry ?? account.name)} />
                 <span className="lines">
                   <Link to={path(`comptes/${account.id}`)}>{account.name}</Link>
-                  {account.industry_id && (
-                    <span className="muted">{industryName(account.industry_id)}</span>
+                  {account.industry && (
+                    <span className="muted">{industryName(account.industry)}</span>
                   )}
                 </span>
               </span>

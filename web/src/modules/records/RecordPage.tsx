@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/error.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import { useTenant } from "../../core/tenant.ts";
 import {
   BackLink,
@@ -27,7 +27,7 @@ export interface RecordProps<Detail> {
   record: Detail;
   /** Time at which it is shown, unless it is now. */
   at: string | null;
-  schemas: SchemaDetail[];
+  schemas: ExtendedSchema[];
 }
 
 /** Reads the record named by the address, then shows it. */
@@ -183,7 +183,7 @@ export function RecordProperties({
 }: {
   kind: RecordKind<string>;
   record: AnyRecord;
-  schemas: SchemaDetail[];
+  schemas: ExtendedSchema[];
 }) {
   const { tenant, path } = useTenant();
   const fields = propertiesOf(kind, schemas);

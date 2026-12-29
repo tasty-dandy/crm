@@ -15,6 +15,8 @@ pub struct SettingsTable {
     name: &'static str,
     /// For a table that always has one row: its columns that are settings.
     only: Option<&'static [&'static str]>,
+    /// The rows that are settings, as a condition. All of them otherwise.
+    rows: Option<&'static str>,
     /// For the values of lists: no module may have added any.
     pub(super) lists: bool,
 }
@@ -25,8 +27,16 @@ impl SettingsTable {
         Self {
             name,
             only: None,
+            rows: None,
             lists: false,
         }
+    }
+
+    /// Leaves out the rows that the program itself put there: the condition,
+    /// in SQL, says which ones are settings.
+    pub const fn only_rows(mut self, condition: &'static str) -> Self {
+        self.rows = Some(condition);
+        self
     }
 
     /// The same, for the values of the lists that the modules add. Each list is
@@ -35,6 +45,7 @@ impl SettingsTable {
         Self {
             name,
             only: None,
+            rows: None,
             lists: true,
         }
     }
@@ -42,12 +53,18 @@ impl SettingsTable {
     pub(crate) fn name(&self) -> &'static str {
         self.name
     }
+
+    fn condition(&self) -> String {
+        self.rows
+            .map_or(String::new(), |rows| format!(" WHERE {rows}"))
+    }
 }
 
 const KERNEL: [SettingsTable; 2] = [
     SettingsTable {
         name: "kernel.settings",
         only: Some(&["culture", "cultures"]),
+        rows: None,
         lists: false,
     },
     SettingsTable::new("kernel.roles"),
@@ -97,13 +114,27 @@ impl Settings {
         json!({ "format": 1, "kernel": migrate::tenant_version(), "modules": modules })
     }
 
+    /// Settings kept by a former version of the program, as this one has them.
+    pub fn upgraded(&self, mut state: SettingsState) -> SettingsState {
+        for module in self.0.iter() {
+            module.upgrade_settings(&mut state);
+        }
+        for table in self.tables() {
+            state.entry(table.name.to_owned()).or_default();
+        }
+        state
+    }
+
     /// All of them in one query, so as they were at the same moment.
     pub async fn read(&self, tx: &mut TenantTx) -> Result<SettingsState> {
         let tables: Vec<String> = self
             .tables()
-            .map(|SettingsTable { name, only, .. }| {
-                let rows = match only {
-                    None => format!("SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM {name} t"),
+            .map(|table| {
+                let (name, condition) = (table.name, table.condition());
+                let rows = match table.only {
+                    None => format!(
+                        "SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM {name} t{condition}"
+                    ),
                     Some(columns) => {
                         let columns: Vec<_> =
                             columns.iter().map(|c| format!("'{c}', t.{c}")).collect();
@@ -142,7 +173,7 @@ impl Settings {
         for table in self.tables().rev().filter(|table| table.only.is_none()) {
             let name = table.name;
             match before {
-                None => steps.push(format!("DELETE FROM {name};")),
+                None => steps.push(format!("DELETE FROM {name}{};", table.condition())),
                 Some(before) => {
                     let gone = removed(rows(before, name), rows(after, name));
                     if !gone.is_empty() {

@@ -20,15 +20,15 @@ test("choosing the tree of industries of the company", async ({ page, company })
     }
     await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
     await label.fill(name);
-    await grid.getByRole("button", { name: "Ajouter la valeur" }).click();
+    await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   };
   for (const [name, inside] of [["Bâtiment"], ["Commerce"], ["Restauration", "Commerce"], ["Bar", "Restauration"]]) {
     await add(name!, inside);
-    await expect(grid.getByText(`La valeur « ${name} » est ajoutée.`)).toBeVisible();
+    await expect(grid.getByText(`« ${name} » est ajoutée.`)).toBeVisible();
   }
   await expect(values.filter({ hasText: "Bar" })).toHaveAttribute("aria-level", "3");
   await add("commerce");
-  await expect(grid.getByText("Le secteur « Commerce » existe déjà à cet endroit.")).toBeVisible();
+  await expect(grid.getByText("« Commerce » existe déjà dans cette liste.")).toBeVisible();
   await grid.getByRole("button", { name: "Annuler" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Quitter sans enregistrer" }).click();

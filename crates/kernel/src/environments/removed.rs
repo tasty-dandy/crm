@@ -132,11 +132,34 @@ impl Settings {
 
     pub fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
         let modules = self.modules().iter();
-        roles(before, after)
+        let all = roles(before, after)
             .into_iter()
-            .chain(modules.flat_map(|module| module.removals(before, after)))
-            .collect()
+            .chain(modules.flat_map(|module| module.removals(before, after)));
+        together(all)
     }
+}
+
+/// The records of several modules can have the same setting: someone chooses
+/// once for all of them.
+fn together(all: impl Iterator<Item = Removal>) -> Vec<Removal> {
+    let mut removals: Vec<Removal> = Vec::new();
+    for removal in all {
+        let Some(same) = removals.iter_mut().find(|other| other.id == removal.id) else {
+            removals.push(removal);
+            continue;
+        };
+        // What is lost most.
+        if removal.held == Held::Part {
+            same.held = Held::Part;
+        }
+        same.used.extend(removal.used);
+        same.erase.extend(removal.erase);
+        same.keep = same.keep.take().zip(removal.keep).map(|(mut rows, more)| {
+            rows.extend(more);
+            rows
+        });
+    }
+    removals
 }
 
 fn roles(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
@@ -227,6 +250,34 @@ mod tests {
                 json!({ "id": "b" })
             ]
         );
+    }
+
+    #[test]
+    fn a_setting_of_several_modules_is_one_choice() {
+        let row = json!({ "id": "a" });
+        let removal = |held, name: &str| {
+            Removal::new(&row, held)
+                .unwrap()
+                .used(name.to_owned())
+                .erase(name.to_owned())
+        };
+        let kept = || vec![Kept::as_it_was("t", row.clone())];
+        let all = [
+            removal(Held::Value, "one").keeping(kept()),
+            removal(Held::Part, "two").keeping(kept()),
+        ];
+        let [both] = &together(all.into_iter())[..] else {
+            panic!("they are the same")
+        };
+        assert_eq!(both.held, Held::Part);
+        assert_eq!(both.used, ["one", "two"]);
+        assert_eq!(both.erase, ["one", "two"]);
+        assert!(both.keep.is_some());
+        let all = [
+            removal(Held::Value, "one").keeping(kept()),
+            removal(Held::Value, "two"),
+        ];
+        assert!(together(all.into_iter())[0].keep.is_none());
     }
 
     #[test]

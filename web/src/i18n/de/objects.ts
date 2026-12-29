@@ -98,8 +98,7 @@ const objects: Texts["objects"] = {
   addValue: "Wert hinzufügen",
   addValueIn: (name) => `In ${name} hinzufügen`,
   newValue: "Neuer Wert",
-  createValue: "Diesen Wert hinzufügen",
-  valueCreated: (name) => `Der Wert „${name}“ wurde hinzugefügt.`,
+  valueCreated: (name) => `„${name}“ wurde hinzugefügt. Der Wert kann jetzt in den Einträgen gewählt werden.`,
   valueDeleted: (name) => `Der Wert „${name}“ wurde gelöscht.`,
   deleteValue: "Wert löschen",
   valueUnused: "Nichts verwendet ihn.",
@@ -111,6 +110,22 @@ const objects: Texts["objects"] = {
   renameHelp: "Der neue Name erscheint überall, wo dieser Wert verwendet wird.",
   moveHelp: "Was er enthält, zieht mit um.",
   keepOne: "Mindestens ein Wert muss bleiben.",
+
+  /** One of a list. */
+  oneValue: "Wert",
+  newList: "Neue Liste",
+  listName: "Name der Liste",
+  listExample: "Beispiel: Herkunft des Kontakts",
+  treeHelp: "Ein Wert kann zu einem anderen gehören.",
+  answers: "Antworten",
+  oneAnswer: "Nur eine",
+  severalAnswers: "Mehrere",
+  answersHelp: "„Mehrere“ erlaubt die Auswahl mehrerer Werte.",
+  listCreated: "Das Feld und seine Liste sind angelegt. Fügen Sie jetzt die Werte hinzu.",
+  keyHelp: "Aus dem Namen gebildet. Er ändert sich nicht mehr.",
+  topHelp: "„Erste Ebene“ ordnet ihn keinem anderen zu.",
+  atEnd: "Am Ende",
+  addInCopy: "Fügen Sie den Wert in einer Testumgebung hinzu und übernehmen Sie ihn dann in die Produktion.",
   saved: "Änderungen gespeichert.",
 };
 export default objects;

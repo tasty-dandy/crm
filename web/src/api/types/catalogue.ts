@@ -31,7 +31,7 @@ export const TABLES = {
         "fr": "Responsable",
         "it": "Responsabile"
       },
-      "industry_id": {
+      "industry": {
         "de": "Branche",
         "en": "Industry",
         "es": "Sector",

@@ -27,7 +27,7 @@ export function inputOf(account: AccountDetail, changes: Partial<AccountInput>):
     registration_number: account.registration_number,
     vat_number: account.vat_number,
     website: account.website,
-    industry_id: account.industry_id,
+    industry: account.industry,
     parent_id: account.parent_id,
     assigned_user_id: account.assigned_user_id,
     extended: account.extended,

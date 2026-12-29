@@ -19,6 +19,8 @@ use crate::{Context, Db, Error, Permission, Reason, Result, auth, events};
 
 /// Holds one file for each table of settings.
 const SETTINGS: &str = "settings/";
+/// Tells the form of the tables that a version was made with.
+const REQUIREMENTS: &str = "crm.json";
 
 #[derive(Clone, Serialize, sqlx::FromRow, TS)]
 #[ts(export, rename = "SettingsVersion")]
@@ -100,7 +102,7 @@ pub async fn settle(db: &Db, ctx: &Context) -> Result<Uuid> {
     .fetch_optional(tx.conn())
     .await?;
     if let Some((id, files)) = current
-        && state_of(&files)? == state
+        && state_of(db.settings(), &files)? == state
     {
         return Ok(id);
     }
@@ -144,12 +146,16 @@ pub async fn give(tx: &mut SystemTx, tenant: Uuid, version: Uuid) -> Result<()> 
 
 /// The files that lead from nothing to a version, in order, with the settings
 /// that they give.
+///
+/// Those made for tables that had another form are written again for the ones
+/// of today: they are applied to databases that this program has just made.
 pub async fn files_up_to(
     tx: &mut SystemTx,
+    settings: &Settings,
     id: Uuid,
 ) -> Result<(Vec<(String, String)>, SettingsState)> {
-    let files = sqlx::query_as(
-        "SELECT f.migration_path, f.migration
+    let versions: Vec<(i32, String, String, Json<Files>)> = sqlx::query_as(
+        "SELECT v.number, f.migration_path, f.migration, f.files
          FROM system.settings_versions v
          JOIN system.settings_version_files f ON f.version_id = v.id
          WHERE v.number <= (SELECT number FROM system.settings_versions WHERE id = $1)
@@ -158,7 +164,20 @@ pub async fn files_up_to(
     .bind(id)
     .fetch_all(tx.conn())
     .await?;
-    Ok((files, state(tx, id).await?))
+    let current = pretty(&settings.requirements())?;
+    let mut before = None;
+    let mut all = Vec::with_capacity(versions.len());
+    for (number, path, migration, Json(files)) in versions {
+        let state = state_of(settings, &files)?;
+        let migration = if files.get(REQUIREMENTS) == Some(&current) {
+            migration
+        } else {
+            settings.migration(number, before.as_ref(), &state, &[])
+        };
+        all.push((path, migration));
+        before = Some(state);
+    }
+    Ok((all, before.ok_or(Error::NotFound)?))
 }
 
 #[derive(sqlx::FromRow)]
@@ -201,13 +220,13 @@ pub async fn path(tx: &mut SystemTx, id: Uuid) -> Result<String> {
 }
 
 /// The settings of a version.
-pub async fn state(tx: &mut SystemTx, id: Uuid) -> Result<SettingsState> {
+pub async fn state(tx: &mut SystemTx, settings: &Settings, id: Uuid) -> Result<SettingsState> {
     let Json(files): Json<Files> =
         sqlx::query_scalar("SELECT files FROM system.settings_version_files WHERE version_id = $1")
             .bind(id)
             .fetch_one(tx.conn())
             .await?;
-    state_of(&files)
+    state_of(settings, &files)
 }
 
 /// Adds a version after the last one. `changes` is how many it brings, if they
@@ -222,7 +241,7 @@ pub async fn record(
     let last = last(tx).await?;
     let before = last
         .as_ref()
-        .map(|last| state_of(&last.files))
+        .map(|last| state_of(settings, &last.files))
         .transpose()?;
     let number = last.as_ref().map_or(1, |last| last.number + 1);
     // Git counts in seconds, and the files are applied in the order of time.
@@ -230,7 +249,7 @@ pub async fn record(
     if let Some(last) = &last {
         created_at = created_at.max(last.created_at + Duration::seconds(1));
     }
-    let mut files = Files::from([("crm.json".to_owned(), pretty(&settings.requirements())?)]);
+    let mut files = Files::from([(REQUIREMENTS.to_owned(), pretty(&settings.requirements())?)]);
     for (table, rows) in state {
         files.insert(format!("{SETTINGS}{table}.json"), pretty(rows)?);
     }
@@ -276,8 +295,8 @@ pub async fn record(
     Ok(id)
 }
 
-/// The settings that the files of a version describe.
-fn state_of(files: &Files) -> Result<SettingsState> {
+/// The settings that the files of a version describe, in the form of today.
+fn state_of(settings: &Settings, files: &Files) -> Result<SettingsState> {
     let mut state = SettingsState::new();
     for (path, content) in files {
         let table = path.strip_prefix(SETTINGS);
@@ -285,7 +304,7 @@ fn state_of(files: &Files) -> Result<SettingsState> {
             state.insert(table.to_owned(), serde_json::from_str(content)?);
         }
     }
-    Ok(state)
+    Ok(settings.upgraded(state))
 }
 
 fn message(number: i32, name: Option<&str>) -> String {

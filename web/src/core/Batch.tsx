@@ -73,10 +73,13 @@ function Line({ change, children }: { change: SettingChange; children: ReactNode
       const text = before === after ? t.journal.hidden : arrow(before, after);
       details.push(`${label}${t.common.colon}${text}`);
     } else {
-      // Only what has words of its own: the type of a property.
+      // Only what has words of its own: the type of a property, and its list.
       const value = action === "added" ? field.after : field.before;
       const text = value === null ? undefined : look.value?.(field.key, value);
+      const list = action === "added" ? field.after_title : field.before_title;
       if (text) details.push(text);
+      // The one that a value or a property is chosen from.
+      else if (field.key === "list" && list) details.push(titleText(list));
     }
   }
   return (

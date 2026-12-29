@@ -30,7 +30,7 @@ pub const STRUCTURE: Structure = Structure {
                 Shown::text("name").required(),
                 Shown::new("status", FieldKind::Choice).required(),
                 Shown::link("assigned_user_id"),
-                Shown::link("industry_id"),
+                Shown::link("industry"),
                 Shown::new("website", FieldKind::Url),
                 Shown::text("registration_number"),
                 Shown::text("vat_number"),

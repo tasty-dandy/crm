@@ -11,13 +11,13 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
-use crate::{ADDRESS_TYPES, ARCHIVE, READ, Status, WRITE, industries, store};
+use crate::{ADDRESS_TYPES, ARCHIVE, INDUSTRIES, READ, Status, WRITE, store};
 
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
         .nest("/address-types", ADDRESS_TYPES.routes())
-        .nest("/industries", industries::routes())
+        .nest("/industries", INDUSTRIES.routes())
         .route("/{id}", get(detail).put(update))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
@@ -35,7 +35,7 @@ struct ListQuery {
     status: Option<Status>,
     assigned_user_id: Option<Uuid>,
     /// Also gives the accounts of the industries below it.
-    industry_id: Option<Uuid>,
+    industry: Option<String>,
     /// `true` lists archived accounts instead of active ones.
     #[serde(default)]
     archived: bool,
@@ -68,7 +68,7 @@ async fn list(
         search: search.filter(|s| !s.is_empty()),
         status: query.status,
         assigned_user_id: query.assigned_user_id,
-        industry_id: query.industry_id,
+        industry: query.industry,
         archived: query.archived,
         limit,
         offset: query.offset,

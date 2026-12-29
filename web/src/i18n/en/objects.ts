@@ -97,8 +97,7 @@ const objects: Texts["objects"] = {
   addValue: "Add a value",
   addValueIn: (name) => `Add in ${name}`,
   newValue: "New value",
-  createValue: "Add the value",
-  valueCreated: (name) => `The value “${name}” is added.`,
+  valueCreated: (name) => `“${name}” is added. It can now be chosen in the records.`,
   valueDeleted: (name) => `The value “${name}” is deleted.`,
   deleteValue: "Delete the value",
   valueUnused: "Nothing uses it.",
@@ -109,6 +108,22 @@ const objects: Texts["objects"] = {
   renameHelp: "The new name appears wherever this value is used.",
   moveHelp: "What it contains moves with it.",
   keepOne: "At least one value must remain.",
+
+  /** One of a list. */
+  oneValue: "value",
+  newList: "New list",
+  listName: "Name of the list",
+  listExample: "Example: Contact sources",
+  treeHelp: "A value can be part of another.",
+  answers: "Answers",
+  oneAnswer: "Only one",
+  severalAnswers: "Several",
+  answersHelp: "“Several” lets people choose more than one value.",
+  listCreated: "The field and its list are created. Now add its values.",
+  keyHelp: "Made from the name. It will never change.",
+  topHelp: "“First level” puts it in no other.",
+  atEnd: "At the end",
+  addInCopy: "Add the value in a test environment, then apply it in production.",
   saved: "Changes saved.",
 };
 export default objects;

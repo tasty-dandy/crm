@@ -15,7 +15,7 @@ const FIELDS = [
   "name",
   "status",
   "assigned_user_id",
-  "industry_id",
+  "industry",
   "website",
   "registration_number",
   "vat_number",

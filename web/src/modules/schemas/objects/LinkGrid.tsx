@@ -1,10 +1,10 @@
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
 import { t } from "../../../i18n/index.ts";
-import { ownName } from "../../../i18n/names.ts";
+import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
 import { Grid } from "./Grid.tsx";
-import { inText, linkName, nativeType, tableOf } from "./model.ts";
+import { inText, isMany, linkedField, linkName, nativeType, tableOf } from "./model.ts";
 import { useObject } from "./scope.ts";
 import { blockName } from "./TableGrid.tsx";
 
@@ -13,8 +13,12 @@ export function LinkGrid({ link }: { link: StructureLink }) {
   const { scope, open } = useObject();
   const from = tableOf(scope, link.from)!;
   const to = tableOf(scope, link.to)!;
-  const field = from.fields.find(({ key }) => key === link.field);
-  const many = link.kind === "relation";
+  const added = linkedField(scope, link);
+  const native = from.fields.find(({ key }) => key === link.field);
+  const field = added
+    ? { key: added.id, name: named(added.labels) }
+    : native && { key: native.key, name: ownName(native.names) };
+  const many = isMany(scope, link);
   const isList = to.kind === "list";
   const readOnly = { readOnly: true, type: "text" } as const;
   const properties: Property[] = [
@@ -80,7 +84,7 @@ export function LinkGrid({ link }: { link: StructureLink }) {
       ]}
       properties={properties}
       values={{
-        field: field ? ownName(field.names) : null,
+        field: field?.name ?? null,
         to: ownName(to.names),
         module: blockName(scope, from),
         from: many

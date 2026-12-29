@@ -16,7 +16,7 @@ use sqlx::{AssertSqlSafe, PgConnection, Postgres, QueryBuilder};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::catalogue::{Catalogue, Links, ObjectType, link_of};
+use super::catalogue::{Catalogue, Links, ListKey, ObjectType, link_of};
 use super::failures::Known;
 use super::history::Change;
 use crate::culture::Names;
@@ -597,8 +597,12 @@ impl<'a> Journal<'a> {
             } else {
                 format!("h.data ->> '{column}' = ANY ($1)")
             };
-            if let Some(list) = object.list {
-                filter += &format!(" AND h.data ->> 'list' = '{list}'");
+            match object.list {
+                None => {}
+                Some(ListKey::Of(list)) => {
+                    filter += &format!(" AND h.data ->> 'list' = '{list}'");
+                }
+                Some(ListKey::Own) => filter += " AND strpos(h.data ->> 'list', '.') = 0",
             }
             let columns: Vec<_> = object
                 .title

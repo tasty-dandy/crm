@@ -490,6 +490,33 @@ legend {
   flex: 1 1 150px;
 }
 
+/* Values chosen in a list, each one with its button to take it back */
+.chosen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chosen li {
+  display: inline-flex;
+  align-items: center;
+  padding-left: 12px;
+  border-radius: 16px;
+  background: #e4ecfd;
+  font-size: 15px;
+}
+.chosen button {
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--blue);
+  cursor: pointer;
+}
+
 /* Banners */
 .banner {
   display: flex;

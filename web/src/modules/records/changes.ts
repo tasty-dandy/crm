@@ -2,7 +2,7 @@ import type { Change } from "../../api/types/Change.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
 import { type Values, valueText } from "../schemas/values.ts";
@@ -57,7 +57,7 @@ function propertyDifference(
   field: Field | undefined,
   before: JsonValue | undefined,
   after: JsonValue | undefined,
-  schemas: SchemaDetail[],
+  schemas: ExtendedSchema[],
 ): Difference {
   if (!field) {
     return { key: "", label: t.records.deletedProperty, text: t.records.fieldChanged };

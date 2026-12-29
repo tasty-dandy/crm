@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import type { SchemaDetail } from "../../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "../schema.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import { isAllowed, useTenant } from "../../../core/tenant.ts";
@@ -57,7 +57,7 @@ export function ObjectsPage() {
 interface Props {
   object: string;
   structure: Structure;
-  schemas: SchemaDetail[];
+  schemas: ExtendedSchema[];
   used: string[];
 }
 

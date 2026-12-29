@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { RecordType } from "../../api/types/RecordType.ts";
+import type { ListValueDetail } from "../../api/types/ListValueDetail.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
@@ -21,7 +21,7 @@ export function useTypes(list: TypeListKind) {
   const { tenant, api } = useTenant();
   return useQuery({
     queryKey: listKey(tenant.id, urlOf(list)),
-    queryFn: () => api<RecordType[]>("GET", urlOf(list)),
+    queryFn: () => api<ListValueDetail[]>("GET", urlOf(list)),
   });
 }
 
@@ -36,7 +36,7 @@ export function useTypeNames(list: TypeListKind): (key: string) => string {
 }
 
 /** The types to choose from. An archived one stays on what has it. */
-export function typeOptions(types: RecordType[], current?: string) {
+export function typeOptions(types: ListValueDetail[], current?: string) {
   return types
     .filter((type) => !type.archived_at || type.key === current)
     .map((type) => ({ value: type.key, label: named(type.labels) }));

@@ -38,8 +38,8 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.goto(`${HOME}/norelia/objets/account/tables/accounts.industries`);
   await page.getByRole("button", { name: "Ajouter une valeur" }).click();
   await page.getByLabel("Nom", { exact: true }).fill("Bâtiment");
-  await page.getByRole("button", { name: "Ajouter la valeur" }).click();
-  await expect(page.getByText("La valeur « Bâtiment » est ajoutée.")).toBeVisible();
+  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(page.getByText("« Bâtiment » est ajoutée.")).toBeVisible();
   await page.goto(`${HOME}/norelia/objets`);
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
   await page.getByLabel("Nom", { exact: true }).fill("Marques");

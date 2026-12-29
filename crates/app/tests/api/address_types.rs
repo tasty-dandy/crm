@@ -59,10 +59,10 @@ async fn each_tenant_has_its_own_list(pool: PgPool) {
 
     let mut order: Vec<Value> = types(&one).await.iter().map(|t| t["id"].clone()).collect();
     order.rotate_right(1);
-    let put = json!({ "types": order });
+    let put = json!({ "values": order });
     one.ok("PUT", &format!("{TYPES}/order"), put).await;
     assert_eq!(labels(&one).await[0], "Siège social");
-    let stale = json!({ "types": order[1..] });
+    let stale = json!({ "values": order[1..] });
     let status = one.status("PUT", &format!("{TYPES}/order"), stale).await;
     assert_eq!(status, 409);
 

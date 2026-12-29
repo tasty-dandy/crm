@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::batches::{BATCH, CLOSE, open};
-use crate::common::{Client, app, client, db, inside};
+use crate::common::{Client, app, client, db, fill, inside};
 use crate::copies::{ENVIRONMENTS, count, reason};
 use crate::updates::{ended, update_of};
 
@@ -18,21 +18,20 @@ const FIELDS: [(&str, &str); 7] = [
     ("note", "number"),
     ("flag", "boolean"),
     ("day", "date"),
-    ("size", "choice"),
+    ("size", "list"),
     ("site", "object"),
     ("a__b", "text"),
 ];
 const NESTED: [(&str, &str); 3] = [("code", "text"), ("floor", "object"), ("a__b", "number")];
-const DEEP: [(&str, &str); 2] = [("room", "text"), ("area", "number")];
+const DEEP: [(&str, &str); 3] = [("room", "text"), ("area", "number"), ("use", "list")];
 
 fn field(key: &str, kind: &str, multiple: bool) -> Value {
-    let options = if kind == "choice" {
-        json!([{ "value": "s", "labels": { "fr": "S" } }, { "value": "m", "labels": { "fr": "M" } }])
-    } else {
-        json!([])
-    };
-    json!({ "key": key, "labels": { "fr": format!("Le {key}") }, "type": kind,
-            "multiple": multiple, "options": options })
+    let mut field = json!({ "key": key, "labels": { "fr": format!("Le {key}") }, "type": kind,
+                            "multiple": multiple });
+    if kind == "list" {
+        field["new_list"] = json!({ "labels": { "fr": format!("Liste {key}") } });
+    }
+    field
 }
 
 /// Where a property is changed.
@@ -42,6 +41,9 @@ async fn add(client: &Client, schema: &str, field: Value) -> (String, Value) {
     let path = format!("/schemas/{schema}/fields");
     let field = client.ok("POST", &path, field).await;
     let path = format!("{path}/{}", field["id"].as_str().unwrap());
+    if let Some(list) = field["list"].as_str() {
+        fill(client, list, &["S", "M", "L"]).await;
+    }
     (path, field)
 }
 
@@ -69,7 +71,7 @@ async fn add_all(client: &Client, multiple: bool) -> Fields {
 
 async fn switch(client: &Client, path: &str, field: &Value, multiple: bool) -> (StatusCode, Value) {
     let input = json!({ "labels": field["labels"], "multiple": multiple, "required": false,
-                        "options": field["options"], "position": field["position"] });
+                        "position": field["position"] });
     client.send("PUT", path, input).await
 }
 
@@ -109,7 +111,7 @@ fn account(extended: &Value) -> Value {
 fn single() -> Value {
     json!({
         "tag": "l'un \"deux\" \\ {}", "note": 1.5, "flag": false, "day": "2024-02-29", "size": "m",
-        "site": { "code": "A", "floor": { "room": "R", "area": 12 }, "a__b": 7 }, "a__b": "x",
+        "site": { "code": "A", "floor": { "room": "R", "area": 12, "use": "s" }, "a__b": 7 }, "a__b": "x",
     })
 }
 
@@ -117,7 +119,7 @@ fn several() -> Value {
     json!({
         "tag": ["l'un \"deux\" \\ {}"], "note": [1.5], "flag": [false], "day": ["2024-02-29"],
         "size": ["m"], "a__b": ["x"],
-        "site": [{ "code": ["A"], "floor": [{ "room": ["R"], "area": [12] }], "a__b": [7] }],
+        "site": [{ "code": ["A"], "floor": [{ "room": ["R"], "area": [12], "use": ["s"] }], "a__b": [7] }],
     })
 }
 

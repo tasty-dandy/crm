@@ -1,6 +1,5 @@
 /** Names in several languages: those of the program, and those of the tenant. */
 import { TABLES } from "../api/types/catalogue.ts";
-import type { Choice } from "../api/types/Choice.ts";
 import type { Labels } from "../api/types/Labels.ts";
 import type { Names } from "../api/types/Names.ts";
 import type { Title } from "../api/types/Title.ts";
@@ -45,9 +44,3 @@ export function named(labels: Labels): string {
 }
 
 export const titleText = (title: Title) => (typeof title === "string" ? title : named(title));
-
-/** A choice withdrawn since is shown as it was stored. */
-export function choiceName(choices: Choice[], value: string): string {
-  const choice = choices.find((choice) => choice.value === value);
-  return choice ? named(choice.labels) : value;
-}

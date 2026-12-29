@@ -66,6 +66,13 @@ pub trait Module: Send + Sync {
         &[]
     }
 
+    /// Gives the settings of a version, kept as they were then, the form that
+    /// its migrations have given to those of the tenants since. Does nothing to
+    /// those that have it already.
+    fn upgrade_settings(&self, state: &mut SettingsState) {
+        let _ = state;
+    }
+
     /// Changes of the tables themselves that go with a change of settings, as
     /// SQL statements.
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {

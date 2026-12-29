@@ -4,7 +4,7 @@ import { EditRecord, type FormTools } from "../records/EditRecord.tsx";
 import { ownWords } from "./changes.ts";
 import { GroupLink } from "./GroupLink.tsx";
 import { useIndustries, useIndustryNames } from "./industries.ts";
-import { valueOptions } from "../schemas/valueTree.ts";
+import { keyOptions } from "../schemas/valueTree.ts";
 import { type AccountField, ACCOUNTS, statusOptions } from "./kind.ts";
 import { useMemberNames, useOwnerOptions } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
@@ -44,15 +44,15 @@ function Fields({ base, draft, set, text, problem }: FormTools<AccountField, Acc
         error={problem("assigned_user_id")}
       />
       <Select
-        label={labels.industry_id}
-        value={draft.industry_id}
-        onChange={(industry) => set("industry_id", industry)}
+        label={labels.industry}
+        value={draft.industry}
+        onChange={(industry) => set("industry", industry)}
         options={[
           { value: "", label: t.accounts.noIndustry },
-          ...valueOptions(industries ?? [], base.industry_id),
+          ...keyOptions(industries ?? [], base.industry),
         ]}
         help={industries?.length === 0 ? t.accounts.industries.noneYet : undefined}
-        error={problem("industry_id")}
+        error={problem("industry")}
       />
       {text("website")}
       {text("registration_number")}

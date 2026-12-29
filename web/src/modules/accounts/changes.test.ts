@@ -15,7 +15,7 @@ const account: AccountDetail = {
   registration_number: null,
   vat_number: null,
   website: "a.fr",
-  industry_id: null,
+  industry: null,
   parent_id: null,
   assigned_user_id: null,
   version: 1,
@@ -33,7 +33,7 @@ const size: Field = {
   type: "number",
   multiple: false,
   required: false,
-  options: [],
+  list: null,
   nested_schema_id: null,
   position: 0,
   archived_at: null,
@@ -68,7 +68,7 @@ test("differences are told with the words of the screens", () => {
     ...account,
     website: null,
     assigned_user_id: "7",
-    industry_id: "3",
+    industry: "3",
     parent_id: "9",
     extended: { size: 12 },
   };
@@ -127,11 +127,11 @@ test("a merge keeps what was typed and takes the rest", () => {
     draftOf(ACCOUNTS, { ...account, ...changes }, [size], []);
   const base = draft({});
   const mine = draft({ name: "Ma brasserie", website: "c.fr" });
-  const theirs = draft({ website: "b.fr", industry_id: "9", extended: { size: 12 } });
+  const theirs = draft({ website: "b.fr", industry: "9", extended: { size: 12 } });
   expect(merge(ACCOUNTS, base, mine, theirs)).toMatchObject({
     name: "Ma brasserie",
     website: "c.fr",
-    industry_id: "9",
+    industry: "9",
     extended: { size: "12" },
   });
   expect(isTouched(base, mine, "website")).toBe(true);

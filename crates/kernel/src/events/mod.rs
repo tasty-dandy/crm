@@ -24,7 +24,8 @@ use crate::db::SystemTx;
 use crate::{Result, TenantTx};
 
 pub use catalogue::{
-    BoxFuture, Catalogue, Column, EventType, ObjectType, Part, Properties, PropertyColumns, names,
+    BoxFuture, Catalogue, Column, EventType, ListKey, ObjectType, Part, Properties,
+    PropertyColumns, names,
 };
 pub(crate) use catalogue::{Links, link_of};
 pub(crate) use dispatch::register;

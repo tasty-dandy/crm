@@ -159,7 +159,7 @@ test("the e-mails and phones of a contact, with the types of the company", async
   await expect(types.getByRole("listitem")).toHaveCount(3);
   await types.getByRole("button", { name: "Ajouter une valeur" }).click();
   await page.getByLabel("Nom", { exact: true }).fill("Standard");
-  await page.getByRole("button", { name: "Ajouter la valeur" }).click();
+  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(types.getByRole("listitem")).toHaveCount(4);
   await page.getByRole("button", { name: "Types d'e-mail, Liste de valeurs" }).click();
   await expect(

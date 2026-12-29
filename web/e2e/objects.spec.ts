@@ -89,9 +89,9 @@ test("settings locked: nothing changes, and where they do is told", async ({ pag
     await route.fulfill({ response, json: { ...(await response.json()), settings_locked: true } });
   });
   await admin.open(page, "objets/account/tables/accounts.address_types");
-  await expect(page.getByRole("button", { name: "Ajouter une valeur" })).toBeDisabled();
-  await expect(page.locator(".pg").getByRole("link")).toHaveAttribute(
-    "href",
-    `/${company.slug}/reglages/environnements`,
-  );
+  await expect(page.getByText("Ajoutez la valeur dans un environnement de test")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ajouter une valeur" })).toHaveCount(0);
+  await expect(
+    page.locator(".pg").getByRole("link", { name: "Voir les environnements" }),
+  ).toHaveAttribute("href", `/${company.slug}/reglages/environnements`);
 });

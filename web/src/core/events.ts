@@ -4,7 +4,7 @@ import type { FieldChange } from "../api/types/FieldChange.ts";
 import type { JournalEvent } from "../api/types/JournalEvent.ts";
 import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
 import type { Names } from "../api/types/Names.ts";
-import type { SchemaDetail } from "../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "../modules/schemas/schema.ts";
 import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
 import { cultureName, number, type PermissionTexts } from "../i18n/words.ts";
@@ -83,7 +83,7 @@ export interface Told {
 export function told(
   change: FieldChange,
   look: ObjectLook,
-  schemas: SchemaDetail[],
+  schemas: ExtendedSchema[],
   property: (field: Field, value: JsonValue) => string,
 ): Told {
   if (change.extended) {

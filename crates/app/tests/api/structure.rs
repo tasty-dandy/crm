@@ -83,7 +83,7 @@ async fn links_lead_from_a_table_to_another(pool: PgPool) {
     let (accounts, contacts) = ("accounts.accounts", "contacts.contacts");
     let addresses = "accounts.addresses";
     assert_eq!(
-        links["accounts.accounts.industry_id"],
+        links["accounts.accounts.industry"],
         json!(["column", accounts, "accounts.industries", false])
     );
     assert_eq!(
@@ -123,7 +123,7 @@ async fn what_is_used_is_counted(pool: PgPool) {
         .await;
     for (name, extended) in [("A", json!({ "size": 3 })), ("B", json!({}))] {
         let account = json!({ "name": name, "status": "prospect", "extended": extended,
-                              "industry_id": industries[0]["id"] });
+                              "industry": industries[0]["key"] });
         let account = client.ok("POST", "/accounts", account).await;
         let address = json!({ "kind": "billing", "line1": "1 rue", "city": "Nantes",
                               "country": "FR" });

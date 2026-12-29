@@ -1,17 +1,9 @@
 //! Custom properties: schemas, and the values accounts store for them.
 
-use crate::common::{Client, app, client, db, inside};
+use crate::common::{Client, app, client, db, fill, inside};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-
-/// Choices whose value is their French name.
-fn choices(names: &[&str]) -> Value {
-    let choices = names.iter();
-    choices
-        .map(|name| json!({ "value": name, "labels": { "fr": name } }))
-        .collect()
-}
 
 async fn schema(client: &Client, name: &str, fields: Value) -> String {
     let (status, body) = client
@@ -73,7 +65,7 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
         &client,
         json!([
             { "key": "headcount", "labels": { "fr": "Effectif" }, "type": "number", "required": true },
-            { "key": "size", "labels": { "fr": "Taille" }, "type": "choice", "options": choices(&["PME", "ETI"]) },
+            { "key": "size", "labels": { "fr": "Taille" }, "type": "list", "new_list": { "labels": { "fr": "Tailles" } } },
             { "key": "certified", "labels": { "fr": "Certifié" }, "type": "boolean" },
             { "key": "tags", "labels": { "fr": "Étiquettes" }, "type": "text", "multiple": true },
             { "key": "sites", "labels": { "fr": "Sites" }, "type": "object", "multiple": true,
@@ -81,9 +73,10 @@ async fn accounts_store_simple_and_nested_values(pool: PgPool) {
         ]),
     )
     .await;
+    fill(&client, "tailles", &["PME", "ETI"]).await;
 
     let extended = json!({
-        "headcount": 12.5, "size": "PME", "certified": false, "tags": ["a", "b"],
+        "headcount": 12.5, "size": "pme", "certified": false, "tags": ["a", "b"],
         "sites": [{ "city": "Lyon", "opened_on": "2020-02-29" }, { "city": "Paris" }],
     });
     let (status, body) = client
@@ -145,12 +138,13 @@ async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
     let app = app(&db);
     let client = client(&db, &app, "Tenant").await;
     let id = account_schema(&client, json!([])).await;
-    let color = add_field(
+    add_field(
         &client,
         &id,
-        json!({ "key": "color", "labels": { "fr": "Couleur" }, "type": "choice", "options": choices(&["red", "blue"]) }),
+        json!({ "key": "color", "labels": { "fr": "Couleur" }, "type": "list", "new_list": { "labels": { "fr": "Couleurs" } } }),
     )
     .await;
+    fill(&client, "couleurs", &["Red", "Blue"]).await;
     let note = add_field(
         &client,
         &id,
@@ -164,14 +158,13 @@ async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
     let path = format!("/accounts/{}", body["id"].as_str().unwrap());
 
     // "red" is withdrawn: kept where it was, refused elsewhere.
-    let (status, body) = client
-        .send(
-            "PUT",
-            &format!("/schemas/{id}/fields/{color}"),
-            json!({ "labels": { "fr": "Couleur" }, "multiple": false, "required": false, "options": choices(&["blue"]), "position": 0 }),
-        )
+    let colors = "/schemas/lists/couleurs/values";
+    let red = client.ok("GET", colors, Value::Null).await[0]["id"].clone();
+    let red = format!("{colors}/{}", red.as_str().unwrap());
+    assert_eq!(client.status("DELETE", &red, Value::Null).await, 409);
+    client
+        .ok("POST", &format!("{red}/archive"), Value::Null)
         .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         update(&client, &path, 1, renamed("B", &values)).await.0,
         StatusCode::OK
@@ -230,9 +223,9 @@ async fn inconsistent_schemas_are_refused(pool: PgPool) {
     }
     for field in [
         json!({ "key": "Bad key", "labels": { "fr": "x" }, "type": "text" }),
-        json!({ "key": "a", "labels": { "fr": "x" }, "type": "choice" }),
+        json!({ "key": "a", "labels": { "fr": "x" }, "type": "list" }),
         json!({ "key": "a", "labels": { "fr": "x" }, "type": "text", "nested_schema_id": outer }),
-        json!({ "key": "a", "labels": { "fr": "x" }, "type": "text", "options": choices(&["b"]) }),
+        json!({ "key": "a", "labels": { "fr": "x" }, "type": "text", "list": "accounts.industries" }),
     ] {
         assert_eq!(
             client.send("POST", &fields, field).await.0,
@@ -482,13 +475,13 @@ async fn each_property_is_a_column_or_a_table_of_one_tenant(pool: PgPool) {
         ("name", "number", false, "numeric"),
         ("select", "boolean", false, "boolean"),
         ("since", "date", false, "date"),
-        ("size", "choice", false, "text"),
+        ("size", "list", false, "text"),
         ("place", "object", false, "table"),
         ("tags", "text", true, "table of text"),
         ("notes", "number", true, "table of numeric"),
         ("flags", "boolean", true, "table of boolean"),
         ("dates", "date", true, "table of date"),
-        ("sizes", "choice", true, "table of text"),
+        ("sizes", "list", true, "table of text"),
         ("places", "object", true, "table"),
         (long.as_str(), "text", false, "text"),
     ] {
@@ -496,8 +489,8 @@ async fn each_property_is_a_column_or_a_table_of_one_tenant(pool: PgPool) {
             json!({ "key": key, "labels": { "fr": key }, "type": kind, "multiple": multiple });
         // A name of the table itself is refused, not its key.
         field["labels"]["fr"] = json!(format!("p {key}"));
-        if kind == "choice" {
-            field["options"] = choices(&["PME", "l'autre \"une\""]);
+        if kind == "list" {
+            field["list"] = json!("accounts.address_types");
         }
         let field = first.ok("POST", &fields, field).await;
         let name = field["column_name"].as_str().unwrap().to_owned();
@@ -511,9 +504,9 @@ async fn each_property_is_a_column_or_a_table_of_one_tenant(pool: PgPool) {
     // Each type comes back as it was given.
     let values = json!({
         "order": "l'un, {\"deux\"} \\ NULL", "name": -0.1, "select": false,
-        "since": "0001-01-01", "size": "l'autre \"une\"",
+        "since": "0001-01-01", "size": "other",
         "tags": ["a,b", "NULL", "\"", "{}"], "notes": [3, 1.5, 2], "flags": [true, false],
-        "dates": ["9999-12-31", "2024-02-29"], "sizes": ["PME", "PME"], long: "x",
+        "dates": ["9999-12-31", "2024-02-29"], "sizes": ["shipping", "billing"], long: "x",
     });
     let created = first.ok("POST", "/accounts", account(values.clone())).await;
     let path = format!("/accounts/{}", created["id"].as_str().unwrap());

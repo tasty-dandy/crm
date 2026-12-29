@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import type { Field } from "../../../api/types/Field.ts";
-import type { SchemaDetail } from "../../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "../schema.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import { load } from "../../../i18n/index.ts";
@@ -78,15 +78,16 @@ const field = (id: string, schema_id: string, nested: string | null = null): Fie
   type: nested ? "object" : "text",
   multiple: false,
   required: false,
-  options: [],
+  list: null,
   nested_schema_id: nested,
   position: 0,
   archived_at: null,
 });
-const schema = (id: string, target: string | null, fields: Field[]): SchemaDetail => ({
+const schema = (id: string, target: string | null, fields: Field[]): ExtendedSchema => ({
   id,
   target,
   fields,
+  lists: [],
   name: id,
   created_at: "",
   archived_at: null,
@@ -144,4 +145,44 @@ test("counts read as a sentence", async () => {
   expect(countOf(38, accounts!)).toBe("38 comptes");
   await load("de-DE");
   expect(countOf(2, { ...accounts!, names: names("Comptes", "Firmen") })).toBe("2 Firmen");
+});
+
+test("the list of an added field is in the diagram, linked to it", () => {
+  const origins = {
+    key: "origins",
+    labels: { fr: "Origines" },
+    tree: false,
+    own: true,
+    values: [],
+    former: [],
+  };
+  const chosen = (id: string, schema_id: string, list: string, multiple: boolean): Field => ({
+    ...field(id, schema_id),
+    type: "list",
+    list,
+    multiple,
+  });
+  const lists = [origins, { ...origins, key: "accounts.address_types", own: false }];
+  const [own, nested] = SCHEMAS;
+  const schemas = [
+    { ...own!, lists, fields: [...own!.fields, chosen("origin", "s", "origins", false)] },
+    { ...nested!, lists, fields: [chosen("deep", "n", "accounts.address_types", true)] },
+  ];
+  // Whoever sees the records can read the lists that the tenant made.
+  const account = scopeOf(STRUCTURE, schemas, "account", () => false)!;
+  const { tables, links } = diagramOf(account);
+  expect(tables.map(({ title }) => title)).toEqual(["Comptes", "Contacts", "Adresses", "Origines"]);
+  const [link] = links.filter(({ key }) => key === "origin");
+  expect(link!.ends).toEqual(["plusieurs", "1"]);
+  expect(linkName(account, account.links.find(({ key }) => key === "origin")!)).toContain("Origines");
+  // From a group: its field in the table leads to the list.
+  const all = scopeOf(STRUCTURE, schemas, "account", () => true)!;
+  expect(all.links.find(({ key }) => key === "deep")).toMatchObject({
+    from: ACCOUNTS,
+    to: "accounts.address_types",
+    field: "sites",
+  });
+  expect(scopeOf(STRUCTURE, schemas, "contact", () => true)!.tables).not.toContainEqual(
+    expect.objectContaining({ key: "origins" }),
+  );
 });
