@@ -164,20 +164,21 @@ pub fn size_of(folder: &Path) -> Option<u64> {
     Some(total)
 }
 
-/// Removes the oldest backups of a folder, whose names follow the order of
-/// time.
-pub fn keep_backups(folder: &Path, count: usize) -> Result<()> {
+/// The oldest backups of a folder, whose names follow the order of time: all
+/// but the last `count` ones.
+pub fn old_backups(folder: &Path, count: usize) -> Result<Vec<PathBuf>> {
     let entries = fs::read_dir(folder).map_err(file_error)?;
     let mut backups = entries
         .map(|entry| Ok(entry?.path()))
         .collect::<io::Result<Vec<_>>>()
         .map_err(file_error)?;
     backups.sort();
-    let old = backups.len().saturating_sub(count);
-    for backup in &backups[..old] {
-        fs::remove_dir_all(backup).map_err(file_error)?;
-    }
-    Ok(())
+    backups.truncate(backups.len().saturating_sub(count));
+    Ok(backups)
+}
+
+pub fn remove(backup: &Path) -> Result<()> {
+    fs::remove_dir_all(backup).map_err(file_error)
 }
 
 /// A backup, that goes away unless it is whole.
@@ -448,14 +449,13 @@ mod tests {
     }
 
     #[test]
-    fn only_the_latest_backups_are_kept() {
+    fn all_but_the_latest_backups_are_old() {
         let folder = Folder::new().unwrap();
         for name in ["3", "1", "2"] {
             fs::create_dir(folder.0.join(name)).unwrap();
         }
-        keep_backups(&folder.0, 2).unwrap();
-        let left = |name| folder.0.join(name).exists();
-        assert_eq!([left("1"), left("2"), left("3")], [false, true, true]);
+        assert_eq!(old_backups(&folder.0, 2).unwrap(), [folder.0.join("1")]);
+        assert_eq!(old_backups(&folder.0, 5).unwrap(), [] as [PathBuf; 0]);
     }
 
     #[test]

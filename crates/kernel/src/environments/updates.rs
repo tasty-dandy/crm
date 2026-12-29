@@ -758,7 +758,7 @@ impl Running {
         }
 
         self.back_up(db, ctx, database).await?;
-        backups::tidy(db, self.tenant_id);
+        backups::tidy(db, self.tenant_id).await;
         Ok(())
     }
 
@@ -824,6 +824,7 @@ impl Running {
         versions::give(&mut system, self.tenant_id, self.version_id).await?;
         move_invitations(db, &mut system, before, after).await?;
         self.close(system, None).await?;
+        backups::tidy(db, self.tenant_id).await;
         // Whoever was still waiting to change people there cannot any more.
         if let Err(error) = auth::drop_spares(db, Some(self.tenant_id)).await {
             tracing::error!(?error, "a former database remains");
@@ -863,7 +864,6 @@ impl Running {
     async fn end(&self, db: &Db, failure: Option<Failure>) -> Result<()> {
         let (ctx, versions) = (self.context(), self.versions());
         if self.restored_id.is_some() {
-            backups::tidy(db, self.tenant_id);
             if Self::find(db, self.id).await?.is_none() {
                 // Over since everyone is in the other database.
                 return Ok(());
@@ -874,6 +874,7 @@ impl Running {
             let system = db.begin_system(&versions, Permission::Admin).await?;
             self.close(system, failure.or(Some(Failure::Unexpected)))
                 .await?;
+            backups::tidy(db, self.tenant_id).await;
             return auth::drop_spares(db, Some(self.tenant_id)).await;
         }
         let mut system = db.begin_system(&versions, Permission::Admin).await?;

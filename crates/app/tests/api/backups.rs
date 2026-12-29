@@ -1,6 +1,7 @@
 //! Going back to a backup of a production, with the real Greenmask.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -87,6 +88,22 @@ async fn databases(pool: &PgPool, id: Uuid) -> i64 {
     .unwrap()
 }
 
+/// The database that no longer serves goes away just after the end is told.
+async fn one_database_left(pool: &PgPool, id: Uuid) {
+    for _ in 0..200 {
+        let spares: i64 = sqlx::query_scalar("SELECT count(*) FROM system.spare_databases")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        if spares == 0 {
+            assert_eq!(databases(pool, id).await, 1);
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("a database that no longer serves remains");
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_production_goes_back_and_forth(pool: PgPool) {
     let db = db(&pool).await;
@@ -156,12 +173,7 @@ async fn a_production_goes_back_and_forth(pool: PgPool) {
     assert_eq!(claire.ok("GET", &durand, Value::Null).await, before);
     assert_eq!(settings(claire).await, first_settings);
     assert_eq!(locks(claire).await, (json!(true), json!(false)));
-    assert_eq!(databases(&pool, norelia.id).await, 1);
-    let spares: i64 = sqlx::query_scalar("SELECT count(*) FROM system.spare_databases")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(spares, 0);
+    one_database_left(&pool, norelia.id).await;
     // Going back changes nothing to who may enter.
     let members = claire.ok("GET", "/users", Value::Null).await;
     assert!(members.to_string().contains("paul"), "{members}");
@@ -203,6 +215,7 @@ async fn a_production_goes_back_and_forth(pool: PgPool) {
     let oldest = made[4].clone();
     // Even the oldest one, that leaves as soon as it has served.
     go_back(claire, &oldest).await;
+    one_database_left(&pool, norelia.id).await;
     let made = claire.ok("GET", BACKUPS, Value::Null).await;
     assert_eq!(made.as_array().unwrap().len(), 5);
     assert_eq!(std::fs::read_dir(folder(&norelia)).unwrap().count(), 5);
@@ -239,7 +252,7 @@ async fn a_return_that_fails_changes_nothing(pool: PgPool) {
     assert_eq!(shown["update"]["restored_id"], backup["id"]);
     assert_eq!(named(&shown, "Norélia")["version"]["number"], base + 1);
     assert_eq!(names(claire).await, ["Forges"]);
-    assert_eq!(databases(&pool, norelia.id).await, 1);
+    one_database_left(&pool, norelia.id).await;
     claire.create("Verrier", None).await;
     std::fs::remove_dir_all(&place).unwrap();
     std::fs::rename(&aside, &place).unwrap();

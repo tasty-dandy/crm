@@ -23,12 +23,36 @@ pub(super) fn folder(db: &Db, tenant: Uuid) -> PathBuf {
     db.backups().join(tenant.to_string())
 }
 
-/// Removes those that are too old.
-pub(super) fn tidy(db: &Db, tenant: Uuid) {
+/// Removes those that are too old, but not the one that is being put back.
+pub(super) async fn tidy(db: &Db, tenant: Uuid) {
     // One too many does not prevent anything.
-    if let Err(error) = tools::keep_backups(&folder(db, tenant), KEPT) {
+    if let Err(error) = remove_old(db, tenant).await {
         tracing::error!(?error, "old backups remain");
     }
+}
+
+async fn remove_old(db: &Db, tenant: Uuid) -> Result<()> {
+    // First, so that a return that made one of them is seen below.
+    let old = tools::old_backups(&folder(db, tenant), KEPT)?;
+    if old.is_empty() {
+        return Ok(());
+    }
+    let ctx = Context::unrestricted(tenant, "system:settings");
+    let mut system = db.begin_system(&ctx, Permission::Admin).await?;
+    let used: Option<Uuid> = sqlx::query_scalar(
+        "SELECT u.restored_id FROM system.running_updates r
+         JOIN system.settings_updates u ON u.id = r.update_id WHERE r.tenant_id = $1",
+    )
+    .bind(tenant)
+    .fetch_optional(system.conn())
+    .await?
+    .flatten();
+    drop(system);
+    let used = used.map(|id| folder(db, tenant).join(id.to_string()));
+    for backup in old.iter().filter(|&backup| Some(backup) != used.as_ref()) {
+        tools::remove(backup)?;
+    }
+    Ok(())
 }
 
 /// How the database of a production was before an update.
