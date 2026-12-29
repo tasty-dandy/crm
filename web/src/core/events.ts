@@ -1,0 +1,113 @@
+/** Events in plain words. */
+import type { Field } from "../api/types/Field.ts";
+import type { FieldChange } from "../api/types/FieldChange.ts";
+import type { JournalEvent } from "../api/types/JournalEvent.ts";
+import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
+import type { Names } from "../api/types/Names.ts";
+import type { SchemaDetail } from "../api/types/SchemaDetail.ts";
+import type { Title } from "../api/types/Title.ts";
+import { t } from "../i18n/index.ts";
+import { named, ownName } from "../i18n/names.ts";
+import { cultureName, number, type PermissionTexts } from "../i18n/words.ts";
+import { moment } from "../ui/format.ts";
+import type { ObjectLook, ScreenModule } from "./module.ts";
+
+/** What is about the company itself. */
+const OWN: Record<string, ObjectLook> = {
+  user: { icon: "person", color: "teal", path: () => "reglages/membres" },
+  access: { icon: "key", color: "orange", path: () => "reglages/membres" },
+  invitation: { icon: "mail", color: "pink", path: () => "reglages/membres" },
+  role: { icon: "lock", color: "purple", path: () => "reglages/roles" },
+  oidc_provider: { icon: "key", color: "blue", path: () => "reglages/connexion" },
+  settings: { icon: "gear", color: "teal", path: () => "reglages" },
+  tenant: { icon: "gear", color: "teal", path: () => "reglages" },
+  token: { icon: "key", color: "orange" },
+};
+/** Of an object that no block shows. */
+const UNKNOWN: ObjectLook = { icon: "box", color: "ink" };
+
+export function lookOf(object: string, modules: ScreenModule[]): ObjectLook {
+  const found = modules.find(({ objects }) => objects?.[object]);
+  return found?.objects?.[object] ?? OWN[object] ?? UNKNOWN;
+}
+
+/** What is no longer installed only has its technical name. */
+export const nameOr = (names: Names | null, technical: string) =>
+  names ? ownName(names) : technical;
+
+/** « Compte : modification ». */
+export function eventName(
+  event: Pick<JournalEvent, "event" | "event_names" | "object_type" | "object_names">,
+): string {
+  const object = nameOr(event.object_names, event.object_type);
+  return `${object}${t.common.colon}${nameOr(event.event_names, event.event)}`;
+}
+
+export const titleText = (title: Title) => (typeof title === "string" ? title : named(title));
+
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:/;
+const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function text(field: string, value: JsonValue | undefined, look: ObjectLook): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  const own = look.value?.(field, value);
+  if (own) return own;
+  if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
+  if (typeof value === "number") return number(value);
+  if (typeof value === "string") {
+    if (field === "culture") return cultureName(value);
+    if (field === "permissions") {
+      const texts: Partial<PermissionTexts> = t.permissions;
+      return texts[value as keyof PermissionTexts] ?? value;
+    }
+    if (INSTANT.test(value)) return moment(value);
+    // Means nothing to people.
+    return ID.test(value) ? t.journal.hidden : value;
+  }
+  if (Array.isArray(value)) {
+    const one = field === "cultures" ? "culture" : field;
+    return value.map((item) => text(one, item, look)).join(", ") || null;
+  }
+  // The only objects are names in several languages, alone or in what bears them.
+  const labels = "labels" in value ? value["labels"] : value;
+  return named(labels as Record<string, string>) || null;
+}
+
+export interface Told {
+  label: string;
+  before: string | null;
+  after: string | null;
+}
+
+/**
+ * A change of a field. `property` writes the values of custom ones, whose names
+ * and types are only known by the schemas.
+ */
+export function told(
+  change: FieldChange,
+  look: ObjectLook,
+  schemas: SchemaDetail[],
+  property: (field: Field, value: JsonValue) => string,
+): Told {
+  if (change.extended) {
+    const fields = schemas
+      .filter((schema) => schema.target === change.extended)
+      .flatMap((schema) => schema.fields);
+    const field = fields.find(({ column_name }) => column_name === change.key);
+    const write = (value: JsonValue) =>
+      value === null ? null : field ? property(field, value) : t.journal.hidden;
+    return {
+      label: field ? named(field.labels) : t.records.deletedProperty,
+      before: write(change.before),
+      after: write(change.after),
+    };
+  }
+  const name = nameOr(change.names, change.key);
+  return {
+    label: change.part ? `${ownName(change.part)} · ${name}` : name,
+    before: change.before_title
+      ? titleText(change.before_title)
+      : text(change.key, change.before, look),
+    after: change.after_title ? titleText(change.after_title) : text(change.key, change.after, look),
+  };
+}

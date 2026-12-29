@@ -150,6 +150,14 @@ const ARCHIVED_AT: Column = Column {
     },
 };
 
+pub type Links = &'static [(&'static str, &'static str)];
+
+/// Type of the object that a column leads to.
+pub(super) fn link_of(links: Links, column: &str) -> Option<&'static str> {
+    let link = links.iter().find(|(key, _)| *key == column);
+    link.map(|(_, object)| *object)
+}
+
 /// A type of object that events are about, owned by one module.
 #[derive(Debug)]
 pub struct ObjectType {
@@ -161,6 +169,11 @@ pub struct ObjectType {
     pub table: &'static str,
     /// Column of the table that holds the id given to [`super::record`].
     pub id: &'static str,
+    /// Columns that make its name, for those who read the journal. Texts are put
+    /// together. A name in several languages, or a link, is alone.
+    pub title: &'static [&'static str],
+    /// Columns that hold the id or the key of an object, and its type.
+    pub links: Links,
     /// What its events tell about it: columns of the table, and [`Part`]s.
     /// Anything else, a secret for instance, is never given.
     pub fields: &'static [Column],
@@ -181,7 +194,9 @@ pub struct Part {
     /// Its column pointing to the object, given to `kernel.track_table`.
     pub owner: &'static str,
     /// What is told of each row, besides its `id`.
-    pub columns: &'static [&'static str],
+    pub columns: &'static [Column],
+    /// See [`ObjectType::links`].
+    pub links: Links,
 }
 
 /// Custom properties of an object, told under `extended`. Each is a column of
@@ -227,7 +242,7 @@ impl Catalogue {
     }
 
     /// Those whose events something can react to.
-    pub(super) fn choices(&self) -> impl Iterator<Item = &'static ObjectType> {
+    fn choices(&self) -> impl Iterator<Item = &'static ObjectType> {
         self.objects().filter(|object| !object.is_common())
     }
 
@@ -248,13 +263,16 @@ impl Catalogue {
     }
 }
 
-/// A type of object, as told to people who choose events. Its names are not
+/// A type of object, as told to people. Its names are not
 /// tied to the code: a tenant could have types of its own.
 #[derive(Serialize, TS)]
 #[ts(export, rename = "EventObject")]
 pub(super) struct ObjectView {
     name: String,
     names: Names,
+    /// Something can react to its events. Those of the others only show in the
+    /// journal.
+    reacts: bool,
     fields: Vec<Column>,
     /// Name of its table in the schemas, when tenants give it properties.
     extended: Option<String>,
@@ -280,6 +298,7 @@ impl From<&'static ObjectType> for ObjectView {
         Self {
             name: object.name.to_owned(),
             names: object.names,
+            reacts: !object.is_common(),
             fields: object.all_fields().copied().collect(),
             extended: object.properties.as_ref().map(|p| p.target.to_owned()),
             events: events.collect(),

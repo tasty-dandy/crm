@@ -211,7 +211,7 @@ impl Past {
 }
 
 fn told(row: &Fields, part: &Part) -> Value {
-    let columns = std::iter::once("id").chain(part.columns.iter().copied());
+    let columns = std::iter::once("id").chain(part.columns.iter().map(|column| column.key));
     columns
         .filter_map(|column| Some((column.to_owned(), row.get(column)?.clone())))
         .collect::<Fields>()
@@ -223,12 +223,12 @@ impl Change {
         self.after.as_ref().or(self.before.as_ref())
     }
 
-    fn belongs_to(&self, column: &str, id: Uuid) -> bool {
+    pub(super) fn belongs_to(&self, column: &str, id: Uuid) -> bool {
         let found = self.either().and_then(|row| row.get(column)?.as_str());
         found.is_some_and(|found| found == id.to_string())
     }
 
-    fn differs(&self, column: &str) -> bool {
+    pub(super) fn differs(&self, column: &str) -> bool {
         let value = |row: &Option<Value>| {
             let value = row.as_ref().and_then(|row| row.get(column).cloned());
             value.unwrap_or(Value::Null)

@@ -4,10 +4,15 @@ import type { Names } from "./Names";
 import type { TableColumn } from "./TableColumn";
 
 /**
- * A type of object, as told to people who choose events. Its names are not
+ * A type of object, as told to people. Its names are not
  * tied to the code: a tenant could have types of its own.
  */
-export type EventObject = { name: string, names: Names, fields: Array<TableColumn>, 
+export type EventObject = { name: string, names: Names, 
+/**
+ * Something can react to its events. Those of the others only show in the
+ * journal.
+ */
+reacts: boolean, fields: Array<TableColumn>, 
 /**
  * Name of its table in the schemas, when tenants give it properties.
  */

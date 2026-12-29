@@ -1,5 +1,6 @@
 import { type ComponentType, createContext, useContext } from "react";
 import type { RouteObject } from "react-router";
+import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
 import type { IconName } from "../ui/Icon.tsx";
 import type { Color } from "../ui/tiles.tsx";
 
@@ -18,8 +19,19 @@ export interface ScreenModule {
    * server, when the person in charge of them leaves.
    */
   successor?: Record<string, (count: number) => string>;
+  /** How the journal shows its objects, by name of these objects on the server. */
+  objects?: Record<string, ObjectLook>;
   /** What it adds to the records of other blocks, by name of these records. */
   sections?: Record<string, ComponentType<SectionProps>>;
+}
+
+export interface ObjectLook {
+  icon: IconName;
+  color: Color;
+  /** Address of an object, or of the list it is in. */
+  path?: (id: string) => string;
+  /** A value of a field, when it is not shown as it is. */
+  value?: (field: string, value: JsonValue) => string | undefined;
 }
 
 export interface SectionProps {

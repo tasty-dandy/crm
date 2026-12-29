@@ -18,6 +18,15 @@ export const contacts: ScreenModule = {
     { path: "contacts/:id", element: <ContactPage /> },
     { path: "contacts/:id/modifier", element: <EditContact /> },
   ],
+  objects: {
+    contact: {
+      icon: CONTACTS.icon,
+      color: CONTACTS.color,
+      path: (id) => `${CONTACTS.path}/${id}`,
+    },
+    email_type: { icon: "mail", color: "teal", path: () => "objets" },
+    phone_type: { icon: "phone", color: "green", path: () => "objets" },
+  },
   lists: () => CHANNELS.map(({ types }) => <TypeList key={types.path} list={types} />),
   sections: { accounts: AccountContacts },
 };

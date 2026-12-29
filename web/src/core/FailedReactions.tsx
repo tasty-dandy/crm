@@ -1,13 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Refusal, refusal } from "../api/client.ts";
 import type { EventFailure } from "../api/types/EventFailure.ts";
-import type { Names } from "../api/types/Names.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { messageOf } from "../i18n/messages.ts";
-import { ownName } from "../i18n/names.ts";
 import { Button, ErrorNote } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
+import { nameOr } from "./events.ts";
 import { useTenant } from "./tenant.ts";
 
 /** Events that a module could not handle. Nothing is shown when all is well. */
@@ -30,9 +29,6 @@ export function FailedReactions() {
     </section>
   );
 }
-
-/** What is no longer installed only has its technical name. */
-const nameOr = (names: Names | null, technical: string) => (names ? ownName(names) : technical);
 
 function FailedReaction({ failure }: { failure: EventFailure }) {
   const { tenant, api } = useTenant();

@@ -1,4 +1,4 @@
-//! For the administrators of a tenant: the catalogue of events, and those set
+//! For the administrators of a tenant: the journal, the catalogue of events, and those set
 //! aside after too many failures.
 
 use std::sync::Arc;
@@ -15,17 +15,22 @@ use uuid::Uuid;
 
 use super::catalogue::{Catalogue, ObjectView};
 use super::dispatch::Listener;
+use super::journal;
 use crate::culture::Names;
 use crate::http::{Json, Path};
 use crate::{Context, Db, Error, Permission, Result};
 
-struct Known {
-    catalogue: Catalogue,
-    listeners: Vec<Arc<dyn Listener>>,
+pub(super) struct Known {
+    pub catalogue: Catalogue,
+    pub listeners: Vec<Arc<dyn Listener>>,
 }
 
 pub(crate) fn routes(catalogue: Catalogue, listeners: Vec<Arc<dyn Listener>>) -> Router<Db> {
     Router::new()
+        .route("/events", get(journal::list))
+        .route("/events/{id}", get(journal::detail))
+        .route("/events/authors", get(journal::authors))
+        .route("/events/counts", get(journal::counts))
         .route("/events/catalogue", get(list))
         .route("/events/failures", get(failures))
         .route("/events/failures/{id}/retry", post(retry))
@@ -40,7 +45,7 @@ async fn list(
     ctx: Context,
 ) -> Result<Json<Vec<ObjectView>>> {
     ctx.require(Permission::Admin)?;
-    Ok(Json(known.catalogue.choices().map(Into::into).collect()))
+    Ok(Json(known.catalogue.objects().map(Into::into).collect()))
 }
 
 #[derive(sqlx::FromRow)]

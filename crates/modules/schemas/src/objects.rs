@@ -29,6 +29,8 @@ pub static OBJECTS: [ObjectType; 1] = [ObjectType {
     ),
     table: "schemas.schemas",
     id: "id",
+    title: &["name"],
+    links: &[],
     fields: &[
         Column {
             key: "name",
@@ -55,16 +57,68 @@ pub static OBJECTS: [ObjectType; 1] = [ObjectType {
         table: "schemas.fields",
         owner: "schema_id",
         columns: &[
-            "key",
-            "labels",
-            "type",
-            "multiple",
-            "required",
-            "options",
-            "nested_schema_id",
-            "position",
-            "archived_at",
+            Column {
+                key: "key",
+                names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+            },
+            Column {
+                key: "labels",
+                names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+            },
+            Column {
+                key: "type",
+                names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
+            },
+            Column {
+                key: "multiple",
+                names: Names::new(
+                    "Plusieurs valeurs",
+                    "Several values",
+                    "Varios valores",
+                    "Mehrere Werte",
+                    "Più valori",
+                ),
+            },
+            Column {
+                key: "required",
+                names: Names::new(
+                    "Obligatoire",
+                    "Required",
+                    "Obligatorio",
+                    "Pflichtfeld",
+                    "Obbligatorio",
+                ),
+            },
+            Column {
+                key: "options",
+                names: Names::new("Choix", "Choices", "Opciones", "Auswahl", "Scelte"),
+            },
+            Column {
+                key: "nested_schema_id",
+                names: Names::new(
+                    "Groupe de champs",
+                    "Group of fields",
+                    "Grupo de campos",
+                    "Feldgruppe",
+                    "Gruppo di campi",
+                ),
+            },
+            Column {
+                key: "position",
+                names: Names::new("Rang", "Position", "Posición", "Position", "Posizione"),
+            },
+            Column {
+                key: "archived_at",
+                names: Names::new(
+                    "Archivé le",
+                    "Archived on",
+                    "Archivado el",
+                    "Archiviert am",
+                    "Archiviato il",
+                ),
+            },
         ],
+        links: &[("nested_schema_id", "schema")],
     }],
     properties: None,
     events: EVENTS,

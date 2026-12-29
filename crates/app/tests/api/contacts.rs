@@ -208,7 +208,15 @@ async fn accounts_stay_hidden_from_those_who_may_not_see_them(pool: PgPool) {
     let new = json!({ "contact": { "last_name": "Petit" }, "account": link });
     assert_eq!(paul.status("POST", "/contacts", new).await, 403);
     // Events and their failures are for administrators.
-    for path in ["/events/catalogue", "/events/failures"] {
+    let event = format!("/events/{id}");
+    for path in [
+        "/events",
+        "/events/authors",
+        "/events/counts",
+        "/events/catalogue",
+        "/events/failures",
+        &event,
+    ] {
         assert_eq!(paul.status("GET", path, Value::Null).await, 403);
     }
     let retry = format!("/events/failures/{id}/retry");

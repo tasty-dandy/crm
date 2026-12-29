@@ -176,16 +176,16 @@ export function describeCommon<Key extends string>(
 }
 
 /** Who did it: a person, or a program using the API. */
-export function authorOf(event: Event): string {
-  return nameOf(event.actor, event.actor_name);
+export function authorOf(event: Pick<Event, "actor" | "actor_name">): string {
+  return actorName(event.actor, event.actor_name);
 }
 
 /** Who did what the system reacted to, if it did it. */
-export function originOf(event: Event): string | null {
-  return event.origin && nameOf(event.origin, event.origin_name);
+export function originOf(event: Pick<Event, "origin" | "origin_name">): string | null {
+  return event.origin && actorName(event.origin, event.origin_name);
 }
 
-function nameOf(actor: string, name: string | null): string {
+export function actorName(actor: string, name: string | null): string {
   if (name) return name;
   if (actor.startsWith("token:")) return actor.slice("token:".length);
   if (actor === "migration") return t.records.byUpdate;

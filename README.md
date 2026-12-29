@@ -306,11 +306,17 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 
 | Requête | Effet |
 |---|---|
+| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`. Page suivante avec `before` |
+| `GET /api/events/{id}` | Un évènement : ce qui a changé, sa cause, ce qu'il a déclenché, les lignes suivies en base |
+| `GET /api/events/authors` | Les auteurs à proposer dans le filtre |
+| `GET /api/events/counts` | Combien de fois chaque évènement est arrivé en 30 jours |
 | `GET /api/events/catalogue` | Les types d'objets, leurs champs et leurs évènements, avec leur nom dans chaque langue |
 | `GET /api/events/failures` | Les évènements mis de côté après trop d'échecs |
 | `POST /api/events/failures/{id}/retry` | En retraiter un, puis ceux du même objet qui attendaient derrière |
 
-Les trois sont réservées aux administrateurs de l'entreprise. L'écran « Réglages » montre les échecs, quand il y en a.
+Toutes sont réservées aux administrateurs de l'entreprise. L'écran « Réglages » montre les échecs, quand il y en a.
+
+Le journal réunit la base de l'entreprise et ce que la base système garde sur elle (invitations, jetons, services de connexion). Il ne montre que les champs déclarés par chaque objet : jamais un secret ni son empreinte. Dans l'interface, il est dans « Réglages › Évènements », pour les administrateurs.
 
 - **Juste après** : un évènement est traité dans la seconde qui suit l'enregistrement, dans une autre transaction. Un traitement qui échoue n'empêche donc jamais d'enregistrer une fiche.
 - **Rien ne se perd** : la base note qui doit recevoir l'évènement en même temps que l'évènement. Un programme arrêté reprend où il en était, et plusieurs programmes peuvent tourner ensemble.
@@ -333,7 +339,7 @@ Règles à respecter :
 - **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique. Sinon, aucune base d'entreprise ne s'ouvre.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
 - **Personnes** : pour désigner un membre, clé étrangère vers `kernel.members (user_id)`.
-- **Événements** : déclarer ses types d'objets dans `objects()` et leurs évènements avec `declare_events!`, puis appeler `events::record` à côté de chaque changement. Ne jamais renommer un évènement livré. Les champs déclarés sont ceux que les autres modules reçoivent : n'y mettre aucun secret.
+- **Événements** : déclarer ses types d'objets dans `objects()` et leurs évènements avec `declare_events!`, puis appeler `events::record` à côté de chaque changement. Ne jamais renommer un évènement livré. Les champs déclarés sont ceux que les autres modules reçoivent : n'y mettre aucun secret. `title` dit quels champs forment le nom de l'objet dans le journal, et `links` à quel objet mène un champ. Côté écran, `objects` du module donne l'icône, la couleur et l'adresse.
 - **Droits du rôle « Membre »** : une migration du module ajoute ses droits de travail au rôle `is_default` de `kernel.roles`, sur le modèle de `accounts` (`0002_member_role.sql`).
 - **Responsable d'une fiche** : le déclarer dans `assignments()`. Le noyau confie alors ces fiches à quelqu'un d'autre quand la personne s'en va, et l'écran pose la question avec le texte donné dans `successor`.
 - **Réagir** : écrire un `events::Listener` et le donner dans `listeners()`. Il reçoit l'objet tel que l'évènement l'a laissé, les champs changés et les objets liés. Par défaut, il ne reçoit pas les évènements d'avant son installation (`wants_past`). Pour un effet hors de la base, comme un e-mail, transmettre l'identifiant de l'évènement : après une panne, il peut être présenté deux fois.

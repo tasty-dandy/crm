@@ -14,6 +14,7 @@ mod databases;
 mod events;
 mod history;
 mod industries;
+mod journal;
 mod oidc;
 mod schemas;
 mod servers;
