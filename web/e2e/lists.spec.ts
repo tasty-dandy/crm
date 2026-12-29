@@ -143,8 +143,10 @@ test("the lists of the CRM serve added fields too, even in a group", async ({ pa
   await grid.getByRole("button", { name: "Comptes, Activité" }).click();
   await expect(page.getByRole("heading", { name: "Comptes → Secteurs d'activité" })).toBeVisible();
   await grid.getByRole("button", { name: "Activité", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Activité" })).toBeVisible();
-  await expect(grid.getByRole("button", { name: "Secteurs d'activité" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Activité", exact: true })).toBeVisible();
+  await expect(
+    grid.getByRole("button", { name: "Secteurs d'activité", exact: true }),
+  ).toBeVisible();
 });
 
 test("whoever changes the fields changes their lists, and nobody else", async ({ page, company }) => {
