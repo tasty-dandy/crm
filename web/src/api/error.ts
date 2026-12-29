@@ -23,3 +23,7 @@ export class ApiError extends Error {
     this.reason = reason;
   }
 }
+
+/** Whether the server refused for this reason. */
+export const isRefused = (error: unknown, reason: Reason["reason"]) =>
+  error instanceof ApiError && error.reason?.reason === reason;

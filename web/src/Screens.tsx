@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { Administration, ToAdministration } from "./core/Administration.tsx";
+import { CustomerAdmins } from "./core/CustomerAdmins.tsx";
 import { browserCulture } from "./core/culture.ts";
 import { Home } from "./core/Home.tsx";
 import { Invitation } from "./core/Invitation.tsx";
@@ -44,6 +45,8 @@ const generalAddress = () => [
     ...everywhere,
     { path: "/", element: <Home /> },
     { path: "/connexion", element: <Home /> },
+    { path: "/compte/:id", element: <Home /> },
+    { path: "/compte/:id/administrateurs", element: <CustomerAdmins /> },
     { path: "/inscription", element: <SignUp /> },
     { path: "/administration", element: <Administration page="site" /> },
     { path: "/administration/pays", element: <Administration page="countries" /> },

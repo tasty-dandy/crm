@@ -761,6 +761,16 @@ button.choice {
   font-weight: 600;
   text-decoration: none;
 }
+.switch > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.switch > summary::-webkit-details-marker {
+  display: none;
+}
+.switch > .menu {
+  margin-top: 8px;
+}
 .menu {
   display: flex;
   flex-direction: column;

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { request } from "../api/client.ts";
-import { ApiError } from "../api/error.ts";
+import { ApiError, isRefused } from "../api/error.ts";
 import { openSession } from "../api/session.ts";
 import type { Login } from "../api/types/Login.ts";
 import type { NewSession } from "../api/types/NewSession.ts";
@@ -88,7 +88,7 @@ function PasswordSignIn() {
     mutationFn: (body: Login) => request<NewSession>("POST", "/auth/login", { body }),
     onSuccess: open,
   });
-  const refused = login.error instanceof ApiError && login.error.status === 401;
+  const refused = isRefused(login.error, "wrong_credentials");
   return (
     <form
       className="stack tight"

@@ -62,6 +62,10 @@ async fn give(ada: &Client, customer: &Value, server: Uuid, tenants: i64) {
     .await;
 }
 
+fn count(customer: &Value) -> usize {
+    customer["tenants"].as_array().unwrap().len()
+}
+
 async fn run(pool: &PgPool, sql: String) {
     sqlx::raw_sql(AssertSqlSafe(sql))
         .execute(pool)
@@ -81,7 +85,7 @@ async fn a_customer_account_creates_its_tenants_on_its_server(pool: PgPool) {
     assert_eq!(
         profile["customers"],
         json!([{ "id": customer, "name": "Group",
-                 "limits": { "tenants": 2, "space_gb": 50 }, "tenants": 0,
+                 "limits": { "tenants": 2, "space_gb": 50 }, "tenants": [],
                  "space_level": null }])
     );
 
@@ -128,7 +132,7 @@ async fn a_customer_account_creates_its_tenants_on_its_server(pool: PgPool) {
     assert_eq!(lost.1["error"]["max"], 2);
     profile = claire.settled(won, name).await;
     assert_eq!(profile["tenants"].as_array().unwrap().len(), 2);
-    assert_eq!(profile["customers"][0]["tenants"], 2);
+    assert_eq!(count(&profile["customers"][0]), 2);
     // One more place, one more tenant.
     give(&ada, &customer, nantes, 3).await;
     let profile = claire.create_tenant(tenant("Dijon")).await;
@@ -148,7 +152,7 @@ async fn a_silent_server_holds_nobody_back(pool: PgPool) {
     let profile = claire.create_tenant(tenant.clone()).await;
     assert_eq!(profile["creations"][0]["failure"], "unreachable");
     // It holds its place until it is given up.
-    assert_eq!(profile["customers"][0]["tenants"], 1);
+    assert_eq!(count(&profile["customers"][0]), 1);
     let id = profile["creations"][0]["id"].as_str().unwrap().to_owned();
     let path = format!("/auth/creations/{id}");
     let profile = claire
@@ -158,7 +162,7 @@ async fn a_silent_server_holds_nobody_back(pool: PgPool) {
     assert_eq!(profile["creations"][0]["failure"], "unreachable");
     let profile = claire.ok("DELETE", &path, Value::Null).await;
     assert_eq!(profile["creations"], json!([]));
-    assert_eq!(profile["customers"][0]["tenants"], 0);
+    assert_eq!(count(&profile["customers"][0]), 0);
 
     give(&ada, &customer, add_server(&pool, "Nantes", None).await, 1).await;
     let profile = claire.create_tenant(tenant).await;
@@ -195,7 +199,7 @@ async fn former_tenants_join_the_administrator(pool: PgPool) {
         customer["limits"],
         json!({ "tenants": null, "space_gb": null })
     );
-    assert_eq!(customer["tenants"], 2);
+    assert_eq!(count(customer), 2);
     let events: i64 =
         sqlx::query_scalar("SELECT count(*) FROM system.events WHERE kind = 'tenant.attached'")
             .fetch_one(&pool)
@@ -204,5 +208,5 @@ async fn former_tenants_join_the_administrator(pool: PgPool) {
     // Each tenant only sees its own.
     assert_eq!(events, 0);
     let profile = ada.create_tenant(json!({ "name": "Lyon" })).await;
-    assert_eq!(profile["customers"][0]["tenants"], 3);
+    assert_eq!(count(&profile["customers"][0]), 3);
 }

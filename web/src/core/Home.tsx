@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import type { Profile } from "../api/types/Profile.ts";
 import { useToken } from "../api/session.ts";
 import { LinkButton, LoadFailure, usePageTitle } from "../ui/controls.tsx";
+import { useCustomerShown } from "./customers.ts";
 import { Entrance } from "./Entrance.tsx";
 import { MyTenants, Waiting } from "./MyTenants.tsx";
 import { NewCustomer } from "./NewCustomer.tsx";
@@ -53,7 +54,10 @@ function TenantChoice() {
   const [staying, setStaying] = useState(false);
   // Set by the link that changes of tenant.
   const { state, search } = useLocation();
+  const { id } = useParams();
+  const customer = useCustomerShown(profile.data, id);
   const asked =
+    id !== undefined ||
     (state as { choose?: boolean } | null)?.choose || new URLSearchParams(search).has("choix");
   // While it looks again and again, one failure does not matter.
   if (profile.error && !goesOn(profile.data)) {
@@ -64,16 +68,17 @@ function TenantChoice() {
     );
   }
   if (!profile.data) return null;
-  const { tenants, creations, customers } = profile.data;
+  if (id && !customer) return <Navigate to="/?choix" replace />;
+  const { tenants, creations } = profile.data;
   if (!staying) {
     if (tenants.length === 1 && creations.length === 0 && !asked) {
       return <Navigate to={`/${tenants[0]!.slug}`} replace />;
     }
     setStaying(true);
   }
-  const customer = customers?.[0];
+  const several = (profile.data.customers?.length ?? 0) > 1;
   const nothing = tenants.length === 0 && creations.length === 0;
-  if (customer && (customer.limits || !nothing)) {
+  if (customer && (customer.limits || several || !nothing)) {
     return <MyTenants profile={profile.data} customer={customer} />;
   }
   return nothing ? <Newcomer profile={profile.data} /> : <Choice profile={profile.data} />;
