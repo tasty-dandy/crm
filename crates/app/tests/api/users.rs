@@ -564,7 +564,7 @@ async fn each_tenant_has_its_own_address(pool: PgPool) {
     let page = guest.ok("GET", "/auth/tenants/Norelia", Value::Null).await;
     assert_eq!(
         page,
-        json!({ "id": norelia.id, "name": "Norélia SAS", "slug": "norelia", "providers": [] })
+        json!({ "id": norelia.id, "name": "Norélia SAS", "slug": "norelia", "providers": [], "by_email": false })
     );
 
     auth::set_slug(&db, norelia.id, "norelia-france")

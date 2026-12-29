@@ -4,4 +4,8 @@ export type StartInput = { tenant_id: string, provider_id: string,
 /**
  * Secret of the invitation being accepted, if any.
  */
-invitation: string | null, };
+invitation: string | null, 
+/**
+ * Told to the provider, so that the person does not type it again.
+ */
+email: string | null, };

@@ -9,13 +9,16 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use openidconnect::core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata};
+use openidconnect::core::{
+    CoreAuthenticationFlow, CoreClient, CoreErrorResponseType, CoreProviderMetadata,
+};
 use openidconnect::reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use openidconnect::url::{Host, Url};
 use openidconnect::{
     AsyncHttpClient, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet,
     EndpointNotSet, EndpointSet, HttpClientError, HttpRequest, HttpResponse, IssuerUrl, Nonce,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, http, reqwest,
+    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RequestTokenError, Scope, TokenResponse,
+    http, reqwest,
 };
 use uuid::Uuid;
 
@@ -54,6 +57,7 @@ pub(super) struct Service {
 
 pub(super) struct Provider {
     pub id: Uuid,
+    pub name: String,
     pub issuer: String,
     pub client_id: String,
     pub client_secret: String,
@@ -72,6 +76,28 @@ pub(super) struct Identity {
     pub name: Option<String>,
     /// Absent if the provider says that it did not check it.
     pub email: Option<String>,
+}
+
+/// Why an answer of a provider gives no identity.
+pub(super) enum Failure {
+    /// It does not recognise the secret given to the CRM.
+    Secret,
+    Other(Error),
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<Failure> for Error {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Secret => Self::IdentityProvider("client secret refused".to_owned()),
+            Failure::Other(error) => error,
+        }
+    }
 }
 
 type Client = CoreClient<
@@ -164,11 +190,11 @@ impl Service {
         .set_redirect_uri(redirect_url))
     }
 
-    pub async fn start(&self, provider: &Provider) -> Result<Started> {
+    /// The address of the person, if known, saves them from typing it again.
+    pub async fn start(&self, provider: &Provider, email: Option<String>) -> Result<Started> {
         let (challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
-        let (url, state, nonce) = self
-            .client(provider)
-            .await?
+        let client = self.client(provider).await?;
+        let mut request = client
             .authorize_url(
                 CoreAuthenticationFlow::AuthorizationCode,
                 CsrfToken::new_random,
@@ -176,8 +202,11 @@ impl Service {
             )
             .add_scope(Scope::new("profile".to_owned()))
             .add_scope(Scope::new("email".to_owned()))
-            .set_pkce_challenge(challenge)
-            .url();
+            .set_pkce_challenge(challenge);
+        if let Some(email) = email {
+            request = request.add_extra_param("login_hint", email);
+        }
+        let (url, state, nonce) = request.url();
         Ok(Started {
             authorization_url: url.to_string(),
             state: state.into_secret(),
@@ -193,7 +222,7 @@ impl Service {
         code: String,
         nonce: String,
         pkce_verifier: String,
-    ) -> Result<Identity> {
+    ) -> std::result::Result<Identity, Failure> {
         let client = self.client(provider).await?;
         let response = client
             .exchange_code(AuthorizationCode::new(code))
@@ -201,7 +230,14 @@ impl Service {
             .set_pkce_verifier(PkceCodeVerifier::new(pkce_verifier))
             .request_async(&self.http)
             .await
-            .map_err(failed)?;
+            .map_err(|error| match &error {
+                RequestTokenError::ServerResponse(answer)
+                    if *answer.error() == CoreErrorResponseType::InvalidClient =>
+                {
+                    Failure::Secret
+                }
+                _ => failed(error).into(),
+            })?;
         let id_token = response
             .id_token()
             .ok_or_else(|| Error::IdentityProvider("no ID token".to_owned()))?;

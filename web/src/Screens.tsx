@@ -9,6 +9,8 @@ import { Invitation } from "./core/Invitation.tsx";
 import { Members } from "./core/Members.tsx";
 import { Objects } from "./core/Objects.tsx";
 import { ProviderReturn } from "./core/oidc.tsx";
+import { NewProvider, ProviderPage } from "./core/ProviderForm.tsx";
+import { Providers } from "./core/Providers.tsx";
 import { Relay } from "./core/relay.tsx";
 import { NewRole, RolePage, Roles } from "./core/Roles.tsx";
 import { Settings } from "./core/Settings.tsx";
@@ -34,6 +36,9 @@ const tenantPages = {
         { path: "roles", element: <Roles /> },
         { path: "roles/nouveau", element: <NewRole /> },
         { path: "roles/:id", element: <RolePage /> },
+        { path: "connexion", element: <Providers /> },
+        { path: "connexion/nouveau", element: <NewProvider /> },
+        { path: "connexion/:id", element: <ProviderPage /> },
       ],
     },
     { path: "*", element: <UnknownPage /> },

@@ -6,10 +6,11 @@ import core from "./core.tsx";
 import customers from "./customers.ts";
 import { failures, permissions, reasons } from "./errors.ts";
 import members from "./members.ts";
+import providers from "./providers.ts";
 import records from "./records.ts";
 import roles from "./roles.ts";
 import schemas from "./schemas.ts";
 import servers from "./servers.ts";
 
-const texts: Texts = { accounts, common, contacts, core, customers, failures, members, permissions, reasons, records, roles, schemas, servers };
+const texts: Texts = { accounts, common, contacts, core, customers, failures, members, permissions, providers, reasons, records, roles, schemas, servers };
 export default texts;

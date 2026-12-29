@@ -325,15 +325,19 @@ fn normalized_host(host: &str) -> Result<Option<String>> {
         return Ok(None);
     }
     // Leaves room for the name of a tenant.
-    let well_formed = host.len() <= 190
-        && host.split('.').all(is_label)
-        && (host.contains('.') || host == "localhost")
-        && matches!(Host::parse(&host), Ok(Host::Domain(_)));
-    if well_formed {
+    if host.len() <= 190 && (is_domain(&host) || host == "localhost") {
         Ok(Some(host))
     } else {
         Err(Error::invalid(Reason::HostFormat).on("host"))
     }
+}
+
+/// A name in lowercase, and not a network address.
+pub(super) fn is_domain(name: &str) -> bool {
+    name.len() <= 253
+        && name.contains('.')
+        && name.split('.').all(is_label)
+        && matches!(Host::parse(name), Ok(Host::Domain(_)))
 }
 
 fn normalized_names(names: Vec<String>) -> Result<Vec<String>> {

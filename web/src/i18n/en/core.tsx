@@ -13,7 +13,8 @@ const core: Texts["core"] = {
   password: "Password",
   wrongPassword: "Wrong email or password. After 10 attempts, sign-in is blocked for 15 minutes.",
   lostPassword: "Forgotten password? Contact CRM support.",
-  otherServices: "Do you use Google, Microsoft or another service? Open the address of your company.",
+  otherServices:
+    "Do you use Google, Microsoft or another service? Type your email, or open the address of your company.",
   unknownAddress: "Unknown address",
   unknownAddressIntro: "No company uses this address.",
   unknownAddressHelp: "Check the address you were given, or sign in with your email.",

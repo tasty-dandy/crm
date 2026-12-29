@@ -16,7 +16,7 @@ export default {
     "E-mail ou mot de passe incorrect. Après 10 essais, la connexion est bloquée 15 minutes.",
   lostPassword: "Mot de passe perdu ? Contactez le support du CRM.",
   otherServices:
-    "Vous utilisez Google, Microsoft ou un autre service ? Ouvrez l'adresse de votre entreprise.",
+    "Vous utilisez Google, Microsoft ou un autre service ? Saisissez votre e-mail, ou ouvrez l'adresse de votre entreprise.",
   unknownAddress: "Adresse inconnue",
   unknownAddressIntro: "Aucune entreprise n'utilise cette adresse.",
   unknownAddressHelp:

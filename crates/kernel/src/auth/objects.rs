@@ -132,6 +132,13 @@ crate::declare_events! { TOKEN_EVENTS:
 crate::declare_events! { PROVIDER_EVENTS:
     PROVIDER_CREATED = "oidc_provider.created", CREATED;
     PROVIDER_UPDATED = "oidc_provider.updated", UPDATED;
+    PROVIDER_TESTED = "oidc_provider.tested", Names::new(
+        "Test réussi",
+        "Test passed",
+        "Prueba superada",
+        "Test bestanden",
+        "Test riuscito",
+    );
 }
 
 const NAME: Column = Column {

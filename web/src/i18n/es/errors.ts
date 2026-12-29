@@ -80,7 +80,13 @@ export const reasons: ReasonTexts = {
   provider_name_taken: "Ya hay un servicio de conexión con este nombre.",
   no_provider_there: "Ningún servicio de conexión responde en esta dirección.",
   identity_taken: "Esta identidad ya está vinculada a otra persona.",
-  unknown_identity: "No se conoce a nadie con esta identidad. Pida una invitación.",
+  email_domain_format: ({ name }) => `«${name}» no es un dominio de correo. Ejemplo: norelia.fr`,
+  email_domain_taken: ({ name, provider }) => `Los correos de ${name} ya van a ${provider}.`,
+  secret_refused:
+    "El servicio de conexión rechaza este secreto. Quizá haya caducado o esté mal copiado. En Microsoft, hace falta su «Valor», no su «Id.».",
+  provider_not_tested: "Pruebe primero esta conexión.",
+  only_entrance:
+    "Ningún administrador podría entrar. Antes, un administrador debe tener una contraseña u otro servicio.",
   other_tenant_invitation: "Esta invitación es para otra empresa.",
   invited_email_expected: "Inicie sesión con la dirección de correo invitada.",
   sign_in_expired: "Este inicio de sesión ha caducado. Vuelva a empezar.",
