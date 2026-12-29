@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router";
+import { Navigate, useParams } from "react-router";
 import type { Grant } from "../api/types/Grant.ts";
 import type { Member } from "../api/types/Member.ts";
 import type { PendingInvitation } from "../api/types/PendingInvitation.ts";
@@ -171,7 +171,6 @@ function Form({
 }) {
   const texts = t.roles;
   const { api, path } = useTenant();
-  const navigate = useNavigate();
   const refresh = useRefresh();
   const rights = useRights(grants);
   const [{ name, permissions }, setDraft] = useState<Draft>({
@@ -182,7 +181,7 @@ function Form({
   const draft = { name, permissions };
   const unsaved = useUnsavedChanges(!same(draft, initial));
   const role = existing?.role;
-  const back = () => void navigate(path("reglages/roles"), { replace: true });
+  const back = () => unsaved.leave(path("reglages/roles"), { replace: true });
   const save = useAction({
     mutationFn: (body: Draft) =>
       role ? api<Role>("PUT", `/roles/${role.id}`, body) : api<Role>("POST", "/roles", body),

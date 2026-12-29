@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useBlocker } from "react-router";
+import { Link, type NavigateOptions, useBlocker, useNavigate } from "react-router";
 import { t } from "../i18n/index.ts";
 import { messageOf } from "../i18n/messages.ts";
 import { Icon } from "./Icon.tsx";
@@ -358,14 +358,19 @@ export function Loading() {
 
 /**
  * Asks before leaving a page whose changes would be lost. The page shows what
- * `dialog` holds, and calls `release` once they are saved.
+ * `dialog` holds, and calls `release` once they are saved. It then goes
+ * elsewhere with `leave`: someone who chose where to go meanwhile gets there.
  */
 export function useUnsavedChanges(changed: boolean) {
   const released = useRef(false);
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      changed && !released.current && currentLocation.pathname !== nextLocation.pathname,
-  );
+  const leaving = useRef(false);
+  const navigate = useNavigate();
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (currentLocation.pathname === nextLocation.pathname) return false;
+    if (changed && !released.current) return true;
+    leaving.current = true;
+    return false;
+  });
   useEffect(() => {
     if (!changed) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -374,6 +379,11 @@ export function useUnsavedChanges(changed: boolean) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed]);
+  const proceed = () => {
+    if (blocker.state !== "blocked") return;
+    leaving.current = true;
+    blocker.proceed();
+  };
   const dialog = blocker.state === "blocked" && (
     <Dialog title={t.common.leaving} onClose={blocker.reset}>
       <p>{t.common.leavingLoses}</p>
@@ -381,7 +391,7 @@ export function useUnsavedChanges(changed: boolean) {
         <Button primary onClick={blocker.reset}>
           {t.common.keepTyping}
         </Button>
-        <Button onClick={blocker.proceed}>{t.common.leave}</Button>
+        <Button onClick={proceed}>{t.common.leave}</Button>
       </div>
     </Dialog>
   );
@@ -390,7 +400,10 @@ export function useUnsavedChanges(changed: boolean) {
     release: () => {
       released.current = true;
       // Asked to leave before the answer came: nothing is lost any more.
-      if (blocker.state === "blocked") blocker.proceed();
+      proceed();
+    },
+    leave: (to: string, options?: NavigateOptions) => {
+      if (!leaving.current) void navigate(to, options);
     },
   };
 }

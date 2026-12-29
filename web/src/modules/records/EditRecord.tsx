@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useParams } from "react-router";
 import { ApiError } from "../../api/error.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
@@ -100,7 +100,6 @@ function Form<Key extends string, Detail extends AnyRecord>({
 }: Props<Key, Detail> & { initial: Detail; schemas: SchemaDetail[] }) {
   const { tenant, api, can, path } = useTenant();
   const { id } = initial;
-  const navigate = useNavigate();
   const fields = propertiesOf(kind, schemas);
 
   // The record these changes are made on.
@@ -113,7 +112,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
   const save = useSave(
     kind,
     id,
-    () => void navigate(path(`${kind.path}/${id}`)),
+    () => unsaved.leave(path(`${kind.path}/${id}`)),
     unsaved.release,
   );
   // Reads what the other person saved.
