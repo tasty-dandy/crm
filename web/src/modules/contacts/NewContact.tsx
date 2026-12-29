@@ -11,7 +11,6 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
-  LockNote,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
@@ -19,7 +18,8 @@ import {
 import { IconTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { useAccount } from "../accounts/queries.ts";
-import { keysOf, propertiesOf, readOf, writeOf } from "../records/kind.ts";
+import { keysOf, propertiesOf, readOf } from "../records/kind.ts";
+import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
 import type { Choice } from "../records/Picker.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
@@ -136,7 +136,7 @@ function Form({
     unsaved.release,
   );
   const form = useFocusOnRefusal(create.error);
-  const locked = !can(writeOf(CONTACTS));
+  const locked = useRecordLock(CONTACTS);
   return (
     <form
       ref={form}
@@ -156,11 +156,7 @@ function Form({
         });
       }}
     >
-      {locked && (
-        <LockNote title={t.common.readOnly}>
-          {t.common.askAccess(t.contacts.toCreate, tenant.name)}
-        </LockNote>
-      )}
+      {locked && <RecordLockNote what={t.contacts.toCreate} />}
       {keysOf(CONTACTS).map((key) => (
         <TextInput
           key={key}

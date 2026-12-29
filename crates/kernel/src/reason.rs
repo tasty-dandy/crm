@@ -183,6 +183,23 @@ pub enum Reason {
 
     /// The tenant has copies: settings are tried there first.
     SettingsLocked,
+    /// The settings are being changed in this copy: its records wait.
+    RecordsLocked,
+    /// The settings are not being changed in this copy.
+    NoOpenBatch,
+    /// This copy does not have the last version: changing its settings would
+    /// lose what that one brings.
+    CopyBehind {
+        version: i32,
+    },
+    /// The settings are being changed in another copy of the same tenant.
+    OtherBatchOpen {
+        environment: String,
+    },
+    /// The settings of this copy are being changed: it is not a version.
+    BatchOpen,
+    /// A copy is being made from this one.
+    CopyInProgress,
     /// This is done in the production, not in its copies.
     CopyRefuses,
     /// Copies need versions, and those need a git repository.

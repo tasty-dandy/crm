@@ -30,6 +30,8 @@ export interface ObjectLook {
   color: Color;
   /** Address of an object, or of the list it is in. */
   path?: (id: string) => string;
+  /** Name of the object that a setting belongs to, from all its columns. */
+  owner?: (owner: JsonValue) => string;
   /** A value of a field, when it is not shown as it is. */
   value?: (field: string, value: JsonValue) => string | undefined;
 }

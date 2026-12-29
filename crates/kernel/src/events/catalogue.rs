@@ -153,7 +153,7 @@ const ARCHIVED_AT: Column = Column {
 pub type Links = &'static [(&'static str, &'static str)];
 
 /// Type of the object that a column leads to.
-pub(super) fn link_of(links: Links, column: &str) -> Option<&'static str> {
+pub(crate) fn link_of(links: Links, column: &str) -> Option<&'static str> {
     let link = links.iter().find(|(key, _)| *key == column);
     link.map(|(_, object)| *object)
 }
@@ -189,6 +189,8 @@ pub struct ObjectType {
 pub struct Part {
     /// Where its events tell them, e.g. `addresses`.
     pub field: &'static str,
+    /// One of them, as shown to people.
+    pub names: Names,
     /// Full name of the table, which is tracked.
     pub table: &'static str,
     /// Its column pointing to the object, given to `kernel.track_table`.
@@ -221,7 +223,7 @@ impl ObjectType {
         self.table.starts_with("system.")
     }
 
-    pub(super) fn all_fields(&self) -> impl Iterator<Item = &Column> {
+    pub(crate) fn all_fields(&self) -> impl Iterator<Item = &Column> {
         self.fields
             .iter()
             .chain(self.archivable.then_some(&ARCHIVED_AT))

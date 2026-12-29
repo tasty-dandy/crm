@@ -1,0 +1,269 @@
+//! What differs between the settings of two moments, in the words of those who
+//! change them.
+
+use std::collections::HashMap;
+
+use serde::Serialize;
+use serde_json::Value;
+use ts_rs::TS;
+
+use super::settings::{Settings, SettingsState, SettingsTable};
+use crate::culture::Names;
+use crate::events::{Column, FieldChange, ObjectType, Part, Title, link_of, title};
+use crate::{Error, Result};
+
+/// Column telling the place of a row among others.
+const POSITION: &str = "position";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "SettingAction")]
+pub enum Action {
+    Added,
+    Changed,
+    Removed,
+    /// Rows of the same table are in another order: a single change for all.
+    Reordered,
+}
+
+/// A setting that differs.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "SettingChange")]
+pub struct Change {
+    pub action: Action,
+    /// Type of the object, or of the one that it belongs to: `schema` for a
+    /// property.
+    object: &'static str,
+    /// What it is.
+    names: Names,
+    /// Its name, as it is now if it still exists.
+    title: Option<Title>,
+    /// Its name before, if it is not the same.
+    old_title: Option<Title>,
+    /// What it belongs to, with all its columns.
+    #[ts(as = "Option<Value>")]
+    owner: Option<Value>,
+    /// Those that differ, or that say something for a new or a former setting.
+    fields: Vec<FieldChange>,
+}
+
+/// What the rows of a table are.
+#[derive(Clone, Copy)]
+struct Kind {
+    object: &'static ObjectType,
+    /// When they only belong to such an object.
+    part: Option<&'static Part>,
+}
+
+impl Kind {
+    fn of(objects: &[&'static ObjectType], table: &str) -> Option<Self> {
+        objects.iter().find_map(|&object| {
+            if object.table == table {
+                return Some(Self { object, part: None });
+            }
+            let part = object.parts.iter().find(|part| part.table == table)?;
+            Some(Self {
+                object,
+                part: Some(part),
+            })
+        })
+    }
+
+    fn names(self) -> Names {
+        self.part.map_or(self.object.names, |part| part.names)
+    }
+
+    fn columns(self) -> Vec<&'static Column> {
+        match self.part {
+            Some(part) => part.columns.iter().collect(),
+            // The rows of its parts are told by themselves.
+            None => {
+                let part = |key| self.object.parts.iter().any(|part| part.field == key);
+                let columns = self.object.all_fields();
+                columns.filter(|column| !part(column.key)).collect()
+            }
+        }
+    }
+
+    fn link(self, column: &str) -> Option<&'static str> {
+        let links = self.part.map_or(self.object.links, |part| part.links);
+        link_of(links, column)
+    }
+
+    fn title(self, row: &Value) -> Option<Title> {
+        let columns = match self.part {
+            // Theirs is the only one that has a name in several languages.
+            Some(_) => &["labels"],
+            None => self.object.title,
+        };
+        let values: Vec<_> = columns.iter().map(|&column| row[column].clone()).collect();
+        title(&values)
+    }
+}
+
+impl Settings {
+    /// A table that no object tells of: its changes could not be shown.
+    pub fn untold(&self) -> Option<&'static str> {
+        let objects: Vec<_> = self.objects().collect();
+        let mut names = self.tables().map(SettingsTable::name);
+        names.find(|name| Kind::of(&objects, name).is_none())
+    }
+}
+
+pub fn describe(
+    settings: &Settings,
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Result<Vec<Change>> {
+    let objects: Vec<_> = settings.objects().collect();
+    let titles = (titles(&objects, before), titles(&objects, after));
+    let mut changes = Vec::new();
+    // Told by what belongs to them, which comes after.
+    let mut told_by_parts = Vec::new();
+    for table in settings.tables() {
+        let name = table.name();
+        let kind = Kind::of(&objects, name)
+            .ok_or_else(|| Error::Internal(format!("nothing tells what {name} is")))?;
+        let (old, new) = (rows(before, name), rows(after, name));
+        let mut moved: Vec<Option<Value>> = Vec::new();
+        for (was, is) in pairs(old, new) {
+            let Some(row) = is.or(was) else { continue };
+            if was == is {
+                continue;
+            }
+            let owner = kind.part.and_then(|part| {
+                let id = &row[part.owner];
+                let owners = [after, before].map(|state| rows(state, kind.object.table));
+                let mut owners = owners.into_iter().flatten();
+                owners.find(|owner| owner["id"] == *id).cloned()
+            });
+            if let (Some(was), Some(is)) = (was, is)
+                && only_moved(was, is)
+            {
+                if !moved.contains(&owner) {
+                    moved.push(owner);
+                }
+                continue;
+            }
+            let action = match (was, is) {
+                (None, _) => Action::Added,
+                (_, None) => Action::Removed,
+                _ => Action::Changed,
+            };
+            if let (Some(owner), Action::Added | Action::Removed) = (&owner, action) {
+                told_by_parts.push((kind.object.table, action, owner["id"].clone()));
+            }
+            let fields = fields(kind, was, is, &titles);
+            // Nothing that means something: a column that is new in the program.
+            if action == Action::Changed && fields.is_empty() {
+                continue;
+            }
+            let title = kind.title(row);
+            let old_title = was.and_then(|was| kind.title(was));
+            changes.push((
+                (name, row["id"].clone()),
+                Change {
+                    action,
+                    object: kind.object.name,
+                    names: kind.names(),
+                    old_title: old_title.filter(|old| Some(old) != title.as_ref()),
+                    title,
+                    owner,
+                    fields,
+                },
+            ));
+        }
+        changes.extend(moved.into_iter().map(|owner| {
+            let change = Change {
+                action: Action::Reordered,
+                object: kind.object.name,
+                names: kind.names(),
+                title: None,
+                old_title: None,
+                owner,
+                fields: Vec::new(),
+            };
+            ((name, Value::Null), change)
+        }));
+    }
+    let changes = changes.into_iter().filter(|((table, id), change)| {
+        !told_by_parts
+            .iter()
+            .any(|(t, action, owner)| t == table && *action == change.action && owner == id)
+    });
+    Ok(changes.map(|(_, change)| change).collect())
+}
+
+fn rows<'a>(state: &'a SettingsState, table: &str) -> &'a [Value] {
+    state.get(table).map_or(&[], Vec::as_slice)
+}
+
+type Pair<'a> = (Option<&'a Value>, Option<&'a Value>);
+
+/// Each row as it was and as it is, those that went first. Without any id for a
+/// table that always has one row.
+fn pairs<'a>(old: &'a [Value], new: &'a [Value]) -> Vec<Pair<'a>> {
+    let same = |rows: &'a [Value], row: &Value| rows.iter().find(|other| other["id"] == row["id"]);
+    let gone = old.iter().filter(|row| same(new, row).is_none());
+    gone.map(|row| (Some(row), None))
+        .chain(new.iter().map(|row| (same(old, row), Some(row))))
+        .collect()
+}
+
+fn only_moved(was: &Value, is: &Value) -> bool {
+    let (Some(was), Some(is)) = (was.as_object(), is.as_object()) else {
+        return false;
+    };
+    is.iter()
+        .all(|(key, value)| key == POSITION || was.get(key) == Some(value))
+}
+
+type Titles = HashMap<(&'static str, String), Title>;
+
+/// Names of all the objects, that others lead to by their id or their key.
+fn titles(objects: &[&'static ObjectType], state: &SettingsState) -> Titles {
+    let mut titles = Titles::new();
+    for &object in objects {
+        let kind = Kind { object, part: None };
+        for row in rows(state, object.table) {
+            let Some(title) = kind.title(row) else {
+                continue;
+            };
+            for value in ["id", "key"].iter().filter_map(|&key| row[key].as_str()) {
+                titles.insert((object.name, value.to_owned()), title.clone());
+            }
+        }
+    }
+    titles
+}
+
+fn fields(
+    kind: Kind,
+    was: Option<&Value>,
+    is: Option<&Value>,
+    (old, new): &(Titles, Titles),
+) -> Vec<FieldChange> {
+    let mut fields = Vec::new();
+    for column in kind.columns() {
+        let value = |row: Option<&Value>| row.map_or(Value::Null, |row| row[column.key].clone());
+        let (before, after) = (value(was), value(is));
+        if before == after || column.key == POSITION {
+            continue;
+        }
+        let title = |titles: &Titles, value: &Value| {
+            let object = kind.link(column.key)?;
+            titles.get(&(object, value.as_str()?.to_owned())).cloned()
+        };
+        fields.push(FieldChange {
+            part: None,
+            key: column.key.to_owned(),
+            names: Some(column.names),
+            extended: None,
+            before_title: title(old, &before),
+            after_title: title(new, &after),
+            before,
+            after,
+        });
+    }
+    fields
+}

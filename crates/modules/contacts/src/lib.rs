@@ -135,6 +135,10 @@ impl Module for Contacts {
                 version: 4,
                 sql: include_str!("../migrations/0004_settings_lock.sql"),
             },
+            Migration {
+                version: 5,
+                sql: include_str!("../migrations/0005_records_lock.sql"),
+            },
         ]
     }
 

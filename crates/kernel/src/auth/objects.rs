@@ -87,6 +87,13 @@ crate::declare_events! { TENANT_EVENTS:
         "Collegamento a un account cliente",
     );
     TENANT_RENAMED = "tenant.renamed", RENAMED;
+    TENANT_VERSION_CHANGED = "tenant.version_changed", Names::new(
+        "Nouvelle version des réglages",
+        "New version of the settings",
+        "Nueva versión de los ajustes",
+        "Neue Version der Einstellungen",
+        "Nuova versione delle impostazioni",
+    );
     TENANT_SLUG_CHANGED = "tenant.slug_changed", Names::new(
         "Changement d'adresse",
         "Change of address",
@@ -298,6 +305,7 @@ pub(crate) static OBJECTS: [ObjectType; 8] = [
         archivable: false,
         parts: &[Part {
             field: "identities",
+            names: Names::new("Identité", "Identity", "Identidad", "Identität", "Identità"),
             table: "system.user_identities",
             owner: "user_id",
             columns: &[Column {

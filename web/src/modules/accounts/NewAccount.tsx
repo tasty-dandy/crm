@@ -10,7 +10,6 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
-  LockNote,
   Select,
   TextInput,
   usePageTitle,
@@ -20,7 +19,8 @@ import { IconTile } from "../../ui/tiles.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { activeOnly, type DraftObject, valuesOf } from "../schemas/values.ts";
-import { propertiesOf, writeOf } from "../records/kind.ts";
+import { propertiesOf } from "../records/kind.ts";
+import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { ACCOUNTS, statusOptions } from "./kind.ts";
 import { useAccountChange, useOwnerOptions } from "./queries.ts";
@@ -52,7 +52,7 @@ export function NewAccount() {
 }
 
 function Form({ schemas }: { schemas: SchemaDetail[] }) {
-  const { tenant, user, api, can, path } = useTenant();
+  const { tenant, user, api, path } = useTenant();
   const [name, setName] = useState("");
   const [status, setStatus] = useState<Status>("prospect");
   const [owner, setOwner] = useState(user.id);
@@ -66,7 +66,7 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
     unsaved.release,
   );
   const form = useFocusOnRefusal(create.error);
-  const locked = !can(writeOf(ACCOUNTS));
+  const locked = useRecordLock(ACCOUNTS);
   const { labels } = ACCOUNTS;
   return (
     <form
@@ -88,11 +88,7 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
         });
       }}
     >
-      {locked && (
-        <LockNote title={t.common.readOnly}>
-          {t.common.askAccess(t.accounts.toCreate, tenant.name)}
-        </LockNote>
-      )}
+      {locked && <RecordLockNote what={t.accounts.toCreate} />}
       <TextInput
         label={labels.name}
         required

@@ -258,6 +258,8 @@ struct TenantAccess {
     membership: Membership,
     /// The settings are only changed in a copy, then applied here.
     settings_locked: bool,
+    /// The settings are being changed: the records wait until it is over.
+    records_locked: bool,
     /// Nothing as long as there is room.
     space: Option<TenantSpace>,
 }
@@ -310,7 +312,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
         .execute(tx.conn())
         .await?;
     events::record(&mut tx, objects::USER_UPDATED, user.id).await?;
-    let settings_locked = environments::settings_locked(&mut tx).await?;
+    let locks = environments::locks(&mut tx).await?;
     tx.commit().await?;
     let tenant = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT t.id, t.name, t.slug, {PRODUCTION} FROM system.tenants t WHERE t.id = $1"
@@ -321,7 +323,8 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     Ok(TenantAccess {
         tenant,
         membership,
-        settings_locked,
+        settings_locked: locks.settings,
+        records_locked: locks.records,
         space: space::told_to(db, tenant_id, signed_in).await?,
     })
 }

@@ -278,23 +278,37 @@ async fn another_module_plugs_onto_accounts(pool: PgPool) {
     assert_eq!(client.get(&format!("/plugin/{id}")).await.1, "ACME");
 }
 
-/// No tenant can be made with a module that does not track its tables.
+const UNTRACKED: [Migration; 1] = [Migration {
+    version: 1,
+    sql: "CREATE TABLE plugin.t (id uuid)",
+}];
+const UNGUARDED: [Migration; 1] = [Migration {
+    version: 1,
+    sql: "CREATE TABLE plugin.t (id uuid); SELECT kernel.track_table('plugin.t');",
+}];
+
+/// No tenant can be made with a module that does not track or guard its tables.
 #[sqlx::test(migrations = false)]
 async fn unsafe_modules_are_refused(pool: PgPool) {
-    let registry = Registry::new(vec![
-        Box::new(Plugin(&[Migration {
-            version: 1,
-            sql: "CREATE TABLE plugin.t (id uuid)",
-        }])),
-        Box::new(crm_accounts::Accounts),
-        Box::new(crm_schemas::Schemas {
-            tables: &[crm_accounts::TABLE],
-        }),
-    ])
-    .unwrap();
-    let db = db_of(&pool, &registry).await;
-    let refused = auth::create_tenant(&db, "Tenant", None, Culture::DEFAULT).await;
-    assert!(matches!(refused, Err(Error::Internal(why)) if why.contains("plugin.t")));
+    for (migrations, forgotten) in [
+        (&UNTRACKED, "kernel.track_table"),
+        (&UNGUARDED, "kernel.guard_records"),
+    ] {
+        let registry = Registry::new(vec![
+            Box::new(Plugin(migrations)),
+            Box::new(crm_accounts::Accounts),
+            Box::new(crm_schemas::Schemas {
+                tables: &[crm_accounts::TABLE],
+            }),
+        ])
+        .unwrap();
+        let db = db_of(&pool, &registry).await;
+        let refused = auth::create_tenant(&db, "Tenant", None, Culture::DEFAULT).await;
+        let Err(Error::Internal(why)) = refused else {
+            panic!("accepted without {forgotten}");
+        };
+        assert!(why.contains("plugin.t") && why.contains(forgotten), "{why}");
+    }
     // Nothing remains of it.
     let left: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM system.tenants)

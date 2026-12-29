@@ -13,7 +13,7 @@ use sqlx::postgres::PgConnectOptions;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::{repository, tools, versions};
+use super::{batches, repository, tools, versions};
 use crate::auth::{
     Copy, Creation, Failure, Oidc, Share, SpaceLevel, abandon, probe, retry, see_to_it,
     sizes_by_server, use_of,
@@ -44,9 +44,16 @@ pub(crate) async fn check_production(db: &Db, id: Uuid) -> Result<()> {
     }
 }
 
-pub(crate) async fn settings_locked(tx: &mut TenantTx) -> Result<bool> {
-    let query = "SELECT locked FROM kernel.settings_lock";
-    Ok(sqlx::query_scalar(query).fetch_one(tx.conn()).await?)
+/// What cannot be changed in a tenant, whatever the rights.
+#[derive(sqlx::FromRow)]
+pub(crate) struct Locks {
+    pub settings: bool,
+    pub records: bool,
+}
+
+pub(crate) async fn locks(tx: &mut TenantTx) -> Result<Locks> {
+    let query = "SELECT locked AS settings, batch IS NOT NULL AS records FROM kernel.settings_lock";
+    Ok(sqlx::query_as(query).fetch_one(tx.conn()).await?)
 }
 
 #[derive(Serialize, TS)]
@@ -83,6 +90,9 @@ struct Environment {
     /// The one that its settings come from.
     #[sqlx(skip)]
     version: Option<versions::View>,
+    /// Not `None` while its settings are being changed.
+    #[sqlx(skip)]
+    batch: Option<batches::Opening>,
     /// Size of its database. `None` if its server does not answer.
     #[sqlx(skip)]
     #[ts(type = "number | null")]
@@ -134,6 +144,7 @@ async fn find(db: &Db, ctx: &Context) -> Result<Environments> {
     // The versions belong to the production.
     let mut tx = db.begin_system(&ctx.of(root), Permission::Admin).await?;
     let versions = versions::all(&mut tx).await?;
+    let mut batches = batches::opened(&mut tx).await?;
     let repository = match production {
         None => repository::find(&mut tx).await?,
         Some(_) => None,
@@ -142,6 +153,7 @@ async fn find(db: &Db, ctx: &Context) -> Result<Environments> {
     for one in &mut environments {
         let known = sizes.get(&one.server_id).and_then(Option::as_ref);
         one.bytes = known.and_then(|sizes| sizes.get(&one.database).copied());
+        one.batch = batches.remove(&one.id);
         one.version = one.version_id.and_then(|id| versions.get(&id).cloned());
     }
     let mut versions: Vec<_> = versions.into_values().collect();
@@ -315,6 +327,12 @@ pub(super) async fn create(
     let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     if repository::find(&mut tx).await?.is_none() {
         return Err(Error::conflict(Reason::NoRepository));
+    }
+    if batches::opened(&mut tx)
+        .await?
+        .contains_key(&input.source_id)
+    {
+        return Err(Error::conflict(Reason::BatchOpen));
     }
     let customer = customer_of(tx.conn(), ctx.tenant_id).await?;
     drop(tx);

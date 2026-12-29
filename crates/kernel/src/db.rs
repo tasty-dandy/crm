@@ -446,6 +446,21 @@ impl SystemTx {
         &mut self.tx
     }
 
+    /// Goes on with the rows of another tenant: a copy and its production
+    /// sometimes change together. The events of the first ones must be recorded.
+    pub async fn turn_to(&mut self, tenant_id: Uuid) -> Result<()> {
+        // They would no longer be seen by the checks made at the end.
+        sqlx::raw_sql("SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED")
+            .execute(&mut *self.tx)
+            .await?;
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(tenant_id.to_string())
+            .execute(&mut *self.tx)
+            .await?;
+        self.tenant_id = tenant_id;
+        Ok(())
+    }
+
     pub fn tenant_id(&self) -> Uuid {
         self.tenant_id
     }

@@ -7,12 +7,12 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
-  LockNote,
   usePageTitle,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
-import { type RecordKind, writeOf } from "./kind.ts";
+import type { RecordKind } from "./kind.ts";
+import { RecordLockNote, useRecordLock } from "./lock.tsx";
 import { useRecords } from "./queries.ts";
 import { SearchBox } from "./SearchBox.tsx";
 import { t } from "../../i18n/index.ts";
@@ -56,7 +56,7 @@ export function RecordList<Item extends { id: string }>({
   row,
   texts,
 }: Props<Item>) {
-  const { tenant, can, path } = useTenant();
+  const { path } = useTenant();
   const [params, setParams] = useSearchParams();
   const names = { recherche: "search", ...filters };
   const archived = params.has("archives");
@@ -69,7 +69,7 @@ export function RecordList<Item extends { id: string }>({
   for (const [name, server] of asked) query.set(server, value(name));
   if (archived) query.set("archived", "true");
   const records = useRecords<{ items: Item[]; total: number }>(kind, query.toString());
-  const locked = !can(writeOf(kind));
+  const locked = useRecordLock(kind);
 
   function set(name: string, value: string, replace = false) {
     setParams(
@@ -103,11 +103,7 @@ export function RecordList<Item extends { id: string }>({
       )}
     </div>
   );
-  const note = locked && (
-    <LockNote title={t.common.readOnly}>
-      {t.common.askAccess(kind.texts.toEdit, tenant.name)}
-    </LockNote>
-  );
+  const note = locked && <RecordLockNote what={kind.texts.toEdit} />;
   const otherList = archived ? (
     <Link to={path(kind.path)}>{texts.seeAll}</Link>
   ) : (

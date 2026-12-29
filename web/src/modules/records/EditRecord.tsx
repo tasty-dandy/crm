@@ -12,7 +12,6 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
-  LockNote,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
@@ -22,7 +21,8 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { authorOf, differences, same } from "./changes.ts";
 import { draftOf, inputOf, isTouched, merge, type RecordDraft } from "./form.ts";
-import { type AnyRecord, propertiesOf, type RecordKind, type Words, writeOf } from "./kind.ts";
+import { type AnyRecord, propertiesOf, type RecordKind, type Words } from "./kind.ts";
+import { RecordLockNote, useRecordLock } from "./lock.tsx";
 import { useRecord, useSave } from "./queries.ts";
 import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
 import { t } from "../../i18n/index.ts";
@@ -98,7 +98,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
   initial,
   schemas,
 }: Props<Key, Detail> & { initial: Detail; schemas: SchemaDetail[] }) {
-  const { tenant, api, can, path } = useTenant();
+  const { tenant, api, path } = useTenant();
   const { id } = initial;
   const fields = propertiesOf(kind, schemas);
 
@@ -133,7 +133,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
     onSuccess: setConflict,
   });
   const form = useFocusOnRefusal(save.error);
-  const locked = !can(writeOf(kind));
+  const locked = useRecordLock(kind);
   const busy = save.isPending || compare.isPending;
   const clash = save.error instanceof ApiError && save.error.status === 409;
 
@@ -168,11 +168,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
         );
       }}
     >
-      {locked && (
-        <LockNote title={t.common.readOnly}>
-          {t.common.askAccess(kind.texts.toEdit, tenant.name)}
-        </LockNote>
-      )}
+      {locked && <RecordLockNote what={kind.texts.toEdit} />}
       {conflict && (
         <ConflictNote
           kind={kind}

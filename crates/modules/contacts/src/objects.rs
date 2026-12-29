@@ -36,6 +36,13 @@ pub static OBJECTS: [ObjectType; 3] = [
         parts: &[
             Part {
                 field: "emails",
+                names: Names::new(
+                    "Adresse e-mail",
+                    "E-mail address",
+                    "Dirección de correo",
+                    "E-Mail-Adresse",
+                    "Indirizzo e-mail",
+                ),
                 table: "contacts.emails",
                 owner: "contact_id",
                 columns: &[
@@ -58,6 +65,13 @@ pub static OBJECTS: [ObjectType; 3] = [
             },
             Part {
                 field: "phones",
+                names: Names::new(
+                    "Téléphone",
+                    "Phone number",
+                    "Teléfono",
+                    "Telefonnummer",
+                    "Telefono",
+                ),
                 table: "contacts.phones",
                 owner: "contact_id",
                 columns: &[
@@ -74,6 +88,13 @@ pub static OBJECTS: [ObjectType; 3] = [
             },
             Part {
                 field: "accounts",
+                names: Names::new(
+                    "Lien avec un compte",
+                    "Link to an account",
+                    "Vínculo con una cuenta",
+                    "Verknüpfung mit einer Firma",
+                    "Legame con un'azienda",
+                ),
                 table: "contacts.links",
                 owner: "contact_id",
                 columns: &[

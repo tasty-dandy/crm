@@ -138,8 +138,13 @@ pub enum RegistryError {
     MigrationChanged { module: &'static str, version: i32 },
     #[error("changes to table {module}.{table} are not tracked: call kernel.track_table")]
     UntrackedTable { module: &'static str, table: String },
-    #[error("the settings in {0} can be changed while locked: call kernel.guard_settings")]
-    UnguardedSettings(&'static str),
+    #[error(
+        "table {module}.{table} can be written while locked: \
+         call kernel.guard_settings, or kernel.guard_records"
+    )]
+    UnguardedTable { module: &'static str, table: String },
+    #[error("nothing tells what the settings in {0} are: declare an object, or a part of one")]
+    UntoldSettings(&'static str),
     #[error(
         "the database role bypasses tenant isolation: use a role without SUPERUSER nor BYPASSRLS"
     )]
@@ -214,6 +219,10 @@ impl Registry {
         let objects = objects.chain(modules.iter().flat_map(|m| m.objects()));
         let catalogue = Catalogue::new(objects.collect());
         check_events(&catalogue)?;
+        let settings = Settings::new(modules.clone());
+        if let Some(table) = settings.untold() {
+            return Err(RegistryError::UntoldSettings(table));
+        }
         let mut listeners: Vec<Arc<dyn Listener>> = Vec::new();
         for module in &modules {
             for listener in module.listeners() {

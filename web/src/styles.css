@@ -533,7 +533,8 @@ legend {
   background: var(--purple);
   color: #fff;
 }
-.banner.stop a {
+.banner.stop a,
+.banner.copy a {
   color: inherit;
 }
 .shell > main > .banner {
