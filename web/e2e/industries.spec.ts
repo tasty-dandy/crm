@@ -3,37 +3,54 @@ import { expect, test } from "./company.ts";
 test("choosing the tree of industries of the company", async ({ page, company }) => {
   const admin = await company.admin();
   const { id } = await admin.account("Brasserie");
-  await admin.open(page, "objets");
-  const section = page.getByRole("region", { name: "Secteurs d'activité" });
-  const dialog = page.getByRole("dialog");
-  await expect(section.getByText("Aucun secteur pour l'instant.")).toBeVisible();
-  const add = async (name: string, button: string) => {
-    await section.getByRole("button", { name: button, exact: true }).click();
-    await dialog.getByLabel("Nom").fill(name);
-    await dialog.getByRole("button", { name: "Enregistrer" }).click();
+  await admin.open(page, "objets/account/tables/accounts.industries");
+  const list = page.getByRole("button", { name: "Secteurs d'activité, Liste de valeurs" });
+  const grid = page.locator(".pg");
+  const values = grid.getByRole("listitem");
+  const label = page.getByLabel("Nom", { exact: true });
+  const parent = page.getByLabel("Fait partie de");
+  const save = grid.getByRole("button", { name: "Enregistrer" });
+  await expect(grid.getByText("Aucune valeur pour le moment.")).toBeVisible();
+  const add = async (name: string, inside?: string) => {
+    if (inside) {
+      await grid.getByRole("button", { name: inside }).click();
+      await grid.getByRole("button", { name: `Ajouter dans ${inside}` }).click();
+    } else {
+      await grid.getByRole("button", { name: "Ajouter une valeur" }).click();
+    }
+    await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
+    await label.fill(name);
+    await grid.getByRole("button", { name: "Ajouter la valeur" }).click();
   };
-  await add("Bâtiment", "Ajouter un secteur");
-  await add("Commerce", "Ajouter un secteur");
-  await add("Restauration", "Ajouter dans Commerce");
-  await add("Bar", "Ajouter dans Restauration");
-  await expect(section.locator(".tree .tree .tree")).toContainText("Bar");
-  await add("commerce", "Ajouter un secteur");
-  await expect(dialog.getByText("Le secteur « Commerce » existe déjà à cet endroit.")).toBeVisible();
-  await dialog.getByRole("button", { name: "Annuler" }).click();
-  await section.getByRole("button", { name: "Monter Commerce" }).click();
-  await expect(section.locator(".tree").first().locator("> li").first()).toContainText("Commerce");
+  for (const [name, inside] of [["Bâtiment"], ["Commerce"], ["Restauration", "Commerce"], ["Bar", "Restauration"]]) {
+    await add(name!, inside);
+    await expect(grid.getByText(`La valeur « ${name} » est ajoutée.`)).toBeVisible();
+  }
+  await expect(values.filter({ hasText: "Bar" })).toHaveAttribute("aria-level", "3");
+  await add("commerce");
+  await expect(grid.getByText("Le secteur « Commerce » existe déjà à cet endroit.")).toBeVisible();
+  await grid.getByRole("button", { name: "Annuler" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Quitter sans enregistrer" }).click();
+  await grid.getByRole("button", { name: "Commerce" }).click();
+  await page.getByLabel("Place").selectOption("En premier");
+  await save.click();
+  await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
+  await list.click();
+  await expect(values.first()).toContainText("Commerce");
 
   // Moved with what is below it, and never offered to go in itself.
-  await section.getByRole("button", { name: "Modifier Restauration" }).click();
-  await expect(dialog.getByLabel("Placé dans").getByRole("option")).toHaveText([
-    "Premier niveau",
-    "Commerce",
-    "Bâtiment",
-  ]);
-  await dialog.getByLabel("Nom").fill("Hôtels et restaurants");
-  await dialog.getByLabel("Placé dans").selectOption("Premier niveau");
-  await dialog.getByRole("button", { name: "Enregistrer" }).click();
-  await expect(section.getByRole("button", { name: "Descendre Hôtels et restaurants" })).toBeVisible();
+  await grid.getByRole("button", { name: "Restauration" }).click();
+  await expect(parent.getByRole("option")).toHaveText(["Premier niveau", "Commerce", "Bâtiment"]);
+  await label.fill("Hôtels et restaurants");
+  await parent.selectOption("Premier niveau");
+  // At the end of its new siblings, unless told otherwise.
+  await expect(page.getByLabel("Place").locator("option:checked")).toHaveText("Après Bâtiment");
+  await page.getByLabel("Place").selectOption("Après Commerce");
+  await save.click();
+  await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
+  await list.click();
+  await expect(values).toHaveText([/^Commerce/, /^Hôtels et restaurants/, /^Bar/, /^Bâtiment/]);
 
   // Chosen on an account, and found again from the industry above.
   await page.goto(`/${company.slug}/comptes/${id}/modifier`);
@@ -49,12 +66,18 @@ test("choosing the tree of industries of the company", async ({ page, company })
 
   // Archived with what is below it, but kept by the account.
   await page.getByRole("link", { name: "Objets" }).click();
-  await expect(section.getByRole("button", { name: "Supprimer Bar" })).toHaveCount(0);
-  await section.getByRole("button", { name: "Archiver Hôtels et restaurants" }).click();
-  await expect(section.getByRole("button", { name: "Restaurer Hôtels et restaurants" })).toBeVisible();
-  await section.getByRole("button", { name: "Supprimer Bâtiment" }).click();
-  await dialog.getByRole("button", { name: "Supprimer le secteur" }).click();
-  await expect(section.getByText("Bâtiment")).toHaveCount(0);
+  await list.click();
+  await expect(values.filter({ hasText: "Bar" })).toContainText("1 compte");
+  await grid.getByRole("button", { name: "Bâtiment" }).click();
+  await grid.getByRole("button", { name: "Supprimer" }).click();
+  await dialog.getByRole("button", { name: "Supprimer la valeur" }).click();
+  await expect(grid.getByText("La valeur « Bâtiment » est supprimée.")).toBeVisible();
+  await grid.getByRole("button", { name: "Hôtels et restaurants" }).click();
+  await expect(grid.getByRole("button", { name: "Supprimer" })).toHaveCount(0);
+  await grid.getByRole("button", { name: "Archiver" }).click();
+  await expect(grid.getByRole("button", { name: "Restaurer" })).toBeVisible();
+  await list.click();
+  await expect(grid.getByRole("button", { name: "Valeurs archivées" })).toBeVisible();
   await page.goto(`/${company.slug}/comptes/${id}/modifier`);
   await expect(page.getByLabel("Secteur").getByRole("option")).toHaveText([
     "Sans secteur",
@@ -67,8 +90,8 @@ test("only administrators change the industries", async ({ page, company }) => {
   const admin = await company.admin();
   await admin.industry("Commerce");
   const marc = await company.member(admin, "Marc Delage", ["accounts.read", "accounts.write"]);
-  await marc.open(page, "objets");
-  const section = page.getByRole("region", { name: "Secteurs d'activité" });
-  await expect(section.getByRole("button", { name: "Modifier Commerce" })).toBeDisabled();
-  await expect(section.getByRole("button", { name: "Ajouter un secteur" })).toBeDisabled();
+  await marc.open(page, "objets/account/tables/accounts.industries");
+  await expect(page.getByRole("button", { name: "Ajouter une valeur" })).toBeDisabled();
+  await page.getByRole("button", { name: "Commerce" }).click();
+  await expect(page.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
 });

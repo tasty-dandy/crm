@@ -10,11 +10,13 @@ mod reach;
 mod reason;
 mod routes;
 mod store;
+mod structure;
 
 use axum::Router;
 use crm_accounts::COPIED;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
+use crm_kernel::structure::Structure;
 use crm_kernel::{CopiedTable, Db, Mask, Migration, Module, Permission, Removal, SettingsState};
 use crm_schemas::Table;
 
@@ -99,6 +101,7 @@ pub const TABLE: Table = Table {
         },
     ],
     name: "contacts.contacts",
+    read: READ,
 };
 
 pub struct Contacts;
@@ -135,6 +138,10 @@ impl Module for Contacts {
 
     fn objects(&self) -> &'static [ObjectType] {
         &objects::OBJECTS
+    }
+
+    fn structure(&self) -> Option<Structure> {
+        Some(structure::STRUCTURE)
     }
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {

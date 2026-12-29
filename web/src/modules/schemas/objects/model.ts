@@ -1,0 +1,174 @@
+import type { Field } from "../../../api/types/Field.ts";
+import type { FieldType } from "../../../api/types/FieldType.ts";
+import type { Names } from "../../../api/types/Names.ts";
+import type { NativeField } from "../../../api/types/NativeField.ts";
+import type { SchemaDetail } from "../../../api/types/SchemaDetail.ts";
+import type { Structure } from "../../../api/types/Structure.ts";
+import type { StructureLink } from "../../../api/types/StructureLink.ts";
+import type { StructureTable } from "../../../api/types/StructureTable.ts";
+import type { DiagramLink, DiagramTable, Selection } from "../../../diagram/index.ts";
+import { culture, languageOf, t } from "../../../i18n/index.ts";
+import { named, ownName } from "../../../i18n/names.ts";
+import { activeFields } from "../values.ts";
+import type { Place } from "./place.ts";
+
+/** An object: its table, what is linked to it, and the fields added by the tenant. */
+export interface Scope {
+  structure: Structure;
+  schemas: SchemaDetail[];
+  /** That of the object. */
+  main: StructureTable;
+  /** Those of the diagram, in its order. */
+  tables: StructureTable[];
+  /** Between these tables, and from one of them to itself. */
+  links: StructureLink[];
+}
+
+/** `null` for an object that does not exist. Leaves out the lists that cannot be read. */
+export function scopeOf(
+  structure: Structure,
+  schemas: SchemaDetail[],
+  object: string,
+  can: (permission: string) => boolean,
+): Scope | null {
+  const all = structure.tables.filter(({ kind, read }) => kind !== "list" || can(read));
+  const main = all.find((table) => table.kind === "object" && table.object === object);
+  if (!main) return null;
+  const linked = (from: StructureTable, kind: StructureTable["kind"]) =>
+    all.filter(
+      (table) =>
+        table.kind === kind &&
+        structure.links.some(
+          (link) =>
+            (link.from === from.key && link.to === table.key) ||
+            (link.to === from.key && link.from === table.key),
+        ),
+    );
+  const tables = new Set([
+    main,
+    ...linked(main, "object"),
+    ...linked(main, "part").flatMap((part) => [part, ...linked(part, "list")]),
+    ...linked(main, "list"),
+  ]);
+  const shown = (key: string) => [...tables].some((table) => table.key === key);
+  return {
+    structure,
+    schemas,
+    main,
+    tables: [...tables],
+    links: structure.links.filter(
+      ({ from, to }) => shown(from) && shown(to) && [from, to].some((key) => isAbout(key)),
+    ),
+  };
+
+  /** Not the links that another object has with itself. */
+  function isAbout(key: string) {
+    return key === main!.key || [...tables].some((one) => one.key === key && one.kind !== "object");
+  }
+}
+
+export const tableOf = (scope: Scope, key: string) => scope.tables.find((one) => one.key === key);
+
+export const schemaOf = (scope: Scope, { target }: StructureTable) =>
+  scope.schemas.find((schema) => target !== null && schema.target === target);
+
+/** Those of the CRM, with what its relations hold, e.g. what a contact does in an account. */
+export function nativeFields(scope: Scope, table: StructureTable) {
+  return [
+    ...table.fields.map((field) => ({
+      field,
+      link: scope.links.find((link) => link.from === table.key && link.field === field.key),
+    })),
+    ...scope.links
+      .filter((link) => link.from === table.key && link.kind === "relation")
+      .flatMap((link) => link.fields.map((field) => ({ field, link }))),
+  ];
+}
+
+/** A list says that its values are chosen, whatever is in it. */
+export function nativeType({ kind, target }: NativeField): string {
+  return kind === "object" ? ownName(target!) : t.objects.kinds[kind];
+}
+
+export const addedType = (type: FieldType) => t.objects.kinds[type === "object" ? "group" : type];
+
+/** The group that holds this field, if it is in one. */
+export const groupOf = ({ schemas }: Scope, { schema_id }: Field) =>
+  schemas.flatMap(({ fields }) => fields).find((field) => field.nested_schema_id === schema_id);
+
+/** The field of the table itself that this one is in, however deep. */
+export function rootOf(scope: Scope, field: Field): Field {
+  const group = groupOf(scope, field);
+  return group ? rootOf(scope, group) : field;
+}
+
+/** An added field, if it is one of this table. */
+export function addedField(scope: Scope, table: StructureTable, id: string): Field | undefined {
+  const field = scope.schemas.flatMap(({ fields }) => fields).find((field) => field.id === id);
+  if (!field) return undefined;
+  return rootOf(scope, field).schema_id === schemaOf(scope, table)?.id ? field : undefined;
+}
+
+export function linkName(scope: Scope, { from, to }: StructureLink): string {
+  const name = (key: string) => ownName(tableOf(scope, key)!.names);
+  return `${name(from)} → ${name(to)}`;
+}
+
+/** For the middle of a sentence. German keeps its capitals. */
+export function inText(names: Names): string {
+  const name = ownName(names);
+  return languageOf(culture) === "de" ? name : name.toLocaleLowerCase(culture);
+}
+
+/** « 38 comptes ». */
+export const countOf = (count: number, { one, names }: StructureTable) =>
+  t.objects.count(count, inText(one), inText(names));
+
+export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: DiagramLink[] } {
+  const kinds = { object: t.objects.object, part: t.objects.part, list: t.objects.list };
+  const tones = { object: "main", part: "linked", list: "list" } as const;
+  const tables = scope.tables.map(
+    (table): DiagramTable => ({
+      key: table.key,
+      title: ownName(table.names),
+      tone: tones[table.kind],
+      label: `${ownName(table.names)}, ${kinds[table.kind]}`,
+      column: table.kind === "object" ? "left" : "right",
+      fields: [
+        ...nativeFields(scope, table).map(({ field }) => ({
+          key: field.key,
+          label: ownName(field.names),
+          detail: nativeType(field),
+        })),
+        ...activeFields(schemaOf(scope, table)).map((field) => ({
+          key: field.id,
+          label: named(field.labels),
+          detail: addedType(field.type),
+          added: true,
+        })),
+      ],
+    }),
+  );
+  const links = scope.links
+    .filter(({ from, to }) => from !== to)
+    .map(
+      (link): DiagramLink => ({
+        key: link.key,
+        label: linkName(scope, link),
+        from: { table: link.from, ...(link.field && { field: link.field }) },
+        to: link.to,
+        ends: [t.objects.manyShort, link.kind === "relation" ? t.objects.manyShort : t.objects.one],
+      }),
+    );
+  return { tables, links };
+}
+
+/** What to highlight in the diagram, for what is in the grid. */
+export function selectionOf(scope: Scope, place: Place): Selection {
+  if (place.kind === "link") return { kind: "link", link: place.link };
+  const { table } = place;
+  const id = place.kind === "field" ? place.field : place.kind === "newField" ? place.group : null;
+  if (!id) return { kind: "table", table };
+  const added = addedField(scope, tableOf(scope, table)!, id);
+  return { kind: "field", table, field: added ? rootOf(scope, added).id : id };
+}

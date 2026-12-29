@@ -68,28 +68,8 @@ export default {
   addressRemoved: "a retiré une adresse",
   statusChanged: "a changé le statut",
 
-  addressTypes: {
-    title: "Types d'adresse",
-    help: "Les choix proposés quand on ajoute une adresse à un compte, dans cet ordre.",
-    example: "Exemple : Siège social",
-  },
-
   industries: {
-    title: "Secteurs d'activité",
-    help: "Un arbre de secteurs et de sous-secteurs, proposé dans les comptes. Chercher un secteur trouve aussi les comptes de ses sous-secteurs.",
-    none: "Aucun secteur pour l'instant.",
     noneYet: "Aucun secteur pour l'instant. Un administrateur les crée dans « Objets ».",
-    add: "Ajouter un secteur",
-    addIn: (name: string) => `Ajouter dans ${name}`,
-    example: "Exemple : Restauration",
-    nameHelp: "Le nouveau nom s'affiche partout où ce secteur est utilisé.",
-    parent: "Placé dans",
-    noParent: "Premier niveau",
-    moveHelp: "Ses sous-secteurs le suivent.",
-    archived: "Secteurs archivés",
-    archivedHelp: "Ils ne sont plus proposés, ni leurs sous-secteurs. Les comptes qui les ont les gardent.",
-    unused: "Aucun compte ne l'utilise.",
-    delete: "Supprimer le secteur",
     deleted: "Secteur supprimé",
   },
 };

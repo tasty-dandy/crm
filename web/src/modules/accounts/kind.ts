@@ -44,7 +44,4 @@ export const ACCOUNTS: RecordKind<AccountField> = {
 export const ADDRESS_TYPES: TypeListKind = {
   record: ACCOUNTS.name,
   path: "address-types",
-  get texts() {
-    return t.accounts.addressTypes;
-  },
 };

@@ -63,9 +63,9 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await expect(page.getByText(`L'ancienne adresse, 127.0.0.1:${PORT}/norelia,`)).toBeVisible();
   await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/reglages`);
-  await page.goto(`${GENERAL}/norelia/proprietes`);
-  await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/proprietes`);
-  await expect(page.getByRole("heading", { name: "Propriétés" })).toBeVisible();
+  await page.goto(`${GENERAL}/norelia/objets/contact`);
+  await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/objets/contact`);
+  await expect(page.getByRole("heading", { name: "Objets", exact: true })).toBeVisible();
 
   // The host, from the screen of the global administrator.
   await page.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" }).click();
@@ -156,10 +156,10 @@ test("an address of its own for each company", async ({ page, browser }) => {
   // A stranger signs in at the address of the company, and stays there.
   const context = await browser.newContext();
   const other = await context.newPage();
-  await other.goto(`${at("norelia-france")}/proprietes`);
+  await other.goto(`${at("norelia-france")}/objets/contact`);
   await expect(other.getByRole("heading", { name: "Norélia Groupe" })).toBeVisible();
   await signIn(other);
-  await expect(other.getByRole("heading", { name: "Propriétés" })).toBeVisible();
+  await expect(other.getByRole("heading", { name: "Objets", exact: true })).toBeVisible();
   // Signed in only there: the general address learns it on the way.
   await other.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" }).click();
   await expect(other.getByRole("heading", { name: "Mes entreprises" })).toBeVisible();
@@ -173,7 +173,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   // A provider sends people back to the general address, which passes them on.
   await page.goto(`${at("norelia-france")}/comptes`);
   await page.evaluate(() => {
-    const pending = { flowToken: "flw_1", state: "state-1", from: "/proprietes" };
+    const pending = { flowToken: "flw_1", state: "state-1", from: "/objets/contact" };
     sessionStorage.setItem("crm.oidc", JSON.stringify(pending));
   });
   const origin = at("norelia-france");
@@ -188,8 +188,8 @@ test("an address of its own for each company", async ({ page, browser }) => {
     return route.fulfill({ json: { linked: true } });
   });
   await page.goto(`${GENERAL}/connexion/provider-1?state=state-1&code=code-1`);
-  await expect(page).toHaveURL(`${origin}/proprietes`);
-  await expect(page.getByRole("heading", { name: "Propriétés" })).toBeVisible();
+  await expect(page).toHaveURL(`${origin}/objets/contact`);
+  await expect(page.getByRole("heading", { name: "Objets", exact: true })).toBeVisible();
 
   // Signing out counts for all the addresses.
   await page.goto(`${at("norelia-france")}/comptes`);

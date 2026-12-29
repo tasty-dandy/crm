@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTenant } from "../../core/tenant.ts";
-import type { ExtendableTable } from "../../api/types/ExtendableTable.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
 import { useAction } from "../../api/useAction.ts";
 
@@ -19,16 +18,6 @@ export function useSchemas() {
   });
 }
 
-/** The tables that can be given properties. */
-export function useTables() {
-  const { tenant, api } = useTenant();
-  return useQuery({
-    queryKey: [tenant.id, "tables"],
-    queryFn: () => api<ExtendableTable[]>("GET", "/schemas/tables"),
-    staleTime: Infinity,
-  });
-}
-
 /** Ids of the properties filled in at least one record. */
 export function useUsedFields() {
   const { tenant, api } = useTenant();
@@ -37,9 +26,6 @@ export function useUsedFields() {
     queryFn: () => api<string[]>("GET", "/schemas/used"),
   });
 }
-
-/** Address of the fields of a group, relative to the tenant. */
-export const groupPath = (fieldId: string) => `proprietes/groupes/${fieldId}`;
 
 /** A change of the schemas, after which they are read again. */
 export function useSchemaChange<Input, Output>(

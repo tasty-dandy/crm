@@ -25,12 +25,7 @@ const common: Texts["common"] = {
   retry: "Try again",
 
   editThis: (name) => `Edit ${name}`,
-  deleteThis: (name) => `Delete ${name}`,
   removeThis: (name) => `Remove ${name}`,
-  archiveThis: (name) => `Archive ${name}`,
-  restoreThis: (name) => `Restore ${name}`,
-  moveUp: (name) => `Move ${name} up`,
-  moveDown: (name) => `Move ${name} down`,
   editing: (name) => `Edit “${name}”`,
   deleting: (name) => `Delete “${name}”?`,
   noWayBack: "This cannot be undone.",

@@ -69,28 +69,8 @@ const accounts: Texts["accounts"] = {
   addressRemoved: "removed an address",
   statusChanged: "changed the status",
 
-  addressTypes: {
-    title: "Address types",
-    help: "The choices offered when adding an address to an account, in this order.",
-    example: "Example: Head office",
-  },
-
   industries: {
-    title: "Industries",
-    help: "A tree of industries and sub-industries, offered in the accounts. Looking for an industry also finds the accounts of its sub-industries.",
-    none: "No industry yet.",
     noneYet: "No industry yet. An administrator creates them in “Objects”.",
-    add: "Add an industry",
-    addIn: (name) => `Add in ${name}`,
-    example: "Example: Restaurants",
-    nameHelp: "The new name appears wherever this industry is used.",
-    parent: "Placed in",
-    noParent: "First level",
-    moveHelp: "Its sub-industries move with it.",
-    archived: "Archived industries",
-    archivedHelp: "They are no longer offered, nor are their sub-industries. The accounts that have them keep them.",
-    unused: "No account uses it.",
-    delete: "Delete the industry",
     deleted: "Deleted industry",
   },
 };

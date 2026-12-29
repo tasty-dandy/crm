@@ -79,16 +79,5 @@ const contacts: Texts["contacts"] = {
     updated: "ha modificato un telefono",
     removed: "ha rimosso un telefono",
   },
-  emailTypes: {
-    title: "Tipi di e-mail",
-    help: "Le scelte proposte per l'e-mail di un contatto, in questo ordine.",
-    example: "Esempio: Fatturazione",
-  },
-  phoneTypes: {
-    title: "Tipi di telefono",
-    help: "Le scelte proposte per il telefono di un contatto, in questo ordine.",
-    example: "Esempio: Centralino",
-  },
-  /** Fields that a contact had before its lists. */
 };
 export default contacts;

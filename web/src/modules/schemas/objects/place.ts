@@ -1,0 +1,57 @@
+/** What is shown in the grid. All of it is in the address of the page. */
+export type Place =
+  | { kind: "table"; table: string }
+  /** `field`: the key of a field of the CRM, or the id of an added one. */
+  | { kind: "field"; table: string; field: string }
+  /** `group`: the field that it is a part of. */
+  | { kind: "newField"; table: string; group: string | null }
+  | { kind: "value"; table: string; value: string }
+  /** `parent`: the value that it is a part of. */
+  | { kind: "newValue"; table: string; parent: string | null }
+  | { kind: "link"; link: string };
+
+/** Address of an object, or of a part of it, inside the tenant. */
+export function pathTo(object: string, place?: Place): string {
+  const parts = place ? partsOf(place) : [];
+  return ["objets", object, ...parts].map(encodeURIComponent).join("/");
+}
+
+function partsOf(place: Place): string[] {
+  if (place.kind === "link") return ["liaisons", place.link];
+  const table = ["tables", place.table];
+  switch (place.kind) {
+    case "table":
+      return table;
+    case "field":
+      return [...table, "champs", place.field];
+    case "newField":
+      return [...table, ...(place.group ? ["champs", place.group] : []), "nouveau-champ"];
+    case "value":
+      return [...table, "valeurs", place.value];
+    case "newValue":
+      return [...table, ...(place.parent ? ["valeurs", place.parent] : []), "nouvelle-valeur"];
+  }
+}
+
+/** What follows the object in the address. `null` when it leads nowhere. */
+export function placeOf(rest: string, main: string): Place | null {
+  const parts = rest.split("/").filter(Boolean);
+  if (parts.length === 0) return { kind: "table", table: main };
+  const [what, key, ...after] = parts;
+  if (what === "liaisons" && key && after.length === 0) return { kind: "link", link: key };
+  if (what !== "tables" || !key) return null;
+  const [next, id, last, ...more] = after;
+  if (more.length > 0) return null;
+  if (!next) return { kind: "table", table: key };
+  if (next === "nouveau-champ" && !id) return { kind: "newField", table: key, group: null };
+  if (next === "nouvelle-valeur" && !id) return { kind: "newValue", table: key, parent: null };
+  if (next === "champs" && id) {
+    if (!last) return { kind: "field", table: key, field: id };
+    if (last === "nouveau-champ") return { kind: "newField", table: key, group: id };
+  }
+  if (next === "valeurs" && id) {
+    if (!last) return { kind: "value", table: key, value: id };
+    if (last === "nouvelle-valeur") return { kind: "newValue", table: key, parent: id };
+  }
+  return null;
+}

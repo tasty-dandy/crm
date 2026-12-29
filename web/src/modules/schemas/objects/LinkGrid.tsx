@@ -1,0 +1,103 @@
+import type { StructureLink } from "../../../api/types/StructureLink.ts";
+import { t } from "../../../i18n/index.ts";
+import { ownName } from "../../../i18n/names.ts";
+import type { Property } from "../../../property-grid/index.ts";
+import { Button } from "../../../ui/controls.tsx";
+import { Grid } from "./Grid.tsx";
+import { inText, linkName, nativeType, tableOf } from "./model.ts";
+import { useObject } from "./scope.ts";
+import { blockName } from "./TableGrid.tsx";
+
+/** How two tables are linked. Decided by the CRM: there is nothing to change. */
+export function LinkGrid({ link }: { link: StructureLink }) {
+  const { scope, open } = useObject();
+  const from = tableOf(scope, link.from)!;
+  const to = tableOf(scope, link.to)!;
+  const field = from.fields.find(({ key }) => key === link.field);
+  const many = link.kind === "relation";
+  const isList = to.kind === "list";
+  const readOnly = { readOnly: true, type: "text" } as const;
+  const properties: Property[] = [
+    ...(field
+      ? [
+          {
+            ...readOnly,
+            key: "field",
+            label: t.objects.field,
+            group: "general",
+            onOpen: () => open({ kind: "field", table: from.key, field: field.key }),
+          },
+        ]
+      : []),
+    {
+      ...readOnly,
+      key: "to",
+      label: t.objects.to,
+      group: "general",
+      onOpen: () => open({ kind: "table", table: to.key }),
+    },
+    { ...readOnly, key: "module", label: t.objects.module, group: "general" },
+    { ...readOnly, key: "from", label: t.objects.per(inText(from.one)), group: "rules" },
+    { ...readOnly, key: "back", label: t.objects.per(inText(to.one)), group: "rules" },
+    { ...readOnly, key: "required", label: t.common.required, group: "rules", type: "boolean" },
+  ];
+  if (from === to) {
+    // Both ends have the same name: the field tells them apart.
+    properties.splice(properties.findIndex(({ key }) => key === "back"), 1);
+  }
+  if (isList) {
+    properties.push(
+      { ...readOnly, key: "used", label: t.objects.whenUsed, group: "removal" },
+      { ...readOnly, key: "unused", label: t.objects.whenUnused, group: "removal" },
+    );
+  }
+  return (
+    <Grid
+      subject={link.key}
+      kind={t.objects.link}
+      title={linkName(scope, link)}
+      groups={[
+        { key: "general", label: t.objects.general },
+        { key: "rules", label: t.objects.rules },
+        ...(link.fields.length > 0
+          ? [
+              {
+                key: "fields",
+                label: t.objects.fields,
+                rows: {
+                  items: link.fields.map((own) => ({
+                    key: own.key,
+                    label: ownName(own.names),
+                    detail: nativeType(own),
+                  })),
+                  empty: "",
+                  onOpen: (key: string) => open({ kind: "field", table: from.key, field: key }),
+                },
+              },
+            ]
+          : []),
+        ...(isList ? [{ key: "removal", label: t.objects.removal }] : []),
+      ]}
+      properties={properties}
+      values={{
+        field: field ? ownName(field.names) : null,
+        to: ownName(to.names),
+        module: blockName(scope, from),
+        from: many
+          ? t.objects.many(inText(to.names))
+          : link.required
+            ? t.objects.exactlyOne(inText(to.one))
+            : t.objects.oneAtMost(inText(to.one)),
+        back: t.objects.many(inText(from.names)),
+        required: link.required,
+        used: t.objects.isArchived,
+        unused: t.objects.isDeleted,
+      }}
+      footer={
+        <Button onClick={() => open({ kind: "table", table: to.key })}>
+          {t.objects.open(ownName(to.names))}
+        </Button>
+      }
+    />
+  );
+}

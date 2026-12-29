@@ -19,8 +19,8 @@ type Tables = Extension<&'static [Table]>;
 pub fn routes(tables: &'static [Table]) -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
-        .route("/tables", get(list_tables))
         .route("/tables/{target}", put(ensure))
+        .route("/tables/{target}/counts", get(counts))
         .route("/used", get(used_fields))
         .route("/{id}", get(detail).put(rename))
         .route("/{id}/archive", post(archive))
@@ -36,9 +36,9 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .layer(Extension(tables))
 }
 
-/// The tables that can be extended.
-async fn list_tables(Extension(tables): Tables, _: Context) -> Json<&'static [Table]> {
-    Json(tables)
+fn find(tables: &'static [Table], target: &str) -> Result<&'static Table> {
+    let table = tables.iter().find(|table| table.target == target);
+    table.ok_or(Error::NotFound)
 }
 
 /// Returns the schema of a table, creating it the first time.
@@ -48,14 +48,24 @@ async fn ensure(
     ctx: Context,
     Path(target): Path<String>,
 ) -> Result<Json<Schema>> {
-    let table = tables
-        .iter()
-        .find(|table| table.target == target)
-        .ok_or(Error::NotFound)?;
+    let table = find(tables, &target)?;
     let mut tx = db.begin(&ctx, WRITE).await?;
     let schema = store::ensure(&mut tx, table).await?;
     tx.commit().await?;
     Ok(Json(schema))
+}
+
+/// How many records have a value for each field of a table, by id. Those inside
+/// a group are not counted.
+async fn counts(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path(target): Path<String>,
+) -> Result<Json<HashMap<Uuid, i64>>> {
+    let table = find(tables, &target)?;
+    let mut tx = db.begin(&ctx, table.read).await?;
+    Ok(Json(store::counts(&mut tx, table).await?))
 }
 
 /// Ids of the fields that have a value in at least one record. The others can

@@ -24,12 +24,7 @@ export default {
   retry: "Réessayer",
 
   editThis: (name: string) => `Modifier ${name}`,
-  deleteThis: (name: string) => `Supprimer ${name}`,
   removeThis: (name: string) => `Retirer ${name}`,
-  archiveThis: (name: string) => `Archiver ${name}`,
-  restoreThis: (name: string) => `Restaurer ${name}`,
-  moveUp: (name: string) => `Monter ${name}`,
-  moveDown: (name: string) => `Descendre ${name}`,
   editing: (name: string) => `Modifier « ${name} »`,
   deleting: (name: string) => `Supprimer « ${name} » ?`,
   noWayBack: "On ne pourra pas revenir en arrière.",

@@ -25,12 +25,7 @@ const common: Texts["common"] = {
   retry: "Riprova",
 
   editThis: (name) => `Modifica ${name}`,
-  deleteThis: (name) => `Elimina ${name}`,
   removeThis: (name) => `Rimuovi ${name}`,
-  archiveThis: (name) => `Archivia ${name}`,
-  restoreThis: (name) => `Ripristina ${name}`,
-  moveUp: (name) => `Sposta su ${name}`,
-  moveDown: (name) => `Sposta giù ${name}`,
   editing: (name) => `Modifica «${name}»`,
   deleting: (name) => `Eliminare «${name}»?`,
   noWayBack: "L'operazione non si può annullare.",

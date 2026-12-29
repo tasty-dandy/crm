@@ -1,16 +1,13 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Names;
 use crm_kernel::events::{BoxFuture, Column, Properties};
-use crm_kernel::{Result, SettingsState, TenantTx};
-use serde::Serialize;
+use crm_kernel::{Permission, Result, SettingsState, TenantTx};
 use std::collections::HashMap;
-use ts_rs::TS;
 
 use crate::{store, structure};
 
 /// A type of record that tenants can extend with their own properties.
-#[derive(Debug, Serialize, TS)]
-#[ts(export, rename = "ExtendableTable")]
+#[derive(Debug)]
 pub struct Table {
     /// Name of the type of record in the schemas, e.g. `accounts`.
     pub target: &'static str,
@@ -19,9 +16,9 @@ pub struct Table {
     pub columns: &'static [Column],
     /// Full name of the table of the records, e.g. `accounts.accounts`. Each
     /// property is a column of it, so queries name the columns they read.
-    #[serde(skip)]
-    #[ts(skip)]
     pub name: &'static str,
+    /// Needed to see the records.
+    pub read: Permission,
 }
 
 impl Table {

@@ -100,8 +100,6 @@ const core: Texts["core"] = {
   unknownPageTitle: "Questa pagina non esiste",
   backHome: "Torna alla pagina iniziale",
 
-  objects: "Oggetti",
-  objectsHelp: (tenant) => `Gli elenchi e gli alberi proposti nelle schede di ${tenant}.`,
   tenantTab: "Società",
   settingsLocked: (tenant) =>
     `Solo gli amministratori di ${tenant} possono cambiare queste impostazioni.`,

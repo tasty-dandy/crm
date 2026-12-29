@@ -195,7 +195,7 @@ export function RecordProperties({
       ) : (
         <p className="muted">
           {t.records.noProperties}{" "}
-          <Link to={path(`proprietes?table=${kind.name}`)}>{t.records.seeProperties}</Link>
+          <Link to={path(`objets/${kind.one}`)}>{t.records.seeProperties}</Link>
         </p>
       )}
     </section>

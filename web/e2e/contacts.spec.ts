@@ -153,12 +153,15 @@ test("the e-mails and phones of a contact, with the types of the company", async
 }) => {
   const admin = await company.admin();
   const { id } = await admin.api("POST", "/contacts", { contact: { last_name: "Diallo" } });
-  await admin.open(page, "objets");
+  await admin.open(page, "objets/contact");
+  await page.getByRole("button", { name: "Types de téléphone, Liste de valeurs" }).click();
   const types = page.getByRole("region", { name: "Types de téléphone" });
   await expect(types.getByRole("listitem")).toHaveCount(3);
-  await types.getByLabel("Nouveau type").fill("Standard");
-  await types.getByRole("button", { name: "Ajouter le type" }).click();
+  await types.getByRole("button", { name: "Ajouter une valeur" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Standard");
+  await page.getByRole("button", { name: "Ajouter la valeur" }).click();
   await expect(types.getByRole("listitem")).toHaveCount(4);
+  await page.getByRole("button", { name: "Types d'e-mail, Liste de valeurs" }).click();
   await expect(
     page.getByRole("region", { name: "Types d'e-mail" }).getByRole("listitem"),
   ).toHaveCount(3);
@@ -199,7 +202,8 @@ test("the e-mails and phones of a contact, with the types of the company", async
   const other = await page.context().browser()!.newPage();
   await zoe.open(other, `contacts/${id}`);
   await expect(other.getByRole("button", { name: "Modifier 05 06" })).toBeDisabled();
-  await zoe.open(other, "objets");
-  await expect(other.getByRole("button", { name: "Modifier Standard" })).toBeDisabled();
+  await zoe.open(other, "objets/contact/tables/contacts.phone_types");
+  await other.getByRole("button", { name: "Standard" }).click();
+  await expect(other.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
   await other.close();
 });

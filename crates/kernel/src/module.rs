@@ -10,8 +10,11 @@ use crate::db::Content;
 use crate::environments::Settings;
 use crate::events::{Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{
-    Assignment, CopiedTable, Db, Migration, Permission, Removal, SecretKey, SettingsState,
-    SettingsTable, countries, environments, events, http::Json, migrate,
+    Assignment, Context, CopiedTable, Db, Migration, Permission, Removal, SecretKey, SettingsState,
+    SettingsTable, countries, environments, events,
+    http::Json,
+    migrate,
+    structure::{self, Structure},
 };
 
 /// A functional block of the system. A module owns the schema that bears its
@@ -47,6 +50,11 @@ pub trait Module: Send + Sync {
     /// same names.
     fn objects(&self) -> &'static [ObjectType] {
         &[]
+    }
+
+    /// How its objects are shown to those who add fields to them.
+    fn structure(&self) -> Option<Structure> {
+        None
     }
 
     /// Its tables that hold settings: what a tenant tries apart, then puts in
@@ -90,7 +98,7 @@ pub trait Module: Send + Sync {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 12] = [
+const RESERVED: [&str; 13] = [
     "auth",
     "environments",
     "events",
@@ -100,6 +108,7 @@ const RESERVED: [&str; 12] = [
     "public",
     "reference",
     "roles",
+    "structure",
     "system",
     "tenant",
     "users",
@@ -125,6 +134,11 @@ pub enum RegistryError {
         /// An event, or a type of object.
         from: &'static str,
         object: &'static str,
+    },
+    #[error("the structure shows {what:?} of {object:?}, that its module does not declare so")]
+    UnknownShown {
+        object: &'static str,
+        what: &'static str,
     },
     #[error("listener {0:?} is not named after its module, or exists twice")]
     InvalidListener(&'static str),
@@ -168,6 +182,7 @@ pub enum RegistryError {
 pub struct Registry {
     modules: Vec<Arc<dyn Module>>,
     catalogue: Catalogue,
+    structure: structure::View,
     listeners: Vec<Arc<dyn Listener>>,
     backups: PathBuf,
     connections: u32,
@@ -229,6 +244,10 @@ impl Registry {
         let objects = objects.chain(modules.iter().flat_map(|m| m.objects()));
         let catalogue = Catalogue::new(objects.collect());
         check_events(&catalogue)?;
+        let told = modules
+            .iter()
+            .filter_map(|m| Some((m.structure()?, m.objects())));
+        let structure = structure::view(&told.collect::<Vec<_>>(), &catalogue)?;
         let settings = Settings::new(modules.clone());
         if let Some(table) = settings.untold() {
             return Err(RegistryError::UntoldSettings(table));
@@ -258,6 +277,7 @@ impl Registry {
         Ok(Self {
             modules,
             catalogue,
+            structure,
             listeners,
             backups: std::env::temp_dir().join("crm-backups"),
             connections: 50,
@@ -341,9 +361,14 @@ impl Registry {
     /// except signing in and installing under `/api/auth`.
     pub fn router(&self, db: Db, oidc: impl Into<Arc<Oidc>>) -> Router {
         let names = self.names();
+        let structure = self.structure.clone();
         let oidc = oidc.into();
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
+            .route(
+                "/structure",
+                get(async move |_: Context| Json(structure.clone())),
+            )
             .merge(auth::member_routes(self.permissions(), self.assignments()))
             .merge(auth::provider_routes(oidc.clone()))
             .merge(auth::site_routes(oidc.clone()))

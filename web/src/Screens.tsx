@@ -12,7 +12,6 @@ import { Home } from "./core/Home.tsx";
 import { Invitation } from "./core/Invitation.tsx";
 import { Journal, JournalEntry } from "./core/Journal.tsx";
 import { Members } from "./core/Members.tsx";
-import { Objects } from "./core/Objects.tsx";
 import { ProviderReturn } from "./core/oidc.tsx";
 import { NewProvider, ProviderPage } from "./core/ProviderForm.tsx";
 import { Providers } from "./core/Providers.tsx";
@@ -31,7 +30,6 @@ const tenantPages = {
   children: [
     { index: true, element: <FirstPage modules={modules} /> },
     ...modules.flatMap((module) => module.routes),
-    { path: "objets", element: <Objects modules={modules} /> },
     {
       path: "reglages",
       element: <Settings />,

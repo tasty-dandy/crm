@@ -12,10 +12,12 @@ mod objects;
 mod reason;
 mod routes;
 mod store;
+mod structure;
 
 use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
+use crm_kernel::structure::Structure;
 use crm_kernel::{
     Assignment, CopiedTable, Db, Mask, Migration, Module, Permission, Removal, SettingsState,
 };
@@ -24,6 +26,7 @@ use crm_schemas::{Table, TypeList, type_events};
 pub use model::{Account, Status};
 pub use reason::Reason;
 pub use store::{find, names};
+pub use structure::BASE;
 
 pub const READ: Permission = Permission::new("accounts.read");
 pub const WRITE: Permission = Permission::needing("accounts.write", READ);
@@ -140,6 +143,7 @@ pub const TABLE: Table = Table {
         },
     ],
     name: "accounts.accounts",
+    read: READ,
 };
 
 /// The accounts that a copy of a tenant has: the latest ones, never without
@@ -191,6 +195,10 @@ impl Module for Accounts {
 
     fn objects(&self) -> &'static [ObjectType] {
         &objects::OBJECTS
+    }
+
+    fn structure(&self) -> Option<Structure> {
+        Some(structure::STRUCTURE)
     }
 
     fn assignments(&self) -> &'static [Assignment] {

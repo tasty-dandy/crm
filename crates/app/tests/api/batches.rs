@@ -88,7 +88,6 @@ pub async fn settings(client: &Client) -> Vec<Value> {
     for path in [
         "/roles",
         "/schemas",
-        "/schemas/tables",
         "/accounts/industries",
         "/accounts/address-types",
         "/contacts/email-types",

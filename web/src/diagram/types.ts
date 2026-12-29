@@ -1,0 +1,67 @@
+import type { ReactNode } from "react";
+
+/** Colour of the title of a table. */
+export type Tone = "main" | "linked" | "list";
+
+export interface TableField {
+  key: string;
+  label: string;
+  /** At the end of the line, e.g. its type. */
+  detail: string;
+  /** Stands out from the others. */
+  added?: boolean;
+}
+
+/** All the texts are already translated. */
+export interface DiagramTable {
+  key: string;
+  title: string;
+  tone: Tone;
+  /** For those who do not see its colour, e.g. "Liste de valeurs : Types d'adresse". */
+  label: string;
+  /** Tables of a same column are one above the other, in the order given. */
+  column: "left" | "right";
+  fields: TableField[];
+}
+
+export interface DiagramLink {
+  key: string;
+  /** Read aloud, e.g. "Adresses, Type → Types d'adresse". */
+  label: string;
+  /** Without a field, from the table itself. */
+  from: { table: string; field?: string };
+  to: string;
+  /** Next to each end, e.g. "plusieurs" and "1". */
+  ends: [string, string];
+}
+
+export type Selection =
+  | { kind: "table"; table: string }
+  | { kind: "field"; table: string; field: string }
+  | { kind: "link"; link: string };
+
+export interface DiagramTexts {
+  /** Of the whole diagram. */
+  title: string;
+  /** How to go through the fields of a table with the keyboard. */
+  tableHelp: string;
+  linkHelp: string;
+  /** What a link is called. */
+  link: string;
+  zoomIn: string;
+  zoomOut: string;
+  /** Of the button that shows this zoom. */
+  zoom: (percent: string) => string;
+}
+
+export interface DiagramProps {
+  tables: DiagramTable[];
+  links: DiagramLink[];
+  selected: Selection | null;
+  onSelect: (selection: Selection) => void;
+  /** In a corner. */
+  legend?: ReactNode;
+  texts: DiagramTexts;
+  /** For numbers, e.g. "fr". */
+  locale: string;
+}

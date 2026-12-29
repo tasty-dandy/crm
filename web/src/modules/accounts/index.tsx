@@ -2,13 +2,11 @@ import type { Status } from "../../api/types/Status.ts";
 import type { ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { menuItemOf } from "../records/kind.ts";
-import { TypeList } from "../schemas/TypeList.tsx";
 import { AccountList } from "./AccountList.tsx";
 import { AccountPage } from "./AccountPage.tsx";
 import { EditAccount } from "./EditAccount.tsx";
-import { Industries } from "./Industries.tsx";
 import { NewAccount } from "./NewAccount.tsx";
-import { ACCOUNTS, ADDRESS_TYPES } from "./kind.ts";
+import { ACCOUNTS } from "./kind.ts";
 
 /** Client companies. */
 export const accounts: ScreenModule = {
@@ -28,13 +26,7 @@ export const accounts: ScreenModule = {
       value: (field, value) =>
         field === "status" ? t.accounts.statuses[value as Status] : undefined,
     },
-    industry: { icon: "tree", color: "green", path: () => "objets" },
-    address_type: { icon: "pin", color: "pink", path: () => "objets" },
+    industry: { icon: "tree", color: "green", path: () => "objets/account/tables/accounts.industries" },
+    address_type: { icon: "pin", color: "pink", path: () => "objets/account/tables/accounts.address_types" },
   },
-  lists: () => (
-    <>
-      <TypeList list={ADDRESS_TYPES} />
-      <Industries />
-    </>
-  ),
 };

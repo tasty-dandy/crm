@@ -9,18 +9,36 @@ export const useSettingsLock = () => useTenant().tenant.settings_locked;
 
 /** Tells why, and where they can be. */
 export function SettingsLockNote() {
-  const { tenant, path, production } = useTenant();
-  const texts = t.environments;
+  const { tenant } = useTenant();
   if (!tenant.settings_locked) return null;
   return (
-    <LockNote title={`${texts.settingsLocked}.`}>
+    <LockNote title={`${t.environments.settingsLocked}.`}>
+      <WhereToChange />
+    </LockNote>
+  );
+}
+
+/** The same, for a note that has its own look. */
+export function SettingsLockText() {
+  return (
+    <>
+      <strong>{t.environments.settingsLocked}.</strong> <WhereToChange />
+    </>
+  );
+}
+
+function WhereToChange() {
+  const { tenant, path, production } = useTenant();
+  const texts = t.environments;
+  return (
+    <>
       {production ? texts.lockedInCopy : texts.lockedInProduction}{" "}
       {tenant.is_admin && (
         <Link to={path(production ? pageOf(tenant) : ENVIRONMENTS_PAGE)}>
           {production ? texts.changeSettings : texts.seeEnvironments}
         </Link>
       )}
-    </LockNote>
+    </>
   );
 }
 

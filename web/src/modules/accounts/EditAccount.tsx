@@ -4,7 +4,7 @@ import { EditRecord, type FormTools } from "../records/EditRecord.tsx";
 import { ownWords } from "./changes.ts";
 import { GroupLink } from "./GroupLink.tsx";
 import { useIndustries, useIndustryNames } from "./industries.ts";
-import { industryOptions } from "./industryTree.ts";
+import { valueOptions } from "../schemas/valueTree.ts";
 import { type AccountField, ACCOUNTS, statusOptions } from "./kind.ts";
 import { useMemberNames, useOwnerOptions } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
@@ -49,7 +49,7 @@ function Fields({ base, draft, set, text, problem }: FormTools<AccountField, Acc
         onChange={(industry) => set("industry_id", industry)}
         options={[
           { value: "", label: t.accounts.noIndustry },
-          ...industryOptions(industries ?? [], base.industry_id),
+          ...valueOptions(industries ?? [], base.industry_id),
         ]}
         help={industries?.length === 0 ? t.accounts.industries.noneYet : undefined}
         error={problem("industry_id")}

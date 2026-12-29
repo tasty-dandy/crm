@@ -4,6 +4,8 @@
 //! Archiving an industry withdraws everything below it from the choices. The
 //! accounts that have one of them keep it.
 
+use std::collections::HashMap;
+
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -65,6 +67,7 @@ struct Order {
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/", get(list).post(add))
+        .route("/uses", get(uses))
         .route("/order", put(reorder))
         .route("/{id}", put(update).delete(delete))
         .route("/{id}/archive", post(archive))
@@ -229,6 +232,18 @@ async fn done(mut tx: TenantTx, event: EventType, id: Uuid) -> Result<Json<Vec<I
 async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Industry>>> {
     let mut tx = db.begin(&ctx, READ).await?;
     Ok(Json(Tree::read(&mut tx).await?.0))
+}
+
+/// How many accounts have each industry, by id.
+async fn uses(State(db): State<Db>, ctx: Context) -> Result<Json<HashMap<Uuid, i64>>> {
+    let mut tx = db.begin(&ctx, READ).await?;
+    let counts: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT industry_id, count(*) FROM accounts.accounts
+         WHERE industry_id IS NOT NULL GROUP BY industry_id",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(Json(counts.into_iter().collect()))
 }
 
 async fn add(

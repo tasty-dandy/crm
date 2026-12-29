@@ -69,28 +69,8 @@ const accounts: Texts["accounts"] = {
   addressRemoved: "hat eine Adresse entfernt",
   statusChanged: "hat den Status geändert",
 
-  addressTypes: {
-    title: "Adresstypen",
-    help: "Die Auswahl beim Hinzufügen einer Adresse zu einer Firma, in dieser Reihenfolge.",
-    example: "Beispiel: Hauptsitz",
-  },
-
   industries: {
-    title: "Branchen",
-    help: "Ein Baum aus Branchen und Unterbranchen, der bei den Firmen zur Auswahl steht. Die Suche nach einer Branche findet auch die Firmen ihrer Unterbranchen.",
-    none: "Noch keine Branche.",
     noneYet: "Noch keine Branche. Ein Administrator legt sie unter „Objekte“ an.",
-    add: "Branche hinzufügen",
-    addIn: (name) => `In ${name} hinzufügen`,
-    example: "Beispiel: Gastronomie",
-    nameHelp: "Der neue Name erscheint überall, wo diese Branche verwendet wird.",
-    parent: "Gehört zu",
-    noParent: "Erste Ebene",
-    moveHelp: "Ihre Unterbranchen ziehen mit um.",
-    archived: "Archivierte Branchen",
-    archivedHelp: "Sie stehen nicht mehr zur Auswahl, ebenso wenig ihre Unterbranchen. Firmen, die sie haben, behalten sie.",
-    unused: "Keine Firma verwendet sie.",
-    delete: "Branche löschen",
     deleted: "Gelöschte Branche",
   },
 };
