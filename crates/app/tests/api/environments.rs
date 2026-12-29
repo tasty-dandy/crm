@@ -6,8 +6,8 @@ use crm_kernel::auth::{Oidc, OidcConfig};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{app, app_with, client, db, secret_key};
-use crate::git::{GitService, KEY, READER};
+use crate::common::{app, app_with, client, db, inside, secret_key};
+use crate::git::{GitService, KEY, READER, Trouble};
 
 const REPOSITORY: &str = "/environments/repository";
 const CHECK: &str = "/environments/repository/check";
@@ -182,4 +182,183 @@ async fn the_network_of_the_server_stays_out_of_reach(pool: PgPool) {
         let (_, body) = client.send("PUT", REPOSITORY, input).await;
         assert_eq!(body["error"]["reason"], reason, "{url}");
     }
+}
+
+/// Files of a version, by path.
+async fn files(git: &GitService, name: &str, version: &str) -> Vec<(String, String)> {
+    let paths = git
+        .git(name, &["ls-tree", "-r", "--name-only", version])
+        .await;
+    let mut files = Vec::new();
+    for path in paths.lines() {
+        let content = git.git(name, &["show", &format!("{version}:{path}")]).await;
+        files.push((path.to_owned(), content));
+    }
+    files
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = local(&db);
+    let git = GitService::start().await;
+    let norelia = client(&db, &app, "Norelia").await;
+
+    let label = r#"L'"effectif" \ réel; -- $1"#;
+    let schema = norelia
+        .ok("PUT", "/schemas/tables/accounts", Value::Null)
+        .await;
+    let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
+    for (key, label, kind, multiple) in [
+        ("headcount", label, "number", false),
+        ("tags", "Mots", "text", true),
+        ("billing", "Détails", "object", false),
+    ] {
+        let field =
+            json!({ "key": key, "labels": { "fr": label }, "type": kind, "multiple": multiple });
+        norelia.ok("POST", &fields, field).await;
+    }
+    let role = json!({ "name": "Ventes", "permissions": ["accounts.read"] });
+    norelia.ok("POST", "/roles", role).await;
+    let parent = json!({ "labels": { "fr": "Industrie" }, "parent_id": null });
+    let parent = norelia.ok("POST", "/accounts/industries", parent).await;
+    let child = json!({ "labels": { "fr": "Acier" }, "parent_id": parent["id"] });
+    norelia.ok("POST", "/accounts/industries", child).await;
+    norelia.create("Aciéries Durand", None).await;
+
+    let url = git.repository("norelia").await;
+    let input = |url: &str| json!({ "url": url, "username": null, "key": KEY });
+    norelia.ok("PUT", REPOSITORY, input(&url)).await;
+    let shown = norelia.ok("GET", "/environments", Value::Null).await;
+    assert_eq!(shown["version"]["number"], 1);
+    assert_eq!(shown["version"]["name"], Value::Null);
+    assert_eq!(shown["version"]["sent"], true);
+    assert_eq!(shown["repository"]["problem"], Value::Null);
+    git.git("norelia", &["fsck", "--strict"]).await;
+    let log = git
+        .git("norelia", &["log", "--format=%D|%an|%s", "crm"])
+        .await;
+    assert_eq!(log, "tag: v1, crm|CRM|v1");
+
+    let kept = files(&git, "norelia", "v1").await;
+    let paths: Vec<_> = kept.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(
+        paths[..9],
+        [
+            "crm.json",
+            "settings/accounts.address_types.json",
+            "settings/accounts.industries.json",
+            "settings/contacts.email_types.json",
+            "settings/contacts.phone_types.json",
+            "settings/kernel.roles.json",
+            "settings/kernel.settings.json",
+            "settings/schemas.fields.json",
+            "settings/schemas.schemas.json",
+        ]
+    );
+    assert_eq!(paths.len(), 10);
+    let all = kept
+        .iter()
+        .map(|(_, text)| text.as_str())
+        .collect::<String>();
+    for private in ["Durand", "Norelia", "@", KEY] {
+        assert!(!all.contains(private), "{private}");
+    }
+
+    // The file alone gives the same settings to a new database.
+    let copy = client(&db, &app, "Copy").await;
+    let (path, migration) = kept.last().unwrap();
+    assert!(path.starts_with("supabase/migrations/20") && path.ends_with("_v1.sql"));
+    let database = inside(&pool, "Copy").await;
+    // Its first administrator holds a role that goes away.
+    let mut tx = database.begin().await.unwrap();
+    let admin =
+        r#"SELECT id FROM jsonb_to_recordset($1) r (id uuid, is_admin boolean) WHERE is_admin"#;
+    let roles: Value = serde_json::from_str(&kept[5].1).unwrap();
+    let admin: uuid::Uuid = sqlx::query_scalar(admin)
+        .bind(roles)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(migration.clone()))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE kernel.members SET role_id = $1")
+        .bind(admin)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let url = git.repository("copy").await;
+    copy.ok("PUT", REPOSITORY, input(&url)).await;
+    let copied = files(&git, "copy", "v1").await;
+    assert_eq!(copied[..9], kept[..9]);
+    let id = copy.create("Forges", None).await;
+    // The columns of the properties are there.
+    let change = json!({ "version": 1, "account": {
+        "name": "Forges", "status": "customer", "extended": { "headcount": 12, "tags": ["a"] },
+    } });
+    let path = format!("/accounts/{id}");
+    let account = copy.ok("PUT", &path, change).await;
+    assert_eq!(
+        account["extended"],
+        json!({ "headcount": 12, "tags": ["a"] })
+    );
+    let events = copy.ok("GET", "/events?object=settings", Value::Null).await;
+    assert!(events.to_string().contains("settings.applied"), "{events}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_version_waits_until_the_repository_takes_it(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = local(&db);
+    let git = GitService::start().await;
+    let client = client(&db, &app, "Tenant").await;
+    let input = |url: &str| json!({ "url": url, "username": null, "key": KEY });
+    let count = ["rev-list", "--count", "--all"];
+
+    *git.trouble.lock().unwrap() = Trouble::Down;
+    let url = git.repository("first").await;
+    let linked = client.ok("PUT", REPOSITORY, input(&url)).await;
+    assert_eq!(linked["problem"]["reason"], "repository_unreachable");
+    let shown = client.ok("GET", "/environments", Value::Null).await;
+    assert_eq!(shown["version"]["number"], 1);
+    assert_eq!(shown["version"]["sent"], false);
+    assert_eq!(git.git("first", &count).await, "0");
+
+    *git.trouble.lock().unwrap() = Trouble::LostAnswer;
+    for _ in 0..2 {
+        let checked = client.ok("POST", CHECK, Value::Null).await;
+        assert_eq!(checked["problem"], Value::Null);
+        let shown = client.ok("GET", "/environments", Value::Null).await;
+        assert_eq!(shown["version"]["sent"], true);
+        assert_eq!(git.git("first", &count).await, "1");
+    }
+
+    // A new repository gets all the versions, one that has them is known.
+    *git.trouble.lock().unwrap() = Trouble::No;
+    let second = git.repository("second").await;
+    for url in [&second, &url, &second] {
+        client.ok("PUT", REPOSITORY, input(url)).await;
+    }
+    let commit = git.git("first", &["rev-parse", "v1"]).await;
+    assert_eq!(git.git("second", &["rev-parse", "crm"]).await, commit);
+
+    // What the CRM wrote was changed: said, and left as it is.
+    let tree = format!("{commit}^{{tree}}");
+    let other = git.git("second", &["commit-tree", &tree, "-m", "x"]).await;
+    for reference in ["refs/tags/v1", "refs/heads/crm"] {
+        git.git("second", &["update-ref", reference, &other]).await;
+        let checked = client.ok("POST", CHECK, Value::Null).await;
+        assert_eq!(checked["problem"]["reason"], "repository_changed");
+        assert_eq!(git.git("second", &["rev-parse", reference]).await, other);
+        git.git("second", &["update-ref", reference, &commit]).await;
+    }
+    // Only removed: put back.
+    git.git("second", &["update-ref", "-d", "refs/tags/v1"])
+        .await;
+    let checked = client.ok("POST", CHECK, Value::Null).await;
+    assert_eq!(checked["problem"], Value::Null);
+    assert_eq!(git.git("second", &["rev-parse", "v1"]).await, commit);
 }

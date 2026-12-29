@@ -46,6 +46,14 @@ crate::declare_events! { SETTINGS_EVENTS:
         "Änderung der Sprachen",
         "Cambio di lingue",
     );
+    // Written by the files of the versions.
+    _SETTINGS_APPLIED = "settings.applied", Names::new(
+        "Version des réglages appliquée",
+        "Version of the settings applied",
+        "Versión de los ajustes aplicada",
+        "Version der Einstellungen angewendet",
+        "Versione delle impostazioni applicata",
+    );
 }
 
 crate::declare_events! { TENANT_EVENTS:

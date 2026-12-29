@@ -34,7 +34,7 @@ export function EnvironmentsPage() {
     return <LoadFailure error={environments.error} retry={() => void environments.refetch()} />;
   }
   if (!environments.data) return <Loading />;
-  const { connection, repository } = environments.data;
+  const { connection, version, repository } = environments.data;
   return (
     <>
       <section className="card row apart">
@@ -42,7 +42,16 @@ export function EnvironmentsPage() {
           <strong>{texts.production}</strong>
           <span className="muted">{texts.productionHelp(connection)}</span>
         </span>
-        <span className="muted">{texts.noVersion}</span>
+        {version ? (
+          <span className="lines">
+            <strong>{texts.version(version.number, version.name ?? texts.firstVersion)}</strong>
+            <span className="muted">
+              {version.sent ? moment(version.created_at) : texts.waiting}
+            </span>
+          </span>
+        ) : (
+          <span className="muted">{texts.noVersion}</span>
+        )}
       </section>
       {repository ? <Repository repository={repository} /> : <Missing />}
     </>

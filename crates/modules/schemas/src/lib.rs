@@ -15,13 +15,14 @@ mod objects;
 mod reason;
 mod routes;
 mod store;
+mod structure;
 mod table;
 mod types;
 mod values;
 
 use axum::Router;
 use crm_kernel::events::ObjectType;
-use crm_kernel::{Db, Migration, Module, Permission};
+use crm_kernel::{Db, Migration, Module, Permission, SettingsState, SettingsTable};
 
 pub use definition::Definition;
 pub use model::{Choice, Field, FieldType, Schema};
@@ -38,16 +39,27 @@ pub struct Schemas {
     pub tables: &'static [Table],
 }
 
+const SETTINGS: [SettingsTable; 2] = [
+    SettingsTable::new("schemas.schemas"),
+    SettingsTable::new("schemas.fields"),
+];
+
 impl Module for Schemas {
     fn name(&self) -> &'static str {
         "schemas"
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_schemas.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_schemas.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_deferrable.sql"),
+            },
+        ]
     }
 
     fn permissions(&self) -> &'static [Permission] {
@@ -56,6 +68,15 @@ impl Module for Schemas {
 
     fn objects(&self) -> &'static [ObjectType] {
         &objects::OBJECTS
+    }
+
+    fn settings(&self) -> &'static [SettingsTable] {
+        &SETTINGS
+    }
+
+    /// Each property of a table is one of its columns.
+    fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
+        structure::changes(self.tables, before, after)
     }
 
     fn routes(&self) -> Router<Db> {

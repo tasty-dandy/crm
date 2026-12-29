@@ -4,6 +4,7 @@
 //! The protocol is described in `gitprotocol-http` and `gitprotocol-pack`.
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -19,7 +20,10 @@ use crate::outside::Http;
 const BRANCH: &str = "refs/heads/crm";
 /// Followed by the number of a version.
 const TAG: &str = "refs/tags/v";
+/// Stands for a branch or a tag that does not exist yet.
+const NOTHING: &str = "0000000000000000000000000000000000000000";
 const ADVERTISEMENT: &str = "application/x-git-receive-pack-advertisement";
+const REQUEST: &str = "application/x-git-receive-pack-request";
 /// What most services accept beside a key.
 const USERNAME: &str = "git";
 
@@ -72,9 +76,47 @@ impl Remote {
 
     async fn refs(&self, http: &Http, url: &Url) -> Result<Refs, Reason> {
         let request = Request::get(format!("{url}/info/refs?service=git-receive-pack"))
-            .header(AUTHORIZATION, self.authorization()?)
             .body(Vec::new())
             .map_err(|_| Reason::RepositoryAddress)?;
+        let response = self.ask(http, request).await?;
+        advertised(&response).ok_or(Reason::RepositoryNotFound)
+    }
+
+    /// Creates or moves the branch and the tags. The objects they need come
+    /// with them.
+    pub async fn push(&self, http: &Http, update: &Update, pack: Vec<u8>) -> Result<(), Reason> {
+        let mut body = Vec::new();
+        for (i, (name, before, after)) in update.commands.iter().enumerate() {
+            let options = if i == 0 { "\0report-status" } else { "" };
+            let command = format!("{before} {after} {name}{options}");
+            let mut line = String::new();
+            let _ = write!(line, "{:04x}{command}", command.len() + 4);
+            body.extend(line.into_bytes());
+        }
+        body.extend(b"0000");
+        body.extend(pack);
+        let request = Request::post(format!("{}/git-receive-pack", self.url))
+            .header(CONTENT_TYPE, REQUEST)
+            .body(body)
+            .map_err(|_| Reason::RepositoryAddress)?;
+        let response = self.ask(http, request).await?;
+        if accepted(response.body(), update.commands.len()) {
+            Ok(())
+        } else {
+            let answer = String::from_utf8_lossy(response.body());
+            let answer: String = answer.chars().take(500).collect();
+            tracing::info!(answer, "a git repository refuses a version");
+            Err(Reason::RepositoryRejects)
+        }
+    }
+
+    async fn ask(
+        &self,
+        http: &Http,
+        mut request: Request<Vec<u8>>,
+    ) -> Result<HttpResponse, Reason> {
+        let authorization = self.authorization()?;
+        request.headers_mut().insert(AUTHORIZATION, authorization);
         let response = http.send(request).await.map_err(|error| {
             // Its own text may hold the address.
             let kind = match error {
@@ -85,7 +127,7 @@ impl Remote {
             Reason::RepositoryUnreachable
         })?;
         match response.status() {
-            StatusCode::OK => advertised(&response).ok_or(Reason::RepositoryNotFound),
+            StatusCode::OK => Ok(response),
             StatusCode::UNAUTHORIZED => Err(Reason::RepositoryKeyRefused),
             StatusCode::FORBIDDEN => Err(Reason::RepositoryReadOnly),
             status if status.is_server_error() => Err(Reason::RepositoryUnreachable),
@@ -115,14 +157,69 @@ fn reqwest_kind(error: &reqwest::Error) -> &'static str {
     }
 }
 
-/// Whether versions of settings are there already.
-pub fn is_used(refs: &Refs) -> bool {
-    refs.keys().any(|name| {
-        name == BRANCH
-            || name.strip_prefix(TAG).is_some_and(|number| {
-                !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
-            })
-    })
+/// What is missing in a repository for it to have all the versions.
+pub struct Update {
+    /// The last version it has, 0 without any.
+    pub known: i32,
+    /// Name of the branch or tag, its commit, and the one it must have.
+    commands: Vec<(String, String, String)>,
+}
+
+impl Update {
+    /// `None` if nothing is missing. Refuses to touch what the CRM did not
+    /// write. `versions` has the commit of each one.
+    pub fn new(refs: &Refs, versions: &BTreeMap<i32, &str>) -> Result<Option<Self>, Reason> {
+        for (name, id) in refs {
+            let Some(number) = name.strip_prefix(TAG) else {
+                continue;
+            };
+            if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            let ours = number.parse().ok().and_then(|number| versions.get(&number));
+            if ours != Some(&id.as_str()) {
+                return Err(Reason::RepositoryChanged);
+            }
+        }
+        let branch = refs.get(BRANCH);
+        let known = match branch {
+            None => 0,
+            Some(id) => {
+                *versions
+                    .iter()
+                    .find(|(_, commit)| *commit == id)
+                    .ok_or(Reason::RepositoryChanged)?
+                    .0
+            }
+        };
+        let nothing = || NOTHING.to_owned();
+        let mut commands = Vec::new();
+        if let Some((last, commit)) = versions.last_key_value()
+            && *last != known
+        {
+            let before = branch.cloned().unwrap_or_else(nothing);
+            commands.push((BRANCH.to_owned(), before, (*commit).to_owned()));
+        }
+        for (number, commit) in versions {
+            let name = format!("{TAG}{number}");
+            if !refs.contains_key(&name) {
+                commands.push((name, nothing(), (*commit).to_owned()));
+            }
+        }
+        Ok((!commands.is_empty()).then_some(Self { known, commands }))
+    }
+}
+
+/// Whether the objects and each change were taken.
+fn accepted(body: &[u8], changes: usize) -> bool {
+    let Some(lines) = lines(body) else {
+        return false;
+    };
+    let taken = lines.iter().filter(|line| line.starts_with(b"ok ")).count();
+    lines
+        .first()
+        .is_some_and(|line| line.trim_ascii_end() == b"unpack ok")
+        && taken == changes
 }
 
 fn advertised(response: &HttpResponse) -> Option<Refs> {
@@ -187,12 +284,19 @@ mod tests {
         let tag = line(&format!("{ID} refs/tags/v1.2\n"));
         let refs = read_refs(format!("{start}{main}{tag}0000").as_bytes()).unwrap();
         assert_eq!(refs["refs/heads/main"], ID);
-        assert!(!is_used(&refs));
+        let versions = BTreeMap::from([(1, ID)]);
+        let update = Update::new(&refs, &versions).unwrap().unwrap();
+        assert_eq!((update.known, update.commands.len()), (0, 2));
         for used in ["refs/heads/crm", "refs/tags/v12"] {
             let used = line(&format!("{ID} {used}\n"));
             let refs = read_refs(format!("{start}{main}{used}0000").as_bytes()).unwrap();
-            assert!(is_used(&refs));
+            assert!(Update::new(&refs, &BTreeMap::new()).is_err());
         }
+
+        let report = format!("{}{}0000", line("unpack ok\n"), line("ok refs/heads/crm\n"));
+        assert!(accepted(report.as_bytes(), 1));
+        assert!(!accepted(report.as_bytes(), 2));
+        assert!(!accepted(b"", 0));
 
         for broken in ["zzzz", "00", "0040short", "0008nope"] {
             assert!(read_refs(broken.as_bytes()).is_none(), "{broken}");

@@ -128,6 +128,8 @@ export const reasons: ReasonTexts = {
   repository_key_refused: "Der Zugriffsschlüssel wird abgelehnt. Vielleicht ist er abgelaufen oder falsch kopiert.",
   repository_read_only: "Der Schlüssel erlaubt Lesen, aber nicht Schreiben. Geben Sie ihm bei Ihrem Git-Dienst Schreibrecht für dieses Repository.",
   repository_used: "Dieses Repository enthält bereits Versionen von Einstellungen. Nehmen Sie ein anderes, leeres.",
+  repository_changed: "Das Git-Repository wurde verändert: Jemand hat den Branch „crm“ oder ein Versions-Tag geändert. Stellen Sie den vorherigen Zustand wieder her oder verbinden Sie ein leeres Repository.",
+  repository_rejects: "Das Git-Repository lehnt ab, was das CRM sendet. Prüfen Sie, ob der Branch „crm“ dort geschützt ist.",
   repository_key_needed: "Die Adresse hat sich geändert: Geben Sie den Zugriffsschlüssel dieses Repositorys ein.",
 
   key_format: "Schlüssel: ein Buchstabe, dann Buchstaben ohne Umlaute, Ziffern oder Unterstriche.",

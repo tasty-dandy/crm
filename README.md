@@ -188,11 +188,14 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 
 | Appel | Effet |
 |---|---|
-| `GET /api/environments` | Connexion de la production, et dépôt git (`null` s'il n'y en a pas) |
+| `GET /api/environments` | Connexion et version de la production, et dépôt git (`null` s'il n'y en a pas) |
 | `PUT /api/environments/repository` | Relier un dépôt ou changer sa clé : `url`, `username`, `key`. Rien n'est gardé si le CRM ne peut pas y écrire |
-| `POST /api/environments/repository/check` | Vérifier de nouveau. `problem` dit ce qui ne va pas |
+| `POST /api/environments/repository/check` | Vérifier de nouveau, et envoyer les versions en attente. `problem` dit ce qui ne va pas |
 
-- **Le CRM parle à git en `https`**, sans programme à installer. Il n'écrit que sur la branche `crm` et les étiquettes `v1`, `v2`… Un dépôt qui en a déjà est refusé.
+- **Le CRM parle à git en `https`**, sans programme à installer. Il n'écrit que sur la branche `crm` et les étiquettes `v1`, `v2`… Un dépôt qui en a déjà, écrites par un autre, est refusé.
+- **Une version** contient les réglages (`settings/`, un fichier par table), la forme de tables qu'il lui faut (`crm.json`) et un fichier SQL qui y mène depuis la version précédente (`supabase/migrations/`). Jamais de fiche, de personne ni de secret. Relier un dépôt enregistre la première, `v1`.
+- **Les versions sont d'abord dans la base système.** Ce qui sera appliqué vient de là, jamais de git. Si l'envoi échoue, la version attend (`sent: false`) et « Vérifier » la renvoie. Si quelqu'un a changé la branche ou une étiquette, le CRM le dit et n'écrit plus rien.
+- **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes à créer ou à retirer. Leurs clés étrangères doivent être `DEFERRABLE`.
 - **La clé** est chiffrée avec `CRM_SECRET_KEY`, jamais relue, et ne part jamais vers une autre adresse que celle pour laquelle elle a été donnée.
 - **L'adresse** suit les mêmes règles que celle d'un service de connexion : publique seulement, sauf avec `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true`.
 

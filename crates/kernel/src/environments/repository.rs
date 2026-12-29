@@ -1,5 +1,6 @@
 //! The git repository of a tenant: its address, and the key to write there.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Extension;
@@ -10,8 +11,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::git::{self, Remote};
-use super::objects;
+use super::git::{self, Remote, Update};
+use super::settings::Settings;
+use super::{objects, versions};
 use crate::auth::Oidc;
 use crate::db::SystemTx;
 use crate::http::Json;
@@ -77,6 +79,7 @@ pub struct Input {
 pub async fn save(
     State(db): State<Db>,
     Extension(oidc): Extension<Arc<Oidc>>,
+    Extension(settings): Extension<Settings>,
     ctx: Context,
     Json(input): Json<Input>,
 ) -> Result<Json<View>> {
@@ -101,11 +104,12 @@ pub async fn save(
     };
     let mut remote = Remote { url, username, key };
     let refs = remote.check(&http).await.map_err(refused)?;
-    if git::is_used(&refs) {
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
+    let ours = versions::commits(&mut tx).await?;
+    let ours: BTreeMap<_, _> = ours.iter().map(|(n, id)| (*n, id.as_str())).collect();
+    if Update::new(&refs, &ours).is_err() {
         return Err(Error::conflict(Reason::RepositoryUsed).on("url"));
     }
-
-    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let id = before.as_ref().map_or_else(Uuid::now_v7, |(id, _)| *id);
     let query = format!(
         "INSERT INTO system.git_repositories (id, url, username) VALUES ($1, $2, $3)
@@ -136,23 +140,41 @@ pub async fn save(
     };
     events::record_system(&mut tx, event, id).await?;
     tx.commit().await?;
-    Ok(Json(view))
+    versions::start(&db, &ctx, &settings).await?;
+    // The repository is linked, whatever happens to the versions.
+    match versions::send(&db, &ctx, &http, &mut remote).await? {
+        Ok(()) => Ok(Json(view)),
+        Err(reason) => note(&db, &ctx, id, remote.url.as_str(), Some(reason)).await,
+    }
 }
 
-/// Asks again whether the CRM can write there: a key expires.
+/// Asks again whether the CRM can write there: a key expires. Then sends the
+/// versions that wait.
 pub async fn check(
     State(db): State<Db>,
     Extension(oidc): Extension<Arc<Oidc>>,
+    Extension(settings): Extension<Settings>,
     ctx: Context,
 ) -> Result<Json<View>> {
     let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let (id, mut remote) = stored(&db, &mut tx).await?.ok_or(Error::NotFound)?;
     drop(tx);
     let asked = remote.url.to_string();
-    let problem = remote.check(&oidc.outside()?).await.err();
-    let problem = problem.as_ref().map(name_of).transpose()?;
+    versions::start(&db, &ctx, &settings).await?;
+    let problem = versions::send(&db, &ctx, &oidc.outside()?, &mut remote).await?;
+    note(&db, &ctx, id, &asked, problem.err()).await
+}
 
-    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
+/// Keeps the result of a check, unless the address changed meanwhile.
+async fn note(
+    db: &Db,
+    ctx: &Context,
+    id: Uuid,
+    asked: &str,
+    problem: Option<Reason>,
+) -> Result<Json<View>> {
+    let problem = problem.as_ref().map(name_of).transpose()?;
+    let mut tx = db.begin_system(ctx, Permission::Admin).await?;
     let query = format!(
         "UPDATE system.git_repositories SET checked_at = now(), problem = $3
          WHERE id = $1 AND url = $2 RETURNING {COLUMNS}"

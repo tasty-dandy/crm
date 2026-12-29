@@ -8,8 +8,8 @@ use crate::auth::{self, Oidc};
 use crate::db::Content;
 use crate::events::{Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{
-    Assignment, Db, Migration, Permission, SecretKey, countries, environments, events, http::Json,
-    migrate,
+    Assignment, Db, Migration, Permission, SecretKey, SettingsState, SettingsTable, countries,
+    environments, events, http::Json, migrate,
 };
 
 /// A functional block of the system. A module owns the schema that bears its
@@ -45,6 +45,21 @@ pub trait Module: Send + Sync {
     /// same names.
     fn objects(&self) -> &'static [ObjectType] {
         &[]
+    }
+
+    /// Its tables that hold settings: what a tenant tries apart, then puts in
+    /// production. A table comes after those it refers to.
+    ///
+    /// Never records, people nor secrets: settings go to a git repository.
+    fn settings(&self) -> &'static [SettingsTable] {
+        &[]
+    }
+
+    /// Changes of the tables themselves that go with a change of settings, as
+    /// SQL statements.
+    fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
+        let _ = (before, after);
+        Vec::new()
     }
 
     /// Its parts that react to events, its own or those of others.
@@ -126,7 +141,7 @@ pub enum RegistryError {
 /// The set of installed modules, sorted so that each one comes after its
 /// dependencies.
 pub struct Registry {
-    modules: Vec<Box<dyn Module>>,
+    modules: Vec<Arc<dyn Module>>,
     catalogue: Catalogue,
     listeners: Vec<Arc<dyn Listener>>,
 }
@@ -166,7 +181,7 @@ impl Registry {
             }
         }
 
-        let mut modules: Vec<Box<dyn Module>> = Vec::with_capacity(pending.len());
+        let mut modules: Vec<Arc<dyn Module>> = Vec::with_capacity(pending.len());
         while !pending.is_empty() {
             let ready = pending.iter().position(|candidate| {
                 candidate
@@ -175,7 +190,7 @@ impl Registry {
                     .all(|dependency| modules.iter().any(|m| m.name() == *dependency))
             });
             match ready {
-                Some(index) => modules.push(pending.remove(index)),
+                Some(index) => modules.push(pending.remove(index).into()),
                 None => {
                     return Err(RegistryError::Cycle(
                         pending.iter().map(|m| m.name()).collect(),
@@ -284,7 +299,7 @@ impl Registry {
             .merge(auth::member_routes(self.permissions(), self.assignments()))
             .merge(auth::provider_routes(oidc.clone()))
             .merge(auth::site_routes(oidc.clone()))
-            .merge(environments::routes(oidc.clone()))
+            .merge(environments::routes(oidc.clone(), self.modules.clone()))
             .merge(events::routes(
                 self.catalogue.clone(),
                 self.listeners.clone(),

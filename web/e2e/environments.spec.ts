@@ -53,10 +53,19 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await key.fill(git.state.reader);
   await link.click();
   await expect(page.getByText("La clé permet de lire, mais pas d'écrire.")).toBeVisible();
+  // The first version waits until the service takes it.
+  git.state.full = true;
   await key.fill(git.state.writer);
   await link.click();
   await expect(page.getByRole("heading", { name: "Dépôt git" })).toBeVisible();
   await expect(page.getByText("Vérifié : À l'instant.")).toBeVisible();
+  await expect(page.getByText("v1 · Premiers réglages")).toBeVisible();
+  await expect(page.getByText("En attente d'envoi vers le dépôt git")).toBeVisible();
+  git.state.full = false;
+  await page.getByRole("button", { name: "Vérifier" }).click();
+  await expect(page.getByText("En attente d'envoi")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect([...git.state.refs.keys()].sort()).toEqual(["refs/heads/crm", "refs/tags/v1"]);
 
   // The key expires.
   git.state.writer = "nouvelle";

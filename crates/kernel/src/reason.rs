@@ -174,6 +174,10 @@ pub enum Reason {
     RepositoryReadOnly,
     /// Versions of other settings are there already.
     RepositoryUsed,
+    /// What the CRM wrote there was changed or removed.
+    RepositoryChanged,
+    /// The service refuses what the CRM sends, such as on a protected branch.
+    RepositoryRejects,
     /// The key given for an address is not sent to another one.
     RepositoryKeyNeeded,
 }
