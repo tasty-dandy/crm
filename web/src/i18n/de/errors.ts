@@ -122,6 +122,14 @@ export const reasons: ReasonTexts = {
     `Unter dieser Adresse fehlen: ${plural(count, "Unternehmensdatenbank", "Unternehmensdatenbanken")}.`,
   main_server: "Das ist der Server des CRM selbst: Seine Verbindung wird hier nicht geändert.",
 
+  repository_address: "Erwartet wird eine Adresse, die mit https:// beginnt, ohne Passwort darin.",
+  repository_unreachable: "Unter der Adresse des Git-Repositorys antwortet nichts.",
+  repository_not_found: "Kein Git-Repository unter dieser Adresse, oder der Schlüssel erlaubt nicht, es zu sehen.",
+  repository_key_refused: "Der Zugriffsschlüssel wird abgelehnt. Vielleicht ist er abgelaufen oder falsch kopiert.",
+  repository_read_only: "Der Schlüssel erlaubt Lesen, aber nicht Schreiben. Geben Sie ihm bei Ihrem Git-Dienst Schreibrecht für dieses Repository.",
+  repository_used: "Dieses Repository enthält bereits Versionen von Einstellungen. Nehmen Sie ein anderes, leeres.",
+  repository_key_needed: "Die Adresse hat sich geändert: Geben Sie den Zugriffsschlüssel dieses Repositorys ein.",
+
   key_format: "Schlüssel: ein Buchstabe, dann Buchstaben ohne Umlaute, Ziffern oder Unterstriche.",
   key_taken: ({ key }) => `Der Schlüssel „${key}“ ist bereits vergeben.`,
   column_exists: ({ name, table }) =>

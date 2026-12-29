@@ -63,6 +63,10 @@ const SYSTEM: &[Migration] = &[
         version: 13,
         sql: include_str!("../migrations/system/0013_journal.sql"),
     },
+    Migration {
+        version: 14,
+        sql: include_str!("../migrations/system/0014_git_repositories.sql"),
+    },
 ];
 
 const TENANT: &[Migration] = &[

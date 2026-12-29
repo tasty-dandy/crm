@@ -4,6 +4,7 @@ import { RouterProvider } from "react-router/dom";
 import { Administration, ToAdministration } from "./core/Administration.tsx";
 import { CustomerAdmins } from "./core/CustomerAdmins.tsx";
 import { browserCulture } from "./core/culture.ts";
+import { EnvironmentsPage, RepositoryPage } from "./core/Environments.tsx";
 import { EventCatalogue } from "./core/EventCatalogue.tsx";
 import { Home } from "./core/Home.tsx";
 import { Invitation } from "./core/Invitation.tsx";
@@ -41,6 +42,8 @@ const tenantPages = {
         { path: "connexion", element: <Providers /> },
         { path: "connexion/nouveau", element: <NewProvider /> },
         { path: "connexion/:id", element: <ProviderPage /> },
+        { path: "environnements", element: <EnvironmentsPage /> },
+        { path: "environnements/depot", element: <RepositoryPage /> },
         { path: "evenements", element: <Journal /> },
         { path: "evenements/possibles", element: <EventCatalogue /> },
         { path: "evenements/:id", element: <JournalEntry /> },

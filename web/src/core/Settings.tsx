@@ -2,6 +2,7 @@ import { NavLink, Outlet } from "react-router";
 import { t } from "../i18n/index.ts";
 import { LockNote } from "../ui/controls.tsx";
 import { IconTile } from "../ui/tiles.tsx";
+import { ENVIRONMENTS_PAGE } from "./Environments.tsx";
 import { useTenant } from "./tenant.ts";
 
 /** What concerns the tenant itself. Each part has its own address. */
@@ -24,6 +25,7 @@ export function Settings() {
           <NavLink to={path("reglages/membres")}>{t.members.title}</NavLink>
           <NavLink to={path("reglages/roles")}>{t.roles.title}</NavLink>
           <NavLink to={path("reglages/connexion")}>{t.providers.title}</NavLink>
+          <NavLink to={path(ENVIRONMENTS_PAGE)}>{t.environments.title}</NavLink>
           <NavLink to={path("reglages/evenements")}>{t.journal.title}</NavLink>
         </nav>
       )}

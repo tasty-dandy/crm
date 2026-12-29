@@ -16,10 +16,11 @@ use sqlx::PgPool;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::oidc::{Oidc, PublicOnly};
+use super::oidc::Oidc;
 use super::sign_in::SignedIn;
 use super::{Context, Permission};
 use crate::http::Json;
+use crate::outside::PublicOnly;
 use crate::{Db, Error, Reason, Result};
 
 const MAX_ANSWER_BYTES: usize = 4096;

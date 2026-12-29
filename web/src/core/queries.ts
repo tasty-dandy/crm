@@ -1,6 +1,7 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "../api/client.ts";
 import type { Member } from "../api/types/Member.ts";
+import type { Environments } from "../api/types/Environments.ts";
 import type { NextProvider } from "../api/types/NextProvider.ts";
 import type { OidcProvider } from "../api/types/OidcProvider.ts";
 import type { PendingInvitation } from "../api/types/PendingInvitation.ts";
@@ -66,6 +67,16 @@ export function useProviders() {
   return useQuery({
     queryKey: [tenant.id, "providers"],
     queryFn: () => api<OidcProvider[]>("GET", "/oidc-providers"),
+    enabled: tenant.is_admin,
+  });
+}
+
+/** Where the tenant works, and where its settings are kept. Only for administrators. */
+export function useEnvironments() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "environments"],
+    queryFn: () => api<Environments>("GET", "/environments"),
     enabled: tenant.is_admin,
   });
 }
