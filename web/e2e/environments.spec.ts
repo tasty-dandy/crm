@@ -129,6 +129,44 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.goto(`${HOME}/norelia-recette/reglages`);
   await expect(page.getByText("Recette, une copie de Norélia.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Connexion" })).toHaveCount(0);
+
+  // Its settings change while its accounts wait.
+  await page.getByRole("link", { name: "Rôles" }).click();
+  await page.getByRole("link", { name: "Modifier les réglages" }).click();
+  await page.getByRole("button", { name: "Modifier les réglages" }).click();
+  await expect(page.getByText("Rien n'a encore changé.")).toBeVisible();
+  await page.getByRole("link", { name: "Rôles" }).click();
+  await page.getByRole("link", { name: "Créer un rôle" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Ventes");
+  await page.getByRole("button", { name: "Créer le rôle" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(`${HOME}/norelia-recette/comptes`);
+  await expect(page.getByText("Saisie en pause.")).toBeVisible();
+  await page.getByRole("link", { name: "Voir les changements" }).click();
+  await expect(page.getByText("Rôle : Ventes")).toBeVisible();
+  await expect(page.getByText("Ajout", { exact: true })).toBeVisible();
+
+  // Given up, then done for good.
+  await page.getByRole("button", { name: "Abandonner" }).click();
+  await page.getByRole("button", { name: "Abandonner les changements" }).click();
+  await page.getByRole("button", { name: "Modifier les réglages" }).click();
+  await expect(page.getByText("Rien n'a encore changé.")).toBeVisible();
+  await page.getByRole("link", { name: "Rôles" }).click();
+  await page.getByRole("link", { name: "Créer un rôle" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Comptabilité");
+  await page.getByRole("button", { name: "Créer le rôle" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Ventes")).toHaveCount(0);
+  await page.getByRole("link", { name: "Voir les changements" }).click();
+  await expect(page.getByText("Rôle : Comptabilité")).toBeVisible();
+  await page.getByRole("button", { name: "J'ai fini de modifier" }).click();
+  await page.getByLabel("Qu'avez-vous changé ?").fill("Un rôle de plus");
+  await page.getByRole("button", { name: "Enregistrer la version" }).click();
+  await expect(page.getByText("La version 2 est enregistrée.")).toBeVisible();
+  await expect(page.getByText("1 changement · Claire Morvan")).toBeVisible();
+  await page.goto(`${HOME}/norelia-recette/comptes`);
+  await expect(page.getByRole("link", { name: "Aciéries Durand" })).toBeVisible();
+  await expect(page.getByText("Saisie en pause.")).toHaveCount(0);
   await page.goto(`${HOME}/?choix`);
   await expect(page.getByRole("link", { name: /Recette\s*Copie de Norélia/ })).toBeVisible();
 });

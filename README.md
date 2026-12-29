@@ -194,6 +194,9 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `POST /api/environments` | Créer une copie : `name`, `source_id` (l'environnement copié) et `server_id` |
 | `GET /api/environments/copies` | Ce qui reste pour créer une copie, les serveurs possibles, et `refusal` s'il manque quelque chose |
 | `POST /api/environments/{id}/retry`, `DELETE /api/environments/{id}` | Reprendre ou abandonner une copie dont la création a échoué |
+| `GET /api/environments/batch` | Dans une copie : ce qui a changé depuis sa version, ou `null` si ses réglages ne sont pas en cours de modification |
+| `POST /api/environments/batch`, `DELETE /api/environments/batch` | Commencer à modifier les réglages d'une copie, ou abandonner les changements |
+| `POST /api/environments/batch/close` | Finir : `name` devient le nom de la nouvelle version. `number` est `null` si rien n'a changé |
 | `PUT /api/environments/repository` | Relier un dépôt ou changer sa clé : `url`, `username`, `key`. Rien n'est gardé si le CRM ne peut pas y écrire |
 | `POST /api/environments/repository/check` | Vérifier de nouveau, et envoyer les versions en attente. `problem` dit ce qui ne va pas |
 
@@ -204,6 +207,9 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 - **Deux programmes la remplissent** : [Supabase](https://github.com/supabase/cli) applique les versions des réglages, [Greenmask](https://github.com/GreenmaskIO/greenmask) copie les comptes et masque les contacts. Le CRM n'écrit que leur configuration (`crates/kernel/src/environments/tools.rs`). Chaque module dit dans `copied()` quelles tables copier, et ce qu'il faut masquer : une nouvelle colonne qui contient des données personnelles s'y ajoute.
 - **Ce qui est copié** : 1 000 comptes au plus, avec leurs comptes parents, et leurs contacts masqués. Ni l'historique, ni les évènements, ni les membres, ni les services de connexion.
 - **Les réglages sont verrouillés dès la première copie**, pour toujours en production. La base elle-même refuse de les modifier (`kernel.settings_lock`) : une nouvelle table de réglages a besoin du même déclencheur.
+- **Les réglages se modifient par lots, dans une copie.** Lot ouvert : les réglages changent, les comptes et les contacts attendent. Lot fermé : une nouvelle version est enregistrée et tout est de nouveau utilisable. Lot abandonné : les réglages redeviennent ceux d'avant. La base elle-même refuse l'écriture dans les deux sens (`kernel.guard_settings`, `kernel.guard_records`) : une nouvelle table de fiches a besoin du second.
+- **Un seul lot à la fois par entreprise**, et seulement dans une copie qui a la dernière version.
+- **Les changements se lisent en clair** grâce aux objets que déclarent les modules (`Module::objects`) : une table de réglages dont aucun objet ne parle empêche le CRM de démarrer.
 - **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes à créer ou à retirer. Leurs clés étrangères doivent être `DEFERRABLE`.
 - **La clé** est chiffrée avec `CRM_SECRET_KEY`, jamais relue, et ne part jamais vers une autre adresse que celle pour laquelle elle a été donnée.
 - **L'adresse** suit les mêmes règles que celle d'un service de connexion : publique seulement, sauf avec `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true`.
@@ -362,7 +368,7 @@ Règles à respecter :
 - **Isolation** : un module ne voit que la base de l'entreprise en cours. Ses tables n'ont pas de colonne pour l'entreprise, et il n'accède jamais à la base système.
 - **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise.
 - **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, puis utiliser ses fonctions (`definition`, `read`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Propriétés » la propose alors tout seul.
-- **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique. Sinon, aucune base d'entreprise ne s'ouvre.
+- **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique, puis `kernel.guard_settings` pour des réglages ou `kernel.guard_records` pour des fiches. Sinon, aucune base d'entreprise ne s'ouvre.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
 - **Personnes** : pour désigner un membre, clé étrangère vers `kernel.members (user_id)`.
 - **Événements** : déclarer ses types d'objets dans `objects()` et leurs évènements avec `declare_events!`, puis appeler `events::record` à côté de chaque changement. Ne jamais renommer un évènement livré. Les champs déclarés sont ceux que les autres modules reçoivent : n'y mettre aucun secret. `title` dit quels champs forment le nom de l'objet dans le journal, et `links` à quel objet mène un champ. Côté écran, `objects` du module donne l'icône, la couleur et l'adresse.

@@ -140,14 +140,15 @@ function Card({ one, main }: { one: Environment; main: Environment }) {
       </output>
     );
   }
-  const chip =
-    one.id === main.id
+  const chip = one.batch
+    ? texts.changing
+    : one.id === main.id
       ? one.id === tenant.id && tenant.settings_locked && texts.settingsLocked
       : version?.number === main.version?.number && texts.likeProduction;
   return (
     <Link className="choice" to={path(pageOf(one))}>
       {content}
-      {chip && <span className="chip inactive">{chip}</span>}
+      {chip && <span className={`chip ${one.batch ? "prospect" : "inactive"}`}>{chip}</span>}
       <Icon name="right" />
     </Link>
   );

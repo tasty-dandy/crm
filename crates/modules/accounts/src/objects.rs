@@ -41,6 +41,7 @@ pub static OBJECTS: [ObjectType; 3] = [
         archivable: true,
         parts: &[Part {
             field: "addresses",
+            names: Names::new("Adresse", "Address", "Dirección", "Adresse", "Indirizzo"),
             table: "accounts.addresses",
             owner: "account_id",
             columns: &[

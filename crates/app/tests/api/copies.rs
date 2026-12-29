@@ -12,19 +12,19 @@ use uuid::Uuid;
 use crate::common::{Client, app_with, db, inside, secret_key};
 use crate::git::{GitService, KEY};
 
-const ENVIRONMENTS: &str = "/environments";
+pub const ENVIRONMENTS: &str = "/environments";
 const OFFER: &str = "/environments/copies";
 
-struct Company {
-    client: Client,
-    id: Uuid,
+pub struct Company {
+    pub client: Client,
+    pub id: Uuid,
     customer: Value,
-    git: std::sync::Arc<GitService>,
-    main: Value,
+    pub git: std::sync::Arc<GitService>,
+    pub main: Value,
 }
 
 /// Claire administers the CRM, a customer account, and Norelia.
-async fn company(db: &Db) -> Company {
+pub async fn company(db: &Db) -> Company {
     let config = OidcConfig {
         public_url: "https://crm.example.com".to_owned(),
         secret_key: secret_key(),
@@ -57,7 +57,7 @@ async fn company(db: &Db) -> Company {
 }
 
 impl Company {
-    async fn link(&self) {
+    pub async fn link(&self) {
         let url = self.git.repository("norelia").await;
         let input = json!({ "url": url, "username": null, "key": KEY });
         self.client
@@ -65,7 +65,7 @@ impl Company {
             .await;
     }
 
-    async fn give(&self, servers: Value, copies: i64) {
+    pub async fn give(&self, servers: Value, copies: i64) {
         let path = format!(
             "/auth/customers/{}/resources",
             self.customer.as_str().unwrap()
@@ -76,7 +76,7 @@ impl Company {
         self.client.ok("PUT", &path, input).await;
     }
 
-    fn input(&self, name: &str) -> Value {
+    pub fn input(&self, name: &str) -> Value {
         json!({ "name": name, "source_id": self.id, "server_id": self.main })
     }
 
@@ -93,7 +93,7 @@ impl Company {
         panic!("the copy never ends");
     }
 
-    async fn copy(&self, input: Value) -> Value {
+    pub async fn copy(&self, input: Value) -> Value {
         let name = input["name"].as_str().unwrap().to_owned();
         self.client.ok("POST", ENVIRONMENTS, input).await;
         let copy = self.settled(&name).await;
@@ -102,7 +102,7 @@ impl Company {
     }
 
     /// The same person, in another environment.
-    fn within(&self, environment: &Value) -> Client {
+    pub fn within(&self, environment: &Value) -> Client {
         Client {
             app: self.client.app.clone(),
             token: self.client.token.clone(),
@@ -111,18 +111,18 @@ impl Company {
     }
 }
 
-fn named(shown: &Value, name: &str) -> Value {
+pub fn named(shown: &Value, name: &str) -> Value {
     let all = shown["environments"].as_array().unwrap();
     let found = all.iter().find(|one| one["name"] == name);
     found.cloned().unwrap_or_default()
 }
 
-fn reason(answer: &(axum::http::StatusCode, Value)) -> (u16, &str) {
+pub fn reason(answer: &(axum::http::StatusCode, Value)) -> (u16, &str) {
     let reason = answer.1["error"]["reason"].as_str().unwrap_or_default();
     (answer.0.as_u16(), reason)
 }
 
-async fn count(pool: &PgPool, table: &str) -> i64 {
+pub async fn count(pool: &PgPool, table: &str) -> i64 {
     let query = format!("SELECT count(*) FROM {table}");
     sqlx::query_scalar(sqlx::AssertSqlSafe(query))
         .fetch_one(pool)

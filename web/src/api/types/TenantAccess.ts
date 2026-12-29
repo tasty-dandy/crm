@@ -12,6 +12,10 @@ export type TenantAccess = {
  */
 settings_locked: boolean, 
 /**
+ * The settings are being changed: the records wait until it is over.
+ */
+records_locked: boolean, 
+/**
  * Nothing as long as there is room.
  */
 space: TenantSpace | null, id: string, name: string, slug: string, 

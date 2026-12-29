@@ -48,14 +48,17 @@ pub enum Error {
 
 /// Raised by the triggers of `kernel.guard_settings`.
 const SETTINGS_LOCKED: &str = "CRM01";
+/// The same for `kernel.guard_records`.
+const RECORDS_LOCKED: &str = "CRM02";
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
         let code = error.as_database_error().and_then(|error| error.code());
-        if code.as_deref() == Some(SETTINGS_LOCKED) {
-            return Self::conflict(Reason::SettingsLocked);
+        match code.as_deref() {
+            Some(SETTINGS_LOCKED) => Self::conflict(Reason::SettingsLocked),
+            Some(RECORDS_LOCKED) => Self::conflict(Reason::RecordsLocked),
+            _ => Self::Database(error),
         }
-        Self::Database(error)
     }
 }
 

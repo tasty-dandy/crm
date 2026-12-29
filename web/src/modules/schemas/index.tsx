@@ -3,6 +3,7 @@ import type { ScreenModule } from "../../core/module.ts";
 import { GroupPage } from "./GroupPage.tsx";
 import { Properties } from "./Properties.tsx";
 import { t } from "../../i18n/index.ts";
+import { tableName } from "../../i18n/names.ts";
 
 /** Custom properties. The other blocks show theirs with these components. */
 export const schemas: ScreenModule = {
@@ -14,6 +15,10 @@ export const schemas: ScreenModule = {
       icon: "sliders",
       color: "purple",
       path: () => "proprietes",
+      owner: (owner) => {
+        const { target, name } = owner as { target: string | null; name: string };
+        return target ? tableName(target) : name;
+      },
       value: (field, value) =>
         field === "type" ? t.schemas.types[value as FieldType] : undefined,
     },

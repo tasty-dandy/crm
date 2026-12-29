@@ -27,6 +27,10 @@ pub struct View {
     /// `None` for those taken as they were in the production: when the
     /// repository was linked, then when the first copy was made.
     name: Option<String>,
+    /// Who made it, if a person did.
+    author: Option<String>,
+    /// How many changes it brings. `None` for those taken as they were.
+    changes: Option<i32>,
     created_at: DateTime<Utc>,
     /// Whether it is in the git repository.
     sent: bool,
@@ -41,9 +45,11 @@ pub async fn all(tx: &mut SystemTx) -> Result<HashMap<Uuid, View>> {
         view: View,
     }
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT v.id, v.number, v.name, v.created_at, f.sent_at IS NOT NULL AS sent
+        "SELECT v.id, v.number, v.name, u.name AS author, v.changes, v.created_at,
+                f.sent_at IS NOT NULL AS sent
          FROM system.settings_versions v
-         JOIN system.settings_version_files f ON f.version_id = v.id",
+             JOIN system.settings_version_files f ON f.version_id = v.id
+             LEFT JOIN system.users u ON v.created_by = 'user:' || u.id",
     )
     .fetch_all(tx.conn())
     .await?;
@@ -100,7 +106,7 @@ pub async fn settle(db: &Db, ctx: &Context) -> Result<Uuid> {
 }
 
 /// One version at a time.
-async fn lock(tx: &mut SystemTx) -> Result<()> {
+pub async fn lock(tx: &mut SystemTx) -> Result<()> {
     sqlx::query("SELECT FROM system.git_repositories FOR UPDATE")
         .execute(tx.conn())
         .await?;
@@ -109,7 +115,7 @@ async fn lock(tx: &mut SystemTx) -> Result<()> {
 
 /// Records the settings that the tenant has as its new version.
 async fn adopt(tx: &mut SystemTx, settings: &Settings, state: &SettingsState) -> Result<Uuid> {
-    let id = record(tx, settings, state, None).await?;
+    let id = record(tx, settings, state, None, None).await?;
     sqlx::query("UPDATE system.tenants SET version_id = $1 WHERE id = system.current_tenant()")
         .bind(id)
         .execute(tx.conn())
@@ -134,12 +140,7 @@ pub async fn files_up_to(
     .bind(id)
     .fetch_all(tx.conn())
     .await?;
-    let Json(settings): Json<Files> =
-        sqlx::query_scalar("SELECT files FROM system.settings_version_files WHERE version_id = $1")
-            .bind(id)
-            .fetch_one(tx.conn())
-            .await?;
-    Ok((files, state_of(&settings)?))
+    Ok((files, state(tx, id).await?))
 }
 
 #[derive(sqlx::FromRow)]
@@ -161,12 +162,34 @@ async fn last(tx: &mut SystemTx) -> Result<Option<Last>> {
     .await?)
 }
 
-/// Adds a version after the last one.
-async fn record(
+/// The number of the last version, and that of another.
+pub async fn last_and(tx: &mut SystemTx, id: Uuid) -> Result<(i32, i32)> {
+    Ok(sqlx::query_as(
+        "SELECT max(number), max(number) FILTER (WHERE id = $1) FROM system.settings_versions",
+    )
+    .bind(id)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
+/// The settings of a version.
+pub async fn state(tx: &mut SystemTx, id: Uuid) -> Result<SettingsState> {
+    let Json(files): Json<Files> =
+        sqlx::query_scalar("SELECT files FROM system.settings_version_files WHERE version_id = $1")
+            .bind(id)
+            .fetch_one(tx.conn())
+            .await?;
+    state_of(&files)
+}
+
+/// Adds a version after the last one. `changes` is how many it brings, if they
+/// were counted.
+pub async fn record(
     tx: &mut SystemTx,
     settings: &Settings,
     state: &SettingsState,
     name: Option<&str>,
+    changes: Option<i32>,
 ) -> Result<Uuid> {
     let last = last(tx).await?;
     let before = last
@@ -201,14 +224,15 @@ async fn record(
         .map_err(|error| Error::Internal(error.to_string()))?;
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO system.settings_versions (id, number, name, commit_id, created_at)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO system.settings_versions (id, number, name, commit_id, created_at, changes)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(id)
     .bind(number)
     .bind(name)
     .bind(commit_id)
     .bind(created_at)
+    .bind(changes)
     .execute(tx.conn())
     .await?;
     sqlx::query(

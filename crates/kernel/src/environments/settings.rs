@@ -6,7 +6,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 
-use crate::{Module, Result, TenantTx, migrate};
+use crate::events::ObjectType;
+use crate::{Module, Result, TenantTx, auth, migrate};
 
 /// A table of settings, in the database of each tenant.
 #[derive(Clone, Copy, Debug)]
@@ -53,10 +54,18 @@ impl Settings {
     }
 
     /// Each table comes after those it refers to.
-    fn tables(&self) -> impl DoubleEndedIterator<Item = &SettingsTable> {
+    pub fn tables(&self) -> impl DoubleEndedIterator<Item = &SettingsTable> {
         KERNEL
             .iter()
             .chain(self.0.iter().flat_map(|module| module.settings()))
+    }
+
+    /// What events are about in the kernel and in these modules: it tells what
+    /// the rows of each table are.
+    pub fn objects(&self) -> impl Iterator<Item = &'static ObjectType> {
+        auth::OBJECTS
+            .iter()
+            .chain(self.0.iter().flat_map(|module| module.objects()))
     }
 
     /// The form of the tables that a version was made with: it can only be

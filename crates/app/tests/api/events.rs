@@ -143,7 +143,8 @@ impl Module for Probe {
                       id    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
                       about uuid NOT NULL
                   );
-                  SELECT kernel.track_table('probe.notes', 'about');",
+                  SELECT kernel.track_table('probe.notes', 'about');
+                  SELECT kernel.guard_records('probe.notes');",
         }]
     }
     fn objects(&self) -> &'static [ObjectType] {

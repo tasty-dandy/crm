@@ -34,7 +34,7 @@ pub use members::is_active_member;
 pub(crate) use members::routes as member_routes;
 pub(crate) use new_tenant::{Copy, Creation, Failure, abandon, retry, see_to_it};
 pub use new_tenant::{NewTenant, finish_creations, keep_finishing_creations};
-pub(crate) use objects::OBJECTS;
+pub(crate) use objects::{OBJECTS, TENANT_VERSION_CHANGED};
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
     NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,

@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::db::SystemTx;
 use crate::{Result, TenantTx};
 
+pub(crate) use catalogue::link_of;
 pub use catalogue::{
     BoxFuture, Catalogue, Column, EventType, ObjectType, Part, Properties, PropertyColumns, names,
 };
@@ -30,6 +31,7 @@ pub(crate) use dispatch::register;
 pub use dispatch::{Dispatcher, Listener, Running};
 pub(crate) use failures::routes;
 pub use history::{Change, Event, history};
+pub(crate) use journal::{FieldChange, Title, title};
 pub(crate) use looks::Looks;
 pub use occurrence::{Occurrence, Related};
 pub use reminders::{cancel_reminder, remind};

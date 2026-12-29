@@ -54,6 +54,13 @@ pub static OBJECTS: [ObjectType; 1] = [ObjectType {
     archivable: true,
     parts: &[Part {
         field: "fields",
+        names: Names::new(
+            "Propriété",
+            "Property",
+            "Propiedad",
+            "Eigenschaft",
+            "Proprietà",
+        ),
         table: "schemas.fields",
         owner: "schema_id",
         columns: &[

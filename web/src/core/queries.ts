@@ -1,6 +1,7 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "../api/client.ts";
 import type { Member } from "../api/types/Member.ts";
+import type { SettingsVersion } from "../api/types/SettingsVersion.ts";
 import type { Environments } from "../api/types/Environments.ts";
 import type { NextProvider } from "../api/types/NextProvider.ts";
 import type { OidcProvider } from "../api/types/OidcProvider.ts";
@@ -77,11 +78,17 @@ export function useEnvironments() {
   return useQuery({
     queryKey: [tenant.id, "environments"],
     queryFn: () => api<Environments>("GET", "/environments"),
-    refetchInterval: ({ state: { data } }) =>
-      data?.environments.some(({ open, failure }) => !open && !failure) ? 2_000 : false,
+    refetchInterval: ({ state: { data } }) => {
+      const created = data?.environments.some(({ open, failure }) => !open && !failure);
+      return created || data?.versions.some(leaves) ? 2_000 : false;
+    },
     enabled: tenant.is_admin,
   });
 }
+
+/** On its way to the git repository. Later, something is wrong there. */
+const leaves = ({ sent, created_at }: SettingsVersion) =>
+  !sent && Date.now() - Date.parse(created_at) < 30_000;
 
 /** The same as long as the form is open: its address is being copied. */
 export function useNextProvider() {

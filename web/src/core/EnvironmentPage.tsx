@@ -21,6 +21,7 @@ import {
   useUnsavedChanges,
 } from "../ui/controls.tsx";
 import { dayOf, moment, size } from "../ui/format.ts";
+import { Batch } from "./Batch.tsx";
 import { WithEnvironments } from "./Environments.tsx";
 import { environmentName, ENVIRONMENTS_PAGE, pageOf, REPOSITORY_PAGE, versionName } from "./environments.ts";
 import { VersionTile } from "./EnvironmentTile.tsx";
@@ -98,13 +99,25 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
           )}
         </dl>
       </section>
-      {production ? (
+      {one.batch && one.id !== tenant.id && (
+        <p className="banner warm">
+          <span>
+            <strong>{texts.changing}.</strong>{" "}
+            {texts.startedBy(one.batch.author, moment(one.batch.opened_at))} {texts.copyLater}
+          </span>
+        </p>
+      )}
+      {production && one.id === tenant.id ? (
+        <Batch copy={one} />
+      ) : production ? (
         <p className="muted">{texts.fromProduction}</p>
       ) : (
         <div className="row">
-          <LinkButton primary writes to={path(`${pageOf(one)}/copier`)}>
-            {texts.createCopy}
-          </LinkButton>
+          {!one.batch && (
+            <LinkButton primary writes to={path(`${pageOf(one)}/copier`)}>
+              {texts.createCopy}
+            </LinkButton>
+          )}
           {one.id !== tenant.id && one.member && (
             <GeneralLink className="button secondary" page={`/${one.slug}`}>
               {texts.open}
@@ -128,7 +141,13 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
                     <span className="lines grow">
                       <strong>{versionName(version)}</strong>
                       <span className="muted">
-                        {version.sent ? moment(version.created_at) : texts.waiting}
+                        {[
+                          version.changes !== null && texts.changes(version.changes),
+                          version.changes !== null && version.author,
+                          version.sent ? moment(version.created_at) : texts.waiting,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </span>
                     </span>
                   </span>

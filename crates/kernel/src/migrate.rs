@@ -81,6 +81,10 @@ const SYSTEM: &[Migration] = &[
         version: 17,
         sql: include_str!("../migrations/system/0017_copy_sources.sql"),
     },
+    Migration {
+        version: 18,
+        sql: include_str!("../migrations/system/0018_settings_batches.sql"),
+    },
 ];
 
 const TENANT: &[Migration] = &[
@@ -103,6 +107,10 @@ const TENANT: &[Migration] = &[
     Migration {
         version: 5,
         sql: include_str!("../migrations/company/0005_settings_lock.sql"),
+    },
+    Migration {
+        version: 6,
+        sql: include_str!("../migrations/company/0006_records_lock.sql"),
     },
 ];
 
@@ -142,7 +150,7 @@ pub(crate) async fn tenant(
             .await?;
         apply(&mut tx, "kernel", name, module.migrations()).await?;
         check_tables(&mut tx, name).await?;
-        check_settings(&mut tx, module.as_ref()).await?;
+        check_guards(&mut tx, module.name()).await?;
     }
     Ok(tx.commit().await?)
 }
@@ -236,23 +244,28 @@ async fn check_tables(
     Ok(())
 }
 
-/// Refuses a module that forgot `kernel.guard_settings` on one of its tables of
-/// settings.
-async fn check_settings(
+/// Refuses a module that forgot `kernel.guard_settings` or `kernel.guard_records`
+/// on one of its tables: it could be written while it must not.
+async fn check_guards(
     tx: &mut Transaction<'static, Postgres>,
-    module: &dyn Module,
+    module: &'static str,
 ) -> Result<(), RegistryError> {
-    for table in module.settings() {
-        let guarded: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM pg_trigger
-                            WHERE tgrelid = to_regclass($1) AND tgname = 'refuse_locked')",
-        )
-        .bind(table.name())
-        .fetch_one(&mut **tx)
-        .await?;
-        if !guarded {
-            return Err(RegistryError::UnguardedSettings(table.name()));
-        }
+    let table: Option<String> = sqlx::query_scalar(
+        "SELECT c.relname::text
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')
+           -- Written by the tracking of the others.
+           AND NOT EXISTS (SELECT FROM pg_trigger
+                           WHERE tgrelid = c.oid AND tgname = 'append_only')
+           AND NOT EXISTS (SELECT FROM pg_trigger
+                           WHERE tgrelid = c.oid AND tgname = 'refuse_locked')
+         LIMIT 1",
+    )
+    .bind(module)
+    .fetch_optional(&mut **tx)
+    .await?;
+    match table {
+        Some(table) => Err(RegistryError::UnguardedTable { module, table }),
+        None => Ok(()),
     }
-    Ok(())
 }

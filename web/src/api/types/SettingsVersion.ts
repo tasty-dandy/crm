@@ -5,7 +5,15 @@ export type SettingsVersion = { number: number,
  * `None` for those taken as they were in the production: when the
  * repository was linked, then when the first copy was made.
  */
-name: string | null, created_at: string, 
+name: string | null, 
+/**
+ * Who made it, if a person did.
+ */
+author: string | null, 
+/**
+ * How many changes it brings. `None` for those taken as they were.
+ */
+changes: number | null, created_at: string, 
 /**
  * Whether it is in the git repository.
  */

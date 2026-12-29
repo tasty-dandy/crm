@@ -70,7 +70,7 @@ struct Row {
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(untagged)]
 #[ts(export)]
-pub(super) enum Title {
+pub(crate) enum Title {
     Text(String),
     Labels(BTreeMap<String, String>),
 }
@@ -132,21 +132,21 @@ pub(super) struct JournalDetail {
 }
 
 /// A field of the object that changed.
-#[derive(Serialize, TS)]
+#[derive(Debug, Serialize, TS)]
 #[ts(export)]
-struct FieldChange {
+pub(crate) struct FieldChange {
     /// Of a row that belongs to the object: what these rows are.
-    part: Option<Names>,
+    pub part: Option<Names>,
     /// Column that changed.
-    key: String,
+    pub key: String,
     /// Missing for a custom property: `extended` says of which table.
-    names: Option<Names>,
-    extended: Option<String>,
-    before: Value,
-    after: Value,
+    pub names: Option<Names>,
+    pub extended: Option<String>,
+    pub before: Value,
+    pub after: Value,
     /// Names of the objects that these values lead to.
-    before_title: Option<Title>,
-    after_title: Option<Title>,
+    pub before_title: Option<Title>,
+    pub after_title: Option<Title>,
 }
 
 #[derive(Serialize, TS)]
@@ -704,7 +704,7 @@ impl<'a> Journal<'a> {
     }
 }
 
-fn title(columns: &[Value]) -> Option<Title> {
+pub(crate) fn title(columns: &[Value]) -> Option<Title> {
     if let [labels @ Value::Object(_)] = columns {
         return serde_json::from_value(labels.clone())
             .ok()

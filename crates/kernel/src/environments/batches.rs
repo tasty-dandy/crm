@@ -1,0 +1,308 @@
+//! Changing the settings of a copy: from when someone starts until they say it
+//! is over, the settings can be changed and the records cannot. What changed is
+//! then a new version, to be tried there with the records.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::Extension;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use super::changes::{self, Change};
+use super::settings::SettingsState;
+use super::{copies, objects, repository, versions};
+use crate::auth::{self, Oidc};
+use crate::db::SystemTx;
+use crate::http::Json;
+use crate::text::required;
+use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx, events};
+
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "SettingsBatch")]
+pub struct Opening {
+    /// Who started, if a person did.
+    author: Option<String>,
+    opened_at: DateTime<Utc>,
+}
+
+/// By copy, in all those of a production.
+pub async fn opened(tx: &mut SystemTx) -> Result<HashMap<Uuid, Opening>> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        environment_id: Uuid,
+        #[sqlx(flatten)]
+        opening: Opening,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT b.environment_id, u.name AS author, b.opened_at
+         FROM system.settings_batches b
+             LEFT JOIN system.users u ON b.opened_by = 'user:' || u.id
+         WHERE b.closed_at IS NULL",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let rows = rows.into_iter();
+    Ok(rows.map(|row| (row.environment_id, row.opening)).collect())
+}
+
+/// The batch that is open in a copy, and the version that it started from.
+#[derive(sqlx::FromRow)]
+struct Open {
+    id: Uuid,
+    base_id: Uuid,
+}
+
+async fn find(tx: &mut SystemTx, copy: Uuid) -> Result<Option<Open>> {
+    Ok(sqlx::query_as(
+        "SELECT id, base_id FROM system.settings_batches
+         WHERE environment_id = $1 AND closed_at IS NULL",
+    )
+    .bind(copy)
+    .fetch_optional(tx.conn())
+    .await?)
+}
+
+/// The production of the copy that is asked for. Only that one has batches.
+async fn production(db: &Db, ctx: &Context) -> Result<Context> {
+    ctx.require(Permission::Admin)?;
+    let production = copies::production_of(db, ctx.tenant_id).await?;
+    Ok(ctx.of(production.ok_or(Error::NotFound)?))
+}
+
+/// Both transactions of a change to a batch, one at a time for a production.
+/// What the copy may change is in its own database, and what is written in
+/// either can be written again: whatever stops half-way, asking again finishes.
+async fn both(db: &Db, ctx: &Context, production: &Context) -> Result<(TenantTx, SystemTx)> {
+    let company = db.begin(ctx, Permission::Admin).await?;
+    let mut system = db.begin_system(production, Permission::Admin).await?;
+    versions::lock(&mut system).await?;
+    Ok((company, system))
+}
+
+/// Goes to the end even if the person does not wait for the answer.
+async fn whole<T: Send + 'static>(
+    work: impl Future<Output = Result<T>> + Send + 'static,
+) -> Result<T> {
+    let done = tokio::spawn(work).await;
+    done.map_err(|error| Error::Internal(error.to_string()))?
+}
+
+/// What is being changed.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub(super) struct SettingsChanges {
+    /// Name of what the changes are compared with.
+    since: versions::View,
+    changes: Vec<Change>,
+}
+
+/// `None` if the settings are not being changed.
+pub(super) async fn show(
+    State(db): State<Db>,
+    ctx: Context,
+) -> Result<Json<Option<SettingsChanges>>> {
+    let production = production(&db, &ctx).await?;
+    let mut tx = db.begin_system(&production, Permission::Admin).await?;
+    let Some(batch) = find(&mut tx, ctx.tenant_id).await? else {
+        return Ok(Json(None));
+    };
+    let before = versions::state(&mut tx, batch.base_id).await?;
+    let since = versions::all(&mut tx).await?.remove(&batch.base_id);
+    let since = since.ok_or(Error::NotFound)?;
+    drop(tx);
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let after = db.settings().read(&mut tx).await?;
+    let changes = changes::describe(db.settings(), &before, &after)?;
+    Ok(Json(Some(SettingsChanges { since, changes })))
+}
+
+/// Starts changing the settings, or goes on.
+pub(super) async fn open(State(db): State<Db>, ctx: Context) -> Result<StatusCode> {
+    let production = production(&db, &ctx).await?;
+    whole(async move {
+        let (mut company, mut system) = both(&db, &ctx, &production).await?;
+        let id = match find(&mut system, ctx.tenant_id).await? {
+            Some(batch) => batch.id,
+            None => create(&mut system, ctx.tenant_id).await?,
+        };
+        system.commit().await?;
+        sqlx::query("UPDATE kernel.settings_lock SET locked = false, batch = $1")
+            .bind(id)
+            .execute(company.conn())
+            .await?;
+        company.commit().await
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn create(tx: &mut SystemTx, copy: Uuid) -> Result<Uuid> {
+    let (name, base_id): (String, Option<Uuid>) =
+        sqlx::query_as("SELECT name, version_id FROM system.tenants WHERE id = $1")
+            .bind(copy)
+            .fetch_one(tx.conn())
+            .await?;
+    let base_id = base_id.ok_or_else(|| Error::Internal("the copy has no version".to_owned()))?;
+    let copied: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM system.tenants WHERE source_id = $1 AND state <> 'open')",
+    )
+    .bind(copy)
+    .fetch_one(tx.conn())
+    .await?;
+    if copied {
+        return Err(Error::conflict(Reason::CopyInProgress));
+    }
+    // The versions are a single line: the next one starts from the last.
+    let other: Option<String> = sqlx::query_scalar(
+        "SELECT environment FROM system.settings_batches WHERE closed_at IS NULL LIMIT 1",
+    )
+    .fetch_optional(tx.conn())
+    .await?;
+    if let Some(environment) = other {
+        return Err(Error::conflict(Reason::OtherBatchOpen { environment }));
+    }
+    let (last, base) = versions::last_and(tx, base_id).await?;
+    if last != base {
+        return Err(Error::conflict(Reason::CopyBehind { version: last }));
+    }
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO system.settings_batches (id, environment_id, environment, base_id)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(copy)
+    .bind(name)
+    .bind(base_id)
+    .execute(tx.conn())
+    .await?;
+    events::record_system(tx, objects::BATCH_OPENED, id).await?;
+    Ok(id)
+}
+
+/// Locks the settings again. Returns the batch, what the settings were when it
+/// was opened, and what they are.
+async fn end(
+    db: &Db,
+    company: &mut TenantTx,
+    system: &mut SystemTx,
+) -> Result<(Open, SettingsState, SettingsState)> {
+    let batch = find(system, company.tenant_id()).await?;
+    let batch = batch.ok_or_else(|| Error::conflict(Reason::NoOpenBatch))?;
+    let before = versions::state(system, batch.base_id).await?;
+    // Waits for the changes in progress.
+    sqlx::query("UPDATE kernel.settings_lock SET locked = true, batch = NULL")
+        .execute(company.conn())
+        .await?;
+    let after = db.settings().read(company).await?;
+    Ok((batch, before, after))
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub(super) struct BatchEnd {
+    /// What the changes are for.
+    name: String,
+}
+
+/// The version that was made.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub(super) struct NewVersion {
+    /// `None` if nothing changed.
+    number: Option<i32>,
+}
+
+/// The changes are over: they are a new version, that leaves for the git
+/// repository without anyone waiting for it.
+pub(super) async fn close(
+    State(db): State<Db>,
+    Extension(oidc): Extension<Arc<Oidc>>,
+    ctx: Context,
+    Json(input): Json<BatchEnd>,
+) -> Result<Json<NewVersion>> {
+    let production = production(&db, &ctx).await?;
+    let name = required("name", input.name)?;
+    whole(async move {
+        let (mut company, mut system) = both(&db, &ctx, &production).await?;
+        let (batch, before, after) = end(&db, &mut company, &mut system).await?;
+        let (last, base) = versions::last_and(&mut system, batch.base_id).await?;
+        if last != base {
+            return Err(Error::conflict(Reason::CopyBehind { version: last }));
+        }
+        let version = if before == after {
+            None
+        } else {
+            let count = changes::describe(db.settings(), &before, &after)?.len();
+            let count = i32::try_from(count).ok();
+            let id =
+                versions::record(&mut system, db.settings(), &after, Some(&name), count).await?;
+            events::record_system(&mut system, objects::VERSION_RECORDED, id).await?;
+            Some(id)
+        };
+        finish(&mut system, &batch, version).await?;
+        events::record_system(&mut system, objects::BATCH_CLOSED, batch.id).await?;
+        if let Some(version) = version {
+            system.turn_to(ctx.tenant_id).await?;
+            sqlx::query("UPDATE system.tenants SET version_id = $2 WHERE id = $1")
+                .bind(ctx.tenant_id)
+                .bind(version)
+                .execute(system.conn())
+                .await?;
+            events::record_system(&mut system, auth::TENANT_VERSION_CHANGED, ctx.tenant_id).await?;
+        }
+        company.commit().await?;
+        system.commit().await?;
+        if version.is_some() {
+            tokio::spawn(async move {
+                if let Err(error) = repository::send(&db, &oidc, &production).await {
+                    tracing::error!(?error, "a version was not sent to its git repository");
+                }
+            });
+        }
+        let number = version.map(|_| last + 1);
+        Ok(Json(NewVersion { number }))
+    })
+    .await
+}
+
+/// Puts the settings back as they were when the changes started.
+pub(super) async fn give_up(State(db): State<Db>, ctx: Context) -> Result<StatusCode> {
+    let production = production(&db, &ctx).await?;
+    whole(async move {
+        let (mut company, mut system) = both(&db, &ctx, &production).await?;
+        let (batch, before, after) = end(&db, &mut company, &mut system).await?;
+        if before != after {
+            let (_, base) = versions::last_and(&mut system, batch.base_id).await?;
+            // Not a file for Supabase: this leads to no version.
+            let back = db.settings().migration(base, Some(&after), &before);
+            sqlx::raw_sql(AssertSqlSafe(back))
+                .execute(company.conn())
+                .await?;
+        }
+        finish(&mut system, &batch, None).await?;
+        events::record_system(&mut system, objects::BATCH_ABANDONED, batch.id).await?;
+        company.commit().await?;
+        system.commit().await
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn finish(tx: &mut SystemTx, batch: &Open, version: Option<Uuid>) -> Result<()> {
+    sqlx::query(
+        "UPDATE system.settings_batches SET closed_at = now(), version_id = $2 WHERE id = $1",
+    )
+    .bind(batch.id)
+    .bind(version)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
