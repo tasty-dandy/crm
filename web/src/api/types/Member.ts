@@ -4,4 +4,4 @@ export type Member = {
 /**
  * Id of the person.
  */
-id: string, name: string, email: string, role_id: string, role_name: string, active: boolean, };
+id: string, name: string, email: string, role_id: string, role_name: string, is_admin: boolean, is_default: boolean, active: boolean, };

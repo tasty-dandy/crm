@@ -1,4 +1,5 @@
 import type { ScreenModule } from "../../core/module.ts";
+import { t } from "../../i18n/index.ts";
 import { menuItemOf } from "../records/kind.ts";
 import { TypeList } from "../schemas/TypeList.tsx";
 import { AccountList } from "./AccountList.tsx";
@@ -17,6 +18,7 @@ export const accounts: ScreenModule = {
     { path: "comptes/:id", element: <AccountPage /> },
     { path: "comptes/:id/modifier", element: <EditAccount /> },
   ],
+  successor: { account: (count) => t.accounts.successor(count) },
   lists: () => (
     <>
       <TypeList list={ADDRESS_TYPES} />

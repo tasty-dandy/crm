@@ -5,7 +5,7 @@ import type { SignInPage } from "./SignInPage";
  * What the person sees before accepting. The token proves that the
  * invitation was meant for them.
  */
-export type InvitationPreview = { tenant: SignInPage, email: string, role_name: string, is_admin: boolean, 
+export type InvitationPreview = { tenant: SignInPage, email: string, role_name: string, is_admin: boolean, is_default: boolean, 
 /**
  * The password asked is that of their account, or a new one.
  */

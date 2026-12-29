@@ -57,10 +57,16 @@ const SYSTEM: &[Migration] = &[
     },
 ];
 
-const TENANT: &[Migration] = &[Migration {
-    version: 1,
-    sql: include_str!("../migrations/company/0001_kernel.sql"),
-}];
+const TENANT: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("../migrations/company/0001_kernel.sql"),
+    },
+    Migration {
+        version: 2,
+        sql: include_str!("../migrations/company/0002_member_role.sql"),
+    },
+];
 
 /// Brings the system database up to date, all or nothing.
 pub(crate) async fn system(pool: &PgPool) -> Result<(), RegistryError> {

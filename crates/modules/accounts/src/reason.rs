@@ -6,7 +6,6 @@ use ts_rs::TS;
 #[serde(tag = "reason", rename_all = "snake_case")]
 #[ts(export, rename = "AccountsReason")]
 pub enum Reason {
-    UnknownMember,
     /// Also when a contact is linked to an account.
     UnknownAccount,
     GroupInItself,

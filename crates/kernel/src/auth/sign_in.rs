@@ -237,6 +237,8 @@ struct Membership {
     role_name: String,
     /// Everything is allowed.
     is_admin: bool,
+    /// The role that every tenant has for its other members.
+    is_default: bool,
     permissions: Vec<String>,
     /// Those opened by the tenant.
     cultures: Vec<Culture>,
@@ -262,7 +264,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     let context = Context::unrestricted(tenant_id, format!("user:{}", user.id));
     let mut tx = db.begin(&context, Permission::Member).await?;
     let membership = sqlx::query_as(
-        "SELECT r.name AS role_name, r.is_admin, r.permissions, s.cultures, s.culture,
+        "SELECT r.name AS role_name, r.is_admin, r.is_default, r.permissions, s.cultures, s.culture,
                 m.culture AS own_culture
          FROM kernel.settings s, kernel.members m JOIN kernel.roles r ON r.id = m.role_id
          WHERE m.user_id = $1 AND m.active",
@@ -632,6 +634,7 @@ struct InvitationPreview {
     email: String,
     role_name: String,
     is_admin: bool,
+    is_default: bool,
     /// The password asked is that of their account, or a new one.
     has_account: bool,
 }
@@ -647,8 +650,8 @@ async fn preview_invitation(
         .fetch_one(db.system())
         .await?;
     let mut tx = begin_reading(&db, invitation.tenant_id).await?;
-    let (role_name, is_admin) =
-        sqlx::query_as("SELECT name, is_admin FROM kernel.roles WHERE id = $1")
+    let (role_name, is_admin, is_default) =
+        sqlx::query_as("SELECT name, is_admin, is_default FROM kernel.roles WHERE id = $1")
             .bind(invitation.role_id)
             .fetch_one(tx.conn())
             .await?;
@@ -661,6 +664,7 @@ async fn preview_invitation(
         email: invitation.email,
         role_name,
         is_admin,
+        is_default,
     }))
 }
 

@@ -45,7 +45,7 @@ test("installing an empty CRM", async ({ page, browser }) => {
   await giveOneself(page);
   await page.getByLabel("Nom de l'entreprise").fill("Norélia");
   await page.getByRole("button", { name: "Créer l'entreprise" }).click();
-  await expect(page.getByRole("heading", { name: "Réglages de l'entreprise" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Réglages" })).toBeVisible();
   await expect(page).toHaveURL(`http://${ADDRESS}/norelia/reglages`);
 
   // Then others, within the limit.

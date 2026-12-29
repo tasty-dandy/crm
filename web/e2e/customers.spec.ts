@@ -103,7 +103,7 @@ test("giving resources to a customer account", async ({ page, browser }) => {
   await expect(claire.getByRole("link", { name: "Administrer le CRM" })).toHaveCount(0);
   await claire.getByLabel("Nom de l'entreprise").fill("Norélia");
   await claire.getByRole("button", { name: "Créer l'entreprise" }).click();
-  await expect(claire.getByRole("heading", { name: "Réglages de l'entreprise" })).toBeVisible();
+  await expect(claire.getByRole("heading", { name: "Réglages" })).toBeVisible();
   await expect(claire).toHaveURL(`http://${ADDRESS}/norelia/reglages`);
   await page.reload();
   await expect(page.getByRole("listitem").filter({ hasText: "Norélia" })).toBeVisible();

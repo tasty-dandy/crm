@@ -7,12 +7,10 @@ import {
   Button,
   ErrorNote,
   Labeled,
-  LockNote,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
 } from "../ui/controls.tsx";
-import { IconTile } from "../ui/tiles.tsx";
 import { accessQuery, profileQuery } from "./queries.ts";
 import { relayed } from "./relay.tsx";
 import { aroundSlug, tenantOrigin, usePlace } from "./site.ts";
@@ -25,21 +23,14 @@ import { TenantAddress } from "./TenantAddress.tsx";
 
 /** Name, address and languages of the tenant. */
 export function TenantSettings() {
-  usePageTitle(t.core.tenantSettings);
+  usePageTitle(t.core.settings);
   const { tenant } = useTenant();
   const [nameChanged, setNameChanged] = useState(false);
   const [languagesChanged, setLanguagesChanged] = useState(false);
   const { dialog, release } = useUnsavedChanges(nameChanged || languagesChanged);
   return (
-    <div className="stack">
+    <>
       {dialog}
-      {!tenant.is_admin && (
-        <LockNote title={t.common.readOnly}>{t.core.settingsLocked(tenant.name)}</LockNote>
-      )}
-      <div className="page-title">
-        <IconTile icon="gear" color="teal" size="large" />
-        <h1>{t.core.tenantSettings}</h1>
-      </div>
       {tenant.is_admin && <FailedReactions />}
       <SettingsForm onChanged={setNameChanged} release={release} />
       <LanguageSettings
@@ -50,7 +41,7 @@ export function TenantSettings() {
           window.location.reload();
         }}
       />
-    </div>
+    </>
   );
 }
 

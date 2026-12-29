@@ -164,6 +164,9 @@ async fn members_only_hear_of_a_block(pool: PgPool) {
     assert_eq!(told().await, Value::Null);
     grow(&pool, *tenant, 55_000).await;
     assert_eq!(told().await, json!({ "level": "blocked", "details": null }));
+    // Withdrawing an access never waits for more space.
+    let path = format!("/users/{}", session["user"]["id"].as_str().unwrap());
+    assert_eq!(claire.status("DELETE", &path, Value::Null).await, 204);
 }
 
 #[sqlx::test(migrations = false)]

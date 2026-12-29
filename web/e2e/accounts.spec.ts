@@ -280,7 +280,7 @@ test("on a phone, nothing goes past the edge", async ({ page, company }) => {
     [`contacts/${contact.id}/modifier`, "Modifier le contact"],
     ["proprietes", "Propriétés"],
     ["objets", "Objets"],
-    ["reglages", "Réglages de l'entreprise"],
+    ["reglages", "Réglages"],
   ] as const) {
     await admin.open(page, path);
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();

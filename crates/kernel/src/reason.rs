@@ -40,6 +40,8 @@ pub enum Reason {
 
     LastAdministrator,
     UnknownRole,
+    /// Not among the active members.
+    UnknownMember,
     UnknownPermission {
         name: String,
     },

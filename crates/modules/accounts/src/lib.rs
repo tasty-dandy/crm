@@ -16,7 +16,7 @@ mod store;
 use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
-use crm_kernel::{Db, Migration, Module, Permission};
+use crm_kernel::{Assignment, Db, Migration, Module, Permission};
 use crm_schemas::{Table, TypeList, type_events};
 
 pub use model::{Account, Status};
@@ -152,10 +152,16 @@ impl Module for Accounts {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_accounts.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_accounts.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_member_role.sql"),
+            },
+        ]
     }
 
     fn permissions(&self) -> &'static [Permission] {
@@ -164,6 +170,15 @@ impl Module for Accounts {
 
     fn objects(&self) -> &'static [ObjectType] {
         &objects::OBJECTS
+    }
+
+    fn assignments(&self) -> &'static [Assignment] {
+        &[Assignment {
+            object: "account",
+            table: TABLE.name,
+            column: "assigned_user_id",
+            changed: objects::ACCOUNT_UPDATED,
+        }]
     }
 
     fn routes(&self) -> Router<Db> {

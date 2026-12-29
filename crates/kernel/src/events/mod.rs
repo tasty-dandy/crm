@@ -80,6 +80,38 @@ pub async fn record_about(
     Ok(())
 }
 
+/// The same event for many objects changed at once.
+pub(crate) async fn record_all(
+    tx: &mut TenantTx,
+    event: EventType,
+    objects: &[Uuid],
+) -> Result<()> {
+    if objects.is_empty() {
+        return Ok(());
+    }
+    // One lock instead of one for each object: PostgreSQL only has a few
+    // thousand. See `lock_object`.
+    sqlx::query("LOCK TABLE kernel.events IN SHARE ROW EXCLUSIVE MODE")
+        .execute(tx.conn())
+        .await?;
+    sqlx::query(
+        "INSERT INTO kernel.events (actor, kind, entity_id, version, related, tracking_id,
+                                    cause_id, root_id, depth, root_actor)
+         SELECT kernel.current_actor(), $1, object.id, $3, '[]',
+                (SELECT last_value FROM kernel.tracking_id_seq),
+                c.uid, COALESCE(c.root_id, c.uid), COALESCE(c.depth + 1, 0),
+                COALESCE(c.root_actor, c.actor)
+         FROM unnest($2::uuid[]) object (id)
+              LEFT JOIN kernel.events c ON c.uid = kernel.current_cause()",
+    )
+    .bind(event.name)
+    .bind(objects)
+    .bind(event.version)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
 /// Records an event in the system database, about something it holds. Nothing
 /// reacts to it. Does nothing if nothing changed.
 pub(crate) async fn record_system(tx: &mut SystemTx, event: EventType, id: Uuid) -> Result<()> {

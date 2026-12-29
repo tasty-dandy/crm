@@ -1,0 +1,35 @@
+/** Those who work in a company, and the invitations. */
+import type { Texts } from "../index.ts";
+
+const members: Texts["members"] = {
+  title: "Miembros",
+  intro: (tenant) => `Quienes trabajan en ${tenant} y lo que pueden hacer allí.`,
+  role: "Rol",
+  memberHelp: "Trabaja con las cuentas y los contactos. No toca los ajustes.",
+  administratorHelp: "Lo hace todo, incluidos los ajustes y los miembros.",
+  removed: "Acceso retirado",
+  restore: "Devolver el acceso",
+  restoreLabel: (name) => `Devolver el acceso a ${name}`,
+  askRemoval: "Retirar el acceso…",
+  remove: "Retirar el acceso",
+  removeTitle: (name) => `¿Retirar el acceso a ${name}?`,
+  removeHelp: (name, tenant) =>
+    `${name} ya no podrá entrar en ${tenant}. Su nombre sigue en el historial, y usted podrá devolverle el acceso.`,
+  nobody: "Sin responsable",
+  nobodyHelp: "También puede dejarlas sin responsable.",
+
+  /** Those of the customer accounts too. */
+  you: "Usted",
+  invite: "Invitar a una persona",
+  emailHelp: "Usted mismo le enviará el enlace de invitación.",
+  createLink: "Crear el enlace",
+  waiting: (until) => `Invitación pendiente, válida hasta el ${until}`,
+  cancel: "Anular la invitación",
+  cancelLabel: (email) => `Anular la invitación de ${email}`,
+  sendLink: (email) => `Envíe este enlace a ${email}`,
+  link: "Enlace de invitación",
+  linkHelp: "Sirve una sola vez, durante 7 días. No volverá a mostrarse después de esta página: si lo pierde, anule la invitación y empiece de nuevo.",
+  copy: "Copiar el enlace",
+  copied: "Enlace copiado.",
+};
+export default members;

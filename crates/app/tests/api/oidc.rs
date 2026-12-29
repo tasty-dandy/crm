@@ -292,10 +292,9 @@ async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
     let boss = tenant.invite(&db, "boss@example.com").await;
     let accept = json!({ "token": boss, "password": PASSWORD, "name": "Boss" });
     guest.ok("POST", "/auth/invitation", accept).await;
-    let role = tenant.admin.get("/roles").await.1[0]["id"].clone();
     let path = format!("/users/{}", session["user"]["id"].as_str().unwrap());
-    let removed = json!({ "role_id": role, "active": false });
-    tenant.admin.ok("PUT", &path, removed).await;
+    let removed = tenant.admin.status("DELETE", &path, Value::Null).await;
+    assert_eq!(removed, 204);
     let finish = provider.authorize(&tenant.start(None).await, "ada-1");
     assert_eq!(guest.status("POST", FINISH, finish).await, 403);
 }

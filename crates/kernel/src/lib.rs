@@ -1,6 +1,7 @@
 //! Shared foundation: tenants, authentication, database access, events, and
 //! the contract every functional module implements to plug into the system.
 
+mod assignment;
 pub mod auth;
 pub mod countries;
 pub mod culture;
@@ -16,6 +17,7 @@ mod reason;
 mod secrets;
 pub mod text;
 
+pub use assignment::Assignment;
 pub use auth::{Context, Permission, is_active_member};
 pub use db::{Db, TenantTx};
 pub use error::{Error, Result};

@@ -110,10 +110,16 @@ impl Module for Contacts {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_contacts.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_contacts.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_member_role.sql"),
+            },
+        ]
     }
 
     fn permissions(&self) -> &'static [Permission] {

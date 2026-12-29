@@ -99,7 +99,7 @@ const core: Texts["core"] = {
 
   objects: "Objetos",
   objectsHelp: (tenant) => `Las listas y los árboles propuestos en las fichas de ${tenant}.`,
-  tenantSettings: "Ajustes de la empresa",
+  tenantTab: "Empresa",
   settingsLocked: (tenant) => `Solo los administradores de ${tenant} pueden cambiar estos ajustes.`,
   settingsSaved: "Ajustes guardados.",
   nameHelp: "Cambiarlo no modifica la dirección.",

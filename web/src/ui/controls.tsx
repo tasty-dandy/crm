@@ -263,22 +263,31 @@ export function Radios<T extends string>({
   label: string;
   value: T | null;
   onChange: (value: T) => void;
-  options: { value: T; label: ReactNode }[];
+  /** With a `help`, each one is in a frame of its own. */
+  options: { value: T; label: ReactNode; help?: string | undefined }[];
   error?: string | null;
 }) {
   const name = useId();
+  const framed = options.some(({ help }) => help);
   return (
     <fieldset className="stack tight" aria-describedby={error ? `${name}-error` : undefined}>
       <legend>{label}</legend>
       {options.map((option) => (
-        <label key={option.value} className="checkbox">
+        <label key={option.value} className={framed ? "checkbox framed" : "checkbox"}>
           <input
             type="radio"
             name={name}
             checked={option.value === value}
             onChange={() => onChange(option.value)}
           />
-          {option.label}
+          {framed ? (
+            <span className="lines">
+              <strong>{option.label}</strong>
+              {option.help && <span className="muted">{option.help}</span>}
+            </span>
+          ) : (
+            option.label
+          )}
         </label>
       ))}
       {error && (

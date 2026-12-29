@@ -48,6 +48,7 @@ export const reasons: ReasonTexts = {
   single_tenant_session: "Ihre Anmeldung öffnet nur ein Unternehmen.",
   last_administrator: "Mindestens ein Administrator muss bleiben.",
   unknown_role: "Diese Rolle gibt es nicht.",
+  unknown_member: "Diese Person ist kein Mitglied des Unternehmens.",
   unknown_permission: ({ name }) => `Die Berechtigung „${name}“ gibt es nicht.`,
   role_name_taken: "Eine Rolle hat bereits diesen Namen.",
   already_member: "Diese Person hat bereits Zugriff auf das Unternehmen.",
@@ -141,7 +142,6 @@ export const reasons: ReasonTexts = {
   choice_expected: "Wählen Sie aus der Liste.",
   group_expected: "Eine Feldgruppe wird erwartet.",
 
-  unknown_member: "Diese Person ist kein Mitglied des Unternehmens.",
   unknown_account: "Diese Firma gibt es nicht.",
   group_in_itself: "Eine Firma kann nicht zu ihrem eigenen Konzern gehören.",
   unknown_industry: "Diese Branche gibt es nicht.",

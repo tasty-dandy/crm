@@ -10,6 +10,7 @@ const common: Texts["common"] = {
   no: "No",
   notFilled: "Sin rellenar",
   administrator: "Administrador",
+  member: "Miembro",
 
   save: "Guardar",
   cancel: "Cancelar",

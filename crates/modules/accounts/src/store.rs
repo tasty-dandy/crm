@@ -223,7 +223,7 @@ async fn check_assigned_user(
 ) -> Result<()> {
     match user_id {
         Some(id) if user_id != current && !crm_kernel::is_active_member(tx, id).await? => {
-            Err(Error::invalid(Reason::UnknownMember).on("assigned_user_id"))
+            Err(Error::invalid(crm_kernel::Reason::UnknownMember).on("assigned_user_id"))
         }
         _ => Ok(()),
     }

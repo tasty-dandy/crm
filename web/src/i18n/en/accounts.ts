@@ -1,5 +1,5 @@
 import type { Texts } from "../index.ts";
-import { plural } from "../words.ts";
+import { number, plural } from "../words.ts";
 
 const accounts: Texts["accounts"] = {
   statuses: { prospect: "Prospect", customer: "Customer", inactive: "Inactive" },
@@ -32,6 +32,8 @@ const accounts: Texts["accounts"] = {
   noIndustry: "No industry",
   lastChange: "Last change",
   noOwner: "No owner",
+  successor: (count) =>
+    count === 1 ? "Their account will be handled by" : `Their ${number(count)} accounts will be handled by`,
   accessClosed: (name) => `${name} (access closed)`,
 
   create: "Create the account",
