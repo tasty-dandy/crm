@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import type { ExtendedContact } from "../../api/types/ExtendedContact.ts";
 import type { NewContact as Body } from "../../api/types/NewContact.ts";
 import type { RecordType } from "../../api/types/RecordType.ts";
@@ -112,7 +112,6 @@ function Form({
   back: string;
 }) {
   const { tenant, api, can, path } = useTenant();
-  const navigate = useNavigate();
   const [draft, setDraft] = useState<Record<ContactField, string>>(EMPTY);
   const [reaches, setReaches] = useState(() => ({
     emails: [emptyRow(typeOptions(types.emails)[0]?.value ?? "")],
@@ -133,7 +132,7 @@ function Form({
     CONTACTS,
     (body: Body) => api<ExtendedContact>("POST", "/contacts", body),
     // Back where the contact was missing, or on to complete it.
-    (contact) => void navigate(from ? back : path(`contacts/${contact.id}`), { replace: true }),
+    (contact) => unsaved.leave(from ? back : path(`contacts/${contact.id}`), { replace: true }),
     unsaved.release,
   );
   const form = useFocusOnRefusal(create.error);

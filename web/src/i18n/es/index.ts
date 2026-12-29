@@ -7,8 +7,9 @@ import customers from "./customers.ts";
 import { failures, permissions, reasons } from "./errors.ts";
 import members from "./members.ts";
 import records from "./records.ts";
+import roles from "./roles.ts";
 import schemas from "./schemas.ts";
 import servers from "./servers.ts";
 
-const texts: Texts = { accounts, common, contacts, core, customers, failures, members, permissions, reasons, records, schemas, servers };
+const texts: Texts = { accounts, common, contacts, core, customers, failures, members, permissions, reasons, records, roles, schemas, servers };
 export default texts;

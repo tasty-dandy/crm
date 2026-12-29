@@ -1,7 +1,9 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "../api/client.ts";
 import type { Member } from "../api/types/Member.ts";
+import type { PendingInvitation } from "../api/types/PendingInvitation.ts";
 import type { Profile } from "../api/types/Profile.ts";
+import type { Role } from "../api/types/Role.ts";
 import type { SetupState } from "../api/types/SetupState.ts";
 import type { SignInPage } from "../api/types/SignInPage.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
@@ -37,4 +39,28 @@ export function useMembers() {
     queryKey: [tenant.id, "members"],
     queryFn: () => api<Member[]>("GET", "/users"),
   });
+}
+
+export function useRoles() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "roles"],
+    queryFn: () => api<Role[]>("GET", "/roles"),
+  });
+}
+
+/** Those that wait for an answer. Only for administrators. */
+export function useInvitations() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "invitations"],
+    queryFn: () => api<PendingInvitation[]>("GET", "/users/invitations"),
+  });
+}
+
+/** Reads everything again after a change, refused or not: records change hands too. */
+export function useRefresh() {
+  const { tenant } = useTenant();
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: [tenant.id] });
 }

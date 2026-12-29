@@ -163,6 +163,6 @@ Trois niveaux, reliés par un même numéro d'opération :
 - **Connexion** : une adresse par entreprise, comme `/norelia`, ou `norelia.yoops.org` quand un host commun est réglé.
 - **Deux personnes sur la même fiche** : la seconde voit ce qui a changé et garde sa saisie, rien n'est écrasé.
 
-**Reste à dessiner** : les écrans d'administration (membres, rôles, services de connexion) et le choix du groupe d'une société. Ils passent encore par l'API.
+**Reste à dessiner** : les services de connexion d'une entreprise et le choix du groupe d'une société. Ils passent encore par l'API.
 
 **Pas encore étudié** : l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, l'obligation de passer par le service de connexion de l'entreprise, l'effacement d'une personne (RGPD), la durée de conservation de l'historique, l'hébergement et les sauvegardes.

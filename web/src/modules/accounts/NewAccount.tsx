@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
 import type { ExtendedAccount } from "../../api/types/ExtendedAccount.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
@@ -54,7 +53,6 @@ export function NewAccount() {
 
 function Form({ schemas }: { schemas: SchemaDetail[] }) {
   const { tenant, user, api, can, path } = useTenant();
-  const navigate = useNavigate();
   const [name, setName] = useState("");
   const [status, setStatus] = useState<Status>("prospect");
   const [owner, setOwner] = useState(user.id);
@@ -64,7 +62,7 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
   const unsaved = useUnsavedChanges(name !== "" || Object.keys(extended).length > 0);
   const create = useAccountChange(
     (input: AccountInput) => api<ExtendedAccount>("POST", "/accounts", input),
-    (account) => void navigate(path(`comptes/${account.id}`), { replace: true }),
+    (account) => unsaved.leave(path(`comptes/${account.id}`), { replace: true }),
     unsaved.release,
   );
   const form = useFocusOnRefusal(create.error);

@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import type { Assigned } from "../api/types/Assigned.ts";
 import type { InvitationInput } from "../api/types/InvitationInput.ts";
@@ -25,8 +25,8 @@ import { Icon } from "../ui/Icon.tsx";
 import { Avatar } from "../ui/tiles.tsx";
 import { InvitationLink, PendingInvitation } from "./invitations.tsx";
 import { Modules } from "./module.ts";
-import { useMembers } from "./queries.ts";
-import { roleOf, useTenant } from "./tenant.ts";
+import { useInvitations, useMembers, useRefresh, useRoles } from "./queries.ts";
+import { roleName, roleOf, useTenant } from "./tenant.ts";
 
 /** Those who work in the tenant, and what they may do. */
 export function Members() {
@@ -36,19 +36,10 @@ export function Members() {
   return tenant.is_admin ? <Content /> : null;
 }
 
-const nameOf = ({ name, ...role }: Role) => roleOf({ ...role, role_name: name });
-
 function Content() {
-  const { tenant, api } = useTenant();
   const members = useMembers();
-  const roles = useQuery({
-    queryKey: [tenant.id, "roles"],
-    queryFn: () => api<Role[]>("GET", "/roles"),
-  });
-  const invitations = useQuery({
-    queryKey: [tenant.id, "invitations"],
-    queryFn: () => api<Pending[]>("GET", "/users/invitations"),
-  });
+  const roles = useRoles();
+  const invitations = useInvitations();
   if (members.data && roles.data && invitations.data) {
     return <People members={members.data} roles={roles.data} invitations={invitations.data} />;
   }
@@ -62,13 +53,6 @@ function Content() {
       }}
     />
   );
-}
-
-/** Reads everything again after a change, refused or not: records change hands too. */
-function useRefresh() {
-  const { tenant } = useTenant();
-  const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: [tenant.id] });
 }
 
 function People({
@@ -92,7 +76,7 @@ function People({
   const removed = members.filter((member) => !member.active);
   const roleNamed = (id: string) => {
     const role = roles.find((one) => one.id === id);
-    return role && nameOf(role);
+    return role && roleName(role);
   };
   return (
     <>
@@ -233,7 +217,7 @@ function RoleChoice({
       onChange={onChange}
       options={usual.map((role) => ({
         value: role.id,
-        label: nameOf(role),
+        label: roleName(role),
         help: role.is_admin
           ? texts.administratorHelp
           : role.is_default

@@ -927,6 +927,22 @@ tbody th {
 tbody tr:last-child > * {
   border-bottom: 0;
 }
+/* Boxes to tick, under what they allow. */
+.rights :is(th, td) {
+  padding-inline: 8px;
+}
+.rights :is(th, td):first-child {
+  padding-left: 0;
+}
+.rights tbody th {
+  font-weight: 600;
+}
+.rights :is(th, td):not(:first-child) {
+  text-align: center;
+}
+.rights .checkbox {
+  justify-content: center;
+}
 .inner-table {
   border: 1px solid var(--line);
   border-radius: 16px;

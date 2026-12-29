@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useParams } from "react-router";
 import { request } from "../api/client.ts";
 import type { CustomerContent } from "../api/types/CustomerContent.ts";
 import type { ResourcesInput } from "../api/types/ResourcesInput.ts";
@@ -63,7 +63,6 @@ const leftOf = ({ space_gb, allocated_gb }: ServerChoice) =>
 
 function ResourcesForm({ content: { customer, servers } }: { content: CustomerContent }) {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const { resources, used } = customer;
   const saved = {
     tenants: String(resources?.tenants ?? ""),
@@ -75,7 +74,7 @@ function ResourcesForm({ content: { customer, servers } }: { content: CustomerCo
   const [typed, setTyped] = useState(saved);
   const { tenants, space, unlimited, server } = typed;
   const changed = JSON.stringify(typed) !== JSON.stringify(saved);
-  const { dialog, release } = useUnsavedChanges(changed);
+  const { dialog, release, leave } = useUnsavedChanges(changed);
   const save = useAction({
     mutationFn: (body: ResourcesInput) =>
       request<CustomerContent>("PUT", `/auth/customers/${customer.id}/resources`, { body }),
@@ -89,7 +88,7 @@ function ResourcesForm({ content: { customer, servers } }: { content: CustomerCo
     },
     onDone: () => {
       release();
-      void navigate(CUSTOMERS_PAGE);
+      leave(CUSTOMERS_PAGE);
     },
   });
 

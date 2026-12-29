@@ -1,0 +1,71 @@
+/** What a role allows, whatever the blocks installed: the server tells what there is. */
+import { useContext } from "react";
+import type { Grant } from "../api/types/Grant.ts";
+import type { Role } from "../api/types/Role.ts";
+import { t } from "../i18n/index.ts";
+import { capital, type PermissionTexts } from "../i18n/words.ts";
+import { Modules, type ScreenModule } from "./module.ts";
+
+/** What can be done with every type of record, in the order of the columns. */
+export const ACTIONS = ["read", "write", "archive"] as const;
+type Action = (typeof ACTIONS)[number];
+
+export interface Rights {
+  /** One for each type of record: its name, and the permission of each action. */
+  records: { name: string; grants: Partial<Record<Action, string>> }[];
+  /** The other permissions. */
+  others: { name: string; label: string }[];
+}
+
+export function rightsOf(grants: Grant[], modules: ScreenModule[]): Rights {
+  const items = modules.flatMap(({ menu }) => menu());
+  const records = grants.flatMap(({ name: read }) => {
+    const item = items.find(({ permission }) => permission === read);
+    if (!item || !read.endsWith(".read")) return [];
+    const module = read.slice(0, -".read".length);
+    const known = ACTIONS.map((action) => [action, `${module}.${action}`] as const).filter(
+      ([, name]) => grants.some((grant) => grant.name === name),
+    );
+    return [{ name: item.label, grants: Object.fromEntries(known) }];
+  });
+  const shown = new Set<string>(records.flatMap((record) => Object.values(record.grants)));
+  const others = grants
+    .filter(({ name }) => !shown.has(name))
+    .map(({ name }) => ({
+      name,
+      label: capital(t.permissions[name as keyof PermissionTexts] ?? name),
+    }));
+  return { records, others };
+}
+
+export function useRights(grants: Grant[]): Rights {
+  return rightsOf(grants, useContext(Modules));
+}
+
+/** « Comptes : voir, créer et modifier. Contacts : tout. » */
+export function summaryOf({ permissions }: Role, { records, others }: Rights): string {
+  const parts = records.flatMap(({ name, grants }) => {
+    const known = ACTIONS.filter((action) => grants[action]);
+    const given = known.filter((action) => permissions.includes(grants[action]!));
+    if (!given.length) return [];
+    const all = given.length > 1 && given.length === known.length;
+    const actions = all ? t.roles.everything : given.map((action) => t.roles[action]).join(", ");
+    return [name + t.common.colon + actions];
+  });
+  for (const { name, label } of others) if (permissions.includes(name)) parts.push(label);
+  return parts.length ? parts.map((part) => `${part}.`).join(" ") : t.roles.nothing;
+}
+
+/** Gives or takes a permission, with those that go with it. */
+export function withPermission(
+  permissions: string[],
+  { name, given }: { name: string; given: boolean },
+  grants: Grant[],
+): string[] {
+  if (given) {
+    const needed = grants.find((grant) => grant.name === name)?.needs;
+    return [...new Set([...permissions, name, ...(needed ? [needed] : [])])];
+  }
+  const useless = grants.filter(({ needs }) => needs === name).map((grant) => grant.name);
+  return permissions.filter((one) => one !== name && !useless.includes(one));
+}

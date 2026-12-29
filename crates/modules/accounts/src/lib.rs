@@ -24,8 +24,8 @@ pub use reason::Reason;
 pub use store::{find, names};
 
 pub const READ: Permission = Permission::new("accounts.read");
-pub const WRITE: Permission = Permission::new("accounts.write");
-pub const ARCHIVE: Permission = Permission::new("accounts.archive");
+pub const WRITE: Permission = Permission::needing("accounts.write", READ);
+pub const ARCHIVE: Permission = Permission::needing("accounts.archive", READ);
 
 /// What addresses are used for.
 static ADDRESS_TYPES: TypeList = TypeList {

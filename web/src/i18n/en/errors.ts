@@ -18,7 +18,7 @@ export const failures: FailureTexts = {
 };
 
 export const permissions: PermissionTexts = {
-  "schemas.write": "edit properties",
+  "schemas.write": "customise the properties of records",
   "accounts.read": "see accounts",
   "accounts.write": "edit accounts",
   "accounts.archive": "archive accounts",

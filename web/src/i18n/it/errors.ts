@@ -18,7 +18,7 @@ export const failures: FailureTexts = {
 };
 
 export const permissions: PermissionTexts = {
-  "schemas.write": "modificare le proprietà",
+  "schemas.write": "personalizzare le proprietà delle schede",
   "accounts.read": "vedere le aziende",
   "accounts.write": "modificare le aziende",
   "accounts.archive": "archiviare le aziende",

@@ -396,6 +396,126 @@ async fn every_tenant_has_a_role_for_its_members(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_role_is_deleted_for_another_one(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let grants = admin.ok("GET", "/permissions", Value::Null).await;
+    let archive = json!({ "name": "accounts.archive", "needs": "accounts.read" });
+    assert!(grants.as_array().unwrap().contains(&archive));
+    assert!(
+        grants
+            .as_array()
+            .unwrap()
+            .contains(&json!({ "name": "schemas.write", "needs": null }))
+    );
+
+    // What needs to see the records comes with it.
+    let role = json!({ "name": "Sales", "permissions": ["accounts.write"] });
+    let role = admin.ok("POST", "/roles", role).await;
+    let expected = json!(["accounts.read", "accounts.write"]);
+    assert_eq!(role["permissions"], expected);
+    let path = format!("/roles/{}", role["id"].as_str().unwrap());
+    let archivist = json!({ "name": "Sales", "permissions": ["contacts.archive"] });
+    let changed = admin.ok("PUT", &path, archivist).await;
+    let expected = json!(["contacts.archive", "contacts.read"]);
+    assert_eq!(changed["permissions"], expected);
+
+    // Someone who has it, someone who had left with it, and an invitation.
+    let token = invite(&admin, "bob@example.com", &role).await;
+    let bob = member(&app, &accept(&app, &token, "Bob").await.1, tenant_id);
+    let token = invite(&admin, "eve@example.com", &role).await;
+    let (_, eve) = accept(&app, &token, "Eve").await;
+    let eve = format!("/users/{}", eve["user"]["id"].as_str().unwrap());
+    assert_eq!(admin.status("DELETE", &eve, Value::Null).await, 204);
+    let waiting = invite(&admin, "paul@example.com", &role).await;
+
+    assert_eq!(bob.status("DELETE", &path, Value::Null).await, 403);
+    let (status, refused) = admin.send("DELETE", &path, Value::Null).await;
+    assert_eq!(status, 422);
+    assert_eq!(refused["error"]["field"], "successor", "{refused}");
+    let roles = admin.get("/roles").await.1;
+    let default = roles[1]["id"].as_str().unwrap();
+    for wrong in [role["id"].as_str().unwrap(), &Uuid::now_v7().to_string()] {
+        let to_wrong = format!("{path}?successor={wrong}");
+        assert_eq!(admin.status("DELETE", &to_wrong, Value::Null).await, 422);
+    }
+    let to_default = format!("{path}?successor={default}");
+    let deleted = admin.status("DELETE", &to_default, Value::Null).await;
+    assert_eq!(deleted, 204);
+    let again = admin.status("DELETE", &to_default, Value::Null).await;
+    assert_eq!(again, 404);
+
+    let users = admin.get("/users").await.1;
+    for user in users.as_array().unwrap() {
+        assert_eq!(user["is_default"], user["name"] != "Ada", "{user}");
+    }
+    bob.create("ACME", None).await;
+    let (status, session) = accept(&app, &waiting, "Paul").await;
+    assert_eq!(status, 200, "{session}");
+    let paul = member(&app, &session, tenant_id);
+    paul.create("Brasserie", None).await;
+
+    // Nobody has this one, and those of the CRM stay.
+    let unused = json!({ "name": "Sales", "permissions": [] });
+    let unused = admin.ok("POST", "/roles", unused).await;
+    let unused = format!("/roles/{}", unused["id"].as_str().unwrap());
+    assert_eq!(admin.status("DELETE", &unused, Value::Null).await, 204);
+    for kept in [&roles[0], &roles[1]] {
+        let kept = format!("/roles/{}", kept["id"].as_str().unwrap());
+        assert_eq!(admin.status("DELETE", &kept, Value::Null).await, 404);
+    }
+
+    // Nothing keeps the role that is gone.
+    let left: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM system.invitations
+         WHERE role_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL",
+    )
+    .bind(Uuid::parse_str(role["id"].as_str().unwrap()).unwrap())
+    .fetch_one(&mut *as_tenant(&pool, tenant_id).await)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Whichever comes first, the invitation gets a role that exists.
+#[sqlx::test(migrations = false)]
+async fn a_role_is_not_given_while_it_is_deleted(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let default = admin.get("/roles").await.1[1]["id"].clone();
+    for turn in 0..8 {
+        let role = json!({ "name": format!("Role {turn}"), "permissions": [] });
+        let role = admin.ok("POST", "/roles", role).await;
+        let first = invite(&admin, &format!("a{turn}@example.com"), &role).await;
+        let path = format!(
+            "/roles/{}?successor={}",
+            role["id"].as_str().unwrap(),
+            default.as_str().unwrap()
+        );
+        let email = format!("b{turn}@example.com");
+        let body = json!({ "email": email, "role_id": role["id"] });
+        let (deleted, (joined, session), (invited, invitation)) = tokio::join!(
+            admin.status("DELETE", &path, Value::Null),
+            accept(&app, &first, "Bob"),
+            admin.send("POST", "/users/invitations", body),
+        );
+        assert_eq!(deleted, 204);
+        assert_eq!(joined, 200, "{session}");
+        let bob = member(&app, &session, tenant_id);
+        bob.create("ACME", None).await;
+        if invited == 201 {
+            let token = invitation["token"].as_str().unwrap();
+            let (status, session) = accept(&app, token, "Eve").await;
+            assert_eq!(status, 200, "{session}");
+        } else {
+            assert_eq!(invited, 422, "{invitation}");
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn changes_of_access_are_tracked(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);

@@ -19,7 +19,7 @@ export const failures: FailureTexts = {
 };
 
 export const permissions: PermissionTexts = {
-  "schemas.write": "modifier les propriétés",
+  "schemas.write": "personnaliser les propriétés des fiches",
   "accounts.read": "voir les comptes",
   "accounts.write": "modifier les comptes",
   "accounts.archive": "archiver les comptes",

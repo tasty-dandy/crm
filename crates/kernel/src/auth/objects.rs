@@ -1,7 +1,7 @@
 //! What the events of the kernel are about.
 
 use crate::culture::Names;
-use crate::events::names::{CREATED, RENAMED, UPDATED};
+use crate::events::names::{CREATED, DELETED, RENAMED, UPDATED};
 use crate::events::{Column, ObjectType, Part};
 
 const REVOKED: Names = Names::new(
@@ -115,10 +115,12 @@ crate::declare_events! { ACCESS_EVENTS:
 crate::declare_events! { ROLE_EVENTS:
     ROLE_CREATED = "role.created", CREATED;
     ROLE_UPDATED = "role.updated", UPDATED;
+    ROLE_DELETED = "role.deleted", DELETED;
 }
 
 crate::declare_events! { INVITATION_EVENTS:
     INVITATION_CREATED = "invitation.created", CREATED;
+    INVITATION_UPDATED = "invitation.updated", UPDATED;
     INVITATION_REVOKED = "invitation.revoked", REVOKED;
 }
 

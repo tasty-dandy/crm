@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::access::{grant, has_access, withdraw};
 use super::{Context, Permission, hash_secret, new_secret, objects, tenant};
 use crate::assignment::{self, Assigned, Assignment};
+use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
 use crate::text::normalized_email;
 use crate::text::required;
@@ -35,7 +36,7 @@ pub fn routes(permissions: Vec<Permission>, assignments: Vec<&'static Assignment
         )
         .route("/users/invitations/{id}", delete(revoke_invitation))
         .route("/roles", get(list_roles).post(create_role))
-        .route("/roles/{id}", put(update_role))
+        .route("/roles/{id}", put(update_role).delete(delete_role))
         .route("/permissions", get(list_permissions))
         .route("/tenant", put(tenant::update))
         .route("/tenant/cultures", put(tenant::update_cultures))
@@ -152,8 +153,8 @@ async fn update_member(
     Json(input): Json<MemberUpdate>,
 ) -> Result<Json<Member>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
-    check_role(&mut tx, input.role_id).await?;
     lock_members(&mut tx).await?;
+    check_role(&mut tx, input.role_id, "role_id").await?;
     let had_admin = has_admin(&mut tx).await?;
     sqlx::query("UPDATE kernel.members SET role_id = $2 WHERE user_id = $1")
         .bind(id)
@@ -253,16 +254,30 @@ async fn has_admin(tx: &mut TenantTx) -> Result<bool> {
     .await?)
 }
 
-async fn check_role(tx: &mut TenantTx, role_id: Uuid) -> Result<()> {
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT FROM kernel.roles WHERE id = $1)")
-        .bind(role_id)
-        .fetch_one(tx.conn())
-        .await?;
-    if exists {
-        Ok(())
-    } else {
-        Err(Error::invalid(Reason::UnknownRole).on("role_id"))
+/// Waits for the end of its deletion, if someone is deleting it.
+async fn check_role(tx: &mut TenantTx, role_id: Uuid, field: &'static str) -> Result<()> {
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM kernel.roles WHERE id = $1 FOR KEY SHARE")
+            .bind(role_id)
+            .fetch_optional(tx.conn())
+            .await?;
+    match found {
+        Some(_) => Ok(()),
+        None => Err(Error::invalid(Reason::UnknownRole).on(field)),
     }
+}
+
+/// An invitation names a role that is in another database. They are created and
+/// accepted, and roles deleted, one at a time: none is left with a role that is
+/// gone. Taken before anything in the database of the tenant.
+pub async fn lock_invitations(tx: &mut SystemTx) -> Result<()> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(
+             hashtextextended('system.invitations:' || system.current_tenant(), 0))",
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(())
 }
 
 #[derive(Serialize, TS)]
@@ -276,10 +291,11 @@ pub struct NewInvitation {
 
 pub async fn invite(db: &Db, ctx: &Context, email: &str, role_id: Uuid) -> Result<NewInvitation> {
     let email = normalized_email(email)?;
-    let mut tenant = db.begin(ctx, Permission::Admin).await?;
-    check_role(&mut tenant, role_id).await?;
-    drop(tenant);
     let mut tx = db.begin_system(ctx, Permission::Admin).await?;
+    lock_invitations(&mut tx).await?;
+    let mut tenant = db.begin(ctx, Permission::Admin).await?;
+    check_role(&mut tenant, role_id, "role_id").await?;
+    drop(tenant);
     let known: Option<Uuid> = sqlx::query_scalar("SELECT id FROM system.users WHERE email = $1")
         .bind(&email)
         .fetch_optional(tx.conn())
@@ -408,16 +424,19 @@ struct RoleInput {
 impl RoleInput {
     fn validated(mut self, known: &[Permission]) -> Result<Self> {
         self.name = required("name", self.name)?;
-        self.permissions.sort();
-        self.permissions.dedup();
+        let mut needed = Vec::new();
         for name in &self.permissions {
-            if !known.iter().any(|permission| permission.name() == name) {
+            let Some(permission) = known.iter().find(|one| one.name() == name) else {
                 return Err(
                     Error::invalid(Reason::UnknownPermission { name: name.clone() })
                         .on("permissions"),
                 );
-            }
+            };
+            needed.extend(permission.needs().map(str::to_owned));
         }
+        self.permissions.extend(needed);
+        self.permissions.sort();
+        self.permissions.dedup();
         Ok(self)
     }
 }
@@ -482,6 +501,81 @@ async fn update_role(
     Ok(Json(role))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Replacement {
+    /// Role given to those who have the one deleted.
+    successor: Option<Uuid>,
+}
+
+/// Deletes a role. Those who have it get another one, along with those whose
+/// access is withdrawn and the invitations that wait.
+async fn delete_role(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Query(Replacement { successor }): Query<Replacement>,
+) -> Result<StatusCode> {
+    let mut system = db.begin_system(&ctx, Permission::Admin).await?;
+    lock_invitations(&mut system).await?;
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    lock_members(&mut tx).await?;
+    // Before the members, whose new role must not be this one.
+    let own: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM kernel.roles WHERE id = $1 AND NOT is_admin AND NOT is_default FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(tx.conn())
+    .await?;
+    own.ok_or(Error::NotFound)?;
+    if let Some(successor) = successor {
+        if successor == id {
+            return Err(Error::invalid(Reason::UnknownRole).on("successor"));
+        }
+        check_role(&mut tx, successor, "successor").await?;
+    }
+    let invitations: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM system.invitations
+         WHERE role_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()",
+    )
+    .bind(id)
+    .fetch_all(system.conn())
+    .await?;
+    let members: Vec<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM kernel.members WHERE role_id = $1")
+            .bind(id)
+            .fetch_all(tx.conn())
+            .await?;
+    if !(invitations.is_empty() && members.is_empty()) {
+        let successor =
+            successor.ok_or_else(|| Error::invalid(Reason::Required).on("successor"))?;
+        sqlx::query("UPDATE kernel.members SET role_id = $2 WHERE role_id = $1")
+            .bind(id)
+            .bind(successor)
+            .execute(tx.conn())
+            .await?;
+        events::record_all(&mut tx, objects::USER_UPDATED, &members).await?;
+        sqlx::query("UPDATE system.invitations SET role_id = $2 WHERE id = ANY ($1)")
+            .bind(&invitations)
+            .bind(successor)
+            .execute(system.conn())
+            .await?;
+        for invitation in invitations {
+            events::record_system(&mut system, objects::INVITATION_UPDATED, invitation).await?;
+        }
+    }
+    sqlx::query("DELETE FROM kernel.roles WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    events::record(&mut tx, objects::ROLE_DELETED, id).await?;
+    // If it stops in between, the invitations already have a role that exists,
+    // and asking again finishes the job.
+    system.commit().await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 fn name_taken(error: sqlx::Error) -> Error {
     match error.as_database_error() {
         Some(database) if database.is_unique_violation() => {
@@ -491,6 +585,20 @@ fn name_taken(error: sqlx::Error) -> Error {
     }
 }
 
-async fn list_permissions(Extension(known): Permissions) -> Json<Vec<&'static str>> {
-    Json(known.iter().map(Permission::name).collect())
+/// What a role can grant.
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct Grant {
+    /// `<module>.<action>`.
+    name: &'static str,
+    /// Another one that it goes with, added to the roles that lack it.
+    needs: Option<&'static str>,
+}
+
+async fn list_permissions(Extension(known): Permissions) -> Json<Vec<Grant>> {
+    let grants = known.iter().map(|permission| Grant {
+        name: permission.name(),
+        needs: permission.needs(),
+    });
+    Json(grants.collect())
 }

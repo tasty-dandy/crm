@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useParams } from "react-router";
 import { request } from "../api/client.ts";
 import type { DatabaseServer } from "../api/types/DatabaseServer.ts";
 import type { ServerContent } from "../api/types/ServerContent.ts";
@@ -63,7 +63,6 @@ export function EditServer() {
 
 function ServerForm({ known }: { known: DatabaseServer | null }) {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const saved = {
     name: known?.name ?? "",
     host: known?.host ?? "",
@@ -102,10 +101,10 @@ function ServerForm({ known }: { known: DatabaseServer | null }) {
     },
     onDone: ({ server }) => {
       release();
-      void navigate(known ? `${SERVERS_PAGE}/${server.id}` : SERVERS_PAGE);
+      leave(known ? `${SERVERS_PAGE}/${server.id}` : SERVERS_PAGE);
     },
   });
-  const { dialog, release } = useUnsavedChanges(changed);
+  const { dialog, release, leave } = useUnsavedChanges(changed);
   const ready = changed && (!newLogin || passed);
 
   const failure = current ? test.error : null;

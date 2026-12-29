@@ -41,7 +41,7 @@ export type PermissionTexts = Record<
   string
 >;
 
-const capital = (text: string) => text.charAt(0).toLocaleUpperCase(culture) + text.slice(1);
+export const capital = (text: string) => text.charAt(0).toLocaleUpperCase(culture) + text.slice(1);
 
 /** « Français (France) », each in its own language. */
 export function cultureName(of: string): string {

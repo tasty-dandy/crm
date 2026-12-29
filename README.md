@@ -129,10 +129,12 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `POST /api/users/{id}/restore` | Rendre un accès, avec le rôle d'avant |
 | `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `role_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
 | `GET`, `POST /api/roles`, `PUT /api/roles/{id}` | Rôles : `name`, `permissions` |
-| `GET /api/permissions` | Droits proposés par les modules installés |
+| `DELETE /api/roles/{id}?successor=` | Supprime un rôle. Ses membres et ses invitations passent au rôle `successor`, obligatoire s'il y en a |
+| `GET /api/permissions` | Droits proposés par les modules installés : `name`, et `needs`, le droit qui va avec |
 
 - Seuls les administrateurs gèrent les membres et les rôles. Il en reste toujours au moins un.
-- Chaque entreprise a deux rôles d'office. « Administrateur » permet tout. « Membre » (`is_default`) permet de lire, créer, modifier et archiver les fiches de tous les modules, sans toucher aux réglages ; il ne se modifie pas.
+- Chaque entreprise a deux rôles d'office. « Administrateur » permet tout. « Membre » (`is_default`) permet de lire, créer, modifier et archiver les fiches de tous les modules, sans toucher aux réglages. Aucun des deux ne se modifie ni ne se supprime.
+- Un droit peut en demander un autre (`Permission::needing`) : modifier ou archiver demande de voir. Le serveur ajoute le droit manquant.
 - Couper un accès garde le nom de la personne dans l'historique. Chaque fiche qui change de responsable y a une ligne. Rendre l'accès ne rend pas ces fiches.
 - Un changement de rôle ou un retrait d'accès prend effet immédiatement.
 - Après 10 mots de passe faux en 15 minutes, l'adresse e-mail est bloquée jusqu'à la fin de ce délai.
