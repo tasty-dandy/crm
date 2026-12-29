@@ -30,6 +30,8 @@ test("adding properties, and filling them", async ({ page, company }) => {
   await expect(page.getByRole("row", { name: "Origine" })).toContainText("Choix : Salon, Site web");
 
   // Neither a field of the table itself, nor twice the same.
+  // Emptied once the list is read again.
+  await expect(label).toHaveValue("");
   await expect(page.getByText("Champs déjà présents : Nom, Statut,")).toBeVisible();
   await type.selectOption("Texte");
   await label.fill("statut");

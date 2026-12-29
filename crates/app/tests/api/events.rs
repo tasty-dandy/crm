@@ -36,6 +36,8 @@ static OBJECTS: [ObjectType; 1] = [ObjectType {
     names: NAMES,
     table: "probe.notes",
     id: "about",
+    title: &[],
+    links: &[],
     fields: &[],
     archivable: false,
     parts: &[],
@@ -471,6 +473,19 @@ async fn a_failure_only_holds_its_object_back(pool: PgPool) {
     assert_eq!(failure["error"]["field"], "status");
     dispatcher.run_pending().await.unwrap();
     assert_eq!(ear.seen().len(), 0);
+
+    // The journal tells it too.
+    let journal = client
+        .ok("GET", "/events?object=account", Value::Null)
+        .await;
+    let handling: Vec<_> = (0..3).map(|i| &journal[i]["handling"]).collect();
+    assert_eq!(
+        handling,
+        [&Value::Null, &json!("waiting"), &json!("failed")]
+    );
+    let path = format!("/events/{}", journal[2]["id"].as_str().unwrap());
+    let detail = client.ok("GET", &path, Value::Null).await;
+    assert_eq!(detail["reactions"][0]["handling"], "failed");
 
     // Repaired and tried again: then come those that waited.
     *broken.lock().unwrap() = false;

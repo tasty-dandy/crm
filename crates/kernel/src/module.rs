@@ -85,9 +85,10 @@ pub enum RegistryError {
         object: &'static str,
         event: &'static str,
     },
-    #[error("event {event:?} is about {object:?}, that no module declares")]
+    #[error("{from:?} leads to {object:?}, that no module declares")]
     UnknownObject {
-        event: &'static str,
+        /// An event, or a type of object.
+        from: &'static str,
         object: &'static str,
     },
     #[error("listener {0:?} is not named after its module, or exists twice")]
@@ -324,10 +325,19 @@ fn check_events(catalogue: &Catalogue) -> Result<(), RegistryError> {
             for &related in event.related {
                 if catalogue.object(related).is_none() {
                     return Err(RegistryError::UnknownObject {
-                        event: event.name(),
+                        from: event.name(),
                         object: related,
                     });
                 }
+            }
+        }
+        let links = object.parts.iter().map(|part| part.links);
+        for &(_, linked) in links.chain([object.links]).flatten() {
+            if catalogue.object(linked).is_none() {
+                return Err(RegistryError::UnknownObject {
+                    from: object.name,
+                    object: linked,
+                });
             }
         }
     }

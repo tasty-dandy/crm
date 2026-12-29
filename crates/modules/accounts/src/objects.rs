@@ -31,13 +31,57 @@ pub static OBJECTS: [ObjectType; 3] = [
         names: Names::new("Compte", "Account", "Cuenta", "Firma", "Azienda"),
         table: "accounts.accounts",
         id: "id",
+        title: &["name"],
+        links: &[
+            ("assigned_user_id", "user"),
+            ("industry_id", "industry"),
+            ("parent_id", "account"),
+        ],
         fields: TABLE.columns,
         archivable: true,
         parts: &[Part {
             field: "addresses",
             table: "accounts.addresses",
             owner: "account_id",
-            columns: &["kind", "line1", "line2", "postal_code", "city", "country"],
+            columns: &[
+                Column {
+                    key: "kind",
+                    names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
+                },
+                Column {
+                    key: "line1",
+                    names: Names::new("Rue", "Street", "Calle", "Straße", "Via"),
+                },
+                Column {
+                    key: "line2",
+                    names: Names::new(
+                        "Complément",
+                        "Second line",
+                        "Complemento",
+                        "Adresszusatz",
+                        "Complemento",
+                    ),
+                },
+                Column {
+                    key: "postal_code",
+                    names: Names::new(
+                        "Code postal",
+                        "Postal code",
+                        "Código postal",
+                        "Postleitzahl",
+                        "CAP",
+                    ),
+                },
+                Column {
+                    key: "city",
+                    names: Names::new("Ville", "City", "Ciudad", "Ort", "Città"),
+                },
+                Column {
+                    key: "country",
+                    names: Names::new("Pays", "Country", "País", "Land", "Paese"),
+                },
+            ],
+            links: &[("kind", "address_type")],
         }],
         properties: Some(TABLE.properties()),
         events: ACCOUNT_EVENTS,
@@ -53,6 +97,8 @@ pub static OBJECTS: [ObjectType; 3] = [
         ),
         table: "accounts.industries",
         id: "id",
+        title: &["labels"],
+        links: &[("parent_id", "industry")],
         fields: &[
             Column {
                 key: "labels",

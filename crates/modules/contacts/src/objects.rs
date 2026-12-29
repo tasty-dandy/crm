@@ -2,7 +2,7 @@
 
 use crm_kernel::culture::Names;
 use crm_kernel::events::names::{ARCHIVED, CREATED, RESTORED, UPDATED};
-use crm_kernel::events::{ObjectType, Part};
+use crm_kernel::events::{Column, ObjectType, Part};
 
 use crate::TABLE;
 use crate::reach::{EMAILS, PHONES};
@@ -29,6 +29,8 @@ pub static OBJECTS: [ObjectType; 3] = [
         names: Names::new("Contact", "Contact", "Contacto", "Kontakt", "Contatto"),
         table: "contacts.contacts",
         id: "id",
+        title: &["first_name", "last_name"],
+        links: &[],
         fields: TABLE.columns,
         archivable: true,
         parts: &[
@@ -36,19 +38,55 @@ pub static OBJECTS: [ObjectType; 3] = [
                 field: "emails",
                 table: "contacts.emails",
                 owner: "contact_id",
-                columns: &["kind", "value"],
+                columns: &[
+                    Column {
+                        key: "kind",
+                        names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
+                    },
+                    Column {
+                        key: "value",
+                        names: Names::new(
+                            "Adresse",
+                            "Address",
+                            "Dirección",
+                            "Adresse",
+                            "Indirizzo",
+                        ),
+                    },
+                ],
+                links: &[("kind", "email_type")],
             },
             Part {
                 field: "phones",
                 table: "contacts.phones",
                 owner: "contact_id",
-                columns: &["kind", "value"],
+                columns: &[
+                    Column {
+                        key: "kind",
+                        names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
+                    },
+                    Column {
+                        key: "value",
+                        names: Names::new("Numéro", "Number", "Número", "Nummer", "Numero"),
+                    },
+                ],
+                links: &[("kind", "phone_type")],
             },
             Part {
                 field: "accounts",
                 table: "contacts.links",
                 owner: "contact_id",
-                columns: &["account_id", "job_title"],
+                columns: &[
+                    Column {
+                        key: "account_id",
+                        names: Names::new("Compte", "Account", "Cuenta", "Firma", "Azienda"),
+                    },
+                    Column {
+                        key: "job_title",
+                        names: Names::new("Fonction", "Job title", "Cargo", "Funktion", "Ruolo"),
+                    },
+                ],
+                links: &[("account_id", "account")],
             },
         ],
         properties: Some(TABLE.properties()),

@@ -1,3 +1,4 @@
+import type { Status } from "../../api/types/Status.ts";
 import type { ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { menuItemOf } from "../records/kind.ts";
@@ -19,6 +20,17 @@ export const accounts: ScreenModule = {
     { path: "comptes/:id/modifier", element: <EditAccount /> },
   ],
   successor: { account: (count) => t.accounts.successor(count) },
+  objects: {
+    account: {
+      icon: ACCOUNTS.icon,
+      color: ACCOUNTS.color,
+      path: (id) => `${ACCOUNTS.path}/${id}`,
+      value: (field, value) =>
+        field === "status" ? t.accounts.statuses[value as Status] : undefined,
+    },
+    industry: { icon: "tree", color: "green", path: () => "objets" },
+    address_type: { icon: "pin", color: "pink", path: () => "objets" },
+  },
   lists: () => (
     <>
       <TypeList list={ADDRESS_TYPES} />

@@ -12,6 +12,7 @@ mod catalogue;
 mod dispatch;
 mod failures;
 mod history;
+mod journal;
 mod looks;
 mod occurrence;
 mod reminders;

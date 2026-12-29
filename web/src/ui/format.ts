@@ -1,4 +1,5 @@
 import { perCulture, t } from "../i18n/index.ts";
+import { capital } from "../i18n/words.ts";
 
 const time = perCulture((of) => new Intl.DateTimeFormat(of, { hour: "2-digit", minute: "2-digit" }));
 const day = perCulture((of) => new Intl.DateTimeFormat(of, { day: "numeric", month: "long" }));
@@ -6,6 +7,7 @@ const dayAndYear = perCulture((of) => new Intl.DateTimeFormat(of, { dateStyle: "
 const weekDay = perCulture(
   (of) => new Intl.DateTimeFormat(of, { weekday: "short", day: "numeric", month: "long" }),
 );
+const wholeDay = perCulture((of) => new Intl.DateTimeFormat(of, { dateStyle: "full" }));
 const lists = perCulture((of) => new Intl.ListFormat(of));
 
 /** « Aujourd'hui, 09:12 », « 23 décembre, 15:40 »… */
@@ -28,6 +30,16 @@ export function moment(iso: string, now = new Date()): string {
 export function dayOf(iso: string, now = new Date()): string {
   const date = new Date(iso);
   return (date.getFullYear() === now.getFullYear() ? day() : dayAndYear()).format(date);
+}
+
+/** « Lundi 28 décembre 2026 ». */
+export function wholeDayOf(iso: string): string {
+  return capital(wholeDay().format(new Date(iso)));
+}
+
+/** « 14:05 ». */
+export function timeOf(iso: string): string {
+  return time().format(new Date(iso));
 }
 
 /** A calendar date, the same in every time zone. */

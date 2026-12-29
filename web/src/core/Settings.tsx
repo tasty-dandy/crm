@@ -24,6 +24,7 @@ export function Settings() {
           <NavLink to={path("reglages/membres")}>{t.members.title}</NavLink>
           <NavLink to={path("reglages/roles")}>{t.roles.title}</NavLink>
           <NavLink to={path("reglages/connexion")}>{t.providers.title}</NavLink>
+          <NavLink to={path("reglages/evenements")}>{t.journal.title}</NavLink>
         </nav>
       )}
       <Outlet />

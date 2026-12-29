@@ -140,7 +140,7 @@ Trois niveaux, reliés par un même numéro d'opération :
 | 6 | **Modules et composants graphiques** | Revoir ce qu'est un module, où on le range et comment il s'ajoute. Une nouvelle société a de base les objets Account, Contact et Address. À cadrer | Un module s'ajoute à une société sans toucher aux autres |
 | 7 | **Environnements** | Copie d'une société, réglages dans git, mise en production | Un réglage est essayé sur une copie avant d'aller en production |
 | 8 | **Personnalisation des objets** | Propriétés, listes et arbres d'un objet, au même endroit | Une société adapte ses fiches sans développement |
-| 9 | **Évènements et suivi** | Les écrans : journal et catalogue des évènements | On voit ce qui s'est passé dans le CRM, et pourquoi |
+| ✅ | **Évènements et suivi** | Les écrans : journal et catalogue des évènements | On voit ce qui s'est passé dans le CRM, et pourquoi |
 | 10 | **Processus** | Un état associé à un objet, que les évènements font évoluer. Moteur : urban-workflow. À cadrer | Une fiche avance toute seule d'une étape à l'autre |
 | 11 | **Opportunities et Cases** | Deux nouveaux modules, qui s'ajoutent à l'existant : ils éprouvent l'étape 6 | On les ajoute à une société sans modifier Account ni Contact |
 | | **Ensuite, selon le besoin** | Leads, activités (appels, rendez-vous, tâches), recherche sur les propriétés, import et export, devis | À décider |

@@ -121,6 +121,8 @@ impl TypeList {
             names,
             table: self.table,
             id: "id",
+            title: &["labels"],
+            links: &[],
             fields: FIELDS,
             archivable: true,
             parts: &[],
