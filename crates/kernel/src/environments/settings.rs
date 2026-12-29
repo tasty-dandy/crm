@@ -15,12 +15,28 @@ pub struct SettingsTable {
     name: &'static str,
     /// For a table that always has one row: its columns that are settings.
     only: Option<&'static [&'static str]>,
+    /// For the values of lists: no module may have added any.
+    pub(super) lists: bool,
 }
 
 impl SettingsTable {
     /// `name` is the full one. Every row is a setting, and has an `id`.
     pub const fn new(name: &'static str) -> Self {
-        Self { name, only: None }
+        Self {
+            name,
+            only: None,
+            lists: false,
+        }
+    }
+
+    /// The same, for the values of the lists that the modules add. Each list is
+    /// told by the [`ObjectType`] that has its key.
+    pub const fn of_lists(name: &'static str) -> Self {
+        Self {
+            name,
+            only: None,
+            lists: true,
+        }
     }
 
     pub(crate) fn name(&self) -> &'static str {
@@ -32,6 +48,7 @@ const KERNEL: [SettingsTable; 2] = [
     SettingsTable {
         name: "kernel.settings",
         only: Some(&["culture", "cultures"]),
+        lists: false,
     },
     SettingsTable::new("kernel.roles"),
 ];
@@ -84,7 +101,7 @@ impl Settings {
     pub async fn read(&self, tx: &mut TenantTx) -> Result<SettingsState> {
         let tables: Vec<String> = self
             .tables()
-            .map(|SettingsTable { name, only }| {
+            .map(|SettingsTable { name, only, .. }| {
                 let rows = match only {
                     None => format!("SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM {name} t"),
                     Some(columns) => {

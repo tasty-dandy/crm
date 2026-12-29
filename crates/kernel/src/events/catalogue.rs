@@ -5,6 +5,7 @@ use std::pin::Pin;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use serde_json::Value;
 use ts_rs::TS;
 
 use crate::culture::Names;
@@ -167,6 +168,9 @@ pub struct ObjectType {
     pub names: Names,
     /// Full name of its table, which is tracked.
     pub table: &'static str,
+    /// Key of their list, when they are values in a table that holds several
+    /// lists. The column `list` of each row has it.
+    pub list: Option<&'static str>,
     /// Column of the table that holds the id given to [`super::record`].
     pub id: &'static str,
     /// Columns that make its name, for those who read the journal. Texts are put
@@ -221,6 +225,11 @@ impl ObjectType {
     /// Whether it is in the system database. Nothing can react to its events.
     pub(crate) fn is_common(&self) -> bool {
         self.table.starts_with("system.")
+    }
+
+    /// Whether a row of its table is one of these objects.
+    pub(crate) fn has(&self, row: &Value) -> bool {
+        self.list.is_none_or(|list| row["list"] == list)
     }
 
     pub(crate) fn all_fields(&self) -> impl Iterator<Item = &Column> {

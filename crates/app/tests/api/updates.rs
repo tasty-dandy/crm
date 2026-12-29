@@ -298,7 +298,14 @@ async fn a_failure_changes_nothing(pool: PgPool) {
     let shown = ended(claire).await;
     assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
     assert_eq!(named(&shown, "Norélia")["version"]["number"], base + 1);
-    assert_eq!(count(&production, "accounts.industries").await, 0);
+    assert_eq!(
+        count(
+            &production,
+            "schemas.list_values WHERE list = 'accounts.industries'"
+        )
+        .await,
+        0
+    );
 }
 
 #[sqlx::test(migrations = false)]

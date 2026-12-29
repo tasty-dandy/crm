@@ -59,9 +59,10 @@ struct Kind {
 }
 
 impl Kind {
-    fn of(objects: &[&'static ObjectType], table: &str) -> Option<Self> {
+    /// `row` is one of the table, if there is any.
+    fn of(objects: &[&'static ObjectType], table: &str, row: Option<&Value>) -> Option<Self> {
         objects.iter().find_map(|&object| {
-            if object.table == table {
+            if object.table == table && row.is_none_or(|row| object.has(row)) {
                 return Some(Self { object, part: None });
             }
             let part = object.parts.iter().find(|part| part.table == table)?;
@@ -108,8 +109,9 @@ impl Settings {
     /// A table that no object tells of: its changes could not be shown.
     pub fn untold(&self) -> Option<&'static str> {
         let objects: Vec<_> = self.objects().collect();
-        let mut names = self.tables().map(SettingsTable::name);
-        names.find(|name| Kind::of(&objects, name).is_none())
+        let tables = self.tables().filter(|table| !table.lists);
+        let mut names = tables.map(SettingsTable::name);
+        names.find(|name| Kind::of(&objects, name, None).is_none())
     }
 }
 
@@ -125,15 +127,15 @@ pub fn describe(
     let mut told_by_parts = Vec::new();
     for table in settings.tables() {
         let name = table.name();
-        let kind = Kind::of(&objects, name)
-            .ok_or_else(|| Error::Internal(format!("nothing tells what {name} is")))?;
         let (old, new) = (rows(before, name), rows(after, name));
-        let mut moved: Vec<Option<Value>> = Vec::new();
+        let mut moved: Vec<(Kind, Option<Value>)> = Vec::new();
         for (was, is) in pairs(old, new) {
             let Some(row) = is.or(was) else { continue };
             if was == is {
                 continue;
             }
+            let kind = Kind::of(&objects, name, Some(row))
+                .ok_or_else(|| Error::Internal(format!("nothing tells what {name} is")))?;
             let owner = kind.part.and_then(|part| {
                 let id = &row[part.owner];
                 let owners = [after, before].map(|state| rows(state, kind.object.table));
@@ -143,8 +145,10 @@ pub fn describe(
             if let (Some(was), Some(is)) = (was, is)
                 && only_moved(was, is)
             {
-                if !moved.contains(&owner) {
-                    moved.push(owner);
+                let same =
+                    |(known, of): &(Kind, _)| known.object.name == kind.object.name && *of == owner;
+                if !moved.iter().any(same) {
+                    moved.push((kind, owner));
                 }
                 continue;
             }
@@ -177,7 +181,7 @@ pub fn describe(
                 },
             ));
         }
-        changes.extend(moved.into_iter().map(|owner| {
+        changes.extend(moved.into_iter().map(|(kind, owner)| {
             let change = Change {
                 action: Action::Reordered,
                 object: kind.object.name,
@@ -230,7 +234,10 @@ fn titles(objects: &[&'static ObjectType], state: &SettingsState) -> Titles {
     let mut titles = Titles::new();
     for &object in objects {
         let kind = Kind { object, part: None };
-        for row in rows(state, object.table) {
+        for row in rows(state, object.table)
+            .iter()
+            .filter(|row| object.has(row))
+        {
             let Some(title) = kind.title(row) else {
                 continue;
             };

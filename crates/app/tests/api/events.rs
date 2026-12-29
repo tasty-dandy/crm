@@ -36,6 +36,7 @@ static OBJECTS: [ObjectType; 1] = [ObjectType {
     name: "note",
     names: NAMES,
     table: "probe.notes",
+    list: None,
     id: "about",
     title: &[],
     links: &[],

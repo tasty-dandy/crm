@@ -16,6 +16,7 @@ use crm_kernel::{
     Context, Db, Error, Held, Kept, Permission, Reason as Common, Removal, Result, SettingsState,
     TenantTx, events, quoted,
 };
+use crm_schemas::{VALUES, values_of};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::types::Json as Jsonb;
@@ -27,10 +28,14 @@ use crate::{READ, Reason, objects};
 /// Beyond, nobody finds their way in the tree.
 const MAX_LEVELS: usize = 5;
 
+pub const LIST: &str = "accounts.industries";
+
 #[derive(Debug, Serialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct Industry {
     id: Uuid,
+    /// Never changes, whatever its name.
+    key: String,
     /// The one it is a part of.
     parent_id: Option<Uuid>,
     #[sqlx(json)]
@@ -72,10 +77,11 @@ struct Tree(Vec<Industry>);
 impl Tree {
     async fn read(tx: &mut TenantTx) -> Result<Self> {
         let all = sqlx::query_as(
-            "SELECT i.id, i.parent_id, i.labels, i.position, i.archived_at,
+            "SELECT i.id, i.key, i.parent_id, i.labels, i.position, i.archived_at,
                     EXISTS (SELECT FROM accounts.accounts a WHERE a.industry_id = i.id) AS used
-             FROM accounts.industries i ORDER BY i.position, i.id",
+             FROM schemas.list_values i WHERE i.list = $1 ORDER BY i.position, i.id",
         )
+        .bind(LIST)
         .fetch_all(tx.conn())
         .await?;
         Ok(Self(all))
@@ -159,13 +165,15 @@ pub async fn check(tx: &mut TenantTx, id: Option<Uuid>, current: Option<Uuid>) -
         .await?;
     let archived: Option<bool> = sqlx::query_scalar(
         "WITH RECURSIVE path AS (
-             SELECT id, parent_id, archived_at FROM accounts.industries WHERE id = $1
+             SELECT id, parent_id, archived_at FROM schemas.list_values
+             WHERE id = $1 AND list = $2
              UNION
              SELECT i.id, i.parent_id, i.archived_at
-             FROM accounts.industries i JOIN path p ON i.id = p.parent_id
+             FROM schemas.list_values i JOIN path p ON i.id = p.parent_id
          ) SELECT bool_or(archived_at IS NOT NULL) FROM path",
     )
     .bind(id)
+    .bind(LIST)
     .fetch_one(tx.conn())
     .await?;
     let reason = match archived {
@@ -185,15 +193,16 @@ async fn check_labels(
 ) -> Result<()> {
     let taken: Option<(String, String, bool)> = sqlx::query_as(
         "SELECT language, theirs.value, archived_at IS NOT NULL
-         FROM accounts.industries, jsonb_each_text(labels) theirs (language, value)
+         FROM schemas.list_values, jsonb_each_text(labels) theirs (language, value)
          JOIN jsonb_each_text($3) ours (language, value) USING (language)
-         WHERE id IS DISTINCT FROM $1 AND parent_id IS NOT DISTINCT FROM $2
+         WHERE id IS DISTINCT FROM $1 AND list = $4 AND parent_id IS NOT DISTINCT FROM $2
              AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
          LIMIT 1",
     )
     .bind(except)
     .bind(parent_id)
     .bind(Jsonb(labels))
+    .bind(LIST)
     .fetch_optional(tx.conn())
     .await?;
     match taken {
@@ -235,12 +244,14 @@ async fn add(
     check_labels(&mut tx, &labels, input.parent_id, None).await?;
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO accounts.industries (id, parent_id, labels, position)
-         VALUES ($1, $2, $3, $4)",
+        "INSERT INTO schemas.list_values (id, list, key, parent_id, labels, position)
+         VALUES ($1, $2, schemas.new_key($2, $3), $4, $5, $6)",
     )
     .bind(id)
+    .bind(LIST)
+    .bind(labels.get(language))
     .bind(input.parent_id)
-    .bind(Jsonb(labels))
+    .bind(Jsonb(&labels))
     .bind(tree.end_of(input.parent_id))
     .execute(tx.conn())
     .await?;
@@ -267,7 +278,7 @@ async fn update(
     }
     check_labels(&mut tx, &labels, input.parent_id, Some(id)).await?;
     sqlx::query(
-        "UPDATE accounts.industries SET parent_id = $2, labels = $3, position = $4 WHERE id = $1",
+        "UPDATE schemas.list_values SET parent_id = $2, labels = $3, position = $4 WHERE id = $1",
     )
     .bind(id)
     .bind(input.parent_id)
@@ -299,7 +310,7 @@ async fn reorder(
         return Ok(Json(tree.0));
     };
     sqlx::query(
-        "UPDATE accounts.industries i SET position = o.position::int - 1
+        "UPDATE schemas.list_values i SET position = o.position::int - 1
          FROM unnest($1::uuid[]) WITH ORDINALITY o (id, position)
          WHERE i.id = o.id AND i.position <> o.position - 1",
     )
@@ -323,7 +334,7 @@ async fn delete(
     if tree.children(Some(id)).next().is_some() {
         return Err(Error::conflict(Reason::IndustryNotEmpty));
     }
-    sqlx::query("DELETE FROM accounts.industries WHERE id = $1")
+    sqlx::query("DELETE FROM schemas.list_values WHERE id = $1")
         .bind(id)
         .execute(tx.conn())
         .await?;
@@ -350,7 +361,7 @@ async fn set_archived(
         return Ok(Json(tree.0));
     }
     sqlx::query(
-        "UPDATE accounts.industries SET archived_at = CASE WHEN $2 THEN now() END WHERE id = $1",
+        "UPDATE schemas.list_values SET archived_at = CASE WHEN $2 THEN now() END WHERE id = $1",
     )
     .bind(id)
     .bind(archived)
@@ -366,9 +377,7 @@ async fn set_archived(
 
 /// Those that go away with a change of the settings.
 pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
-    const TABLE: &str = "accounts.industries";
-    let rows = |state: &SettingsState| state.get(TABLE).cloned().unwrap_or_default();
-    let (old, new) = (rows(before), rows(after));
+    let (old, new) = (values_of(before, LIST), values_of(after, LIST));
     let find = |rows: &[Value], id: &Value| rows.iter().find(|row| row["id"] == *id).cloned();
     let gone = old.iter().filter(|row| find(&new, &row["id"]).is_none());
     gone.filter_map(|row| {
@@ -378,7 +387,7 @@ pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
         while let Some(row) = next.take_if(|_| kept.len() < old.len()) {
             if find(&new, &row["id"]).is_none() {
                 next = find(&old, &row["parent_id"]);
-                kept.push(Kept::archived(TABLE, row));
+                kept.push(Kept::archived(VALUES, row));
             }
         }
         let id = quoted(row["id"].as_str()?);

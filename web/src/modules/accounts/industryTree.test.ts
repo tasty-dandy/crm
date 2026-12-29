@@ -4,7 +4,7 @@ import { industryOptions, parentOptions, pathName } from "./industryTree.ts";
 
 function industry(id: string, parent_id: string | null, archived = false): Industry {
   const archived_at = archived ? "2026-12-28T00:00:00Z" : null;
-  return { id, parent_id, labels: { fr: id }, position: 0, archived_at, used: false };
+  return { id, key: id, parent_id, labels: { fr: id }, position: 0, archived_at, used: false };
 }
 const all = [
   industry("Bar", "Restauration"),

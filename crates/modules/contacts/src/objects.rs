@@ -28,6 +28,7 @@ pub static OBJECTS: [ObjectType; 3] = [
         name: "contact",
         names: Names::new("Contact", "Contact", "Contacto", "Kontakt", "Contatto"),
         table: "contacts.contacts",
+        list: None,
         id: "id",
         title: &["first_name", "last_name"],
         links: &[],
