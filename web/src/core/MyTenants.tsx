@@ -51,6 +51,7 @@ export function MyTenants({ profile, customer }: { profile: Profile; customer: C
           used={use.data?.used ?? null}
           level={level}
           waiting={use.isPending}
+          usedByCopies={use.data?.copies.used ?? null}
         />
       ) : (
         <section className="card stack tight">
@@ -104,13 +105,16 @@ function Resources({
   used,
   level,
   waiting,
+  usedByCopies,
 }: {
   customer: Customer;
   limits: Limits;
   used: number | null;
   level: SpaceLevel | null;
   waiting: boolean;
+  usedByCopies: number | null;
 }) {
+  const { copies } = customer;
   const texts = t.customers.mine;
   const space = limits.space_gb === null ? null : limits.space_gb * GIGABYTE;
   return (
@@ -140,6 +144,19 @@ function Resources({
           )}
         </dd>
       </div>
+      {copies && (
+        <div className="card lines">
+          <dt className="muted">{t.customers.copies.title}</dt>
+          <dd className="lines">
+            <strong>{texts.countOf(copies.count, copies.copies)}</strong>
+            {copies.space_gb !== null && usedByCopies !== null && (
+              <span className="muted">
+                {t.customers.spaceOf(size(usedByCopies), size(copies.space_gb * GIGABYTE))}
+              </span>
+            )}
+          </dd>
+        </div>
+      )}
     </dl>
   );
 }

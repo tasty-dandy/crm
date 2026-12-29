@@ -25,6 +25,22 @@ const customers: Texts["customers"] = {
     `Questo account cliente ha già ${plural(count, "società", "società")}. Nessuna verrà eliminata, ma non potrà crearne altre.`,
   less: (used) => `Le sue società occupano già ${used}. Non verrà eliminato nulla.`,
   moved: "Le sue società attuali restano sul loro server. Solo le prossime andranno su questo.",
+  copies: {
+    title: "Copie",
+    help: "Una copia serve a provare le impostazioni senza toccare la produzione.",
+    allowed: "Consentire le copie",
+    count: "Numero di copie",
+    space: "Spazio per tutte le copie, in GB",
+    servers: "Server su cui possono andare le copie",
+    of: (count: number, max: number | null) =>
+      `${plural(count, "copia", "copie")}${max === null ? ", senza limite" : ` su ${max}`}`,
+    over: (server: string, left: string) =>
+      `Su ${server} restano solo ${left} da assegnare alle copie. Può continuare, ma il server potrebbe riempirsi.`,
+    fewer: (count: number) =>
+      `Questo account cliente ha già ${plural(count, "copia", "copie")}. Nessuna sarà eliminata, ma non potrà crearne altre.`,
+    less: (used: string) => `Le sue copie occupano già ${used}. Nulla sarà eliminato.`,
+    levels: { soon_full: "Copie quasi piene", full: "Copie piene", blocked: "Inserimento bloccato nelle copie" },
+  },
   allocated: (size) => `${size} assegnati ad account cliente`,
   inUse: "Questo server è assegnato ad account cliente: non può essere rimosso.",
   levels: { soon_full: "Quasi pieno", full: "Spazio pieno", blocked: "Inserimento bloccato" },

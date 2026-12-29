@@ -85,9 +85,25 @@ test("giving resources to a customer account", async ({ page, browser }) => {
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(norelia).toContainText(/sur 50\sGo/);
 
+  // Copies have their own number, space and servers.
+  await page.getByRole("link", { name: "Modifier Groupe Norélia" }).click();
+  await page.getByLabel("Autoriser les copies").check();
+  const save = page.getByRole("button", { name: "Enregistrer" });
+  await expect(save).toHaveAttribute("aria-disabled", "true");
+  await page.getByRole("checkbox", { name: /Serveur Nantes/ }).check();
+  await page.getByLabel("Espace pour toutes les copies, en Go").fill("60");
+  await expect(page.getByRole("status")).toContainText(/n'a plus que 50\sGo/);
+  await page.getByLabel("Espace pour toutes les copies, en Go").fill("10");
+  await expect(page.getByRole("status")).toBeEmpty();
+  await save.click();
+  await expect(page.getByText(/^Entre 1 et 1\s000\.$/)).toBeVisible();
+  await page.getByLabel("Nombre de copies").fill("5");
+  await save.click();
+  await expect(norelia).toContainText("0 copie sur 5");
+
   // The server is kept for it.
   await page.getByRole("link", { name: "Serveurs de bases" }).click();
-  await expect(page.getByText(/50\sGo attribués à des comptes clients/)).toBeVisible();
+  await expect(page.getByText(/60\sGo attribués à des comptes clients/)).toBeVisible();
   await page.getByRole("link", { name: "Voir les bases de Serveur Nantes" }).click();
   await expect(page.getByRole("button", { name: "Retirer" })).toHaveAttribute(
     "aria-disabled",
@@ -100,6 +116,8 @@ test("giving resources to a customer account", async ({ page, browser }) => {
   await expect(claire.getByRole("heading", { name: "Mes entreprises" })).toBeVisible();
   await expect(claire.getByText("0 sur 3")).toBeVisible();
   await expect(claire.getByText(/^50\sGo disponibles$/)).toBeVisible();
+  await expect(claire.getByText("0 sur 5")).toBeVisible();
+  await expect(claire.getByText(/^0\sko sur 10\sGo$/)).toBeVisible();
   await expect(claire.getByRole("link", { name: "Administrer le CRM" })).toHaveCount(0);
   await claire.getByLabel("Nom de l'entreprise").fill("Norélia");
   await claire.getByRole("button", { name: "Créer l'entreprise" }).click();

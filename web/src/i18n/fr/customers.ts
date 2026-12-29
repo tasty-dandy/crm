@@ -24,6 +24,22 @@ export default {
     `Ce compte client a déjà ${plural(count, "entreprise", "entreprises")}. Aucune ne sera supprimée, mais il ne pourra plus en créer.`,
   less: (used: string) => `Ses entreprises occupent déjà ${used}. Rien ne sera supprimé.`,
   moved: "Ses entreprises actuelles restent sur leur serveur. Seules les prochaines iront sur celui-ci.",
+  copies: {
+    title: "Copies",
+    help: "Une copie sert à essayer des réglages sans toucher à la production.",
+    allowed: "Autoriser les copies",
+    count: "Nombre de copies",
+    space: "Espace pour toutes les copies, en Go",
+    servers: "Serveurs où les copies peuvent aller",
+    of: (count: number, max: number | null) =>
+      `${plural(count, "copie", "copies")}${max === null ? ", sans limite" : ` sur ${max}`}`,
+    over: (server: string, left: string) =>
+      `${server} n'a plus que ${left} à attribuer aux copies. Vous pouvez continuer, mais il pourrait se remplir.`,
+    fewer: (count: number) =>
+      `Ce compte client a déjà ${plural(count, "copie", "copies")}. Aucune ne sera supprimée, mais il ne pourra plus en créer.`,
+    less: (used: string) => `Ses copies occupent déjà ${used}. Rien ne sera supprimé.`,
+    levels: { soon_full: "Copies bientôt pleines", full: "Copies pleines", blocked: "Saisie bloquée dans les copies" },
+  },
   allocated: (size: string) => `${size} attribués à des comptes clients`,
   inUse: "Ce serveur est attribué à des comptes clients : il ne peut pas être retiré.",
   levels: { soon_full: "Bientôt plein", full: "Espace plein", blocked: "Saisie bloquée" },

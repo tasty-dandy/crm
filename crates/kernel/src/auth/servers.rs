@@ -134,7 +134,7 @@ async fn rows(pool: &PgPool, id: Option<Uuid>) -> Result<Vec<Row>> {
     Ok(sqlx::query_as(
         "SELECT name, id AS server_id, host, port, username, password, space_gb,
                 unreachable_since,
-                (SELECT COALESCE(sum(r.space_gb), 0) FROM system.customer_resources r
+                (SELECT COALESCE(sum(r.space_gb), 0) FROM system.server_shares r
                  WHERE r.server_id = servers.id) AS allocated_gb
          FROM system.servers WHERE $1 IS NULL OR id = $1
          ORDER BY host IS NOT NULL, lower(name)",
@@ -507,7 +507,7 @@ async fn remove(
                 return Err(Error::conflict(Reason::ServerInUse { count }));
             }
             let count = sqlx::query_scalar(
-                "SELECT count(*) FROM system.customer_resources WHERE server_id = $1",
+                "SELECT count(DISTINCT customer_id) FROM system.server_shares WHERE server_id = $1",
             )
             .bind(id)
             .fetch_one(db.system())

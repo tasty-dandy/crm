@@ -61,18 +61,36 @@ export function CustomerPage() {
 const leftOf = ({ space_gb, allocated_gb }: ServerChoice) =>
   space_gb === null ? null : Math.max(0, space_gb - allocated_gb);
 
+function ServerLabel({ server }: { server: ServerChoice }) {
+  const left = leftOf(server);
+  return (
+    <span className="row apart grow">
+      {server.name}
+      <span className="muted">
+        {left === null ? t.customers.noSpace : t.customers.left(size(left * GIGABYTE))}
+      </span>
+    </span>
+  );
+}
+
 function ResourcesForm({ content: { customer, servers } }: { content: CustomerContent }) {
   const queryClient = useQueryClient();
-  const { resources, used } = customer;
+  const { resources, used, copy_resources: copies } = customer;
   const saved = {
     tenants: String(resources?.tenants ?? ""),
     space: String(resources?.space_gb ?? ""),
     unlimited: resources?.tenants === null,
     // Nothing to choose from a single one.
     server: resources?.server_id ?? (servers.length === 1 ? servers[0]!.id : null),
+    copying: copies !== null,
+    copies: String(copies?.copies ?? ""),
+    copySpace: String(copies?.space_gb ?? ""),
+    copyServers: servers
+      .map(({ id }) => id)
+      .filter((id) => copies?.servers.includes(id) ?? servers.length === 1),
   };
   const [typed, setTyped] = useState(saved);
-  const { tenants, space, unlimited, server } = typed;
+  const { tenants, space, unlimited, server, copying, copySpace, copyServers } = typed;
   const changed = JSON.stringify(typed) !== JSON.stringify(saved);
   const { dialog, release, leave } = useUnsavedChanges(changed);
   const save = useAction({
@@ -106,16 +124,53 @@ function ResourcesForm({ content: { customer, servers } }: { content: CustomerCo
     warnings.push(t.customers.moved);
   }
 
+  if (copying && !unlimited) {
+    for (const choice of servers) {
+      const { id, name } = choice;
+      const left = leftOf(choice);
+      // The companies go there too.
+      const taken = id === typed.server ? whole(space) : 0;
+      if (copyServers.includes(id) && left !== null && whole(space) <= left && taken + whole(copySpace) > left) {
+        warnings.push(t.customers.copies.over(name, size(Math.max(0, left - taken) * GIGABYTE)));
+      }
+    }
+  }
+  const { count, used: usedByCopies } = customer.copies;
+  if (count > 0 && (!copying || (!unlimited && whole(typed.copies) > 0 && whole(typed.copies) < count))) {
+    warnings.push(t.customers.copies.fewer(count));
+  }
+  if (
+    copying &&
+    !unlimited &&
+    usedByCopies !== null &&
+    whole(copySpace) > 0 &&
+    whole(copySpace) * GIGABYTE < usedByCopies
+  ) {
+    warnings.push(t.customers.copies.less(size(usedByCopies)));
+  }
+
+  const complete = Boolean(server) && (!copying || copyServers.length > 0);
   const problem = (field: string) => problemOf(save.error, field);
-  const inPlace = ["tenants", "space_gb", "server_id"].some(problem);
+  const inPlace = [
+    "tenants",
+    "space_gb",
+    "server_id",
+    "copies.copies",
+    "copies.space_gb",
+    "copies.servers",
+  ].some(problem);
   return (
     <form
       className="card stack"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!changed || !server) return;
+        if (!changed || !server || !complete) return;
         const limits = unlimited ? null : { tenants: whole(tenants), space_gb: whole(space) };
-        save.mutate({ server_id: server, limits });
+        const copyLimits = unlimited
+          ? null
+          : { copies: whole(typed.copies), space_gb: whole(copySpace) };
+        const copies = copying ? { servers: copyServers, limits: copyLimits } : null;
+        save.mutate({ server_id: server, limits, copies });
       }}
     >
       {dialog}
@@ -146,22 +201,68 @@ function ResourcesForm({ content: { customer, servers } }: { content: CustomerCo
         label={t.customers.server}
         value={server}
         onChange={(server) => setTyped((typed) => ({ ...typed, server }))}
-        options={servers.map((server) => {
-          const left = leftOf(server);
-          return {
-            value: server.id,
-            label: (
-              <span className="row apart grow">
-                {server.name}
-                <span className="muted">
-                  {left === null ? t.customers.noSpace : t.customers.left(size(left * GIGABYTE))}
-                </span>
-              </span>
-            ),
-          };
-        })}
+        options={servers.map((server) => ({
+          value: server.id,
+          label: <ServerLabel server={server} />,
+        }))}
         error={problem("server_id")}
       />
+      <h2>{t.customers.copies.title}</h2>
+      <p className="muted">{t.customers.copies.help}</p>
+      <Checkbox
+        label={t.customers.copies.allowed}
+        checked={copying}
+        onChange={(copying) => setTyped((typed) => ({ ...typed, copying }))}
+      />
+      {copying && !unlimited && (
+        <div className="halves">
+          <TextInput
+            label={t.customers.copies.count}
+            inputMode="numeric"
+            value={typed.copies}
+            onChange={(copies) => setTyped((typed) => ({ ...typed, copies }))}
+            error={problem("copies.copies")}
+          />
+          <TextInput
+            label={t.customers.copies.space}
+            inputMode="numeric"
+            value={copySpace}
+            onChange={(copySpace) => setTyped((typed) => ({ ...typed, copySpace }))}
+            error={problem("copies.space_gb")}
+          />
+        </div>
+      )}
+      {copying && (
+        <fieldset
+          className="stack tight"
+          aria-describedby={problem("copies.servers") ? "copy-servers-error" : undefined}
+        >
+          <legend>{t.customers.copies.servers}</legend>
+          {servers.map((server) => (
+            <Checkbox
+              key={server.id}
+              label={<ServerLabel server={server} />}
+              checked={copyServers.includes(server.id)}
+              onChange={(checked) =>
+                setTyped((typed) => ({
+                  ...typed,
+                  // In a set order, so that a choice taken back changes nothing.
+                  copyServers: servers
+                    .map(({ id }) => id)
+                    .filter((id) =>
+                      id === server.id ? checked : typed.copyServers.includes(id),
+                    ),
+                }))
+              }
+            />
+          ))}
+          {problem("copies.servers") && (
+            <span id="copy-servers-error" className="error">
+              {problem("copies.servers")}
+            </span>
+          )}
+        </fieldset>
+      )}
       <output className={warnings.length > 0 ? "banner warm" : "visually-hidden"}>
         <span className="stack tight">
           {warnings.map((warning) => (
@@ -171,7 +272,7 @@ function ResourcesForm({ content: { customer, servers } }: { content: CustomerCo
       </output>
       {!inPlace && <ErrorNote error={save.error} />}
       <div className="row">
-        <Button type="submit" primary busy={save.isPending} idle={!changed || !server}>
+        <Button type="submit" primary busy={save.isPending} idle={!changed || !complete}>
           {resources ? t.common.save : t.customers.allocateThis}
         </Button>
         <LinkButton to={CUSTOMERS_PAGE}>{t.common.cancel}</LinkButton>

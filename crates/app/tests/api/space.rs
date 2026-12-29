@@ -211,7 +211,10 @@ async fn a_silent_server_keeps_its_last_measure(pool: PgPool) {
     let path = format!("/auth/customers/{}/use", start.customer);
     assert_eq!(
         claire.get(&path).await.1,
-        json!({ "used": real, "level": null, "tenants": [{ "id": tenant, "used": real }] })
+        json!({
+            "used": real, "level": null, "tenants": [{ "id": tenant, "used": real }],
+            "copies": { "count": 0, "used": 0, "level": null },
+        })
     );
     grow(&pool, *tenant, 55_000).await;
     let customers = start.ada.get("/auth/customers").await.1;

@@ -147,7 +147,12 @@ test("a company whose space fills up", async ({ page, browser }) => {
   for (const [go, level, help] of levels) {
     await page.route("**/api/auth/customers/*/use", (route) =>
       route.fulfill({
-        json: { used: go * GO, level, tenants: [{ id: tenant, used: go * GO }] },
+        json: {
+          used: go * GO,
+          level,
+          tenants: [{ id: tenant, used: go * GO }],
+          copies: { count: 0, used: 0, level: null },
+        } satisfies CustomerUse,
       }),
     );
     await page.goto(`http://${ADDRESS}/?choix`);

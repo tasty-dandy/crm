@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::access::grant;
 use super::operator::slug_error;
 use super::sign_in::{Profile, SignedIn, User, insert_member, profile};
-use super::space::SpaceLevel;
+use super::space::{Share, SpaceLevel};
 use super::{Context, Permission, objects, space, tenant_database};
 use crate::culture::Culture;
 use crate::db::{Address, SystemTx, reach};
@@ -266,12 +266,17 @@ impl Creation {
         if !administers {
             return Err(Error::NotFound);
         }
-        if space::use_of(tx.conn(), customer).await?.level() >= Some(SpaceLevel::Full) {
+        if space::use_of(tx.conn(), customer, Share::Tenants)
+            .await?
+            .level()
+            >= Some(SpaceLevel::Full)
+        {
             return Err(Error::conflict(Reason::SpaceFull));
         }
         let given: Option<(Uuid, bool, Option<i32>, i64)> = sqlx::query_as(
             "SELECT s.id, s.host IS NULL, r.tenants,
-                    (SELECT count(*) FROM system.tenants t WHERE t.customer_id = r.customer_id)
+                    (SELECT count(*) FROM system.tenants t
+                     WHERE t.customer_id = r.customer_id AND t.production_id IS NULL)
              FROM system.customer_resources r JOIN system.servers s ON s.id = r.server_id
              WHERE r.customer_id = $1",
         )
