@@ -37,7 +37,7 @@ pub struct Change {
     /// What it is.
     names: Names,
     /// Its name, as it is now if it still exists.
-    title: Option<Title>,
+    pub(super) title: Option<Title>,
     /// Its name before, if it is not the same.
     old_title: Option<Title>,
     /// What it belongs to, with all its columns.

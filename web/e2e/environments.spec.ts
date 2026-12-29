@@ -40,6 +40,12 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByLabel("Nom", { exact: true }).fill("Bâtiment");
   await page.getByRole("button", { name: "Ajouter la valeur" }).click();
   await expect(page.getByText("La valeur « Bâtiment » est ajoutée.")).toBeVisible();
+  await page.goto(`${HOME}/norelia/objets`);
+  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Marques");
+  await page.getByLabel("Plusieurs").selectOption("Oui");
+  await page.getByRole("button", { name: "Créer le champ" }).click();
+  await expect(page.getByText("Le champ « Marques » est créé.")).toBeVisible();
   await page.goto(`${HOME}/norelia/reglages`);
   await page.getByRole("link", { name: "Environnements" }).click();
   await expect(page.getByText("Sans version")).toBeVisible();
@@ -200,13 +206,35 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByRole("button", { name: "Supprimer", exact: true }).click();
   await page.getByRole("button", { name: "Supprimer la valeur" }).click();
   await expect(page.getByText("La valeur « Bâtiment » est supprimée.")).toBeVisible();
+  await page.goto(`${HOME}/norelia-recette/objets`);
+  await page.getByRole("button", { name: "Marques Texte" }).click();
+  await page.getByLabel("Plusieurs").selectOption("Non");
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
   await page.getByRole("link", { name: "Voir les changements" }).click();
   await page.getByRole("button", { name: "J'ai fini de modifier" }).click();
   await page.getByLabel("Qu'avez-vous changé ?").fill("Sans secteur");
   await page.getByRole("button", { name: "Enregistrer la version" }).click();
   await expect(page.getByText("La version 3 est enregistrée.")).toBeVisible();
 
-  // Then the production gets it all, after saying what becomes of the sector.
+  // Then the production gets it all, after saying what becomes of the sector,
+  // and once an account has a single value where there can be no more.
+  const edit = async () => {
+    await page.goto(`${HOME}/norelia/comptes`);
+    await page.getByRole("link", { name: "Aciéries Durand" }).click();
+    await page.getByRole("link", { name: "Modifier", exact: true }).click();
+  };
+  const store = async () => {
+    await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
+    await expect(page.getByRole("button", { name: "Enregistrer la fiche" })).toHaveCount(0);
+  };
+  const brands = page.getByRole("group", { name: "Marques" }).getByRole("textbox");
+  await edit();
+  await page.getByRole("button", { name: "Ajouter : Marques" }).click();
+  await page.getByRole("button", { name: "Ajouter : Marques" }).click();
+  await brands.first().fill("Acier");
+  await brands.nth(1).fill("Fonte");
+  await store();
   await page.goto(`${HOME}/norelia/reglages/environnements`);
   await page.getByRole("link", { name: /^v3\s*Recette/ }).click();
   await expect(page.getByText("Production est en v1. Elle passera en v3.")).toBeVisible();
@@ -214,9 +242,19 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Mettre « Sans secteur » en production" })).toBeVisible();
   await expect(page.getByText("Rôle : Comptabilité")).toBeVisible();
   await expect(page.getByText("Utilisé par 1 fiche : que faire ?")).toBeVisible();
+  await expect(page.getByText("1 fiche a plusieurs valeurs : corrigez-les d'abord.")).toBeVisible();
+  const put = page.getByRole("button", { name: "Mettre en production" });
+  await expect(put).toHaveAttribute("aria-disabled", "true");
+  const shown = page.url();
+  await edit();
+  await brands.nth(1).fill("");
+  await store();
+  await page.goto(shown);
+  await expect(page.getByText("Utilisé par 1 fiche : que faire ?")).toBeVisible();
+  await expect(page.getByText("a plusieurs valeurs")).toHaveCount(0);
   await expect(page.getByRole("radio", { name: /Archiver/ })).toBeChecked();
   await page.getByRole("radio", { name: /Supprimer pour de bon/ }).check();
-  await page.getByRole("button", { name: "Mettre en production" }).click();
+  await put.click();
   await expect(page.getByText("La version 3 est en production.")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("link", { name: /^v3\s*Production/ })).toBeVisible();
   await page.goto(`${HOME}/norelia/reglages/roles`);

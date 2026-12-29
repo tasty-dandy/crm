@@ -4,7 +4,8 @@
 //! first property. A module that wants custom properties declares its [`Table`]
 //! when the program is assembled, then reads, checks and writes their values
 //! with the functions of [`Table`] and [`validate`]. Each property becomes a
-//! column of the table of the module, in the database of that tenant only.
+//! column of the table of the module, or a table of its own if it can have
+//! several values or is a group, in the database of that tenant only.
 //! See `accounts` for an example.
 //!
 //! The lists of values that tenants change are here too, all in one table: see
@@ -24,13 +25,15 @@ mod values;
 
 use axum::Router;
 use crm_kernel::events::ObjectType;
-use crm_kernel::{Db, Migration, Module, Permission, Removal, SettingsState, SettingsTable};
+use crm_kernel::{
+    Correction, Db, Migration, Module, Permission, Removal, SettingsState, SettingsTable,
+};
 
 pub use definition::Definition;
 pub use lists::{VALUES, values_of};
 pub use model::{Choice, Field, FieldType, Schema};
 pub use reason::Reason;
-pub use table::Table;
+pub use table::{Inner, Table};
 pub use types::{TypeEvents, TypeList};
 pub use values::validate;
 
@@ -86,9 +89,13 @@ impl Module for Schemas {
         &SETTINGS
     }
 
-    /// Each property of a table is one of its columns.
+    /// Each property of a table is one of its columns, or a table of its own.
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
-        structure::changes(self.tables, before, after)
+        structure::restructure(self.tables, before, after)
+    }
+
+    fn corrections(&self, before: &SettingsState, after: &SettingsState) -> Vec<Correction> {
+        structure::corrections(self.tables, before, after)
     }
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {

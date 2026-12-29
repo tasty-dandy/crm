@@ -11,7 +11,12 @@ export type PlannedChange = {
  * Records of the production have what goes away: someone chooses what
  * becomes of it.
  */
-used: UsedSetting | null, action: SettingAction, 
+used: UsedSetting | null, 
+/**
+ * How many records of the production have several values for what is to
+ * have only one. Nothing can be done until they are corrected.
+ */
+several: number | null, action: SettingAction, 
 /**
  * Type of the object, or of the one that it belongs to: `schema` for a
  * property.

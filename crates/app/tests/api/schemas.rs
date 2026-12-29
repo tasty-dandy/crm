@@ -168,7 +168,7 @@ async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
         .send(
             "PUT",
             &format!("/schemas/{id}/fields/{color}"),
-            json!({ "labels": { "fr": "Couleur" }, "required": false, "options": choices(&["blue"]), "position": 0 }),
+            json!({ "labels": { "fr": "Couleur" }, "multiple": false, "required": false, "options": choices(&["blue"]), "position": 0 }),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -358,7 +358,7 @@ async fn a_name_is_only_used_once_per_table(pool: PgPool) {
     let refusal = refused("POST", &fields, text("a", "Ancien")).await;
     assert_eq!(refusal, exists("Ancien", true));
 
-    let named = |label: &str| json!({ "labels": { "fr": label }, "required": true, "position": 0 });
+    let named = |label: &str| json!({ "labels": { "fr": label }, "multiple": false, "required": true, "position": 0 });
     refused("PUT", &path(&size), named("Nom")).await;
     client.ok("PUT", &path(&size), named("effectif")).await;
 
@@ -448,12 +448,19 @@ async fn only_unused_fields_are_deleted(pool: PgPool) {
     assert_eq!(past["extended"]["note"], "x");
 }
 
-/// Name and type of the columns made for the properties of the accounts.
+/// What is made for the properties of the accounts: name and type of the columns,
+/// and those of the values in the other tables, if not a group.
 async fn columns(pool: &PgPool, tenant: &str) -> Vec<(String, String)> {
     sqlx::query_as(
         "SELECT attname::text, format_type(atttypid, atttypmod) FROM pg_attribute
          WHERE attrelid = 'accounts.accounts'::regclass AND NOT attisdropped
-             AND starts_with(attname, 'x_') ORDER BY attnum",
+             AND starts_with(attname, 'x_')
+         UNION ALL
+         SELECT relname::text, 'table' || COALESCE(' of ' || format_type(atttypid, atttypmod), '')
+         FROM pg_class c LEFT JOIN pg_attribute ON attrelid = c.oid AND attname = 'value'
+         WHERE relnamespace = 'accounts'::regnamespace AND relkind = 'r'
+             AND starts_with(relname, 'x_')
+         ORDER BY 1",
     )
     .fetch_all(&inside(pool, tenant).await)
     .await
@@ -461,7 +468,7 @@ async fn columns(pool: &PgPool, tenant: &str) -> Vec<(String, String)> {
 }
 
 #[sqlx::test(migrations = false)]
-async fn each_property_is_a_column_of_one_tenant(pool: PgPool) {
+async fn each_property_is_a_column_or_a_table_of_one_tenant(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
     let first = client(&db, &app, "First").await;
@@ -476,13 +483,13 @@ async fn each_property_is_a_column_of_one_tenant(pool: PgPool) {
         ("select", "boolean", false, "boolean"),
         ("since", "date", false, "date"),
         ("size", "choice", false, "text"),
-        ("place", "object", false, "jsonb"),
-        ("tags", "text", true, "text[]"),
-        ("notes", "number", true, "numeric[]"),
-        ("flags", "boolean", true, "boolean[]"),
-        ("dates", "date", true, "date[]"),
-        ("sizes", "choice", true, "text[]"),
-        ("places", "object", true, "jsonb"),
+        ("place", "object", false, "table"),
+        ("tags", "text", true, "table of text"),
+        ("notes", "number", true, "table of numeric"),
+        ("flags", "boolean", true, "table of boolean"),
+        ("dates", "date", true, "table of date"),
+        ("sizes", "choice", true, "table of text"),
+        ("places", "object", true, "table"),
         (long.as_str(), "text", false, "text"),
     ] {
         let mut field =
@@ -497,6 +504,7 @@ async fn each_property_is_a_column_of_one_tenant(pool: PgPool) {
         assert_eq!(name, format!("x_{}", &key[..key.len().min(54)]));
         expected.push((name, column.to_owned()));
     }
+    expected.sort();
     assert_eq!(columns(&pool, "First").await, expected);
     assert_eq!(columns(&pool, "Second").await, []);
 

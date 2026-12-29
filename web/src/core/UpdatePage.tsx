@@ -9,6 +9,7 @@ import type { SettingsUpdatePreview } from "../api/types/SettingsUpdatePreview.t
 import type { UsedSetting } from "../api/types/UsedSetting.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
+import { textOf } from "../i18n/messages.ts";
 import {
   BackLink,
   Button,
@@ -70,7 +71,9 @@ function Update({ copy }: { copy: Environment }) {
   const changes = preview.data?.changes ?? [];
   const choices: Record<string, SettingChoice> = {};
   let missing = false;
-  for (const { used } of changes) {
+  for (const { used, several } of changes) {
+    // Someone corrects these records first.
+    if (several !== null) missing = true;
     if (!used) continue;
     const choice = choiceOf(used, chosen);
     if (choice) choices[used.id] = choice;
@@ -94,15 +97,20 @@ function Update({ copy }: { copy: Environment }) {
             <h2>{texts.whatChanges}</h2>
             <SettingChanges
               changes={changes}
-              below={({ used }) =>
-                used && (
-                  <Choice
-                    used={used}
-                    value={choiceOf(used, chosen)}
-                    onChange={(choice) => setChosen({ ...chosen, [used.id]: choice })}
-                  />
-                )
-              }
+              below={({ used, several }) => (
+                <>
+                  {several !== null && (
+                    <p className="error">{textOf({ reason: "several_values", count: several })}</p>
+                  )}
+                  {used && (
+                    <Choice
+                      used={used}
+                      value={choiceOf(used, chosen)}
+                      onChange={(choice) => setChosen({ ...chosen, [used.id]: choice })}
+                    />
+                  )}
+                </>
+              )}
             />
             {Object.values(choices).includes("keep") && (
               <p className="muted">{texts.keptVersion}</p>

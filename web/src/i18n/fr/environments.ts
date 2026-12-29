@@ -121,7 +121,7 @@ export default {
   putDone: (number: number) => `La version ${number} est en production.`,
   putFailed: (number: number) => `La version ${number} n'est pas passée en production`,
   nothingLost: "Rien n'a changé, et la saisie est débloquée.",
-  putFailures: { unreachable: "Le serveur de la base ne répondait pas.", busy: "Des personnes travaillaient sur les mêmes fiches. Réessayez à un moment plus calme.", backup: "La base n'a pas pu être sauvegardée. Prévenez l'administrateur du CRM.", used: "Entre-temps, des fiches ont utilisé un réglage à supprimer. Regardez de nouveau ce qui va changer.", stopped: "Le CRM s'est arrêté avant la fin.", unexpected: "Une erreur est survenue. Prévenez l'administrateur du CRM." },
+  putFailures: { unreachable: "Le serveur de la base ne répondait pas.", busy: "Des personnes travaillaient sur les mêmes fiches. Réessayez à un moment plus calme.", backup: "La base n'a pas pu être sauvegardée. Prévenez l'administrateur du CRM.", used: "Entre-temps, des fiches ont changé et ne permettent plus cette mise à jour. Regardez de nouveau ce qui va changer.", stopped: "Le CRM s'est arrêté avant la fin.", unexpected: "Une erreur est survenue. Prévenez l'administrateur du CRM." },
   putBy: (author: string | null, when: string) => (author ? `Par ${author} · ${when}` : when),
   behind: "Cette copie n'a pas les derniers réglages",
   behindBy: ({ from, to, name }: { from: number; to: number; name: string }) => `Elle est en v${from}. La dernière version est la v${to} · ${name}.`,

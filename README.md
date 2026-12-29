@@ -220,13 +220,13 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 - **Les réglages se modifient par lots, dans une copie.** Lot ouvert : les réglages changent, les comptes et les contacts attendent. Lot fermé : une nouvelle version est enregistrée et tout est de nouveau utilisable. Lot abandonné : les réglages redeviennent ceux d'avant. La base elle-même refuse l'écriture dans les deux sens (`kernel.guard_settings`, `kernel.guard_records`) : une nouvelle table de fiches a besoin du second.
 - **Un seul lot à la fois par entreprise**, et seulement dans une copie qui a la dernière version.
 - **Une copie en retard prend la dernière version** : même méthode qu'en production, sans sauvegarde ni question, car ses fiches ne servent qu'à essayer. Elles perdent ce qui correspond à des réglages supprimés.
-- **Mettre en production** : la saisie est bloquée, Greenmask sauvegarde la base, puis Supabase applique tout dans une seule transaction. Si quelque chose échoue, rien n'a changé et la saisie est débloquée. Si le CRM s'arrête au milieu, il termine au redémarrage. Garder un réglage utilisé fait une version de plus, donnée aussi à la copie.
+- **Mettre en production** : la saisie est bloquée, Greenmask sauvegarde la base, puis Supabase applique tout dans une seule transaction. Si quelque chose échoue, rien n'a changé et la saisie est débloquée. Une propriété qui revient à une seule valeur est refusée avant de commencer, tant que des fiches de la production en ont plusieurs. Si le CRM s'arrête au milieu, il termine au redémarrage. Garder un réglage utilisé fait une version de plus, donnée aussi à la copie.
 - **Supprimer une copie** : plus personne n'y entre, puis sa base est effacée. Si son serveur ne répond pas, le CRM réessaie chaque minute. Ses versions restent, les copies faites à partir d'elle aussi, et les réglages de la production restent verrouillés.
 - **Les sauvegardes** vont dans le dossier `CRM_BACKUPS` (`backups` par défaut), lisible par le CRM seul : les 5 dernières de chaque entreprise. Elles contiennent les vraies données. Elles sont sur la même machine que le CRM : si elle est perdue, elles aussi.
 - **Revenir à une sauvegarde** : la saisie est bloquée, la base est sauvegardée, puis Greenmask remet la sauvegarde dans une base neuve du même serveur. L'entreprise passe sur cette base d'un coup, et l'ancienne est effacée. Jusque-là, rien n'a changé et la consultation reste possible. Il faut donc sur le serveur la place d'une seconde base, le temps de l'opération. Les personnes gardent l'accès qu'elles ont aujourd'hui : un retour ne rouvre jamais un accès retiré.
 - **Une fiche supprimée reste dans les sauvegardes déjà faites**, jusqu'à ce que de plus récentes les remplacent.
 - **Les changements se lisent en clair** grâce aux objets que déclarent les modules (`Module::objects`) : une table de réglages dont aucun objet ne parle empêche le CRM de démarrer. Pour les listes de valeurs, c'est l'objet qui porte la clé de la liste.
-- **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes à créer ou à retirer. `Module::removals` dit quelles fiches ont un réglage qui disparaît, et comment le garder ou l'effacer. Leurs clés étrangères doivent être `DEFERRABLE`.
+- **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes et les sous-tables à créer ou à retirer. `Module::removals` dit quelles fiches ont un réglage qui disparaît, et comment le garder ou l'effacer. `Module::corrections` dit quelles fiches ne permettent pas encore un changement. Leurs clés étrangères doivent être `DEFERRABLE`.
 - **La clé** est chiffrée avec `CRM_SECRET_KEY`, jamais relue, et ne part jamais vers une autre adresse que celle pour laquelle elle a été donnée.
 - **L'adresse** suit les mêmes règles que celle d'un service de connexion : publique seulement, sauf avec `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true`.
 
@@ -300,14 +300,21 @@ Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droi
 
 ### Propriétés personnalisées
 
-Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Objets ». Elle y choisit un module puis un objet, voit ses tables et leurs liens, et change à droite ce qu'elle a choisi : un champ ajouté, une liste ou une de ses valeurs. Les champs du CRM se consultent seulement. Chaque propriété devient une vraie colonne, dans la base de cette entreprise seulement :
+Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Objets ». Elle y choisit un module puis un objet, voit ses tables et leurs liens, et change à droite ce qu'elle a choisi : un champ ajouté, une liste ou une de ses valeurs. Les champs du CRM se consultent seulement. Dans la base de cette entreprise seulement, chaque propriété à une seule valeur devient une vraie colonne. Celle qui peut en avoir plusieurs, et chaque groupe de champs, a une vraie sous-table :
 
 ```
 accounts.accounts          schemas.schemas (target = "accounts")
         ▲                          ▲
         │                          │
-        └── colonne x_effectif ◀── schemas.fields (column_name = "x_effectif")
+        ├── colonne x_effectif ◀── schemas.fields (column_name = "x_effectif")
+        └── table x_sites ◀─────── schemas.fields (column_name = "x_sites")
 ```
+
+- **Plusieurs valeurs** : une ligne par valeur, avec la fiche (`parent_id`), la place (`position`, à partir de 1) et la valeur (`value`), du même type que la colonne d'une seule valeur.
+- **Un groupe** : une ligne par groupe, avec son `id`, la fiche, la place et une colonne par champ (`x_` puis sa clé). S'il ne se répète pas, la base n'accepte qu'une ligne par fiche (`one_row`).
+- **Dans un groupe**, un autre groupe ou un champ à plusieurs valeurs a sa propre sous-table, comme `x_sites__contacts`, rattachée à la ligne du groupe.
+- La base refuse une ligne sans fiche. Supprimer une fiche supprime ses lignes.
+- **Ce rangement ne dépend que du réglage actuel**, jamais des anciens : `crates/modules/schemas/src/structure.rs` est seul à le connaître, pour une propriété modifiée à l'écran comme pour une version des réglages.
 
 | Appel | Effet |
 |---|---|
@@ -317,7 +324,7 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
 | `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `labels`, `type`, `multiple`, `required`, `options`, `nested_schema_id`, `position` |
-| `PUT /api/schemas/{id}/fields/{id}` | Modifier `labels`, `required`, `options`, `position` |
+| `PUT /api/schemas/{id}/fields/{id}` | Modifier `labels`, `multiple`, `required`, `options`, `position` |
 | `DELETE /api/schemas/{id}/fields/{id}` | Supprimer une propriété qu'aucune fiche n'utilise |
 | `PUT /api/schemas/{id}/order` | Ranger les propriétés : la liste de leurs identifiants, dans l'ordre voulu |
 | `POST …/archive`, `…/restore` | Archiver, restaurer un schéma ou une propriété |
@@ -333,10 +340,11 @@ Un compte donne ses valeurs dans `extended` :
 
 - Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville` dans `field`.
 - La clé, le type et la structure d'une propriété ne changent plus après sa création. Pour en changer, archiver la propriété et en créer une autre.
+- « Plusieurs » (`multiple`) change dans les deux sens, et les valeurs suivent. Revenir à une seule valeur est refusé tant que des fiches en ont plusieurs : la réponse dit combien (`several_values`).
 - Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
-- Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée : sa colonne disparaît.
-- Le nom de la colonne vient de la clé et ne change jamais. Une nouvelle propriété qui reprend la clé d'une propriété supprimée a une autre colonne, comme `x_effectif_2` : l'historique ne les confond pas.
-- Ajouter ou supprimer une propriété demande un court instant sans autre travail sur la table. Si elle reste occupée 3 secondes, la demande est refusée (`table_busy`), sans rien changer.
+- Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée : sa colonne ou sa sous-table disparaît.
+- Le nom de la colonne ou de la sous-table vient de la clé et ne change jamais. Une nouvelle propriété qui reprend la clé d'une propriété supprimée a un autre nom, comme `x_effectif_2` : l'historique ne les confond pas.
+- Ajouter ou supprimer une propriété, ou changer « Plusieurs », demande un court instant sans autre travail sur la table. Si elle reste occupée 3 secondes, la demande est refusée (`table_busy`), sans rien changer.
 - Si un schéma évolue, les valeurs déjà enregistrées restent acceptées tant qu'on ne les modifie pas. Une propriété devenue obligatoire est demandée à la prochaine modification de la fiche.
 
 ### Suivi des changements
@@ -386,10 +394,10 @@ Règles à respecter :
 - **Les autres modules** : les déclarer dans `dependencies()` et appeler leurs fonctions publiques, par exemple `crm_accounts::find`, dans la même transaction.
 - **Isolation** : un module ne voit que la base de l'entreprise en cours. Ses tables n'ont pas de colonne pour l'entreprise, et il n'accède jamais à la base système.
 - **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise.
-- **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, puis utiliser ses fonctions (`definition`, `read`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Objets » la propose alors tout seul.
+- **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, appeler `kernel.allow_inner` dans une migration, une fois la table suivie, puis utiliser ses fonctions (`definition`, `read`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Ajouter ses sous-tables à `copied()` avec `inner_tables`. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Objets » la propose alors tout seul.
 - **Écran « Objets »** : `structure()` dit sous quel module l'entreprise voit ses tables, leur nom et les champs à montrer. Tout le reste (nom des champs, liens) vient des types d'objets. Un objet ou un champ que le module n'a pas déclaré empêche le CRM de démarrer.
 - **Listes de valeurs** : elles sont toutes dans `schemas.list_values`, arbres compris. Un module n'en fait pas une table : une migration ajoute la sienne à `schemas.lists`, avec ses premières valeurs, et un objet la déclare avec `list`. La clé (`key`) d'une valeur est créée une fois pour toutes à partir de son nom : renommer ou traduire ne la change pas. La table qui utilise une valeur a une colonne fixe pour la liste et une clé étrangère sur les deux, comme `accounts.addresses` : la base refuse alors une valeur d'une autre liste. Pour une liste simple, `crm_schemas::TypeList` fait le reste.
-- **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique, puis `kernel.guard_settings` pour des réglages ou `kernel.guard_records` pour des fiches. Sinon, aucune base d'entreprise ne s'ouvre.
+- **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique, puis `kernel.guard_settings` pour des réglages ou `kernel.guard_records` pour des fiches. Sinon, aucune base d'entreprise ne s'ouvre. Les sous-tables des propriétés appellent seulement `kernel.add_inner` : ce qui y change est écrit dans l'historique de la fiche, avec elle.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
 - **Personnes** : pour désigner un membre, clé étrangère vers `kernel.members (user_id)`.
 - **Événements** : déclarer ses types d'objets dans `objects()` et leurs évènements avec `declare_events!`, puis appeler `events::record` à côté de chaque changement. Ne jamais renommer un évènement livré. Les champs déclarés sont ceux que les autres modules reçoivent : n'y mettre aucun secret. `title` dit quels champs forment le nom de l'objet dans le journal, et `links` à quel objet mène un champ. Côté écran, `objects` du module donne l'icône, la couleur et l'adresse.

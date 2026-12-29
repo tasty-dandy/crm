@@ -1,6 +1,8 @@
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::events::Title;
+
 /// Why the kernel, or any module, refuses something. Modules have reasons of
 /// their own besides. Screens put them into words: each one needs a text in
 /// every language of `web/src/i18n/`.
@@ -210,6 +212,17 @@ pub enum Reason {
     UpdateInProgress,
     /// Nobody said what becomes of settings that records have.
     UsedSettings,
+    /// Something is to have a single value, and that many records have several.
+    SeveralValues {
+        #[ts(type = "number")]
+        count: i64,
+    },
+    /// The same, when several things change at once.
+    SeveralValuesOf {
+        name: Title,
+        #[ts(type = "number")]
+        count: i64,
+    },
     /// This is done in the production, not in its copies.
     CopyRefuses,
     /// Copies need versions, and those need a git repository.

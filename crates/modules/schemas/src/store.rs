@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::model::{
     Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput, validated_options,
 };
-use crate::values::column_type;
+use crate::structure::{self, Place, Properties};
 use crate::{Definition, Reason, Table, objects};
 
 /// The schema extending a type of record, if the tenant defined one.
@@ -235,6 +235,7 @@ pub async fn add_field(
 ) -> Result<Field> {
     let language = culture::reference(tx).await?.language();
     let mut input = input.validated(language)?;
+    let before = start_change(tx).await?;
     let table = lock(tx, tables, schema_id).await?;
     check_labels(tx, table, schema_id, &input.labels, None).await?;
     if let Some(nested_id) = input.nested_schema_id {
@@ -270,15 +271,12 @@ pub async fn add_field(
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
-    if let (Some(table), Some(column)) = (table, column_name) {
-        let column_type = column_type(field.field_type, field.multiple);
-        alter(tx, table, &format!("ADD COLUMN \"{column}\" {column_type}")).await?;
-    }
+    restructure(tx, tables, &before).await?;
     events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
 }
 
-/// A name for the column of a property, that no other ever had in any table:
+/// A name for the column or the table of a property, that no other ever had:
 /// the history still holds the values of those deleted. The prefix keeps it
 /// apart from the columns of the modules, present and to come.
 async fn new_column(tx: &mut TenantTx, key: &str) -> Result<String> {
@@ -298,21 +296,65 @@ async fn new_column(tx: &mut TenantTx, key: &str) -> Result<String> {
     .await?)
 }
 
-/// Changes the columns of a table, once nobody is using it. Everybody else
-/// waits behind, so it gives up quickly.
-async fn alter(tx: &mut TenantTx, table: &Table, change: &str) -> Result<()> {
+/// Every property as it is, once the other changes of their structure are over:
+/// each one looks at all the properties. Two additions could also form a loop
+/// together.
+async fn start_change(tx: &mut TenantTx) -> Result<Properties> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('schemas.structure', 0))")
+        .execute(tx.conn())
+        .await?;
+    properties(tx).await
+}
+
+async fn properties(tx: &mut TenantTx) -> Result<Properties> {
+    Ok(Properties {
+        schemas: sqlx::query_as("SELECT * FROM schemas.schemas")
+            .fetch_all(tx.conn())
+            .await?,
+        fields: all_fields(tx).await?,
+    })
+}
+
+/// Has the tables follow the properties, that were so before, once nobody is
+/// using the records. Everybody else waits behind, so it gives up quickly.
+async fn restructure(tx: &mut TenantTx, tables: &[Table], before: &Properties) -> Result<()> {
+    let after = properties(tx).await?;
+    let changes = structure::changes(tables, before, &after);
+    if changes.is_empty() {
+        return Ok(());
+    }
     wait_shortly(tx).await?;
-    // `change` is made of names in [a-z0-9_].
+    // The records cannot be changed while the settings are. Here, their values
+    // only go from one place to another.
+    let moving = async |tx: &mut TenantTx, what: &str| {
+        sqlx::query("SELECT set_config('app.settings_version', $1, true)")
+            .bind(what)
+            .execute(tx.conn())
+            .await
+    };
+    moving(tx, "properties").await?;
+    // Names only come from the code, or are in [a-z0-9_].
+    sqlx::raw_sql(AssertSqlSafe(changes.join("\n")))
+        .execute(tx.conn())
+        .await
+        .map_err(|error| match code(&error).as_deref() {
+            Some("54011") => Error::conflict(Reason::TooManyProperties),
+            _ => busy(error),
+        })?;
+    moving(tx, "").await?;
+    Ok(())
+}
+
+/// From now on, nobody can store anything in the records of this table.
+async fn lock_records(tx: &mut TenantTx, table: &Table) -> Result<()> {
+    wait_shortly(tx).await?;
     sqlx::query(AssertSqlSafe(format!(
-        "ALTER TABLE {} {change}",
+        "LOCK TABLE {} IN ACCESS EXCLUSIVE MODE",
         table.name
     )))
     .execute(tx.conn())
     .await
-    .map_err(|error| match code(&error).as_deref() {
-        Some("54011") => Error::conflict(Reason::TooManyProperties),
-        _ => busy(error),
-    })?;
+    .map_err(busy)?;
     Ok(())
 }
 
@@ -401,10 +443,6 @@ async fn check_labels(
 
 /// A schema cannot contain itself, even through others.
 async fn check_nesting(tx: &mut TenantTx, schema_id: Uuid, nested_id: Uuid) -> Result<()> {
-    // Two simultaneous additions could form a loop together: one at a time.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('schemas.nesting', 0))")
-        .execute(tx.conn())
-        .await?;
     let nested = load(tx, nested_id)
         .await?
         .filter(|nested| nested.schema.archived_at.is_none())
@@ -416,90 +454,69 @@ async fn check_nesting(tx: &mut TenantTx, schema_id: Uuid, nested_id: Uuid) -> R
 }
 
 /// Fields with a value in at least one record, among all of them or only one.
-///
-/// Inside a structure, any property of that name in the same value counts: at
-/// worst a field that could be deleted is only archived.
 pub async fn used_fields(
     tx: &mut TenantTx,
     tables: &[Table],
     only: Option<Uuid>,
 ) -> Result<Vec<Uuid>> {
-    let mut used = Vec::new();
-    for table in tables {
-        // Each field, the column where its values are, and its key when they
-        // are inside a structure.
-        let places: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
-            "WITH RECURSIVE inside AS (
-                 SELECT f.column_name, f.nested_schema_id AS schema_id
-                 FROM schemas.fields f JOIN schemas.schemas s ON s.id = f.schema_id
-                 WHERE s.target = $1 AND f.nested_schema_id IS NOT NULL
-                 UNION
-                 SELECT i.column_name, f.nested_schema_id
-                 FROM inside i JOIN schemas.fields f ON f.schema_id = i.schema_id
-                 WHERE f.nested_schema_id IS NOT NULL
-             ), places AS (
-                 SELECT f.id, f.column_name, NULL AS key
-                 FROM schemas.fields f JOIN schemas.schemas s ON s.id = f.schema_id
-                 WHERE s.target = $1
-                 UNION ALL
-                 SELECT f.id, i.column_name, f.key
-                 FROM inside i JOIN schemas.fields f ON f.schema_id = i.schema_id
-             )
-             SELECT id, column_name, key FROM places WHERE $2::uuid IS NULL OR id = $2",
-        )
-        .bind(table.target)
-        .bind(only)
-        .fetch_all(tx.conn())
-        .await?;
-        if places.is_empty() {
-            continue;
+    let properties = properties(tx).await?;
+    let ids = properties.fields.iter().map(|field| field.id);
+    let mut checks = Vec::new();
+    for id in ids.filter(|id| only.is_none_or(|only| only == *id)) {
+        for place in tables.iter().flat_map(|table| properties.places(table, id)) {
+            let (table, filled) = (place.table(), place.filled("t"));
+            checks.push(format!(
+                "SELECT '{id}'::uuid WHERE EXISTS (SELECT FROM {table} t WHERE {filled})"
+            ));
         }
-        let checks: Vec<String> = places
-            .iter()
-            .map(|(id, column, key)| {
-                let filled = match key {
-                    None => format!("\"{column}\" IS NOT NULL"),
-                    Some(key) => format!("jsonb_path_exists(\"{column}\", '$.**.\"{key}\"')"),
-                };
-                let name = table.name;
-                format!("SELECT '{id}'::uuid WHERE EXISTS (SELECT FROM {name} WHERE {filled})")
-            })
-            .collect();
-        // Names only come from the code, columns and keys are in [a-z0-9_].
-        let found: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(checks.join(" UNION ")))
-            .fetch_all(tx.conn())
-            .await?;
-        used.extend(found);
     }
-    Ok(used)
+    if checks.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Names only come from the code, or are in [a-z0-9_].
+    Ok(sqlx::query_scalar(AssertSqlSafe(checks.join(" UNION ")))
+        .fetch_all(tx.conn())
+        .await?)
 }
 
 /// Number of records with a value for each field of a table.
 pub async fn counts(tx: &mut TenantTx, table: &Table) -> Result<HashMap<Uuid, i64>> {
-    let columns: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT f.id, f.column_name FROM schemas.fields f
-         JOIN schemas.schemas s ON s.id = f.schema_id
-         WHERE s.target = $1 AND f.column_name IS NOT NULL",
-    )
-    .bind(table.target)
-    .fetch_all(tx.conn())
-    .await?;
-    if columns.is_empty() {
+    let properties = properties(tx).await?;
+    let Some(schema) = id_for_target(tx, table.target).await? else {
+        return Ok(HashMap::new());
+    };
+    let fields = properties.fields.iter();
+    let places: Vec<(Uuid, Place)> = fields
+        .filter(|field| field.schema_id == schema)
+        .flat_map(|field| {
+            let places = properties.places(table, field.id).into_iter();
+            places.map(|place| (field.id, place))
+        })
+        .collect();
+    if places.is_empty() {
         return Ok(HashMap::new());
     }
-    let counted: Vec<_> = columns
+    let counted: Vec<_> = places
         .iter()
-        .map(|(_, column)| format!("count(\"{column}\")"))
+        .map(|(_, place)| {
+            let filled = place.filled("t");
+            if place.is_column() {
+                format!("count(*) FILTER (WHERE {filled})")
+            } else {
+                format!("(SELECT count(DISTINCT parent_id) FROM {})", place.table())
+            }
+        })
         .collect();
-    // Names only come from the code, columns are in [a-z0-9_].
+    // Names only come from the code, or are in [a-z0-9_]. HAVING gives a single
+    // row even if none of these is about the columns.
     let numbers: Vec<i64> = sqlx::query_scalar(AssertSqlSafe(format!(
-        "SELECT ARRAY[{}] FROM {}",
+        "SELECT ARRAY[{}] FROM {} t HAVING true",
         counted.join(", "),
         table.name
     )))
     .fetch_one(tx.conn())
     .await?;
-    Ok(columns.into_iter().map(|(id, _)| id).zip(numbers).collect())
+    Ok(places.into_iter().map(|(id, _)| id).zip(numbers).collect())
 }
 
 /// Deletes a field that no record uses, with the structure made for it.
@@ -509,17 +526,12 @@ pub async fn delete_field(
     schema_id: Uuid,
     id: Uuid,
 ) -> Result<()> {
-    let table = lock(tx, tables, schema_id).await?;
-    if let Some(table) = table {
-        // From now on, nobody can store a value for it.
-        wait_shortly(tx).await?;
-        sqlx::query(AssertSqlSafe(format!(
-            "LOCK TABLE {} IN ACCESS EXCLUSIVE MODE",
-            table.name
-        )))
-        .execute(tx.conn())
-        .await
-        .map_err(busy)?;
+    let before = start_change(tx).await?;
+    lock(tx, tables, schema_id).await?;
+    for table in tables {
+        if !before.places(table, id).is_empty() {
+            lock_records(tx, table).await?;
+        }
     }
     let field: Field =
         sqlx::query_as("SELECT * FROM schemas.fields WHERE id = $1 AND schema_id = $2 FOR UPDATE")
@@ -535,9 +547,7 @@ pub async fn delete_field(
         .bind(id)
         .execute(tx.conn())
         .await?;
-    if let (Some(table), Some(column)) = (table, &field.column_name) {
-        alter(tx, table, &format!("DROP COLUMN \"{column}\"")).await?;
-    }
+    restructure(tx, tables, &before).await?;
     events::record(tx, objects::FIELD_DELETED, schema_id).await?;
     let mut left: Vec<Uuid> = field.nested_schema_id.into_iter().collect();
     while let Some(nested) = left.pop() {
@@ -575,6 +585,7 @@ pub async fn update_field(
 ) -> Result<Field> {
     let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", language)?;
+    let properties = start_change(tx).await?;
     let (field_type, Json(before)): (FieldType, Json<Labels>) =
         sqlx::query_as("SELECT type, labels FROM schemas.fields WHERE id = $1 AND schema_id = $2")
             .bind(id)
@@ -590,7 +601,8 @@ pub async fn update_field(
         check_labels(tx, table, schema_id, &changed, Some(id)).await?;
     }
     let field: Field = sqlx::query_as(
-        "UPDATE schemas.fields SET labels = $2, required = $3, options = $4, position = $5
+        "UPDATE schemas.fields
+         SET labels = $2, required = $3, options = $4, position = $5, multiple = $6
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -598,10 +610,43 @@ pub async fn update_field(
     .bind(input.required)
     .bind(Json(options))
     .bind(input.position)
+    .bind(input.multiple)
     .fetch_one(tx.conn())
     .await?;
+    if !input.multiple {
+        check_single(tx, tables, &properties, id).await?;
+    }
+    restructure(tx, tables, &properties).await?;
     events::record(tx, objects::FIELD_UPDATED, schema_id).await?;
     Ok(field)
+}
+
+/// Refuses a single value for a field that had several, while a record does.
+async fn check_single(
+    tx: &mut TenantTx,
+    tables: &[Table],
+    before: &Properties,
+    id: Uuid,
+) -> Result<()> {
+    if !before.fields.iter().any(|f| f.id == id && f.multiple) {
+        return Ok(());
+    }
+    let mut count = 0;
+    for table in tables {
+        let Some(query) = before.several(table, id) else {
+            continue;
+        };
+        // Until the end, nobody gives another value to a record.
+        lock_records(tx, table).await?;
+        let found: i64 = sqlx::query_scalar(AssertSqlSafe(query))
+            .fetch_one(tx.conn())
+            .await?;
+        count += found;
+    }
+    if count > 0 {
+        return Err(Error::conflict(Common::SeveralValues { count }).on("multiple"));
+    }
+    Ok(())
 }
 
 /// Archives or restores a field. Stored values are kept in both cases.

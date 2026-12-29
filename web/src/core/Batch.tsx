@@ -8,7 +8,7 @@ import type { SettingsChanges } from "../api/types/SettingsChanges.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
-import { ownName } from "../i18n/names.ts";
+import { ownName, titleText } from "../i18n/names.ts";
 import { arrow } from "../modules/records/changes.ts";
 import { valueText } from "../modules/schemas/values.ts";
 import {
@@ -20,7 +20,7 @@ import {
   TextInput,
 } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
-import { lookOf, titleText, told } from "./events.ts";
+import { lookOf, told } from "./events.ts";
 import { Modules } from "./module.ts";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";

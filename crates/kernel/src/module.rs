@@ -10,8 +10,8 @@ use crate::db::Content;
 use crate::environments::Settings;
 use crate::events::{Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{
-    Assignment, Context, CopiedTable, Db, Migration, Permission, Removal, SecretKey, SettingsState,
-    SettingsTable, countries, environments, events,
+    Assignment, Context, CopiedTable, Correction, Db, Migration, Permission, Removal, SecretKey,
+    SettingsState, SettingsTable, countries, environments, events,
     http::Json,
     migrate,
     structure::{self, Structure},
@@ -76,6 +76,13 @@ pub trait Module: Send + Sync {
     /// The settings that go away with such a change while records may still
     /// have them. Whoever applies it chooses what becomes of each one.
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+        let _ = (before, after);
+        Vec::new()
+    }
+
+    /// What such a change asks that the records do not allow yet. It is refused
+    /// until someone corrects them.
+    fn corrections(&self, before: &SettingsState, after: &SettingsState) -> Vec<Correction> {
         let _ = (before, after);
         Vec::new()
     }

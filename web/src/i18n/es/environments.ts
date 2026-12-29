@@ -121,7 +121,7 @@ const environments: Texts["environments"] = {
   putDone: (number) => `La versión ${number} está en producción.`,
   putFailed: (number) => `La versión ${number} no ha pasado a producción`,
   nothingLost: "No ha cambiado nada, y la introducción de datos está desbloqueada.",
-  putFailures: { unreachable: "El servidor de la base de datos no respondía.", busy: "Había personas trabajando en las mismas fichas. Vuelva a intentarlo en un momento más tranquilo.", backup: "No se ha podido hacer la copia de seguridad. Avise al administrador del CRM.", used: "Mientras tanto, unas fichas han usado un ajuste que se iba a eliminar. Mire de nuevo lo que va a cambiar.", stopped: "El CRM se ha detenido antes del final.", unexpected: "Se ha producido un error. Avise al administrador del CRM." },
+  putFailures: { unreachable: "El servidor de la base de datos no respondía.", busy: "Había personas trabajando en las mismas fichas. Vuelva a intentarlo en un momento más tranquilo.", backup: "No se ha podido hacer la copia de seguridad. Avise al administrador del CRM.", used: "Mientras tanto, unas fichas han cambiado y ya no permiten esta actualización. Mire de nuevo lo que va a cambiar.", stopped: "El CRM se ha detenido antes del final.", unexpected: "Se ha producido un error. Avise al administrador del CRM." },
   putBy: (author, when) => (author ? `Por ${author} · ${when}` : when),
   behind: "Esta copia no tiene los últimos ajustes",
   behindBy: ({ from, to, name }) => `Está en la v${from}. La última versión es la v${to} · ${name}.`,

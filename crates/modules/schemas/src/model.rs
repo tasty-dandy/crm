@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::Reason;
 
-#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct Schema {
     pub id: Uuid,
@@ -53,15 +53,16 @@ pub struct Choice {
     pub labels: Labels,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct Field {
     pub id: Uuid,
     pub schema_id: Uuid,
     /// Name used in the data. Never changes.
     pub key: String,
-    /// Column of the records that holds its values: a change in the history
-    /// bears this name. None inside a structure. Never changes.
+    /// Column of the records that holds its value, or name of the table that
+    /// holds its values: a change in the history bears this name. None inside a
+    /// structure. Never changes.
     pub column_name: Option<String>,
     /// Name shown to people.
     #[sqlx(json)]
@@ -126,6 +127,8 @@ impl FieldInput {
 #[ts(export)]
 pub struct FieldUpdate {
     pub labels: Labels,
+    /// Back to a single value only if no record has several.
+    pub multiple: bool,
     pub required: bool,
     #[serde(default)]
     pub options: Vec<Choice>,

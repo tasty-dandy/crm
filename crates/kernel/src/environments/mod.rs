@@ -29,7 +29,7 @@ pub use copied::{CopiedTable, Mask};
 pub(crate) use copies::{check_production, fill, keep_locked, locks, place, production_of, unlock};
 pub use deletions::{finish_all as finish_deletions, keep_finishing as keep_finishing_deletions};
 pub(crate) use objects::OBJECTS;
-pub use removed::{Held, Kept, Removal, quoted};
+pub use removed::{Correction, Held, Kept, Removal, quoted};
 pub(crate) use settings::Settings;
 pub use settings::{SettingsState, SettingsTable};
 pub use updates::{finish_all as finish_updates, keep_finishing as keep_finishing_updates};

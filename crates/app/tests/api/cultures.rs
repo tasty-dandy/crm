@@ -161,7 +161,7 @@ async fn names_exist_in_the_reference_language_at_least(pool: PgPool) {
     let account = |value: &str| json!({ "name": "ACME", "status": "prospect", "extended": { "size": value } });
     let created = ada.ok("POST", "/accounts", account("s")).await;
     assert_eq!(ada.status("POST", "/accounts", account("Small")).await, 422);
-    let renamed = json!({ "labels": { "en": "Size" }, "required": false, "position": 0, "options": named("Tiny") });
+    let renamed = json!({ "labels": { "en": "Size" }, "multiple": false, "required": false, "position": 0, "options": named("Tiny") });
     let path = format!("{fields}/{}", size["id"].as_str().unwrap());
     let renamed = ada.ok("PUT", &path, renamed).await;
     assert_eq!(renamed["options"], named("Tiny"));

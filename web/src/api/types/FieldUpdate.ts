@@ -6,4 +6,8 @@ import type { Labels } from "./Labels";
  * What may change once a field exists. Its key, type and structure may not:
  * the values already stored would lose their meaning.
  */
-export type FieldUpdate = { labels: Labels, required: boolean, options: Array<Choice>, position: number, };
+export type FieldUpdate = { labels: Labels, 
+/**
+ * Back to a single value only if no record has several.
+ */
+multiple: boolean, required: boolean, options: Array<Choice>, position: number, };

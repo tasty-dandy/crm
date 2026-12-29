@@ -14,11 +14,22 @@ pub struct Table {
     pub names: Names,
     /// What every record already has: a property cannot bear the same name.
     pub columns: &'static [Column],
-    /// Full name of the table of the records, e.g. `accounts.accounts`. Each
-    /// property is a column of it, so queries name the columns they read.
+    /// Full name of the table of the records, e.g. `accounts.accounts`. A
+    /// migration of its module calls `kernel.allow_inner`. Each property with a
+    /// single value is a column of it, so queries name the columns they read.
+    /// The others have a table of their own, in the same schema.
     pub name: &'static str,
     /// Needed to see the records.
     pub read: Permission,
+}
+
+/// A table for the values of a property, that belong to the records.
+#[derive(Debug)]
+pub struct Inner {
+    /// The full one.
+    pub name: String,
+    /// Anything can be written there, or in the groups around it.
+    pub free: bool,
 }
 
 impl Table {
@@ -34,6 +45,12 @@ impl Table {
     /// what they say of someone.
     pub fn free_columns(&self, settings: &SettingsState) -> Vec<String> {
         structure::free_columns(self, settings)
+    }
+
+    /// The tables of the properties that are not columns, each one after the
+    /// one it belongs to: they are copied with the records.
+    pub fn inner_tables(&self, settings: &SettingsState) -> Vec<Inner> {
+        structure::inner_tables(self, settings)
     }
 }
 
