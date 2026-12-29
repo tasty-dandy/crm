@@ -123,6 +123,8 @@ test("a group of fields repeated in a record", async ({ page, company }) => {
   await expect(page.getByText("Aucun champ pour le moment.")).toBeVisible();
   // The names of the table can be used again in the group.
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  // The grid of the group has a name too, and stays for an instant.
+  await expect(page.getByRole("heading", { name: "Nouveau champ" })).toBeVisible();
   await label.fill("Nom");
   await page.getByRole("button", { name: "Créer le champ" }).click();
   await expect(page.getByText("Le champ « Nom » est créé.")).toBeVisible();
