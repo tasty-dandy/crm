@@ -97,8 +97,7 @@ const objects: Texts["objects"] = {
   addValue: "Añadir un valor",
   addValueIn: (name) => `Añadir en ${name}`,
   newValue: "Nuevo valor",
-  createValue: "Añadir el valor",
-  valueCreated: (name) => `El valor «${name}» se ha añadido.`,
+  valueCreated: (name) => `«${name}» se ha añadido. Ya se puede elegir en las fichas.`,
   valueDeleted: (name) => `El valor «${name}» se ha eliminado.`,
   deleteValue: "Eliminar el valor",
   valueUnused: "Nada lo usa.",
@@ -109,6 +108,22 @@ const objects: Texts["objects"] = {
   renameHelp: "El nuevo nombre aparece en todos los sitios donde se usa este valor.",
   moveHelp: "Lo que contiene lo sigue.",
   keepOne: "Debe quedar al menos un valor.",
+
+  /** One of a list. */
+  oneValue: "valor",
+  newList: "Nueva lista",
+  listName: "Nombre de la lista",
+  listExample: "Ejemplo: Orígenes del contacto",
+  treeHelp: "Un valor puede formar parte de otro.",
+  answers: "Respuestas",
+  oneAnswer: "Una sola",
+  severalAnswers: "Varias",
+  answersHelp: "«Varias» permite elegir varios valores.",
+  listCreated: "El campo y su lista se han creado. Añada ahora sus valores.",
+  keyHelp: "Creada a partir del nombre. Ya no cambiará.",
+  topHelp: "«Primer nivel» no lo pone en ningún otro.",
+  atEnd: "Al final",
+  addInCopy: "Añada el valor en un entorno de prueba y aplíquelo después en producción.",
   saved: "Cambios guardados.",
 };
 export default objects;

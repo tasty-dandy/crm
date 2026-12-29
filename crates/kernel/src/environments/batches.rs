@@ -116,7 +116,7 @@ pub(super) async fn show(
     let Some(batch) = find(&mut tx, ctx.tenant_id).await? else {
         return Ok(Json(None));
     };
-    let before = versions::state(&mut tx, batch.base_id).await?;
+    let before = versions::state(&mut tx, db.settings(), batch.base_id).await?;
     let since = versions::all(&mut tx).await?.remove(&batch.base_id);
     let since = since.ok_or(Error::NotFound)?;
     drop(tx);
@@ -203,7 +203,7 @@ async fn end(
 ) -> Result<(Open, SettingsState, SettingsState)> {
     let batch = find(system, company.tenant_id()).await?;
     let batch = batch.ok_or_else(|| Error::conflict(Reason::NoOpenBatch))?;
-    let before = versions::state(system, batch.base_id).await?;
+    let before = versions::state(system, db.settings(), batch.base_id).await?;
     // Waits for the changes in progress.
     sqlx::query("UPDATE kernel.settings_lock SET locked = true, batch = NULL")
         .execute(company.conn())

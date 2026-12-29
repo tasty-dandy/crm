@@ -159,6 +159,25 @@ pub(crate) fn link_of(links: Links, column: &str) -> Option<&'static str> {
     link.map(|(_, object)| *object)
 }
 
+/// The lists that a type of value is in. The column `list` of each one has the
+/// key of its list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListKey {
+    /// A list of a module, whose name starts the key: `accounts.industries`.
+    Of(&'static str),
+    /// All those that the tenant made: there is no dot in their keys.
+    Own,
+}
+
+impl ListKey {
+    pub fn is(self, key: &str) -> bool {
+        match self {
+            Self::Of(list) => list == key,
+            Self::Own => !key.contains('.'),
+        }
+    }
+}
+
 /// A type of object that events are about, owned by one module.
 #[derive(Debug)]
 pub struct ObjectType {
@@ -168,9 +187,8 @@ pub struct ObjectType {
     pub names: Names,
     /// Full name of its table, which is tracked.
     pub table: &'static str,
-    /// Key of their list, when they are values in a table that holds several
-    /// lists. The column `list` of each row has it.
-    pub list: Option<&'static str>,
+    /// Which ones, when they are values in a table that holds several lists.
+    pub list: Option<ListKey>,
     /// Column of the table that holds the id given to [`super::record`].
     pub id: &'static str,
     /// Columns that make its name, for those who read the journal. Texts are put
@@ -229,7 +247,8 @@ impl ObjectType {
 
     /// Whether a row of its table is one of these objects.
     pub(crate) fn has(&self, row: &Value) -> bool {
-        self.list.is_none_or(|list| row["list"] == list)
+        self.list
+            .is_none_or(|list| row["list"].as_str().is_some_and(|key| list.is(key)))
     }
 
     pub(crate) fn all_fields(&self) -> impl Iterator<Item = &Column> {

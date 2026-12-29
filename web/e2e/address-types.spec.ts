@@ -14,13 +14,13 @@ test("choosing the types of address of the company", async ({ page, company }) =
 
   await grid.getByRole("button", { name: "Ajouter une valeur" }).click();
   await label.fill("facturation");
-  await grid.getByRole("button", { name: "Ajouter la valeur" }).click();
-  await expect(grid.getByText("Le type « Facturation » existe déjà")).toBeVisible();
+  await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(grid.getByText("« Facturation » existe déjà dans cette liste.")).toBeVisible();
   await expect(label).toHaveAttribute("aria-invalid", "true");
   await label.fill("Siège social");
   await grid.getByLabel("Place").selectOption("En premier");
-  await grid.getByRole("button", { name: "Ajouter la valeur" }).click();
-  await expect(grid.getByText("La valeur « Siège social » est ajoutée.")).toBeVisible();
+  await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(grid.getByText("« Siège social » est ajoutée.")).toBeVisible();
   await expect(values.first()).toContainText("Siège social");
 
   await grid.getByRole("button", { name: "Autre" }).click();

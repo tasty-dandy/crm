@@ -1,16 +1,26 @@
-/** Name of a property in the data, made from the one shown to people. */
-export function keyFor(label: string, taken: string[]): string {
-  const plain = label
+const plain = (label: string) =>
+  label
     .normalize("NFD")
     .replace(/\p{Mn}/gu, "")
     .toLowerCase()
     .replace(/œ/g, "oe")
     .replace(/æ/g, "ae")
     .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
     .slice(0, 50)
-    .replace(/^_+|_+$/g, "");
-  const base = /^[a-z]/.test(plain) ? plain : `p_${plain}`.replace(/_$/, "");
+    .replace(/_+$/, "");
+
+function free(base: string, taken: string[]): string {
   let key = base;
   for (let n = 2; taken.includes(key); n++) key = `${base}_${n}`;
   return key;
 }
+
+/** Name of a property in the data, made from the one shown to people. */
+export function keyFor(label: string, taken: string[]): string {
+  const name = plain(label);
+  return free(/^[a-z]/.test(name) ? name : `p_${name}`.replace(/_$/, ""), taken);
+}
+
+/** The same for a value of a list, that the records will have. */
+export const valueKeyFor = (label: string, taken: string[]) => free(plain(label) || "value", taken);

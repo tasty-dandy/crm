@@ -255,10 +255,10 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
             "settings/kernel.settings.json",
             "settings/schemas.fields.json",
             "settings/schemas.list_values.json",
-            "settings/schemas.schemas.json",
+            "settings/schemas.lists.json",
         ]
     );
-    assert_eq!(paths.len(), 7);
+    assert_eq!(paths.len(), 8);
     let all = kept
         .iter()
         .map(|(_, text)| text.as_str())

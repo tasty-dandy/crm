@@ -9,19 +9,4 @@ pub enum Reason {
     /// Also when a contact is linked to an account.
     UnknownAccount,
     GroupInItself,
-
-    UnknownIndustry,
-    IndustryArchived,
-    IndustryInItself,
-    TooManyLevels {
-        max: usize,
-    },
-    /// By another one of the same parent.
-    IndustryExists {
-        name: String,
-        archived: bool,
-    },
-    IndustryUsed,
-    /// There are others below it.
-    IndustryNotEmpty,
 }

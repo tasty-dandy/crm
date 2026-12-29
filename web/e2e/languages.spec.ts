@@ -20,7 +20,7 @@ test("the company opens languages, and everyone chooses theirs", async ({ page, 
   await page.getByRole("button", { name: "Ajouter une valeur" }).click();
   await page.getByLabel("Nom", { exact: true }).fill("Siège social");
   await page.getByLabel("Anglais").fill("Head office");
-  await page.getByRole("button", { name: "Ajouter la valeur" }).click();
+  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(page.getByRole("button", { name: "Siège social" })).toBeVisible();
   await page.getByRole("button", { name: "Comptes, Objet" }).click();
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
@@ -31,20 +31,24 @@ test("the company opens languages, and everyone chooses theirs", async ({ page, 
   await page.getByRole("button", { name: "Comptes, Objet" }).click();
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
   await page.getByLabel("Nom", { exact: true }).fill("Origine");
-  await page.getByLabel("Type", { exact: true }).selectOption("Choix dans une liste");
-  await page.getByLabel("Choix 1 (français)", { exact: true }).fill("Salon");
-  await page.getByLabel("Choix 1 (anglais)", { exact: true }).fill("Trade fair");
-  await page.getByRole("button", { name: "Ajouter un choix" }).click();
-  await page.getByLabel("Choix 2 (français)", { exact: true }).fill("Site web");
+  await page.getByLabel("Type", { exact: true }).selectOption("Liste de valeurs");
+  await page.getByLabel("Liste", { exact: true }).selectOption("＋ Nouvelle liste");
+  await page.getByLabel("Nom de la liste").fill("Origines du contact");
   await page.getByLabel("Anglais", { exact: true }).fill("Source");
   await page.getByRole("button", { name: "Créer le champ" }).click();
-  await expect(page.getByText("Le champ « Origine » est créé.")).toBeVisible();
+  await expect(page.getByText("Le champ et sa liste sont créés.")).toBeVisible();
+  await page.getByRole("button", { name: "Ajouter une valeur" }).click();
+  await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
+  await page.getByLabel("Nom", { exact: true }).fill("Salon");
+  await page.getByLabel("Anglais", { exact: true }).fill("Trade fair");
+  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(page.getByText("« Salon » est ajoutée.")).toBeVisible();
 
   await page.getByLabel("Langue", { exact: true }).selectOption("English (United Kingdom)");
   await expect(page.getByRole("heading", { name: "Objects", exact: true })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en-GB");
-  await expect(page.getByRole("heading", { name: "Source" })).toBeVisible();
-  await expect(page.getByLabel("Choice 1 (English)")).toHaveValue("Trade fair");
+  await expect(page.locator(".pg").getByRole("button", { name: "Trade fair" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Source List" })).toBeVisible();
   // Not translated: in the language of the company.
   await expect(page.getByRole("button", { name: "Effectif Number" })).toBeVisible();
 

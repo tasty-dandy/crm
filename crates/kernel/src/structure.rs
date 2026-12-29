@@ -8,7 +8,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::culture::Names;
-use crate::events::{Catalogue, Column, Links, ObjectType, link_of};
+use crate::events::{Catalogue, Column, Links, ListKey, ObjectType, link_of};
 use crate::{Permission, RegistryError};
 
 /// A module as people know it. Several modules of the program can make one.
@@ -191,7 +191,10 @@ struct LinkView {
 }
 
 fn key_of(object: &ObjectType) -> &'static str {
-    object.list.unwrap_or(object.table)
+    match object.list {
+        Some(ListKey::Of(list)) => list,
+        _ => object.table,
+    }
 }
 
 /// Adds up what the modules tell, each with the names of its objects.

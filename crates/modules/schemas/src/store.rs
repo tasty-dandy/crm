@@ -9,11 +9,9 @@ use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::model::{
-    Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput, validated_options,
-};
+use crate::model::{Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput};
 use crate::structure::{self, Place, Properties};
-use crate::{Definition, Reason, Table, objects};
+use crate::{Definition, Reason, Table, lists, objects};
 
 /// The schema extending a type of record, if the tenant defined one.
 pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Definition>> {
@@ -99,7 +97,25 @@ async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Definition>> {
     .bind(id)
     .fetch_all(tx.conn())
     .await?;
-    Ok(Some(Definition::new(schema, fields)))
+    let mut definition = Definition::new(schema, fields);
+    let lists = definition.lists();
+    if !lists.is_empty() {
+        // A value is withdrawn with the one it is a part of.
+        let values: Vec<(String, String, bool)> = sqlx::query_as(
+            "WITH RECURSIVE tree AS (
+                 SELECT id, list, key, archived_at IS NOT NULL AS archived
+                 FROM schemas.list_values WHERE list = ANY ($1) AND parent_id IS NULL
+                 UNION ALL
+                 SELECT v.id, v.list, v.key, t.archived OR v.archived_at IS NOT NULL
+                 FROM schemas.list_values v JOIN tree t ON v.parent_id = t.id
+             ) SELECT list, key, archived FROM tree",
+        )
+        .bind(lists)
+        .fetch_all(tx.conn())
+        .await?;
+        definition.set_values(values);
+    }
+    Ok(Some(definition))
 }
 
 async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Schema>> {
@@ -244,13 +260,18 @@ pub async fn add_field(
         let name = input.labels.get(language).unwrap_or(&input.key).to_owned();
         input.nested_schema_id = Some(create(tx, SchemaInput { name }).await?.id);
     }
+    if let Some(list) = input.new_list {
+        input.list = Some(lists::create(tx, list).await?);
+    } else if let Some(list) = &input.list {
+        check_list(tx, list).await?;
+    }
     let column_name = match table {
         Some(_) => Some(new_column(tx, &input.key).await?),
         None => None,
     };
     let field: Field = sqlx::query_as(
         "INSERT INTO schemas.fields
-             (id, schema_id, key, labels, type, multiple, required, options, nested_schema_id,
+             (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
               column_name, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
@@ -264,7 +285,7 @@ pub async fn add_field(
     .bind(input.field_type)
     .bind(input.multiple)
     .bind(input.required)
-    .bind(Json(input.options))
+    .bind(input.list)
     .bind(input.nested_schema_id)
     .bind(input.position)
     .bind(&column_name)
@@ -453,6 +474,18 @@ async fn check_nesting(tx: &mut TenantTx, schema_id: Uuid, nested_id: Uuid) -> R
     Ok(())
 }
 
+async fn check_list(tx: &mut TenantTx, key: &str) -> Result<()> {
+    let known: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM schemas.lists WHERE key = $1)")
+            .bind(key)
+            .fetch_one(tx.conn())
+            .await?;
+    if !known {
+        return Err(Error::invalid(Reason::ListMismatch).on("list"));
+    }
+    Ok(())
+}
+
 /// Fields with a value in at least one record, among all of them or only one.
 pub async fn used_fields(
     tx: &mut TenantTx,
@@ -586,14 +619,13 @@ pub async fn update_field(
     let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", language)?;
     let properties = start_change(tx).await?;
-    let (field_type, Json(before)): (FieldType, Json<Labels>) =
-        sqlx::query_as("SELECT type, labels FROM schemas.fields WHERE id = $1 AND schema_id = $2")
+    let Json(before): Json<Labels> =
+        sqlx::query_scalar("SELECT labels FROM schemas.fields WHERE id = $1 AND schema_id = $2")
             .bind(id)
             .bind(schema_id)
             .fetch_optional(tx.conn())
             .await?
             .ok_or(Error::NotFound)?;
-    let options = validated_options(field_type, input.options, language)?;
     // One named before the table had the same column can still be changed.
     let changed = labels.changed_from(&before);
     if changed != Labels::default() {
@@ -602,13 +634,12 @@ pub async fn update_field(
     }
     let field: Field = sqlx::query_as(
         "UPDATE schemas.fields
-         SET labels = $2, required = $3, options = $4, position = $5, multiple = $6
+         SET labels = $2, required = $3, position = $4, multiple = $5
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
     .bind(Json(labels))
     .bind(input.required)
-    .bind(Json(options))
     .bind(input.position)
     .bind(input.multiple)
     .fetch_one(tx.conn())

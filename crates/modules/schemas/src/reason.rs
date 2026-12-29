@@ -23,9 +23,10 @@ pub enum Reason {
     /// Someone is using the records: to try again a little later.
     TableBusy,
     TooManyProperties,
-    /// A choice needs options, and nothing else has any.
-    OptionsMismatch,
-    DuplicateOption {
+    /// This type of property needs a list of values, and no other has any.
+    ListMismatch,
+    /// Another list of values has this name.
+    ListExists {
         name: String,
     },
     NestedOnlyInGroups,
@@ -44,16 +45,27 @@ pub enum Reason {
     NumberExpected,
     BooleanExpected,
     DateExpected,
-    ChoiceExpected,
     GroupExpected,
+    /// The same value of a list twice.
+    DuplicateValue,
 
-    /// Of a [`crate::TypeList`], as those below.
-    LastType,
-    TypeExists {
+    /// Of a value of a list, as those below.
+    ValueKeyFormat,
+    /// Another one of the same parent has this name.
+    ValueExists {
         name: String,
         archived: bool,
     },
-    TypeUsed,
-    TypeArchived,
-    UnknownType,
+    ValueUsed,
+    /// There are others below it.
+    ValueNotEmpty,
+    /// Or inside one that is.
+    ValueArchived,
+    UnknownValue,
+    ValueInItself,
+    TooManyLevels {
+        max: usize,
+    },
+    /// There must always be one to choose in this list.
+    LastValue,
 }

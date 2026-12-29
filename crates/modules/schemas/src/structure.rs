@@ -2,10 +2,14 @@
 //! column of its table. One with several values has an inner table, with a row
 //! for each, and so does a group of fields, with a column for each field.
 //!
+//! The key of a value of a list goes with that of the list, in a column that
+//! never changes: a foreign key has the database check them.
+//!
 //! All of this only depends on the properties as they are now, never on what
 //! they were: [`changes`] is the only way to it, for a property that someone
 //! changes as for a version of the settings.
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use crm_kernel::{Correction, Held, Kept, Removal, SettingsState, quoted};
@@ -14,9 +18,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::Table;
+use crate::lists::VALUES;
 use crate::model::{Field, FieldType, Schema};
 use crate::table::Inner;
+use crate::{Table, lists};
 
 const SCHEMAS: &str = "schemas.schemas";
 const FIELDS: &str = "schemas.fields";
@@ -88,8 +93,22 @@ impl Properties {
     /// if none can.
     pub fn several(&self, table: &Table, id: Uuid) -> Option<String> {
         let places = self.places(table, id).into_iter();
-        // Their places are 1, 2 and so on.
-        distinct(places.map(|place| place.records("t0.position > 1")))
+        distinct(places.map(|place| {
+            place.records(&format!(
+                "EXISTS (SELECT FROM {} other WHERE other.parent_id = t0.parent_id
+                                                AND other.position <> t0.position)",
+                place.table()
+            ))
+        }))
+    }
+
+    /// Where the values of a list are, for all the properties that have it.
+    fn chosen(&self, table: &Table, list: &str) -> Vec<Place> {
+        let fields = self.fields.iter();
+        let fields = fields.filter(|field| field.list.as_deref() == Some(list));
+        fields
+            .flat_map(|field| self.places(table, field.id))
+            .collect()
     }
 
     fn filled(&self, table: &Table, id: Uuid) -> Option<String> {
@@ -132,7 +151,7 @@ impl Storage {
 /// Type of the column that has the value of a property.
 pub fn type_of(field: &Field) -> &'static str {
     match field.field_type {
-        FieldType::Text | FieldType::Choice => "text",
+        FieldType::Text | FieldType::List => "text",
         FieldType::Number => "numeric",
         FieldType::Boolean => "boolean",
         FieldType::Date => "date",
@@ -272,6 +291,21 @@ impl Place {
         format!("SELECT t{last}.parent_id FROM {from} WHERE {condition}")
     }
 
+    /// The condition for a row, under this name, to have this value of a list.
+    fn has(&self, row: &str, key: &str) -> String {
+        let column = self.column.as_deref().unwrap_or("value");
+        format!("{row}.\"{column}\" = {key}")
+    }
+
+    /// Takes this value of a list away from everything that has it.
+    fn erase(&self, key: &str) -> String {
+        let (table, condition) = (self.table(), self.has("t", key));
+        match &self.column {
+            Some(column) => format!("UPDATE {table} t SET \"{column}\" = NULL WHERE {condition};"),
+            None => format!("DELETE FROM {table} t WHERE {condition};"),
+        }
+    }
+
     /// Whether each record can only have one.
     pub fn is_column(&self) -> bool {
         self.column.is_some()
@@ -287,6 +321,9 @@ struct Steps {
     /// With the new structure in place, and the former one still there.
     moved: Vec<String>,
     gone: Vec<String>,
+    /// Ties the values to their lists. A table with checks left for the end of
+    /// the transaction can no longer change.
+    tied: Vec<String>,
 }
 
 /// The SQL statements that lead from the tables for some properties to those
@@ -306,8 +343,10 @@ pub fn changes(tables: &[Table], before: &Properties, after: &Properties) -> Vec
             added,
             moved,
             gone,
+            tied,
         } = steps;
-        if [&room, &added, &moved, &gone].iter().all(|s| s.is_empty()) {
+        // Nothing else comes alone.
+        if [&room, &added, &gone].iter().all(|s| s.is_empty()) {
             continue;
         }
         let name = table.name;
@@ -325,6 +364,7 @@ pub fn changes(tables: &[Table], before: &Properties, after: &Properties) -> Vec
         ));
         all.extend(moved);
         all.extend(gone);
+        all.extend(tied);
     }
     all
 }
@@ -365,7 +405,7 @@ impl Steps {
         }
         for field in new {
             match old.iter().find(|other| other.id == field.id) {
-                None => self.added.extend(create(holder, field, after)),
+                None => self.create(holder, field, after),
                 Some(was) => {
                     if was.multiple != field.multiple {
                         self.switch(holder, was, field, after);
@@ -385,16 +425,18 @@ impl Steps {
             return;
         };
         let (table, inner) = (holder.name(), inner.name());
-        let one_row = format!("ALTER TABLE {inner} ADD {ONE_ROW};");
         match (Storage::of(field), field.multiple) {
             (Storage::Group, true) => {
                 self.added
                     .push(format!("ALTER TABLE {inner} DROP CONSTRAINT one_row;"));
             }
             // Fails if something has several: that was to be checked before.
-            (Storage::Group, false) => self.added.push(one_row),
+            (Storage::Group, false) => {
+                self.added
+                    .push(format!("ALTER TABLE {inner} ADD {ONE_ROW};"));
+            }
             (_, true) => {
-                self.added.extend(create(holder, field, after));
+                self.create(holder, field, after);
                 self.moved.push(format!(
                     "INSERT INTO {inner} (parent_id, position, value)
                      SELECT id, 1, \"{column}\" FROM {table} WHERE \"{column}\" IS NOT NULL;"
@@ -402,8 +444,10 @@ impl Steps {
                 self.gone.extend(drop(holder, was, after));
             }
             (_, false) => {
-                self.added.push(one_row);
-                self.added.extend(create(holder, field, after));
+                // The same. The one left may not be the first.
+                self.added
+                    .push(format!("ALTER TABLE {inner} ADD UNIQUE (parent_id);"));
+                self.create(holder, field, after);
                 self.moved.push(format!(
                     "UPDATE {table} t SET \"{column}\" = i.value
                      FROM {inner} i WHERE i.parent_id = t.id;"
@@ -412,59 +456,100 @@ impl Steps {
             }
         }
     }
+
+    fn create(&mut self, holder: &Holder, field: &Field, properties: &Properties) {
+        let table = holder.name();
+        if Storage::of(field) == Storage::Column {
+            let Some(column) = holder.column(field) else {
+                return;
+            };
+            let mut add = format!("ADD COLUMN \"{column}\" {}", type_of(field));
+            if let Some(list) = &field.list {
+                let of = list_column(&column);
+                let _ = write!(add, ", ADD COLUMN {}", constant(&of, list));
+                self.tie(table, &of, &column);
+            }
+            self.added.push(format!("ALTER TABLE {table} {add};"));
+            return;
+        }
+        let Some(inner) = holder.table(field) else {
+            return;
+        };
+        let parent = format!(
+            "parent_id uuid NOT NULL REFERENCES {table} (id) ON DELETE CASCADE,
+             position int NOT NULL CHECK (position > 0)"
+        );
+        let name = inner.name();
+        let columns = if Storage::of(field) == Storage::Values {
+            let mut columns = format!(
+                "{parent},\n value {} NOT NULL,\n PRIMARY KEY (parent_id, position)",
+                type_of(field)
+            );
+            if let Some(list) = &field.list {
+                let of = list_column("value");
+                // Changing their order can go through the same one twice.
+                let _ = write!(
+                    columns,
+                    ",\n {},\n UNIQUE (parent_id, value) DEFERRABLE",
+                    constant(&of, list)
+                );
+                self.tie(name, &of, "value");
+            }
+            columns
+        } else {
+            let one_row = if field.multiple {
+                String::new()
+            } else {
+                format!(",\n {ONE_ROW}")
+            };
+            format!(
+                "id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n {parent},
+                 UNIQUE (parent_id, position){one_row}"
+            )
+        };
+        let owners: Vec<_> = std::iter::once(holder.record)
+            .chain(inner.inner[1..].iter().map(String::as_str))
+            .map(quoted)
+            .collect();
+        self.added
+            .push(format!("CREATE TABLE {name} (\n {columns}\n);"));
+        self.added.push(format!(
+            "SELECT kernel.add_inner({}, {});",
+            quoted(name),
+            owners.join(", ")
+        ));
+        if Storage::of(field) == Storage::Group {
+            for field in properties.fields_of(inner.schema) {
+                self.create(&inner, field, properties);
+            }
+        }
+    }
+
+    /// Has the database check that `column` is in the list.
+    fn tie(&mut self, table: &str, list: &str, column: &str) {
+        self.tied.push(format!(
+            "ALTER TABLE {table} ADD FOREIGN KEY (\"{list}\", \"{column}\")
+             REFERENCES {VALUES} (list, key) DEFERRABLE;"
+        ));
+    }
+}
+
+/// The column that has the list of the value in this one: `l_` instead of `x_`.
+fn list_column(column: &str) -> String {
+    match column.strip_prefix("x_") {
+        Some(name) => format!("l_{name}"),
+        None => format!("{column}_list"),
+    }
+}
+
+/// A column that always has this value.
+fn constant(column: &str, value: &str) -> String {
+    let value = quoted(value);
+    format!("\"{column}\" text NOT NULL DEFAULT {value} CHECK (\"{column}\" = {value})")
 }
 
 /// Of the table of a group that has a single value.
 const ONE_ROW: &str = "CONSTRAINT one_row CHECK (position = 1)";
-
-fn create(holder: &Holder, field: &Field, properties: &Properties) -> Vec<String> {
-    let table = holder.name();
-    if Storage::of(field) == Storage::Column {
-        let column = holder.column(field);
-        let add = |column| {
-            let kind = type_of(field);
-            format!("ALTER TABLE {table} ADD COLUMN \"{column}\" {kind};")
-        };
-        return column.map(add).into_iter().collect();
-    }
-    let Some(inner) = holder.table(field) else {
-        return Vec::new();
-    };
-    let parent = format!(
-        "parent_id uuid NOT NULL REFERENCES {table} (id) ON DELETE CASCADE,
-         position int NOT NULL CHECK (position > 0)"
-    );
-    let (columns, others) = if Storage::of(field) == Storage::Values {
-        let kind = type_of(field);
-        let columns =
-            format!("{parent},\n value {kind} NOT NULL,\n PRIMARY KEY (parent_id, position)");
-        (columns, Vec::new())
-    } else {
-        let one_row = if field.multiple {
-            String::new()
-        } else {
-            format!(",\n {ONE_ROW}")
-        };
-        let columns = format!(
-            "id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n {parent},
-             UNIQUE (parent_id, position){one_row}"
-        );
-        let fields = properties.fields_of(inner.schema).into_iter();
-        let fields = fields.flat_map(|field| create(&inner, field, properties));
-        (columns, fields.collect())
-    };
-    let owners: Vec<_> = std::iter::once(holder.record)
-        .chain(inner.inner[1..].iter().map(String::as_str))
-        .map(quoted)
-        .collect();
-    let (name, owners) = (inner.name(), owners.join(", "));
-    let mut steps = vec![
-        format!("CREATE TABLE {name} (\n {columns}\n);"),
-        format!("SELECT kernel.add_inner({}, {owners});", quoted(name)),
-    ];
-    steps.extend(others);
-    steps
-}
 
 fn drop(holder: &Holder, field: &Field, properties: &Properties) -> Vec<String> {
     let mut steps = Vec::new();
@@ -473,7 +558,9 @@ fn drop(holder: &Holder, field: &Field, properties: &Properties) -> Vec<String> 
     };
     let table = place.table();
     if let Some(column) = &place.column {
-        steps.push(format!("ALTER TABLE {table} DROP COLUMN \"{column}\";"));
+        let of = field.list.as_ref().map(|_| list_column(column));
+        let of = of.map_or(String::new(), |of| format!(", DROP COLUMN \"{of}\""));
+        steps.push(format!("ALTER TABLE {table} DROP COLUMN \"{column}\"{of};"));
         return steps;
     }
     if let Some(group) = holder.group(field) {
@@ -614,7 +701,69 @@ pub fn removals(tables: &[Table], before: &SettingsState, after: &SettingsState)
             None => removal,
         });
     }
+    removals.extend(values_gone(tables, (before, &old), (after, &new)));
     removals
+}
+
+/// The values of lists that go away while records may have them.
+fn values_gone(
+    tables: &[Table],
+    (before, old): (&SettingsState, &Properties),
+    (after, new): (&SettingsState, &Properties),
+) -> Vec<Removal> {
+    let lists = old.fields.iter().filter_map(|field| field.list.as_deref());
+    let lists: BTreeSet<&str> = lists.collect();
+    let mut removals = Vec::new();
+    for list in lists {
+        let places = |properties: &Properties| -> Vec<Place> {
+            let tables = tables.iter();
+            tables
+                .flat_map(|table| properties.chosen(table, list))
+                .collect()
+        };
+        let (from, to) = (places(old), places(new));
+        if from.is_empty() {
+            continue;
+        }
+        for (row, kept) in lists::gone(list, before, after) {
+            let Some(key) = row["key"].as_str().map(quoted) else {
+                continue;
+            };
+            let Some(mut removal) = Removal::new(&row, Held::Value) else {
+                continue;
+            };
+            for place in &from {
+                let records = place.records(&place.has("t0", &key));
+                removal = removal.used(format!(
+                    "SELECT count(DISTINCT id) FROM ({records}) records (id)"
+                ));
+            }
+            for place in &to {
+                removal = removal.erase(place.erase(&key));
+            }
+            removals.push(match kept {
+                Some(rows) => removal.keeping(rows),
+                None => removal,
+            });
+        }
+    }
+    removals
+}
+
+/// Gives the settings of a former version the form that the migration 0005
+/// gave to the tables.
+pub fn upgrade(state: &mut SettingsState) {
+    for row in state.get_mut(FIELDS).into_iter().flatten() {
+        let Some(field) = row.as_object_mut() else {
+            continue;
+        };
+        if field.remove("options").is_some() {
+            field.insert("list".to_owned(), Value::Null);
+            if field["type"] == "choice" {
+                field.insert("type".to_owned(), "text".into());
+            }
+        }
+    }
 }
 
 /// The properties that are to have a single value.
@@ -663,6 +812,7 @@ fn kept(before: &SettingsState, after: &SettingsState, id: Uuid) -> Option<Vec<K
         return None;
     }
     let mut kept = vec![Kept::archived(FIELDS, field.clone())];
+    kept.extend(lists::kept(&field["list"], before, after));
     let mut left = vec![(field["schema_id"].clone(), false)];
     left.push((field["nested_schema_id"].clone(), true));
     let mut seen = Vec::new();
@@ -683,6 +833,7 @@ fn kept(before: &SettingsState, after: &SettingsState, id: Uuid) -> Option<Vec<K
         if whole {
             for inner in fields.iter().filter(|field| field["schema_id"] == id) {
                 kept.push(Kept::as_it_was(FIELDS, inner.clone()));
+                kept.extend(lists::kept(&inner["list"], before, after));
                 left.push((inner["nested_schema_id"].clone(), true));
             }
         }

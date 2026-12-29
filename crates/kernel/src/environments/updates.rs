@@ -171,7 +171,7 @@ struct Source {
 }
 
 /// Refused if there is nothing to put in production. `ctx` is that one.
-async fn source(tx: &mut SystemTx, ctx: &Context, copy: Uuid) -> Result<Source> {
+async fn source(db: &Db, tx: &mut SystemTx, ctx: &Context, copy: Uuid) -> Result<Source> {
     let found: Option<(String, Option<Uuid>)> = sqlx::query_as(
         "SELECT name, version_id FROM system.tenants
          WHERE id = $1 AND production_id = $2 AND state = 'open'",
@@ -197,8 +197,8 @@ async fn source(tx: &mut SystemTx, ctx: &Context, copy: Uuid) -> Result<Source> 
         name,
         version,
         current,
-        before: versions::state(tx, current).await?,
-        after: versions::state(tx, version).await?,
+        before: versions::state(tx, db.settings(), current).await?,
+        after: versions::state(tx, db.settings(), version).await?,
     })
 }
 
@@ -272,7 +272,7 @@ pub(super) async fn preview(
     check_production(&db, ctx.tenant_id).await?;
     let mut company = db.begin(&ctx, Permission::Admin).await?;
     let mut system = db.begin_system(&ctx, Permission::Admin).await?;
-    let source = source(&mut system, &ctx, copy).await?;
+    let source = source(&db, &mut system, &ctx, copy).await?;
     let Source { before, after, .. } = &source;
     let mut used = used(&db, &mut system, &mut company, before, after).await?;
     let several = several(&db, &mut company, before, after).await?;
@@ -388,8 +388,8 @@ async fn prepare_copy(db: &Db, ctx: &Context, production: &Context) -> Result<Uu
             .bind(last)
             .fetch_one(tx.conn())
             .await?;
-    let before = versions::state(&mut tx, current).await?;
-    let after = versions::state(&mut tx, version).await?;
+    let before = versions::state(&mut tx, db.settings(), current).await?;
+    let after = versions::state(&mut tx, db.settings(), version).await?;
     check_several(db, &mut company, &before, &after).await?;
     drop(company);
     let id = Uuid::now_v7();
@@ -476,7 +476,7 @@ async fn prepare(
     if batches::opened(&mut system).await?.contains_key(&copy) {
         return Err(Error::conflict(Reason::BatchOpen));
     }
-    let source = source(&mut system, ctx, copy).await?;
+    let source = source(db, &mut system, ctx, copy).await?;
     let (last, number) = versions::last_and(&mut system, source.version).await?;
     if number != input.version {
         return Err(Error::conflict(Reason::VersionChanged));
@@ -767,8 +767,9 @@ impl Running {
         let database = db.options(&auth::address_of(db, self.tenant_id).await?)?;
         let versions = self.versions();
         let mut system = db.begin_system(&versions, Permission::Admin).await?;
-        let (known, before) = versions::files_up_to(&mut system, self.from_id).await?;
-        let after = versions::state(&mut system, self.version_id).await?;
+        let (known, before) =
+            versions::files_up_to(&mut system, db.settings(), self.from_id).await?;
+        let after = versions::state(&mut system, db.settings(), self.version_id).await?;
         let (_, number) = versions::last_and(&mut system, self.version_id).await?;
         let path = versions::path(&mut system, self.version_id).await?;
         drop(system);
@@ -955,8 +956,8 @@ impl Running {
         }
         let mut system = db.begin_system(&versions, Permission::Admin).await?;
         let path = versions::path(&mut system, self.version_id).await?;
-        let after = versions::state(&mut system, self.version_id).await?;
-        let before = versions::state(&mut system, self.from_id).await?;
+        let after = versions::state(&mut system, db.settings(), self.version_id).await?;
+        let before = versions::state(&mut system, db.settings(), self.from_id).await?;
         drop(system);
 
         let mut company = db.begin(&ctx, Permission::Admin).await?;

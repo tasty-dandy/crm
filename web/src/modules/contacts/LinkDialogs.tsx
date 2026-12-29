@@ -26,7 +26,7 @@ export function AccountPicker(props: {
       kind={ACCOUNTS}
       search={t.contacts.searchAccount}
       noMatch={t.contacts.noAccountFound}
-      choiceOf={(account) => ({ id: account.id, name: account.name, note: account.industry_id && industry(account.industry_id) })}
+      choiceOf={(account) => ({ id: account.id, name: account.name, note: account.industry && industry(account.industry) })}
     />
   );
 }

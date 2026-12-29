@@ -98,9 +98,8 @@ async fn a_value_stays_in_its_list(pool: PgPool) {
         (address("mobile"), "addresses_kind_fkey"),
         (address("a"), "addresses_kind_fkey"),
         (
-            "UPDATE accounts.accounts SET industry_id = '0195a2b4-0000-7000-8000-00000000000c'"
-                .to_owned(),
-            "accounts_industry_id_fkey",
+            "UPDATE accounts.accounts SET industry = 'c'".to_owned(),
+            "accounts_industry_fkey",
         ),
         (parent("c", "b"), "list_values_list_parent_id_fkey"),
         (parent("c", "c"), "is not a tree"),

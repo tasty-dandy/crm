@@ -32,7 +32,7 @@ async fn below(client: &Client, parent: Option<&str>) -> Vec<String> {
 }
 
 fn account(name: &str, industry: Option<&str>) -> Value {
-    json!({ "name": name, "status": "prospect", "industry_id": industry })
+    json!({ "name": name, "status": "prospect", "industry": industry })
 }
 
 #[sqlx::test(migrations = false)]
@@ -54,16 +54,16 @@ async fn a_tree_of_its_own(pool: PgPool) {
     let theirs = named("Bar", Some(&shops));
     assert_eq!(two.status("POST", INDUSTRIES, theirs).await, 422);
     assert_eq!(
-        two.status("POST", "/accounts", account("A", Some(&bars)))
+        two.status("POST", "/accounts", account("A", Some("bar")))
             .await,
         422
     );
 
     let order = format!("{INDUSTRIES}/order");
-    let swapped = json!({ "parent_id": null, "industries": [builders, shops] });
+    let swapped = json!({ "parent_id": null, "values": [builders, shops] });
     one.ok("PUT", &order, swapped).await;
     assert_eq!(below(&one, None).await, ["Bâtiment", "Commerce"]);
-    let stale = json!({ "parent_id": null, "industries": [builders, bars] });
+    let stale = json!({ "parent_id": null, "values": [builders, bars] });
     assert_eq!(one.status("PUT", &order, stale).await, 409);
 
     // Moved with what is below it, but never into itself.
@@ -98,18 +98,16 @@ async fn accounts_have_an_industry(pool: PgPool) {
     let bars = add(&client, "Bar", Some(&shops)).await;
     let other = add(&client, "Bâtiment", None).await;
     let kept = client
-        .ok("POST", "/accounts", account("A", Some(&bars)))
+        .ok("POST", "/accounts", account("A", Some("bar")))
         .await;
     client
-        .ok("POST", "/accounts", account("B", Some(&shops)))
+        .ok("POST", "/accounts", account("B", Some("commerce")))
         .await;
     client.create("C", None).await;
 
     // A whole branch at once.
-    for (industry, total) in [(&shops, 2), (&bars, 1), (&other, 0)] {
-        let found = client
-            .get(&format!("/accounts?industry_id={industry}"))
-            .await;
+    for (industry, total) in [("commerce", 2), ("bar", 1), ("batiment", 0)] {
+        let found = client.get(&format!("/accounts?industry={industry}")).await;
         assert_eq!(found.1["total"], total);
     }
 
@@ -123,19 +121,19 @@ async fn accounts_have_an_industry(pool: PgPool) {
     client
         .ok("POST", &format!("{}/archive", path(&shops)), Value::Null)
         .await;
-    for industry in [&shops, &bars] {
+    for industry in ["commerce", "bar"] {
         let refused = account("D", Some(industry));
         assert_eq!(client.status("POST", "/accounts", refused).await, 422);
     }
     let under = named("Hôtel", Some(&bars));
     assert_eq!(client.status("POST", INDUSTRIES, under).await, 422);
     let saved = format!("/accounts/{}", kept["id"].as_str().unwrap());
-    let renamed = json!({ "version": 1, "account": account("A2", Some(&bars)) });
+    let renamed = json!({ "version": 1, "account": account("A2", Some("bar")) });
     client.ok("PUT", &saved, renamed).await;
     client
         .ok("POST", &format!("{}/restore", path(&shops)), Value::Null)
         .await;
     client
-        .ok("POST", "/accounts", account("D", Some(&bars)))
+        .ok("POST", "/accounts", account("D", Some("bar")))
         .await;
 }

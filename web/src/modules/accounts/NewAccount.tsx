@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
 import type { ExtendedAccount } from "../../api/types/ExtendedAccount.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { Status } from "../../api/types/Status.ts";
 import { useTenant } from "../../core/tenant.ts";
 import {
@@ -51,7 +51,7 @@ export function NewAccount() {
   );
 }
 
-function Form({ schemas }: { schemas: SchemaDetail[] }) {
+function Form({ schemas }: { schemas: ExtendedSchema[] }) {
   const { tenant, user, api, path } = useTenant();
   const [name, setName] = useState("");
   const [status, setStatus] = useState<Status>("prospect");
@@ -82,7 +82,7 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
           registration_number: null,
           vat_number: null,
           website: null,
-          industry_id: null,
+          industry: null,
           parent_id: null,
           extended: valuesOf(required, extended, schemas),
         });

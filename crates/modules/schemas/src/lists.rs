@@ -1,14 +1,881 @@
-//! The lists of values: all in the same table, each value with the key of its
-//! list.
+//! The lists of values, all in the same tables: what an address is used for,
+//! the industries, and those that each tenant makes for its own properties.
+//! Records hold the key of a value, which never changes.
+//!
+//! The values of some lists can be parts of others. Archiving one withdraws
+//! everything below it from the choices, and the records that have it keep it.
+//!
+//! A module that wants a list adds it to `schemas.lists` in a migration, with
+//! its first values, declares its [`ValueList`] with its events
+//! ([`value_events!`](crate::value_events)) and its [`ValueList::object`], nests
+//! its routes, and calls [`ValueList::check`] before using a value. The column
+//! that holds the key has a foreign key like the one of `accounts.addresses`:
+//! this is how a value is known to be used.
 
-use crm_kernel::SettingsState;
+use std::collections::HashMap;
+
+use axum::extract::{FromRequestParts, State};
+use axum::http::StatusCode;
+use axum::http::request::Parts;
+use axum::routing::{get, post, put};
+use axum::{Extension, Router};
+use chrono::{DateTime, Utc};
+use crm_kernel::culture::{self, Labels, Names};
+use crm_kernel::events::{Column, EventType, ListKey, ObjectType};
+use crm_kernel::http::{Json, Path};
+use crm_kernel::{
+    Context, Db, Error, Held, Kept, Permission, Reason as Common, Removal, Result, SettingsState,
+    TenantTx, events, quoted,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sqlx::AssertSqlSafe;
+use sqlx::types::Json as Jsonb;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::model::{ListInput, is_key};
+use crate::{Reason, WRITE, objects};
 
 /// Full name of the table of the values.
 pub const VALUES: &str = "schemas.list_values";
+/// That of the lists.
+pub const LISTS: &str = "schemas.lists";
+
+/// Beyond, nobody finds their way in the tree.
+const MAX_LEVELS: usize = 5;
+
+/// The events of the values of a list, in the order of [`What`]. Made by
+/// [`value_events!`](crate::value_events).
+pub type ValueEvents = [EventType; 6];
+
+/// The events of a [`ValueList`] that is not a tree, from the name of its values:
+/// `value_events!("address_type")`.
+#[macro_export]
+macro_rules! value_events {
+    ($object:literal) => {{
+        use crm_kernel::events::{EventType, names};
+        [
+            EventType::declared(concat!($object, ".added"), names::CREATED, &[]),
+            EventType::declared(concat!($object, ".renamed"), names::RENAMED, &[]),
+            EventType::declared(concat!($object, ".reordered"), names::REORDERED, &[]),
+            EventType::declared(concat!($object, ".archived"), names::ARCHIVED, &[]),
+            EventType::declared(concat!($object, ".restored"), names::RESTORED, &[]),
+            EventType::declared(concat!($object, ".deleted"), names::DELETED, &[]),
+        ]
+    }};
+}
+
+#[derive(Clone, Copy)]
+enum What {
+    Added,
+    Updated,
+    Reordered,
+    Archived,
+    Restored,
+    Deleted,
+}
+
+/// A list that comes with a module. Only administrators change it.
+pub struct ValueList {
+    /// Its key in `schemas.lists`, e.g. `accounts.address_types`.
+    pub list: &'static str,
+    /// Column of the records that holds the key of a value.
+    pub column: &'static str,
+    /// What has a value cannot be without one: there is always one to choose.
+    pub never_empty: bool,
+    /// In the order: added, updated, reordered, archived, restored, deleted.
+    pub events: ValueEvents,
+    /// Needed to read the list.
+    pub read: Permission,
+}
+
+/// A value among those that can be chosen.
+#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
+pub struct ListValue {
+    id: Uuid,
+    /// What the records have. Never changes, whatever its name.
+    key: String,
+    #[sqlx(json)]
+    labels: Labels,
+    /// The one it is a part of.
+    parent_id: Option<Uuid>,
+    /// Among those of the same parent.
+    position: i32,
+    archived_at: Option<DateTime<Utc>>,
+}
+
+/// The same for whoever changes the list.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct ListValueDetail {
+    #[serde(flatten)]
+    value: ListValue,
+    /// Something has it: it can only be archived.
+    used: bool,
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ListValueInput {
+    /// Made from its name by default.
+    #[ts(optional)]
+    key: Option<String>,
+    labels: Labels,
+    #[ts(optional = nullable)]
+    parent_id: Option<Uuid>,
+}
+
+/// What may change once it exists: its key may not.
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ListValueUpdate {
+    labels: Labels,
+    #[ts(optional = nullable)]
+    parent_id: Option<Uuid>,
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "ListValueOrder")]
+pub struct Order {
+    #[ts(optional = nullable)]
+    parent_id: Option<Uuid>,
+    /// All its active values, in the order wanted.
+    values: Vec<Uuid>,
+}
+
+/// A list with its values, archived ones included.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "ValueList")]
+pub struct ListView {
+    key: String,
+    labels: Labels,
+    /// Its values can be parts of others.
+    tree: bool,
+    /// The tenant made it.
+    own: bool,
+    /// Those of a same parent are in order.
+    values: Vec<ListValue>,
+    /// Those deleted since, for the history.
+    former: Vec<FormerValue>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct FormerValue {
+    key: String,
+    labels: Labels,
+}
+
+const KEY: Column = Column {
+    key: "key",
+    names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+};
+const LABELS: Column = Column {
+    key: "labels",
+    names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+};
+const POSITION: Column = Column {
+    key: "position",
+    names: Names::new("Rang", "Position", "Posición", "Position", "Posizione"),
+};
+
+/// What events tell of a value.
+const FIELDS: &[Column] = &[KEY, LABELS, POSITION];
+
+/// The same when it can be a part of another.
+pub(crate) const OWN_FIELDS: &[Column] = &[
+    KEY,
+    LABELS,
+    Column {
+        key: "list",
+        names: Names::new(
+            "Liste de valeurs",
+            "List of values",
+            "Lista de valores",
+            "Werteliste",
+            "Elenco di valori",
+        ),
+    },
+    Column {
+        key: "parent_id",
+        names: Names::new(
+            "Fait partie de",
+            "Part of",
+            "Forma parte de",
+            "Teil von",
+            "Fa parte di",
+        ),
+    },
+    POSITION,
+];
+
+impl ValueList {
+    /// What its events are about. `name` starts their names.
+    pub const fn object(&'static self, name: &'static str, names: Names) -> ObjectType {
+        ObjectType {
+            name,
+            names,
+            table: VALUES,
+            list: Some(ListKey::Of(self.list)),
+            id: "id",
+            title: &["labels"],
+            links: &[],
+            fields: FIELDS,
+            archivable: true,
+            parts: &[],
+            properties: None,
+            events: &self.events,
+        }
+    }
+
+    pub fn routes(&'static self) -> Router<Db> {
+        routes().layer(Extension(self))
+    }
+
+    /// The values that go away with a change of the settings. `used` and
+    /// `erase` are about the records of the module that have one: a query that
+    /// counts them, and what takes it away from them, from the key in SQL.
+    pub fn removals(
+        &self,
+        held: Held,
+        used: impl Fn(&str) -> String,
+        erase: impl Fn(&str) -> String,
+        before: &SettingsState,
+        after: &SettingsState,
+    ) -> Vec<Removal> {
+        let gone = gone(self.list, before, after).into_iter();
+        gone.filter_map(|(row, kept)| {
+            let key = quoted(row["key"].as_str()?);
+            let removal = Removal::new(&row, held)?.used(used(&key));
+            let removal = removal.erase(erase(&key));
+            Some(match kept {
+                Some(rows) => removal.keeping(rows),
+                None => removal,
+            })
+        })
+        .collect()
+    }
+
+    /// Checks that something can get this value, which cannot go until the end
+    /// of the transaction. `current` is the one it has: accepted even archived.
+    pub async fn check(&self, tx: &mut TenantTx, key: &str, current: Option<&str>) -> Result<()> {
+        // Those who change the list wait.
+        sqlx::query("SELECT FROM schemas.lists WHERE key = $1 FOR SHARE")
+            .bind(self.list)
+            .execute(tx.conn())
+            .await?;
+        let archived: Option<bool> = sqlx::query_scalar(
+            "WITH RECURSIVE path AS (
+                 SELECT id, parent_id, archived_at FROM schemas.list_values
+                 WHERE list = $1 AND key = $2
+                 UNION
+                 SELECT v.id, v.parent_id, v.archived_at
+                 FROM schemas.list_values v JOIN path p ON v.id = p.parent_id
+             ) SELECT bool_or(archived_at IS NOT NULL) FROM path",
+        )
+        .bind(self.list)
+        .bind(key)
+        .fetch_one(tx.conn())
+        .await?;
+        match archived {
+            Some(false) => Ok(()),
+            Some(true) if current == Some(key) => Ok(()),
+            Some(true) => Err(Error::invalid(Reason::ValueArchived).on(self.column)),
+            None => Err(Error::invalid(Reason::UnknownValue).on(self.column)),
+        }
+    }
+
+    /// Place of each value in the list, by key.
+    pub async fn positions(&self, tx: &mut TenantTx) -> Result<HashMap<String, i32>> {
+        let rows: Vec<(String, i32)> =
+            sqlx::query_as("SELECT key, position FROM schemas.list_values WHERE list = $1")
+                .bind(self.list)
+                .fetch_all(tx.conn())
+                .await?;
+        Ok(rows.into_iter().collect())
+    }
+}
 
 /// The values of a list among the settings.
-pub fn values_of(state: &SettingsState, list: &str) -> Vec<Value> {
+fn values_of<'a>(state: &'a SettingsState, list: &str) -> Vec<&'a Value> {
     let values = state.get(VALUES).into_iter().flatten();
-    values.filter(|row| row["list"] == list).cloned().collect()
+    values.filter(|row| row["list"] == list).collect()
+}
+
+/// The list with this key, if it goes away: what has it needs it to stay.
+pub fn kept(key: &Value, before: &SettingsState, after: &SettingsState) -> Option<Kept> {
+    let find = |state: &'_ SettingsState| {
+        let mut lists = state.get(LISTS).into_iter().flatten();
+        lists.find(|row| row["key"] == *key).cloned()
+    };
+    let list = find(before).filter(|_| find(after).is_none())?;
+    Some(Kept::as_it_was(LISTS, list))
+}
+
+/// The values that a list loses with a change of the settings, each one with
+/// what it needs to stay, if it can. A new one with the same key takes over from
+/// it.
+pub fn gone(
+    list: &str,
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Vec<(Value, Option<Vec<Kept>>)> {
+    let (old, new) = (values_of(before, list), values_of(after, list));
+    let has = |rows: &[&Value], column: &str, row: &Value| {
+        rows.iter().any(|other| other[column] == row[column])
+    };
+    let lost = old.iter().filter(|row| !has(&new, "key", row));
+    lost.map(|&row| {
+        // With those it is a part of, up to one that stays.
+        let mut kept = Vec::new();
+        let mut free = true;
+        let mut next = Some(row);
+        while let Some(row) = next.take_if(|_| kept.len() < old.len()) {
+            if !has(&new, "id", row) {
+                next = old
+                    .iter()
+                    .copied()
+                    .find(|other| other["id"] == row["parent_id"]);
+                free &= !has(&new, "key", row);
+                kept.push(Kept::archived(VALUES, row.clone()));
+            }
+        }
+        kept.extend(self::kept(&row["list"], before, after));
+        (row.clone(), free.then_some(kept))
+    })
+    .collect()
+}
+
+/// The list that a request is about: one of a module, or one of the tenant,
+/// whose key is in the address.
+struct Asked {
+    key: String,
+    module: Option<&'static ValueList>,
+}
+
+#[derive(Deserialize)]
+struct OfList {
+    list: String,
+}
+
+#[derive(Deserialize)]
+struct One {
+    id: Uuid,
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Asked {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self> {
+        if let Some(&list) = parts.extensions.get::<&'static ValueList>() {
+            return Ok(Self {
+                key: list.list.to_owned(),
+                module: Some(list),
+            });
+        }
+        let Path(OfList { list }) = Path::from_request_parts(parts, state).await?;
+        Ok(Self {
+            key: list,
+            module: None,
+        })
+    }
+}
+
+impl Asked {
+    async fn begin(&self, db: &Db, ctx: &Context, needed: Permission) -> Result<TenantTx> {
+        let mut tx = db.begin(ctx, needed).await?;
+        // Those of the modules have their own address, and their own rights.
+        let query = "SELECT EXISTS (SELECT FROM schemas.lists
+                                    WHERE key = $1 AND (module IS NOT NULL) = $2)";
+        let exists: bool = sqlx::query_scalar(query)
+            .bind(&self.key)
+            .bind(self.module.is_some())
+            .fetch_one(tx.conn())
+            .await?;
+        exists.then_some(tx).ok_or(Error::NotFound)
+    }
+
+    async fn read(&self, db: &Db, ctx: &Context) -> Result<TenantTx> {
+        let needed = self.module.map_or(Permission::Member, |list| list.read);
+        self.begin(db, ctx, needed).await
+    }
+
+    /// For a change: nobody else changes the list, nor chooses one of its
+    /// values for a record of a module, until the end of the transaction.
+    async fn write(&self, db: &Db, ctx: &Context) -> Result<(TenantTx, Tree)> {
+        let needed = self.module.map_or(WRITE, |_| Permission::Admin);
+        let mut tx = self.begin(db, ctx, needed).await?;
+        let tree = sqlx::query_scalar("SELECT tree FROM schemas.lists WHERE key = $1 FOR UPDATE")
+            .bind(&self.key)
+            .fetch_one(tx.conn())
+            .await?;
+        let values = values(&mut tx, &self.key).await?;
+        Ok((tx, Tree { tree, values }))
+    }
+
+    /// Ends a change, and answers with the list as it became.
+    async fn done(
+        &self,
+        mut tx: TenantTx,
+        what: What,
+        id: Uuid,
+    ) -> Result<Json<Vec<ListValueDetail>>> {
+        let events = self
+            .module
+            .map_or(&objects::VALUE_EVENTS, |list| &list.events);
+        events::record(&mut tx, events[what as usize], id).await?;
+        let values = details(&mut tx, &self.key).await?;
+        tx.commit().await?;
+        Ok(Json(values))
+    }
+
+    fn check_not_last(&self, all: &Tree, id: Uuid) -> Result<()> {
+        let mut others = all.values.iter();
+        if self.module.is_some_and(|list| list.never_empty)
+            && !others.any(|value| value.archived_at.is_none() && value.id != id)
+        {
+            return Err(Error::conflict(Reason::LastValue));
+        }
+        Ok(())
+    }
+}
+
+fn routes() -> Router<Db> {
+    Router::new()
+        .route("/", get(list).post(add))
+        .route("/uses", get(uses))
+        .route("/order", put(reorder))
+        .route("/{id}", put(update).delete(delete))
+        .route("/{id}/archive", post(archive))
+        .route("/{id}/restore", post(restore))
+}
+
+/// For all the lists, and for the values of those of the tenant.
+pub fn own_routes() -> Router<Db> {
+    Router::new()
+        .route("/", get(all))
+        .nest("/{list}/values", routes())
+}
+
+const COLUMNS: &str = "id, key, labels, parent_id, position, archived_at";
+
+/// Those of a same parent are in order.
+async fn values(tx: &mut TenantTx, list: &str) -> Result<Vec<ListValue>> {
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM schemas.list_values WHERE list = $1 ORDER BY position, id"
+    )))
+    .bind(list)
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+/// How many times each value of a list is chosen, by key: in all the records
+/// of all the modules, native columns and custom properties alike.
+async fn used(tx: &mut TenantTx, list: &str) -> Result<HashMap<String, i64>> {
+    let holders: Vec<(String, String)> = sqlx::query_as("SELECT * FROM schemas.holders($1)")
+        .bind(list)
+        .fetch_all(tx.conn())
+        .await?;
+    if holders.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let held: Vec<_> = holders
+        .iter()
+        .map(|(table, column)| format!("SELECT {column} AS key FROM {table}"))
+        .collect();
+    // These names come from the catalogue of the database, already quoted.
+    let counts: Vec<(String, i64)> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT key, count(*) FROM ({}) held WHERE key IS NOT NULL GROUP BY key",
+        held.join(" UNION ALL ")
+    )))
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(counts.into_iter().collect())
+}
+
+async fn details(tx: &mut TenantTx, list: &str) -> Result<Vec<ListValueDetail>> {
+    let used = used(tx, list).await?;
+    let values = values(tx, list).await?.into_iter();
+    let details = values.map(|value| ListValueDetail {
+        used: used.contains_key(&value.key),
+        value,
+    });
+    Ok(details.collect())
+}
+
+/// The values of a list, before a change.
+struct Tree {
+    tree: bool,
+    values: Vec<ListValue>,
+}
+
+impl Tree {
+    fn find(&self, id: Uuid) -> Result<&ListValue> {
+        let mut values = self.values.iter();
+        values.find(|value| value.id == id).ok_or(Error::NotFound)
+    }
+
+    fn children(&self, parent_id: Option<Uuid>) -> impl Iterator<Item = &ListValue> {
+        let values = self.values.iter();
+        values.filter(move |value| value.parent_id == parent_id)
+    }
+
+    /// The value, then the one it is a part of, and so on.
+    fn path(&self, id: Uuid) -> Vec<&ListValue> {
+        let mut path = Vec::new();
+        let mut next = Some(id);
+        while let Some(value) = next.and_then(|id| self.find(id).ok()) {
+            path.push(value);
+            next = value.parent_id;
+        }
+        path
+    }
+
+    /// Number of levels from this value down.
+    fn height(&self, id: Uuid) -> usize {
+        let below = self.children(Some(id));
+        1 + below.map(|child| self.height(child.id)).max().unwrap_or(0)
+    }
+
+    /// Checks that something can be put under this parent: a new value, or one
+    /// with everything below it.
+    fn check_parent(&self, parent_id: Option<Uuid>, moved: Option<Uuid>) -> Result<()> {
+        let Some(parent_id) = parent_id else {
+            return Ok(());
+        };
+        let refuse = |reason| Err(Error::invalid(reason).on("parent_id"));
+        let path = self.path(parent_id);
+        if path.is_empty() || !self.tree {
+            return refuse(Reason::UnknownValue);
+        }
+        if path.iter().any(|value| Some(value.id) == moved) {
+            return refuse(Reason::ValueInItself);
+        }
+        if path.iter().any(|value| value.archived_at.is_some()) {
+            return refuse(Reason::ValueArchived);
+        }
+        if path.len() + moved.map_or(1, |id| self.height(id)) > MAX_LEVELS {
+            return refuse(Reason::TooManyLevels { max: MAX_LEVELS });
+        }
+        Ok(())
+    }
+
+    /// Where to add something under this parent: at the end.
+    fn end_of(&self, parent_id: Option<Uuid>) -> i32 {
+        let positions = self.children(parent_id).map(|value| value.position + 1);
+        positions.max().unwrap_or(0)
+    }
+}
+
+/// Within the same parent, one name is one value. "Other" can be in several.
+async fn check_labels(
+    tx: &mut TenantTx,
+    list: &str,
+    labels: &Labels,
+    parent_id: Option<Uuid>,
+    except: Option<Uuid>,
+) -> Result<()> {
+    let taken: Option<(String, String, bool)> = sqlx::query_as(
+        "SELECT language, theirs.value, archived_at IS NOT NULL
+         FROM schemas.list_values, jsonb_each_text(labels) theirs (language, value)
+         JOIN jsonb_each_text($3) ours (language, value) USING (language)
+         WHERE id IS DISTINCT FROM $1 AND list = $4 AND parent_id IS NOT DISTINCT FROM $2
+             AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
+         LIMIT 1",
+    )
+    .bind(except)
+    .bind(parent_id)
+    .bind(Jsonb(labels))
+    .bind(list)
+    .fetch_optional(tx.conn())
+    .await?;
+    match taken {
+        None => Ok(()),
+        Some((language, name, archived)) => {
+            let reason = Reason::ValueExists { name, archived };
+            Err(Error::conflict(reason).on(format!("labels.{language}")))
+        }
+    }
+}
+
+/// Every list, of the modules and of the tenant. The forms need their names,
+/// and the history those of the values that are gone.
+async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ListView>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let lists: Vec<(String, Jsonb<Labels>, bool, bool)> = sqlx::query_as(
+        "SELECT key, labels, tree, module IS NULL FROM schemas.lists ORDER BY module, key",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let mut values: HashMap<String, Vec<ListValue>> = HashMap::new();
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        list: String,
+        #[sqlx(flatten)]
+        value: ListValue,
+    }
+    let rows: Vec<Row> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT list, {COLUMNS} FROM schemas.list_values ORDER BY position, id"
+    )))
+    .fetch_all(tx.conn())
+    .await?;
+    for Row { list, value } in rows {
+        values.entry(list).or_default().push(value);
+    }
+    let mut former: HashMap<String, Vec<FormerValue>> = HashMap::new();
+    let rows: Vec<(String, String, Jsonb<Labels>)> = sqlx::query_as(
+        "SELECT DISTINCT ON (h.data ->> 'list', h.data ->> 'key')
+                h.data ->> 'list', h.data ->> 'key', h.data -> 'labels'
+         FROM schemas.list_values_history h
+         WHERE NOT EXISTS (SELECT FROM schemas.list_values v
+                           WHERE v.list = h.data ->> 'list' AND v.key = h.data ->> 'key')
+         ORDER BY h.data ->> 'list', h.data ->> 'key', h.tracking_id DESC",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    for (list, key, Jsonb(labels)) in rows {
+        let value = FormerValue { key, labels };
+        former.entry(list).or_default().push(value);
+    }
+    let lists = lists
+        .into_iter()
+        .map(|(key, Jsonb(labels), tree, own)| ListView {
+            values: values.remove(&key).unwrap_or_default(),
+            former: former.remove(&key).unwrap_or_default(),
+            key,
+            labels,
+            tree,
+            own,
+        });
+    Ok(Json(lists.collect()))
+}
+
+/// Makes a list for a property. Returns its key.
+pub async fn create(tx: &mut TenantTx, input: ListInput) -> Result<String> {
+    let language = culture::reference(tx).await?.language();
+    let labels = input.labels.validated("new_list.labels", language)?;
+    let taken: Option<(String, String)> = sqlx::query_as(
+        "SELECT language, theirs.value
+         FROM schemas.lists, jsonb_each_text(labels) theirs (language, value)
+         JOIN jsonb_each_text($1) ours (language, value) USING (language)
+         WHERE schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
+         LIMIT 1",
+    )
+    .bind(Jsonb(&labels))
+    .fetch_optional(tx.conn())
+    .await?;
+    if let Some((language, name)) = taken {
+        let error = Error::conflict(Reason::ListExists { name });
+        return Err(error.on(format!("new_list.labels.{language}")));
+    }
+    let id = Uuid::now_v7();
+    let key = sqlx::query_scalar(
+        "INSERT INTO schemas.lists (id, key, labels, tree)
+         VALUES ($1, schemas.new_list_key($2), $3, $4) RETURNING key",
+    )
+    .bind(id)
+    .bind(labels.get(language))
+    .bind(Jsonb(&labels))
+    .bind(input.tree)
+    .fetch_one(tx.conn())
+    .await?;
+    events::record(tx, objects::LIST_CREATED, id).await?;
+    Ok(key)
+}
+
+async fn list(
+    State(db): State<Db>,
+    ctx: Context,
+    list: Asked,
+) -> Result<Json<Vec<ListValueDetail>>> {
+    let mut tx = list.read(&db, &ctx).await?;
+    Ok(Json(details(&mut tx, &list.key).await?))
+}
+
+/// How many times each value is chosen, by id.
+async fn uses(State(db): State<Db>, ctx: Context, list: Asked) -> Result<Json<HashMap<Uuid, i64>>> {
+    let mut tx = list.read(&db, &ctx).await?;
+    let mut used = used(&mut tx, &list.key).await?;
+    let values = values(&mut tx, &list.key).await?.into_iter();
+    let counts = values.filter_map(|value| Some((value.id, used.remove(&value.key)?)));
+    Ok(Json(counts.collect()))
+}
+
+async fn add(
+    State(db): State<Db>,
+    ctx: Context,
+    list: Asked,
+    Json(input): Json<ListValueInput>,
+) -> Result<(StatusCode, Json<Vec<ListValueDetail>>)> {
+    let (mut tx, tree) = list.write(&db, &ctx).await?;
+    let language = culture::reference(&mut tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    tree.check_parent(input.parent_id, None)?;
+    check_labels(&mut tx, &list.key, &labels, input.parent_id, None).await?;
+    if let Some(key) = &input.key {
+        if !is_key(key) {
+            return Err(Error::invalid(Reason::ValueKeyFormat).on("key"));
+        }
+        if tree.values.iter().any(|value| value.key == *key) {
+            let key = key.clone();
+            return Err(Error::conflict(Reason::KeyTaken { key }).on("key"));
+        }
+    }
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO schemas.list_values (id, list, key, parent_id, labels, position)
+         VALUES ($1, $2, COALESCE($3, schemas.new_key($2, $4)), $5, $6, $7)",
+    )
+    .bind(id)
+    .bind(&list.key)
+    .bind(&input.key)
+    .bind(labels.get(language))
+    .bind(input.parent_id)
+    .bind(Jsonb(&labels))
+    .bind(tree.end_of(input.parent_id))
+    .execute(tx.conn())
+    .await?;
+    let values = list.done(tx, What::Added, id).await?;
+    Ok((StatusCode::CREATED, values))
+}
+
+/// Renames a value, or moves it elsewhere with everything below it.
+async fn update(
+    State(db): State<Db>,
+    ctx: Context,
+    list: Asked,
+    Path(One { id }): Path<One>,
+    Json(input): Json<ListValueUpdate>,
+) -> Result<Json<Vec<ListValueDetail>>> {
+    let (mut tx, tree) = list.write(&db, &ctx).await?;
+    let language = culture::reference(&mut tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    let before = tree.find(id)?;
+    let mut position = before.position;
+    if input.parent_id != before.parent_id {
+        tree.check_parent(input.parent_id, Some(id))?;
+        position = tree.end_of(input.parent_id);
+    }
+    check_labels(&mut tx, &list.key, &labels, input.parent_id, Some(id)).await?;
+    sqlx::query(
+        "UPDATE schemas.list_values SET parent_id = $2, labels = $3, position = $4 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(input.parent_id)
+    .bind(Jsonb(labels))
+    .bind(position)
+    .execute(tx.conn())
+    .await?;
+    list.done(tx, What::Updated, id).await
+}
+
+/// Puts the active values of a parent in the given order.
+async fn reorder(
+    State(db): State<Db>,
+    ctx: Context,
+    list: Asked,
+    Json(order): Json<Order>,
+) -> Result<Json<Vec<ListValueDetail>>> {
+    let (mut tx, tree) = list.write(&db, &ctx).await?;
+    let siblings = tree.children(order.parent_id);
+    let active = siblings.filter(|value| value.archived_at.is_none());
+    let mut expected: Vec<Uuid> = active.map(|value| value.id).collect();
+    let mut given = order.values.clone();
+    expected.sort();
+    given.sort();
+    if given != expected {
+        return Err(Error::conflict(Common::ListChanged));
+    }
+    let Some(first) = order.values.first() else {
+        return Ok(Json(details(&mut tx, &list.key).await?));
+    };
+    sqlx::query(
+        "UPDATE schemas.list_values v SET position = o.position::int - 1
+         FROM unnest($1::uuid[]) WITH ORDINALITY o (id, position)
+         WHERE v.id = o.id AND v.position <> o.position - 1",
+    )
+    .bind(&order.values)
+    .execute(tx.conn())
+    .await?;
+    list.done(tx, What::Reordered, *first).await
+}
+
+/// Deletes a value that nothing has, with nothing below it.
+async fn delete(
+    State(db): State<Db>,
+    ctx: Context,
+    list: Asked,
+    Path(One { id }): Path<One>,
+) -> Result<Json<Vec<ListValueDetail>>> {
+    let (mut tx, tree) = list.write(&db, &ctx).await?;
+    let value = tree.find(id)?;
+    if used(&mut tx, &list.key).await?.contains_key(&value.key) {
+        return Err(Error::conflict(Reason::ValueUsed));
+    }
+    if tree.children(Some(id)).next().is_some() {
+        return Err(Error::conflict(Reason::ValueNotEmpty));
+    }
+    list.check_not_last(&tree, id)?;
+    sqlx::query("DELETE FROM schemas.list_values WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await
+        // Chosen for a property meanwhile.
+        .map_err(|error| match error.as_database_error() {
+            Some(cause) if cause.is_foreign_key_violation() => Error::conflict(Reason::ValueUsed),
+            _ => error.into(),
+        })?;
+    list.done(tx, What::Deleted, id).await
+}
+
+async fn archive(
+    db: State<Db>,
+    ctx: Context,
+    list: Asked,
+    id: Path<One>,
+) -> Result<Json<Vec<ListValueDetail>>> {
+    set_archived(db, ctx, list, id, true).await
+}
+
+async fn restore(
+    db: State<Db>,
+    ctx: Context,
+    list: Asked,
+    id: Path<One>,
+) -> Result<Json<Vec<ListValueDetail>>> {
+    set_archived(db, ctx, list, id, false).await
+}
+
+async fn set_archived(
+    State(db): State<Db>,
+    ctx: Context,
+    list: Asked,
+    Path(One { id }): Path<One>,
+    archived: bool,
+) -> Result<Json<Vec<ListValueDetail>>> {
+    let (mut tx, tree) = list.write(&db, &ctx).await?;
+    if tree.find(id)?.archived_at.is_some() == archived {
+        return Ok(Json(details(&mut tx, &list.key).await?));
+    }
+    if archived {
+        list.check_not_last(&tree, id)?;
+    }
+    sqlx::query(
+        "UPDATE schemas.list_values SET archived_at = CASE WHEN $2 THEN now() END WHERE id = $1",
+    )
+    .bind(id)
+    .bind(archived)
+    .execute(tx.conn())
+    .await?;
+    let what = if archived {
+        What::Archived
+    } else {
+        What::Restored
+    };
+    list.done(tx, what, id).await
 }

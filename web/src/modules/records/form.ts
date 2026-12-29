@@ -1,5 +1,5 @@
 import type { Field } from "../../api/types/Field.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, draftsOf, valuesOf } from "../schemas/values.ts";
 import { same } from "./changes.ts";
 import { type AnyRecord, keysOf, type RecordKind } from "./kind.ts";
@@ -11,7 +11,7 @@ export function draftOf<Key extends string>(
   kind: RecordKind<Key>,
   record: AnyRecord,
   fields: Field[],
-  schemas: SchemaDetail[],
+  schemas: ExtendedSchema[],
 ): RecordDraft<Key> {
   const values = record as unknown as Record<Key, string | null>;
   const own = Object.fromEntries(keysOf(kind).map((key) => [key, values[key] ?? ""]));
@@ -26,7 +26,7 @@ export function inputOf<Key extends string>(
   kind: RecordKind<Key>,
   draft: RecordDraft<Key>,
   fields: Field[],
-  schemas: SchemaDetail[],
+  schemas: ExtendedSchema[],
 ) {
   const own = Object.fromEntries(
     keysOf(kind).map((key) => [key, draft[key] || (kind.required.includes(key) ? "" : null)]),

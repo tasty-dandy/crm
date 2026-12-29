@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { useParams } from "react-router";
 import { isRefused } from "../../api/error.ts";
 import type { Event } from "../../api/types/Event.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import {
@@ -97,7 +97,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
   children,
   initial,
   schemas,
-}: Props<Key, Detail> & { initial: Detail; schemas: SchemaDetail[] }) {
+}: Props<Key, Detail> & { initial: Detail; schemas: ExtendedSchema[] }) {
   const { tenant, api, path } = useTenant();
   const { id } = initial;
   const fields = propertiesOf(kind, schemas);

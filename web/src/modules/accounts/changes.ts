@@ -19,7 +19,7 @@ export function ownWords({ member, industry }: Pick<Names, "member" | "industry"
   return (key: AccountField, value: JsonValue) => {
     if (key === "status") return t.accounts.statuses[value as Status];
     if (key === "assigned_user_id") return member(String(value));
-    if (key === "industry_id") return industry(String(value));
+    if (key === "industry") return industry(String(value));
     return undefined;
   };
 }

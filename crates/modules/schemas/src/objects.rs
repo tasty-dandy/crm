@@ -1,8 +1,12 @@
 //! What the events of this module are about.
 
 use crm_kernel::culture::Names;
-use crm_kernel::events::names::{ARCHIVED, CREATED, DELETED, RENAMED, RESTORED};
-use crm_kernel::events::{Column, ObjectType, Part};
+use crm_kernel::events::names::{
+    ARCHIVED, CREATED, DELETED, RENAMED, REORDERED, RESTORED, UPDATED,
+};
+use crm_kernel::events::{Column, EventType, ListKey, ObjectType, Part};
+
+use crate::lists::{LISTS, OWN_FIELDS, VALUES, ValueEvents};
 
 crm_kernel::declare_events! { EVENTS:
     SCHEMA_CREATED = "schema.created", CREATED;
@@ -18,7 +22,84 @@ crm_kernel::declare_events! { EVENTS:
     FIELDS_REORDERED = "schema.fields_reordered", Names::new("Changement d'ordre des propriétés", "Properties reordered", "Propiedades reordenadas", "Eigenschaften neu geordnet", "Proprietà riordinate");
 }
 
-pub static OBJECTS: [ObjectType; 1] = [ObjectType {
+crm_kernel::declare_events! { LIST_EVENTS:
+    LIST_CREATED = "list.created", CREATED;
+}
+
+/// Of the values of the lists that the tenant made.
+pub static VALUE_EVENTS: ValueEvents = [
+    EventType::declared("list_value.added", CREATED, &[]),
+    EventType::declared("list_value.updated", UPDATED, &[]),
+    EventType::declared("list_value.reordered", REORDERED, &[]),
+    EventType::declared("list_value.archived", ARCHIVED, &[]),
+    EventType::declared("list_value.restored", RESTORED, &[]),
+    EventType::declared("list_value.deleted", DELETED, &[]),
+];
+
+pub static OBJECTS: [ObjectType; 3] = [SCHEMA, LIST, VALUE];
+
+const LIST: ObjectType = ObjectType {
+    name: "list",
+    names: Names::new(
+        "Liste de valeurs",
+        "List of values",
+        "Lista de valores",
+        "Werteliste",
+        "Elenco di valori",
+    ),
+    table: LISTS,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "key",
+            names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+        },
+        Column {
+            key: "labels",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+        Column {
+            key: "tree",
+            names: Names::new(
+                "Hiérarchie",
+                "Hierarchy",
+                "Jerarquía",
+                "Hierarchie",
+                "Gerarchia",
+            ),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: LIST_EVENTS,
+};
+
+const VALUE: ObjectType = ObjectType {
+    name: "list_value",
+    names: Names::new(
+        "Valeur d'une liste",
+        "Value of a list",
+        "Valor de una lista",
+        "Wert einer Liste",
+        "Valore di un elenco",
+    ),
+    table: VALUES,
+    list: Some(ListKey::Own),
+    id: "id",
+    title: &["labels"],
+    links: &[("list", "list"), ("parent_id", "list_value")],
+    fields: OWN_FIELDS,
+    archivable: true,
+    parts: &[],
+    properties: None,
+    events: &VALUE_EVENTS,
+};
+
+const SCHEMA: ObjectType = ObjectType {
     name: "schema",
     names: Names::new(
         "Propriétés d'une table",
@@ -98,8 +179,14 @@ pub static OBJECTS: [ObjectType; 1] = [ObjectType {
                 ),
             },
             Column {
-                key: "options",
-                names: Names::new("Choix", "Choices", "Opciones", "Auswahl", "Scelte"),
+                key: "list",
+                names: Names::new(
+                    "Liste de valeurs",
+                    "List of values",
+                    "Lista de valores",
+                    "Werteliste",
+                    "Elenco di valori",
+                ),
             },
             Column {
                 key: "nested_schema_id",
@@ -126,8 +213,8 @@ pub static OBJECTS: [ObjectType; 1] = [ObjectType {
                 ),
             },
         ],
-        links: &[("nested_schema_id", "schema")],
+        links: &[("list", "list"), ("nested_schema_id", "schema")],
     }],
     properties: None,
     events: EVENTS,
-}];
+};

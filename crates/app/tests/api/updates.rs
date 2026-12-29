@@ -94,7 +94,7 @@ pub async fn change(recette: &Client) {
 pub async fn durand(claire: &Client) -> String {
     let industries = claire.ok("GET", "/accounts/industries", Value::Null).await;
     let account = json!({
-        "name": "Aciéries Durand", "status": "customer", "industry_id": industries[0]["id"],
+        "name": "Aciéries Durand", "status": "customer", "industry": industries[0]["key"],
         "extended": { "headcount": 312, "site": { "surface": 40, "city": "Lyon" } },
     });
     let durand = claire.ok("POST", "/accounts", account).await["id"].clone();
@@ -190,7 +190,7 @@ async fn what_was_tried_goes_to_production(pool: PgPool) {
         .unwrap();
     assert_eq!(kept, 312);
     assert_eq!(account["extended"]["site"], json!({ "city": "Lyon" }));
-    assert_eq!(account["industry_id"], Value::Null);
+    assert_eq!(account["industry"], Value::Null);
     assert_eq!(account["addresses"], json!([]));
     let detail = claire
         .ok("GET", &schema_of(claire).await, Value::Null)
@@ -375,7 +375,7 @@ async fn a_copy_left_behind_takes_the_last_version(pool: PgPool) {
     assert_eq!(named(&shown, "Essais")["version"]["number"], base + 1);
     assert_eq!(named(&shown, "Norélia")["version"]["number"], base);
     let account = late.ok("GET", &durand, Value::Null).await;
-    assert_eq!(account["industry_id"], Value::Null);
+    assert_eq!(account["industry"], Value::Null);
     assert_eq!(account["addresses"], json!([]));
     assert_eq!(account["extended"], json!({ "site": { "city": "Lyon" } }));
     assert_eq!(locks(&late).await, (json!(true), json!(false)));

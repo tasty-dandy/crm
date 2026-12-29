@@ -28,16 +28,7 @@ test("adding fields, and filling them", async ({ page, company }) => {
   await table.click();
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
   await label.fill("Origine");
-  await type.selectOption("Choix dans une liste");
-  await page.getByLabel("Choix 1", { exact: true }).fill("Salon");
-  await page.getByLabel("Choix 1", { exact: true }).press("Enter");
-  await expect(page.getByLabel("Choix 2", { exact: true })).toBeFocused();
-  await page.keyboard.type("Salon");
-  await create.click();
-  await expect(page.getByLabel("Choix 2", { exact: true })).toHaveAttribute("aria-invalid", "true");
-  await page.getByLabel("Choix 2", { exact: true }).fill("Site web");
-  // Left empty: ignored.
-  await page.getByRole("button", { name: "Ajouter un choix" }).click();
+  await type.selectOption("Date");
   // Placed before the other one.
   await page.getByLabel("Place").selectOption("En premier");
   await create.click();
@@ -60,7 +51,7 @@ test("adding fields, and filling them", async ({ page, company }) => {
   await create.click();
   await expect(page.getByText("La propriété « Effectif » existe déjà")).toBeVisible();
   // Nothing typed is lost without a word.
-  await diagram.getByRole("button", { name: "Origine Choix" }).click();
+  await diagram.getByRole("button", { name: "Origine Date" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Continuer la saisie" }).click();
   await expect(label).toHaveValue("effectif");
@@ -69,22 +60,9 @@ test("adding fields, and filling them", async ({ page, company }) => {
   await expect(page.getByRole("heading", { name: "Comptes" })).toBeVisible();
 
   await page.goto(`/${company.slug}/comptes/${id}/modifier`);
-  await page.getByLabel("Origine").selectOption("Salon");
+  await page.getByLabel("Origine").fill("2026-12-28");
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
-  await expect(page.getByText("Origine : vide → Salon")).toBeVisible();
-
-  // A choice withdrawn, then the field itself.
-  await page.getByRole("link", { name: "Objets" }).click();
-  await diagram.getByRole("button", { name: "Origine Choix" }).click();
-  await expect(page.getByText("1 compte", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Retirer le choix 1" }).click();
-  await save.click();
-  await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
-  await page.goto(`/${company.slug}/comptes/${id}/modifier`);
-  await expect(page.getByLabel("Origine")).toHaveValue("Salon");
-  await page.getByLabel("Nom").fill("Brasserie du Quai");
-  await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
-  await expect(page.getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
+  await expect(page.getByText("Origine : vide → 28 décembre 2026")).toBeVisible();
 
   // Archived when a record uses it, deleted otherwise.
   await page.getByRole("link", { name: "Objets" }).click();
@@ -94,19 +72,19 @@ test("adding fields, and filling them", async ({ page, company }) => {
   await dialog.getByRole("button", { name: "Supprimer le champ" }).click();
   await expect(page.getByText("Le champ « Effectif » est supprimé.")).toBeVisible();
   await expect(diagram.getByRole("button", { name: "Effectif Nombre" })).toHaveCount(0);
-  await diagram.getByRole("button", { name: "Origine Choix" }).click();
+  await diagram.getByRole("button", { name: "Origine Date" }).click();
   await expect(page.getByRole("button", { name: "Supprimer", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Archiver" }).click();
   await expect(page.getByText("Champ archivé")).toBeVisible();
-  await expect(diagram.getByRole("button", { name: "Origine Choix" })).toHaveCount(0);
+  await expect(diagram.getByRole("button", { name: "Origine Date" })).toHaveCount(0);
   await page.goto(`/${company.slug}/comptes/${id}`);
-  await expect(page.getByText("Origine : vide → Salon")).toBeVisible();
+  await expect(page.getByText("Origine : vide → 28 décembre 2026")).toBeVisible();
   await expect(page.locator("dt", { hasText: "Origine" })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Objets" }).click();
-  await page.getByRole("button", { name: "Origine Choix" }).click();
+  await page.getByRole("button", { name: "Origine Date" }).click();
   await page.getByRole("button", { name: "Restaurer" }).click();
-  await expect(diagram.getByRole("button", { name: "Origine Choix" })).toBeVisible();
+  await expect(diagram.getByRole("button", { name: "Origine Date" })).toBeVisible();
 });
 
 test("a group of fields repeated in a record", async ({ page, company }) => {

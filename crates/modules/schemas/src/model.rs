@@ -1,6 +1,5 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::{Labels, Language};
-use crm_kernel::text::required;
 use crm_kernel::{Error, Result};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -37,20 +36,10 @@ pub enum FieldType {
     Boolean,
     /// `YYYY-MM-DD`
     Date,
-    /// One of `options`.
-    Choice,
+    /// The key of a value of its `list`.
+    List,
     /// A structure described by another schema.
     Object,
-}
-
-/// One value of a choice.
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export)]
-pub struct Choice {
-    /// Stored in the records. Its names may change, not this.
-    pub value: String,
-    pub labels: Labels,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
@@ -73,8 +62,8 @@ pub struct Field {
     /// The value is a list.
     pub multiple: bool,
     pub required: bool,
-    #[sqlx(json)]
-    pub options: Vec<Choice>,
+    /// Key of the list whose values can be chosen.
+    pub list: Option<String>,
     pub nested_schema_id: Option<Uuid>,
     pub position: i32,
     pub archived_at: Option<DateTime<Utc>>,
@@ -92,27 +81,47 @@ pub struct FieldInput {
     pub multiple: bool,
     #[serde(default)]
     pub required: bool,
-    #[serde(default)]
-    pub options: Vec<Choice>,
+    /// Key of an existing list, for a list.
+    #[ts(optional = nullable)]
+    pub list: Option<String>,
+    /// Or a new list, made with the field.
+    #[ts(optional = nullable)]
+    pub new_list: Option<ListInput>,
     /// For an object. A new empty structure by default.
     pub nested_schema_id: Option<Uuid>,
     /// Last by default.
     pub position: Option<i32>,
 }
 
+/// A list of values that the tenant makes. Empty at first.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "ValueListInput")]
+pub struct ListInput {
+    pub labels: Labels,
+    /// Its values can be parts of others.
+    #[serde(default)]
+    pub tree: bool,
+}
+
+/// Lowercase letters, digits and underscores.
+pub fn is_key(key: &str) -> bool {
+    (1..=63).contains(&key.len())
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 impl FieldInput {
     pub fn validated(mut self, reference: Language) -> Result<Self> {
-        let well_formed = self.key.len() <= 63
-            && self.key.starts_with(|c: char| c.is_ascii_lowercase())
-            && self
-                .key
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-        if !well_formed {
+        if !is_key(&self.key) || !self.key.starts_with(|c: char| c.is_ascii_lowercase()) {
             return Err(Error::invalid(Reason::KeyFormat).on("key"));
         }
         self.labels = self.labels.validated("labels", reference)?;
-        self.options = validated_options(self.field_type, self.options, reference)?;
+        let lists = usize::from(self.list.is_some()) + usize::from(self.new_list.is_some());
+        if lists != usize::from(self.field_type == FieldType::List) {
+            return Err(Error::invalid(Reason::ListMismatch).on("list"));
+        }
         if self.field_type != FieldType::Object && self.nested_schema_id.is_some() {
             return Err(Error::invalid(Reason::NestedOnlyInGroups).on("nested_schema_id"));
         }
@@ -130,42 +139,5 @@ pub struct FieldUpdate {
     /// Back to a single value only if no record has several.
     pub multiple: bool,
     pub required: bool,
-    #[serde(default)]
-    pub options: Vec<Choice>,
     pub position: i32,
-}
-
-pub fn validated_options(
-    field_type: FieldType,
-    options: Vec<Choice>,
-    reference: Language,
-) -> Result<Vec<Choice>> {
-    if (field_type == FieldType::Choice) == options.is_empty() {
-        return Err(Error::invalid(Reason::OptionsMismatch).on("options"));
-    }
-    let mut result: Vec<Choice> = Vec::with_capacity(options.len());
-    for (i, option) in options.into_iter().enumerate() {
-        let field = format!("options[{i}]");
-        let option = Choice {
-            value: required(&format!("{field}.value"), option.value)?,
-            labels: option
-                .labels
-                .validated(&format!("{field}.labels"), reference)?,
-        };
-        let duplicate = |name: &str| {
-            let name = name.to_owned();
-            Err(Error::invalid(Reason::DuplicateOption { name }).on(&field))
-        };
-        for other in &result {
-            if other.value == option.value {
-                return duplicate(&option.value);
-            }
-            let mut names = option.labels.iter();
-            if let Some((_, name)) = names.find(|(l, name)| other.labels.get(*l) == Some(name)) {
-                return duplicate(name);
-            }
-        }
-        result.push(option);
-    }
-    Ok(result)
 }

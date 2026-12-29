@@ -91,7 +91,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
           <div className="page-title">
             <LetterTile
               name={account.name}
-              color={colorOf(account.industry_id ?? account.name)}
+              color={colorOf(account.industry ?? account.name)}
               size="large"
             />
             <h1>{account.name}</h1>
@@ -102,8 +102,8 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
           <Fact
             icon="building"
             color="blue"
-            label={labels.industry_id}
-            value={account.industry_id && industry(account.industry_id)}
+            label={labels.industry}
+            value={account.industry && industry(account.industry)}
           />
           <Fact icon="pin" color="pink" label={t.accounts.city} value={city} />
           {account.website && (

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { Field } from "../../../api/types/Field.ts";
 import type { FieldInput } from "../../../api/types/FieldInput.ts";
 import type { FieldType } from "../../../api/types/FieldType.ts";
@@ -13,12 +13,10 @@ import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
-import { type ChoiceRow, choicesOf, filledRows, rowsOf } from "../choices.ts";
-import { ChoicesInput } from "../ChoicesInput.tsx";
 import { keyFor } from "../keys.ts";
-import { useSchemaChange } from "../queries.ts";
+import { useLists, useSchemaChange } from "../queries.ts";
 import { typeOptions } from "../types.ts";
-import { activeOnly, nestedFields } from "../values.ts";
+import { activeOnly, listOf, nestedFields } from "../values.ts";
 import {
   Deletion,
   errorsOf,
@@ -30,7 +28,7 @@ import {
   translations,
   useFieldLock,
 } from "./Grid.tsx";
-import { addedType, countOf, groupOf, linkName, nativeType, schemaOf } from "./model.ts";
+import { addedType, countOf, groupOf, linkName, nativeType, schemaOf, tableOf } from "./model.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { pathTo, type Place } from "./place.ts";
 import { useFieldCounts } from "./queries.ts";
@@ -95,26 +93,27 @@ interface Draft {
   labels: Labels;
   required: boolean;
   multiple: boolean;
-  choices: ChoiceRow[];
   /** What comes before it. */
   after: string;
 }
 
-/** The choices of a field, in a part of the grid of their own. */
-const choicesGroup = (): Group => ({ key: "choices", label: t.schemas.possibleChoices });
-const choicesProperty = (
-  rows: ChoiceRow[],
-  onChange: (rows: ChoiceRow[]) => void,
-  error: unknown,
-): Property => ({
-  key: "options",
-  label: t.schemas.types.choice,
-  group: "choices",
-  type: "custom",
-  render: (control) => (
-    <ChoicesInput control={control} rows={rows} onChange={onChange} error={error} />
-  ),
+/** One value of a list, or several. */
+const answersProperty = (readOnly: boolean): Property => ({
+  key: "multiple",
+  label: t.objects.answers,
+  group: "general",
+  type: "segmented",
+  choices: [
+    { value: ONE, label: t.objects.oneAnswer },
+    { value: SEVERAL, label: t.objects.severalAnswers },
+  ],
+  required: true,
+  readOnly,
+  help: t.objects.answersHelp,
 });
+const ONE = "one";
+const SEVERAL = "several";
+const answersOf = (multiple: boolean) => (multiple ? SEVERAL : ONE);
 
 /** A field added by the tenant. */
 export function AddedFieldGrid({
@@ -138,12 +137,12 @@ export function AddedFieldGrid({
   const siblings = activeOnly(schemas.find(({ id }) => id === field.schema_id)!.fields);
   const counts = useFieldCounts(table.target, can(table.read)).data;
   const count = counts?.[field.id];
+  const list = listOf(field, schemas);
 
   const saved: Draft = {
     labels: field.labels,
     required: field.required,
     multiple: field.multiple,
-    choices: useMemo(() => rowsOf(field.options), [field.options]),
     after: placeAmong(siblings, field.id),
   };
   const [typed, setTyped] = useState<Draft | null>(null);
@@ -158,17 +157,14 @@ export function AddedFieldGrid({
 
   const url = `/schemas/${field.schema_id}/fields/${field.id}`;
   const save = useSchemaChange(
-    async ({ labels, required, multiple, choices, after }: Draft) => {
+    async ({ labels, required, multiple, after }: Draft) => {
       if (
         labels !== saved.labels ||
         required !== saved.required ||
-        multiple !== saved.multiple ||
-        choices !== saved.choices
+        multiple !== saved.multiple
       ) {
-        const options =
-          field.type === "choice" ? choicesOf(choices, languagesOf(tenant)[0]) : field.options;
         const { position } = field;
-        await api("PUT", url, { labels, required, multiple, options, position });
+        await api("PUT", url, { labels, required, multiple, position });
       }
       if (after !== saved.after) {
         const fields = reordered(siblings, field.id, after);
@@ -203,6 +199,22 @@ export function AddedFieldGrid({
     ...nameProperties(tenant, frozen),
     { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
     { key: "type", label: t.common.type, group: "general", type: "text", readOnly: true },
+    ...(list
+      ? [
+          {
+            key: "list",
+            label: t.objects.kinds.value,
+            group: "general",
+            type: "text",
+            readOnly: true,
+            // Not everybody can read those of the CRM.
+            ...(tableOf(scope, list.key) && {
+              onOpen: () => open({ kind: "table", table: list.key }),
+            }),
+          } as const,
+          answersProperty(frozen),
+        ]
+      : []),
     {
       key: "home",
       label: group ? t.objects.group : t.objects.table,
@@ -232,30 +244,21 @@ export function AddedFieldGrid({
       required: true,
       readOnly: frozen,
     },
-    {
-      key: "multiple",
-      label: t.objects.several,
-      group: "entry",
-      type: "boolean",
-      required: true,
-      readOnly: frozen,
-      help: field.type === "object" ? t.schemas.repeatable : t.schemas.several,
-    },
+    ...(field.type === "list"
+      ? []
+      : [
+          {
+            key: "multiple",
+            label: t.objects.several,
+            group: "entry",
+            type: "boolean",
+            required: true,
+            readOnly: frozen,
+            help: field.type === "object" ? t.schemas.repeatable : t.schemas.several,
+          } as const,
+        ]),
     { key: "count", label: t.objects.filledOn, group: "usage", type: "text", readOnly: true },
   ];
-  if (field.type === "choice") {
-    if (frozen) {
-      properties.push({
-        key: "options",
-        label: t.schemas.types.choice,
-        group: "choices",
-        type: "text",
-        readOnly: true,
-      });
-    } else {
-      properties.push(choicesProperty(draft.choices, (choices) => change({ choices }), save.error));
-    }
-  }
   const nested = nestedFields(field, schemas);
   const rowsFor = (fields: Field[]) => ({
     items: fields.map(({ id, labels, type }) => ({
@@ -273,7 +276,6 @@ export function AddedFieldGrid({
     ...(field.type === "object"
       ? [{ key: "own", label: t.objects.itsFields(String(own.length)), rows: rowsFor(own) }]
       : []),
-    ...(field.type === "choice" ? [choicesGroup()] : []),
     ...translations(tenant),
     { key: "entry", label: t.objects.entry },
     ...(old.length > 0
@@ -285,7 +287,7 @@ export function AddedFieldGrid({
     const labels = renamed(draft.labels, key, value);
     if (labels) change({ labels });
     else if (key === "required") change({ required: value === true });
-    else if (key === "multiple") change({ multiple: value === true });
+    else if (key === "multiple") change({ multiple: value === true || value === SEVERAL });
     else if (key === "after") change({ after: String(value) });
   };
   const deleteButton = !used && (
@@ -311,8 +313,8 @@ export function AddedFieldGrid({
           home: group ? named(group.labels) : ownName(table.names),
           after: draft.after,
           required: draft.required,
-          multiple: draft.multiple,
-          options: field.options.map(({ labels }) => named(labels)).join(", "),
+          multiple: list ? answersOf(draft.multiple) : draft.multiple,
+          list: list ? named(list.labels) : null,
           count:
             count !== undefined
               ? countOf(count, table)
@@ -324,13 +326,7 @@ export function AddedFieldGrid({
         errors={errorsOf(save.error, properties)}
         {...(!frozen && {
           onSubmit: () => {
-            if (save.isPending) return;
-            // The rows left empty go away.
-            const choices =
-              draft.choices === saved.choices ? saved.choices : filledRows(draft.choices);
-            const sent = { ...draft, choices };
-            if (typed) setTyped(sent);
-            save.mutate(sent);
+            if (!save.isPending) save.mutate(draft);
           },
         })}
         footer={
@@ -404,6 +400,11 @@ export function AddedFieldGrid({
   );
 }
 
+/** Not the key of a list. */
+const NEW_LIST = "+";
+/** Of its name in the language of the tenant, in the words of the server. */
+const LIST_NAME = "new_list.labels.";
+
 /** A field to add to a table, or to a group of fields. */
 export function NewFieldGrid({
   table,
@@ -426,7 +427,10 @@ export function NewFieldGrid({
     type: "text" as FieldType,
     multiple: false,
     required: false,
-    choices: rowsOf([]),
+    /** Key of a list, or `NEW_LIST`. Empty until someone chooses. */
+    list: "",
+    listName: "",
+    tree: false,
     after: last,
   }));
   const [changed, setChanged] = useState(false);
@@ -434,6 +438,9 @@ export function NewFieldGrid({
     setDraft({ ...draft, ...changes });
     setChanged(true);
   };
+  const isList = draft.type === "list";
+  const newList = isList && draft.list === NEW_LIST;
+  const lists = useLists().data;
   const leaving = useUnsavedChanges(changed);
   const goTo = useArrivals(leaving.leave);
   const reference = languagesOf(tenant)[0];
@@ -453,6 +460,12 @@ export function NewFieldGrid({
     },
     (field) => {
       leaving.release();
+      if (newList) {
+        goTo(pathTo(object, { kind: "table", table: field.list! }), {
+          notice: t.objects.listCreated,
+        });
+        return;
+      }
       goTo(pathTo(object, { kind: "field", table: table.key, field: field.id }), {
         notice: t.objects.fieldCreated(named(field.labels)),
       });
@@ -471,6 +484,7 @@ export function NewFieldGrid({
       readOnly: locked,
       help: draft.type === "object" ? t.schemas.groupExample : t.schemas.typeHelp,
     },
+    ...(isList ? listProperties() : []),
     {
       key: "after",
       label: t.objects.place,
@@ -488,18 +502,53 @@ export function NewFieldGrid({
       required: true,
       readOnly: locked,
     },
-    {
-      key: "multiple",
-      label: t.objects.several,
-      group: "entry",
-      type: "boolean",
-      required: true,
-      readOnly: locked,
-      help: draft.type === "object" ? t.schemas.repeatable : t.schemas.several,
-    },
+    ...(isList
+      ? []
+      : [
+          {
+            key: "multiple",
+            label: t.objects.several,
+            group: "entry",
+            type: "boolean",
+            required: true,
+            readOnly: locked,
+            help: draft.type === "object" ? t.schemas.repeatable : t.schemas.several,
+          } as const,
+        ]),
   ];
-  if (draft.type === "choice" && !locked) {
-    properties.push(choicesProperty(draft.choices, (choices) => change({ choices }), add.error));
+  function listProperties(): Property[] {
+    const common = { group: "general", required: true, readOnly: locked } as const;
+    return [
+      {
+        ...common,
+        key: "list",
+        label: t.objects.kinds.value,
+        type: "choice",
+        choices: [
+          ...(lists ?? []).map(({ key, labels }) => ({ value: key, label: named(labels) })),
+          { value: NEW_LIST, label: `＋ ${t.objects.newList}` },
+        ],
+      },
+      ...(newList
+        ? [
+            {
+              ...common,
+              key: LIST_NAME + reference,
+              label: t.objects.listName,
+              type: "text",
+              help: t.objects.listExample,
+            } as const,
+            {
+              ...common,
+              key: "tree",
+              label: t.objects.tree,
+              type: "boolean",
+              help: t.objects.treeHelp,
+            } as const,
+          ]
+        : []),
+      answersProperty(locked),
+    ];
   }
   return (
     <>
@@ -510,28 +559,41 @@ export function NewFieldGrid({
         lock={lock}
         groups={[
           { key: "general", label: t.objects.general },
-          ...(draft.type === "choice" && !locked ? [choicesGroup()] : []),
           ...translations(tenant),
           { key: "entry", label: t.objects.entry },
         ]}
         properties={properties}
-        values={{ ...draft, ...nameValues(draft.labels), labels: null, choices: null, key: name && key }}
+        values={{
+          ...nameValues(draft.labels),
+          key: name && key,
+          type: draft.type,
+          after: draft.after,
+          required: draft.required,
+          multiple: isList ? answersOf(draft.multiple) : draft.multiple,
+          list: draft.list || null,
+          [LIST_NAME + reference]: draft.listName,
+          tree: draft.tree,
+        }}
         onChange={(property, value) => {
           const labels = renamed(draft.labels, property, value);
-          change(labels ? { labels } : { [property]: value });
+          if (labels) change({ labels });
+          else if (property === "multiple") change({ multiple: value === true || value === SEVERAL });
+          else if (property === LIST_NAME + reference) change({ listName: String(value ?? "") });
+          else change({ [property]: value });
         }}
         errors={errorsOf(add.error, properties)}
         onSubmit={() => {
           if (add.isPending || locked) return;
-          const rows = draft.type === "choice" ? filledRows(draft.choices) : [];
-          if (draft.type === "choice") change({ choices: rows.length > 0 ? rows : rowsOf([]) });
           add.mutate({
             key,
             labels: draft.labels,
             type: draft.type,
             multiple: draft.multiple,
             required: draft.required,
-            options: choicesOf(rows, reference),
+            list: isList && !newList ? draft.list || null : null,
+            new_list: newList
+              ? { labels: { [reference]: draft.listName }, tree: draft.tree }
+              : null,
             nested_schema_id: null,
             position: null,
           });

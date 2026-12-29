@@ -1,6 +1,6 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { MenuItem } from "../../core/module.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
@@ -50,7 +50,7 @@ export interface AnyRecord {
 
 /** What is needed to put names on the data of a record. */
 export interface Words<Key extends string> {
-  schemas: SchemaDetail[];
+  schemas: ExtendedSchema[];
   /** Its properties, archived ones included. */
   fields: Field[];
   /** A value of one of its own fields, when it is not shown as it is. */
@@ -62,7 +62,7 @@ export function keysOf<Key extends string>(kind: RecordKind<Key>): readonly Key[
 }
 
 /** Every property of a type of record, archived ones included. */
-export function propertiesOf(kind: RecordKind<string>, schemas: SchemaDetail[]): Field[] {
+export function propertiesOf(kind: RecordKind<string>, schemas: ExtendedSchema[]): Field[] {
   return schemas.find((schema) => schema.target === kind.name && !schema.archived_at)?.fields ?? [];
 }
 

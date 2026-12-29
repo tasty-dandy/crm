@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useSearchParams } from "react-router";
 import type { ExtendedContact } from "../../api/types/ExtendedContact.ts";
 import type { NewContact as Body } from "../../api/types/NewContact.ts";
-import type { RecordType } from "../../api/types/RecordType.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ListValueDetail } from "../../api/types/ListValueDetail.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import { useTenant } from "../../core/tenant.ts";
 import {
   BackLink,
@@ -52,13 +52,13 @@ export function NewContact() {
 
 function OfAccount({ id }: { id: string }) {
   const account = useAccount(id);
-  const industry = useIndustryNames().short;
+  const industryName = useIndustryNames().short;
   if (account.error) {
     return <LoadFailure error={account.error} retry={() => void account.refetch()} />;
   }
   if (!account.data) return <Loading />;
-  const { name, industry_id } = account.data;
-  return <Page account={{ id, name, note: industry_id && industry(industry_id) }} />;
+  const { name, industry } = account.data;
+  return <Page account={{ id, name, note: industry && industryName(industry) }} />;
 }
 
 function Page({ account }: { account: Choice | null }) {
@@ -98,7 +98,7 @@ function Page({ account }: { account: Choice | null }) {
 
 const EMPTY = { first_name: "", last_name: "" };
 
-type Types = Record<Channel["name"], RecordType[]>;
+type Types = Record<Channel["name"], ListValueDetail[]>;
 
 function Form({
   schemas,
@@ -106,7 +106,7 @@ function Form({
   from,
   back,
 }: {
-  schemas: SchemaDetail[];
+  schemas: ExtendedSchema[];
   types: Types;
   from: Choice | null;
   back: string;

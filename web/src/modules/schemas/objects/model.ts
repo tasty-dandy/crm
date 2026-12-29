@@ -2,7 +2,7 @@ import type { Field } from "../../../api/types/Field.ts";
 import type { FieldType } from "../../../api/types/FieldType.ts";
 import type { Names } from "../../../api/types/Names.ts";
 import type { NativeField } from "../../../api/types/NativeField.ts";
-import type { SchemaDetail } from "../../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "../schema.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
@@ -10,12 +10,13 @@ import type { DiagramLink, DiagramTable, Selection } from "../../../diagram/inde
 import { culture, languageOf, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import { activeFields } from "../values.ts";
+import { isOwn, withOwnLists } from "./ownLists.ts";
 import type { Place } from "./place.ts";
 
 /** An object: its table, what is linked to it, and the fields added by the tenant. */
 export interface Scope {
   structure: Structure;
-  schemas: SchemaDetail[];
+  schemas: ExtendedSchema[];
   /** That of the object. */
   main: StructureTable;
   /** Those of the diagram, in its order. */
@@ -26,12 +27,15 @@ export interface Scope {
 
 /** `null` for an object that does not exist. Leaves out the lists that cannot be read. */
 export function scopeOf(
-  structure: Structure,
-  schemas: SchemaDetail[],
+  known: Structure,
+  schemas: ExtendedSchema[],
   object: string,
   can: (permission: string) => boolean,
 ): Scope | null {
-  const all = structure.tables.filter(({ kind, read }) => kind !== "list" || can(read));
+  const structure = withOwnLists(known, schemas);
+  const all = structure.tables.filter(
+    (table) => table.kind !== "list" || isOwn(table) || can(table.read),
+  );
   const main = all.find((table) => table.kind === "object" && table.object === object);
   if (!main) return null;
   const linked = (from: StructureTable, kind: StructureTable["kind"]) =>
@@ -90,7 +94,18 @@ export function nativeType({ kind, target }: NativeField): string {
   return kind === "object" ? ownName(target!) : t.objects.kinds[kind];
 }
 
-export const addedType = (type: FieldType) => t.objects.kinds[type === "object" ? "group" : type];
+export function addedType(type: FieldType): string {
+  if (type === "object") return t.objects.kinds.group;
+  return t.objects.kinds[type === "list" ? "value" : type];
+}
+
+/** The added field that this link comes from, if it is one. */
+export const linkedField = ({ schemas }: Scope, { key }: StructureLink) =>
+  schemas.flatMap(({ fields }) => fields).find(({ id }) => id === key);
+
+/** Whether each record can lead to several rows. */
+export const isMany = (scope: Scope, link: StructureLink) =>
+  link.kind === "relation" || Boolean(linkedField(scope, link)?.multiple);
 
 /** The group that holds this field, if it is in one. */
 export const groupOf = ({ schemas }: Scope, { schema_id }: Field) =>
@@ -157,7 +172,7 @@ export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: Diagra
         label: linkName(scope, link),
         from: { table: link.from, ...(link.field && { field: link.field }) },
         to: link.to,
-        ends: [t.objects.manyShort, link.kind === "relation" ? t.objects.manyShort : t.objects.one],
+        ends: [t.objects.manyShort, isMany(scope, link) ? t.objects.manyShort : t.objects.one],
       }),
     );
   return { tables, links };

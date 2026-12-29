@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Field } from "../../api/types/Field.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
-import { keyFor } from "./keys.ts";
+import type { ExtendedSchema } from "./schema.ts";
+import { keyFor, valueKeyFor } from "./keys.ts";
 import { draftsOf, valuesOf, valueText } from "./values.ts";
 
 function field(key: string, type: Field["type"], more: Partial<Field> = {}): Field {
@@ -13,7 +13,7 @@ function field(key: string, type: Field["type"], more: Partial<Field> = {}): Fie
     type,
     multiple: false,
     required: false,
-    options: [],
+    list: null,
     nested_schema_id: null,
     position: 0,
     archived_at: null,
@@ -22,12 +22,13 @@ function field(key: string, type: Field["type"], more: Partial<Field> = {}): Fie
   };
 }
 
-const site: SchemaDetail = {
+const site: ExtendedSchema = {
   id: "site",
   target: null,
   name: "Site",
   created_at: "",
   archived_at: null,
+  lists: [],
   fields: [
     field("city", "text"),
     field("surface", "number"),
@@ -67,15 +68,35 @@ describe("custom property values", () => {
   test("values are shown on one line", () => {
     const text = (index: number, value: never) => valueText(fields[index]!, value, [site]);
     expect(text(1, false as never)).toBe("Non");
-    const color = field("color", "choice", {
-      options: [{ value: "red", labels: { fr: "Rouge" } }],
-    });
-    expect(valueText(color, "red", [])).toBe("Rouge");
-    // Withdrawn since.
-    expect(valueText(color, "blue", [])).toBe("blue");
     expect(text(2, values.sites as never)).toBe("1 élément");
     expect(valueText(field("d", "date"), "2026-12-27", [])).toBe("27 décembre 2026");
   });
+});
+
+test("a value of a list is shown by its name, even deleted since", () => {
+  const color = field("color", "list", { list: "colors", multiple: true });
+  const value = { id: "1", parent_id: null, position: 0, archived_at: null };
+  const schema: ExtendedSchema = {
+    ...site,
+    id: "s",
+    fields: [color],
+    lists: [
+      {
+        key: "colors",
+        labels: { fr: "Couleurs" },
+        tree: true,
+        own: true,
+        values: [
+          { ...value, key: "red", labels: { fr: "Rouge" } },
+          { ...value, id: "2", key: "dark", parent_id: "1", labels: { fr: "Foncé" } },
+        ],
+        former: [{ key: "blue", labels: { fr: "Bleu" } }],
+      },
+    ],
+  };
+  expect(valueText(color, ["red", "dark", "blue"], [schema])).toBe("Rouge, Rouge › Foncé, Bleu");
+  // The lists are not read yet.
+  expect(valueText(color, ["red"], [])).toBe("red");
 });
 
 test("keys come from labels, and are never used twice", () => {
@@ -83,4 +104,7 @@ test("keys come from labels, and are never used twice", () => {
   expect(keyFor("Été", ["ete", "ete_2"])).toBe("ete_3");
   expect(keyFor("2e site", [])).toBe("p_2e_site");
   expect(keyFor("公司", [])).toBe("p");
+  expect(valueKeyFor("Site web", ["salon"])).toBe("site_web");
+  expect(valueKeyFor("2e choix", [])).toBe("2e_choix");
+  expect(valueKeyFor("公司", ["value"])).toBe("value_2");
 });

@@ -35,4 +35,5 @@ mod structure;
 mod updates;
 mod upgrades;
 mod users;
+mod value_lists;
 mod web;

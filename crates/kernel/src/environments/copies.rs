@@ -475,7 +475,7 @@ pub(crate) async fn fill(
         // Its records are changing.
         return Err(Error::Unavailable);
     }
-    let (files, state) = versions::files_up_to(&mut tx, version).await?;
+    let (files, state) = versions::files_up_to(&mut tx, db.settings(), version).await?;
     drop(tx);
     // Brings the tables of the source up to date with the program.
     drop(db.begin(&ctx.of(copy.source), Permission::Admin).await?);

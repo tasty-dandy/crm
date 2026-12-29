@@ -1,21 +1,36 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTenant } from "../../core/tenant.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ValueList } from "../../api/types/ValueList.ts";
 import { useAction } from "../../api/useAction.ts";
+import { withLists } from "./schema.ts";
 
 /** Every schema of the tenant, archived ones included: old values use them. */
 export function useSchemas() {
   const { tenant, api } = useTenant();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: [tenant.id, "schemas"],
     queryFn: async () => {
-      const [active, archived] = await Promise.all([
+      const [lists, active, archived] = await Promise.all([
+        queryClient.fetchQuery(listsOf(tenant.id, api)),
         api<SchemaDetail[]>("GET", "/schemas"),
         api<SchemaDetail[]>("GET", "/schemas?archived=true"),
       ]);
-      return [...active, ...archived];
+      return [...active, ...archived].map((schema) => withLists(schema, lists));
     },
   });
+}
+
+const listsOf = (tenant: string, api: ReturnType<typeof useTenant>["api"]) => ({
+  queryKey: [tenant, "schemas", "lists"],
+  queryFn: () => api<ValueList[]>("GET", "/schemas/lists"),
+});
+
+/** Every list of values: those of the CRM, then those of the tenant. */
+export function useLists() {
+  const { tenant, api } = useTenant();
+  return useQuery(listsOf(tenant.id, api));
 }
 
 /** Ids of the properties filled in at least one record. */

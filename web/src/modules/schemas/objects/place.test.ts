@@ -12,7 +12,7 @@ test("every place has its address", () => {
     { kind: "value", table: "accounts.industries", value: "2" },
     { kind: "newValue", table: "accounts.industries", parent: null },
     { kind: "newValue", table: "accounts.industries", parent: "2" },
-    { kind: "link", link: "accounts.accounts.industry_id" },
+    { kind: "link", link: "accounts.accounts.industry" },
   ];
   const paths = places.map((place) => pathTo("account", place));
   expect(new Set(paths).size).toBe(places.length);

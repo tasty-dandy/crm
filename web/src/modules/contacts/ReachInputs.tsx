@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { RecordType } from "../../api/types/RecordType.ts";
+import type { ListValueDetail } from "../../api/types/ListValueDetail.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { columnNames } from "../../i18n/names.ts";
@@ -17,7 +17,7 @@ export function ReachInputs({
   error,
 }: {
   channel: Channel;
-  types: RecordType[];
+  types: ListValueDetail[];
   rows: ReachRow[];
   onChange: (rows: ReachRow[]) => void;
   /** Answer of the server, about the rows that are not empty. */

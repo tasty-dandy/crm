@@ -2,10 +2,10 @@
 import type { Labels } from "./Labels";
 
 /**
- * One value of a choice.
+ * A list of values that the tenant makes. Empty at first.
  */
-export type Choice = { 
+export type ValueListInput = { labels: Labels, 
 /**
- * Stored in the records. Its names may change, not this.
+ * Its values can be parts of others.
  */
-value: string, labels: Labels, };
+tree: boolean, };

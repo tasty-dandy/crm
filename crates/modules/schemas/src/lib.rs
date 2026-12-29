@@ -8,8 +8,8 @@
 //! several values or is a group, in the database of that tenant only.
 //! See `accounts` for an example.
 //!
-//! The lists of values that tenants change are here too, all in one table: see
-//! [`VALUES`], and [`TypeList`] for the simplest ones.
+//! The lists of values that tenants change are here too, those of the modules
+//! and those they make for their properties: see [`ValueList`].
 
 mod definition;
 mod lists;
@@ -20,7 +20,6 @@ mod routes;
 mod store;
 mod structure;
 mod table;
-mod types;
 mod values;
 
 use axum::Router;
@@ -30,11 +29,10 @@ use crm_kernel::{
 };
 
 pub use definition::Definition;
-pub use lists::{VALUES, values_of};
-pub use model::{Choice, Field, FieldType, Schema};
+pub use lists::{VALUES, ValueEvents, ValueList};
+pub use model::{Field, FieldType, Schema};
 pub use reason::Reason;
 pub use table::{Inner, Table};
-pub use types::{TypeEvents, TypeList};
 pub use values::validate;
 
 /// Definitions are visible to every member: forms need them.
@@ -45,8 +43,10 @@ pub struct Schemas {
     pub tables: &'static [Table],
 }
 
-const SETTINGS: [SettingsTable; 3] = [
+const SETTINGS: [SettingsTable; 4] = [
     SettingsTable::new("schemas.schemas"),
+    // The others come with the modules.
+    SettingsTable::new(lists::LISTS).only_rows("module IS NULL"),
     SettingsTable::new("schemas.fields"),
     SettingsTable::of_lists(VALUES),
 ];
@@ -74,6 +74,10 @@ impl Module for Schemas {
                 version: 4,
                 sql: include_str!("../migrations/0004_erased_values.sql"),
             },
+            Migration {
+                version: 5,
+                sql: include_str!("../migrations/0005_lists_of_values.sql"),
+            },
         ]
     }
 
@@ -87,6 +91,10 @@ impl Module for Schemas {
 
     fn settings(&self) -> &'static [SettingsTable] {
         &SETTINGS
+    }
+
+    fn upgrade_settings(&self, state: &mut SettingsState) {
+        structure::upgrade(state);
     }
 
     /// Each property of a table is one of its columns, or a table of its own.

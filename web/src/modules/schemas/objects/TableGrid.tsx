@@ -6,7 +6,7 @@ import type { Property } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
 import { activeFields } from "../values.ts";
 import { Grid, useFieldLock } from "./Grid.tsx";
-import { addedType, nativeFields, schemaOf, type Scope, tableOf } from "./model.ts";
+import { addedType, isMany, nativeFields, schemaOf, type Scope, tableOf } from "./model.ts";
 import { useObject } from "./scope.ts";
 
 /** « accounts » rather than « accounts.accounts ». */
@@ -65,7 +65,7 @@ export function TableGrid({ table }: { table: StructureTable }) {
                 key: link.key,
                 label: linkLabel(scope, table, link.from === table.key ? link.to : link.from, link.field),
                 detail:
-                  link.from === table.key && link.kind !== "relation"
+                  link.from === table.key && !isMany(scope, link)
                     ? t.objects.one
                     : t.objects.several,
               })),

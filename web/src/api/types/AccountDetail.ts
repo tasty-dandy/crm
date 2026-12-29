@@ -7,7 +7,11 @@ export type AccountDetail = { addresses: Array<Address>, extended: { [key in str
 /**
  * Official company number (SIREN in France).
  */
-registration_number: string | null, vat_number: string | null, website: string | null, industry_id: string | null, 
+registration_number: string | null, vat_number: string | null, website: string | null, 
+/**
+ * Key of its industry.
+ */
+industry: string | null, 
 /**
  * Group this company belongs to.
  */

@@ -21,7 +21,14 @@ export const placeOptions = (siblings: Item[], id?: string) => [
   { value: FIRST, label: t.objects.first },
   ...siblings
     .filter((item) => item.id !== id)
-    .map((item) => ({ value: item.id, label: t.objects.after(named(item.labels)) })),
+    .map((item, index) => ({
+      value: item.id,
+      label:
+        // What is not there yet goes last.
+        id === undefined && index === siblings.length - 1
+          ? t.objects.atEnd
+          : t.objects.after(named(item.labels)),
+    })),
 ];
 
 /** The ids in their new order. */

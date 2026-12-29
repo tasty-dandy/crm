@@ -236,7 +236,7 @@ Les écrans existent en français, anglais, espagnol, allemand et italien, avec 
 
 - **L'administrateur** ouvre des cultures à son entreprise dans « Réglages » et désigne celle de référence, toujours ouverte.
 - **Chacun** choisit la sienne dans le menu. Sans choix, celle du navigateur si elle est ouverte, sinon la référence. Si elle est fermée ensuite, la référence, et le choix revient à la réouverture.
-- **Les noms créés par l'entreprise** (propriétés, choix, types d'adresse, d'e-mail et de téléphone, secteurs d'activité) ont un nom par langue : `{ "labels": { "fr": "Effectif", "en": "Headcount" } }`. Seul celui de la langue de référence est obligatoire : il remplace les autres quand ils manquent.
+- **Les noms créés par l'entreprise** (propriétés, listes de valeurs, types d'adresse, d'e-mail et de téléphone, secteurs d'activité) ont un nom par langue : `{ "labels": { "fr": "Effectif", "en": "Headcount" } }`. Seul celui de la langue de référence est obligatoire : il remplace les autres quand ils manquent.
 - **Le serveur n'écrit aucun texte.** Une erreur est un code, avec au besoin une raison et le champ en cause : `{ "error": { "code": "invalid", "field": "name", "reason": "required" } }`. L'écran la traduit.
 
 ## Pays, cultures et langues
@@ -263,8 +263,8 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `GET /health` | État du serveur (sans jeton) |
 | `GET /api/modules` | Modules installés |
 | `GET /api/structure` | Ce que montre l'écran « Objets » : modules, tables, champs du CRM et liens, avec leur nom dans chaque langue. Les champs ajoutés par l'entreprise sont dans `/api/schemas` |
-| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry_id` (avec ses sous-secteurs), `archived`, `limit`, `offset` |
-| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry_id` : son secteur |
+| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry` : la clé d'un secteur (avec ses sous-secteurs), `archived`, `limit`, `offset` |
+| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry` : la clé de son secteur |
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
@@ -272,13 +272,13 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse |
 | `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
 | `GET /api/accounts/address-types` | Les types d'adresse de l'entreprise. Au départ : `billing`, `shipping`, `other` |
-| `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter, renommer (`labels`), ranger (`types`). Réservé aux administrateurs, comme les deux suivants |
+| `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter (`labels`, et `key` pour choisir sa clé), renommer (`labels`), ranger (`values`). Réservé aux administrateurs, comme les deux suivants |
 | `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Archiver, restaurer : les adresses qui ont ce type le gardent |
 | `DELETE /api/accounts/address-types/{id}` | Supprimer un type qu'aucune adresse n'utilise |
 | `GET /api/accounts/address-types/uses` | Combien d'adresses ont chaque type, par identifiant |
 | `GET /api/accounts/industries` | Les secteurs d'activité de l'entreprise. `parent_id` : celui qui le contient. `key` : sa clé, qui ne change plus. Aucun au départ |
-| `POST /api/accounts/industries`, `PUT …/{id}` | Ajouter, renommer (`labels`) ou déplacer (`parent_id`) un secteur, sur cinq niveaux au plus. Réservé aux administrateurs, comme les suivants |
-| `PUT /api/accounts/industries/order` | Ranger ceux d'un même secteur : `parent_id`, `industries` |
+| `POST /api/accounts/industries`, `PUT …/{id}` | Ajouter (avec `key` pour choisir sa clé), renommer (`labels`) ou déplacer (`parent_id`) un secteur, sur cinq niveaux au plus. Réservé aux administrateurs, comme les suivants |
+| `PUT /api/accounts/industries/order` | Ranger ceux d'un même secteur : `parent_id`, `values` |
 | `POST /api/accounts/industries/{id}/archive`, `…/restore` | Archiver, restaurer : ses sous-secteurs ne sont plus proposés non plus, les comptes qui les ont les gardent |
 | `DELETE /api/accounts/industries/{id}` | Supprimer un secteur qu'aucun compte n'utilise et qui n'en contient aucun |
 | `GET /api/accounts/industries/uses` | Combien de comptes ont chaque secteur, par identifiant |
@@ -311,6 +311,7 @@ accounts.accounts          schemas.schemas (target = "accounts")
 ```
 
 - **Plusieurs valeurs** : une ligne par valeur, avec la fiche (`parent_id`), la place (`position`, à partir de 1) et la valeur (`value`), du même type que la colonne d'une seule valeur.
+- **Une liste de valeurs** : la fiche garde la clé de la valeur, comme `salon`, jamais son nom. Une colonne de plus (`l_` puis la clé de la propriété, ou `value_list` dans la sous-table) dit la liste : la base refuse une clé qui n'y est pas, et deux fois la même valeur dans une fiche.
 - **Un groupe** : une ligne par groupe, avec son `id`, la fiche, la place et une colonne par champ (`x_` puis sa clé). S'il ne se répète pas, la base n'accepte qu'une ligne par fiche (`one_row`).
 - **Dans un groupe**, un autre groupe ou un champ à plusieurs valeurs a sa propre sous-table, comme `x_sites__contacts`, rattachée à la ligne du groupe.
 - La base refuse une ligne sans fiche. Supprimer une fiche supprime ses lignes.
@@ -323,13 +324,15 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `GET /api/schemas/used` | Les identifiants des propriétés remplies dans au moins une fiche |
 | `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
-| `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `labels`, `type`, `multiple`, `required`, `options`, `nested_schema_id`, `position` |
-| `PUT /api/schemas/{id}/fields/{id}` | Modifier `labels`, `multiple`, `required`, `options`, `position` |
+| `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `labels`, `type`, `multiple`, `required`, `list` ou `new_list`, `nested_schema_id`, `position` |
+| `PUT /api/schemas/{id}/fields/{id}` | Modifier `labels`, `multiple`, `required`, `position` |
 | `DELETE /api/schemas/{id}/fields/{id}` | Supprimer une propriété qu'aucune fiche n'utilise |
 | `PUT /api/schemas/{id}/order` | Ranger les propriétés : la liste de leurs identifiants, dans l'ordre voulu |
 | `POST …/archive`, `…/restore` | Archiver, restaurer un schéma ou une propriété |
+| `GET /api/schemas/lists` | Toutes les listes de valeurs, celles du CRM comprises (`own` : créée par l'entreprise), avec leurs valeurs et celles supprimées depuis (`former`). Ouvert à chaque membre |
+| `/api/schemas/lists/{liste}/values` | Les valeurs d'une liste créée par l'entreprise, avec les mêmes appels que `/api/accounts/industries`. Les changer demande le droit sur les propriétés |
 
-Types : `text`, `number`, `boolean`, `date`, `choice` (parmi `options` : une `value` qui ne change plus et ses `labels`) et `object` (un groupe de champs, décrit par un autre schéma, créé avec la propriété si `nested_schema_id` est absent). Avec `multiple`, la valeur est une liste.
+Types : `text`, `number`, `boolean`, `date`, `list` (une valeur d'une liste : `list` est la clé d'une liste existante, comme `accounts.industries` ; `new_list`, comme `{ "labels": { "fr": "Origines" }, "tree": false }`, en crée une avec la propriété) et `object` (un groupe de champs, décrit par un autre schéma, créé avec la propriété si `nested_schema_id` est absent). Avec `multiple`, la valeur est une liste.
 
 Un compte donne ses valeurs dans `extended` :
 
@@ -341,6 +344,7 @@ Un compte donne ses valeurs dans `extended` :
 - Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville` dans `field`.
 - La clé, le type et la structure d'une propriété ne changent plus après sa création. Pour en changer, archiver la propriété et en créer une autre.
 - « Plusieurs » (`multiple`) change dans les deux sens, et les valeurs suivent. Revenir à une seule valeur est refusé tant que des fiches en ont plusieurs : la réponse dit combien (`several_values`).
+- Une propriété « Liste de valeurs » donne et reçoit des clés : `"origine": "salon"`, ou `["salon", "site_web"]` avec `multiple`. La clé d'une valeur se choisit à sa création, puis ne change plus : la renommer ou la traduire ne touche aucune fiche. Plusieurs propriétés peuvent utiliser la même liste.
 - Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
 - Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée : sa colonne ou sa sous-table disparaît.
 - Le nom de la colonne ou de la sous-table vient de la clé et ne change jamais. Une nouvelle propriété qui reprend la clé d'une propriété supprimée a un autre nom, comme `x_effectif_2` : l'historique ne les confond pas.

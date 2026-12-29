@@ -1,12 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { RecordType } from "../../../api/types/RecordType.ts";
+import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import { useAction } from "../../../api/useAction.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { listKey } from "../typeLists.ts";
-
-/** A value of a list, whether or not they can be a part of one another. */
-export type ListValue = RecordType & { parent_id: string | null };
 
 /** How the data of the CRM is arranged. Only changes with the program. */
 export function useStructure() {
@@ -33,13 +30,9 @@ export function useValues(url: string) {
   const { tenant, api } = useTenant();
   return useQuery({
     queryKey: listKey(tenant.id, url),
-    queryFn: () => api<(RecordType & { parent_id?: string | null })[]>("GET", url),
-    select: withParents,
+    queryFn: () => api<ListValueDetail[]>("GET", url),
   });
 }
-
-const withParents = (values: (RecordType & { parent_id?: string | null })[]): ListValue[] =>
-  values.map((value) => ({ ...value, parent_id: value.parent_id ?? null }));
 
 /** How many times each value is chosen, by id. */
 export function useValueUses(url: string) {
@@ -58,7 +51,10 @@ export function useValueChange<Input, Output>(
 ) {
   const { tenant } = useTenant();
   const queryClient = useQueryClient();
-  const refresh = () => queryClient.invalidateQueries({ queryKey: listKey(tenant.id, url) });
+  // The properties of the records are read with their lists.
+  const keys = [listKey(tenant.id, url), [tenant.id, "schemas"]];
+  const refresh = () =>
+    Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
   return useAction({
     mutationFn: change,
     onSuccess: refresh,

@@ -4,6 +4,7 @@ import { named } from "../../i18n/names.ts";
 /** A value of a list, which can be a part of another. */
 interface Value {
   id: string;
+  key: string;
   parent_id: string | null;
   labels: Labels;
   archived_at: string | null;
@@ -38,6 +39,13 @@ export function valueOptions(all: Value[], current?: string | null) {
   const offered = activeBranch(all);
   const kept = all.filter(({ id }) => id === current && !offered.some((other) => other.id === id));
   return [...offered, ...kept].map(({ id }) => ({ value: id, label: pathName(all, id) }));
+}
+
+/** The same for a record, that has the key of the value. */
+export function keyOptions(all: Value[], current?: string | null) {
+  const keyOf = (id: string) => all.find((value) => value.id === id)?.key ?? id;
+  const options = valueOptions(all, all.find(({ key }) => key === current)?.id);
+  return options.map(({ value, label }) => ({ value: keyOf(value), label }));
 }
 
 /** Where a value can go: neither in itself nor in what is below it. */

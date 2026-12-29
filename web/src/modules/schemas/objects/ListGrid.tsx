@@ -1,12 +1,19 @@
 import { useState } from "react";
 import type { Labels } from "../../../api/types/Labels.ts";
+import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
+import type { ListValueInput } from "../../../api/types/ListValueInput.ts";
+import type { ListValueOrder } from "../../../api/types/ListValueOrder.ts";
+import type { ListValueUpdate } from "../../../api/types/ListValueUpdate.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
+import { ENVIRONMENTS_PAGE } from "../../../core/environments.ts";
+import { languagesOf } from "../../../core/NameInputs.tsx";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
-import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { Button, LinkButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { activeBranch, activeChildrenOf, childrenOf, parentOptions, pathName, pathOf } from "../valueTree.ts";
+import { valueKeyFor } from "../keys.ts";
 import { CancelButton, useArrivals } from "./FieldGrid.tsx";
 import {
   Deletion,
@@ -19,17 +26,18 @@ import {
   translations,
   useListLock,
 } from "./Grid.tsx";
-import { countOf, type Scope, tableOf } from "./model.ts";
+import { countOf, linkedField, type Scope, tableOf } from "./model.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
+import { isOwn } from "./ownLists.ts";
 import { pathTo } from "./place.ts";
-import { type ListValue, useValueChange, useValueUses } from "./queries.ts";
+import { useValueChange, useValueUses } from "./queries.ts";
 import { useObject } from "./scope.ts";
 import { blockName, shortKey } from "./TableGrid.tsx";
 
 interface ListProps {
   table: StructureTable;
   /** All of them, archived ones included. */
-  values: ListValue[];
+  values: ListValueDetail[];
 }
 
 /** The links from the fields whose values are chosen in this list. */
@@ -41,7 +49,7 @@ function useUses(table: StructureTable) {
   const { scope } = useObject();
   const { data } = useValueUses(table.values!.path);
   const users = usersOf(scope, table);
-  return ({ id }: ListValue) => {
+  return ({ id }: ListValueDetail) => {
     if (!data) return "";
     const count = data[id] ?? 0;
     if (count === 0) return t.objects.unused;
@@ -53,9 +61,13 @@ function useUses(table: StructureTable) {
 /** A list of values, and what is in it. */
 export function ListGrid({ table, values }: ListProps) {
   const { scope, arrival, open } = useObject();
-  const lock = useListLock();
+  const lock = useListLock(table);
   const usesOf = useUses(table);
   const { tree } = table.values!;
+  const own = isOwn(table);
+  const { tenant, path, production } = useTenant();
+  // For good in the production: a copy is where to do it.
+  const elsewhere = tenant.settings_locked && !production && tenant.is_admin;
   const users = usersOf(scope, table);
   const active = activeBranch(values);
   const archived = values.filter((value) => value.archived_at);
@@ -66,7 +78,15 @@ export function ListGrid({ table, values }: ListProps) {
       subject={table.key}
       kind={t.objects.list}
       title={ownName(table.names)}
-      lock={lock}
+      lock={
+        elsewhere ? (
+          <>
+            <strong>{t.environments.settingsLocked}.</strong> {t.objects.addInCopy}
+          </>
+        ) : (
+          lock
+        )
+      }
       done={arrival.notice}
       groups={[
         { key: "general", label: t.objects.general },
@@ -105,7 +125,7 @@ export function ListGrid({ table, values }: ListProps) {
       ]}
       properties={[
         { ...readOnly, key: "key", label: t.objects.key },
-        { ...readOnly, key: "module", label: t.objects.module },
+        ...(own ? [] : [{ ...readOnly, key: "module", label: t.objects.module }]),
         ...users.map(
           (link): Property => ({
             ...readOnly,
@@ -123,21 +143,28 @@ export function ListGrid({ table, values }: ListProps) {
         ...Object.fromEntries(
           users.map((link) => {
             const from = tableOf(scope, link.from)!;
-            const field = from.fields.find(({ key }) => key === link.field);
-            const names = [from.names, ...(field ? [field.names] : [])];
-            return [link.key, names.map(ownName).join(", ")];
+            const added = linkedField(scope, link);
+            const native = from.fields.find(({ key }) => key === link.field);
+            const field = added ? named(added.labels) : native && ownName(native.names);
+            return [link.key, [ownName(from.names), field].filter(Boolean).join(", ")];
           }),
         ),
       }}
       footer={
-        <Button
-          writes
-          primary
-          locked={Boolean(lock)}
-          onClick={() => open({ kind: "newValue", table: table.key, parent: null })}
-        >
-          {t.objects.addValue}
-        </Button>
+        elsewhere ? (
+          <LinkButton primary to={path(ENVIRONMENTS_PAGE)}>
+            {t.environments.seeEnvironments}
+          </LinkButton>
+        ) : (
+          <Button
+            writes
+            primary
+            locked={Boolean(lock)}
+            onClick={() => open({ kind: "newValue", table: table.key, parent: null })}
+          >
+            {t.objects.addValue}
+          </Button>
+        )
       }
     />
   );
@@ -155,11 +182,11 @@ const TOP = "top";
 
 /** Name, place in the tree, and place among its siblings. */
 function valueProperties(
-  values: ListValue[],
+  values: ListValueDetail[],
   draft: Draft,
   tree: boolean,
   readOnly: boolean,
-  value?: ListValue,
+  value?: ListValueDetail,
 ): Property[] {
   const siblings = activeChildrenOf(values, draft.parent);
   const common = { group: "general", type: "choice", required: true, readOnly } as const;
@@ -171,8 +198,9 @@ function valueProperties(
             key: "parent_id",
             label: t.objects.partOf,
             choices: [{ value: TOP, label: t.objects.noParent }, ...parentOptions(values, value)],
-            ...(value &&
-              !readOnly &&
+            ...(!readOnly && !value && { help: t.objects.topHelp }),
+            ...(!readOnly &&
+              value &&
               childrenOf(values, value.id).length > 0 && { help: t.objects.moveHelp }),
           },
         ]
@@ -196,7 +224,7 @@ const draftValues = ({ labels, parent, after }: Draft): Record<string, Value> =>
   after,
 });
 
-function changed(draft: Draft, values: ListValue[], key: string, value: Value, id?: string): Draft {
+function changed(draft: Draft, values: ListValueDetail[], key: string, value: Value, id?: string): Draft {
   const labels = renamed(draft.labels, key, value);
   if (labels) return { ...draft, labels };
   if (key === "after") return { ...draft, after: String(value) };
@@ -208,17 +236,18 @@ function changed(draft: Draft, values: ListValue[], key: string, value: Value, i
   return { ...draft, parent, after: placeAmong(siblings, own?.id) };
 }
 
-/** What the server is told. Only the values of a tree have a parent. */
-const inputOf = ({ labels, parent }: Draft, tree: boolean) =>
-  tree ? { labels, parent_id: parent } : { labels };
-const orderOf = (ids: string[], { parent }: Draft, tree: boolean) =>
-  tree ? { parent_id: parent, industries: ids } : { types: ids };
+/** What the server is told. */
+const updateOf = ({ labels, parent }: Draft): ListValueUpdate => ({ labels, parent_id: parent });
+const orderOf = (values: string[], { parent }: Draft): ListValueOrder => ({
+  parent_id: parent,
+  values,
+});
 
 /** A value that exists. */
-export function ValueGrid({ table, values, value }: ListProps & { value: ListValue }) {
+export function ValueGrid({ table, values, value }: ListProps & { value: ListValueDetail }) {
   const { tenant, api } = useTenant();
   const { scope, arrival, open } = useObject();
-  const lock = useListLock();
+  const lock = useListLock(table);
   const usesOf = useUses(table);
   const locked = Boolean(lock);
   const { path: list, tree } = table.values!;
@@ -226,8 +255,8 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
   const frozen = locked || archived;
   const children = childrenOf(values, value.id);
   const siblings = activeChildrenOf(values, value.parent_id);
-  // What is made of types always needs one of them.
-  const last = !tree && !archived && siblings.length === 1;
+  // What the CRM has a type for always needs one of them.
+  const last = !tree && !isOwn(table) && !archived && siblings.length === 1;
 
   const saved: Draft = {
     labels: value.labels,
@@ -245,12 +274,12 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
     list,
     async (sent: Draft) => {
       const moved = sent.parent !== saved.parent;
-      if (sent.labels !== saved.labels || moved) await api("PUT", url, inputOf(sent, tree));
+      if (sent.labels !== saved.labels || moved) await api("PUT", url, updateOf(sent));
       const others = activeChildrenOf(values, sent.parent);
       // The server puts it after its new siblings.
       if (sent.after !== (moved ? placeAmong(others) : saved.after)) {
         const ids = reordered(others, value.id, sent.after);
-        await api("PUT", `${list}/order`, orderOf(ids, sent, tree));
+        await api("PUT", `${list}/order`, orderOf(ids, sent));
       }
     },
     () => {
@@ -398,7 +427,7 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
 export function NewValueGrid({ table, values, parent }: ListProps & { parent: string | null }) {
   const { tenant, api } = useTenant();
   const { scope } = useObject();
-  const lock = useListLock();
+  const lock = useListLock(table);
   const locked = Boolean(lock);
   const { path: list, tree } = table.values!;
   const [draft, setDraft] = useState<Draft>(() => ({
@@ -406,19 +435,25 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
     parent,
     after: placeAmong(activeChildrenOf(values, parent)),
   }));
+  /** `null` until someone changes the one made from the name. */
+  const [typedKey, setTypedKey] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
+  const name = draft.labels[languagesOf(tenant)[0]] ?? "";
+  const taken = values.map((value) => value.key);
+  const key = typedKey ?? (name && valueKeyFor(name, taken));
   const leaving = useUnsavedChanges(touched);
   const goTo = useArrivals(leaving.leave);
   const { object } = scope.main;
   const add = useValueChange(
     list,
     async (sent: Draft) => {
-      const all = await api<ListValue[]>("POST", list, inputOf(sent, tree));
+      const input: ListValueInput = { ...updateOf(sent), ...(key && { key }) };
+      const all = await api<ListValueDetail[]>("POST", list, input);
       const id = all.find((one) => !values.some((known) => known.id === one.id))?.id;
       const siblings = activeChildrenOf(values, sent.parent);
       if (id && sent.after !== placeAmong(siblings)) {
         const ids = reordered(siblings, id, sent.after);
-        await api("PUT", `${list}/order`, orderOf(ids, sent, tree));
+        await api("PUT", `${list}/order`, orderOf(ids, sent));
       }
       return { id, labels: sent.labels };
     },
@@ -432,6 +467,14 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
   );
   const properties = [
     ...nameProperties(tenant, locked),
+    {
+      key: "key",
+      label: t.objects.key,
+      group: "general",
+      type: "text",
+      readOnly: locked,
+      help: t.objects.keyHelp,
+    } as const,
     ...valueProperties(values, draft, tree, locked),
   ];
   return (
@@ -443,9 +486,11 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
         lock={lock}
         groups={[{ key: "general", label: t.objects.general }, ...translations(tenant)]}
         properties={properties}
-        values={draftValues(draft)}
-        onChange={(key, entered) => {
-          setDraft(changed(draft, values, key, entered));
+        values={{ ...draftValues(draft), key }}
+        onChange={(property, entered) => {
+          // Emptied, it follows the name again.
+          if (property === "key") setTypedKey(String(entered ?? "") || null);
+          else setDraft(changed(draft, values, property, entered));
           setTouched(true);
         }}
         errors={errorsOf(add.error, properties)}
@@ -454,7 +499,7 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
           <>
             <OtherError error={add.error} properties={properties} />
             <Button type="submit" primary locked={locked} busy={add.isPending}>
-              {t.objects.createValue}
+              {t.common.add}
             </Button>
             <CancelButton
               to={

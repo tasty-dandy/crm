@@ -26,7 +26,8 @@ pub struct Account {
     pub registration_number: Option<String>,
     pub vat_number: Option<String>,
     pub website: Option<String>,
-    pub industry_id: Option<Uuid>,
+    /// Key of its industry.
+    pub industry: Option<String>,
     /// Group this company belongs to.
     pub parent_id: Option<Uuid>,
     /// Member in charge of this account.
@@ -57,7 +58,8 @@ pub struct AccountInput {
     pub registration_number: Option<String>,
     pub vat_number: Option<String>,
     pub website: Option<String>,
-    pub industry_id: Option<Uuid>,
+    /// Key of its industry.
+    pub industry: Option<String>,
     pub parent_id: Option<Uuid>,
     pub assigned_user_id: Option<Uuid>,
     /// Values of the custom properties, by property key.
@@ -73,7 +75,7 @@ impl AccountInput {
             && self.registration_number == account.registration_number
             && self.vat_number == account.vat_number
             && self.website == account.website
-            && self.industry_id == account.industry_id
+            && self.industry == account.industry
             && self.parent_id == account.parent_id
             && self.assigned_user_id == account.assigned_user_id
     }
@@ -85,7 +87,7 @@ impl AccountInput {
             registration_number: optional("registration_number", self.registration_number)?,
             vat_number: optional("vat_number", self.vat_number)?,
             website: optional("website", self.website)?,
-            industry_id: self.industry_id,
+            industry: self.industry,
             parent_id: self.parent_id,
             assigned_user_id: self.assigned_user_id,
             extended: self.extended,

@@ -2,11 +2,10 @@
 
 use crm_kernel::culture::Names;
 use crm_kernel::events::names::{ARCHIVED, CREATED, DELETED, REORDERED, RESTORED, UPDATED};
-use crm_kernel::events::{Column, ObjectType, Part};
+use crm_kernel::events::{Column, EventType, ObjectType, Part};
+use crm_schemas::ValueEvents;
 
-use crm_schemas::VALUES;
-
-use crate::{ADDRESS_TYPES, TABLE, industries};
+use crate::{ADDRESS_TYPES, INDUSTRIES, TABLE};
 
 crm_kernel::declare_events! { ACCOUNT_EVENTS:
     ACCOUNT_CREATED = "account.created", CREATED;
@@ -18,14 +17,14 @@ crm_kernel::declare_events! { ACCOUNT_EVENTS:
     ADDRESS_REMOVED = "account.address_removed", Names::new("Retrait d'une adresse", "Address removed", "Dirección retirada", "Adresse entfernt", "Indirizzo rimosso");
 }
 
-crm_kernel::declare_events! { INDUSTRY_EVENTS:
-    INDUSTRY_ADDED = "industry.added", CREATED;
-    INDUSTRY_UPDATED = "industry.updated", UPDATED;
-    INDUSTRY_REORDERED = "industry.reordered", REORDERED;
-    INDUSTRY_ARCHIVED = "industry.archived", ARCHIVED;
-    INDUSTRY_RESTORED = "industry.restored", RESTORED;
-    INDUSTRY_DELETED = "industry.deleted", DELETED;
-}
+pub const INDUSTRY_EVENTS: ValueEvents = [
+    EventType::declared("industry.added", CREATED, &[]),
+    EventType::declared("industry.updated", UPDATED, &[]),
+    EventType::declared("industry.reordered", REORDERED, &[]),
+    EventType::declared("industry.archived", ARCHIVED, &[]),
+    EventType::declared("industry.restored", RESTORED, &[]),
+    EventType::declared("industry.deleted", DELETED, &[]),
+];
 
 pub static OBJECTS: [ObjectType; 3] = [
     ObjectType {
@@ -37,7 +36,7 @@ pub static OBJECTS: [ObjectType; 3] = [
         title: &["name"],
         links: &[
             ("assigned_user_id", "user"),
-            ("industry_id", "industry"),
+            ("industry", "industry"),
             ("parent_id", "account"),
         ],
         fields: TABLE.columns,
@@ -91,47 +90,18 @@ pub static OBJECTS: [ObjectType; 3] = [
         events: ACCOUNT_EVENTS,
     },
     ObjectType {
-        name: "industry",
-        names: Names::new(
-            "Secteur d'activité",
-            "Industry",
-            "Sector de actividad",
-            "Branche",
-            "Settore di attività",
-        ),
-        table: VALUES,
-        list: Some(industries::LIST),
-        id: "id",
-        title: &["labels"],
         links: &[("parent_id", "industry")],
-        fields: &[
-            Column {
-                key: "key",
-                names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
-            },
-            Column {
-                key: "labels",
-                names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
-            },
-            Column {
-                key: "parent_id",
-                names: Names::new(
-                    "Secteur qui le contient",
-                    "Industry above",
-                    "Sector superior",
-                    "Übergeordnete Branche",
-                    "Settore superiore",
-                ),
-            },
-            Column {
-                key: "position",
-                names: Names::new("Rang", "Position", "Posición", "Position", "Posizione"),
-            },
-        ],
-        archivable: true,
-        parts: &[],
-        properties: None,
-        events: INDUSTRY_EVENTS,
+        fields: INDUSTRY,
+        ..INDUSTRIES.object(
+            "industry",
+            Names::new(
+                "Secteur d'activité",
+                "Industry",
+                "Sector de actividad",
+                "Branche",
+                "Settore di attività",
+            ),
+        )
     },
     ADDRESS_TYPES.object(
         "address_type",
@@ -143,4 +113,29 @@ pub static OBJECTS: [ObjectType; 3] = [
             "Tipo di indirizzo",
         ),
     ),
+];
+
+const INDUSTRY: &[Column] = &[
+    Column {
+        key: "key",
+        names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+    },
+    Column {
+        key: "labels",
+        names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+    },
+    Column {
+        key: "parent_id",
+        names: Names::new(
+            "Secteur qui le contient",
+            "Industry above",
+            "Sector superior",
+            "Übergeordnete Branche",
+            "Settore superiore",
+        ),
+    },
+    Column {
+        key: "position",
+        names: Names::new("Rang", "Position", "Posición", "Position", "Posizione"),
+    },
 ];

@@ -7,16 +7,11 @@ const schemas: Texts["schemas"] = {
     number: "Number",
     date: "Date",
     boolean: "Yes or no",
-    choice: "Choice from a list",
+    list: "List of values",
     object: "Group of fields",
   },
 
   groupDeletedToo: "The fields of this group will be deleted too.",
-
-  possibleChoices: "Possible choices",
-  choice: (position) => `Choice ${position}`,
-  addChoice: "Add a choice",
-  removeChoice: (position) => `Remove choice ${position}`,
 
   example: "Example: Revenue",
   typeHelp: "The type cannot be changed afterwards.",
@@ -27,6 +22,7 @@ const schemas: Texts["schemas"] = {
   addTo: (name) => `Add: ${name}`,
   addRow: "Add a row",
   addValue: "Add a value",
+  emptyList: "Empty list for now",
 
   /** Lists of types, such as those of the addresses. */
   deletedType: "Deleted type",

@@ -69,11 +69,11 @@ test("editing at the same time as someone else", async ({ page, company }) => {
     nested_schema_id: site.id,
   });
   const [bar, hotel, caterer] = [
-    await admin.industry("Bar"),
-    await admin.industry("Hôtel"),
-    await admin.industry("Traiteur"),
+    (await admin.industry("Bar")).key,
+    (await admin.industry("Hôtel")).key,
+    (await admin.industry("Traiteur")).key,
   ];
-  const account = { name: "Brasserie", status: "prospect", industry_id: bar };
+  const account = { name: "Brasserie", status: "prospect", industry: bar };
   const { id } = await admin.account("Brasserie", account);
 
   await admin.open(page, `comptes/${id}`);
@@ -88,8 +88,8 @@ test("editing at the same time as someone else", async ({ page, company }) => {
   await expect(page.getByLabel("Surface").nth(1)).toBeFocused();
   await page.getByRole("button", { name: "Retirer Sites 2" }).click();
 
-  const change = (version: number, industry_id: string) =>
-    paul.api("PUT", `/accounts/${id}`, { version, account: { ...account, industry_id } });
+  const change = (version: number, industry: string) =>
+    paul.api("PUT", `/accounts/${id}`, { version, account: { ...account, industry } });
   await change(1, hotel);
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
   const note = page.getByRole("alert");
@@ -126,9 +126,10 @@ test("leaving without saving asks first", async ({ page, company }) => {
 
 test("going back in time, archiving and restoring", async ({ page, company }) => {
   const admin = await company.admin();
-  const { id } = await admin.account("Brasserie", { industry_id: await admin.industry("Bar") });
-  const hotel = await admin.industry("Hôtel");
-  const account = { name: "Brasserie", status: "prospect", industry_id: hotel };
+  const { key: industry } = await admin.industry("Bar");
+  const { id } = await admin.account("Brasserie", { industry });
+  const { key: hotel } = await admin.industry("Hôtel");
+  const account = { name: "Brasserie", status: "prospect", industry: hotel };
   await admin.api("PUT", `/accounts/${id}`, { version: 1, account });
   await admin.open(page, `comptes/${id}`);
 
@@ -249,17 +250,17 @@ test("on a phone, nothing goes past the edge", async ({ page, company }) => {
   await addProperty(admin, {
     key: "origin",
     labels: { fr: "Origine du premier contact commercial" },
-    type: "choice",
-    options: ["Salon professionnel", "Recommandation d'un client existant"].map((name) => ({
-      value: name,
-      labels: { fr: name },
-    })),
+    type: "list",
+    multiple: true,
+    new_list: { labels: { fr: "Origines possibles du premier contact commercial" }, tree: false },
   });
-  let industry_id: string | null = null;
+  let parent: string | null = null;
+  let industry = "";
   for (const level of [1, 2, 3, 4, 5]) {
-    industry_id = await admin.industry(`Construction-et-rénovation de niveau ${level}`, industry_id);
+    const name = `Construction-et-rénovation de niveau ${level}`;
+    ({ id: parent, key: industry } = await admin.industry(name, parent));
   }
-  const { id } = await admin.account(long, { industry_id, website: "https://example.test" });
+  const { id } = await admin.account(long, { industry, website: "https://example.test" });
   const contact = await admin.api("POST", "/contacts", {
     contact: {
       first_name: "Maximilien-Alexandre",

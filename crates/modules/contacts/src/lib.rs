@@ -151,7 +151,7 @@ impl Module for Contacts {
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
         [&EMAILS, &PHONES]
             .into_iter()
-            .flat_map(|channel| channel.types.removals("contact_id", before, after))
+            .flat_map(|channel| channel.removals(before, after))
             .collect()
     }
 

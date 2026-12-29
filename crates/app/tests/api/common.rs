@@ -201,3 +201,12 @@ async fn drop_leftovers(pool: &PgPool) {
         dropped.unwrap();
     }
 }
+
+/// Adds values to a list that the tenant made.
+pub async fn fill(client: &Client, list: &str, names: &[&str]) {
+    for name in names {
+        let value = json!({ "labels": { "fr": name } });
+        let path = format!("/schemas/lists/{list}/values");
+        client.ok("POST", &path, value).await;
+    }
+}

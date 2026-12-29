@@ -6,7 +6,6 @@
 //! Custom properties are defined in the `schemas` module; each is a
 //! column of `accounts.accounts`, or a table of its own.
 
-mod industries;
 mod model;
 mod objects;
 mod reason;
@@ -19,9 +18,9 @@ use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::structure::Structure;
 use crm_kernel::{
-    Assignment, CopiedTable, Db, Mask, Migration, Module, Permission, Removal, SettingsState,
+    Assignment, CopiedTable, Db, Held, Mask, Migration, Module, Permission, Removal, SettingsState,
 };
-use crm_schemas::{Table, TypeList, type_events};
+use crm_schemas::{Table, ValueList, value_events};
 
 pub use model::{Account, Status};
 pub use reason::Reason;
@@ -33,10 +32,20 @@ pub const WRITE: Permission = Permission::needing("accounts.write", READ);
 pub const ARCHIVE: Permission = Permission::needing("accounts.archive", READ);
 
 /// What addresses are used for.
-static ADDRESS_TYPES: TypeList = TypeList {
+static ADDRESS_TYPES: ValueList = ValueList {
     list: "accounts.address_types",
-    used_by: "accounts.addresses",
-    events: type_events!("address_type"),
+    column: "kind",
+    never_empty: true,
+    events: value_events!("address_type"),
+    read: READ,
+};
+
+/// The industries: a tree, whose names are those of the tenant.
+static INDUSTRIES: ValueList = ValueList {
+    list: "accounts.industries",
+    column: "industry",
+    never_empty: false,
+    events: objects::INDUSTRY_EVENTS,
     read: READ,
 };
 
@@ -82,7 +91,7 @@ pub const TABLE: Table = Table {
             },
         },
         Column {
-            key: "industry_id",
+            key: "industry",
             names: Names {
                 fr: "Secteur",
                 en: "Industry",
@@ -190,6 +199,10 @@ impl Module for Accounts {
                 version: 4,
                 sql: include_str!("../migrations/0004_inner_tables.sql"),
             },
+            Migration {
+                version: 5,
+                sql: include_str!("../migrations/0005_industry_key.sql"),
+            },
         ]
     }
 
@@ -215,8 +228,30 @@ impl Module for Accounts {
     }
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
-        let mut removals = ADDRESS_TYPES.removals("account_id", before, after);
-        removals.extend(industries::removals(before, after));
+        let mut removals = ADDRESS_TYPES.removals(
+            Held::Part,
+            |key| {
+                format!(
+                    "SELECT count(DISTINCT account_id) FROM accounts.addresses WHERE kind = {key}"
+                )
+            },
+            |key| format!("DELETE FROM accounts.addresses WHERE kind = {key};"),
+            before,
+            after,
+        );
+        removals.extend(INDUSTRIES.removals(
+            Held::Value,
+            |key| format!("SELECT count(*) FROM accounts.accounts WHERE industry = {key}"),
+            |key| {
+                format!(
+                    "UPDATE accounts.accounts
+                     SET industry = NULL, version = version + 1, updated_at = now()
+                     WHERE industry = {key};"
+                )
+            },
+            before,
+            after,
+        ));
         removals
     }
 
