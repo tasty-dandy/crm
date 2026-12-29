@@ -88,7 +88,7 @@ pub async fn settle(db: &Db, ctx: &Context) -> Result<Uuid> {
     tx.commit().await?;
     let mut tx = db.begin_system(ctx, Permission::Admin).await?;
     lock(&mut tx).await?;
-    if updates::is_running(&mut tx).await? {
+    if updates::is_running(&mut tx, ctx.tenant_id).await? {
         // Neither what they were, nor what they will be.
         return Err(Error::Unavailable);
     }

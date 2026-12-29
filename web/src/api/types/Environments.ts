@@ -15,6 +15,7 @@ environments: Array<Environment>,
  */
 versions: Array<SettingsVersion>, repository: GitRepository | null, 
 /**
- * The last time that the production got a version tried in a copy.
+ * The last time that the production got a version tried in a copy. In a
+ * copy, the last time that it took the last version.
  */
 update: SettingsUpdate | null, };

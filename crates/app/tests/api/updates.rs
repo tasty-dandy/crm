@@ -12,6 +12,9 @@ use crate::batches::{
 use crate::common::{Client, as_tenant, db, inside};
 use crate::copies::{Company, ENVIRONMENTS, count, named, reason};
 
+/// Gives the last version to the copy where it is asked.
+const LAST: &str = "/environments/version";
+
 /// Waits until the last update is over.
 async fn ended(client: &Client) -> Value {
     for _ in 0..600 {
@@ -332,4 +335,113 @@ async fn those_who_lose_their_role_get_the_default_one(pool: PgPool) {
         .unwrap();
     let pending = claire.ok("GET", "/users/invitations", Value::Null).await;
     assert_eq!(pending[0]["role_id"], default["id"], "{pending}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_copy_left_behind_takes_the_last_version(pool: PgPool) {
+    let db = db(&pool).await;
+    let (norelia, copy) = prepared(&db).await;
+    let claire = &norelia.client;
+    let base = copy["version"]["number"].as_i64().unwrap();
+    let essais = norelia.copy(norelia.input("Essais")).await;
+    let recette = norelia.within(&copy);
+    let late = norelia.within(&essais);
+    let answer = late.send("POST", LAST, Value::Null).await;
+    assert_eq!(reason(&answer), (409, "nothing_to_apply"));
+    let answer = claire.send("POST", LAST, Value::Null).await;
+    assert_eq!(answer.0, 404);
+
+    // Someone tries an account there, with settings that go away elsewhere.
+    let durand = durand(&late).await;
+    change(&recette).await;
+    let answer = late.send("POST", BATCH, Value::Null).await;
+    assert_eq!(reason(&answer), (409, "copy_behind"));
+    // The only one that has them can go: they are not lost.
+    let gone = format!("{ENVIRONMENTS}/{}", copy["id"].as_str().unwrap());
+    claire.ok("DELETE", &gone, Value::Null).await;
+
+    late.ok("POST", LAST, Value::Null).await;
+    let shown = ended(&late).await;
+    assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
+    assert_eq!(shown["update"]["version"], base + 1);
+    assert_eq!(shown["update"]["author"], "Claire");
+    assert_eq!(named(&shown, "Essais")["version"]["number"], base + 1);
+    assert_eq!(named(&shown, "Norélia")["version"]["number"], base);
+    let account = late.ok("GET", &durand, Value::Null).await;
+    assert_eq!(account["industry_id"], Value::Null);
+    assert_eq!(account["addresses"], json!([]));
+    assert_eq!(account["extended"], json!({ "site": { "city": "Lyon" } }));
+    assert_eq!(locks(&late).await, (json!(true), json!(false)));
+    late.create("Forges", None).await;
+    // The production was not touched, and does not tell it as its own.
+    let shown = claire.ok("GET", ENVIRONMENTS, Value::Null).await;
+    assert_eq!(shown["update"], Value::Null);
+    let folder = std::env::temp_dir().join("crm-backups");
+    assert!(!folder.join(essais["id"].as_str().unwrap()).exists());
+
+    // Everything goes on from there, up to the production.
+    open(&late).await;
+    let accounts = schema(&late).await;
+    add_field(&late, &accounts, "nickname", "Surnom", "text").await;
+    late.ok("POST", CLOSE, json!({ "name": "Surnom" })).await;
+    let input = json!({ "version": base + 2, "choices": {} });
+    claire.ok("POST", &update_of(&essais), input).await;
+    let shown = ended(claire).await;
+    assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
+    assert_eq!(named(&shown, "Norélia")["version"]["number"], base + 2);
+    assert_eq!(settings(claire).await, settings(&late).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_copy_that_stops_half_way_works_again(pool: PgPool) {
+    let db = db(&pool).await;
+    let (norelia, copy) = prepared(&db).await;
+    let claire = &norelia.client;
+    let essais = norelia.copy(norelia.input("Essais")).await;
+    let late = norelia.within(&essais);
+    let base = copy["version"]["number"].as_i64().unwrap();
+    change(&norelia.within(&copy)).await;
+    let essais_db = inside(&pool, "Essais").await;
+    sqlx::raw_sql("CREATE VIEW public.report AS SELECT x_headcount FROM accounts.accounts")
+        .execute(&essais_db)
+        .await
+        .unwrap();
+    late.ok("POST", LAST, Value::Null).await;
+    let shown = ended(&late).await;
+    assert_eq!(shown["update"]["failure"], "unexpected", "{shown}");
+    assert_eq!(named(&shown, "Essais")["version"]["number"], base);
+
+    // A program stopped while it was applied: nobody deletes nor copies it
+    // until another program brings it to its end.
+    let mut tx = as_tenant(&pool, norelia.id).await;
+    sqlx::query(
+        "INSERT INTO system.running_updates (update_id, tenant_id, step)
+         SELECT id, source_id, 'apply' FROM system.settings_updates",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let id = &essais["id"];
+    let path = format!("{ENVIRONMENTS}/{}", id.as_str().unwrap());
+    let mut again = norelia.input("Encore");
+    again["source_id"] = id.clone();
+    for answer in [
+        claire.send("DELETE", &path, Value::Null).await,
+        claire.send("POST", ENVIRONMENTS, again).await,
+        late.send("POST", LAST, Value::Null).await,
+    ] {
+        assert_eq!(reason(&answer), (409, "update_in_progress"));
+    }
+    crm_kernel::finish_updates(&db).await.unwrap();
+    let shown = ended(&late).await;
+    assert_eq!(shown["update"]["failure"], "stopped");
+
+    sqlx::raw_sql("DROP VIEW public.report")
+        .execute(&essais_db)
+        .await
+        .unwrap();
+    late.ok("POST", LAST, Value::Null).await;
+    let shown = ended(&late).await;
+    assert_eq!(named(&shown, "Essais")["version"]["number"], base + 1);
 }
