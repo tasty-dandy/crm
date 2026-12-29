@@ -3,6 +3,8 @@
 //!
 //! Databases are measured now and then, not at each change. A server that does
 //! not answer keeps its last measures: nobody is blocked by an outage.
+//!
+//! Copies have a space of their own, with the same levels.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -50,10 +52,19 @@ impl SpaceLevel {
     }
 }
 
+/// What shares the same space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Share {
+    /// The tenants where people work.
+    Tenants,
+    Copies,
+}
+
 /// The database of a tenant.
 pub struct TenantSize {
     pub tenant_id: Uuid,
     pub customer_id: Uuid,
+    pub share: Share,
     /// The last one known if its server does not answer. `None` if there is
     /// none.
     pub bytes: Option<i64>,
@@ -61,20 +72,20 @@ pub struct TenantSize {
 
 /// Measures the tenants of a customer account, or of all of them.
 pub async fn measure(db: &Db, customer: Option<Uuid>) -> Result<Vec<TenantSize>> {
-    let tenants: Vec<(Uuid, Uuid, Uuid, String)> = sqlx::query_as(
-        "SELECT id, customer_id, server_id, database_name FROM system.tenants
+    let tenants: Vec<(Uuid, Uuid, Uuid, String, bool)> = sqlx::query_as(
+        "SELECT id, customer_id, server_id, database_name, production_id IS NOT NULL FROM system.tenants
          WHERE customer_id IS NOT NULL AND ($1 IS NULL OR customer_id = $1)",
     )
     .bind(customer)
     .fetch_all(db.system())
     .await?;
     let mut by_server: HashMap<Uuid, Vec<String>> = HashMap::new();
-    for (_, _, server, name) in &tenants {
+    for (_, _, server, name, _) in &tenants {
         by_server.entry(*server).or_default().push(name.clone());
     }
     let sizes = sizes_by_server(db, by_server).await?;
     let (mut measured, mut bytes) = (Vec::new(), Vec::new());
-    for (id, _, server, name) in &tenants {
+    for (id, _, server, name, _) in &tenants {
         if let Some(sizes) = &sizes[server] {
             measured.push(*id);
             // A database that is not made yet takes no room.
@@ -103,9 +114,10 @@ pub async fn measure(db: &Db, customer: Option<Uuid>) -> Result<Vec<TenantSize>>
             .collect();
     Ok(tenants
         .into_iter()
-        .map(|(tenant_id, customer_id, ..)| TenantSize {
+        .map(|(tenant_id, customer_id, _, _, copy)| TenantSize {
             tenant_id,
             customer_id,
+            share: if copy { Share::Copies } else { Share::Tenants },
             bytes: known.get(&tenant_id).copied(),
         })
         .collect())
@@ -139,28 +151,33 @@ impl Use {
     }
 }
 
-pub async fn use_of(db: impl PgExecutor<'_>, customer: Uuid) -> Result<Use> {
+pub async fn use_of(db: impl PgExecutor<'_>, customer: Uuid, share: Share) -> Result<Use> {
     Ok(sqlx::query_as(
         "SELECT (SELECT COALESCE(sum(s.bytes), 0)::bigint
                  FROM system.tenant_sizes s JOIN system.tenants t ON t.id = s.tenant_id
-                 WHERE t.customer_id = $1) AS used,
-                (SELECT space_gb FROM system.customer_resources WHERE customer_id = $1)
-                    AS space_gb",
+                 WHERE t.customer_id = $1 AND (t.production_id IS NOT NULL) = $2) AS used,
+                CASE WHEN $2
+                     THEN (SELECT space_gb FROM system.customer_copies WHERE customer_id = $1)
+                     ELSE (SELECT space_gb FROM system.customer_resources WHERE customer_id = $1)
+                END AS space_gb",
     )
     .bind(customer)
+    .bind(share == Share::Copies)
     .fetch_one(db)
     .await?)
 }
 
 /// The one of the customer account that a tenant belongs to, if any.
 pub async fn use_around(db: &Db, tenant: Uuid) -> Result<Option<(Uuid, Use)>> {
-    let customer: Option<Uuid> =
-        sqlx::query_scalar("SELECT customer_id FROM system.tenants WHERE id = $1")
-            .bind(tenant)
-            .fetch_one(db.system())
-            .await?;
+    let (customer, copy): (Option<Uuid>, bool) = sqlx::query_as(
+        "SELECT customer_id, production_id IS NOT NULL FROM system.tenants WHERE id = $1",
+    )
+    .bind(tenant)
+    .fetch_one(db.system())
+    .await?;
+    let share = if copy { Share::Copies } else { Share::Tenants };
     match customer {
-        Some(id) => Ok(Some((id, use_of(db.system(), id).await?))),
+        Some(id) => Ok(Some((id, use_of(db.system(), id, share).await?))),
         None => Ok(None),
     }
 }

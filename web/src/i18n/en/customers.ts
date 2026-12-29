@@ -25,6 +25,22 @@ const customers: Texts["customers"] = {
     `This customer account already has ${plural(count, "company", "companies")}. None will be deleted, but it will not be able to create more.`,
   less: (used) => `Its companies already take ${used}. Nothing will be deleted.`,
   moved: "Its current companies stay on their server. Only the next ones will go to this one.",
+  copies: {
+    title: "Copies",
+    help: "A copy is for trying settings without touching production.",
+    allowed: "Allow copies",
+    count: "Number of copies",
+    space: "Space for all copies, in GB",
+    servers: "Servers where copies can go",
+    of: (count: number, max: number | null) =>
+      `${plural(count, "copy", "copies")}${max === null ? ", no limit" : ` of ${max}`}`,
+    over: (server: string, left: string) =>
+      `${server} only has ${left} left to allocate to copies. You can continue, but it could fill up.`,
+    fewer: (count: number) =>
+      `This customer account already has ${plural(count, "copy", "copies")}. None will be deleted, but no more can be created.`,
+    less: (used: string) => `Its copies already take up ${used}. Nothing will be deleted.`,
+    levels: { soon_full: "Copies almost full", full: "Copies full", blocked: "Entry blocked in copies" },
+  },
   allocated: (size) => `${size} given to customer accounts`,
   inUse: "This server is given to customer accounts: it cannot be removed.",
   levels: { soon_full: "Almost full", full: "Out of space", blocked: "Entries blocked" },

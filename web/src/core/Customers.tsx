@@ -66,6 +66,16 @@ function Summary({ customer }: { customer: CustomerAccount }) {
           {space && used !== null && (
             <Gauge used={used} space={space} look={lacking ? "grave" : level ? "full" : ""} />
           )}
+          {customer.copy_resources && (
+            <span>{t.customers.copies.of(customer.copies.count, customer.copy_resources.copies)}</span>
+          )}
+          {customer.copies.level && (
+            <span>
+              <span className={`chip ${LEVEL_CHIPS[customer.copies.level]}`}>
+                {t.customers.copies.levels[customer.copies.level]}
+              </span>
+            </span>
+          )}
         </span>
       ) : (
         <span>

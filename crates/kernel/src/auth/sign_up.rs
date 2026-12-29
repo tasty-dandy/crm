@@ -14,7 +14,7 @@ use super::client_address::ClientAddress;
 use super::password;
 use super::setup::{self, NewAccount};
 use super::sign_in::{NewSession, Profile, Services, SignedIn, insert_user, open_session, profile};
-use super::space::{SpaceLevel, use_of};
+use super::space::{Share, SpaceLevel, use_of};
 use crate::http::Json;
 use crate::text::required;
 use crate::{Db, Error, Reason, Result};
@@ -92,6 +92,9 @@ pub struct Customer {
     /// Those that it has, even if the person may not enter them.
     #[sqlx(json)]
     tenants: Vec<CustomerTenant>,
+    /// `None` if it may make no copy.
+    #[sqlx(json(nullable))]
+    copies: Option<CopyLimits>,
     /// From the last measures. `None` as long as there is room.
     #[sqlx(skip)]
     space_level: Option<SpaceLevel>,
@@ -109,6 +112,17 @@ struct CustomerTenant {
 /// Both `None` without limit.
 #[derive(Deserialize, Serialize, TS)]
 #[ts(export)]
+struct CopyLimits {
+    /// How many it has.
+    count: i32,
+    copies: Option<i32>,
+    /// For all of them together, in billions of bytes.
+    space_gb: Option<i32>,
+}
+
+/// Both `None` without limit.
+#[derive(Deserialize, Serialize, TS)]
+#[ts(export)]
 struct Limits {
     tenants: Option<i32>,
     /// For all its tenants together, in billions of bytes.
@@ -121,20 +135,29 @@ pub async fn customers(db: &Db, user_id: Uuid) -> Result<Vec<Customer>> {
                 CASE WHEN r.customer_id IS NOT NULL
                      THEN jsonb_build_object('tenants', r.tenants, 'space_gb', r.space_gb)
                 END AS limits,
+                CASE WHEN k.customer_id IS NOT NULL
+                     THEN jsonb_build_object('copies', k.copies, 'space_gb', k.space_gb,
+                         'count', (SELECT count(*) FROM system.tenants t
+                                   WHERE t.customer_id = c.id AND t.production_id IS NOT NULL))
+                END AS copies,
                 COALESCE((SELECT jsonb_agg(jsonb_build_object(
                                      'id', t.id, 'name', t.name, 'open', t.state = 'open')
                                      ORDER BY lower(t.name), t.id)
-                          FROM system.tenants t WHERE t.customer_id = c.id), '[]') AS tenants
+                          FROM system.tenants t
+                          WHERE t.customer_id = c.id AND t.production_id IS NULL), '[]') AS tenants
          FROM system.customer_admins a
              JOIN system.customers c ON c.id = a.customer_id
              LEFT JOIN system.customer_resources r ON r.customer_id = c.id
+             LEFT JOIN system.customer_copies k ON k.customer_id = c.id
          WHERE a.user_id = $1 ORDER BY lower(c.name), c.id",
     )
     .bind(user_id)
     .fetch_all(db.system())
     .await?;
     for customer in &mut customers {
-        customer.space_level = use_of(db.system(), customer.id).await?.level();
+        customer.space_level = use_of(db.system(), customer.id, Share::Tenants)
+            .await?
+            .level();
     }
     Ok(customers)
 }

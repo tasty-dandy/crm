@@ -25,6 +25,22 @@ const customers: Texts["customers"] = {
     `Dieses Kundenkonto hat bereits ${plural(count, "Unternehmen", "Unternehmen")}. Keines wird gelöscht, aber es kann keine weiteren anlegen.`,
   less: (used) => `Seine Unternehmen belegen bereits ${used}. Nichts wird gelöscht.`,
   moved: "Seine jetzigen Unternehmen bleiben auf ihrem Server. Nur die nächsten kommen auf diesen.",
+  copies: {
+    title: "Kopien",
+    help: "In einer Kopie lassen sich Einstellungen ausprobieren, ohne die Produktion zu berühren.",
+    allowed: "Kopien erlauben",
+    count: "Anzahl der Kopien",
+    space: "Speicherplatz für alle Kopien, in GB",
+    servers: "Server, auf denen Kopien liegen können",
+    of: (count: number, max: number | null) =>
+      `${plural(count, "Kopie", "Kopien")}${max === null ? ", unbegrenzt" : ` von ${max}`}`,
+    over: (server: string, left: string) =>
+      `Auf ${server} sind nur noch ${left} für Kopien zu vergeben. Sie können fortfahren, aber der Server könnte voll werden.`,
+    fewer: (count: number) =>
+      `Dieses Kundenkonto hat bereits ${plural(count, "Kopie", "Kopien")}. Keine wird gelöscht, aber es können keine weiteren erstellt werden.`,
+    less: (used: string) => `Die Kopien belegen bereits ${used}. Es wird nichts gelöscht.`,
+    levels: { soon_full: "Kopien fast voll", full: "Kopien voll", blocked: "Eingabe in Kopien gesperrt" },
+  },
   allocated: (size) => `${size} an Kundenkonten zugeteilt`,
   inUse: "Dieser Server ist Kundenkonten zugeteilt: Er kann nicht entfernt werden.",
   levels: { soon_full: "Fast voll", full: "Speicherplatz voll", blocked: "Eingabe gesperrt" },

@@ -86,7 +86,7 @@ async fn a_customer_account_creates_its_tenants_on_its_server(pool: PgPool) {
         profile["customers"],
         json!([{ "id": customer, "name": "Group",
                  "limits": { "tenants": 2, "space_gb": 50 }, "tenants": [],
-                 "space_level": null }])
+                 "copies": null, "space_level": null }])
     );
 
     // The name that it would get there is that of someone else's database.
@@ -209,4 +209,111 @@ async fn former_tenants_join_the_administrator(pool: PgPool) {
     assert_eq!(events, 0);
     let profile = ada.create_tenant(json!({ "name": "Lyon" })).await;
     assert_eq!(count(&profile["customers"][0]), 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn copies_have_resources_of_their_own(pool: PgPool) {
+    let db = db(&pool).await;
+    let ada = enter(&db, "/auth/setup", "Ada").await;
+    let claire = enter(&db, "/auth/sign-up", "Claire").await;
+    let customer = claire.customer().await;
+    let nantes = add_server(&pool, "Nantes", None).await;
+    let tests = add_server(&pool, "Tests", Some(1)).await;
+    let path = format!("/auth/customers/{}/resources", customer.as_str().unwrap());
+    let input = |servers: Value, copies: i64, space: i64| {
+        json!({
+            "server_id": nantes, "limits": { "tenants": 2, "space_gb": 50 },
+            "copies": { "servers": servers,
+                        "limits": { "copies": copies, "space_gb": space } },
+        })
+    };
+    for (input, status, field) in [
+        (input(json!([]), 5, 10), 422, "copies.servers"),
+        (input(json!([tests]), 0, 10), 422, "copies.copies"),
+        (input(json!([tests]), 5, 0), 422, "copies.space_gb"),
+        (input(json!([Uuid::now_v7()]), 5, 10), 409, "copies.servers"),
+    ] {
+        let (found, body) = ada.send("PUT", &path, input).await;
+        assert_eq!(
+            (found.as_u16(), &body["error"]["field"]),
+            (status, &json!(field))
+        );
+    }
+    // A refusal leaves nothing half done.
+    let profile = claire.get("/auth/me").await.1;
+    assert_eq!(profile["customers"][0]["limits"], Value::Null);
+    assert_eq!(profile["customers"][0]["copies"], Value::Null);
+
+    let given = ada
+        .ok("PUT", &path, input(json!([tests, nantes, tests]), 5, 10))
+        .await;
+    assert_eq!(
+        given["customer"]["copy_resources"]["servers"],
+        json!([nantes, tests])
+    );
+    assert_eq!(
+        given["customer"]["copies"],
+        json!({ "count": 0, "used": 0, "level": null })
+    );
+    let servers = ada.get("/auth/servers").await.1;
+    let allocated = |name: &str| {
+        let servers = servers.as_array().unwrap();
+        servers
+            .iter()
+            .find(|server| server["name"] == name)
+            .unwrap()["allocated_gb"]
+            .clone()
+    };
+    assert_eq!(
+        (allocated("Nantes"), allocated("Tests")),
+        (json!(60), json!(10))
+    );
+    let (status, body) = ada
+        .send("DELETE", &format!("/auth/servers/{tests}"), Value::Null)
+        .await;
+    assert_eq!(
+        (status.as_u16(), &body["error"]["reason"]),
+        (409, &json!("server_allocated"))
+    );
+
+    // One that takes too much room only holds itself back.
+    let tenant = |name: &str| json!({ "name": name, "customer_id": customer });
+    let norelia = claire.create_tenant(tenant("Norélia")).await["tenants"][0]["id"].clone();
+    let profile = claire.create_tenant(tenant("Essai")).await;
+    let tenants = profile["tenants"].as_array().unwrap();
+    let copy = tenants.iter().find(|t| t["name"] == "Essai").unwrap()["id"].clone();
+    run(
+        &pool,
+        format!(
+            "ALTER TABLE system.tenants DISABLE TRIGGER USER;
+             UPDATE system.tenants SET production_id = '{}' WHERE id = '{}';
+             ALTER TABLE system.tenants ENABLE TRIGGER USER;
+             INSERT INTO system.tenant_sizes (tenant_id, bytes, measured_at)
+             VALUES ('{1}', 11000000000, now())
+             ON CONFLICT (tenant_id) DO UPDATE SET bytes = excluded.bytes",
+            norelia.as_str().unwrap(),
+            copy.as_str().unwrap()
+        ),
+    )
+    .await;
+    let mut inside = enter(&db, "/auth/login", "Claire").await;
+    let role = |name: &str| json!({ "name": name, "permissions": [] });
+    inside.tenant = Some(copy.as_str().unwrap().to_owned());
+    let (_, body) = inside.send("POST", "/roles", role("Ventes")).await;
+    assert_eq!(body["error"]["reason"], "entry_blocked");
+    inside.tenant = Some(norelia.as_str().unwrap().to_owned());
+    inside.ok("POST", "/roles", role("Ventes")).await;
+
+    // It takes neither the place nor the room of a tenant.
+    let profile = claire.get("/auth/me").await.1;
+    assert_eq!(count(&profile["customers"][0]), 1);
+    assert_eq!(profile["customers"][0]["copies"]["count"], 1);
+    assert_eq!(profile["customers"][0]["space_level"], Value::Null);
+    claire.create_tenant(tenant("Lyon")).await;
+
+    // Taken back: what is there stays.
+    let none = json!({ "server_id": nantes, "limits": null });
+    let given = ada.ok("PUT", &path, none).await;
+    assert_eq!(given["customer"]["copy_resources"], Value::Null);
+    assert_eq!(given["customer"]["copies"]["count"], 1);
 }
