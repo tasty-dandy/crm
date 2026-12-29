@@ -17,7 +17,8 @@ use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::{
-    Assignment, CopiedTable, Db, Mask, Migration, Module, Permission, SettingsState, SettingsTable,
+    Assignment, CopiedTable, Db, Mask, Migration, Module, Permission, Removal, SettingsState,
+    SettingsTable,
 };
 use crm_schemas::{Table, TypeList, type_events};
 
@@ -217,6 +218,12 @@ impl Module for Accounts {
 
     fn settings(&self) -> &'static [SettingsTable] {
         &SETTINGS
+    }
+
+    fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+        let mut removals = ADDRESS_TYPES.removals("account_id", before, after);
+        removals.extend(industries::removals(before, after));
+        removals
     }
 
     /// Nobody is in charge there: the copy has its own members.

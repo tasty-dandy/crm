@@ -27,8 +27,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=tools /usr/local/bin/supabase /usr/local/bin/greenmask /usr/local/bin/
 COPY --from=server /src/target/release/crm /usr/local/bin/crm
+# Un volume neuf monté ici garde ce propriétaire.
+RUN install -d -o nobody -g nogroup -m 700 /var/lib/crm/backups
 USER nobody
-ENV CRM_LISTEN=0.0.0.0:3000
+ENV CRM_LISTEN=0.0.0.0:3000 CRM_BACKUPS=/var/lib/crm/backups
 EXPOSE 3000
 # Reçoit directement l'ordre d'arrêt, et termine les requêtes en cours.
 ENTRYPOINT ["crm"]

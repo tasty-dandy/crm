@@ -16,9 +16,11 @@ use crm_accounts::COPIED;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::{
-    CopiedTable, Db, Mask, Migration, Module, Permission, SettingsState, SettingsTable,
+    CopiedTable, Db, Mask, Migration, Module, Permission, Removal, SettingsState, SettingsTable,
 };
 use crm_schemas::Table;
+
+use reach::{EMAILS, PHONES};
 
 pub use reason::Reason;
 
@@ -152,6 +154,13 @@ impl Module for Contacts {
 
     fn settings(&self) -> &'static [SettingsTable] {
         &SETTINGS
+    }
+
+    fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+        [&EMAILS, &PHONES]
+            .into_iter()
+            .flat_map(|channel| channel.types.removals("contact_id", before, after))
+            .collect()
     }
 
     /// Those of the accounts copied. Nobody can be recognised, and nothing can

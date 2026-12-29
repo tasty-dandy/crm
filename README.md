@@ -197,6 +197,8 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `GET /api/environments/batch` | Dans une copie : ce qui a changé depuis sa version, ou `null` si ses réglages ne sont pas en cours de modification |
 | `POST /api/environments/batch`, `DELETE /api/environments/batch` | Commencer à modifier les réglages d'une copie, ou abandonner les changements |
 | `POST /api/environments/batch/close` | Finir : `name` devient le nom de la nouvelle version. `number` est `null` si rien n'a changé |
+| `GET /api/environments/{id}/update` | En production : ce que la version de cette copie y changerait. `used` : le réglage disparaît, mais des fiches l'ont |
+| `POST /api/environments/{id}/update` | La mettre en production : `version`, le numéro qui a été montré, et `choices`, `keep` ou `erase` pour chaque réglage utilisé. La suite se lit dans `update` de `GET /api/environments` |
 | `PUT /api/environments/repository` | Relier un dépôt ou changer sa clé : `url`, `username`, `key`. Rien n'est gardé si le CRM ne peut pas y écrire |
 | `POST /api/environments/repository/check` | Vérifier de nouveau, et envoyer les versions en attente. `problem` dit ce qui ne va pas |
 
@@ -209,8 +211,10 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 - **Les réglages sont verrouillés dès la première copie**, pour toujours en production. La base elle-même refuse de les modifier (`kernel.settings_lock`) : une nouvelle table de réglages a besoin du même déclencheur.
 - **Les réglages se modifient par lots, dans une copie.** Lot ouvert : les réglages changent, les comptes et les contacts attendent. Lot fermé : une nouvelle version est enregistrée et tout est de nouveau utilisable. Lot abandonné : les réglages redeviennent ceux d'avant. La base elle-même refuse l'écriture dans les deux sens (`kernel.guard_settings`, `kernel.guard_records`) : une nouvelle table de fiches a besoin du second.
 - **Un seul lot à la fois par entreprise**, et seulement dans une copie qui a la dernière version.
+- **Mettre en production** : la saisie est bloquée, Greenmask sauvegarde la base, puis Supabase applique tout dans une seule transaction. Si quelque chose échoue, rien n'a changé et la saisie est débloquée. Si le CRM s'arrête au milieu, il termine au redémarrage. Garder un réglage utilisé fait une version de plus, donnée aussi à la copie.
+- **Les sauvegardes** vont dans le dossier `CRM_BACKUPS` (`backups` par défaut), lisible par le CRM seul : les 5 dernières de chaque entreprise. Elles contiennent les vraies données. Elles sont sur la même machine que le CRM : si elle est perdue, elles aussi.
 - **Les changements se lisent en clair** grâce aux objets que déclarent les modules (`Module::objects`) : une table de réglages dont aucun objet ne parle empêche le CRM de démarrer.
-- **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes à créer ou à retirer. Leurs clés étrangères doivent être `DEFERRABLE`.
+- **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes à créer ou à retirer. `Module::removals` dit quelles fiches ont un réglage qui disparaît, et comment le garder ou l'effacer. Leurs clés étrangères doivent être `DEFERRABLE`.
 - **La clé** est chiffrée avec `CRM_SECRET_KEY`, jamais relue, et ne part jamais vers une autre adresse que celle pour laquelle elle a été donnée.
 - **L'adresse** suit les mêmes règles que celle d'un service de connexion : publique seulement, sauf avec `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true`.
 

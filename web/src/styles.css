@@ -185,6 +185,12 @@ a,
 .environments li:not(:last-child)::after {
   bottom: 0;
 }
+.steps {
+  display: grid;
+  gap: 8px;
+  padding-left: 24px;
+  list-style: decimal;
+}
 .versions > li {
   padding: 16px 0;
   border-top: 1px solid var(--line);

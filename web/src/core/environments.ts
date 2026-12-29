@@ -1,4 +1,5 @@
 import type { Environment } from "../api/types/Environment.ts";
+import type { Environments } from "../api/types/Environments.ts";
 import type { SettingsVersion } from "../api/types/SettingsVersion.ts";
 import { t } from "../i18n/index.ts";
 
@@ -14,3 +15,9 @@ export const environmentName = ({ production_id, name }: Environment) =>
 /** Those without a name were taken as they were in the production. */
 export const versionName = ({ number, name }: SettingsVersion) =>
   name ?? (number === 1 ? t.environments.firstVersion : t.environments.asInProduction);
+
+export const numberOf = (one: Environment | undefined) => one?.version?.number ?? 0;
+
+/** Whether this copy has settings that the production does not have yet. */
+export const isAhead = (copy: Environment, { environments }: Environments) =>
+  copy.open && !copy.batch && numberOf(copy) > numberOf(environments[0]);

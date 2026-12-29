@@ -168,6 +168,16 @@ pub async fn send(db: &Db, oidc: &Oidc, ctx: &Context) -> Result<Json<View>> {
     note(db, ctx, id, &asked, problem.err()).await
 }
 
+/// The same, without anyone waiting for it.
+pub fn send_soon(db: &Db, oidc: &Arc<Oidc>, ctx: &Context) {
+    let (db, oidc, ctx) = (db.clone(), oidc.clone(), ctx.clone());
+    tokio::spawn(async move {
+        if let Err(error) = send(&db, &oidc, &ctx).await {
+            tracing::error!(?error, "a version was not sent to its git repository");
+        }
+    });
+}
+
 /// Keeps the result of a check, unless the address changed meanwhile.
 async fn note(
     db: &Db,

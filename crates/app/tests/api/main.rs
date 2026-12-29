@@ -26,5 +26,6 @@ mod setup;
 mod sign_up;
 mod site;
 mod space;
+mod updates;
 mod users;
 mod web;

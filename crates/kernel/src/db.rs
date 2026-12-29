@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::net::IpAddr;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -44,6 +45,7 @@ struct Inner {
     tenants: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<Access>>>>,
     looks: Arc<Looks>,
     creations: Semaphore,
+    backups: PathBuf,
 }
 
 /// What the installed modules put in the database of each tenant.
@@ -116,7 +118,12 @@ enum Access {
 }
 
 impl Db {
-    pub(crate) fn new(system: PgPool, secret_key: Option<SecretKey>, content: Content) -> Self {
+    pub(crate) fn new(
+        system: PgPool,
+        secret_key: Option<SecretKey>,
+        backups: PathBuf,
+        content: Content,
+    ) -> Self {
         Self(Arc::new(Inner {
             system,
             secret_key,
@@ -124,6 +131,7 @@ impl Db {
             tenants: Mutex::default(),
             looks: Arc::default(),
             creations: Semaphore::new(MAX_CREATIONS),
+            backups,
         }))
     }
 
@@ -148,7 +156,12 @@ impl Db {
         &self.0.looks
     }
 
-    /// A place to take before making a tenant.
+    /// Folder of the backups of the databases.
+    pub(crate) fn backups(&self) -> &Path {
+        &self.0.backups
+    }
+
+    /// A place to take before making a tenant, or changing its settings.
     pub(crate) fn creations(&self) -> &Semaphore {
         &self.0.creations
     }

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useParams } from "react-router";
 import { useToken } from "../api/session.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
@@ -10,7 +10,7 @@ import { Entrance } from "./Entrance.tsx";
 import { type MenuItem, Modules, type ScreenModule } from "./module.ts";
 import { objectsMenu } from "./Objects.tsx";
 import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
-import { accessQuery, profileQuery, signInPageQuery } from "./queries.ts";
+import { accessQuery, profileQuery, signInPageQuery, useRefresh } from "./queries.ts";
 import { TenantSignIn } from "./SignIn.tsx";
 import { basePath, usePlace } from "./site.ts";
 import { CopyBand } from "./SettingsLock.tsx";
@@ -24,6 +24,8 @@ import { WithCulture } from "./WithCulture.tsx";
 
 /** Between two looks at the rights, and at the space left. */
 const LOOK = 60_000;
+/** The same while nobody can write: it does not last. */
+const PAUSED = 3_000;
 
 /** Everything under the address of a tenant. */
 export function TenantShell({ modules }: { modules: ScreenModule[] }) {
@@ -47,7 +49,7 @@ function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) 
   const access = useQuery({
     ...accessQuery(known?.id ?? ""),
     enabled: Boolean(known),
-    refetchInterval: LOOK,
+    refetchInterval: ({ state: { data } }) => (data?.updating ? PAUSED : LOOK),
   });
   const tenant = known && access.data;
   const production = known?.production ?? null;
@@ -140,6 +142,7 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
       </nav>
       <main>
         <CopyBand />
+        <AfterUpdate />
         <TenantSpaceNote />
         <EntryBlocked value={tenant.space?.level === "blocked"}>
           <Modules value={modules}>
@@ -217,4 +220,16 @@ export function UnknownPage() {
       <Link to={path("")}>{t.core.backHome}</Link>
     </div>
   );
+}
+
+/** New settings in production: the forms are no longer the same. */
+function AfterUpdate() {
+  const { updating } = useTenant().tenant;
+  const refresh = useRefresh();
+  const before = useRef(updating);
+  useEffect(() => {
+    if (before.current && !updating) void refresh();
+    before.current = updating;
+  }, [updating, refresh]);
+  return null;
 }

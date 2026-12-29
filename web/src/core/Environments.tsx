@@ -31,6 +31,7 @@ import {
 import { VersionTile } from "./EnvironmentTile.tsx";
 import { profileQuery, useEnvironments, useRefresh, useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
+import { UpdateNote } from "./Update.tsx";
 
 /** For administrators only: the frame of the settings says so to the others. */
 export function WithEnvironments({ children }: { children: (all: Environments) => ReactNode }) {
@@ -70,6 +71,7 @@ export function EnvironmentsPage() {
       {(all) => (
         <>
           <p className="muted intro">{texts.intro}</p>
+          <UpdateNote all={all} />
           <div className="environments">
             <Branch one={all.environments[0]!} all={all} />
           </div>

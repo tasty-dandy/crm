@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { useParams } from "react-router";
-import { ApiError } from "../../api/error.ts";
+import { isRefused } from "../../api/error.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -135,7 +135,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
   const form = useFocusOnRefusal(save.error);
   const locked = useRecordLock(kind);
   const busy = save.isPending || compare.isPending;
-  const clash = save.error instanceof ApiError && save.error.status === 409;
+  const clash = isRefused(save.error, "record_changed");
 
   const set = (key: Key, value: string) => setDraft({ ...draft, [key]: value });
   const problem = (key: Key) => problemOf(save.error, key);
@@ -162,7 +162,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
           { version: base.version, input: inputOf(kind, draft, fields, schemas) },
           {
             onError: (error) => {
-              if (error instanceof ApiError && error.status === 409) compare.mutate();
+              if (isRefused(error, "record_changed")) compare.mutate();
             },
           },
         );

@@ -17,7 +17,10 @@ use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Labels, Names};
 use crm_kernel::events::{Column, EventType, ObjectType};
 use crm_kernel::http::{Json, Path};
-use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events};
+use crm_kernel::{
+    Context, Db, Error, Held, Kept, Permission, Reason as Common, Removal, Result, SettingsState,
+    TenantTx, events, quoted,
+};
 use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json as Jsonb;
@@ -139,6 +142,32 @@ impl TypeList {
             .route("/{id}/archive", post(archive))
             .route("/{id}/restore", post(restore))
             .layer(Extension(self))
+    }
+
+    /// The types that go away with a change of the settings. `owner` is the
+    /// column of what has a type that leads to its record.
+    pub fn removals(
+        &self,
+        owner: &str,
+        before: &SettingsState,
+        after: &SettingsState,
+    ) -> Vec<Removal> {
+        let rows = |state: &SettingsState| state.get(self.table).cloned().unwrap_or_default();
+        let new = rows(after);
+        let used_by = self.used_by;
+        // A new type with the same key takes over from the former one.
+        let gone = rows(before).into_iter();
+        let gone = gone.filter(|old| !new.iter().any(|new| new["key"] == old["key"]));
+        gone.filter_map(|row| {
+            let key = quoted(row["key"].as_str()?);
+            let removal = Removal::new(&row, Held::Part)?
+                .used(format!(
+                    "SELECT count(DISTINCT {owner}) FROM {used_by} WHERE kind = {key}"
+                ))
+                .erase(format!("DELETE FROM {used_by} WHERE kind = {key};"));
+            Some(removal.keeping(vec![Kept::archived(self.table, row)]))
+        })
+        .collect()
     }
 
     /// Checks that something can get this type, which cannot go until the end

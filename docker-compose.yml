@@ -32,6 +32,8 @@ services:
       CRM_SECRET_KEY: ${SECRET_KEY:?à poser dans le .env}
       # Dev et uat sont toujours derrière Cloudflare, qui y écrit l'adresse du visiteur.
       CRM_CLIENT_ADDRESS_HEADER: CF-Connecting-IP
+    volumes:
+      - backups:/var/lib/crm/backups
     ports:
       - "${APP_PORT:?à poser dans le .env}:3000"
 
@@ -48,3 +50,5 @@ configs:
 
 volumes:
   databases:
+  # Les 5 dernières sauvegardes de chaque entreprise.
+  backups:

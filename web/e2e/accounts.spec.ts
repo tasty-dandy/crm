@@ -292,3 +292,32 @@ test("on a phone, nothing goes past the edge", async ({ page, company }) => {
     expect(scroll, path).toBeLessThanOrEqual(width);
   }
 });
+
+test("what is typed stays while the production gets new settings", async ({ page, company }) => {
+  const admin = await company.admin();
+  const { id } = await admin.account("Brasserie");
+  await admin.open(page, `comptes/${id}/modifier`);
+  // As the server answers meanwhile.
+  let paused = false;
+  await page.route("**/api/auth/access/*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), updating: paused } });
+  });
+  await page.route(`**/api/accounts/${id}`, (route) =>
+    paused && route.request().method() === "PUT"
+      ? route.fulfill({ status: 409, json: { error: { code: "conflict", field: null, reason: "records_paused" } } })
+      : route.continue(),
+  );
+  const save = page.getByRole("button", { name: "Enregistrer la fiche" });
+  await page.getByLabel("Nom").fill("Brasserie du Quai");
+  paused = true;
+  await save.click();
+  await expect(page.getByText("ce que vous avez tapé reste ici")).toBeVisible();
+  await expect(page.getByText("Saisie en pause.")).toBeVisible();
+  await expect(save).toHaveAttribute("aria-disabled", "true");
+  paused = false;
+  await expect(page.getByText("Saisie en pause.")).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByLabel("Nom")).toHaveValue("Brasserie du Quai");
+  await save.click();
+  await expect(page.getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
+});

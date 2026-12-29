@@ -85,6 +85,10 @@ const SYSTEM: &[Migration] = &[
         version: 18,
         sql: include_str!("../migrations/system/0018_settings_batches.sql"),
     },
+    Migration {
+        version: 19,
+        sql: include_str!("../migrations/system/0019_settings_updates.sql"),
+    },
 ];
 
 const TENANT: &[Migration] = &[
@@ -111,6 +115,10 @@ const TENANT: &[Migration] = &[
     Migration {
         version: 6,
         sql: include_str!("../migrations/company/0006_records_lock.sql"),
+    },
+    Migration {
+        version: 7,
+        sql: include_str!("../migrations/company/0007_settings_updates.sql"),
     },
 ];
 

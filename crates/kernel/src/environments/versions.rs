@@ -10,12 +10,12 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::git::{Remote, Update};
-use super::objects;
 use super::pack::{Files, Pack};
 use super::settings::{Settings, SettingsState};
+use super::{objects, updates};
 use crate::db::SystemTx;
 use crate::outside::Http;
-use crate::{Context, Db, Error, Permission, Reason, Result, events};
+use crate::{Context, Db, Error, Permission, Reason, Result, auth, events};
 
 /// Holds one file for each table of settings.
 const SETTINGS: &str = "settings/";
@@ -26,7 +26,7 @@ pub struct View {
     pub number: i32,
     /// `None` for those taken as they were in the production: when the
     /// repository was linked, then when the first copy was made.
-    name: Option<String>,
+    pub name: Option<String>,
     /// Who made it, if a person did.
     author: Option<String>,
     /// How many changes it brings. `None` for those taken as they were.
@@ -88,6 +88,10 @@ pub async fn settle(db: &Db, ctx: &Context) -> Result<Uuid> {
     tx.commit().await?;
     let mut tx = db.begin_system(ctx, Permission::Admin).await?;
     lock(&mut tx).await?;
+    if updates::is_running(&mut tx).await? {
+        // Neither what they were, nor what they will be.
+        return Err(Error::Unavailable);
+    }
     let current: Option<(Uuid, Json<Files>)> = sqlx::query_as(
         "SELECT f.version_id, f.files
          FROM system.tenants t JOIN system.settings_version_files f ON f.version_id = t.version_id
@@ -122,6 +126,20 @@ async fn adopt(tx: &mut SystemTx, settings: &Settings, state: &SettingsState) ->
         .await?;
     events::record_system(tx, objects::VERSION_RECORDED, id).await?;
     Ok(id)
+}
+
+/// Records that a tenant has the settings of a version. The transaction goes on
+/// with that tenant.
+pub async fn give(tx: &mut SystemTx, tenant: Uuid, version: Uuid) -> Result<()> {
+    if tenant != tx.tenant_id() {
+        tx.turn_to(tenant).await?;
+    }
+    sqlx::query("UPDATE system.tenants SET version_id = $2 WHERE id = $1")
+        .bind(tenant)
+        .bind(version)
+        .execute(tx.conn())
+        .await?;
+    events::record_system(tx, auth::TENANT_VERSION_CHANGED, tenant).await
 }
 
 /// The files that lead from nothing to a version, in order, with the settings
@@ -172,6 +190,16 @@ pub async fn last_and(tx: &mut SystemTx, id: Uuid) -> Result<(i32, i32)> {
     .await?)
 }
 
+/// Where the file that leads to a version is.
+pub async fn path(tx: &mut SystemTx, id: Uuid) -> Result<String> {
+    Ok(sqlx::query_scalar(
+        "SELECT migration_path FROM system.settings_version_files WHERE version_id = $1",
+    )
+    .bind(id)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
 /// The settings of a version.
 pub async fn state(tx: &mut SystemTx, id: Uuid) -> Result<SettingsState> {
     let Json(files): Json<Files> =
@@ -210,7 +238,7 @@ pub async fn record(
         "supabase/migrations/{}_v{number}.sql",
         created_at.format("%Y%m%d%H%M%S")
     );
-    let migration = settings.migration(number, before.as_ref(), state);
+    let migration = settings.migration(number, before.as_ref(), state, &[]);
     let mut all = migrations(tx).await?;
     all.insert(path.clone(), migration.clone());
     all.extend(files.clone());

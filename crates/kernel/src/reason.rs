@@ -185,6 +185,8 @@ pub enum Reason {
     SettingsLocked,
     /// The settings are being changed in this copy: its records wait.
     RecordsLocked,
+    /// A version of the settings is being applied: the records wait a moment.
+    RecordsPaused,
     /// The settings are not being changed in this copy.
     NoOpenBatch,
     /// This copy does not have the last version: changing its settings would
@@ -200,6 +202,14 @@ pub enum Reason {
     BatchOpen,
     /// A copy is being made from this one.
     CopyInProgress,
+    /// The production has this version already, or a more recent one.
+    NothingToApply,
+    /// It is not the one that was shown.
+    VersionChanged,
+    /// The production is already getting another version.
+    UpdateInProgress,
+    /// Nobody said what becomes of settings that records have.
+    UsedSettings,
     /// This is done in the production, not in its copies.
     CopyRefuses,
     /// Copies need versions, and those need a git repository.

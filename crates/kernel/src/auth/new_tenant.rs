@@ -68,7 +68,7 @@ pub enum Failure {
 }
 
 impl Failure {
-    fn of(error: &Error) -> Self {
+    pub(crate) fn of(error: &Error) -> Self {
         match error {
             Error::Unavailable
             | Error::Database(
@@ -641,7 +641,8 @@ impl Unfinished {
     }
 }
 
-async fn address_of(db: &Db, id: Uuid) -> Result<Address> {
+/// Where the database of a tenant is.
+pub(crate) async fn address_of(db: &Db, id: Uuid) -> Result<Address> {
     Ok(sqlx::query_as(
         "SELECT t.server_id, s.host, s.port, s.username, s.password, t.database_name AS database
          FROM system.tenants t JOIN system.servers s ON s.id = t.server_id WHERE t.id = $1",

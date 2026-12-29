@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::changes::{self, Change};
 use super::settings::SettingsState;
 use super::{copies, objects, repository, versions};
-use crate::auth::{self, Oidc};
+use crate::auth::Oidc;
 use crate::db::SystemTx;
 use crate::http::Json;
 use crate::text::required;
@@ -78,7 +78,11 @@ async fn production(db: &Db, ctx: &Context) -> Result<Context> {
 /// Both transactions of a change to a batch, one at a time for a production.
 /// What the copy may change is in its own database, and what is written in
 /// either can be written again: whatever stops half-way, asking again finishes.
-async fn both(db: &Db, ctx: &Context, production: &Context) -> Result<(TenantTx, SystemTx)> {
+pub(super) async fn both(
+    db: &Db,
+    ctx: &Context,
+    production: &Context,
+) -> Result<(TenantTx, SystemTx)> {
     let company = db.begin(ctx, Permission::Admin).await?;
     let mut system = db.begin_system(production, Permission::Admin).await?;
     versions::lock(&mut system).await?;
@@ -86,7 +90,7 @@ async fn both(db: &Db, ctx: &Context, production: &Context) -> Result<(TenantTx,
 }
 
 /// Goes to the end even if the person does not wait for the answer.
-async fn whole<T: Send + 'static>(
+pub(super) async fn whole<T: Send + 'static>(
     work: impl Future<Output = Result<T>> + Send + 'static,
 ) -> Result<T> {
     let done = tokio::spawn(work).await;
@@ -142,6 +146,15 @@ pub(super) async fn open(State(db): State<Db>, ctx: Context) -> Result<StatusCod
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Name of a copy whose settings are being changed.
+pub async fn open_one(tx: &mut SystemTx) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT environment FROM system.settings_batches WHERE closed_at IS NULL LIMIT 1",
+    )
+    .fetch_optional(tx.conn())
+    .await?)
+}
+
 async fn create(tx: &mut SystemTx, copy: Uuid) -> Result<Uuid> {
     let (name, base_id): (String, Option<Uuid>) =
         sqlx::query_as("SELECT name, version_id FROM system.tenants WHERE id = $1")
@@ -159,12 +172,7 @@ async fn create(tx: &mut SystemTx, copy: Uuid) -> Result<Uuid> {
         return Err(Error::conflict(Reason::CopyInProgress));
     }
     // The versions are a single line: the next one starts from the last.
-    let other: Option<String> = sqlx::query_scalar(
-        "SELECT environment FROM system.settings_batches WHERE closed_at IS NULL LIMIT 1",
-    )
-    .fetch_optional(tx.conn())
-    .await?;
-    if let Some(environment) = other {
+    if let Some(environment) = open_one(tx).await? {
         return Err(Error::conflict(Reason::OtherBatchOpen { environment }));
     }
     let (last, base) = versions::last_and(tx, base_id).await?;
@@ -250,22 +258,12 @@ pub(super) async fn close(
         finish(&mut system, &batch, version).await?;
         events::record_system(&mut system, objects::BATCH_CLOSED, batch.id).await?;
         if let Some(version) = version {
-            system.turn_to(ctx.tenant_id).await?;
-            sqlx::query("UPDATE system.tenants SET version_id = $2 WHERE id = $1")
-                .bind(ctx.tenant_id)
-                .bind(version)
-                .execute(system.conn())
-                .await?;
-            events::record_system(&mut system, auth::TENANT_VERSION_CHANGED, ctx.tenant_id).await?;
+            versions::give(&mut system, ctx.tenant_id, version).await?;
         }
         company.commit().await?;
         system.commit().await?;
         if version.is_some() {
-            tokio::spawn(async move {
-                if let Err(error) = repository::send(&db, &oidc, &production).await {
-                    tracing::error!(?error, "a version was not sent to its git repository");
-                }
-            });
+            repository::send_soon(&db, &oidc, &production);
         }
         let number = version.map(|_| last + 1);
         Ok(Json(NewVersion { number }))
@@ -282,7 +280,7 @@ pub(super) async fn give_up(State(db): State<Db>, ctx: Context) -> Result<Status
         if before != after {
             let (_, base) = versions::last_and(&mut system, batch.base_id).await?;
             // Not a file for Supabase: this leads to no version.
-            let back = db.settings().migration(base, Some(&after), &before);
+            let back = db.settings().migration(base, Some(&after), &before, &[]);
             sqlx::raw_sql(AssertSqlSafe(back))
                 .execute(company.conn())
                 .await?;

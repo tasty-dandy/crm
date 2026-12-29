@@ -6,7 +6,7 @@ import { useTenant } from "../../core/tenant.ts";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { Avatar } from "../../ui/tiles.tsx";
 import { readOf } from "../records/kind.ts";
-import { useRecordLock } from "../records/lock.tsx";
+import { usePause, useRecordLock } from "../records/lock.tsx";
 import { useRecords } from "../records/queries.ts";
 import { LinkActions, LinkDialog } from "./ContactPage.tsx";
 import { CONTACTS, fullName } from "./kind.ts";
@@ -29,6 +29,7 @@ function Contacts({ id, name, frozen }: SectionProps) {
   const query = new URLSearchParams({ account_id: id, limit: String(SHOWN) });
   const contacts = useRecords<ContactPage>(CONTACTS, query.toString());
   const locked = useRecordLock(CONTACTS);
+  const paused = usePause();
   const close = () => setOpen(null);
   return (
     <section className="card stack">
@@ -40,7 +41,7 @@ function Contacts({ id, name, frozen }: SectionProps) {
           </Button>
         )}
       </div>
-      {!frozen && locked && !tenant.records_locked && (
+      {!frozen && locked && !paused && (
         <p className="muted">{t.common.askAccess(CONTACTS.texts.toEdit, tenant.name)}</p>
       )}
       {contacts.error ? (

@@ -50,6 +50,8 @@ pub enum Error {
 const SETTINGS_LOCKED: &str = "CRM01";
 /// The same for `kernel.guard_records`.
 const RECORDS_LOCKED: &str = "CRM02";
+/// Then only for a moment: a version of the settings is being applied.
+const RECORDS_PAUSED: &str = "CRM03";
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
@@ -57,6 +59,7 @@ impl From<sqlx::Error> for Error {
         match code.as_deref() {
             Some(SETTINGS_LOCKED) => Self::conflict(Reason::SettingsLocked),
             Some(RECORDS_LOCKED) => Self::conflict(Reason::RecordsLocked),
+            Some(RECORDS_PAUSED) => Self::conflict(Reason::RecordsPaused),
             _ => Self::Database(error),
         }
     }

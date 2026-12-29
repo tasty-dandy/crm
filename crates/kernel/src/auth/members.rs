@@ -576,6 +576,41 @@ async fn delete_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// How many invitations wait with a role.
+pub(crate) async fn waiting_invitations(tx: &mut SystemTx, role: &str) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM system.invitations
+         WHERE role_id = $1::uuid AND accepted_at IS NULL AND revoked_at IS NULL
+             AND expires_at > now()",
+    )
+    .bind(role)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
+/// Gives another role to the invitations that wait with one of those.
+pub(crate) async fn move_invitations(
+    tx: &mut SystemTx,
+    roles: &[Uuid],
+    successor: Uuid,
+) -> Result<()> {
+    lock_invitations(tx).await?;
+    let moved: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE system.invitations SET role_id = $2
+         WHERE role_id = ANY ($1) AND accepted_at IS NULL AND revoked_at IS NULL
+             AND expires_at > now()
+         RETURNING id",
+    )
+    .bind(roles)
+    .bind(successor)
+    .fetch_all(tx.conn())
+    .await?;
+    for invitation in moved {
+        events::record_system(tx, objects::INVITATION_UPDATED, invitation).await?;
+    }
+    Ok(())
+}
+
 fn name_taken(error: sqlx::Error) -> Error {
     match error.as_database_error() {
         Some(database) if database.is_unique_violation() => {
