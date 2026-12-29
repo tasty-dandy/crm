@@ -14,7 +14,7 @@ mod store;
 use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
-use crm_kernel::{Db, Migration, Module, Permission};
+use crm_kernel::{Db, Migration, Module, Permission, SettingsTable};
 use crm_schemas::Table;
 
 pub use reason::Reason;
@@ -100,6 +100,11 @@ pub const TABLE: Table = Table {
 
 pub struct Contacts;
 
+const SETTINGS: [SettingsTable; 2] = [
+    SettingsTable::new("contacts.email_types"),
+    SettingsTable::new("contacts.phone_types"),
+];
+
 impl Module for Contacts {
     fn name(&self) -> &'static str {
         "contacts"
@@ -119,6 +124,10 @@ impl Module for Contacts {
                 version: 2,
                 sql: include_str!("../migrations/0002_member_role.sql"),
             },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_deferrable.sql"),
+            },
         ]
     }
 
@@ -128,6 +137,10 @@ impl Module for Contacts {
 
     fn objects(&self) -> &'static [ObjectType] {
         &objects::OBJECTS
+    }
+
+    fn settings(&self) -> &'static [SettingsTable] {
+        &SETTINGS
     }
 
     fn routes(&self) -> Router<Db> {

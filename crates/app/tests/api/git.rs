@@ -23,6 +23,17 @@ pub struct GitService {
     folder: std::path::PathBuf,
     /// The one that writes.
     pub key: Mutex<String>,
+    pub trouble: Mutex<Trouble>,
+}
+
+/// What goes wrong when something is sent.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Trouble {
+    No,
+    /// Nothing is taken.
+    Down,
+    /// All is taken, but nobody hears of it.
+    LostAnswer,
 }
 
 impl GitService {
@@ -34,6 +45,7 @@ impl GitService {
             address: format!("http://{}", listener.local_addr().unwrap()),
             folder,
             key: Mutex::new(KEY.to_owned()),
+            trouble: Mutex::new(Trouble::No),
         });
         let router = Router::new().fallback(serve).with_state(service.clone());
         tokio::spawn(async move { axum::serve(listener, router).await });
@@ -109,6 +121,13 @@ async fn serve(
     if !uri.path().contains(".git/") {
         return answer(StatusCode::MOVED_PERMANENTLY);
     }
+    let trouble = match method {
+        Method::POST => *service.trouble.lock().unwrap(),
+        _ => Trouble::No,
+    };
+    if trouble == Trouble::Down {
+        return answer(StatusCode::BAD_GATEWAY);
+    }
     let mut child = Command::new("git")
         .arg("http-backend")
         .env("GIT_PROJECT_ROOT", &service.folder)
@@ -132,6 +151,9 @@ async fn serve(
     input.write_all(&body).await.unwrap();
     drop(input);
     let output = child.wait_with_output().await.unwrap().stdout;
+    if trouble == Trouble::LostAnswer {
+        return answer(StatusCode::BAD_GATEWAY);
+    }
     let end = output.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
     let mut response = Response::builder();
     for line in std::str::from_utf8(&output[..end]).unwrap().lines() {

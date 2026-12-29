@@ -127,6 +127,8 @@ export const reasons: ReasonTexts = {
   repository_key_refused: "The access key is refused. It may have expired, or was not copied correctly.",
   repository_read_only: "The key can read, but not write. At your git service, let it write to this repository.",
   repository_used: "This repository already holds versions of settings. Use another one, empty.",
+  repository_changed: "The git repository has changed: someone modified the “crm” branch or a version tag. Put them back as they were, or link an empty repository.",
+  repository_rejects: "The git repository refuses what the CRM sends. Check that the “crm” branch is not protected there.",
   repository_key_needed: "The address changed: enter the access key of this repository.",
 
   key_format: "Key: a letter, then letters without accents, digits or underscores.",

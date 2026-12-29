@@ -16,7 +16,7 @@ mod store;
 use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
-use crm_kernel::{Assignment, Db, Migration, Module, Permission};
+use crm_kernel::{Assignment, Db, Migration, Module, Permission, SettingsTable};
 use crm_schemas::{Table, TypeList, type_events};
 
 pub use model::{Account, Status};
@@ -142,6 +142,11 @@ pub const TABLE: Table = Table {
 
 pub struct Accounts;
 
+const SETTINGS: [SettingsTable; 2] = [
+    SettingsTable::new("accounts.address_types"),
+    SettingsTable::new("accounts.industries"),
+];
+
 impl Module for Accounts {
     fn name(&self) -> &'static str {
         "accounts"
@@ -161,6 +166,10 @@ impl Module for Accounts {
                 version: 2,
                 sql: include_str!("../migrations/0002_member_role.sql"),
             },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_deferrable.sql"),
+            },
         ]
     }
 
@@ -179,6 +188,10 @@ impl Module for Accounts {
             column: "assigned_user_id",
             changed: objects::ACCOUNT_UPDATED,
         }]
+    }
+
+    fn settings(&self) -> &'static [SettingsTable] {
+        &SETTINGS
     }
 
     fn routes(&self) -> Router<Db> {

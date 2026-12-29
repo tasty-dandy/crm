@@ -126,6 +126,8 @@ export const reasons: ReasonTexts = {
   repository_key_refused: "La clave de acceso es rechazada. Quizá haya caducado o esté mal copiada.",
   repository_read_only: "La clave permite leer, pero no escribir. En su servicio git, dele permiso para escribir en este repositorio.",
   repository_used: "Este repositorio ya contiene versiones de ajustes. Use otro, vacío.",
+  repository_changed: "El repositorio git ha cambiado: alguien ha modificado la rama «crm» o una etiqueta de versión. Déjelas como estaban o vincule un repositorio vacío.",
+  repository_rejects: "El repositorio git rechaza lo que envía el CRM. Compruebe que la rama «crm» no esté protegida.",
   repository_key_needed: "La dirección ha cambiado: introduzca la clave de acceso de este repositorio.",
 
   key_format: "Clave: una letra y después letras sin acentos, cifras o guiones bajos.",

@@ -67,6 +67,10 @@ const SYSTEM: &[Migration] = &[
         version: 14,
         sql: include_str!("../migrations/system/0014_git_repositories.sql"),
     },
+    Migration {
+        version: 15,
+        sql: include_str!("../migrations/system/0015_settings_versions.sql"),
+    },
 ];
 
 const TENANT: &[Migration] = &[
@@ -82,7 +86,16 @@ const TENANT: &[Migration] = &[
         version: 3,
         sql: include_str!("../migrations/company/0003_journal.sql"),
     },
+    Migration {
+        version: 4,
+        sql: include_str!("../migrations/company/0004_settings_versions.sql"),
+    },
 ];
+
+/// Last step of the schema that the kernel has in the database of a tenant.
+pub(crate) fn tenant_version() -> i32 {
+    TENANT.last().map_or(0, |migration| migration.version)
+}
 
 /// Brings the system database up to date, all or nothing.
 pub(crate) async fn system(pool: &PgPool) -> Result<(), RegistryError> {
