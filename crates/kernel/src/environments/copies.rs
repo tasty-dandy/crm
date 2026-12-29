@@ -13,7 +13,8 @@ use sqlx::postgres::PgConnectOptions;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::{batches, repository, tools, updates, versions};
+use super::{batches, deletions, repository, tools, updates, versions};
+use crate::auth;
 use crate::auth::{
     Copy, Creation, Failure, Oidc, Share, SpaceLevel, abandon, probe, retry, see_to_it,
     sizes_by_server, use_of,
@@ -90,6 +91,8 @@ struct Environment {
     created_at: DateTime<Utc>,
     /// Not as long as it is being made.
     open: bool,
+    /// It is going away.
+    deleting: bool,
     failure: Option<Failure>,
     /// Whether the person asking may enter it.
     member: bool,
@@ -122,7 +125,8 @@ pub(super) async fn find(db: &Db, ctx: &Context) -> Result<Environments> {
     }
     let mut environments: Vec<Environment> = sqlx::query_as(
         "SELECT t.id, t.name, t.slug, t.production_id, t.source_id, s.name AS connection,
-                t.database_name AS database, t.created_at, t.state = 'open' AS open, c.failure,
+                t.database_name AS database, t.created_at, t.state = 'open' AS open,
+                t.state = 'deleting' AS deleting, c.failure,
                 EXISTS (SELECT FROM system.accesses a
                         WHERE a.tenant_id = t.id AND a.user_id = $2) AS member,
                 t.server_id, t.version_id
@@ -390,14 +394,18 @@ pub(super) async fn try_again(
     Ok(Json(find(&db, &ctx).await?))
 }
 
-/// Gives up a copy that could not be made.
-pub(super) async fn give_up(
+/// Deletes a copy, or gives it up if it could not be made.
+pub(super) async fn delete(
     State(db): State<Db>,
     ctx: Context,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Environments>> {
     check_copy(&db, &ctx, id).await?;
-    abandon(&db, id, &ctx.of(id)).await?;
+    if auth::is_being_made(&db, id).await? {
+        abandon(&db, id, &ctx.of(id)).await?;
+    } else {
+        deletions::delete(&db, &ctx, id).await?;
+    }
     Ok(Json(find(&db, &ctx).await?))
 }
 

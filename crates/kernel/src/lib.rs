@@ -23,8 +23,8 @@ pub use assignment::Assignment;
 pub use auth::{Context, Permission, is_active_member};
 pub use db::{Db, TenantTx};
 pub use environments::{
-    CopiedTable, Held, Kept, Mask, Removal, SettingsState, SettingsTable, finish_updates,
-    keep_finishing_updates, quoted,
+    CopiedTable, Held, Kept, Mask, Removal, SettingsState, SettingsTable, finish_deletions,
+    finish_updates, keep_finishing_deletions, keep_finishing_updates, quoted,
 };
 pub use error::{Error, Result};
 pub use migrate::Migration;

@@ -25,7 +25,7 @@ const environments: Texts["environments"] = {
   createThisCopy: "Diese Kopie anlegen",
   open: "Diese Umgebung öffnen",
   notMember: "Sie haben keinen Zugang zu dieser Umgebung.",
-  fromProduction: "Kopien werden in der Produktion angelegt.",
+  fromProduction: "Kopien werden in der Produktion angelegt und gelöscht.",
   versions: "Versionen",
   left: (parts) => `Noch verfügbar: ${parts.join(" und ")}.`,
   copiesLeft: (left, max) => `${plural(left, "Kopie", "Kopien")} von ${max}`,
@@ -123,6 +123,14 @@ const environments: Texts["environments"] = {
   nothingLost: "Es hat sich nichts geändert, und die Eingabe ist wieder möglich.",
   putFailures: { unreachable: "Der Datenbankserver hat nicht geantwortet.", busy: "An denselben Einträgen wurde gerade gearbeitet. Versuchen Sie es zu einem ruhigeren Zeitpunkt noch einmal.", backup: "Die Datenbank konnte nicht gesichert werden. Informieren Sie den CRM-Administrator.", used: "Inzwischen verwenden Einträge eine Einstellung, die gelöscht werden sollte. Prüfen Sie noch einmal, was sich ändert.", stopped: "Das CRM wurde vor dem Ende angehalten.", unexpected: "Ein Fehler ist aufgetreten. Informieren Sie den CRM-Administrator." },
   putBy: (author, when) => (author ? `Von ${author} · ${when}` : when),
+  deleteCopy: "Diese Kopie löschen",
+  deleteTitle: (name) => `„${name}“ löschen?`,
+  deleteHelp: "Ihre Datenbank wird endgültig gelöscht, mit allem, was dort erfasst wurde. Die Produktion ändert sich nicht.",
+  deleteKeeps: "Die Versionen Ihrer Einstellungen bleiben im Git-Repository.",
+  deleteChanging: "Die laufenden Änderungen gehen verloren.",
+  deleteLast: (number) => `Version ${number} ist nicht in der Produktion, und keine andere Umgebung hat sie.`,
+  deleteForGood: "Kopie löschen",
+  deleting: "Wird gelöscht",
 };
 
 export default environments;

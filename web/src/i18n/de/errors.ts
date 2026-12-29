@@ -138,7 +138,7 @@ export const reasons: ReasonTexts = {
   copy_behind: ({ version }) => `Diese Kopie hat nicht die neuesten Einstellungen (Version ${version}). Legen Sie eine neue Kopie der Umgebung an, die sie hat.`,
   other_batch_open: ({ environment }) => `Die Einstellungen werden bereits in „${environment}“ geändert. Schließen Sie es zuerst dort ab.`,
   batch_open: "Die Einstellungen dieser Umgebung werden gerade geändert. Schließen Sie es ab und kopieren Sie sie dann.",
-  copy_in_progress: "Eine Kopie dieser Umgebung wird gerade angelegt. Warten Sie, bis sie fertig ist.",
+  copy_in_progress: "Eine Kopie dieser Umgebung ist nicht fertig. Warten Sie, bis sie bereit ist, oder brechen Sie sie ab.",
   nothing_to_apply: "Die Produktion hat diese Version bereits.",
   version_changed: "Diese Kopie hat sich inzwischen geändert. Prüfen Sie noch einmal, was sich ändert.",
   update_in_progress: "Einstellungen werden gerade in Produktion genommen. Warten Sie, bis es fertig ist.",

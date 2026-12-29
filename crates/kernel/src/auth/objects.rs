@@ -72,6 +72,14 @@ crate::declare_events! { TENANT_EVENTS:
         "Erstellung abgebrochen",
         "Creazione abbandonata",
     );
+    TENANT_CLOSED = "tenant.closed", Names::new(
+        "Suppression demandée",
+        "Deletion requested",
+        "Eliminación solicitada",
+        "Löschung angefordert",
+        "Eliminazione richiesta",
+    );
+    TENANT_DELETED = "tenant.deleted", DELETED;
     TENANT_MOVED = "tenant.moved", Names::new(
         "Changement de base de données",
         "Change of database",

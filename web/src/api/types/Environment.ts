@@ -22,7 +22,11 @@ connection: string, database: string, created_at: string,
 /**
  * Not as long as it is being made.
  */
-open: boolean, failure: Failure | null, 
+open: boolean, 
+/**
+ * It is going away.
+ */
+deleting: boolean, failure: Failure | null, 
 /**
  * Whether the person asking may enter it.
  */

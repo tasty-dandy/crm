@@ -219,4 +219,23 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
 
   await page.goto(`${HOME}/?choix`);
   await expect(page.getByRole("link", { name: /Recette\s*Copie de Norélia/ })).toBeVisible();
+
+  // The copy goes away, even with someone in it.
+  const inside = await page.context().newPage();
+  await inside.goto(`${HOME}/norelia-recette/comptes`);
+  await expect(inside.getByRole("link", { name: "Aciéries Durand" })).toBeVisible();
+  await page.goto(`${HOME}/norelia/reglages/environnements`);
+  await page.getByRole("link", { name: /^v3\s*Recette/ }).click();
+  await page.getByRole("button", { name: "Supprimer cette copie" }).click();
+  await expect(page.getByRole("heading", { name: "Supprimer « Recette » ?" })).toBeVisible();
+  await expect(page.getByText("n'est pas en production")).toHaveCount(0);
+  await page.getByRole("button", { name: "Supprimer la copie" }).click();
+  await expect(page.getByRole("heading", { name: "Dépôt git" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Recette")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^v3\s*Production/ })).toContainText("Réglages verrouillés");
+  await inside.getByRole("link", { name: "Aciéries Durand" }).click();
+  await expect(inside.getByRole("heading", { name: "Copie supprimée" })).toBeVisible();
+  await inside.getByRole("link", { name: "Voir mes entreprises" }).click();
+  await expect(inside.getByRole("heading", { name: "Copie supprimée" })).toHaveCount(0);
+  await expect(inside.getByText("Recette")).toHaveCount(0);
 });

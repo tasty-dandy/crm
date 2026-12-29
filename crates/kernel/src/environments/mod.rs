@@ -5,6 +5,7 @@ mod batches;
 mod changes;
 mod copied;
 mod copies;
+mod deletions;
 mod git;
 mod objects;
 mod pack;
@@ -25,6 +26,7 @@ use crate::auth::Oidc;
 
 pub use copied::{CopiedTable, Mask};
 pub(crate) use copies::{check_production, fill, keep_locked, locks, place, production_of, unlock};
+pub use deletions::{finish_all as finish_deletions, keep_finishing as keep_finishing_deletions};
 pub(crate) use objects::OBJECTS;
 pub use removed::{Held, Kept, Removal, quoted};
 pub(crate) use settings::Settings;
@@ -42,7 +44,7 @@ pub(crate) fn routes(oidc: Arc<Oidc>) -> Router<Db> {
                 .delete(batches::give_up),
         )
         .route("/environments/batch/close", post(batches::close))
-        .route("/environments/{id}", delete(copies::give_up))
+        .route("/environments/{id}", delete(copies::delete))
         .route(
             "/environments/{id}/update",
             get(updates::preview).post(updates::start),

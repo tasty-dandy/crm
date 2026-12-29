@@ -244,6 +244,21 @@ impl Db {
         )
     }
 
+    /// Closes the connections to the database of a tenant that nobody enters any
+    /// more.
+    pub(crate) fn forget(&self, tenant_id: Uuid) {
+        let access = {
+            let mut tenants = self.0.tenants.lock().expect("never poisoned");
+            tenants.remove(&tenant_id)
+        };
+        let Some(access) = access else { return };
+        tokio::spawn(async move {
+            if let Access::Open { pool, .. } = &*access.lock().await {
+                pool.close().await;
+            }
+        });
+    }
+
     async fn tenant_pool(&self, tenant_id: Uuid) -> Result<PgPool> {
         // The only place that reads where the database of a tenant is.
         let address: Address = sqlx::query_as(

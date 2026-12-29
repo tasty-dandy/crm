@@ -163,7 +163,7 @@ async fn create(tx: &mut SystemTx, copy: Uuid) -> Result<Uuid> {
             .await?;
     let base_id = base_id.ok_or_else(|| Error::Internal("the copy has no version".to_owned()))?;
     let copied: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM system.tenants WHERE source_id = $1 AND state <> 'open')",
+        "SELECT EXISTS (SELECT FROM system.tenants WHERE source_id = $1 AND state = 'creating')",
     )
     .bind(copy)
     .fetch_one(tx.conn())
@@ -292,6 +292,15 @@ pub(super) async fn give_up(State(db): State<Db>, ctx: Context) -> Result<Status
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The copy goes away with what was being changed there.
+pub(super) async fn drop_open(tx: &mut SystemTx, copy: Uuid) -> Result<()> {
+    let Some(batch) = find(tx, copy).await? else {
+        return Ok(());
+    };
+    finish(tx, &batch, None).await?;
+    events::record_system(tx, objects::BATCH_ABANDONED, batch.id).await
 }
 
 async fn finish(tx: &mut SystemTx, batch: &Open, version: Option<Uuid>) -> Result<()> {
