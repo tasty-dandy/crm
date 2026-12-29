@@ -18,6 +18,7 @@ mod outside;
 mod reason;
 mod secrets;
 pub mod text;
+mod upgrades;
 
 pub use assignment::Assignment;
 pub use auth::{Context, Permission, is_active_member};
@@ -31,3 +32,4 @@ pub use migrate::Migration;
 pub use module::{Module, Registry, RegistryError};
 pub use reason::Reason;
 pub use secrets::{InvalidSecretKey, SecretKey};
+pub use upgrades::{TenantUpgrade, tenant_upgrades, upgrade_tenants};

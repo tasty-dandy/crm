@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use super::{BoxFuture, Catalogue, MAX_CHAIN, Occurrence, SYSTEM, occurrence, reminders};
 use crate::culture::Names;
+use crate::migrate::LOCK_TIMEOUT;
 use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx};
 
 /// Part of a module that reacts to events.
@@ -67,6 +68,7 @@ pub(crate) async fn register(pool: &PgPool, listeners: &[Arc<dyn Listener>]) -> 
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('kernel.listeners', 0))")
         .execute(&mut *tx)
         .await?;
+    sqlx::raw_sql(LOCK_TIMEOUT).execute(&mut *tx).await?;
     sqlx::query("UPDATE kernel.listeners SET active = false WHERE active AND name <> ALL ($1)")
         .bind(&names)
         .execute(&mut *tx)

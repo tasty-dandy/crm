@@ -101,7 +101,15 @@ const SYSTEM: &[Migration] = &[
         version: 22,
         sql: include_str!("../migrations/system/0022_restored_backups.sql"),
     },
+    Migration {
+        version: 23,
+        sql: include_str!("../migrations/system/0023_failed_upgrades.sql"),
+    },
 ];
+
+/// Longest wait for a table that someone else is using, so that nobody waits
+/// behind for long.
+pub(crate) const LOCK_TIMEOUT: &str = "SET LOCAL lock_timeout = '10s'";
 
 const TENANT: &[Migration] = &[
     Migration {
@@ -137,6 +145,12 @@ const TENANT: &[Migration] = &[
 /// Last step of the schema that the kernel has in the database of a tenant.
 pub(crate) fn tenant_version() -> i32 {
     TENANT.last().map_or(0, |migration| migration.version)
+}
+
+/// Number of steps that the database of a tenant went through once up to date.
+pub(crate) fn tenant_steps(modules: &[Arc<dyn Module>]) -> usize {
+    let theirs = modules.iter().map(|module| module.migrations().len());
+    TENANT.len() + theirs.sum::<usize>()
 }
 
 /// Brings the system database up to date, all or nothing.
@@ -185,6 +199,8 @@ async fn begin(
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('crm.migrations', 0))")
         .execute(&mut *tx)
         .await?;
+    // After the wait for the other instance, that may be a long one.
+    sqlx::raw_sql(LOCK_TIMEOUT).execute(&mut *tx).await?;
     sqlx::raw_sql(AssertSqlSafe(format!(
         "CREATE SCHEMA IF NOT EXISTS {schema};
          CREATE TABLE IF NOT EXISTS {schema}.migrations (
