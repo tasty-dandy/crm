@@ -1,0 +1,24 @@
+import { createContext, useContext } from "react";
+import type { Scope } from "./model.ts";
+import type { Place } from "./place.ts";
+
+/** What the next grid tells when it opens. */
+export interface Arrival {
+  /** What was just done. */
+  notice?: string;
+  /** The value just added, to find it in its list. */
+  added?: string;
+}
+
+/** The object on the screen, for its grids. */
+export const CurrentObject = createContext<{
+  scope: Scope;
+  arrival: Arrival;
+  open: (place: Place) => void;
+} | null>(null);
+
+export function useObject() {
+  const context = useContext(CurrentObject);
+  if (!context) throw new Error("useObject is only available inside an object");
+  return context;
+}

@@ -1,0 +1,147 @@
+import { afterEach, expect, test } from "vitest";
+import type { Field } from "../../../api/types/Field.ts";
+import type { SchemaDetail } from "../../../api/types/SchemaDetail.ts";
+import type { Structure } from "../../../api/types/Structure.ts";
+import type { StructureTable } from "../../../api/types/StructureTable.ts";
+import { load } from "../../../i18n/index.ts";
+import {
+  addedField,
+  countOf,
+  diagramOf,
+  linkName,
+  nativeFields,
+  scopeOf,
+  selectionOf,
+  tableOf,
+} from "./model.ts";
+
+afterEach(() => load("fr-FR"));
+
+const names = (fr: string, de = fr) => ({ fr, en: fr, es: fr, de, it: fr });
+const text = (key: string, name: string) => ({
+  key,
+  names: names(name),
+  kind: "text" as const,
+  required: true,
+  target: null,
+});
+const table = (
+  key: string,
+  kind: StructureTable["kind"],
+  object: string,
+  name: string,
+): StructureTable => ({
+  key,
+  kind,
+  object,
+  block: "base",
+  names: names(name),
+  one: names(name.replace(/s$/, "")),
+  read: `${key.split(".")[0]}.read`,
+  target: kind === "object" ? key.split(".")[0]! : null,
+  values: null,
+  fields: [text("name", "Nom")],
+});
+const link = (key: string, from: string, to: string, field: string | null = null) => ({
+  key,
+  kind: field ? ("column" as const) : ("relation" as const),
+  from,
+  to,
+  field,
+  required: false,
+  fields: field ? [] : [text("job_title", "Fonction")],
+});
+const ACCOUNTS = "accounts.accounts";
+const STRUCTURE: Structure = {
+  blocks: [{ key: "base", names: names("Module de base") }],
+  tables: [
+    table(ACCOUNTS, "object", "account", "Comptes"),
+    table("accounts.addresses", "part", "account", "Adresses"),
+    table("accounts.address_types", "list", "address_type", "Types"),
+    table("contacts.contacts", "object", "contact", "Contacts"),
+    table("contacts.emails", "part", "contact", "E-mails"),
+  ],
+  links: [
+    link("parent", ACCOUNTS, ACCOUNTS, "parent_id"),
+    { ...link("part", "accounts.addresses", ACCOUNTS, "account_id"), kind: "part" },
+    link("type", "accounts.addresses", "accounts.address_types", "kind"),
+    link("jobs", "contacts.contacts", ACCOUNTS),
+    { ...link("emails", "contacts.emails", "contacts.contacts", "contact_id"), kind: "part" },
+  ],
+};
+const field = (id: string, schema_id: string, nested: string | null = null): Field => ({
+  id,
+  schema_id,
+  key: id,
+  column_name: null,
+  labels: { fr: id },
+  type: nested ? "object" : "text",
+  multiple: false,
+  required: false,
+  options: [],
+  nested_schema_id: nested,
+  position: 0,
+  archived_at: null,
+});
+const schema = (id: string, target: string | null, fields: Field[]): SchemaDetail => ({
+  id,
+  target,
+  fields,
+  name: id,
+  created_at: "",
+  archived_at: null,
+});
+const SCHEMAS = [
+  schema("s", "accounts", [
+    field("size", "s"),
+    field("sites", "s", "n"),
+    { ...field("old", "s"), archived_at: "2026-12-28T00:00:00Z" },
+  ]),
+  schema("n", null, [field("city", "n")]),
+];
+const scope = (object: string, can: (permission: string) => boolean = () => true) =>
+  scopeOf(STRUCTURE, SCHEMAS, object, can);
+
+test("an object comes with what is linked to it", () => {
+  const { tables, links } = diagramOf(scope("account")!);
+  expect(tables.map(({ title, column }) => [title, column])).toEqual([
+    ["Comptes", "left"],
+    ["Contacts", "left"],
+    ["Adresses", "right"],
+    ["Types", "right"],
+  ]);
+  // Neither the link of a table with itself, nor those of the other object.
+  expect(links.map(({ key }) => key)).toEqual(["part", "type", "jobs"]);
+  expect(links[2]!.ends).toEqual(["plusieurs", "plusieurs"]);
+  // What an archived field was is not in the records any more.
+  expect(tables[0]!.fields.map(({ label }) => label)).toEqual(["Nom", "size", "sites"]);
+  expect(tables[1]!.fields.map(({ label }) => label)).toEqual(["Nom", "Fonction"]);
+  expect(linkName(scope("account")!, STRUCTURE.links[1]!)).toBe("Adresses → Comptes");
+  expect(scope("address_type")).toBeNull();
+});
+
+test("a list that cannot be read is left out, with its links", () => {
+  const { tables, links } = scope("account", () => false)!;
+  expect(tables.map(({ key }) => key)).not.toContain("accounts.address_types");
+  expect(links.map(({ key }) => key)).toEqual(["parent", "part", "jobs"]);
+  expect(nativeFields(scope("account")!, tables[0]!)).toHaveLength(1);
+});
+
+test("a field of a group is found, and its group highlighted", () => {
+  const account = scope("account")!;
+  const accounts = tableOf(account, ACCOUNTS)!;
+  expect(addedField(account, accounts, "city")?.key).toBe("city");
+  expect(addedField(account, tableOf(account, "contacts.contacts")!, "city")).toBeUndefined();
+  const selected = (id: string) =>
+    selectionOf(account, { kind: "field", table: ACCOUNTS, field: id });
+  expect(selected("city")).toEqual({ kind: "field", table: ACCOUNTS, field: "sites" });
+  expect(selected("name")).toEqual({ kind: "field", table: ACCOUNTS, field: "name" });
+});
+
+test("counts read as a sentence", async () => {
+  const [accounts] = STRUCTURE.tables;
+  expect(countOf(1, accounts!)).toBe("1 compte");
+  expect(countOf(38, accounts!)).toBe("38 comptes");
+  await load("de-DE");
+  expect(countOf(2, { ...accounts!, names: names("Comptes", "Firmen") })).toBe("2 Firmen");
+});

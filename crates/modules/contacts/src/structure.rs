@@ -1,0 +1,95 @@
+//! How the objects of this module are shown to those who add fields to them.
+
+use crm_accounts::BASE;
+use crm_kernel::culture::Names;
+use crm_kernel::structure::{ObjectTable, PartLook, PartTable, Shown, Structure, Values};
+
+use crate::{READ, TABLE};
+
+/// E-mails and phones are alike.
+const REACH: &[Shown] = &[
+    Shown::link("kind").required(),
+    Shown::text("value").required(),
+];
+
+/// The values of a list of types.
+const TYPE: &[Shown] = &[Shown::text("labels").required()];
+
+pub const STRUCTURE: Structure = Structure {
+    block: BASE,
+    tables: &[
+        ObjectTable {
+            object: "contact",
+            names: TABLE.names,
+            read: READ,
+            fields: &[
+                Shown::text("first_name"),
+                Shown::text("last_name").required(),
+            ],
+            values: None,
+            parts: &[
+                PartTable {
+                    field: "emails",
+                    fields: REACH,
+                    look: PartLook::Table(Names::new(
+                        "E-mails",
+                        "Emails",
+                        "Correos electrónicos",
+                        "E-Mails",
+                        "E-mail",
+                    )),
+                },
+                PartTable {
+                    field: "phones",
+                    fields: REACH,
+                    look: PartLook::Table(Names::new(
+                        "Téléphones",
+                        "Phones",
+                        "Teléfonos",
+                        "Telefonnummern",
+                        "Telefoni",
+                    )),
+                },
+                PartTable {
+                    field: "accounts",
+                    fields: &[Shown::text("job_title")],
+                    look: PartLook::Relation("account_id"),
+                },
+            ],
+        },
+        ObjectTable {
+            object: "email_type",
+            names: Names::new(
+                "Types d'e-mail",
+                "Email types",
+                "Tipos de correo electrónico",
+                "E-Mail-Typen",
+                "Tipi di e-mail",
+            ),
+            read: READ,
+            fields: TYPE,
+            values: Some(Values {
+                path: "/contacts/email-types",
+                tree: false,
+            }),
+            parts: &[],
+        },
+        ObjectTable {
+            object: "phone_type",
+            names: Names::new(
+                "Types de téléphone",
+                "Phone types",
+                "Tipos de teléfono",
+                "Telefontypen",
+                "Tipi di telefono",
+            ),
+            read: READ,
+            fields: TYPE,
+            values: Some(Values {
+                path: "/contacts/phone-types",
+                tree: false,
+            }),
+            parts: &[],
+        },
+    ],
+};

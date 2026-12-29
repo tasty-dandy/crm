@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Industry } from "../../api/types/Industry.ts";
-import { industryOptions, parentOptions, pathName } from "./industryTree.ts";
+import { valueOptions, parentOptions, pathName } from "./valueTree.ts";
 
 function industry(id: string, parent_id: string | null, archived = false): Industry {
   const archived_at = archived ? "2026-12-28T00:00:00Z" : null;
@@ -16,7 +16,7 @@ const all = [
 ];
 
 test("industries are offered in the order of the tree, with their path", () => {
-  const labels = (current?: string) => industryOptions(all, current).map(({ label }) => label);
+  const labels = (current?: string) => valueOptions(all, current).map(({ label }) => label);
   const active = [
     "Commerce",
     "Commerce › Restauration",

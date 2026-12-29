@@ -23,10 +23,10 @@ use uuid::Uuid;
 use crate::db::SystemTx;
 use crate::{Result, TenantTx};
 
-pub(crate) use catalogue::link_of;
 pub use catalogue::{
     BoxFuture, Catalogue, Column, EventType, ObjectType, Part, Properties, PropertyColumns, names,
 };
+pub(crate) use catalogue::{Links, link_of};
 pub(crate) use dispatch::register;
 pub use dispatch::{Dispatcher, Listener, Running};
 pub(crate) use failures::routes;

@@ -79,15 +79,4 @@ export default {
     updated: "a modifié un téléphone",
     removed: "a retiré un téléphone",
   },
-  emailTypes: {
-    title: "Types d'e-mail",
-    help: "Les choix proposés pour l'e-mail d'un contact, dans cet ordre.",
-    example: "Exemple : Facturation",
-  },
-  phoneTypes: {
-    title: "Types de téléphone",
-    help: "Les choix proposés pour le téléphone d'un contact, dans cet ordre.",
-    example: "Exemple : Standard",
-  },
-  /** Fields that a contact had before its lists. */
 };

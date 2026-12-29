@@ -3,6 +3,7 @@ import { languagesOf } from "../../core/NameInputs.tsx";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
+import type { Control } from "../../property-grid/index.ts";
 import { languageName } from "../../i18n/words.ts";
 import { Button } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -10,10 +11,13 @@ import { type ChoiceRow, emptyRow } from "./choices.ts";
 
 /** The choices of a property, each with its name in every open language. */
 export function ChoicesInput({
+  control,
   rows,
   onChange,
   error,
 }: {
+  /** What ties it to its label. */
+  control: Control;
   rows: ChoiceRow[];
   onChange: (rows: ChoiceRow[]) => void;
   error: unknown;
@@ -28,8 +32,7 @@ export function ChoicesInput({
   }
   const listProblem = problemOf(error, "options");
   return (
-    <fieldset>
-      <legend>{t.schemas.possibleChoices}</legend>
+    <fieldset {...control}>
       <ul className="stack tight">
         {rows.map((row, index) => {
           const position = index + 1;

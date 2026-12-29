@@ -35,11 +35,11 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByRole("button", { name: "Créer l'entreprise" }).click();
   await expect(page.getByRole("heading", { name: "Réglages" })).toBeVisible({ timeout: 20_000 });
 
-  await page.goto(`${HOME}/norelia/objets`);
-  await page.getByRole("button", { name: "Ajouter un secteur" }).click();
-  await page.getByRole("dialog").getByLabel("Nom").fill("Bâtiment");
-  await page.getByRole("button", { name: "Enregistrer" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(`${HOME}/norelia/objets/account/tables/accounts.industries`);
+  await page.getByRole("button", { name: "Ajouter une valeur" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Bâtiment");
+  await page.getByRole("button", { name: "Ajouter la valeur" }).click();
+  await expect(page.getByText("La valeur « Bâtiment » est ajoutée.")).toBeVisible();
   await page.goto(`${HOME}/norelia/reglages`);
   await page.getByRole("link", { name: "Environnements" }).click();
   await expect(page.getByText("Sans version")).toBeVisible();
@@ -195,10 +195,11 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByRole("link", { name: /^v2\s*Recette/ }).click();
   await page.getByRole("button", { name: "Modifier les réglages" }).click();
   await expect(page.getByText("Rien n'a encore changé.")).toBeVisible();
-  await page.goto(`${HOME}/norelia-recette/objets`);
-  await page.getByRole("button", { name: "Supprimer Bâtiment" }).click();
-  await page.getByRole("button", { name: "Supprimer le secteur" }).click();
-  await expect(page.getByRole("button", { name: "Supprimer Bâtiment" })).toHaveCount(0);
+  await page.goto(`${HOME}/norelia-recette/objets/account/tables/accounts.industries`);
+  await page.getByRole("button", { name: "Bâtiment" }).click();
+  await page.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await page.getByRole("button", { name: "Supprimer la valeur" }).click();
+  await expect(page.getByText("La valeur « Bâtiment » est supprimée.")).toBeVisible();
   await page.getByRole("link", { name: "Voir les changements" }).click();
   await page.getByRole("button", { name: "J'ai fini de modifier" }).click();
   await page.getByLabel("Qu'avez-vous changé ?").fill("Sans secteur");

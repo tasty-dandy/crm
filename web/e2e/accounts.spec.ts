@@ -186,7 +186,7 @@ test("reading only", async ({ page, company }) => {
   const nobody = await company.member(admin, "Zoé Petit", []);
   const other = await page.context().browser()!.newPage();
   await nobody.open(other, "");
-  await expect(other.getByRole("heading", { name: "Propriétés" })).toBeVisible();
+  await expect(other.getByRole("heading", { name: "Objets", exact: true })).toBeVisible();
   await expect(other.getByRole("link", { name: "Comptes" })).toHaveCount(0);
   await other.close();
 });
@@ -278,7 +278,7 @@ test("on a phone, nothing goes past the edge", async ({ page, company }) => {
     [`contacts/nouveau?compte=${id}`, "Nouveau contact"],
     [`contacts/${contact.id}`, `Maximilien-Alexandre ${long}`],
     [`contacts/${contact.id}/modifier`, "Modifier le contact"],
-    ["proprietes", "Propriétés"],
+    ["objets/account/tables/accounts.accounts/nouveau-champ", "Nouveau champ"],
     ["objets", "Objets"],
     ["reglages", "Réglages"],
   ] as const) {

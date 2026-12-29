@@ -1,0 +1,126 @@
+/* The whole window, beside the menu. */
+.shell > main:has(> .objects) {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 0;
+}
+.shell > main:has(> .objects) > .banner {
+  margin: 12px;
+}
+.objects {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 176px minmax(0, 1fr) 300px;
+  min-height: 0;
+}
+.objects-choices {
+  gap: 20px;
+  padding: 24px 14px;
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+.objects-choices h1 {
+  font-size: 24px;
+}
+.objects-choices h2 {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+}
+.objects-choices select {
+  min-height: 38px;
+  padding: 4px 8px;
+  font-size: 14px;
+  border-radius: 12px;
+}
+.objects-choices ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.objects-choices li a {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 10px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.objects-choices li a:hover {
+  background: #fff;
+}
+.objects-choices li a[aria-current] {
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-weight: 600;
+}
+.objects-diagram {
+  min-width: 0;
+  --dg-ink: var(--ink);
+  --dg-muted: var(--muted);
+  --dg-line: var(--line);
+  --dg-accent: var(--blue);
+  --dg-accent-soft: var(--blue-soft);
+  --dg-focus: var(--focus);
+}
+.objects-grid {
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: #fff;
+  --pg-ink: var(--ink);
+  --pg-muted: var(--muted);
+  --pg-line: var(--line);
+  --pg-accent: var(--blue);
+  --pg-accent-soft: var(--blue-soft);
+  --pg-border: var(--border);
+  --pg-titles: var(--titles);
+}
+.objects-grid .notices {
+  display: grid;
+  gap: 6px;
+}
+.objects-grid .choice-row input,
+.objects-grid .choice-row .button,
+.objects-grid fieldset > div .button {
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.objects-grid .card.centered {
+  border: 0;
+}
+@media (max-width: 1150px) {
+  .objects {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+  .objects-choices {
+    grid-column: 1 / -1;
+    flex-flow: row wrap;
+    align-items: end;
+    padding: 14px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .objects-choices ul {
+    flex-direction: row;
+  }
+}
+@media (max-width: 800px) {
+  .shell > main:has(> .objects) {
+    height: auto;
+  }
+  .objects {
+    display: block;
+  }
+  .objects-diagram {
+    height: 380px;
+  }
+  .objects-grid {
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+}

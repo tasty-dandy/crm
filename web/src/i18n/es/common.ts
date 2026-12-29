@@ -25,12 +25,7 @@ const common: Texts["common"] = {
   retry: "Reintentar",
 
   editThis: (name) => `Modificar ${name}`,
-  deleteThis: (name) => `Eliminar ${name}`,
   removeThis: (name) => `Quitar ${name}`,
-  archiveThis: (name) => `Archivar ${name}`,
-  restoreThis: (name) => `Restaurar ${name}`,
-  moveUp: (name) => `Subir ${name}`,
-  moveDown: (name) => `Bajar ${name}`,
   editing: (name) => `Modificar «${name}»`,
   deleting: (name) => `¿Eliminar «${name}»?`,
   noWayBack: "Esta acción no se puede deshacer.",

@@ -69,28 +69,8 @@ const accounts: Texts["accounts"] = {
   addressRemoved: "ha quitado una dirección",
   statusChanged: "ha cambiado el estado",
 
-  addressTypes: {
-    title: "Tipos de dirección",
-    help: "Las opciones que se ofrecen al añadir una dirección a una cuenta, en este orden.",
-    example: "Ejemplo: Sede social",
-  },
-
   industries: {
-    title: "Sectores de actividad",
-    help: "Un árbol de sectores y subsectores, que se ofrece en las cuentas. Buscar un sector también encuentra las cuentas de sus subsectores.",
-    none: "Ningún sector por ahora.",
     noneYet: "Ningún sector por ahora. Un administrador los crea en «Objetos».",
-    add: "Añadir un sector",
-    addIn: (name) => `Añadir en ${name}`,
-    example: "Ejemplo: Restauración",
-    nameHelp: "El nuevo nombre aparece en todos los sitios donde se usa este sector.",
-    parent: "Situado en",
-    noParent: "Primer nivel",
-    moveHelp: "Sus subsectores lo siguen.",
-    archived: "Sectores archivados",
-    archivedHelp: "Ya no se ofrecen, ni tampoco sus subsectores. Las cuentas que los tienen los conservan.",
-    unused: "Ninguna cuenta lo usa.",
-    delete: "Eliminar el sector",
     deleted: "Sector eliminado",
   },
 };

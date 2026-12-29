@@ -14,6 +14,8 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
 | `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
+| `web/src/property-grid` | La grille de propriétés, qui ne connaît rien du CRM et en sortira. Voir son `README.md` |
+| `web/src/diagram` | Le diagramme de tables et de liens, qui ne connaît rien du CRM non plus |
 
 ## Démarrer
 
@@ -260,6 +262,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 |---|---|
 | `GET /health` | État du serveur (sans jeton) |
 | `GET /api/modules` | Modules installés |
+| `GET /api/structure` | Ce que montre l'écran « Objets » : modules, tables, champs du CRM et liens, avec leur nom dans chaque langue. Les champs ajoutés par l'entreprise sont dans `/api/schemas` |
 | `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry_id` (avec ses sous-secteurs), `archived`, `limit`, `offset` |
 | `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry_id` : son secteur |
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
@@ -272,11 +275,13 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter, renommer (`labels`), ranger (`types`). Réservé aux administrateurs, comme les deux suivants |
 | `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Archiver, restaurer : les adresses qui ont ce type le gardent |
 | `DELETE /api/accounts/address-types/{id}` | Supprimer un type qu'aucune adresse n'utilise |
+| `GET /api/accounts/address-types/uses` | Combien d'adresses ont chaque type, par identifiant |
 | `GET /api/accounts/industries` | Les secteurs d'activité de l'entreprise. `parent_id` : celui qui le contient. `key` : sa clé, qui ne change plus. Aucun au départ |
 | `POST /api/accounts/industries`, `PUT …/{id}` | Ajouter, renommer (`labels`) ou déplacer (`parent_id`) un secteur, sur cinq niveaux au plus. Réservé aux administrateurs, comme les suivants |
 | `PUT /api/accounts/industries/order` | Ranger ceux d'un même secteur : `parent_id`, `industries` |
 | `POST /api/accounts/industries/{id}/archive`, `…/restore` | Archiver, restaurer : ses sous-secteurs ne sont plus proposés non plus, les comptes qui les ont les gardent |
 | `DELETE /api/accounts/industries/{id}` | Supprimer un secteur qu'aucun compte n'utilise et qui n'en contient aucun |
+| `GET /api/accounts/industries/uses` | Combien de comptes ont chaque secteur, par identifiant |
 
 ### Contacts
 
@@ -295,7 +300,7 @@ Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droi
 
 ### Propriétés personnalisées
 
-Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Propriétés », où elle choisit d'abord la table. Chaque propriété devient une vraie colonne, dans la base de cette entreprise seulement :
+Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Objets ». Elle y choisit un module puis un objet, voit ses tables et leurs liens, et change à droite ce qu'elle a choisi : un champ ajouté, une liste ou une de ses valeurs. Les champs du CRM se consultent seulement. Chaque propriété devient une vraie colonne, dans la base de cette entreprise seulement :
 
 ```
 accounts.accounts          schemas.schemas (target = "accounts")
@@ -306,8 +311,8 @@ accounts.accounts          schemas.schemas (target = "accounts")
 
 | Appel | Effet |
 |---|---|
-| `GET /api/schemas/tables` | Les tables personnalisables, avec les champs qu'elles ont déjà |
 | `PUT /api/schemas/tables/{table}` | Obtenir le schéma d'une table, par exemple `accounts`. Créé au premier appel |
+| `GET /api/schemas/tables/{table}/counts` | Combien de fiches ont chaque propriété, par identifiant. Demande le droit de voir ces fiches |
 | `GET /api/schemas/used` | Les identifiants des propriétés remplies dans au moins une fiche |
 | `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
@@ -381,7 +386,8 @@ Règles à respecter :
 - **Les autres modules** : les déclarer dans `dependencies()` et appeler leurs fonctions publiques, par exemple `crm_accounts::find`, dans la même transaction.
 - **Isolation** : un module ne voit que la base de l'entreprise en cours. Ses tables n'ont pas de colonne pour l'entreprise, et il n'accède jamais à la base système.
 - **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise.
-- **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, puis utiliser ses fonctions (`definition`, `read`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Propriétés » la propose alors tout seul.
+- **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, puis utiliser ses fonctions (`definition`, `read`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Objets » la propose alors tout seul.
+- **Écran « Objets »** : `structure()` dit sous quel module l'entreprise voit ses tables, leur nom et les champs à montrer. Tout le reste (nom des champs, liens) vient des types d'objets. Un objet ou un champ que le module n'a pas déclaré empêche le CRM de démarrer.
 - **Listes de valeurs** : elles sont toutes dans `schemas.list_values`, arbres compris. Un module n'en fait pas une table : une migration ajoute la sienne à `schemas.lists`, avec ses premières valeurs, et un objet la déclare avec `list`. La clé (`key`) d'une valeur est créée une fois pour toutes à partir de son nom : renommer ou traduire ne la change pas. La table qui utilise une valeur a une colonne fixe pour la liste et une clé étrangère sur les deux, comme `accounts.addresses` : la base refuse alors une valeur d'une autre liste. Pour une liste simple, `crm_schemas::TypeList` fait le reste.
 - **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique, puis `kernel.guard_settings` pour des réglages ou `kernel.guard_records` pour des fiches. Sinon, aucune base d'entreprise ne s'ouvre.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
@@ -396,7 +402,7 @@ Règles à respecter :
 
 ### Ses écrans
 
-1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, ses adresses et, s'il en a, les listes et arbres de ses fiches, montrés dans « Objets » (`lists`).
+1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, et ses adresses. Ses tables et ses listes de valeurs apparaissent dans « Objets » d'après `structure()`.
 2. L'ajouter à la liste de `web/src/modules/index.ts`.
 
 - **Textes** : aucun dans les composants. Ils sont dans `web/src/i18n/<langue>/`, le français servant de modèle : une traduction oubliée, ou une raison d'erreur sans texte, bloque la compilation. Une langue de plus : `culture.rs` et un dossier.

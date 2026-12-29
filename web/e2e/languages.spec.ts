@@ -16,32 +16,37 @@ test("the company opens languages, and everyone chooses theirs", async ({ page, 
 
   // Names are asked in each language, the others being optional.
   await page.getByRole("link", { name: "Objets" }).click();
-  const types = page.getByRole("region", { name: "Types d'adresse" });
-  await types.getByLabel("Nouveau type (français)", { exact: true }).fill("Siège social");
-  await types.getByLabel("Nouveau type (anglais)").fill("Head office");
-  await types.getByRole("button", { name: "Ajouter le type" }).click();
-  await expect(types.getByRole("button", { name: "Modifier Siège social" })).toBeVisible();
-  await page.getByRole("link", { name: "Propriétés" }).click();
-  await page.getByLabel("Nom (français)", { exact: true }).fill("Origine");
-  await page.getByLabel("Type").selectOption("Choix dans une liste");
+  await page.getByRole("button", { name: "Types d'adresse, Liste de valeurs" }).click();
+  await page.getByRole("button", { name: "Ajouter une valeur" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Siège social");
+  await page.getByLabel("Anglais").fill("Head office");
+  await page.getByRole("button", { name: "Ajouter la valeur" }).click();
+  await expect(page.getByRole("button", { name: "Siège social" })).toBeVisible();
+  await page.getByRole("button", { name: "Comptes, Objet" }).click();
+  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Effectif");
+  await page.getByLabel("Type", { exact: true }).selectOption("Nombre");
+  await page.getByRole("button", { name: "Créer le champ" }).click();
+  await expect(page.getByText("Le champ « Effectif » est créé.")).toBeVisible();
+  await page.getByRole("button", { name: "Comptes, Objet" }).click();
+  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Origine");
+  await page.getByLabel("Type", { exact: true }).selectOption("Choix dans une liste");
   await page.getByLabel("Choix 1 (français)", { exact: true }).fill("Salon");
   await page.getByLabel("Choix 1 (anglais)", { exact: true }).fill("Trade fair");
   await page.getByRole("button", { name: "Ajouter un choix" }).click();
   await page.getByLabel("Choix 2 (français)", { exact: true }).fill("Site web");
-  await page.getByLabel("Nom (anglais)").fill("Source");
-  await page.getByRole("button", { name: "Ajouter la propriété" }).click();
-  await expect(page.getByRole("row", { name: "Origine" })).toBeVisible();
-  await page.getByLabel("Nom (français)", { exact: true }).fill("Effectif");
-  await page.getByLabel("Type").selectOption("Nombre");
-  await page.getByRole("button", { name: "Ajouter la propriété" }).click();
-  await expect(page.getByRole("row", { name: "Effectif" })).toBeVisible();
+  await page.getByLabel("Anglais", { exact: true }).fill("Source");
+  await page.getByRole("button", { name: "Créer le champ" }).click();
+  await expect(page.getByText("Le champ « Origine » est créé.")).toBeVisible();
 
   await page.getByLabel("Langue", { exact: true }).selectOption("English (United Kingdom)");
-  await expect(page.getByRole("heading", { name: "Properties", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Objects", exact: true })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en-GB");
-  await expect(page.getByRole("row", { name: "Source" })).toContainText("Trade fair, Site web");
+  await expect(page.getByRole("heading", { name: "Source" })).toBeVisible();
+  await expect(page.getByLabel("Choice 1 (English)")).toHaveValue("Trade fair");
   // Not translated: in the language of the company.
-  await expect(page.getByRole("row", { name: "Effectif" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Effectif Number" })).toBeVisible();
 
   await page.goto(`/${company.slug}/comptes/${id}/modifier`);
   await page.getByLabel(/^Effectif/).fill("1,234.5");
@@ -69,15 +74,15 @@ test("closing a language brings its readers back to the reference", async ({ pag
   await page.reload();
   await expect(page.getByRole("heading", { name: "Comptes" })).toBeVisible();
   // The German name is kept, even when the property changes.
-  await page.goto(`/${company.slug}/proprietes`);
-  await page.getByRole("button", { name: "Modifier Effectif" }).click();
-  await page.getByRole("dialog").getByLabel("Nom").fill("Taille");
-  await page.getByRole("dialog").getByRole("button", { name: "Enregistrer" }).click();
-  await expect(page.getByRole("row", { name: "Taille" })).toBeVisible();
+  await page.goto(`/${company.slug}/objets`);
+  await page.getByRole("button", { name: "Effectif Nombre" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Taille");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByRole("button", { name: "Taille Nombre" })).toBeVisible();
 
   await admin.api("PUT", "/tenant/cultures", { cultures: ["fr-FR", "de-DE"], culture: "de-DE" });
   await page.reload();
-  await expect(page.getByRole("row", { name: "Größe" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Größe Zahl" })).toBeVisible();
 
   // Members see the languages, administrators change them.
   await page.goto(`/${company.slug}/reglages`);
@@ -98,9 +103,10 @@ test("changing the language of the company", async ({ page, company }) => {
   // The French of the browser is not open any more. Names given only in French stay.
   await expect(page.locator("html")).toHaveAttribute("lang", "it-IT");
   await page.getByRole("link", { name: "Oggetti" }).click();
-  await expect(page.getByText("Entrepôt", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Tipi di indirizzo, Elenco di valori" }).click();
+  await expect(page.getByRole("button", { name: "Entrepôt" })).toBeVisible();
   // Those of a new company already have a name in every language.
-  await expect(page.getByText("Fatturazione", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Fatturazione" })).toBeVisible();
 });
 
 test.describe("with a browser in English", () => {

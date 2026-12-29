@@ -9,7 +9,6 @@ import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { type MenuItem, Modules, type ScreenModule } from "./module.ts";
-import { objectsMenu } from "./Objects.tsx";
 import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
 import { accessQuery, profileQuery, signInPageQuery, useRefresh } from "./queries.ts";
 import { TenantSignIn } from "./SignIn.tsx";
@@ -171,7 +170,7 @@ const settings = (): MenuItem => ({
 });
 
 function allowedMenu(modules: ScreenModule[], tenant: TenantAccess): MenuItem[] {
-  const ofAdministrators = tenant.is_admin ? [objectsMenu(), settings()] : [];
+  const ofAdministrators = tenant.is_admin ? [settings()] : [];
   return [...modules.flatMap((module) => module.menu()), ...ofAdministrators].filter(
     ({ permission }) => !permission || isAllowed(tenant, permission),
   );

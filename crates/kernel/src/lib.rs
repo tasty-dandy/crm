@@ -18,6 +18,7 @@ mod module;
 mod outside;
 mod reason;
 mod secrets;
+pub mod structure;
 pub mod text;
 mod upgrades;
 

@@ -1,8 +1,6 @@
 import type { ScreenModule } from "../../core/module.ts";
 import { menuItemOf } from "../records/kind.ts";
-import { TypeList } from "../schemas/TypeList.tsx";
 import { AccountContacts } from "./AccountContacts.tsx";
-import { CHANNELS } from "./channels.ts";
 import { ContactList } from "./ContactList.tsx";
 import { ContactPage } from "./ContactPage.tsx";
 import { EditContact } from "./EditContact.tsx";
@@ -24,9 +22,8 @@ export const contacts: ScreenModule = {
       color: CONTACTS.color,
       path: (id) => `${CONTACTS.path}/${id}`,
     },
-    email_type: { icon: "mail", color: "teal", path: () => "objets" },
-    phone_type: { icon: "phone", color: "green", path: () => "objets" },
+    email_type: { icon: "mail", color: "teal", path: () => "objets/contact/tables/contacts.email_types" },
+    phone_type: { icon: "phone", color: "green", path: () => "objets/contact/tables/contacts.phone_types" },
   },
-  lists: () => CHANNELS.map(({ types }) => <TypeList key={types.path} list={types} />),
   sections: { accounts: AccountContacts },
 };

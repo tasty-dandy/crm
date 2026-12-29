@@ -139,6 +139,7 @@ impl TypeList {
     pub fn routes(&'static self) -> Router<Db> {
         Router::new()
             .route("/", get(list).post(add))
+            .route("/uses", get(uses))
             .route("/order", put(reorder))
             .route("/{id}", put(rename).delete(delete))
             .route("/{id}/archive", post(archive))
@@ -273,6 +274,24 @@ async fn list(
 ) -> Result<Json<Vec<RecordType>>> {
     let mut tx = db.begin(&ctx, list.read).await?;
     Ok(Json(list.all(&mut tx).await?))
+}
+
+/// How many times each type is used, by id.
+async fn uses(
+    State(db): State<Db>,
+    Extension(list): List,
+    ctx: Context,
+) -> Result<Json<HashMap<Uuid, i64>>> {
+    let mut tx = db.begin(&ctx, list.read).await?;
+    let counts: Vec<(Uuid, i64)> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT t.id, count(*) FROM schemas.list_values t JOIN {} u ON u.kind = t.key
+         WHERE t.list = $1 GROUP BY t.id",
+        list.used_by
+    )))
+    .bind(list.list)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(Json(counts.into_iter().collect()))
 }
 
 async fn add(

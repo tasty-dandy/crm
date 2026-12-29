@@ -22,13 +22,7 @@ export interface Channel {
 export const EMAILS: Channel = {
   name: "emails",
   event: "contact.email",
-  types: {
-    record: CONTACTS.name,
-    path: "email-types",
-    get texts() {
-      return t.contacts.emailTypes;
-    },
-  },
+  types: { record: CONTACTS.name, path: "email-types" },
   icon: "mail",
   color: "purple",
   // Checked by the server, which explains what is wrong.
@@ -41,13 +35,7 @@ export const EMAILS: Channel = {
 export const PHONES: Channel = {
   name: "phones",
   event: "contact.phone",
-  types: {
-    record: CONTACTS.name,
-    path: "phone-types",
-    get texts() {
-      return t.contacts.phoneTypes;
-    },
-  },
+  types: { record: CONTACTS.name, path: "phone-types" },
   icon: "phone",
   color: "green",
   input: "tel",

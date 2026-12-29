@@ -69,28 +69,8 @@ const accounts: Texts["accounts"] = {
   addressRemoved: "ha rimosso un indirizzo",
   statusChanged: "ha cambiato lo stato",
 
-  addressTypes: {
-    title: "Tipi di indirizzo",
-    help: "Le scelte proposte quando si aggiunge un indirizzo a un'azienda, in questo ordine.",
-    example: "Esempio: Sede legale",
-  },
-
   industries: {
-    title: "Settori di attività",
-    help: "Un albero di settori e sottosettori, proposto nelle aziende. Cercare un settore trova anche le aziende dei suoi sottosettori.",
-    none: "Nessun settore per ora.",
     noneYet: "Nessun settore per ora. Un amministratore li crea in «Oggetti».",
-    add: "Aggiungi un settore",
-    addIn: (name) => `Aggiungi in ${name}`,
-    example: "Esempio: Ristorazione",
-    nameHelp: "Il nuovo nome appare ovunque si usi questo settore.",
-    parent: "Inserito in",
-    noParent: "Primo livello",
-    moveHelp: "I suoi sottosettori lo seguono.",
-    archived: "Settori archiviati",
-    archivedHelp: "Non sono più proposti, e nemmeno i loro sottosettori. Le aziende che li hanno li mantengono.",
-    unused: "Nessuna azienda lo usa.",
-    delete: "Elimina il settore",
     deleted: "Settore eliminato",
   },
 };

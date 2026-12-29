@@ -6,7 +6,7 @@ import { moment } from "../../ui/format.ts";
 import { Avatar, colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { RecordList } from "../records/RecordList.tsx";
 import { useIndustries, useIndustryNames } from "./industries.ts";
-import { industryOptions } from "./industryTree.ts";
+import { valueOptions } from "../schemas/valueTree.ts";
 import { ACCOUNTS, statusOptions } from "./kind.ts";
 import { useMemberNames } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
@@ -54,7 +54,7 @@ export function AccountList() {
             onChange={(event) => set("secteur", event.target.value)}
           >
             <option value="">{t.accounts.allIndustries}</option>
-            {industryOptions(industries.data ?? [], value("secteur")).map(({ value, label }) => (
+            {valueOptions(industries.data ?? [], value("secteur")).map(({ value, label }) => (
               <option key={value} value={value}>
                 {label}
               </option>

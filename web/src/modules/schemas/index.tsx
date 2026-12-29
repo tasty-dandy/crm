@@ -1,20 +1,33 @@
+import { type ComponentType, lazy, Suspense } from "react";
 import type { FieldType } from "../../api/types/FieldType.ts";
 import type { ScreenModule } from "../../core/module.ts";
-import { GroupPage } from "./GroupPage.tsx";
-import { Properties } from "./Properties.tsx";
 import { t } from "../../i18n/index.ts";
 import { tableName } from "../../i18n/names.ts";
+import { LoadFailure, Loading } from "../../ui/controls.tsx";
 
-/** Custom properties. The other blocks show theirs with these components. */
+/** The diagram is heavy: it only comes with the screen that shows it. */
+const load = () => import("./objects/ObjectsPage.tsx");
+/** The program may have changed since this page was opened. */
+const failed = (error: unknown) => ({
+  default: () => <LoadFailure error={error} retry={() => location.reload()} />,
+});
+const Objects = lazy(() => load().then((page) => ({ default: page.ObjectsPage }), failed));
+const OldProperties = lazy(() => load().then((page) => ({ default: page.OldProperties }), failed));
+
+const shown = (Page: ComponentType) => (
+  <Suspense fallback={<Loading />}>
+    <Page />
+  </Suspense>
+);
+
+/** The objects, and their custom properties: the other blocks show theirs with these components. */
 export const schemas: ScreenModule = {
-  menu: () => [
-    { path: "proprietes", label: t.schemas.properties, icon: "sliders", color: "purple" },
-  ],
+  menu: () => [{ path: "objets", label: t.objects.title, icon: "tree", color: "orange" }],
   objects: {
     schema: {
       icon: "sliders",
       color: "purple",
-      path: () => "proprietes",
+      path: () => "objets",
       owner: (owner) => {
         const { target, name } = owner as { target: string | null; name: string };
         return target ? tableName(target) : name;
@@ -24,7 +37,9 @@ export const schemas: ScreenModule = {
     },
   },
   routes: [
-    { path: "proprietes", element: <Properties /> },
-    { path: "proprietes/groupes/:id", element: <GroupPage /> },
+    { path: "objets", element: shown(Objects) },
+    { path: "objets/:object/*", element: shown(Objects) },
+    { path: "proprietes", element: shown(OldProperties) },
+    { path: "proprietes/groupes/:id", element: shown(OldProperties) },
   ],
 };

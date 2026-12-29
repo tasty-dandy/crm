@@ -12,8 +12,6 @@ export interface ScreenModule {
   /** In the language of the moment. */
   menu: () => MenuItem[];
   routes: RouteObject[];
-  /** The lists and trees its records use, shown under the first line of its menu. */
-  lists?: ComponentType;
   /**
    * Asks who takes over so many of its records, by name of these records on the
    * server, when the person in charge of them leaves.

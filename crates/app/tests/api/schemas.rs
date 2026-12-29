@@ -322,8 +322,6 @@ async fn a_name_is_only_used_once_per_table(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
     let client = client(&db, &app, "Tenant").await;
-    let tables = client.ok("GET", "/schemas/tables", Value::Null).await;
-    assert_eq!(tables[0]["names"]["fr"], "Comptes");
     assert_eq!(
         client.status("PUT", "/schemas/tables/x", Value::Null).await,
         404

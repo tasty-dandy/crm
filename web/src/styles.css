@@ -213,13 +213,6 @@ ul.steps {
   min-width: 0;
 }
 /* The list matters more than the form next to it. */
-.columns.with-form > .wide {
-  flex: 1 1 600px;
-}
-.columns.with-form > .narrow {
-  flex: 1 0 300px;
-  max-width: 100%;
-}
 .grow {
   flex: 1;
   min-width: 0;
@@ -976,10 +969,6 @@ table .button {
 .table-card .identity {
   overflow-wrap: anywhere;
 }
-.field-table th,
-.field-table td {
-  padding-inline: 12px;
-}
 thead th {
   color: var(--muted);
   font-weight: 500;
@@ -1043,9 +1032,6 @@ tr:has(> td > details[open]) > * {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.table-choice {
-  max-width: 320px;
 }
 .actions {
   display: flex;

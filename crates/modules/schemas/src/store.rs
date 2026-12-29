@@ -474,6 +474,34 @@ pub async fn used_fields(
     Ok(used)
 }
 
+/// Number of records with a value for each field of a table.
+pub async fn counts(tx: &mut TenantTx, table: &Table) -> Result<HashMap<Uuid, i64>> {
+    let columns: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT f.id, f.column_name FROM schemas.fields f
+         JOIN schemas.schemas s ON s.id = f.schema_id
+         WHERE s.target = $1 AND f.column_name IS NOT NULL",
+    )
+    .bind(table.target)
+    .fetch_all(tx.conn())
+    .await?;
+    if columns.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let counted: Vec<_> = columns
+        .iter()
+        .map(|(_, column)| format!("count(\"{column}\")"))
+        .collect();
+    // Names only come from the code, columns are in [a-z0-9_].
+    let numbers: Vec<i64> = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT ARRAY[{}] FROM {}",
+        counted.join(", "),
+        table.name
+    )))
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(columns.into_iter().map(|(id, _)| id).zip(numbers).collect())
+}
+
 /// Deletes a field that no record uses, with the structure made for it.
 pub async fn delete_field(
     tx: &mut TenantTx,
