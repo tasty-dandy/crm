@@ -5,9 +5,9 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use axum::http::HeaderName;
 use clap::{Parser, Subcommand};
-use crm_kernel::SecretKey;
 use crm_kernel::auth::{self, Oidc, OidcConfig};
 use crm_kernel::culture::Culture;
+use crm_kernel::{Db, SecretKey};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -44,6 +44,11 @@ enum Command {
         /// Dossier des sauvegardes faites avant chaque mise en production de réglages
         #[arg(long, env = "CRM_BACKUPS", default_value = "backups")]
         backups: PathBuf,
+        /// Nombre maximum de connexions à un même serveur PostgreSQL. À garder sous
+        /// son max_connections, 100 par défaut
+        #[arg(long, env = "CRM_CONNECTIONS", default_value_t = 50,
+              value_parser = clap::value_parser!(u32).range(20..))]
+        connections: u32,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant {
@@ -54,6 +59,13 @@ enum Command {
         /// Langue et usages de référence, par exemple fr-FR ou en-GB
         #[arg(long, default_value = "fr-FR")]
         culture: Culture,
+    },
+    /// Montre où en est la base de chaque entreprise après une nouvelle version du CRM
+    ListTenants,
+    /// Met à jour la base des entreprises qui ne le sont pas, sans redémarrer le CRM
+    UpgradeTenants {
+        /// Une seule entreprise
+        tenant_id: Option<Uuid>,
     },
     /// Change le nom court d'une entreprise. L'ancienne adresse mène à la nouvelle
     SetSlug { tenant_id: Uuid, slug: String },
@@ -88,8 +100,15 @@ async fn main() -> anyhow::Result<()> {
 
     let cli = Cli::parse();
     let mut registry = crm_app::registry()?;
-    if let Command::Serve { backups, .. } = &cli.command {
-        registry = registry.with_backups(backups.clone());
+    if let Command::Serve {
+        backups,
+        connections,
+        ..
+    } = &cli.command
+    {
+        registry = registry
+            .with_backups(backups.clone())
+            .with_connections(*connections);
     }
     let pool = PgPool::connect(&cli.database_url)
         .await
@@ -105,6 +124,7 @@ async fn main() -> anyhow::Result<()> {
             oidc_allow_private_network,
             client_address_header,
             backups: _,
+            connections: _,
         } => {
             let oidc = match public_url {
                 Some(public_url) => Oidc::new(OidcConfig {
@@ -146,6 +166,14 @@ async fn main() -> anyhow::Result<()> {
             let tenant = auth::create_tenant(&db, &name, slug.as_deref(), culture).await?;
             println!("id       {}\nadresse  /{}", tenant.id, tenant.slug);
         }
+        Command::ListTenants => {
+            show_tenants(&db, None).await?;
+        }
+        Command::UpgradeTenants { tenant_id } => {
+            crm_kernel::upgrade_tenants(&db, tenant_id).await?;
+            let late = show_tenants(&db, tenant_id).await?;
+            anyhow::ensure!(late == 0, "entreprises qui ne sont pas à jour : {late}");
+        }
         Command::SetSlug { tenant_id, slug } => auth::set_slug(&db, tenant_id, &slug).await?,
         Command::SetHost { host } => auth::set_host(&db, &host).await?,
         Command::CreateToken { tenant_id, label } => {
@@ -165,6 +193,26 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Returns how many are not up to date.
+async fn show_tenants(db: &Db, only: Option<Uuid>) -> anyhow::Result<usize> {
+    let mut tenants = crm_kernel::tenant_upgrades(db).await?;
+    tenants.retain(|tenant| only.is_none_or(|only| tenant.id == only));
+    for tenant in &tenants {
+        let version = match tenant.done {
+            Some(done) => format!("version {done} sur {}", tenant.expected),
+            None => "ne répond pas".into(),
+        };
+        println!(
+            "{}  {}\n    {} sur {}, {version}",
+            tenant.id, tenant.name, tenant.database, tenant.server
+        );
+        if let Some(error) = &tenant.error {
+            println!("    échec : {error}");
+        }
+    }
+    Ok(tenants.iter().filter(|t| !t.is_up_to_date()).count())
 }
 
 /// Resolves on Ctrl-C, or on SIGTERM as sent by container platforms.

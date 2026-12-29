@@ -22,7 +22,8 @@ use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
-use crate::common::{Client, client, db_of, inside};
+use crate::common::{Client, as_tenant, client, db_of, inside};
+use crate::copies::silent_server;
 
 const NAMES: Names = Names::new("Note", "Note", "Nota", "Notiz", "Nota");
 
@@ -616,6 +617,50 @@ async fn quiet_tenants_keep_no_connection(pool: PgPool) {
     client.create("A", None).await;
     within(2, &|_| !ear.seen.lock().unwrap().is_empty()).await;
     running.stop().await;
+}
+
+/// Connecting to their server takes for ever: more of them than what is handled
+/// at the same time.
+#[sqlx::test(migrations = false)]
+async fn silent_tenants_do_not_slow_the_others(pool: PgPool) {
+    let ear = Ear::new(&["account.created"], |_| Act::Nothing);
+    let (client, dispatcher, db) = listening(&pool, &ear).await;
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = i32::from(silent.local_addr().unwrap().port());
+    let server = silent_server(&pool).await;
+    sqlx::query("UPDATE system.servers SET port = $1 WHERE id = $2")
+        .bind(port)
+        .bind(server)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for i in 0..12 {
+        let name = format!("Silent {i}");
+        let tenant = auth::create_tenant(&db, &name, None, Culture::DEFAULT);
+        let id = tenant.await.unwrap().id;
+        let mut tx = as_tenant(&pool, id).await;
+        for sql in [
+            "INSERT INTO system.events (kind, version, entity_id) VALUES ('tenant.moved', 1, $1)",
+            "UPDATE system.tenants SET server_id = (SELECT id FROM system.servers
+                                                    WHERE name = 'Lyon') WHERE id = $1",
+        ] {
+            sqlx::query(sql).bind(id).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+    let running = dispatcher.start();
+    for _ in 0..3 {
+        client.create("A", None).await;
+        let start = tokio::time::Instant::now();
+        while ear.seen().is_empty() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(2));
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+    // Nor do they delay the end.
+    let start = tokio::time::Instant::now();
+    running.stop().await;
+    assert!(start.elapsed() < std::time::Duration::from_secs(1));
 }
 
 #[sqlx::test(migrations = false)]

@@ -55,10 +55,14 @@ pub(crate) async fn bring_up(
     pool: &PgPool,
     former: &mut TenantTx,
 ) -> Result<()> {
-    db.prepare(pool).await.map_err(|error| match error {
-        RegistryError::Database(error) => error.into(),
-        error => Error::Internal(error.to_string()),
-    })?;
+    let mut database = pool.acquire().await?;
+    db.prepare(&mut database)
+        .await
+        .map_err(|error| match error {
+            RegistryError::Database(error) => error.into(),
+            error => Error::Internal(error.to_string()),
+        })?;
+    drop(database);
     let (mut tx, owner) = db.start(pool, ctx).await?;
     if owner != Some(ctx.tenant_id) {
         return Err(Error::Internal(format!("the backup is that of {owner:?}")));

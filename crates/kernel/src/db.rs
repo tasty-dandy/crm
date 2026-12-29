@@ -12,19 +12,20 @@ use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
 use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, migrate};
 
-/// Most connections to the database of one tenant.
-const MAX_CONNECTIONS: u32 = 5;
 /// An unused connection is closed after this time.
 const IDLE: Duration = Duration::from_secs(10);
-/// Longest wait for a connection.
+/// Longest wait for a transaction in the database of a tenant.
 const PATIENCE: Duration = Duration::from_secs(5);
 /// A database that could not be opened is left alone for this time, so that
 /// callers do not all wait for it.
 const REST: Duration = Duration::from_secs(5);
+/// The same after a failed upgrade: it may be a long work.
+const UPGRADE_REST: Duration = Duration::from_secs(60);
 /// Database that every server has: the way in, before that of a tenant is there.
 pub(crate) const ENTRY: &str = "postgres";
 /// Longest wait for a server to let in.
@@ -43,6 +44,10 @@ struct Inner {
     secret_key: Option<SecretKey>,
     content: Content,
     tenants: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<Access>>>>,
+    /// By server.
+    rooms: Mutex<HashMap<Uuid, Arc<Room>>>,
+    /// Most connections to one server.
+    connections: u32,
     looks: Arc<Looks>,
     creations: Semaphore,
     backups: PathBuf,
@@ -60,6 +65,14 @@ pub(crate) struct Address {
     #[sqlx(flatten)]
     pub server: Server,
     pub database: String,
+}
+
+/// What it takes to enter the database of a tenant.
+#[derive(sqlx::FromRow)]
+struct Place {
+    #[sqlx(flatten)]
+    address: Address,
+    upgrade_failed: bool,
 }
 
 /// A server that holds databases of tenants. All but its id is `None` for that
@@ -109,11 +122,13 @@ enum Access {
     Closed,
     Open {
         address: Address,
-        pool: PgPool,
+        door: Door,
     },
     Failed {
         address: Address,
         until: Instant,
+        /// By its upgrade, which is written in the system database.
+        upgrade: bool,
     },
 }
 
@@ -122,6 +137,7 @@ impl Db {
         system: PgPool,
         secret_key: Option<SecretKey>,
         backups: PathBuf,
+        connections: u32,
         content: Content,
     ) -> Self {
         Self(Arc::new(Inner {
@@ -129,6 +145,8 @@ impl Db {
             secret_key,
             content,
             tenants: Mutex::default(),
+            rooms: Mutex::default(),
+            connections,
             looks: Arc::default(),
             creations: Semaphore::new(MAX_CREATIONS),
             backups,
@@ -172,23 +190,56 @@ impl Db {
     pub async fn begin(&self, ctx: &Context, permission: Permission) -> Result<TenantTx> {
         ctx.require(permission)?;
         let tenant_id = ctx.tenant_id;
-        let pool = self.tenant_pool(tenant_id).await?;
-        let (tx, owner) = self.start(&pool, ctx).await?;
+        let begun = async {
+            let door = self.enter_tenant(tenant_id, false).await?;
+            let (tx, seat) = door.begin().await.map_err(|error| {
+                tracing::error!(%error, %tenant_id, "the database of a tenant cannot be reached");
+                Error::Unavailable
+            })?;
+            self.dress(tx, Some(seat), ctx).await
+        };
+        // Whoever asks only waits for a while: a long upgrade goes on without
+        // them, and there may be no connection left for now.
+        let begun = tokio::time::timeout(PATIENCE, begun).await;
+        let (tx, owner) = begun.unwrap_or_else(|_| {
+            tracing::warn!(%tenant_id, "no connection to the database of a tenant in time");
+            Err(Error::Unavailable)
+        })?;
         check_owner(tenant_id, owner)?;
         Ok(tx)
     }
 
-    /// Opens a transaction, and tells to which tenant the database belongs.
+    /// Checks that the database of a tenant answers, for the work that nobody
+    /// waits for. Such work only takes a part of the connections of a server.
+    pub(crate) async fn knock(&self, tenant_id: Uuid) -> Result<()> {
+        let place = self.place(tenant_id).await?.ok_or(Error::NotFound)?;
+        let room = self.room(&place.address.server);
+        let _turn = room.background.acquire().await.expect("never closed");
+        let context = Context::unrestricted(tenant_id, events::SYSTEM);
+        self.begin(&context, Permission::Admin).await?;
+        Ok(())
+    }
+
+    /// Opens a transaction in a database that is not in use yet, and tells to
+    /// which tenant it belongs.
     pub(crate) async fn start(
         &self,
         pool: &PgPool,
         ctx: &Context,
     ) -> Result<(TenantTx, Option<Uuid>)> {
-        let tenant_id = ctx.tenant_id;
-        let mut tx = pool.begin().await.map_err(|error| {
-            tracing::error!(%error, %tenant_id, "the database of a tenant cannot be reached");
+        let tx = pool.begin().await.map_err(|error| {
+            tracing::error!(%error, tenant_id = %ctx.tenant_id, "a database cannot be reached");
             Error::Unavailable
         })?;
+        self.dress(tx, None, ctx).await
+    }
+
+    async fn dress(
+        &self,
+        mut tx: Transaction<'static, Postgres>,
+        seat: Option<Seat>,
+        ctx: &Context,
+    ) -> Result<(TenantTx, Option<Uuid>)> {
         // `true` limits the settings to this transaction: nothing leaks to the
         // next user of the pooled connection. The operation and the actor are
         // written by the database next to each change.
@@ -203,11 +254,26 @@ impl Db {
         .await?;
         let tx = TenantTx {
             tx,
-            tenant_id,
+            _seat: seat,
+            tenant_id: ctx.tenant_id,
             system: self.0.system.clone(),
             looks: self.0.looks.clone(),
         };
         Ok((tx, owner))
+    }
+
+    fn room(&self, server: &Server) -> Arc<Room> {
+        let mut rooms = self.0.rooms.lock().expect("never poisoned");
+        let room = rooms.entry(server.id).or_insert_with(|| {
+            let system = match server.host {
+                // The system database is on this one.
+                None => self.0.system.options().get_max_connections(),
+                Some(_) => 0,
+            };
+            let left = self.0.connections.saturating_sub(system);
+            Room::new(usize::try_from(left).unwrap_or(usize::MAX))
+        });
+        room.clone()
     }
 
     /// Opens a transaction in the system database, that only sees the rows of
@@ -253,63 +319,107 @@ impl Db {
         };
         let Some(access) = access else { return };
         tokio::spawn(async move {
-            if let Access::Open { pool, .. } = &*access.lock().await {
-                pool.close().await;
+            if let Access::Open { door, .. } = &*access.lock().await {
+                door.pool().close().await;
             }
         });
     }
 
-    async fn tenant_pool(&self, tenant_id: Uuid) -> Result<PgPool> {
-        // The only place that reads where the database of a tenant is.
-        let address: Address = sqlx::query_as(
-            "SELECT t.server_id, s.host, s.port, s.username, s.password,
-                    t.database_name AS database
-             FROM system.tenants t JOIN system.servers s ON s.id = t.server_id
-             WHERE t.id = $1 AND t.state = 'open'",
-        )
-        .bind(tenant_id)
-        .fetch_optional(self.system())
-        .await?
-        .ok_or(Error::NotFound)?;
+    /// `again` tries even if it just failed.
+    pub(crate) async fn enter_tenant(&self, tenant_id: Uuid, again: bool) -> Result<Door> {
+        let Place {
+            address,
+            upgrade_failed,
+        } = self.place(tenant_id).await?.ok_or(Error::NotFound)?;
         let access = {
             let mut tenants = self.0.tenants.lock().expect("never poisoned");
             tenants.entry(tenant_id).or_default().clone()
         };
         // Those who come while it opens wait for the result.
-        let mut access = access.lock().await;
+        let mut access = access.lock_owned().await;
         match &*access {
             Access::Open {
                 address: known,
-                pool,
-            } if *known == address => return Ok(pool.clone()),
+                door,
+            } if *known == address => return Ok(door.clone()),
             Access::Failed {
                 address: known,
                 until,
-            } if *known == address && *until > Instant::now() => return Err(Error::Unavailable),
+                upgrade,
+            } if *known == address
+                && *until > Instant::now()
+                && !again
+                // Another program may have done it since.
+                && (!upgrade || upgrade_failed) =>
+            {
+                return Err(Error::Unavailable);
+            }
             _ => {}
         }
-        let opened = self.open(tenant_id, &address).await;
-        let former = std::mem::replace(
-            &mut *access,
-            match &opened {
-                Ok(pool) => Access::Open {
-                    address,
-                    pool: pool.clone(),
+        let db = self.clone();
+        let opening = async move {
+            let opened = db.open(tenant_id, &address).await;
+            let upgrade = matches!(opened, Err(OpenError::Prepare(_)));
+            db.note_upgrade(tenant_id, &opened).await;
+            let former = std::mem::replace(
+                &mut *access,
+                match &opened {
+                    Ok(door) => Access::Open {
+                        address,
+                        door: door.clone(),
+                    },
+                    Err(_) => Access::Failed {
+                        address,
+                        until: Instant::now() + if upgrade { UPGRADE_REST } else { REST },
+                        upgrade,
+                    },
                 },
-                Err(_) => Access::Failed {
-                    address,
-                    until: Instant::now() + REST,
-                },
-            },
-        );
-        if let Access::Open { pool, .. } = former {
-            // Lets the transactions in progress finish.
-            tokio::spawn(async move { pool.close().await });
+            );
+            if let Access::Open { door, .. } = former {
+                // Lets the transactions in progress finish.
+                tokio::spawn(async move { door.pool().close().await });
+            }
+            opened.map_err(|error| {
+                tracing::error!(%error, %tenant_id, "the database of a tenant cannot be opened");
+                Error::Unavailable
+            })
+        };
+        // On its own, for it to finish even if the one who asked leaves.
+        (tokio::spawn(opening).await)
+            .unwrap_or_else(|error| Err(Error::Internal(error.to_string())))
+    }
+
+    /// The only one that reads where the database of a tenant is.
+    async fn place(&self, tenant_id: Uuid) -> Result<Option<Place>> {
+        Ok(sqlx::query_as(
+            "SELECT t.server_id, s.host, s.port, s.username, s.password,
+                    t.database_name AS database,
+                    EXISTS (SELECT FROM system.failed_upgrades f WHERE f.tenant_id = t.id)
+                        AS upgrade_failed
+             FROM system.tenants t JOIN system.servers s ON s.id = t.server_id
+             WHERE t.id = $1 AND t.state = 'open'",
+        )
+        .bind(tenant_id)
+        .fetch_optional(self.system())
+        .await?)
+    }
+
+    /// Tells the other programs, and the people who look after the CRM.
+    async fn note_upgrade(&self, tenant_id: Uuid, opened: &std::result::Result<Door, OpenError>) {
+        let query = match opened {
+            Ok(_) => sqlx::query("DELETE FROM system.failed_upgrades WHERE tenant_id = $1")
+                .bind(tenant_id),
+            Err(OpenError::Prepare(error)) => sqlx::query(
+                "INSERT INTO system.failed_upgrades (tenant_id, error) VALUES ($1, $2)
+                 ON CONFLICT (tenant_id) DO UPDATE SET error = $2, failed_at = now()",
+            )
+            .bind(tenant_id)
+            .bind(error.to_string()),
+            Err(_) => return,
+        };
+        if let Err(error) = query.execute(self.system()).await {
+            tracing::error!(%error, %tenant_id, "the state of an upgrade is not saved");
         }
-        opened.map_err(|error| {
-            tracing::error!(%error, %tenant_id, "the database of a tenant cannot be opened");
-            Error::Unavailable
-        })
     }
 
     /// Connects to the database of a tenant and brings it up to date.
@@ -317,41 +427,60 @@ impl Db {
         &self,
         tenant_id: Uuid,
         address: &Address,
-    ) -> std::result::Result<PgPool, OpenError> {
+    ) -> std::result::Result<Door, OpenError> {
         let pool = self.connect(address).map_err(OpenError::Login)?;
-        let opened = async {
-            let ready: bool =
-                sqlx::query_scalar("SELECT to_regclass('kernel.settings') IS NOT NULL")
-                    .fetch_one(&pool)
-                    .await?;
-            let owner: Option<Uuid> = if ready {
-                sqlx::query_scalar("SELECT id FROM kernel.settings")
-                    .fetch_optional(&pool)
-                    .await?
-            } else {
-                None
-            };
-            // Before anything is written there.
-            if owner != Some(tenant_id) {
-                return Err(OpenError::OtherTenant(owner));
-            }
-            self.prepare(&pool).await?;
-            Ok(())
-        }
-        .await;
-        match opened {
-            Ok(()) => Ok(pool),
+        let door = self.room(&address.server).door(pool);
+        match self.bring_up_to_date(tenant_id, &door).await {
+            Ok(()) => Ok(door),
             Err(error) => {
-                pool.close().await;
+                door.pool().close().await;
                 Err(error)
             }
         }
     }
 
+    async fn bring_up_to_date(
+        &self,
+        tenant_id: Uuid,
+        door: &Door,
+    ) -> std::result::Result<(), OpenError> {
+        let mut kept = door.acquire().await?;
+        let ready: bool = sqlx::query_scalar(
+            "SELECT to_regclass('kernel.settings') IS NOT NULL
+                 AND to_regclass('kernel.migrations') IS NOT NULL",
+        )
+        .fetch_one(&mut *kept.connection)
+        .await?;
+        let (owner, done): (Option<Uuid>, i64) = if ready {
+            sqlx::query_as(
+                "SELECT (SELECT id FROM kernel.settings),
+                        (SELECT count(*) FROM kernel.migrations)",
+            )
+            .fetch_one(&mut *kept.connection)
+            .await?
+        } else {
+            (None, 0)
+        };
+        // Before anything is written there.
+        if owner != Some(tenant_id) {
+            return Err(OpenError::OtherTenant(owner));
+        }
+        // Those that have nothing to change do not wait for the others.
+        let steps = migrate::tenant_steps(self.0.content.settings.modules());
+        if usize::try_from(done).is_ok_and(|done| done >= steps) {
+            return Ok(self.prepare(&mut kept.connection).await?);
+        }
+        drop(kept);
+        let upgrades = &door.room().upgrades;
+        let _turn = upgrades.acquire().await.expect("never closed");
+        let mut kept = door.acquire().await?;
+        Ok(self.prepare(&mut kept.connection).await?)
+    }
+
     pub(crate) fn connect(&self, address: &Address) -> Result<PgPool> {
         let options = self.options(address)?;
         Ok(PgPoolOptions::new()
-            .max_connections(MAX_CONNECTIONS)
+            .max_connections(PER_TENANT)
             .min_connections(0)
             .idle_timeout(IDLE)
             .acquire_timeout(PATIENCE)
@@ -397,10 +526,13 @@ impl Db {
 
     /// Brings the database of a tenant up to date, and tells it which modules
     /// listen to events.
-    pub(crate) async fn prepare(&self, pool: &PgPool) -> std::result::Result<(), RegistryError> {
+    pub(crate) async fn prepare(
+        &self,
+        database: &mut PgConnection,
+    ) -> std::result::Result<(), RegistryError> {
         let content = &self.0.content;
-        migrate::tenant(pool, content.settings.modules()).await?;
-        Ok(events::register(pool, &content.listeners).await?)
+        migrate::tenant(database, content.settings.modules()).await?;
+        Ok(events::register(database, &content.listeners).await?)
     }
 }
 
@@ -439,6 +571,8 @@ fn check_owner(tenant_id: Uuid, owner: Option<Uuid>) -> Result<()> {
 /// modules succeeds or fails as a whole.
 pub struct TenantTx {
     tx: Transaction<'static, Postgres>,
+    /// After the transaction, for its connection to be given back first.
+    _seat: Option<Seat>,
     tenant_id: Uuid,
     /// For the reference data that the kernel checks on behalf of modules.
     pub(crate) system: PgPool,

@@ -79,11 +79,12 @@ Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entrepris
 - **Création échouée** : elle attend que la personne choisisse de réessayer ou d'abandonner. La cause exacte est dans le journal du CRM. Depuis la ligne de commande, un échec ne laisse rien.
 - **Bases des autres** : le CRM marque chaque base qu'il crée avec un commentaire. Il n'écrit pas dans une base sans cette marque et ne la supprime pas : il en crée une autre, comme `norelia_production_2`.
 - **Étanchéité** : chaque base porte l'identifiant de son entreprise. Il est vérifié à chaque transaction : une mauvaise adresse donne une erreur, jamais les données d'une autre. Dans la base système, PostgreSQL filtre lui-même les lignes de chaque entreprise.
-- **Mise à jour** : la base d'une entreprise est mise à jour à sa première ouverture après le démarrage.
+- **Mise à jour** : au démarrage, la base système d'abord ; si elle échoue, le CRM ne démarre pas. Puis chaque entreprise dans sa propre transaction : tout passe, ou rien ne change chez elle. Une entreprise pas encore à jour est « indisponible pour le moment », les autres ouvrent sans l'attendre. Plusieurs CRM lancés ensemble ne font pas deux fois le même travail.
+- **Mise à jour échouée** : elle est retentée au plus une fois par minute, et au démarrage suivant. `list-tenants` montre chaque entreprise, sa base, sa version et l'erreur. La cause corrigée, `upgrade-tenants [entreprise]` la met à jour, et le CRM en marche la rouvre aussitôt.
 - **En cas de panne** : une base qui ne répond pas rend son entreprise « indisponible pour le moment » (503, `unavailable`). Les autres continuent.
 - **Deux bases, pas de transaction commune** : un accès est donné d'abord dans la base de l'entreprise, puis dans la base système, et retiré dans l'ordre inverse. Un arrêt entre les deux n'ouvre rien, et recommencer termine le travail.
 - **Plusieurs serveurs** : l'administrateur du CRM en ajoute dans Administration › Serveurs de bases. PostgreSQL 16 ou plus récent, un compte avec le droit `CREATEDB`, et `CRM_SECRET_KEY`. Les échanges sont chiffrés, sauf sur la machine du CRM, mais le certificat du serveur n'est pas vérifié. Pour l'instant, les nouvelles entreprises vont toutes sur le serveur du CRM.
-- **Connexions** : une base que personne n'utilise n'en garde aucune.
+- **Connexions** : une base que personne n'utilise n'en garde aucune, et une entreprise en utilise 5 au plus. Le CRM n'en ouvre pas plus de `CRM_CONNECTIONS` (50 par défaut, 20 au moins) vers un même serveur, base système comprise. Au-delà, une demande attend 5 secondes, puis reçoit « indisponible pour le moment ». Créer, copier ou mesurer une base en demande quelques-unes de plus : garder de la marge sous le `max_connections` de PostgreSQL (100 par défaut), surtout si plusieurs CRM partagent le serveur.
 
 ## Connexion et droits
 
