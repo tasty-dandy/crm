@@ -4,4 +4,8 @@ import type { SignInProvider } from "./SignInProvider";
 /**
  * What anyone can see of a tenant, to sign in.
  */
-export type SignInPage = { id: string, name: string, slug: string, providers: Array<SignInProvider>, };
+export type SignInPage = { id: string, name: string, slug: string, providers: Array<SignInProvider>, 
+/**
+ * An e-mail address may be enough to tell which one someone uses.
+ */
+by_email: boolean, };

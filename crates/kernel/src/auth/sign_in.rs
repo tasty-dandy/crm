@@ -52,8 +52,10 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .route("/creations/{tenant_id}", delete(new_tenant::give_up))
         .route("/creations/{tenant_id}/retry", post(new_tenant::retry))
         .route("/tenants/{slug}", get(external::sign_in_page))
+        .route("/oidc/find", post(external::find))
         .route("/oidc/start", post(external::start))
         .route("/oidc/link", post(external::link))
+        .route("/oidc/claim", post(external::claim))
         .route("/oidc/return", post(external::return_address))
         .route("/oidc/finish", post(external::finish))
         .route("/site", get(site::site))
@@ -362,12 +364,16 @@ struct Login {
 }
 
 async fn login(State(db): State<Db>, Json(input): Json<Login>) -> Result<Json<NewSession>> {
-    let email = normalized_email(&input.email)?;
-    let found = find_by_email(&db, &email).await?;
-    let stored = found.as_ref().and_then(|c| c.password_hash.clone());
-    password::verify(db.system(), &email, &input.password, stored).await?;
-    let user = found.ok_or(Error::Unauthorized)?.user;
+    let user = sign_in_with_password(&db, &input.email, &input.password).await?;
     Ok(Json(open_session(&db, user, None).await?))
+}
+
+pub async fn sign_in_with_password(db: &Db, email: &str, password: &str) -> Result<User> {
+    let email = normalized_email(email)?;
+    let found = find_by_email(db, &email).await?;
+    let stored = found.as_ref().and_then(|c| c.password_hash.clone());
+    password::verify(db.system(), &email, password, stored).await?;
+    Ok(found.ok_or(Error::Unauthorized)?.user)
 }
 
 async fn logout(State(db): State<Db>, signed_in: SignedIn) -> Result<StatusCode> {

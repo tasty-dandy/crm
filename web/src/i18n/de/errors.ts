@@ -81,7 +81,13 @@ export const reasons: ReasonTexts = {
   provider_name_taken: "Ein Anmeldedienst hat bereits diesen Namen.",
   no_provider_there: "Unter dieser Adresse antwortet kein Anmeldedienst.",
   identity_taken: "Diese Identität ist bereits mit einer anderen Person verknüpft.",
-  unknown_identity: "Unter dieser Identität ist niemand bekannt. Bitten Sie um eine Einladung.",
+  email_domain_format: ({ name }) => `„${name}“ ist keine E-Mail-Domain. Beispiel: norelia.fr`,
+  email_domain_taken: ({ name, provider }) => `E-Mails von ${name} gehen bereits an ${provider}.`,
+  secret_refused:
+    "Der Anmeldedienst lehnt dieses Geheimnis ab. Vielleicht ist es abgelaufen oder falsch übertragen. Bei Microsoft wird der „Wert“ benötigt, nicht die „ID“.",
+  provider_not_tested: "Testen Sie diese Anmeldung zuerst.",
+  only_entrance:
+    "Kein Administrator könnte mehr eintreten. Zuerst muss ein Administrator ein Passwort oder einen anderen Dienst haben.",
   other_tenant_invitation: "Diese Einladung gilt für ein anderes Unternehmen.",
   invited_email_expected: "Melden Sie sich mit der eingeladenen E-Mail-Adresse an.",
   sign_in_expired: "Diese Anmeldung ist abgelaufen. Beginnen Sie von vorn.",

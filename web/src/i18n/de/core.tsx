@@ -15,7 +15,7 @@ const core: Texts["core"] = {
     "E-Mail oder Passwort falsch. Nach 10 Versuchen ist die Anmeldung 15 Minuten gesperrt.",
   lostPassword: "Passwort vergessen? Wenden Sie sich an den CRM-Support.",
   otherServices:
-    "Sie nutzen Google, Microsoft oder einen anderen Dienst? Öffnen Sie die Adresse Ihres Unternehmens.",
+    "Sie nutzen Google, Microsoft oder einen anderen Dienst? Geben Sie Ihre E-Mail ein oder öffnen Sie die Adresse Ihres Unternehmens.",
   unknownAddress: "Unbekannte Adresse",
   unknownAddressIntro: "Kein Unternehmen verwendet diese Adresse.",
   unknownAddressHelp:

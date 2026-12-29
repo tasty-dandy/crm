@@ -82,7 +82,13 @@ export const reasons: ReasonTexts = {
   provider_name_taken: "Un service de connexion porte déjà ce nom.",
   no_provider_there: "Aucun service de connexion ne répond à cette adresse.",
   identity_taken: "Cette identité est déjà liée à une autre personne.",
-  unknown_identity: "Personne n'est connu sous cette identité. Demandez une invitation.",
+  email_domain_format: ({ name }) => `« ${name} » n'est pas un domaine d'e-mail. Exemple : norelia.fr`,
+  email_domain_taken: ({ name, provider }) => `Les e-mails de ${name} vont déjà vers ${provider}.`,
+  secret_refused:
+    "Le service de connexion refuse ce secret. Il a peut-être expiré, ou il a été mal recopié. Chez Microsoft, il faut sa « Valeur », pas son « ID ».",
+  provider_not_tested: "Testez d'abord cette connexion.",
+  only_entrance:
+    "Aucun administrateur ne pourrait plus entrer. Un administrateur doit d'abord avoir un mot de passe ou un autre service.",
   other_tenant_invitation: "Cette invitation concerne une autre entreprise.",
   invited_email_expected: "Connectez-vous avec l'adresse e-mail qui a été invitée.",
   sign_in_expired: "Cette connexion a expiré. Recommencez.",

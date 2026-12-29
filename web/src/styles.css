@@ -755,6 +755,10 @@ button.choice {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* Rather than squeezed beside its buttons, above them. */
+.row > .lines.sentence {
+  flex-basis: 260px;
+}
 
 /* Signed in */
 .shell {

@@ -6,10 +6,12 @@ import { ApiError, isRefused } from "../api/error.ts";
 import { openSession } from "../api/session.ts";
 import type { Login } from "../api/types/Login.ts";
 import type { NewSession } from "../api/types/NewSession.ts";
+import type { SignInPage } from "../api/types/SignInPage.ts";
 import { useAction } from "../api/useAction.ts";
 import { Button, ErrorNote, LoadFailure, PasswordInput, TextInput, usePageTitle } from "../ui/controls.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { ProviderButtons } from "./oidc.tsx";
+import { useProviderByEmail } from "./ProviderByEmail.tsx";
 import { Moved } from "./moves.tsx";
 import { profileQuery, signInPageQuery } from "./queries.ts";
 import { t } from "../i18n/index.ts";
@@ -51,7 +53,7 @@ export function TenantSignIn({ slug }: { slug: string }) {
   return (
     <Entrance title={page.data.name} intro={t.core.signInIntro}>
       <div className="stack tight">
-        <PasswordSignIn />
+        <PasswordSignIn page={page.data} />
         <ProviderButtons page={page.data} verb={t.core.continueWith} />
         <LostPassword />
       </div>
@@ -80,10 +82,12 @@ function LostPassword() {
   return <p className="muted">{t.core.lostPassword}</p>;
 }
 
-function PasswordSignIn() {
+/** `page` is that of the tenant whose address this is, if any. */
+function PasswordSignIn({ page = null }: { page?: SignInPage | null }) {
   const open = useOpenSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const provider = useProviderByEmail(page, password);
   const login = useAction({
     mutationFn: (body: Login) => request<NewSession>("POST", "/auth/login", { body }),
     onSuccess: open,
@@ -111,7 +115,11 @@ function PasswordSignIn() {
         required
         value={email}
         onChange={setEmail}
+        onBlur={(event) => {
+          if (event.target.checkValidity()) provider.look(email);
+        }}
       />
+      {provider.note}
       <PasswordInput
         label={t.core.password}
         autoComplete="current-password"

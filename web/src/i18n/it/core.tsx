@@ -13,7 +13,8 @@ const core: Texts["core"] = {
   password: "Password",
   wrongPassword: "E-mail o password errata. Dopo 10 tentativi l'accesso è bloccato per 15 minuti.",
   lostPassword: "Password dimenticata? Contatti l'assistenza del CRM.",
-  otherServices: "Usa Google, Microsoft o un altro servizio? Apra l'indirizzo della Sua società.",
+  otherServices:
+    "Usa Google, Microsoft o un altro servizio? Scriva la Sua e-mail oppure apra l'indirizzo della Sua società.",
   unknownAddress: "Indirizzo sconosciuto",
   unknownAddressIntro: "Nessuna società usa questo indirizzo.",
   unknownAddressHelp: "Controlli l'indirizzo che Le è stato dato oppure acceda con la Sua e-mail.",

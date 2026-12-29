@@ -80,7 +80,13 @@ export const reasons: ReasonTexts = {
   provider_name_taken: "A sign-in service already has this name.",
   no_provider_there: "No sign-in service answers at this address.",
   identity_taken: "This identity is already linked to someone else.",
-  unknown_identity: "Nobody is known under this identity. Ask for an invitation.",
+  email_domain_format: ({ name }) => `“${name}” is not an email domain. Example: norelia.fr`,
+  email_domain_taken: ({ name, provider }) => `Emails of ${name} already go to ${provider}.`,
+  secret_refused:
+    "The sign-in service refuses this secret. It may have expired, or was not copied correctly. At Microsoft, use its “Value”, not its “ID”.",
+  provider_not_tested: "Test this sign-in first.",
+  only_entrance:
+    "No administrator could enter any more. An administrator must first have a password or another service.",
   other_tenant_invitation: "This invitation is for another company.",
   invited_email_expected: "Sign in with the email address that was invited.",
   sign_in_expired: "This sign-in has expired. Start again.",

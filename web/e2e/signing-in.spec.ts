@@ -100,3 +100,26 @@ test("showing the password", async ({ page }) => {
   await page.getByRole("button", { name: "Masquer la saisie" }).click();
   await expect(password).toHaveAttribute("type", "password");
 });
+
+test("coming back from the service leaves the password", async ({ page }) => {
+  // Shown by a slow or broken service: the person goes back.
+  const found = { tenant_id: "t", tenant: "Norélia", provider_id: "p", provider: "Norélia ID" };
+  await page.route("**/api/auth/oidc/find", (route) => route.fulfill({ json: [found] }));
+  let starts = 0;
+  await page.route("**/api/auth/oidc/start", (route) => {
+    starts += 1;
+    const authorization_url = "http://127.0.0.1:3100/inscription?state=s";
+    return route.fulfill({ json: { authorization_url, flow_token: "f" } });
+  });
+  await page.goto("/");
+  const email = page.getByLabel("E-mail");
+  await email.fill("claire@norelia.fr");
+  await email.press("Tab");
+  await expect(page).toHaveURL(/inscription/);
+  await page.goto("/");
+  await email.fill("claire@norelia.fr");
+  await email.press("Tab");
+  await expect(page.getByRole("button", { name: "Continuer avec Norélia ID" })).toBeVisible();
+  await expect(page.getByLabel("Mot de passe", { exact: true })).toBeFocused();
+  expect(starts).toBe(1);
+});

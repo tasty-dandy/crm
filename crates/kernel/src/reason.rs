@@ -94,8 +94,22 @@ pub enum Reason {
     UnknownProvider,
     ProviderNameTaken,
     NoProviderThere,
+    /// Not the end of an e-mail address.
+    EmailDomainFormat {
+        name: String,
+    },
+    /// `provider` already receives the people of this domain.
+    EmailDomainTaken {
+        name: String,
+        provider: String,
+    },
+    /// The provider does not recognise the secret given to the CRM.
+    SecretRefused,
+    /// Nobody proved yet that signing in with it works.
+    ProviderNotTested,
+    /// Without it, no administrator could enter any more.
+    OnlyEntrance,
     IdentityTaken,
-    UnknownIdentity,
     OtherTenantInvitation,
     InvitedEmailExpected,
     SignInExpired,

@@ -143,7 +143,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 
 ### Connexion avec un service externe (OpenID Connect)
 
-Chaque entreprise déclare ses propres services : Google, Microsoft, Keycloak… Elle peut en avoir plusieurs. Le serveur a besoin de deux réglages :
+Chaque entreprise déclare ses propres services : Google, Microsoft, Keycloak… Elle peut en avoir plusieurs. Tout se fait dans **Réglages > Connexion**. Le serveur a besoin de deux réglages :
 
 | Réglage | Rôle |
 |---|---|
@@ -154,9 +154,11 @@ Appels réservés aux administrateurs de l'entreprise :
 
 | Appel | Effet |
 |---|---|
-| `GET /api/oidc-providers` | Services déclarés, avec leur `redirect_url` à recopier chez le fournisseur |
-| `POST /api/oidc-providers` | Ajouter : `name`, `issuer`, `client_id`, `client_secret`. L'adresse `issuer` doit répondre |
-| `PUT /api/oidc-providers/{id}` | Modifier `name`, `client_id`, `client_secret` (gardé si absent), `active`. Désactiver ferme les connexions ouvertes avec ce service |
+| `GET /api/oidc-providers` | Services déclarés, avec leur `redirect_url` à recopier chez le fournisseur, le dernier test réussi (`tested_at`) et les personnes qui les utilisent (`people`) |
+| `GET /api/oidc-providers/new` | Le `redirect_url` et l'`id` du prochain service, avant de le déclarer |
+| `POST /api/oidc-providers` | Ajouter : `name`, `issuer`, `client_id`, `client_secret`, `domains`, et `id` si l'adresse de retour a été demandée avant. L'adresse `issuer` doit répondre. Personne ne voit encore le service |
+| `POST /api/oidc-providers/{id}/test` | Commencer un test : n'ouvre aucune session et ne relie personne |
+| `PUT /api/oidc-providers/{id}` | Modifier `name`, `client_id`, `client_secret` (gardé si absent), `domains`, `active`. Un service se propose (`active`) après un test réussi ; changer son identifiant ou son secret demande un nouveau test. Désactiver ferme les connexions ouvertes avec ce service, et est refusé si plus aucun administrateur ne pouvait entrer |
 
 Pour Microsoft, `issuer` est `https://login.microsoftonline.com/<identifiant du client Microsoft>/v2.0`. L'adresse commune à tous (`common`) n'est pas acceptée.
 
@@ -165,15 +167,19 @@ Appels pour se connecter :
 | Appel | Effet |
 |---|---|
 | `GET /api/auth/tenants/{nom-court}` | Page de connexion d'une entreprise, sans jeton : `id`, `name` et services proposés (`providers`) |
-| `POST /api/auth/oidc/start` | Commencer : `tenant_id`, `provider_id`, et `invitation` pour rejoindre l'entreprise. Donne l'adresse où envoyer la personne et un `flow_token` à garder dans le navigateur |
+| `POST /api/auth/oidc/find` | Le service de quelqu'un d'après son `email` et, sur la page d'une entreprise, `tenant_id` |
+| `POST /api/auth/oidc/start` | Commencer : `tenant_id`, `provider_id`, `email` si elle est connue, et `invitation` pour rejoindre l'entreprise. Donne l'adresse où envoyer la personne et un `flow_token` à garder dans le navigateur |
 | `POST /api/auth/oidc/link` | Lier un service à son compte, une fois connecté : `tenant_id`, `provider_id` |
 | `POST /api/auth/oidc/return` | Savoir à quelle adresse la connexion a commencé : `state` |
 | `POST /api/auth/oidc/finish` | Terminer, au retour sur `/connexion/<provider_id>` : `provider_id`, `state`, `code`, `flow_token` |
+| `POST /api/auth/oidc/claim` | Relier une identité encore inconnue à son compte, avec son mot de passe : `token` (donné par `finish`, valable 10 minutes), `email`, `password` |
+
+**Le service trouvé par l'e-mail.** Un service peut avoir des domaines (`norelia.fr`) : qui saisit `claire@norelia.fr` part aussitôt chez lui. Une seule fois par onglet : au retour, le mot de passe reste possible. Sur la page générale, seules comptent les entreprises où la personne a déjà un accès. Sinon, n'importe quelle entreprise pourrait déclarer le domaine d'une autre et attirer ses collègues.
 
 Une entreprise pourrait déclarer un service malveillant, qui se ferait passer pour n'importe qui. Pour cette raison :
 
 - **Une seule entreprise ouverte** : la connexion par un service externe n'ouvre que l'entreprise qui l'a déclaré. Le mot de passe ouvre toutes celles de la personne.
-- **Pas de lien automatique** : un compte qui a un mot de passe n'est jamais relié parce que l'e-mail est le même. Son propriétaire fait le lien lui-même.
+- **Pas de lien automatique** : un compte qui a un mot de passe n'est jamais relié parce que l'e-mail est le même. Son propriétaire fait le lien lui-même, en donnant son mot de passe.
 - **Réseau interne protégé** : le serveur ne contacte que des adresses publiques. `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true` lève cette protection, pour un service interne : à réserver aux installations dont on connaît tous les administrateurs.
 
 ## Langues

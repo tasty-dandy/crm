@@ -1,6 +1,8 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "../api/client.ts";
 import type { Member } from "../api/types/Member.ts";
+import type { NextProvider } from "../api/types/NextProvider.ts";
+import type { OidcProvider } from "../api/types/OidcProvider.ts";
 import type { PendingInvitation } from "../api/types/PendingInvitation.ts";
 import type { Profile } from "../api/types/Profile.ts";
 import type { Role } from "../api/types/Role.ts";
@@ -55,6 +57,27 @@ export function useInvitations() {
   return useQuery({
     queryKey: [tenant.id, "invitations"],
     queryFn: () => api<PendingInvitation[]>("GET", "/users/invitations"),
+  });
+}
+
+/** The services to sign in with. Only for administrators. */
+export function useProviders() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "providers"],
+    queryFn: () => api<OidcProvider[]>("GET", "/oidc-providers"),
+    enabled: tenant.is_admin,
+  });
+}
+
+/** The same as long as the form is open: its address is being copied. */
+export function useNextProvider() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: ["next-provider", tenant.id],
+    queryFn: () => api<NextProvider>("GET", "/oidc-providers/new"),
+    staleTime: Infinity,
+    gcTime: 0,
   });
 }
 

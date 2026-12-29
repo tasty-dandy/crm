@@ -40,7 +40,7 @@ async fn sign_up(
     }
     let (user, password) = input.check()?;
     let address = address.map_or(ClientAddress::UNKNOWN, |Extension(address)| address);
-    count(db.system(), &address.place()).await?;
+    count(db.system(), &address.place(), MAX_SIGN_UPS).await?;
     let validate: bool = sqlx::query_scalar("SELECT validate_emails FROM system.site")
         .fetch_one(db.system())
         .await?;
@@ -62,7 +62,7 @@ async fn sign_up(
 
 /// Counts an attempt before knowing its result, so that simultaneous ones
 /// cannot exceed the limit.
-async fn count(pool: &PgPool, place: &str) -> Result<()> {
+pub async fn count(pool: &PgPool, place: &str, max: i32) -> Result<()> {
     sqlx::query("DELETE FROM system.sign_ups WHERE started_at < now() - interval '15 minutes'")
         .execute(pool)
         .await?;
@@ -74,7 +74,7 @@ async fn count(pool: &PgPool, place: &str) -> Result<()> {
     .bind(place)
     .fetch_one(pool)
     .await?;
-    if attempts > MAX_SIGN_UPS {
+    if attempts > max {
         return Err(Error::TooManyAttempts);
     }
     Ok(())
