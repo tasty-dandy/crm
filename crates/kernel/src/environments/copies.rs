@@ -70,7 +70,8 @@ pub(super) struct Environments {
     /// The latest one first.
     versions: Vec<versions::View>,
     repository: Option<repository::View>,
-    /// The last time that the production got a version tried in a copy.
+    /// The last time that the production got a version tried in a copy. In a
+    /// copy, the last time that it took the last version.
     update: Option<updates::View>,
 }
 
@@ -155,7 +156,7 @@ pub(super) async fn find(db: &Db, ctx: &Context) -> Result<Environments> {
     let mut tx = db.begin_system(&ctx.of(root), Permission::Admin).await?;
     let versions = versions::all(&mut tx).await?;
     let mut batches = batches::opened(&mut tx).await?;
-    let update = updates::latest(&mut tx).await?;
+    let update = updates::latest(&mut tx, production.map(|_| ctx.tenant_id)).await?;
     let repository = match production {
         None => repository::find(&mut tx).await?,
         Some(_) => None,
@@ -346,7 +347,7 @@ pub(super) async fn create(
     {
         return Err(Error::conflict(Reason::BatchOpen));
     }
-    if input.source_id == ctx.tenant_id && updates::is_running(&mut tx).await? {
+    if updates::is_running(&mut tx, input.source_id).await? {
         return Err(Error::conflict(Reason::UpdateInProgress));
     }
     let customer = customer_of(tx.conn(), ctx.tenant_id).await?;
@@ -470,6 +471,10 @@ pub(crate) async fn fill(
             .ok_or_else(|| Error::Internal("the source has no version".to_owned()))?
     };
     let mut tx = db.begin_system(&production, Permission::Admin).await?;
+    if updates::is_running(&mut tx, copy.source).await? {
+        // Its records are changing.
+        return Err(Error::Unavailable);
+    }
     let (files, state) = versions::files_up_to(&mut tx, version).await?;
     drop(tx);
     // Brings the tables of the source up to date with the program.

@@ -122,6 +122,13 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(copy).toContainText("Comme la production", { timeout: 60_000 });
   await expect(production).toContainText("Réglages verrouillés");
 
+  // Another one, that the first will leave behind.
+  await production.click();
+  await page.getByRole("link", { name: "Créer une copie" }).click();
+  await name.fill("Essais");
+  await create.click();
+  await expect(page.getByRole("link", { name: /^v1\s*Essais/ })).toContainText("Comme la production", { timeout: 60_000 });
+
   // The production shows its settings, and leads to where they are changed.
   await page.getByRole("link", { name: "Rôles" }).click();
   await expect(page.getByText("Ils ne se modifient plus en production")).toBeVisible();
@@ -238,4 +245,16 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await inside.getByRole("link", { name: "Voir mes entreprises" }).click();
   await expect(inside.getByRole("heading", { name: "Copie supprimée" })).toHaveCount(0);
   await expect(inside.getByText("Recette")).toHaveCount(0);
+
+  // The one left behind takes the last version, and goes on from there.
+  await page.goto(`${HOME}/norelia-essais/reglages/environnements`);
+  await page.getByRole("link", { name: /^v1\s*Essais/ }).click();
+  await expect(page.getByText("Elle est en v1. La dernière version est la v3 · Sans secteur.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Modifier les réglages" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Passer cette copie en v3" }).click();
+  await expect(page.getByText("Cette copie est maintenant en v3.")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Modifier les réglages" })).toBeVisible();
+  await page.goto(`${HOME}/norelia-essais/comptes`);
+  await expect(page.getByRole("link", { name: "Aciéries Durand" })).toBeVisible();
+  await expect(page.getByText("Bâtiment")).toHaveCount(0);
 });

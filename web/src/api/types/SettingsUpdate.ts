@@ -3,7 +3,7 @@ import type { SettingsUpdateFailure } from "./SettingsUpdateFailure";
 import type { SettingsUpdateStep } from "./SettingsUpdateStep";
 
 /**
- * The last update of a production, over or not.
+ * The last update of a production, or of a copy, over or not.
  */
 export type SettingsUpdate = { 
 /**

@@ -1,9 +1,11 @@
 import type { Environment } from "../api/types/Environment.ts";
 import type { Environments } from "../api/types/Environments.ts";
+import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
-import { LinkButton } from "../ui/controls.tsx";
+import { Button, ErrorNote, LinkButton } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
 import { isAhead, numberOf, pageOf, versionName } from "./environments.ts";
+import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 
 /** How long a success is told. */
@@ -12,18 +14,22 @@ const isRecent = (at: string) => Date.now() - Date.parse(at) < RECENT;
 
 const updatePage = (copy: { id: string }) => `${pageOf(copy)}/production`;
 
-/** Where the last update of the production is, or how it ended. */
+/** Where the last update is, or how it ended: that of the production, or of the copy where one is. */
 export function UpdateNote({ all }: { all: Environments }) {
   const texts = t.environments;
-  const { path, production } = useTenant();
+  const { tenant, path, production } = useTenant();
   const { update } = all;
-  if (production || !update) return null;
+  if (!update) return null;
+  const words = production ? texts.inCopy : texts;
+  const target = production
+    ? all.environments.find(({ id }) => id === tenant.id)
+    : all.environments[0];
   const { step, failure, version, author, ended_at } = update;
   if (step) {
     return (
       <output className="choice">
         <span className="lines grow">
-          <strong>{texts.putting(version)}</strong>
+          <strong>{words.putting(version)}</strong>
           <span className="muted">{texts.puttingSteps[step]}</span>
         </span>
         <span className="spinner" aria-hidden="true" />
@@ -33,15 +39,15 @@ export function UpdateNote({ all }: { all: Environments }) {
   if (failure) {
     const copy = all.environments.find(({ id }) => id === update.source_id);
     // Settled since.
-    if (version <= numberOf(all.environments[0])) return null;
+    if (version <= numberOf(target)) return null;
     return (
       <div className="card stack tight failed">
         <div className="lines" role="alert">
-          <strong>{texts.putFailed(version)}</strong>
+          <strong>{words.putFailed(version)}</strong>
           <span>{texts.putFailures[failure]}</span>
           <span>{texts.nothingLost}</span>
         </div>
-        {copy && isAhead(copy, all) && (
+        {!production && copy && isAhead(copy, all) && (
           <div className="row">
             <LinkButton writes to={path(updatePage(copy))}>
               {t.common.retry}
@@ -55,9 +61,39 @@ export function UpdateNote({ all }: { all: Environments }) {
   return (
     <output className="banner good">
       <span>
-        <strong>{texts.putDone(version)}</strong> {texts.putBy(author, moment(ended_at))}
+        <strong>{words.putDone(version)}</strong> {texts.putBy(author, moment(ended_at))}
       </span>
     </output>
+  );
+}
+
+/** Whether other copies went further. */
+export const isBehind = (copy: Environment, { versions }: Environments) =>
+  !copy.batch && (versions[0]?.number ?? 0) > numberOf(copy);
+
+/** In a copy that others left behind: takes what they made, to go on from there. */
+export function CatchUp({ copy, all }: { copy: Environment; all: Environments }) {
+  const texts = t.environments;
+  const { api } = useTenant();
+  const refresh = useRefreshAccess();
+  const take = useAction({
+    mutationFn: () => api<Environments>("POST", "/environments/version"),
+    onSettled: refresh,
+  });
+  const [last] = all.versions;
+  if (!last || all.update?.step) return null;
+  return (
+    <section className="card stack">
+      <h2>{texts.behind}</h2>
+      <p>{texts.behindBy({ from: numberOf(copy), to: last.number, name: versionName(last) })}</p>
+      <p className="muted">{texts.behindHelp}</p>
+      <ErrorNote error={take.error} />
+      <div className="row">
+        <Button primary writes busy={take.isPending} onClick={() => take.mutate()}>
+          {texts.takeLast(last.number)}
+        </Button>
+      </div>
+    </section>
   );
 }
 

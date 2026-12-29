@@ -38,7 +38,7 @@ import { GeneralLink } from "./moves.tsx";
 import { profileQuery, useRefreshAccess } from "./queries.ts";
 import { GIGABYTE } from "./servers.ts";
 import { useTenant } from "./tenant.ts";
-import { ToProduction, UpdateNote } from "./Update.tsx";
+import { CatchUp, isBehind, ToProduction, UpdateNote } from "./Update.tsx";
 
 /** One that is open. Back to the list if it is gone, or still being made. */
 export function WithOne({
@@ -119,7 +119,11 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
         </p>
       )}
       {production && one.id === tenant.id ? (
-        <Batch copy={one} />
+        isBehind(one, all) ? (
+          <CatchUp copy={one} all={all} />
+        ) : (
+          <Batch copy={one} />
+        )
       ) : production ? (
         <p className="muted">{texts.fromProduction}</p>
       ) : (
