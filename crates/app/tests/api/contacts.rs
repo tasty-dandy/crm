@@ -179,9 +179,9 @@ async fn accounts_stay_hidden_from_those_who_may_not_see_them(pool: PgPool) {
     let account = client.create("ACME", None).await;
     let id = client.contact("Diallo", Some((&account, "Gérante"))).await;
 
-    let role = json!({ "name": "Contacts", "permissions": ["contacts.read", "contacts.write"] });
-    let role = client.ok("POST", "/roles", role).await;
-    let invitation = json!({ "email": "paul@example.com", "role_id": role["id"] });
+    let rights = ["contacts.read", "contacts.write"];
+    let profile = client.profile("Contacts", &rights).await;
+    let invitation = json!({ "email": "paul@example.com", "profile_id": profile["id"] });
     let invitation = client.ok("POST", "/users/invitations", invitation).await;
     let body = json!({ "token": invitation["token"], "password": "a long enough password", "name": "Paul" });
     let session = client.ok("POST", "/auth/invitation", body).await;

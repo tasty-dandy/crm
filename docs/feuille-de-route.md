@@ -37,7 +37,8 @@ EspoCRM relie des utilisateurs, des équipes et des rôles. Dolibarr utilise des
 |---|---|
 | `users` | La personne : nom, e-mail (unique), mot de passe chiffré |
 | `accesses` | Les entreprises où elle peut entrer |
-| `members` | Son rôle dans une entreprise, dans la base de celle-ci |
+| `members` | Son profil dans une entreprise, dans la base de celle-ci |
+| `profiles` | Ce qu'un membre reçoit en une fois : un rôle, et d'autres facettes plus tard |
 | `roles` | Les droits déclarés par les modules, par exemple : voir, modifier, archiver les sociétés |
 | `invitations` | Les accès proposés, pas encore acceptés |
 | `oidc_providers` | Les services de connexion externes déclarés par l'entreprise |

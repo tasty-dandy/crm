@@ -44,10 +44,10 @@ async fn go_back(claire: &Client, backup: &Value) -> Value {
     shown
 }
 
-async fn join(norelia: &Company, name: &str, role: &Value) -> Client {
+async fn join(norelia: &Company, name: &str, profile: &Value) -> Client {
     let claire = &norelia.client;
     let email = format!("{name}@example.com");
-    let invited = json!({ "email": email, "role_id": role });
+    let invited = json!({ "email": email, "profile_id": profile });
     let invited = claire.ok("POST", "/users/invitations", invited).await;
     let nobody = Client {
         app: claire.app.clone(),
@@ -121,10 +121,9 @@ async fn a_production_goes_back_and_forth(pool: PgPool) {
     let durand = durand(claire).await;
     let before = claire.ok("GET", &durand, Value::Null).await;
     let first_settings = settings(claire).await;
-    let roles = claire.ok("GET", "/roles", Value::Null).await;
-    let default = roles.as_array().unwrap().iter();
-    let default = default.clone().find(|role| role["is_default"] == true);
-    let default = default.unwrap()["id"].clone();
+    let profiles = claire.ok("GET", "/profiles", Value::Null).await;
+    assert_eq!(profiles[1]["builtin"], "default");
+    let default = profiles[1]["id"].clone();
     let gaelle = join(&norelia, "gaelle", &default).await;
     assert_eq!(gaelle.status("GET", BACKUPS, Value::Null).await, 403);
     change(&recette).await;

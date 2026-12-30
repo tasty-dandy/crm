@@ -7,6 +7,7 @@ import type { NextProvider } from "../api/types/NextProvider.ts";
 import type { OidcProvider } from "../api/types/OidcProvider.ts";
 import type { PendingInvitation } from "../api/types/PendingInvitation.ts";
 import type { Profile } from "../api/types/Profile.ts";
+import type { MemberProfile } from "../api/types/MemberProfile.ts";
 import type { Role } from "../api/types/Role.ts";
 import type { SetupState } from "../api/types/SetupState.ts";
 import type { SignInPage } from "../api/types/SignInPage.ts";
@@ -50,6 +51,15 @@ export function useRoles() {
   return useQuery({
     queryKey: [tenant.id, "roles"],
     queryFn: () => api<Role[]>("GET", "/roles"),
+  });
+}
+
+/** What members get in one go. */
+export function useProfiles() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "profiles"],
+    queryFn: () => api<MemberProfile[]>("GET", "/profiles"),
   });
 }
 

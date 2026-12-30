@@ -125,9 +125,11 @@ export class Company {
   async member(admin: Person, name: string, permissions: string[]): Promise<Person> {
     const email = `${randomUUID()}@norelia.test`;
     const role = await admin.api("POST", "/roles", { name: `Rôle de ${name}`, permissions });
+    const input = { name: `Profil de ${name}`, role_id: role.id };
+    const profile = await admin.api("POST", "/profiles", input);
     const invitation = await admin.api<{ token: string }>("POST", "/users/invitations", {
       email,
-      role_id: role.id,
+      profile_id: profile.id,
     });
     return this.join(invitation.token, name, email);
   }

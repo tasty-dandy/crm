@@ -18,6 +18,7 @@ use super::external::SignInPage;
 use super::members::lock_invitations;
 use super::new_tenant::{UnfinishedTenant, unfinished};
 use super::oidc::Oidc;
+use super::profiles::BuiltinProfile;
 use super::sign_up::Customer;
 use super::space::{self, TenantSpace};
 use super::{
@@ -270,11 +271,11 @@ struct TenantAccess {
 
 #[derive(Serialize, sqlx::FromRow, TS)]
 struct Membership {
-    role_name: String,
+    profile_name: String,
+    /// Whether it is one of those that every tenant has.
+    profile_builtin: Option<BuiltinProfile>,
     /// Everything is allowed.
     is_admin: bool,
-    /// The role that every tenant has for its other members.
-    is_default: bool,
     permissions: Vec<String>,
     /// Those opened by the tenant.
     cultures: Vec<Culture>,
@@ -300,9 +301,11 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     let context = Context::unrestricted(tenant_id, format!("user:{}", user.id));
     let mut tx = db.begin(&context, Permission::Member).await?;
     let membership: Membership = sqlx::query_as(
-        "SELECT r.name AS role_name, r.is_admin, r.is_default, r.permissions, s.cultures, s.culture,
-                m.culture AS own_culture
-         FROM kernel.settings s, kernel.members m JOIN kernel.roles r ON r.id = m.role_id
+        "SELECT p.name AS profile_name, p.builtin AS profile_builtin, r.is_admin, r.permissions,
+                s.cultures, s.culture, m.culture AS own_culture
+         FROM kernel.settings s, kernel.members m
+              JOIN kernel.profiles p ON p.id = m.profile_id
+              JOIN kernel.roles r ON r.id = p.role_id
          WHERE m.user_id = $1 AND m.active",
     )
     .bind(user.id)
@@ -516,7 +519,7 @@ pub struct Invitation {
     id: Uuid,
     pub tenant_id: Uuid,
     pub email: String,
-    role_id: Uuid,
+    profile_id: Uuid,
 }
 
 impl Invitation {
@@ -538,7 +541,7 @@ pub async fn find_invitation(db: &Db, token_hash: &str) -> Result<Invitation> {
         .execute(&mut *tx)
         .await?;
     sqlx::query_as(
-        "SELECT id, tenant_id, email, role_id FROM system.invitations
+        "SELECT id, tenant_id, email, profile_id FROM system.invitations
          WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL
            AND expires_at > now()",
     )
@@ -579,48 +582,48 @@ pub async fn join(db: &Db, invitation: Invitation, joining: Joining) -> Result<U
     if let Some(identity) = &joining.identity {
         insert_identity(&mut system, user.id, identity).await?;
     }
-    // Read again here: the same link may be used twice at once, and its role
-    // may have been deleted meanwhile, for another one.
-    let role_id: Uuid = sqlx::query_scalar(
+    // Read again here: the same link may be used twice at once, and its
+    // profile may have been deleted meanwhile, for another one.
+    let profile_id: Uuid = sqlx::query_scalar(
         "UPDATE system.invitations SET accepted_at = now()
          WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()
-         RETURNING role_id",
+         RETURNING profile_id",
     )
     .bind(invitation.id)
     .fetch_optional(system.conn())
     .await?
     .ok_or_else(invalid_invitation)?;
-    // An active member keeps their role.
+    // An active member keeps their profile.
     if has_access(&mut system, user.id).await? {
         return Err(Error::conflict(Reason::AlreadyJoined));
     }
     let mut tx = db.begin(&context, Permission::Admin).await?;
-    insert_member(&mut tx, &user, role_id).await?;
+    insert_member(&mut tx, &user, profile_id).await?;
     tx.commit().await?;
     grant(&mut system, user.id).await?;
     system.commit().await?;
     Ok(user)
 }
 
-pub async fn insert_member(tx: &mut TenantTx, user: &User, role_id: Uuid) -> Result<()> {
-    member_joins(tx, user, role_id, objects::USER_JOINED).await
+pub async fn insert_member(tx: &mut TenantTx, user: &User, profile_id: Uuid) -> Result<()> {
+    member_joins(tx, user, profile_id, objects::USER_JOINED).await
 }
 
 /// Adds a member, or takes back one who had left. The event tells how.
 pub async fn member_joins(
     tx: &mut TenantTx,
     user: &User,
-    role_id: Uuid,
+    profile_id: Uuid,
     event: EventType,
 ) -> Result<()> {
     sqlx::query(
-        "INSERT INTO kernel.members (user_id, name, role_id) VALUES ($1, $2, $3)
+        "INSERT INTO kernel.members (user_id, name, profile_id) VALUES ($1, $2, $3)
          ON CONFLICT (user_id)
-         DO UPDATE SET name = EXCLUDED.name, role_id = EXCLUDED.role_id, active = true",
+         DO UPDATE SET name = EXCLUDED.name, profile_id = EXCLUDED.profile_id, active = true",
     )
     .bind(user.id)
     .bind(&user.name)
-    .bind(role_id)
+    .bind(profile_id)
     .execute(tx.conn())
     .await?;
     events::record(tx, event, user.id).await
@@ -684,9 +687,8 @@ pub struct PresentedInvitation {
 struct InvitationPreview {
     tenant: SignInPage,
     email: String,
-    role_name: String,
-    is_admin: bool,
-    is_default: bool,
+    profile_name: String,
+    profile_builtin: Option<BuiltinProfile>,
     /// The password asked is that of their account, or a new one.
     has_account: bool,
 }
@@ -702,9 +704,9 @@ async fn preview_invitation(
         .fetch_one(db.system())
         .await?;
     let mut tx = begin_reading(&db, invitation.tenant_id).await?;
-    let (role_name, is_admin, is_default) =
-        sqlx::query_as("SELECT name, is_admin, is_default FROM kernel.roles WHERE id = $1")
-            .bind(invitation.role_id)
+    let (profile_name, profile_builtin) =
+        sqlx::query_as("SELECT name, builtin FROM kernel.profiles WHERE id = $1")
+            .bind(invitation.profile_id)
             .fetch_one(tx.conn())
             .await?;
     drop(tx);
@@ -714,9 +716,8 @@ async fn preview_invitation(
             .await?
             .is_some_and(|found| found.password_hash.is_some()),
         email: invitation.email,
-        role_name,
-        is_admin,
-        is_default,
+        profile_name,
+        profile_builtin,
     }))
 }
 

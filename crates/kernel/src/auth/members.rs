@@ -13,6 +13,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::access::{grant, has_access, withdraw};
+use super::profiles::{self, check_profile};
 use super::{Context, Permission, hash_secret, new_secret, objects, tenant};
 use crate::assignment::{self, Assigned, Assignment};
 use crate::db::SystemTx;
@@ -37,6 +38,7 @@ pub fn routes(permissions: Vec<Permission>, assignments: Vec<&'static Assignment
         .route("/users/invitations/{id}", delete(revoke_invitation))
         .route("/roles", get(list_roles).post(create_role))
         .route("/roles/{id}", put(update_role).delete(delete_role))
+        .merge(profiles::routes())
         .route("/permissions", get(list_permissions))
         .route("/tenant", put(tenant::update))
         .route("/tenant/cultures", put(tenant::update_cultures))
@@ -61,10 +63,7 @@ struct Member {
     id: Uuid,
     name: String,
     email: String,
-    role_id: Uuid,
-    role_name: String,
-    is_admin: bool,
-    is_default: bool,
+    profile_id: Uuid,
     active: bool,
 }
 
@@ -74,18 +73,13 @@ async fn members(db: &Db, tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<M
     struct Row {
         id: Uuid,
         name: String,
-        role_id: Uuid,
-        role_name: String,
-        is_admin: bool,
-        is_default: bool,
+        profile_id: Uuid,
         active: bool,
     }
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT m.user_id AS id, m.name, r.id AS role_id, r.name AS role_name, r.is_admin,
-                r.is_default, m.active
-         FROM kernel.members m JOIN kernel.roles r ON r.id = m.role_id
-         WHERE $1::uuid IS NULL OR m.user_id = $1
-         ORDER BY lower(m.name), m.user_id",
+        "SELECT user_id AS id, name, profile_id, active FROM kernel.members
+         WHERE $1::uuid IS NULL OR user_id = $1
+         ORDER BY lower(name), user_id",
     )
     .bind(only)
     .fetch_all(tx.conn())
@@ -103,10 +97,7 @@ async fn members(db: &Db, tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<M
             email: emails.remove(&row.id)?,
             id: row.id,
             name: row.name,
-            role_id: row.role_id,
-            role_name: row.role_name,
-            is_admin: row.is_admin,
-            is_default: row.is_default,
+            profile_id: row.profile_id,
             active: row.active,
         })
     });
@@ -120,14 +111,14 @@ async fn list_members(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Mem
 
 /// Who has access changes one at a time, or two administrators could remove each
 /// other.
-async fn lock_members(tx: &mut TenantTx) -> Result<()> {
+pub async fn lock_members(tx: &mut TenantTx) -> Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('kernel.members', 0))")
         .execute(tx.conn())
         .await?;
     Ok(())
 }
 
-async fn check_admin_left(tx: &mut TenantTx, had_admin: bool) -> Result<()> {
+pub async fn check_admin_left(tx: &mut TenantTx, had_admin: bool) -> Result<()> {
     if had_admin && !has_admin(tx).await? {
         return Err(Error::conflict(Reason::LastAdministrator));
     }
@@ -143,7 +134,7 @@ async fn one_member(db: &Db, tx: &mut TenantTx, id: Uuid) -> Result<Json<Member>
 #[ts(export)]
 #[serde(deny_unknown_fields)]
 struct MemberUpdate {
-    role_id: Uuid,
+    profile_id: Uuid,
 }
 
 async fn update_member(
@@ -154,11 +145,11 @@ async fn update_member(
 ) -> Result<Json<Member>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     lock_members(&mut tx).await?;
-    check_role(&mut tx, input.role_id, "role_id").await?;
+    check_profile(&mut tx, input.profile_id, "profile_id").await?;
     let had_admin = has_admin(&mut tx).await?;
-    sqlx::query("UPDATE kernel.members SET role_id = $2 WHERE user_id = $1")
+    sqlx::query("UPDATE kernel.members SET profile_id = $2 WHERE user_id = $1")
         .bind(id)
-        .bind(input.role_id)
+        .bind(input.profile_id)
         .execute(tx.conn())
         .await?;
     check_admin_left(&mut tx, had_admin).await?;
@@ -223,7 +214,7 @@ async fn remove_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Gives someone their access back, with the role they had.
+/// Gives someone their access back, with the profile they had.
 async fn restore_member(
     State(db): State<Db>,
     ctx: Context,
@@ -237,7 +228,7 @@ async fn restore_member(
         .await?;
     events::record(&mut tx, objects::USER_UPDATED, id).await?;
     let member = one_member(&db, &mut tx, id).await?;
-    // Nobody enters without a role: it comes first.
+    // Nobody enters without a profile: it comes first.
     let mut system = db.begin_system(&ctx, Permission::Admin).await?;
     tx.commit().await?;
     grant(&mut system, id).await?;
@@ -245,17 +236,24 @@ async fn restore_member(
     Ok(member)
 }
 
-async fn has_admin(tx: &mut TenantTx) -> Result<bool> {
+/// Those who administer the tenant.
+pub async fn admins(tx: &mut TenantTx) -> Result<Vec<Uuid>> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM kernel.members m JOIN kernel.roles r ON r.id = m.role_id
-                        WHERE m.active AND r.is_admin)",
+        "SELECT m.user_id FROM kernel.members m
+             JOIN kernel.profiles p ON p.id = m.profile_id
+             JOIN kernel.roles r ON r.id = p.role_id
+         WHERE m.active AND r.is_admin",
     )
-    .fetch_one(tx.conn())
+    .fetch_all(tx.conn())
     .await?)
 }
 
+pub async fn has_admin(tx: &mut TenantTx) -> Result<bool> {
+    Ok(!admins(tx).await?.is_empty())
+}
+
 /// Waits for the end of its deletion, if someone is deleting it.
-async fn check_role(tx: &mut TenantTx, role_id: Uuid, field: &'static str) -> Result<()> {
+pub async fn check_role(tx: &mut TenantTx, role_id: Uuid, field: &'static str) -> Result<()> {
     let found: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM kernel.roles WHERE id = $1 FOR KEY SHARE")
             .bind(role_id)
@@ -267,9 +265,9 @@ async fn check_role(tx: &mut TenantTx, role_id: Uuid, field: &'static str) -> Re
     }
 }
 
-/// An invitation names a role that is in another database. They are created and
-/// accepted, and roles deleted, one at a time: none is left with a role that is
-/// gone. Taken before anything in the database of the tenant.
+/// An invitation names a profile that is in another database. They are created
+/// and accepted, and profiles deleted, one at a time: none is left with a
+/// profile that is gone. Taken before anything in the database of the tenant.
 pub async fn lock_invitations(tx: &mut SystemTx) -> Result<()> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(
@@ -289,12 +287,17 @@ pub struct NewInvitation {
     pub expires_at: DateTime<Utc>,
 }
 
-pub async fn invite(db: &Db, ctx: &Context, email: &str, role_id: Uuid) -> Result<NewInvitation> {
+pub async fn invite(
+    db: &Db,
+    ctx: &Context,
+    email: &str,
+    profile_id: Uuid,
+) -> Result<NewInvitation> {
     let email = normalized_email(email)?;
     let mut tx = db.begin_system(ctx, Permission::Admin).await?;
     lock_invitations(&mut tx).await?;
     let mut tenant = db.begin(ctx, Permission::Admin).await?;
-    check_role(&mut tenant, role_id, "role_id").await?;
+    check_profile(&mut tenant, profile_id, "profile_id").await?;
     drop(tenant);
     let known: Option<Uuid> = sqlx::query_scalar("SELECT id FROM system.users WHERE email = $1")
         .bind(&email)
@@ -308,12 +311,12 @@ pub async fn invite(db: &Db, ctx: &Context, email: &str, role_id: Uuid) -> Resul
     let id = Uuid::now_v7();
     let token = new_secret("inv");
     let expires_at = sqlx::query_scalar(
-        "INSERT INTO system.invitations (id, email, role_id, token_hash, expires_at)
+        "INSERT INTO system.invitations (id, email, profile_id, token_hash, expires_at)
          VALUES ($1, $2, $3, $4, now() + interval '7 days') RETURNING expires_at",
     )
     .bind(id)
     .bind(email)
-    .bind(role_id)
+    .bind(profile_id)
     .bind(hash_secret(&token))
     .fetch_one(tx.conn())
     .await?;
@@ -331,7 +334,7 @@ pub async fn invite(db: &Db, ctx: &Context, email: &str, role_id: Uuid) -> Resul
 #[serde(deny_unknown_fields)]
 struct InvitationInput {
     email: String,
-    role_id: Uuid,
+    profile_id: Uuid,
 }
 
 async fn create_invitation(
@@ -352,7 +355,7 @@ async fn create_invitation(
     if invited {
         return Err(Error::conflict(Reason::AlreadyInvited).on("email"));
     }
-    let invitation = invite(&db, &ctx, &input.email, input.role_id).await?;
+    let invitation = invite(&db, &ctx, &input.email, input.profile_id).await?;
     Ok((StatusCode::CREATED, Json(invitation)))
 }
 
@@ -361,7 +364,7 @@ async fn create_invitation(
 struct PendingInvitation {
     id: Uuid,
     email: String,
-    role_id: Uuid,
+    profile_id: Uuid,
     created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
 }
@@ -372,7 +375,7 @@ async fn list_invitations(
 ) -> Result<Json<Vec<PendingInvitation>>> {
     let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let invitations = sqlx::query_as(
-        "SELECT id, email, role_id, created_at, expires_at FROM system.invitations
+        "SELECT id, email, profile_id, created_at, expires_at FROM system.invitations
          WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now() ORDER BY id",
     )
     .fetch_all(tx.conn())
@@ -504,23 +507,19 @@ async fn update_role(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Replacement {
-    /// Role given to those who have the one deleted.
+    /// Role given to the profiles that have the one deleted.
     successor: Option<Uuid>,
 }
 
-/// Deletes a role. Those who have it get another one, along with those whose
-/// access is withdrawn and the invitations that wait.
+/// Deletes a role. The profiles that have it get another one.
 async fn delete_role(
     State(db): State<Db>,
     ctx: Context,
     Path(id): Path<Uuid>,
     Query(Replacement { successor }): Query<Replacement>,
 ) -> Result<StatusCode> {
-    let mut system = db.begin_system(&ctx, Permission::Admin).await?;
-    lock_invitations(&mut system).await?;
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
-    lock_members(&mut tx).await?;
-    // Before the members, whose new role must not be this one.
+    // Before the profiles, whose new role must not be this one.
     let own: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM kernel.roles WHERE id = $1 AND NOT is_admin AND NOT is_default FOR UPDATE",
     )
@@ -534,81 +533,28 @@ async fn delete_role(
         }
         check_role(&mut tx, successor, "successor").await?;
     }
-    let invitations: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM system.invitations
-         WHERE role_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()",
-    )
-    .bind(id)
-    .fetch_all(system.conn())
-    .await?;
-    let members: Vec<Uuid> =
-        sqlx::query_scalar("SELECT user_id FROM kernel.members WHERE role_id = $1")
+    let profiles: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM kernel.profiles WHERE role_id = $1")
             .bind(id)
             .fetch_all(tx.conn())
             .await?;
-    if !(invitations.is_empty() && members.is_empty()) {
+    if !profiles.is_empty() {
         let successor =
             successor.ok_or_else(|| Error::invalid(Reason::Required).on("successor"))?;
-        sqlx::query("UPDATE kernel.members SET role_id = $2 WHERE role_id = $1")
+        sqlx::query("UPDATE kernel.profiles SET role_id = $2 WHERE role_id = $1")
             .bind(id)
             .bind(successor)
             .execute(tx.conn())
             .await?;
-        events::record_all(&mut tx, objects::USER_UPDATED, &members).await?;
-        sqlx::query("UPDATE system.invitations SET role_id = $2 WHERE id = ANY ($1)")
-            .bind(&invitations)
-            .bind(successor)
-            .execute(system.conn())
-            .await?;
-        for invitation in invitations {
-            events::record_system(&mut system, objects::INVITATION_UPDATED, invitation).await?;
-        }
+        events::record_all(&mut tx, objects::PROFILE_UPDATED, &profiles).await?;
     }
     sqlx::query("DELETE FROM kernel.roles WHERE id = $1")
         .bind(id)
         .execute(tx.conn())
         .await?;
     events::record(&mut tx, objects::ROLE_DELETED, id).await?;
-    // If it stops in between, the invitations already have a role that exists,
-    // and asking again finishes the job.
-    system.commit().await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// How many invitations wait with a role.
-pub(crate) async fn waiting_invitations(tx: &mut SystemTx, role: &str) -> Result<i64> {
-    Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM system.invitations
-         WHERE role_id = $1::uuid AND accepted_at IS NULL AND revoked_at IS NULL
-             AND expires_at > now()",
-    )
-    .bind(role)
-    .fetch_one(tx.conn())
-    .await?)
-}
-
-/// Gives another role to the invitations that wait with one of those.
-pub(crate) async fn move_invitations(
-    tx: &mut SystemTx,
-    roles: &[Uuid],
-    successor: Uuid,
-) -> Result<()> {
-    lock_invitations(tx).await?;
-    let moved: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE system.invitations SET role_id = $2
-         WHERE role_id = ANY ($1) AND accepted_at IS NULL AND revoked_at IS NULL
-             AND expires_at > now()
-         RETURNING id",
-    )
-    .bind(roles)
-    .bind(successor)
-    .fetch_all(tx.conn())
-    .await?;
-    for invitation in moved {
-        events::record_system(tx, objects::INVITATION_UPDATED, invitation).await?;
-    }
-    Ok(())
 }
 
 fn name_taken(error: sqlx::Error) -> Error {

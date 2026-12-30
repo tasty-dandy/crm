@@ -15,7 +15,7 @@ import { ProviderButtons } from "./oidc.tsx";
 import { useOpenSession } from "./SignIn.tsx";
 import { basePath, usePlace } from "./site.ts";
 import { t } from "../i18n/index.ts";
-import { roleOf } from "./tenant.ts";
+import { profileOf } from "./tenant.ts";
 
 /** The token comes after « # » in the link: browsers never send that part. */
 export function Invitation() {
@@ -56,7 +56,7 @@ function ToTenant({ token }: { token: string }) {
   if (!preview.data) return <Waiting error={preview.error} />;
   const { tenant, email, has_account } = preview.data;
   return (
-    <Entrance title={t.core.join(tenant.name)} intro={t.core.invitedAs(roleOf(preview.data))}>
+    <Entrance title={t.core.join(tenant.name)} intro={t.core.invitedAs(profileOf(preview.data))}>
       <div className="stack tight">
         <Accept
           token={token}

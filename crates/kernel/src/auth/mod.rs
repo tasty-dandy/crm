@@ -19,6 +19,7 @@ mod objects;
 mod oidc;
 mod operator;
 mod password;
+mod profiles;
 mod providers;
 mod servers;
 mod setup;
@@ -33,9 +34,9 @@ pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
 pub use client_address::{ClientAddress, with_client_address};
 pub(crate) use deletion::erase;
+pub(crate) use members::has_admin;
 pub use members::is_active_member;
 pub(crate) use members::routes as member_routes;
-pub(crate) use members::{move_invitations, waiting_invitations};
 pub(crate) use moves::{bring_up, drop_spares, make_room, settle};
 pub(crate) use new_tenant::{Copy, Creation, Failure, abandon, retry, see_to_it};
 pub use new_tenant::{NewTenant, finish_creations, keep_finishing_creations};
@@ -46,6 +47,7 @@ pub use operator::{
     NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,
     set_crm_administrator, set_slug,
 };
+pub(crate) use profiles::{move_invitations, waiting_invitations};
 pub(crate) use providers::routes as provider_routes;
 pub(crate) use servers::{probe, sizes_by_server};
 pub(crate) use setup::routes as setup_routes;

@@ -10,6 +10,7 @@ mod deletions;
 mod git;
 mod objects;
 mod pack;
+mod profiles;
 mod removed;
 mod repository;
 mod settings;

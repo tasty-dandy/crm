@@ -2,7 +2,8 @@
 export default {
   title: "Membres",
   intro: (tenant: string) => `Ceux qui travaillent dans ${tenant}, et ce qu'ils peuvent y faire.`,
-  role: "Rôle",
+  profile: "Profil",
+  withRole: (role: string) => `Donne le rôle « ${role} ».`,
   memberHelp: "Travaille sur les comptes et les contacts. Ne touche pas aux réglages.",
   administratorHelp: "Fait tout, y compris les réglages et les membres.",
   removed: "Accès coupé",

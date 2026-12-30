@@ -5,7 +5,9 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::members::{admins, has_admin};
 use super::new_tenant::{LIMIT, PRODUCTION, address_of};
+use super::profiles::{self, BuiltinProfile};
 use super::{Permission, objects, tenant_database};
 use crate::db::{Address, SystemTx};
 use crate::{Context, Db, Error, RegistryError, Result, TenantTx, events};
@@ -74,16 +76,16 @@ pub(crate) async fn bring_up(
         sqlx::query_scalar("SELECT COALESCE(jsonb_agg(to_jsonb(m)), '[]') FROM kernel.members m")
             .fetch_one(former.conn())
             .await?;
-    // Whoever has a role that did not exist gets the one that everyone has.
+    // Whoever has a profile that did not exist gets the one that everyone has.
     sqlx::query(
-        "INSERT INTO kernel.members (id, user_id, name, role_id, active, culture, created_at)
+        "INSERT INTO kernel.members (id, user_id, name, profile_id, active, culture, created_at)
          SELECT m.id, m.user_id, m.name,
-                COALESCE((SELECT r.id FROM kernel.roles r WHERE r.id = m.role_id),
-                         (SELECT r.id FROM kernel.roles r WHERE r.is_default)),
+                COALESCE((SELECT p.id FROM kernel.profiles p WHERE p.id = m.profile_id),
+                         (SELECT p.id FROM kernel.profiles p WHERE p.builtin = 'default')),
                 m.active, m.culture, m.created_at
          FROM jsonb_populate_recordset(NULL::kernel.members, $1) m
          ON CONFLICT (user_id) DO UPDATE
-             SET name = EXCLUDED.name, role_id = EXCLUDED.role_id, active = EXCLUDED.active,
+             SET name = EXCLUDED.name, profile_id = EXCLUDED.profile_id, active = EXCLUDED.active,
                  culture = EXCLUDED.culture",
     )
     .bind(&members)
@@ -97,6 +99,18 @@ pub(crate) async fn bring_up(
     .bind(&members)
     .execute(tx.conn())
     .await?;
+    // The profiles are those of then. If nobody could administer any more, those
+    // who do now still can.
+    if !has_admin(&mut tx).await? {
+        let profile_id = profiles::builtin(&mut tx, BuiltinProfile::Admin).await?;
+        sqlx::query(
+            "UPDATE kernel.members SET profile_id = $1 WHERE active AND user_id = ANY ($2)",
+        )
+        .bind(profile_id)
+        .bind(admins(former).await?)
+        .execute(tx.conn())
+        .await?;
+    }
     let kept: bool = sqlx::query_scalar("SELECT kept FROM kernel.settings_lock")
         .fetch_one(former.conn())
         .await?;

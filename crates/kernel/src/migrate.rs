@@ -109,6 +109,10 @@ const SYSTEM: &[Migration] = &[
         version: 24,
         sql: include_str!("../migrations/system/0024_tenant_country.sql"),
     },
+    Migration {
+        version: 25,
+        sql: include_str!("../migrations/system/0025_invitation_profile.sql"),
+    },
 ];
 
 /// Longest wait for a table that someone else is using, so that nobody waits
@@ -147,6 +151,10 @@ const TENANT: &[Migration] = &[
     Migration {
         version: 8,
         sql: include_str!("../migrations/company/0008_inner_tables.sql"),
+    },
+    Migration {
+        version: 9,
+        sql: include_str!("../migrations/company/0009_profiles.sql"),
     },
 ];
 
