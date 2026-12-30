@@ -625,7 +625,7 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 
 Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seules.
 
-- **dev** : GitHub prévient Komodo, et le serveur construit l'image lui-même (`docker-compose.build.yml`), sans passer par GitHub Actions. La première fois prend quelques minutes, puis seul ce qui a changé est recompilé (profil `quick` de `Cargo.toml`). Si elle ne se construit pas, la version en place continue de tourner. Le code est livré sans attendre la CI : un test rouge se corrige après.
+- **dev** : GitHub prévient Komodo, et le serveur construit l'image lui-même (`docker-compose.build.yml`), sans passer par GitHub Actions. La première fois prend environ 7 minutes, puis seul ce qui a changé est recompilé (profil `quick` de `Cargo.toml`) : de 15 secondes à un peu plus d'une minute. Si elle ne se construit pas, la version en place continue de tourner. Le code est livré sans attendre la CI : un test rouge se corrige après.
 - **uat** : GitHub Actions construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer.
 
 - **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change. Cette Action sert à plusieurs projets, et ses arguments enregistrés peuvent viser un autre dépôt. Ceux du CRM pour dev :
@@ -633,7 +633,7 @@ Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seul
   ```json
   { "repo": "tasty-dandy/crm", "ref": "dev", "path": "deploy/komodo/dev.toml", "values": {} }
   ```
-- **Webhook de dev** : dans GitHub, Settings › Webhooks. Adresse `https://<Komodo>/listener/github/stack/crm-dev/deploy`, type `application/json`, secret : la valeur de la variable Komodo `CRM_WEBHOOK_SECRET`, événement « push » seulement.
+- **Webhook de dev** : dans GitHub, Settings › Webhooks. Adresse `https://<Komodo>/listener/github/stack/crm-dev/deploy`, type `application/json` (GitHub en propose un autre, que Komodo ne sait pas lire), secret : la valeur de la variable Komodo `CRM_WEBHOOK_SECRET`, événement « push » seulement.
 - **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le faire dès la mise en ligne : le premier visiteur devient l'administrateur.
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
 - **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.
