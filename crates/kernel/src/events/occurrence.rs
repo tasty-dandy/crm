@@ -4,7 +4,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
@@ -14,7 +14,7 @@ use super::history::{Change, changes_of};
 use crate::{Error, Result, TenantTx};
 
 /// An event, as given to a [`super::Listener`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Occurrence {
     /// Never changes: tells an event already handled.
     pub id: Uuid,
@@ -46,7 +46,7 @@ pub struct Occurrence {
     pub data: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Related {
     #[serde(rename = "type")]
     pub object_type: String,

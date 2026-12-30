@@ -19,6 +19,7 @@ use uuid::Uuid;
 use super::catalogue::{Catalogue, Links, ListKey, ObjectType, link_of};
 use super::failures::Known;
 use super::history::Change;
+use super::occurrence;
 use crate::culture::Names;
 use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
@@ -336,6 +337,44 @@ pub(super) async fn counts(
     .fetch_all(tx.conn())
     .await?;
     Ok(Json(counts.into_iter().collect()))
+}
+
+/// The last time that an event happened.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub(super) struct EventExample {
+    id: Uuid,
+    occurred_at: DateTime<Utc>,
+    /// All that a listener was given.
+    content: Value,
+}
+
+/// Shows what an event holds with a real one, or nothing if it never happened.
+pub(super) async fn example(
+    State(db): State<Db>,
+    Extension(known): Knowledge,
+    ctx: Context,
+    Path(event): Path<String>,
+) -> Result<Json<Option<EventExample>>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    // The others are never given to anything.
+    if !known.catalogue.event_names().contains(&event.as_str()) {
+        return Err(Error::NotFound);
+    }
+    let last: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM kernel.events WHERE kind = $1 ORDER BY id DESC LIMIT 1")
+            .bind(&event)
+            .fetch_optional(tx.conn())
+            .await?;
+    let Some(last) = last else {
+        return Ok(Json(None));
+    };
+    let last = occurrence::read(&mut tx, &known.catalogue, last).await?;
+    Ok(Json(Some(EventExample {
+        id: last.id,
+        occurred_at: last.occurred_at,
+        content: serde_json::to_value(last)?,
+    })))
 }
 
 /// Start of a request for [`Row`]s.

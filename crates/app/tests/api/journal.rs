@@ -154,6 +154,23 @@ async fn the_journal_tells_all_that_happened(pool: PgPool) {
     let counts = client.ok("GET", "/events/counts", Value::Null).await;
     assert_eq!(counts["account.created"], 1);
     assert_eq!(counts["account.updated"], Value::Null);
+
+    // What the last one held, as given to what reacts to it.
+    let example = "/events/catalogue/contact.account_added";
+    let example = client.ok("GET", example, Value::Null).await;
+    let content = &example["content"];
+    assert_eq!(content["id"], example["id"]);
+    assert_eq!(content["name"], "contact.account_added");
+    assert_eq!(content["state"]["last_name"], "Riou");
+    let about = json!([{ "type": "account", "id": account }]);
+    assert_eq!(content["related"], about);
+    let never = "/events/catalogue/account.updated";
+    assert_eq!(client.ok("GET", never, Value::Null).await, Value::Null);
+    // Nothing reacts to the second one.
+    for unknown in ["account.vanished", "invitation.created"] {
+        let path = format!("/events/catalogue/{unknown}");
+        assert_eq!(client.status("GET", &path, Value::Null).await, 404);
+    }
 }
 
 #[sqlx::test(migrations = false)]
