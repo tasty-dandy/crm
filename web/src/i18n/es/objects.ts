@@ -26,6 +26,8 @@ const objects: Texts["objects"] = {
   table: "Tabla",
   object: "Objeto",
   part: "Tabla vinculada",
+  /** Object or linked table: what the CRM guarantees about a table. */
+  standard: "Estándar",
   list: "Lista de valores",
   link: "Vínculo",
   nativeField: "Campo del CRM",
@@ -132,7 +134,12 @@ const objects: Texts["objects"] = {
   severalAnswers: "Varias",
   answersHelp: "«Varias» permite elegir varios valores.",
   listCreated: "El campo y su lista se han creado. Añada ahora sus valores.",
-  keyHelp: "Creada a partir del nombre. Ya no cambiará.",
+  /** Asked when something is created, when the company has another language. */
+  englishName: "Nombre en inglés",
+  englishHelp: "Sirve para crear la clave.",
+  englishListName: "Nombre de la lista en inglés",
+  listKey: "Clave de la lista",
+  keyHelp: "Creada a partir del nombre en inglés. Ya no cambiará.",
   topHelp: "«Primer nivel» no lo pone en ningún otro.",
   atEnd: "Al final",
   addInCopy: "Añada el valor en un entorno de prueba y aplíquelo después en producción.",

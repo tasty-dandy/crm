@@ -117,6 +117,13 @@ pub(super) async fn find(db: &Db, ctx: &Context) -> Result<Environments> {
     ctx.require(Permission::Admin)?;
     let production = production_of(db, ctx.tenant_id).await?;
     let root = production.unwrap_or(ctx.tenant_id);
+    // The versions belong to the production.
+    let shared = ctx.of(root);
+    // First: once it has ended, what is read below is what it left.
+    let mut tx = db.begin_system(&shared, Permission::Admin).await?;
+    let update = updates::latest(&mut tx, production.map(|_| ctx.tenant_id)).await?;
+    drop(tx);
+
     let mut tx = db.system().begin().await?;
     if let Some(user_id) = ctx.user_id() {
         sqlx::query("SELECT set_config('app.signed_in_user', $1, true)")
@@ -152,11 +159,9 @@ pub(super) async fn find(db: &Db, ctx: &Context) -> Result<Environments> {
         names.push(one.database.clone());
     }
     let sizes = sizes_by_server(db, databases).await?;
-    // The versions belong to the production.
-    let mut tx = db.begin_system(&ctx.of(root), Permission::Admin).await?;
+    let mut tx = db.begin_system(&shared, Permission::Admin).await?;
     let versions = versions::all(&mut tx).await?;
     let mut batches = batches::opened(&mut tx).await?;
-    let update = updates::latest(&mut tx, production.map(|_| ctx.tenant_id)).await?;
     let repository = match production {
         None => repository::find(&mut tx).await?,
         Some(_) => None,

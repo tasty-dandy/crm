@@ -31,6 +31,7 @@ export function TableGrid({ table }: { table: StructureTable }) {
   const readOnly = { readOnly: true, type: "text" } as const;
   const properties: Property[] = [
     { key: "key", label: t.objects.key, group: "general", ...readOnly },
+    { key: "standard", label: t.objects.standard, group: "general", ...readOnly },
     { key: "object", label: t.objects.object, group: "general", ...readOnly },
     { key: "module", label: t.objects.module, group: "general", ...readOnly },
     { key: "history", label: t.objects.history, group: "general", ...readOnly, type: "boolean" },
@@ -94,6 +95,7 @@ export function TableGrid({ table }: { table: StructureTable }) {
       properties={properties}
       values={{
         key: shortKey(table.key),
+        standard: table.kind === "part" ? t.objects.part : t.objects.object,
         object: ownName((owner ?? table).one),
         module: blockName(scope, table),
         // The server refuses a table whose changes are not kept.

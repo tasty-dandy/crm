@@ -1,4 +1,4 @@
-import { expect, test } from "./company.ts";
+import { expect, nameIt, test } from "./company.ts";
 
 test("choosing the tree of industries of the company", async ({ page, company }) => {
   const admin = await company.admin();
@@ -19,7 +19,7 @@ test("choosing the tree of industries of the company", async ({ page, company })
       await grid.getByRole("button", { name: "Ajouter une valeur" }).click();
     }
     await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
-    await label.fill(name);
+    await nameIt(page, name);
     await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   };
   for (const [name, inside] of [["Bâtiment"], ["Commerce"], ["Restauration", "Commerce"], ["Bar", "Restauration"]]) {

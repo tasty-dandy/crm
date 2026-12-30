@@ -7,13 +7,13 @@ import type { NativeField } from "../../../api/types/NativeField.ts";
 import type { Schema } from "../../../api/types/Schema.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
-import { languagesOf } from "../../../core/NameInputs.tsx";
+import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
-import { keyFor } from "../keys.ts";
+import { keyFor, listKeyFor } from "../keys.ts";
 import { useLists, useSchemaChange } from "../queries.ts";
 import { typeOptions } from "../types.ts";
 import { activeOnly, listOf, nestedFields } from "../values.ts";
@@ -21,8 +21,11 @@ import {
   Deletion,
   errorsOf,
   Grid,
+  LABELS,
   nameProperties,
   nameValues,
+  newNameProperties,
+  newTranslations,
   OtherError,
   renamed,
   translations,
@@ -38,6 +41,7 @@ import {
   schemaOf,
   tableOf,
 } from "./model.ts";
+import { englishName, keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { pathTo, type Place } from "./place.ts";
 import { useFieldCounts } from "./queries.ts";
@@ -416,8 +420,9 @@ export function AddedFieldGrid({
 
 /** Not the key of a list. */
 const NEW_LIST = "+";
-/** Of its name in the language of the tenant, in the words of the server. */
-const LIST_NAME = "new_list.labels.";
+/** Of its names and its key, in the words of the server. */
+const LIST_LABELS = "new_list.labels.";
+const LIST_KEY = "new_list.key";
 
 /** A field to add to a table, or to a group of fields. */
 export function NewFieldGrid({
@@ -443,7 +448,7 @@ export function NewFieldGrid({
     required: false,
     /** Key of a list, or `NEW_LIST`. Empty until someone chooses. */
     list: "",
-    listName: "",
+    listLabels: {} as Labels,
     tree: false,
     after: last,
   }));
@@ -458,11 +463,29 @@ export function NewFieldGrid({
   const leaving = useUnsavedChanges(changed);
   const goTo = useArrivals(leaving.leave);
   const reference = languagesOf(tenant)[0];
-  const name = draft.labels[reference] ?? "";
-  const key = keyFor(name, schema?.fields.map((field) => field.key) ?? []);
+  const key = keyOf(draft.labels, schema?.fields.map((field) => field.key) ?? [], keyFor);
+  const listKey = keyOf(draft.listLabels, lists?.map((list) => list.key) ?? [], listKeyFor);
   const { object } = scope.main;
   const add = useSchemaChange(
-    async (input: FieldInput) => {
+    async (entered: typeof draft) => {
+      // First the names, before anything is made.
+      const input: FieldInput = {
+        key,
+        labels: namesToSend(tenant, entered.labels, LABELS),
+        type: entered.type,
+        multiple: entered.multiple,
+        required: entered.required,
+        list: isList && !newList ? entered.list || null : null,
+        new_list: newList
+          ? {
+              ...(listKey && { key: listKey }),
+              labels: namesToSend(tenant, entered.listLabels, LIST_LABELS),
+              tree: entered.tree,
+            }
+          : null,
+        nested_schema_id: null,
+        position: null,
+      };
       const id =
         schema?.id ?? (await api<Schema>("PUT", `/schemas/tables/${table.target}`)).id;
       const field = await api<Field>("POST", `/schemas/${id}/fields`, input);
@@ -486,7 +509,7 @@ export function NewFieldGrid({
     },
   );
   const properties: Property[] = [
-    ...nameProperties(tenant, locked, t.schemas.example),
+    ...newNameProperties(tenant, locked, t.schemas.example),
     { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
     {
       key: "type",
@@ -547,11 +570,13 @@ export function NewFieldGrid({
         ? [
             {
               ...common,
-              key: LIST_NAME + reference,
+              key: LIST_LABELS + reference,
               label: t.objects.listName,
               type: "text",
               help: t.objects.listExample,
             } as const,
+            ...englishName(tenant, locked, LIST_LABELS, t.objects.englishListName),
+            { ...common, key: LIST_KEY, label: t.objects.listKey, type: "text", readOnly: true } as const,
             {
               ...common,
               key: "tree",
@@ -573,44 +598,33 @@ export function NewFieldGrid({
         lock={lock}
         groups={[
           { key: "general", label: t.objects.general },
-          ...translations(tenant),
+          ...newTranslations(tenant),
           { key: "entry", label: t.objects.entry },
         ]}
         properties={properties}
         values={{
           ...nameValues(draft.labels),
-          key: name && key,
+          key,
           type: draft.type,
           after: draft.after,
           required: draft.required,
           multiple: isList ? answersOf(draft.multiple) : draft.multiple,
           list: draft.list || null,
-          [LIST_NAME + reference]: draft.listName,
+          ...nameValues(draft.listLabels, LIST_LABELS),
+          [LIST_KEY]: listKey,
           tree: draft.tree,
         }}
         onChange={(property, value) => {
           const labels = renamed(draft.labels, property, value);
+          const listLabels = renamed(draft.listLabels, property, value, LIST_LABELS);
           if (labels) change({ labels });
+          else if (listLabels) change({ listLabels });
           else if (property === "multiple") change({ multiple: value === true || value === SEVERAL });
-          else if (property === LIST_NAME + reference) change({ listName: String(value ?? "") });
           else change({ [property]: value });
         }}
         errors={errorsOf(add.error, properties)}
         onSubmit={() => {
-          if (add.isPending || locked) return;
-          add.mutate({
-            key,
-            labels: draft.labels,
-            type: draft.type,
-            multiple: draft.multiple,
-            required: draft.required,
-            list: isList && !newList ? draft.list || null : null,
-            new_list: newList
-              ? { labels: { [reference]: draft.listName }, tree: draft.tree }
-              : null,
-            nested_schema_id: null,
-            position: null,
-          });
+          if (!add.isPending && !locked) add.mutate(draft);
         }}
         footer={
           <>

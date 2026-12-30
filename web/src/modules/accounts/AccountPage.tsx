@@ -6,9 +6,10 @@ import { useSections } from "../../core/module.ts";
 import { Confetti } from "../../ui/art.tsx";
 import { Button, usePageTitle } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { Avatar, colorOf, LetterTile } from "../../ui/tiles.tsx";
+import { colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { History } from "../records/History.tsx";
 import { propertiesOf } from "../records/kind.ts";
+import { OwnerCard, useMemberNames } from "../records/owner.tsx";
 import { useSave } from "../records/queries.ts";
 import {
   Fact,
@@ -25,7 +26,7 @@ import { GroupLink } from "./GroupLink.tsx";
 import { useIndustryNames } from "./industries.ts";
 import { useTypeNames } from "../schemas/typeLists.ts";
 import { ACCOUNTS, ADDRESS_TYPES } from "./kind.ts";
-import { inputOf, useMemberNames } from "./queries.ts";
+import { inputOf } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
 
 export function AccountPage() {
@@ -66,7 +67,6 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
     );
   }
 
-  const owner = account.assigned_user_id && member(account.assigned_user_id);
   const city = (account.addresses.find(({ kind }) => kind === "billing") ?? account.addresses[0])
     ?.city;
   const website = account.website && /^https?:\/\//i.test(account.website) && (
@@ -185,17 +185,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
             ))}
           <RecordProperties kind={ACCOUNTS} record={account} schemas={schemas} />
           <Addresses account={account} frozen={frozen} locked={locked} />
-          <section className="card stack">
-            <h2>{labels.assigned_user_id}</h2>
-            {owner ? (
-              <span className="owner">
-                <Avatar name={owner} size="medium" />
-                <strong>{owner}</strong>
-              </span>
-            ) : (
-              <p className="muted">{t.accounts.noOwner}</p>
-            )}
-          </section>
+          <OwnerCard label={labels.assigned_user_id} id={account.assigned_user_id} />
         </div>
         <div className="narrow">
           <History

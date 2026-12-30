@@ -2,16 +2,12 @@ import type { Labels } from "../api/types/Labels.ts";
 import type { Language } from "../api/types/Language.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import { ApiError } from "../api/error.ts";
-import { languageOf, t } from "../i18n/index.ts";
+import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 import { languageName } from "../i18n/words.ts";
 import { TextInput } from "../ui/controls.tsx";
+import { languagesOf } from "./languages.ts";
 import { useTenant } from "./tenant.ts";
-
-/** Languages in which the tenant names things: its own one, then the others. */
-export function languagesOf({ culture, cultures }: Pick<TenantAccess, "culture" | "cultures">) {
-  return [...new Set([culture, ...cultures].map(languageOf))] as [Language, ...Language[]];
-}
 
 /**
  * A name given by the tenant. Only the one in its own language is required.

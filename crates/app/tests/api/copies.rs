@@ -205,7 +205,7 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         .await;
     let contact = json!({
         "contact": {
-            "first_name": "Honorine", "last_name": "Quimperlé",
+            "first_name": "Honorine", "last_name": "Quimperlé", "assigned_user_id": me,
             "extended": { "note": "Honorine aime le thé", "speaks": ["Honorine"], "vip": true,
                           "grades": [12, 8], "home": { "door": "Chez Honorine" } },
         },
@@ -271,6 +271,7 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         contacts.to_string().contains("example.invalid"),
         "{contacts}"
     );
+    assert_eq!(contacts["items"][0]["assigned_user_id"], Value::Null);
     let everything: String = sqlx::query_scalar(
         "SELECT string_agg(row, '') FROM (
              SELECT to_jsonb(t)::text AS row FROM contacts.contacts t

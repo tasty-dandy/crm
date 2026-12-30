@@ -13,8 +13,8 @@ export interface ScreenModule {
   menu: () => MenuItem[];
   routes: RouteObject[];
   /**
-   * Asks who takes over so many of its records, by name of these records on the
-   * server, when the person in charge of them leaves.
+   * So many of its records, such as « 2 comptes », by name of these records on the
+   * server: someone takes them over when the person in charge of them leaves.
    */
   successor?: Record<string, (count: number) => string>;
   /** How the journal shows its objects, by name of these objects on the server. */

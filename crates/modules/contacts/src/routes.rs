@@ -39,6 +39,7 @@ struct ListQuery {
     search: Option<String>,
     /// Only those who work with this account.
     account_id: Option<Uuid>,
+    assigned_user_id: Option<Uuid>,
     /// `true` lists archived contacts instead of active ones.
     #[serde(default)]
     archived: bool,
@@ -84,6 +85,7 @@ async fn list(
     let filter = store::Filter {
         search: search.filter(|s| !s.is_empty()),
         account_id: query.account_id,
+        assigned_user_id: query.assigned_user_id,
         archived: query.archived,
         limit,
         offset: query.offset,

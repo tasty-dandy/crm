@@ -98,6 +98,9 @@ async fn links_lead_from_a_table_to_another(pool: PgPool) {
         links["contacts.links"],
         json!(["relation", contacts, accounts, false])
     );
+    let kinds = [accounts, addresses, contacts, "contacts.emails"]
+        .map(|key| table(&structure, key)["kind"].clone());
+    assert_eq!(json!(kinds), json!(["object", "part", "object", "part"]));
     // Members are not in one of these tables.
     assert!(!links.contains_key("accounts.accounts.assigned_user_id"));
 }

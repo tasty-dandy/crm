@@ -9,6 +9,12 @@ const records: Texts["records"] = {
   seeProperties: "See the properties",
   saveRecord: "Save the record",
 
+  /** The person in charge. */
+  noOwner: "No owner",
+  accessClosed: (name) => `${name} (access closed)`,
+  allOwners: "All owners",
+  youByDefault: "You, by default.",
+
   clearFilters: "Clear the filters",
   pages: "Pages",
   page: (page, pages) => `Page ${page} of ${pages}`,

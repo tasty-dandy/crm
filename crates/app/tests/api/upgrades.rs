@@ -21,7 +21,8 @@ const FIRST: Migration = Migration {
               name text NOT NULL
           );
           SELECT kernel.track_table('growing.things', 'id');
-          SELECT kernel.guard_records('growing.things');",
+          -- Not records: these would follow one of the two standards.
+          SELECT kernel.guard_settings('growing.things');",
 };
 /// Refused where two things have the same name, after a first change.
 const SECOND: Migration = Migration {

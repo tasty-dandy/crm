@@ -8,6 +8,10 @@ export type ContactSummary = { emails: Array<Reach>, phones: Array<Reach>,
  */
 accounts: Array<ContactAccount>, id: string, first_name: string | null, last_name: string, 
 /**
+ * Member in charge of this contact.
+ */
+assigned_user_id: string | null, 
+/**
  * Incremented by each change, to detect concurrent edits.
  */
 version: number, created_at: string, updated_at: string, archived_at: string | null, };

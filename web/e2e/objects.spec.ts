@@ -35,6 +35,13 @@ test("going through an object with the mouse", async ({ page, company }) => {
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Comptes", exact: true })).toBeVisible();
 
+  // What the CRM guarantees about a table.
+  const standard = grid.locator(".pg-line", { hasText: "Standard" });
+  await expect(standard).toContainText("Objet");
+  await diagram.getByRole("button", { name: "Adresses, Table liée" }).click();
+  await expect(page.getByRole("heading", { name: "Adresses", exact: true })).toBeVisible();
+  await expect(standard).toContainText("Table liée");
+
   await page.getByRole("link", { name: "Contact", exact: true }).click();
   await expect(page.getByRole("region", { name: "Diagramme de l'objet Contact" })).toBeVisible();
   await page.goto(`/${company.slug}/objets/inconnu`);

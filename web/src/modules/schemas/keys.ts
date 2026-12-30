@@ -22,5 +22,8 @@ export function keyFor(label: string, taken: string[]): string {
   return free(/^[a-z]/.test(name) ? name : `p_${name}`.replace(/_$/, ""), taken);
 }
 
+/** The same for a list. */
+export const listKeyFor = (label: string, taken: string[]) => free(plain(label) || "list", taken);
+
 /** The same for a value of a list, that the records will have. */
 export const valueKeyFor = (label: string, taken: string[]) => free(plain(label) || "value", taken);

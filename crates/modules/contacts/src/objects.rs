@@ -1,5 +1,6 @@
 //! What the events of this module are about.
 
+use crm_kernel::IN_CHARGE;
 use crm_kernel::culture::Names;
 use crm_kernel::events::names::{ARCHIVED, CREATED, RESTORED, UPDATED};
 use crm_kernel::events::{Column, ObjectType, Part};
@@ -31,7 +32,7 @@ pub static OBJECTS: [ObjectType; 3] = [
         list: None,
         id: "id",
         title: &["first_name", "last_name"],
-        links: &[],
+        links: &[(IN_CHARGE.key, "user")],
         fields: TABLE.columns,
         archivable: true,
         parts: &[

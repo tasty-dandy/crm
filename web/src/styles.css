@@ -1116,6 +1116,8 @@ table .button {
   white-space: nowrap;
 }
 .table-card .identity {
+  /* Most names whole, however many columns follow. */
+  min-width: 180px;
   overflow-wrap: anywhere;
 }
 thead th {

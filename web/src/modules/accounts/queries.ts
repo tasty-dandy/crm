@@ -1,9 +1,7 @@
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
-import { useMembers } from "../../core/queries.ts";
 import { useRecord, useRecordChange } from "../records/queries.ts";
 import { ACCOUNTS } from "./kind.ts";
-import { t } from "../../i18n/index.ts";
 
 /** The account with this id, for its name. */
 export function useAccount(id: string) {
@@ -33,24 +31,4 @@ export function inputOf(account: AccountDetail, changes: Partial<AccountInput>):
     extended: account.extended,
     ...changes,
   };
-}
-
-/** Names of the members, by id. */
-export function useMemberNames(): (id: string) => string {
-  const { data } = useMembers();
-  const names = new Map(data?.map((member) => [member.id, member.name]));
-  return (id) => names.get(id) ?? "…";
-}
-
-/** People who can be in charge, and the one who already is. */
-export function useOwnerOptions(current: string | null) {
-  const { data } = useMembers();
-  const members = (data ?? []).filter((member) => member.active || member.id === current);
-  return [
-    ...members.map((member) => ({
-      value: member.id,
-      label: member.active ? member.name : t.accounts.accessClosed(member.name),
-    })),
-    { value: "", label: t.accounts.noOwner },
-  ];
 }

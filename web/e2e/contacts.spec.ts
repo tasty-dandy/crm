@@ -1,4 +1,4 @@
-import { expect, test } from "./company.ts";
+import { expect, nameIt, test } from "./company.ts";
 
 test("a contact is created from an account, then linked to another one", async ({
   page,
@@ -158,7 +158,7 @@ test("the e-mails and phones of a contact, with the types of the company", async
   const types = page.getByRole("region", { name: "Types de téléphone" });
   await expect(types.getByRole("listitem")).toHaveCount(3);
   await types.getByRole("button", { name: "Ajouter une valeur" }).click();
-  await page.getByLabel("Nom", { exact: true }).fill("Standard");
+  await nameIt(page, "Standard", "Switchboard");
   await page.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(types.getByRole("listitem")).toHaveCount(4);
   await page.getByRole("button", { name: "Types d'e-mail, Liste de valeurs" }).click();
@@ -206,4 +206,47 @@ test("the e-mails and phones of a contact, with the types of the company", async
   await other.getByRole("button", { name: "Standard" }).click();
   await expect(other.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
   await other.close();
+});
+
+test("the person in charge of a contact, as on an account", async ({ page, company }) => {
+  const admin = await company.admin();
+  const paul = await company.member(admin, "Paul Gervais", ["contacts.read"]);
+  await admin.api("POST", "/contacts", { contact: { last_name: "Petit" } });
+  await admin.open(page, "contacts/nouveau");
+  await expect(page.getByRole("heading", { name: "Nouveau contact", exact: true })).toBeVisible();
+  const owner = page.getByLabel("Responsable", { exact: true });
+  await expect(owner).toHaveValue(admin.id);
+  await expect(page.getByText("Vous, par défaut.")).toBeVisible();
+  await page.getByLabel("Nom", { exact: true }).fill("Diallo");
+  await page.getByRole("button", { name: "Créer le contact" }).click();
+  await expect(page.getByRole("heading", { name: "Diallo", exact: true })).toBeVisible();
+  const card = page.locator("section", {
+    has: page.getByRole("heading", { name: "Responsable", exact: true }),
+  });
+  await expect(card).toContainText("Claire Morvan");
+
+  const edit = async (choice: string) => {
+    await page.getByRole("link", { name: "Modifier", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Modifier le contact", exact: true })).toBeVisible();
+    await owner.selectOption(choice);
+    await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
+    await expect(page.getByRole("heading", { name: "Diallo", exact: true })).toBeVisible();
+  };
+  await edit("Paul Gervais");
+  await expect(card).toContainText("Paul Gervais");
+  await expect(page.getByText("Responsable : Claire Morvan → Paul Gervais")).toBeVisible();
+
+  // Found in the list, by the person.
+  await page.goto(`/${company.slug}/contacts`);
+  await expect(page.getByRole("heading", { name: "Contacts", exact: true })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Diallo/ })).toContainText("Paul Gervais");
+  await expect(page.getByRole("row", { name: /Petit/ })).toContainText("Sans responsable");
+  await owner.selectOption("Paul Gervais");
+  await expect(page.getByText("1 contact", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`responsable=${paul.id}`));
+  await page.getByRole("link", { name: "Diallo" }).click();
+  await expect(page.getByRole("heading", { name: "Diallo", exact: true })).toBeVisible();
+  await edit("Sans responsable");
+  await expect(card).toContainText("Sans responsable");
+  await expect(page.getByText("Responsable : Paul Gervais → vide")).toBeVisible();
 });

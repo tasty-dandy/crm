@@ -300,7 +300,7 @@ async fn passwords_can_be_changed_but_not_guessed(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn accounts_have_a_member_in_charge(pool: PgPool) {
+async fn records_have_a_member_in_charge(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
     let (_, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
@@ -316,8 +316,20 @@ async fn accounts_have_a_member_in_charge(pool: PgPool) {
     let created = admin.ok("POST", "/accounts", account(&bob)).await;
     assert_eq!(created["assigned_user_id"], bob);
     admin.create("Nobody's", None).await;
-    let filter = format!("/accounts?assigned_user_id={}", bob.as_str().unwrap());
-    assert_eq!(admin.get(&filter).await.1["total"], 1);
+    let contact =
+        |user: &Value| json!({ "contact": { "last_name": "Diallo", "assigned_user_id": user } });
+    let (status, body) = admin.send("POST", "/contacts", contact(&eve)).await;
+    assert_eq!(status, 422);
+    assert_eq!(body["error"]["field"], "assigned_user_id");
+    let person = admin.ok("POST", "/contacts", contact(&bob)).await;
+    assert_eq!(person["assigned_user_id"], bob);
+    admin.ok("POST", "/contacts", contact(&bob)).await;
+    let nobody = admin.ok("POST", "/contacts", contact(&Value::Null)).await;
+    assert_eq!(nobody["assigned_user_id"], Value::Null);
+    for (kind, total) in [("accounts", 1), ("contacts", 2)] {
+        let filter = format!("/{kind}?assigned_user_id={}", bob.as_str().unwrap());
+        assert_eq!(admin.get(&filter).await.1["total"], total, "{kind}");
+    }
 
     // Bob leaves: what they were in charge of goes to someone else.
     let path = format!("/accounts/{}", created["id"].as_str().unwrap());
@@ -325,7 +337,7 @@ async fn accounts_have_a_member_in_charge(pool: PgPool) {
     let assigned = format!("{bob_path}/assigned");
     assert_eq!(
         admin.get(&assigned).await.1,
-        json!([{ "object": "account", "count": 1 }])
+        json!([{ "object": "account", "count": 1 }, { "object": "contact", "count": 2 }])
     );
     let leave = |successor: &Value| format!("{bob_path}?successor={}", successor.as_str().unwrap());
     for refused in [&eve, &bob] {
@@ -333,7 +345,9 @@ async fn accounts_have_a_member_in_charge(pool: PgPool) {
         assert_eq!(status, 422);
         assert_eq!(body["error"]["reason"], "unknown_member");
     }
+    let person = format!("/contacts/{}", person["id"].as_str().unwrap());
     assert_eq!(admin.get(&path).await.1["version"], 1);
+    assert_eq!(admin.get(&person).await.1["version"], 1);
     let ada = admin.get("/auth/me").await.1["user"]["id"].clone();
     assert_eq!(admin.status("DELETE", &leave(&ada), Value::Null).await, 204);
     let kept = admin.get(&path).await.1;
@@ -342,8 +356,19 @@ async fn accounts_have_a_member_in_charge(pool: PgPool) {
     let history = admin.get(&format!("{path}/history")).await.1;
     assert_eq!(history[0]["kind"], "account.updated");
     assert_eq!(history[0]["actor_name"], "Ada");
+    let kept = admin.get(&person).await.1;
+    assert_eq!(kept["assigned_user_id"], ada);
+    assert_eq!(kept["version"], 2);
+    let history = admin.get(&format!("{person}/history")).await.1;
+    assert_eq!(history[0]["kind"], "contact.updated");
+    // Neither the account nor the other contact, changed at the same time.
+    assert_eq!(history[0]["changes"].as_array().unwrap().len(), 1);
+    let change = &history[0]["changes"][0];
+    assert_eq!(change["before"]["assigned_user_id"], bob);
+    assert_eq!(change["after"]["assigned_user_id"], ada);
     assert_eq!(admin.get(&assigned).await.1, json!([]));
     assert_eq!(admin.status("POST", "/accounts", account(&bob)).await, 422);
+    assert_eq!(admin.status("POST", "/contacts", contact(&bob)).await, 422);
 
     // Back with the same role, but not with the accounts.
     let back = admin
@@ -353,11 +378,15 @@ async fn accounts_have_a_member_in_charge(pool: PgPool) {
     assert_eq!(back["role_id"], role["id"]);
     assert_eq!(admin.get(&assigned).await.1, json!([]));
     admin.ok("POST", "/accounts", account(&bob)).await;
+    let person = admin.ok("POST", "/contacts", contact(&bob)).await;
     // Nobody has to take over.
     assert_eq!(admin.status("DELETE", &bob_path, Value::Null).await, 204);
     let alone = admin.get("/accounts?q=ACME").await.1;
     let mut owners = alone["items"].as_array().unwrap().iter();
     assert!(owners.any(|a| a["assigned_user_id"].is_null()));
+    let person = format!("/contacts/{}", person["id"].as_str().unwrap());
+    let person = admin.get(&person).await.1;
+    assert_eq!(person["assigned_user_id"], Value::Null);
 }
 
 #[sqlx::test(migrations = false)]

@@ -1,4 +1,5 @@
 import type { Event } from "../../api/types/Event.ts";
+import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { Reach } from "../../api/types/Reach.ts";
 import { arrow, describeCommon, type Line, rowOf } from "../records/changes.ts";
 import type { Words } from "../records/kind.ts";
@@ -17,6 +18,12 @@ export interface Names {
   emails: (kind: string) => string;
   phones: (kind: string) => string;
 }
+
+/** The values that are not shown as they are. */
+export const ownWords =
+  ({ member }: { member: (id: string) => string }) =>
+  (key: ContactField, value: JsonValue) =>
+    key === "assigned_user_id" ? member(String(value)) : undefined;
 
 /** An event of the history of a contact, in plain words. */
 export function describe(

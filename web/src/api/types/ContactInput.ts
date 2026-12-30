@@ -4,7 +4,7 @@ import type { JsonValue } from "./serde_json/JsonValue";
 /**
  * Editable fields, as sent by the client.
  */
-export type ContactInput = { first_name: string | null, last_name: string, 
+export type ContactInput = { first_name: string | null, last_name: string, assigned_user_id: string | null, 
 /**
  * Values of the custom properties, by property key.
  */

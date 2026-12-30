@@ -1,4 +1,4 @@
-import { expect, giveOneself, PASSWORD, test } from "./company.ts";
+import { expect, giveOneself, nameIt, PASSWORD, test } from "./company.ts";
 import { startGit } from "./git.ts";
 import { startEmpty } from "./server.ts";
 
@@ -37,12 +37,12 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
 
   await page.goto(`${HOME}/norelia/objets/account/tables/accounts.industries`);
   await page.getByRole("button", { name: "Ajouter une valeur" }).click();
-  await page.getByLabel("Nom", { exact: true }).fill("Bâtiment");
+  await nameIt(page, "Bâtiment", "Construction");
   await page.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(page.getByText("« Bâtiment » est ajoutée.")).toBeVisible();
   await page.goto(`${HOME}/norelia/objets`);
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
-  await page.getByLabel("Nom", { exact: true }).fill("Marques");
+  await nameIt(page, "Marques", "Brands");
   await page.getByLabel("Plusieurs").selectOption("Oui");
   await page.getByRole("button", { name: "Créer le champ" }).click();
   await expect(page.getByText("Le champ « Marques » est créé.")).toBeVisible();

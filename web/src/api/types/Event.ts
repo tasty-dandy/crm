@@ -12,6 +12,7 @@ actor_name: string | null,
  */
 origin: string | null, origin_name: string | null, kind: string, 
 /**
- * Rows changed by the same operation, in order.
+ * What the same operation changed in the record: its row and those of its
+ * parts, in order.
  */
 changes: Array<Change>, };

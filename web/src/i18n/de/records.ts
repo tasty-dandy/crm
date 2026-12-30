@@ -9,6 +9,12 @@ const records: Texts["records"] = {
   seeProperties: "Eigenschaften ansehen",
   saveRecord: "Eintrag speichern",
 
+  /** The person in charge. */
+  noOwner: "Niemand verantwortlich",
+  accessClosed: (name) => `${name} (Zugang gesperrt)`,
+  allOwners: "Alle Verantwortlichen",
+  youByDefault: "Standardmäßig Sie.",
+
   clearFilters: "Filter löschen",
   pages: "Seiten",
   page: (page, pages) => `Seite ${page} von ${pages}`,

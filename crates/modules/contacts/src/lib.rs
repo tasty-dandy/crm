@@ -17,7 +17,10 @@ use crm_accounts::COPIED;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::structure::Structure;
-use crm_kernel::{CopiedTable, Db, Mask, Migration, Module, Permission, Removal, SettingsState};
+use crm_kernel::{
+    Assignment, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
+    SettingsState,
+};
 use crm_schemas::Table;
 
 use reach::{EMAILS, PHONES};
@@ -59,6 +62,7 @@ pub const TABLE: Table = Table {
                 it: "Cognome",
             },
         },
+        IN_CHARGE,
         Column {
             key: "emails",
             names: Names {
@@ -133,6 +137,10 @@ impl Module for Contacts {
                 version: 4,
                 sql: include_str!("../migrations/0004_inner_tables.sql"),
             },
+            Migration {
+                version: 5,
+                sql: include_str!("../migrations/0005_in_charge.sql"),
+            },
         ]
     }
 
@@ -148,6 +156,15 @@ impl Module for Contacts {
         Some(structure::STRUCTURE)
     }
 
+    fn assignments(&self) -> &'static [Assignment] {
+        &[Assignment {
+            object: "contact",
+            table: TABLE.name,
+            column: IN_CHARGE.key,
+            changed: objects::CONTACT_UPDATED,
+        }]
+    }
+
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
         [&EMAILS, &PHONES]
             .into_iter()
@@ -156,7 +173,7 @@ impl Module for Contacts {
     }
 
     /// Those of the accounts copied. Nobody can be recognised, and nothing can
-    /// be sent to them.
+    /// be sent to them. Nobody is in charge there: the copy has its own members.
     fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
         let mut contacts = CopiedTable::new("contacts.contacts")
             .only(format!(
@@ -166,7 +183,8 @@ impl Module for Contacts {
             .mask(Mask::Person {
                 first_name: "first_name",
                 last_name: "last_name",
-            });
+            })
+            .mask(Mask::Empty(IN_CHARGE.key.to_owned()));
         for column in TABLE.free_columns(settings) {
             contacts = contacts.mask(Mask::Empty(column));
         }
