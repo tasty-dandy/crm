@@ -37,7 +37,7 @@ use crm_kernel::{
 };
 
 pub use definition::Definition;
-pub use lists::{VALUES, ValueEvents, ValueList, trees, value_keys};
+pub use lists::{Listed, VALUES, ValueEvents, ValueList, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use reason::{ModuleUse, Reason};
 pub use store::{fields_by_target, off_rule};

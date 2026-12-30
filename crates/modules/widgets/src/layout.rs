@@ -1,0 +1,319 @@
+//! What is on each screen, as the tenant arranged it.
+
+use std::collections::HashMap;
+
+use crm_guards::{Catalogue, GUARD, Via};
+use crm_kernel::records::RELATION;
+use crm_kernel::screens::ScreenType;
+use crm_kernel::uses::{self, Setting, Usage};
+use crm_kernel::{Error, Result, TenantTx, culture, events};
+use serde_json::Value;
+use sqlx::types::Json;
+use uuid::Uuid;
+
+use crate::check::{self, Element};
+use crate::component::Component;
+use crate::model::{Arrangement, Item, Layout, LayoutInput, Placed, Section, Size, Width};
+use crate::objects::{LAYOUT_CHANGED, LAYOUT_RESET, SCREEN_LAYOUT};
+use crate::{Reason, WIDGET, store};
+
+#[derive(sqlx::FromRow)]
+pub struct Saved {
+    id: Uuid,
+    screen: String,
+    definition: Json<Value>,
+    /// Changes with it, and only then.
+    version: String,
+}
+
+const COLUMNS: &str = "id, screen, definition, md5(definition::text) AS version";
+
+impl Saved {
+    fn sections(&self) -> Option<Vec<Section>> {
+        match serde_json::from_value(self.definition.0.clone()) {
+            Ok(sections) => Some(sections),
+            // Settings that came from elsewhere: the screen still opens.
+            Err(error) => {
+                tracing::error!(screen = self.screen, %error, "unreadable layout");
+                None
+            }
+        }
+    }
+}
+
+pub async fn all(tx: &mut TenantTx) -> Result<Vec<Saved>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM widgets.layouts ORDER BY id"
+    )))
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+async fn saved(tx: &mut TenantTx, screen: &str) -> Result<Option<Saved>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM widgets.layouts WHERE screen = $1"
+    )))
+    .bind(screen)
+    .fetch_optional(tx.conn())
+    .await?)
+}
+
+/// The screen that has this key.
+pub fn screen<'a>(screens: &'a [ScreenType], key: &str) -> Result<&'a ScreenType> {
+    let mut screens = screens.iter();
+    let found = screens.find(|screen| screen.screen.key == key);
+    found.ok_or(Error::NotFound)
+}
+
+pub async fn get(tx: &mut TenantTx, screen: &ScreenType) -> Result<Layout> {
+    let saved = saved(tx, screen.screen.key).await?;
+    Ok(Layout {
+        sections: (saved.as_ref().and_then(Saved::sections)).unwrap_or_else(|| original(screen)),
+        version: saved.map(|saved| saved.version),
+    })
+}
+
+/// The screen as it comes: what the modules supply, in a wide column and a narrow
+/// one.
+fn original(screen: &ScreenType) -> Vec<Section> {
+    let column = |key: &str, width, aside| Section {
+        key: key.to_owned(),
+        name: None,
+        width,
+        arrangement: Arrangement::Top,
+        content: (screen.supplied.iter())
+            .filter(|supplied| supplied.aside == aside)
+            .map(|supplied| self::supplied(supplied.key))
+            .collect(),
+        tabs: Vec::new(),
+    };
+    vec![
+        column("main", Width::TwoThirds, false),
+        column("aside", Width::Third, true),
+    ]
+}
+
+fn supplied(key: &str) -> Item {
+    Item::Supplied {
+        key: key.to_owned(),
+        size: Size::default(),
+    }
+}
+
+/// What the modules supply and nobody placed, to put at the end of the screen.
+pub fn left_out(screen: &ScreenType, sections: &[Section]) -> Vec<Item> {
+    let mut placed = Vec::new();
+    check::each(sections, &mut |element, _| {
+        if let Element::Supplied(key) = element {
+            placed.push(key);
+        }
+    });
+    let left = screen
+        .supplied
+        .iter()
+        .filter(|one| !placed.contains(&one.key));
+    left.map(|one| supplied(one.key)).collect()
+}
+
+/// All the widgets placed there.
+pub fn placed(sections: &[Section]) -> Vec<&Placed> {
+    let mut placed = Vec::new();
+    check::each(sections, &mut |element, _| {
+        if let Element::Widget(widget) = element {
+            placed.push(widget);
+        }
+    });
+    placed
+}
+
+pub async fn widgets_of(
+    tx: &mut TenantTx,
+    sections: &[Section],
+) -> Result<HashMap<String, crate::model::Widget>> {
+    let mut keys: Vec<_> = placed(sections)
+        .iter()
+        .map(|placed| placed.widget.clone())
+        .collect();
+    keys.sort();
+    keys.dedup();
+    store::by_key(tx, &keys).await
+}
+
+/// Refuses if someone saved it since it was read. Does nothing if it is already so.
+pub async fn save(
+    tx: &mut TenantTx,
+    components: &[Component],
+    screen: &ScreenType,
+    LayoutInput {
+        version,
+        mut sections,
+    }: LayoutInput,
+) -> Result<Layout> {
+    // What it relies on stays, and nobody else saves it meanwhile.
+    uses::lock(tx).await?;
+    check_version(tx, screen, version).await?;
+    check_sections(tx, components, screen, &mut sections).await?;
+    if let Some(object) = screen.screen.object {
+        crm_guards::check_all(tx, object, &guards(&sections)).await?;
+    }
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO widgets.layouts AS l (id, screen, definition) VALUES ($1, $2, $3)
+         ON CONFLICT (screen) DO UPDATE SET definition = excluded.definition
+         WHERE l.definition <> excluded.definition
+         RETURNING id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(screen.screen.key)
+    .bind(Json(&sections))
+    .fetch_optional(tx.conn())
+    .await?;
+    if let Some(id) = id {
+        events::record(tx, LAYOUT_CHANGED, id).await?;
+    }
+    get(tx, screen).await
+}
+
+/// The screen is as it comes again.
+pub async fn reset(tx: &mut TenantTx, screen: &ScreenType, version: String) -> Result<()> {
+    uses::lock(tx).await?;
+    check_version(tx, screen, Some(version)).await?;
+    let id: Uuid = sqlx::query_scalar("DELETE FROM widgets.layouts WHERE screen = $1 RETURNING id")
+        .bind(screen.screen.key)
+        .fetch_one(tx.conn())
+        .await?;
+    events::record(tx, LAYOUT_RESET, id).await
+}
+
+async fn check_version(
+    tx: &mut TenantTx,
+    screen: &ScreenType,
+    version: Option<String>,
+) -> Result<()> {
+    let now = saved(tx, screen.screen.key).await?;
+    match now.map(|saved| saved.version) == version {
+        true => Ok(()),
+        false => Err(Error::conflict(Reason::LayoutChanged)),
+    }
+}
+
+async fn check_sections(
+    tx: &mut TenantTx,
+    components: &[Component],
+    screen: &ScreenType,
+    sections: &mut [Section],
+) -> Result<()> {
+    let language = culture::reference(tx).await?.language();
+    let widgets = widgets_of(tx, sections).await?;
+    let catalogue = Catalogue::load(tx).await?;
+    let layout = check::Layout {
+        catalogue: &catalogue,
+        components,
+        screen,
+        widgets: &widgets,
+        language,
+    };
+    layout.check(sections)
+}
+
+/// A widget changed: the screens that have it must still mean something.
+pub async fn check_with_widget(
+    tx: &mut TenantTx,
+    components: &[Component],
+    key: &str,
+) -> Result<()> {
+    let screens = tx.screens();
+    for saved in all(tx).await? {
+        let Some(mut sections) = saved.sections() else {
+            continue;
+        };
+        let has_it = placed(&sections).iter().any(|placed| placed.widget == key);
+        let screen = screen(&screens, &saved.screen);
+        if let (true, Ok(screen)) = (has_it, screen) {
+            check_sections(tx, components, screen, &mut sections).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The guards on the record of the screen, with where they are.
+pub fn guards(sections: &[Section]) -> Vec<(String, &str)> {
+    let mut guards = Vec::new();
+    check::each(sections, &mut |element, path| {
+        let guard = match element {
+            Element::Widget(placed) => placed.guard.as_deref(),
+            Element::Tab(tab) => tab.guard.as_deref(),
+            Element::Supplied(_) => None,
+        };
+        if let Some(key) = guard {
+            guards.push((format!("{path}.guard"), key));
+        }
+    });
+    guards
+}
+
+/// The screens that have a widget.
+pub fn with_widget(layouts: &[Saved], screens: &[ScreenType], key: &str) -> Vec<Usage> {
+    using(layouts, screens, |_, sections| {
+        placed(sections).iter().any(|placed| placed.widget == key)
+    })
+}
+
+fn using(
+    layouts: &[Saved],
+    screens: &[ScreenType],
+    uses: impl Fn(&ScreenType, &[Section]) -> bool,
+) -> Vec<Usage> {
+    let usage = |saved: &Saved| {
+        // Of a module that is not there any more: nobody sees it.
+        let screen = screen(screens, &saved.screen).ok()?;
+        let used = uses(screen, &saved.sections()?);
+        used.then(|| Usage {
+            object: SCREEN_LAYOUT,
+            id: saved.id,
+            labels: screen.screen.names.into(),
+        })
+    };
+    layouts.iter().filter_map(usage).collect()
+}
+
+/// The screens that rely on a widget, a guard, or a relation of a type of record.
+pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
+    if !matches!(setting.kind, WIDGET | GUARD | RELATION) {
+        return Ok(Vec::new());
+    }
+    let layouts = all(tx).await?;
+    if layouts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let screens = tx.screens();
+    Ok(match setting.kind {
+        WIDGET => with_widget(&layouts, &screens, setting.key),
+        GUARD => using(&layouts, &screens, |_, sections| {
+            guards(sections).iter().any(|(_, key)| *key == setting.key)
+        }),
+        _ => {
+            let catalogue = Catalogue::load(tx).await?;
+            using(&layouts, &screens, |screen, sections| {
+                placed(sections).into_iter().any(|placed| {
+                    let start = check::start(screen, placed);
+                    start.is_ok_and(|start| follows(&catalogue, start, &placed.path, setting))
+                })
+            })
+        }
+    })
+}
+
+/// Whether a path goes through a relation.
+fn follows(catalogue: &Catalogue, start: &str, path: &[String], relation: &Setting<'_>) -> bool {
+    let mut object = start;
+    for key in path {
+        if object == relation.within && key == relation.key {
+            return true;
+        }
+        match catalogue.link(object, key).map(|link| link.via) {
+            Ok(Via::Records { object: to, .. }) => object = to,
+            _ => return false,
+        }
+    }
+    false
+}

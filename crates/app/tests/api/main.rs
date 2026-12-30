@@ -43,3 +43,4 @@ mod upgrades;
 mod users;
 mod value_lists;
 mod web;
+mod widgets;

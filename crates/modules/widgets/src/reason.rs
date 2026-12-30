@@ -1,0 +1,85 @@
+use serde::Serialize;
+use ts_rs::TS;
+
+/// Why this module refuses something, besides [`crm_kernel::Reason`] and
+/// [`crm_guards::Reason`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+#[ts(export, rename = "WidgetsReason")]
+pub enum Reason {
+    /// Of a widget, a section, a tab or something placed.
+    ElementKeyFormat,
+    WidgetKeyTaken {
+        key: String,
+    },
+    UnknownComponent {
+        key: String,
+    },
+    UnknownWidget {
+        key: String,
+    },
+    /// The component has no such place.
+    UnknownPlace {
+        key: String,
+    },
+    /// This place needs something.
+    PlaceEmpty,
+    TooManyInPlace {
+        max: usize,
+    },
+    /// This kind of information does not go in this place.
+    UnsuitedInformation,
+    /// This calculation needs a number, or counts records.
+    UnsuitedCalculation,
+    /// Records cannot be put in this order.
+    UnsuitedOrder,
+    /// The component has no records in order, no steps, or opens nothing.
+    UnsuitedSetting,
+    StepsNeeded,
+    StepCount {
+        min: usize,
+        max: usize,
+    },
+
+    /// Everything here is related to the record of the screen.
+    PathNotFromCentral,
+    /// There is no record on this screen: tell where the path starts from.
+    PathStartNeeded,
+    PathTooLong {
+        max: usize,
+    },
+    /// The widget is about another type of record.
+    PathLeadsElsewhere,
+    /// The widget shows a single record, and this path leads to several.
+    SingleRecordNeeded,
+
+    TooManySectionLevels {
+        max: usize,
+    },
+    SectionInsideItself {
+        key: String,
+    },
+    /// Two elements of the screen have the same key.
+    ElementTwice {
+        key: String,
+    },
+    TooManyElements {
+        max: usize,
+    },
+    /// Either tabs, or something else.
+    TabsOrContent,
+    /// Another module supplies it to another screen, or nobody does.
+    UnknownSupplied {
+        key: String,
+    },
+    UnknownTab {
+        key: String,
+    },
+    UnknownStep {
+        key: String,
+    },
+    /// A guard is about the record of the screen, and there is none.
+    NoCentralRecord,
+    /// Someone else saved it meanwhile.
+    LayoutChanged,
+}

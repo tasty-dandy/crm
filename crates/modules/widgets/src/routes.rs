@@ -1,0 +1,220 @@
+use axum::Router;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::get;
+use crm_guards::Catalogue;
+use crm_kernel::culture::Labels;
+use crm_kernel::http::{Json, Path, Query};
+use crm_kernel::screens::ScreenType;
+use crm_kernel::{Context, Db, Error, Permission, Result};
+use crm_schemas::WRITE;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::component::Component;
+use crate::data::Data;
+use crate::model::{Layout, LayoutInput, WidgetDetail, WidgetInput};
+use crate::offer::ObjectView;
+use crate::page::Page;
+use crate::{layout, offer, page, store};
+
+pub fn routes(components: &'static [Component]) -> Router<Db> {
+    Router::new()
+        .route("/", get(list).post(create))
+        .route("/components", get(async move |_: Context| Json(components)))
+        .route("/objects", get(objects))
+        .route("/screens", get(screens))
+        .route(
+            "/screens/{screen}/layout",
+            get(read_layout).put(save_layout).delete(reset_layout),
+        )
+        .route("/screens/{screen}/page", get(read_page))
+        .route("/screens/{screen}/data/{key}", get(read_data))
+        .route("/{id}", get(detail).put(update).delete(delete))
+        .layer(axum::Extension(Components(components)))
+}
+
+#[derive(Clone, Copy)]
+struct Components(&'static [Component]);
+
+type Installed = axum::Extension<Components>;
+
+/// Every member can read them: what they see depends on them.
+async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<WidgetDetail>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let widgets = store::all(&mut tx).await?;
+    Ok(Json(store::details(&mut tx, widgets).await?))
+}
+
+async fn detail(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<WidgetDetail>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let widget = store::get(&mut tx, id).await?;
+    one(store::details(&mut tx, vec![widget]).await?)
+}
+
+fn one(details: Vec<WidgetDetail>) -> Result<Json<WidgetDetail>> {
+    details.into_iter().next().map(Json).ok_or(Error::NotFound)
+}
+
+async fn create(
+    State(db): State<Db>,
+    axum::Extension(Components(components)): Installed,
+    ctx: Context,
+    Json(input): Json<WidgetInput>,
+) -> Result<(StatusCode, Json<WidgetDetail>)> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let widget = store::create(&mut tx, components, input).await?;
+    let detail = one(store::details(&mut tx, vec![widget]).await?)?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, detail))
+}
+
+async fn update(
+    State(db): State<Db>,
+    axum::Extension(Components(components)): Installed,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<WidgetInput>,
+) -> Result<Json<WidgetDetail>> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let widget = store::update(&mut tx, components, id, input).await?;
+    let detail = one(store::details(&mut tx, vec![widget]).await?)?;
+    tx.commit().await?;
+    Ok(detail)
+}
+
+async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    store::delete(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What widgets can show, and the way from one to the other.
+async fn objects(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ObjectView>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let catalogue = Catalogue::load(&mut tx).await?;
+    Ok(Json(offer::views(&catalogue, &ctx)))
+}
+
+/// A screen that can be arranged.
+#[derive(Serialize, TS)]
+#[ts(export, rename = "ArrangedScreen")]
+struct ScreenView {
+    key: &'static str,
+    names: Labels,
+    /// Type of the record that it shows.
+    object: Option<&'static str>,
+    supplied: Vec<SuppliedView>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export, rename = "SuppliedWidget")]
+struct SuppliedView {
+    key: &'static str,
+    names: Labels,
+}
+
+async fn screens(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ScreenView>>> {
+    let tx = db.begin(&ctx, Permission::Member).await?;
+    let view = |ScreenType { screen, supplied }: &ScreenType| ScreenView {
+        key: screen.key,
+        names: screen.names.into(),
+        object: screen.object,
+        supplied: (supplied.iter())
+            .map(|one| SuppliedView {
+                key: one.key,
+                names: one.names.into(),
+            })
+            .collect(),
+    };
+    Ok(Json(tx.screens().iter().map(view).collect()))
+}
+
+async fn read_layout(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(screen): Path<String>,
+) -> Result<Json<Layout>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let screens = tx.screens();
+    let screen = layout::screen(&screens, &screen)?;
+    Ok(Json(layout::get(&mut tx, screen).await?))
+}
+
+async fn save_layout(
+    State(db): State<Db>,
+    axum::Extension(Components(components)): Installed,
+    ctx: Context,
+    Path(screen): Path<String>,
+    Json(input): Json<LayoutInput>,
+) -> Result<Json<Layout>> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let screens = tx.screens();
+    let screen = layout::screen(&screens, &screen)?;
+    let saved = layout::save(&mut tx, components, screen, input).await?;
+    tx.commit().await?;
+    Ok(Json(saved))
+}
+
+#[derive(Deserialize)]
+struct Known {
+    /// The one that was read.
+    version: String,
+}
+
+async fn reset_layout(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(screen): Path<String>,
+    Query(Known { version }): Query<Known>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let screens = tx.screens();
+    let screen = layout::screen(&screens, &screen)?;
+    layout::reset(&mut tx, screen, version).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Asked {
+    /// The one shown, if the screen shows one.
+    record: Option<Uuid>,
+    /// It is shown as it was at some time.
+    #[serde(default)]
+    past: bool,
+}
+
+async fn read_page(
+    State(db): State<Db>,
+    axum::Extension(Components(components)): Installed,
+    ctx: Context,
+    Path(screen): Path<String>,
+    Query(Asked { record, past }): Query<Asked>,
+) -> Result<Json<Page>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let screens = tx.screens();
+    let screen = layout::screen(&screens, &screen)?;
+    let page = page::of(&mut tx, &ctx, components, screen, record, past).await?;
+    Ok(Json(page))
+}
+
+async fn read_data(
+    State(db): State<Db>,
+    axum::Extension(Components(components)): Installed,
+    ctx: Context,
+    Path((screen, key)): Path<(String, String)>,
+    Query(Asked { record, .. }): Query<Asked>,
+) -> Result<Json<Data>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let screens = tx.screens();
+    let screen = layout::screen(&screens, &screen)?;
+    let data = page::data(&mut tx, &ctx, components, screen, &key, record).await?;
+    Ok(Json(data))
+}

@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { ContactPage } from "../../api/types/ContactPage.ts";
-import type { SectionProps } from "../../core/module.ts";
+import type { SuppliedProps } from "../../core/module.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Button, LoadFailure, Loading, Opener } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Avatar } from "../../ui/tiles.tsx";
 import { AddedLines } from "../records/Added.tsx";
 import { useSchemas } from "../schemas/queries.ts";
-import { readOf } from "../records/kind.ts";
 import { usePause, useRecordLock } from "../records/lock.tsx";
 import { useRecords } from "../records/queries.ts";
 import { LinkActions, LinkDialog } from "./ContactPage.tsx";
@@ -21,12 +20,7 @@ import { tableName } from "../../i18n/names.ts";
 const SHOWN = 10;
 
 /** The people of an account, shown on its page. */
-export function AccountContacts(props: SectionProps) {
-  const { can } = useTenant();
-  return can(readOf(CONTACTS)) ? <Contacts {...props} /> : null;
-}
-
-function Contacts({ id, name, frozen }: SectionProps) {
+export function AccountContacts({ id, name, frozen }: SuppliedProps) {
   const { tenant, path } = useTenant();
   const [open, setOpen] = useState<"add" | { link: LinkShown; removing: boolean } | null>(null);
   const query = new URLSearchParams({ account_id: id, limit: String(SHOWN) });

@@ -99,7 +99,7 @@ pub enum Place {
 
 impl Information {
     /// There can be several values.
-    fn several(&self) -> bool {
+    pub fn several(&self) -> bool {
         matches!(self.place, Place::Rows { .. })
     }
 
@@ -137,6 +137,7 @@ impl Information {
     }
 }
 
+/// The information that has this key.
 pub fn find<'a>(all: &'a [Information], key: &str) -> std::result::Result<&'a Information, Reason> {
     let mut all = all.iter();
     all.find(|information| information.key == key)
@@ -152,7 +153,7 @@ pub struct Link {
     pub key: &'static str,
     pub labels: Labels,
     /// One of what is there.
-    one: Labels,
+    pub one: Labels,
     pub many: bool,
     pub via: Via,
     /// Of what is there.
@@ -162,6 +163,8 @@ pub struct Link {
 #[derive(Clone, Copy, Debug)]
 pub enum Via {
     Records {
+        /// Type of what is there.
+        object: &'static str,
         table: &'static str,
         /// Needed to see them.
         read: Permission,
@@ -254,6 +257,15 @@ impl Catalogue {
         }
     }
 
+    pub fn records(&self) -> &[RecordType] {
+        &self.types
+    }
+
+    /// What a type of record leads to.
+    pub fn links(&self, object: &str) -> &[Link] {
+        self.links.get(object).map_or(&[], Vec::as_slice)
+    }
+
     pub fn record(&self, object: &str) -> std::result::Result<&RecordType, Reason> {
         let mut types = self.types.iter();
         let found = types.find(|record| record.object.name == object);
@@ -276,7 +288,7 @@ impl Catalogue {
     }
 
     pub fn link(&self, object: &str, key: &str) -> std::result::Result<&Link, Reason> {
-        let mut links = self.links.get(object).into_iter().flatten();
+        let mut links = self.links(object).iter();
         links
             .find(|link| link.key == key)
             .ok_or_else(|| Reason::UnknownRelation {
@@ -451,6 +463,7 @@ fn links(
             one: to.object.names.into(),
             many: relation.many,
             via: Via::Records {
+                object: to.object.name,
                 table: to.object.table,
                 read: read(to),
                 way: relation.way,

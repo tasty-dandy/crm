@@ -1,0 +1,236 @@
+use std::collections::HashMap;
+
+use crm_guards::{Catalogue, GUARD};
+use crm_kernel::culture;
+use crm_kernel::uses::{self, Setting, Usage};
+use crm_kernel::{Error, Result, TenantTx, events};
+use sqlx::AssertSqlSafe;
+use sqlx::types::Json;
+use uuid::Uuid;
+
+use crate::component::Component;
+use crate::model::{Definition, Plug, Steps, Widget, WidgetDetail, WidgetInput};
+use crate::offer::{self, Offer};
+use crate::{Reason, WIDGET, check, layout, objects};
+
+const COLUMNS: &str = "id, key, labels, component, object, definition";
+
+pub async fn all(tx: &mut TenantTx) -> Result<Vec<Widget>> {
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM widgets.widgets ORDER BY id"
+    )))
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+/// Those that have these keys, by key.
+pub async fn by_key(tx: &mut TenantTx, keys: &[String]) -> Result<HashMap<String, Widget>> {
+    if keys.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let widgets: Vec<Widget> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM widgets.widgets WHERE key = ANY ($1)"
+    )))
+    .bind(keys)
+    .fetch_all(tx.conn())
+    .await?;
+    let widgets = widgets.into_iter();
+    Ok(widgets.map(|widget| (widget.key.clone(), widget)).collect())
+}
+
+pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Widget> {
+    sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM widgets.widgets WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(Error::NotFound)
+}
+
+/// With the screens that have them.
+pub async fn details(tx: &mut TenantTx, widgets: Vec<Widget>) -> Result<Vec<WidgetDetail>> {
+    let layouts = layout::all(tx).await?;
+    let screens = tx.screens();
+    let detail = |widget: Widget| WidgetDetail {
+        used_by: layout::with_widget(&layouts, &screens, &widget.key),
+        widget,
+    };
+    Ok(widgets.into_iter().map(detail).collect())
+}
+
+fn setting(key: &str) -> Setting<'_> {
+    Setting {
+        kind: WIDGET,
+        within: "",
+        key,
+    }
+}
+
+/// What it shows, checked and cleaned up. What it relies on stays until the end of
+/// the transaction.
+async fn checked(
+    tx: &mut TenantTx,
+    components: &[Component],
+    input: WidgetInput,
+) -> Result<WidgetInput> {
+    uses::lock(tx).await?;
+    let language = culture::reference(tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    let component = check::find(components, &input.component)?;
+    let catalogue = Catalogue::load(tx).await?;
+    let record = catalogue.record(&input.object);
+    record.map_err(|reason| Error::invalid(reason).on("object"))?;
+    let offers = offer::of(&catalogue, &input.object);
+    let mut definition = input.definition;
+    check::definition(component, &offers, &mut definition, language)?;
+    crm_guards::check_all(tx, &input.object, &guards(&definition)).await?;
+    Ok(WidgetInput {
+        labels,
+        definition,
+        ..input
+    })
+}
+
+/// The guards that a widget has, with where they are.
+pub fn guards(definition: &Definition) -> Vec<(String, &str)> {
+    let mut guards = Vec::new();
+    if let Some(key) = &definition.guard {
+        guards.push(("definition.guard".to_owned(), key.as_str()));
+    }
+    if let Some(Steps::Guards { steps, .. }) = &definition.steps {
+        guards.extend(steps.iter().enumerate().map(|(i, step)| {
+            let path = format!("definition.steps.steps[{i}].guard");
+            (path, step.guard.as_str())
+        }));
+    }
+    guards
+}
+
+pub async fn create(
+    tx: &mut TenantTx,
+    components: &[Component],
+    input: WidgetInput,
+) -> Result<Widget> {
+    let input = checked(tx, components, input).await?;
+    if let Some(key) = &input.key {
+        if !crm_schemas::is_key(key) {
+            return Err(Error::invalid(Reason::ElementKeyFormat).on("key"));
+        }
+        if by_key(tx, std::slice::from_ref(key))
+            .await?
+            .contains_key(key)
+        {
+            let key = key.clone();
+            return Err(Error::conflict(Reason::WidgetKeyTaken { key }).on("key"));
+        }
+    }
+    let language = culture::reference(tx).await?.language();
+    let saved: Widget = sqlx::query_as(AssertSqlSafe(format!(
+        "INSERT INTO widgets.widgets (id, key, labels, component, object, definition)
+         VALUES ($1, COALESCE($2, widgets.new_key($3)), $4, $5, $6, $7) RETURNING {COLUMNS}"
+    )))
+    .bind(Uuid::now_v7())
+    .bind(&input.key)
+    .bind(input.labels.get(language))
+    .bind(Json(&input.labels))
+    .bind(&input.component)
+    .bind(&input.object)
+    .bind(Json(&input.definition))
+    .fetch_one(tx.conn())
+    .await?;
+    events::record(tx, objects::WIDGET_CREATED, saved.id).await?;
+    Ok(saved)
+}
+
+/// The screens that have it change too: they are checked again. Its key stays.
+pub async fn update(
+    tx: &mut TenantTx,
+    components: &[Component],
+    id: Uuid,
+    input: WidgetInput,
+) -> Result<Widget> {
+    let input = checked(tx, components, input).await?;
+    get(tx, id).await?;
+    let saved: Widget = sqlx::query_as(AssertSqlSafe(format!(
+        "UPDATE widgets.widgets SET labels = $2, component = $3, object = $4, definition = $5
+         WHERE id = $1 RETURNING {COLUMNS}"
+    )))
+    .bind(id)
+    .bind(Json(&input.labels))
+    .bind(&input.component)
+    .bind(&input.object)
+    .bind(Json(&input.definition))
+    .fetch_one(tx.conn())
+    .await?;
+    layout::check_with_widget(tx, components, &saved.key).await?;
+    events::record(tx, objects::WIDGET_UPDATED, id).await?;
+    Ok(saved)
+}
+
+pub async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<()> {
+    let widget = get(tx, id).await?;
+    uses::check_none(tx, setting(&widget.key)).await?;
+    sqlx::query("DELETE FROM widgets.widgets WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    events::record(tx, objects::WIDGET_DELETED, id).await
+}
+
+/// Kind of a property among the settings that others use.
+const PROPERTY: &str = "schema.field";
+
+/// The widgets that rely on a property or on a guard.
+pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
+    if !matches!(setting.kind, PROPERTY | GUARD) {
+        return Ok(Vec::new());
+    }
+    let widgets = all(tx).await?;
+    if widgets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let catalogue = Catalogue::load(tx).await?;
+    let mut offers: HashMap<&str, Vec<Offer>> = HashMap::new();
+    for widget in &widgets {
+        let of = || offer::of(&catalogue, &widget.object);
+        offers.entry(&widget.object).or_insert_with(of);
+    }
+    let relies = |widget: &&Widget| {
+        let definition = &widget.definition.0;
+        if setting.kind == GUARD {
+            return guards(definition)
+                .iter()
+                .any(|(_, key)| *key == setting.key);
+        }
+        information(definition).any(|key| {
+            let offer = offer::find(&offers[widget.object.as_str()], key).ok();
+            let property = offer.and_then(|offer| offer.property.as_ref());
+            property.is_some_and(|property| {
+                property.target == setting.within && property.key == setting.key
+            })
+        })
+    };
+    let usage = |widget: &Widget| Usage {
+        object: WIDGET,
+        id: widget.id,
+        labels: widget.labels.clone(),
+    };
+    Ok(widgets.iter().filter(relies).map(usage).collect())
+}
+
+/// Keys of all the information that a widget reads.
+fn information(definition: &Definition) -> impl Iterator<Item = &str> {
+    let plugged = definition.places.values().flatten();
+    let plugged = plugged.filter_map(|plug| match plug {
+        Plug::Information { key } => Some(key.as_str()),
+        Plug::Calculation { of, .. } => of.as_deref(),
+        Plug::Text { .. } => None,
+    });
+    let sorted = definition.sort.iter().map(|sort| sort.information.as_str());
+    let steps = definition.steps.iter().filter_map(|steps| match steps {
+        Steps::Choice { information } => Some(information.as_str()),
+        Steps::Guards { .. } => None,
+    });
+    plugged.chain(sorted).chain(steps)
+}

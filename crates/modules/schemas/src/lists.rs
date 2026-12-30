@@ -323,6 +323,26 @@ pub async fn value_keys(tx: &mut TenantTx) -> Result<HashMap<String, HashSet<Str
     Ok(keys)
 }
 
+/// A value of a list, for the modules that show them in order.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Listed {
+    pub key: String,
+    #[sqlx(json)]
+    pub labels: Labels,
+    pub archived: bool,
+}
+
+/// The values of a list without levels, in its order.
+pub async fn listed(tx: &mut TenantTx, list: &str) -> Result<Vec<Listed>> {
+    Ok(sqlx::query_as(
+        "SELECT key, labels, archived_at IS NOT NULL AS archived
+         FROM schemas.list_values WHERE list = $1 ORDER BY position, id",
+    )
+    .bind(list)
+    .fetch_all(tx.conn())
+    .await?)
+}
+
 /// The values of a list among the settings.
 fn values_of<'a>(state: &'a SettingsState, list: &str) -> Vec<&'a Value> {
     let values = state.get(VALUES).into_iter().flatten();

@@ -1,0 +1,89 @@
+//! Widgets: what each tenant puts on its screens, without any code.
+//!
+//! - A [`Component`] comes with the program: it draws something, and tells the
+//!   places where information goes. Nothing here knows any of them: a new one is
+//!   only added to the list given to [`Widgets`].
+//! - A widget is a setting: a component, a type of record, and what goes in each
+//!   place. It does not know where it is shown.
+//! - A layout is a setting too: the sections of a screen, and the widgets in them.
+//!   Each has the relations to follow from the record of the screen.
+//!
+//! A module only declares its screens ([`crm_kernel::screens`]). What is read comes
+//! from what the modules declare of their records, through the catalogue that the
+//! guards already use: nothing is declared twice, and nobody writes a query.
+//!
+//! What a person may not see never leaves, at any step of a path: see `path.rs`.
+
+mod check;
+mod component;
+mod data;
+mod layout;
+mod model;
+mod objects;
+mod offer;
+mod page;
+mod path;
+mod rail;
+mod reason;
+mod routes;
+mod store;
+
+use axum::Router;
+use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::uses::{Setting, Usage};
+use crm_kernel::{Db, Migration, Module, Result, SettingsTable, TenantTx};
+
+pub use component::{Accepted, Component, Place, Reading, STANDARD, Sorted};
+pub use reason::Reason;
+
+/// Kind of a widget among the settings that others use.
+pub const WIDGET: &str = "widget";
+
+const WIDGETS: &str = "widgets.widgets";
+const LAYOUTS: &str = "widgets.layouts";
+
+pub struct Widgets {
+    /// What widgets are made with, in the order shown to people.
+    pub components: &'static [Component],
+}
+
+impl Module for Widgets {
+    fn name(&self) -> &'static str {
+        "widgets"
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["schemas", "guards"]
+    }
+
+    fn migrations(&self) -> &'static [Migration] {
+        &[Migration {
+            version: 1,
+            sql: include_str!("../migrations/0001_widgets.sql"),
+        }]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
+    }
+
+    fn settings(&self) -> &'static [SettingsTable] {
+        const { &[SettingsTable::new(WIDGETS), SettingsTable::new(LAYOUTS)] }
+    }
+
+    fn uses<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(async move {
+            let mut uses = store::relying_on(tx, setting).await?;
+            uses.extend(layout::relying_on(tx, setting).await?);
+            Ok(uses)
+        })
+    }
+
+    fn routes(&self) -> Router<Db> {
+        routes::routes(self.components)
+    }
+}

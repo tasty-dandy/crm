@@ -13,6 +13,10 @@
 //!   for a setting of the kind [`GUARD`].
 //!
 //! Both answers come from the same SQL, so they always agree: see `query.rs`.
+//!
+//! What a module does with several guards at once goes through [`Conditions`]. The
+//! [`Catalogue`] tells what every type of record says and leads to: the widgets
+//! read it too, for nothing to be declared twice.
 
 mod check;
 mod information;
@@ -28,9 +32,10 @@ use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Db, Migration, Module, Permission, Result, SettingsTable, TenantTx};
 
+pub use information::{Catalogue, Information, Kind, Link, Place, Property, Via, find, read};
 pub use query::{Filter, Subject};
 pub use reason::Reason;
-pub use store::{check, filter, is_met};
+pub use store::{Conditions, check, check_all, filter, is_met};
 
 /// Kind of a guard among the settings that others use.
 pub const GUARD: &str = "guard";

@@ -12,6 +12,9 @@ import type { AnyRecord, RecordKind } from "./kind.ts";
 
 type Kind = RecordKind<string>;
 
+/** What the widgets show depends on any record: they are read again after each change. */
+export const WIDGETS = "widgets";
+
 /** `query` holds the filters and the page, as sent to the server. */
 export function useRecords<Page>(kind: Kind, query: string, enabled = true) {
   const { tenant, api } = useTenant();
@@ -79,6 +82,7 @@ export function useRecordChange<Input, Output>(
     mutationFn: change,
     onSuccess: () => {
       onSaved?.();
+      void queryClient.invalidateQueries({ queryKey: [tenant.id, WIDGETS] });
       return queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name] });
     },
     onDone,

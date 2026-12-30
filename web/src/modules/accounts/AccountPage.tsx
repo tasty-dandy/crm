@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
 import type { Status } from "../../api/types/Status.ts";
-import { useSections } from "../../core/module.ts";
+import { useSupplied } from "../../core/module.ts";
 import { Confetti } from "../../ui/art.tsx";
 import { Button, usePageTitle } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -20,6 +20,7 @@ import {
   type RecordProps,
   useRecordState,
 } from "../records/RecordPage.tsx";
+import { Screen } from "../widgets/Screen.tsx";
 import { Addresses } from "./Addresses.tsx";
 import { describe, ownWords } from "./changes.ts";
 import { GroupLink } from "./GroupLink.tsx";
@@ -42,7 +43,6 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   const member = useMemberNames();
   const industry = useIndustryNames().full;
   const addressType = useTypeNames(ADDRESS_TYPES);
-  const sections = useSections(ACCOUNTS.name);
   // What was just done here, and can be undone at once.
   const [statusBefore, setStatusBefore] = useState<Status | null>(null);
   const save = useSave<AccountInput>(ACCOUNTS, account.id);
@@ -57,6 +57,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   };
   const { frozen, locked } = state;
   const { labels } = ACCOUNTS;
+  const supplied = useSupplied({ id: account.id, name: account.name, frozen });
   const words = { schemas, fields: propertiesOf(ACCOUNTS, schemas), own: ownWords({ member, industry }) };
 
   function changeStatus(status: Status, undo = false) {
@@ -176,26 +177,31 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
         )}
       </section>
 
-      <div className="columns">
-        <div className="wide stack">
-          {/* Those of other blocks are only known as they are now. */}
-          {at === null &&
-            sections.map((Section, index) => (
-              <Section key={index} id={account.id} name={account.name} frozen={frozen} />
-            ))}
-          <RecordProperties kind={ACCOUNTS} record={account} schemas={schemas} />
-          <Addresses account={account} frozen={frozen} locked={locked} schemas={schemas} />
-          <OwnerCard label={labels.assigned_user_id} id={account.assigned_user_id} />
-        </div>
-        <div className="narrow">
-          <History
-            kind={ACCOUNTS}
-            id={account.id}
-            at={at}
-            describe={(event) => describe(event, words, { member, addressType, industry })}
-          />
-        </div>
-      </div>
+      <Screen
+        screen={ACCOUNTS.one}
+        record={account.id}
+        past={at !== null}
+        supplied={{
+          ...supplied,
+          "accounts.properties": (
+            <RecordProperties kind={ACCOUNTS} record={account} schemas={schemas} />
+          ),
+          "accounts.addresses": (
+            <Addresses account={account} frozen={frozen} locked={locked} schemas={schemas} />
+          ),
+          "accounts.owner": (
+            <OwnerCard label={labels.assigned_user_id} id={account.assigned_user_id} />
+          ),
+          "accounts.history": (
+            <History
+              kind={ACCOUNTS}
+              id={account.id}
+              at={at}
+              describe={(event) => describe(event, words, { member, addressType, industry })}
+            />
+          ),
+        }}
+      />
     </>
   );
 }

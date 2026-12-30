@@ -15,6 +15,7 @@ use crate::{
     http::Json,
     migrate,
     records::{self, RecordType, Relation},
+    screens::{self, Screen, ScreenType, Supplied},
     standard,
     structure::{self, Block, Structure},
     uses::{Setting, Usage},
@@ -73,6 +74,16 @@ pub trait Module: Send + Sync {
     /// of these records. The only place where they are told: whatever needs to
     /// follow one finds it here.
     fn relations(&self) -> &'static [Relation] {
+        &[]
+    }
+
+    /// Its screens that each tenant arranges.
+    fn screens(&self) -> &'static [Screen] {
+        &[]
+    }
+
+    /// The widgets that it supplies, for its screens or those of others.
+    fn supplied(&self) -> &'static [Supplied] {
         &[]
     }
 
@@ -212,6 +223,11 @@ pub enum RegistryError {
         relation: &'static str,
         why: &'static str,
     },
+    #[error("screen or supplied widget {key:?} {why}")]
+    InvalidScreen {
+        key: &'static str,
+        why: &'static str,
+    },
     #[error("listener {0:?} is not named after its module, or exists twice")]
     InvalidListener(&'static str),
     #[error("listener {listener:?} wants event {event:?}, that no module declares")]
@@ -266,6 +282,7 @@ pub struct Registry {
     catalogue: Catalogue,
     structure: structure::View,
     records: Arc<[RecordType]>,
+    screens: Arc<[ScreenType]>,
     listeners: Vec<Arc<dyn Listener>>,
     backups: PathBuf,
     connections: u32,
@@ -335,6 +352,7 @@ impl Registry {
             standard::check(module.as_ref())?;
         }
         let records = records::of(&modules)?;
+        let screens = screens::of(&modules, &records)?;
         let settings = Settings::new(modules.clone());
         if let Some(table) = settings.untold() {
             return Err(RegistryError::UntoldSettings(table));
@@ -366,6 +384,7 @@ impl Registry {
             catalogue,
             structure,
             records,
+            screens,
             listeners,
             backups: std::env::temp_dir().join("crm-backups"),
             connections: 50,
@@ -441,6 +460,7 @@ impl Registry {
             Content {
                 settings: Settings::new(self.modules.clone()),
                 records: self.records.clone(),
+                screens: self.screens.clone(),
                 listeners: self.listeners.clone(),
             },
         ))

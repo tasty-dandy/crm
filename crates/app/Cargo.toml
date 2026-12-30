@@ -15,6 +15,7 @@ crm-schemas.workspace = true
 crm-guards.workspace = true
 crm-accounts.workspace = true
 crm-contacts.workspace = true
+crm-widgets.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true

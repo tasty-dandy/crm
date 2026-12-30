@@ -3,6 +3,7 @@
 use crm_accounts::BASE;
 use crm_kernel::culture::Names;
 use crm_kernel::records::{Relation, Way};
+use crm_kernel::screens::Supplied;
 use crm_kernel::structure::{ObjectTable, PartLook, PartTable, Shown, Structure, Values};
 
 use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, READ, TABLE};
@@ -43,6 +44,17 @@ pub const RELATIONS: &[Relation] = &[
         },
     },
 ];
+
+/// On the page of an account.
+pub const SUPPLIED: &[Supplied] = &[Supplied {
+    key: "contacts.contacts",
+    names: TABLE.names,
+    screen: "account",
+    read: Some(crate::READ),
+    aside: false,
+    // Only known as they are now.
+    past: false,
+}];
 
 pub const STRUCTURE: Structure = Structure {
     block: BASE,

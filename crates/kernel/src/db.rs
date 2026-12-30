@@ -18,6 +18,7 @@ use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
 use crate::module::is_reserved;
 use crate::records::RecordType;
+use crate::screens::ScreenType;
 use crate::structure::Block;
 use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, migrate};
 
@@ -61,6 +62,7 @@ struct Inner {
 pub(crate) struct Content {
     pub settings: Settings,
     pub records: Arc<[RecordType]>,
+    pub screens: Arc<[ScreenType]>,
     pub listeners: Vec<Arc<dyn Listener>>,
 }
 
@@ -615,6 +617,11 @@ impl TenantTx {
     /// them.
     pub fn records(&self) -> Arc<[RecordType]> {
         self.db.0.content.records.clone()
+    }
+
+    /// Every screen of the installed modules that a tenant arranges.
+    pub fn screens(&self) -> Arc<[ScreenType]> {
+        self.db.0.content.screens.clone()
     }
 
     pub(crate) fn settings(&self) -> Settings {

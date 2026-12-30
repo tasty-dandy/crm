@@ -8,6 +8,14 @@ const weekDay = perCulture(
   (of) => new Intl.DateTimeFormat(of, { weekday: "short", day: "numeric", month: "long" }),
 );
 const wholeDay = perCulture((of) => new Intl.DateTimeFormat(of, { dateStyle: "full" }));
+const monthAndYear = perCulture(
+  (of) => new Intl.DateTimeFormat(of, { month: "long", year: "numeric" }),
+);
+const durations = perCulture((of) => {
+  const format = (unit: string) =>
+    new Intl.NumberFormat(of, { style: "unit", unit, unitDisplay: "long" });
+  return { year: format("year"), month: format("month"), day: format("day") };
+});
 const lists = perCulture((of) => new Intl.ListFormat(of));
 
 /** « Aujourd'hui, 09:12 », « 23 décembre, 15:40 »… */
@@ -45,6 +53,25 @@ export function timeOf(iso: string): string {
 /** A calendar date, the same in every time zone. */
 export function calendarDate(date: string): string {
   return dayAndYear().format(localDay(date));
+}
+
+/** « 3 ans », « 5 mois » or « 12 jours » since a calendar date. `null` if it is to come. */
+export function elapsed(date: string, now = new Date()): string | null {
+  const start = localDay(date);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (start > today) return null;
+  const notYet = today.getDate() < start.getDate() ? 1 : 0;
+  const months =
+    (today.getFullYear() - start.getFullYear()) * 12 + today.getMonth() - start.getMonth() - notYet;
+  const { year, month, day } = durations();
+  if (months >= 12) return year.format(Math.floor(months / 12));
+  if (months >= 1) return month.format(months);
+  return day.format(Math.round((today.getTime() - start.getTime()) / 86_400_000));
+}
+
+/** « mars 2023 ». */
+export function monthOf(date: string): string {
+  return monthAndYear().format(localDay(date));
 }
 
 /** « mer. 14 juillet », when the year is known. */

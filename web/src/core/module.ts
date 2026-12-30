@@ -1,4 +1,4 @@
-import { type ComponentType, createContext, useContext } from "react";
+import { type ComponentType, createContext, createElement, type ReactNode, useContext } from "react";
 import type { RouteObject } from "react-router";
 import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
 import type { IconName } from "../ui/Icon.tsx";
@@ -21,8 +21,8 @@ export interface ScreenModule {
   objects?: Record<string, ObjectLook>;
   /** The same ones, for the screens that tell changes, when their values need names to be loaded. */
   useObjects?: () => Record<string, ObjectLook>;
-  /** What it adds to the records of other blocks, by name of these records. */
-  sections?: Record<string, ComponentType<SectionProps>>;
+  /** The widgets that it supplies to the screens of other blocks, by key on the server. */
+  supplied?: Record<string, ComponentType<SuppliedProps>>;
 }
 
 export interface ObjectLook {
@@ -38,7 +38,7 @@ export interface ObjectLook {
   value?: (field: string, value: JsonValue) => string | undefined;
 }
 
-export interface SectionProps {
+export interface SuppliedProps {
   /** The record shown. */
   id: string;
   name: string;
@@ -65,7 +65,8 @@ export function useTellingModules(): ScreenModule[] {
   );
 }
 
-/** What the other blocks add to a type of record, which knows none of them. */
-export function useSections(name: string): ComponentType<SectionProps>[] {
-  return useContext(Modules).flatMap(({ sections }) => sections?.[name] ?? []);
+/** The widgets that the blocks supply, for a record whose page knows none of them. */
+export function useSupplied(props: SuppliedProps): Record<string, ReactNode> {
+  const supplied = useContext(Modules).flatMap((module) => Object.entries(module.supplied ?? {}));
+  return Object.fromEntries(supplied.map(([key, Widget]) => [key, createElement(Widget, props)]));
 }

@@ -9,6 +9,10 @@ use crate::events::{ListKey, ObjectType, link_of};
 use crate::structure::{ObjectTable, PartLook};
 use crate::{Module, RegistryError};
 
+/// Kind of a relation among the settings that others use: it is a part of the type
+/// of record that it starts from.
+pub const RELATION: &str = "relation";
+
 /// A way from each record of a type to others.
 #[derive(Debug)]
 pub struct Relation {
