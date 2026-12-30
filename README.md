@@ -580,9 +580,13 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 | Réglages | `deploy/komodo/dev.toml` | `deploy/komodo/uat.toml` |
 | Port sur le serveur | 8530 | 8540 |
 
-Un push sur une de ces branches suffit : GitHub construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer. Les bases se mettent à jour toutes seules.
+Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seules.
+
+- **dev** : GitHub prévient Komodo, et le serveur construit l'image lui-même (`docker-compose.build.yml`), sans passer par GitHub Actions. La première fois prend quelques minutes, puis seul ce qui a changé est recompilé (profil `quick` de `Cargo.toml`). Si elle ne se construit pas, la version en place continue de tourner. Le code est livré sans attendre la CI : un test rouge se corrige après.
+- **uat** : GitHub Actions construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer.
 
 - **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change.
+- **Webhook de dev** : dans GitHub, Settings › Webhooks. Adresse `https://<Komodo>/listener/github/stack/crm-dev/deploy`, type `application/json`, secret : la valeur de la variable Komodo `CRM_WEBHOOK_SECRET`, événement « push » seulement.
 - **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le faire dès la mise en ligne : le premier visiteur devient l'administrateur.
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
 - **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.
