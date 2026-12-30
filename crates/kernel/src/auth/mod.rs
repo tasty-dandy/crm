@@ -49,6 +49,7 @@ pub use operator::{
     NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,
     set_crm_administrator, set_slug,
 };
+pub use profiles::{Person, check_profile, own_profile, person};
 pub(crate) use profiles::{move_invitations, waiting_invitations};
 pub(crate) use providers::routes as provider_routes;
 pub(crate) use servers::{probe, sizes_by_server};
@@ -59,6 +60,7 @@ pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};
 pub(crate) use space::{Share, SpaceLevel, use_of};
 pub use space::{keep_measuring, measure_tenants};
+pub use tenant::{Identity, identity};
 pub(crate) use tenant_database::lock_names;
 
 use sha2::{Digest, Sha256};

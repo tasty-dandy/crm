@@ -31,6 +31,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "customise the properties of records",
   "schemas.create_modules": "create modules",
   "guards.write": "create and change guards",
+  "presets.write": "create and change presets",
   "accounts.read": "see accounts",
   "accounts.write": "edit accounts",
   "accounts.archive": "archive accounts",
@@ -338,4 +339,10 @@ export const reasons: ReasonTexts = {
   no_central_record: "This page shows no record: a guard has nothing to check here.",
   layout_changed: ({ by }) => `${by ?? "Someone"} changed this page in the meantime. Reload it.`,
   widget_changed: ({ by }) => `${by ?? "Someone"} changed a widget of this page in the meantime. Reload it.`,
+
+  preset_exists: ({ name }) => `The preset “${name}” already exists for this object.`,
+  unknown_preset_object: "This object cannot have presets.",
+  unknown_preset: "This preset no longer exists. Reload the page.",
+  unsuited_preset_source: "This source does not suit this field.",
+  several_default_presets: "Only one default preset for each object.",
 };

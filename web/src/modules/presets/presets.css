@@ -1,0 +1,12 @@
+.preset-field {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+/* Its way, then what it needs: beside if there is room. */
+.preset-fill {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}

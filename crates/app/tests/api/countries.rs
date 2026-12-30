@@ -91,7 +91,7 @@ async fn countries_have_public_holidays(pool: PgPool) {
         .filter(|country| country["has_holidays"] == true)
         .map(|country| country["iso2"].as_str().unwrap())
         .collect();
-    assert_eq!(known.len(), 111);
+    assert_eq!(known.len(), 110);
     // The link of each one leads to a calendar of the package.
     for iso2 in known {
         let path = format!("/reference/countries/{iso2}/holidays?year=2027");
@@ -113,15 +113,18 @@ async fn countries_have_public_holidays(pool: PgPool) {
     let french = holidays("FR", 2027).await;
     assert_eq!(on(&french, "2027-07-14")["name"], "Bastille Day");
     assert_eq!(on(&french, "2027-07-14")["regions"], json!([]));
-    assert_eq!(on(&french, "2027-12-26")["regions"], json!(["67", "68"]));
+    assert_eq!(
+        on(&french, "2027-12-26")["regions"],
+        json!(["57", "67", "68"])
+    );
     // A Saturday: the day off is the next Monday.
     let british = holidays("GB", 2026).await;
     assert_eq!(on(&british, "2026-12-26")["observed"], "2026-12-28");
     let spanish = holidays("ES", 2027).await;
     assert_eq!(on(&spanish, "2027-12-25")["names"]["es"], "Navidad");
 
-    // Without a calendar, unknown, and out of the years.
-    for iso2 in ["AQ", "ZZ"] {
+    // Without a calendar, no longer in the package, unknown, and out of the years.
+    for iso2 in ["AQ", "GQ", "ZZ"] {
         let path = format!("/reference/countries/{iso2}/holidays?year=2027");
         assert_eq!(anyone.status("GET", &path, Value::Null).await, 404);
     }

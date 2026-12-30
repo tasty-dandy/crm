@@ -23,6 +23,7 @@ use super::profiles::BuiltinProfile;
 use super::sight::{Scopes, Sight};
 use super::sign_up::Customer;
 use super::space::{self, TenantSpace};
+use super::tenant::{Identity, identity};
 use super::{
     Context, Permission, customer_admins, customers, external, handoff, hash_secret, new_secret,
     new_tenant, objects, password, servers, sign_up, site,
@@ -337,6 +338,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
         .await?;
     events::record(&mut tx, objects::USER_UPDATED, user.id).await?;
     let locks = environments::locks(&mut tx).await?;
+    let Identity { country, .. } = identity(&mut tx).await?;
     tx.commit().await?;
     let tenant = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT t.id, t.name, t.slug, {PRODUCTION} FROM system.tenants t WHERE t.id = $1"
@@ -344,17 +346,12 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     .bind(tenant_id)
     .fetch_one(db.system())
     .await?;
-    let country: Option<String> =
-        sqlx::query_scalar("SELECT country FROM system.tenants WHERE id = $1")
-            .bind(tenant_id)
-            .fetch_one(db.system())
-            .await?;
     let changes_settings = environments::may_change(db, |permission| {
         let given = &membership.permissions;
         membership.is_admin || given.iter().any(|name| name == permission.name())
     });
     Ok(TenantAccess {
-        country: country.unwrap_or_else(|| membership.culture.country().to_owned()),
+        country,
         tenant,
         owners_seen: sight.into_owners(),
         changes_settings,

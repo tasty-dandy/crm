@@ -32,6 +32,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "personnaliser les propriétés des fiches",
   "schemas.create_modules": "créer des modules",
   "guards.write": "créer et modifier les guards",
+  "presets.write": "créer et modifier les presets",
   "accounts.read": "voir les comptes",
   "accounts.write": "modifier les comptes",
   "accounts.archive": "archiver les comptes",
@@ -341,4 +342,10 @@ export const reasons: ReasonTexts = {
   no_central_record: "Cette page ne montre pas de fiche : un guard n'a rien à vérifier ici.",
   layout_changed: ({ by }) => `${by ?? "Quelqu'un"} a changé cette page entre-temps. Rechargez-la.`,
   widget_changed: ({ by }) => `${by ?? "Quelqu'un"} a changé un widget de cette page entre-temps. Rechargez-la.`,
+
+  preset_exists: ({ name }) => `Le preset « ${name} » existe déjà pour cet objet.`,
+  unknown_preset_object: "Cet objet ne peut pas avoir de preset.",
+  unknown_preset: "Ce preset n'existe plus. Rechargez la page.",
+  unsuited_preset_source: "Cette source ne convient pas à ce champ.",
+  several_default_presets: "Un seul preset par défaut pour chaque objet.",
 };

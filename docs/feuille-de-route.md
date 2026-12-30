@@ -38,7 +38,7 @@ EspoCRM relie des utilisateurs, des équipes et des rôles. Dolibarr utilise des
 | `users` | La personne : nom, e-mail (unique), mot de passe chiffré |
 | `accesses` | Les entreprises où elle peut entrer |
 | `members` | Son profil dans une entreprise, dans la base de celle-ci |
-| `profiles` | Ce qu'un membre reçoit en une fois : un rôle, une équipe s'il en a une, et d'autres facettes plus tard |
+| `profiles` | Ce qu'un membre reçoit en une fois : un rôle, une équipe s'il en a une, des presets, et d'autres facettes plus tard |
 | `teams` | Les équipes de l'entreprise |
 | `roles` | Les droits déclarés par les modules, par exemple : voir, modifier, archiver les sociétés |
 | `invitations` | Les accès proposés, pas encore acceptés |
@@ -51,6 +51,7 @@ Un comptable externe, par exemple, suit ainsi plusieurs entreprises avec un seul
 - Connexion par e-mail et mot de passe, ou avec un service externe (OpenID Connect). Chaque entreprise déclare les siens, et ils n'ouvrent que cette entreprise.
 - La personne et ses connexions sont communes à toutes les entreprises. Ces tables appartiennent donc au noyau, dans la base système.
 - Une personne est dans l'équipe de son profil. Un rôle dit, par type de fiche, s'il les montre toutes, celles de l'équipe, ou seulement les siennes.
+- Un preset donne des valeurs de départ à ce qu'on crée. Il se construit à côté des objets, et c'est le profil qui dit qui peut s'en servir et lequel s'applique d'office. Il ne remplit que les formulaires : l'API n'en applique aucun.
 - Les jetons d'API restent, pour les connexions entre logiciels.
 
 ## 3. Accounts, Contacts, Leads, Opportunités

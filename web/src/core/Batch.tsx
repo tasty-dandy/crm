@@ -88,8 +88,8 @@ function Line({ change, children }: { change: SettingChange; children: ReactNode
       const text = value === null ? undefined : look.value?.(field.key, value);
       const list = action === "added" ? field.after_title : field.before_title;
       if (text) details.push(text);
-      // The one that a value or a property is chosen from.
-      else if (field.key === "list" && list) details.push(titleText(list));
+      // The one that a value or a property is chosen from, or that a preset is for.
+      else if (["list", "profile_id"].includes(field.key) && list) details.push(titleText(list));
     }
   }
   return (

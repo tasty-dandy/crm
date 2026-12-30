@@ -8,7 +8,7 @@ import { named } from "../../i18n/names.ts";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
-import { activeOnly, draftsOf, type Values, valuesOf, valueText } from "../schemas/values.ts";
+import { activeOnly, type DraftObject, draftsOf, type Values, valuesOf, valueText } from "../schemas/values.ts";
 import { fieldsOf } from "./kind.ts";
 
 /** What is typed for these fields, at the end of a form. `target`: their table. */
@@ -19,20 +19,33 @@ export function useAdded(target: string, saved: Values = {}) {
   const [drafts, setDrafts] = useState(() => draftsOf(fields, saved, schemas));
   return {
     extended: () => valuesOf(fields, drafts, schemas),
-    inputs: (error: unknown) =>
-      fields.length > 0 && (
-        <Section>
-          <ExtendedInput
-            fields={fields}
-            drafts={drafts}
-            onChange={setDrafts}
-            schemas={schemas}
-            error={error}
-            path="extended"
-          />
-        </Section>
-      ),
+    inputs: (error: unknown) => (
+      <AddedInputs
+        fields={fields}
+        drafts={drafts}
+        onChange={setDrafts}
+        schemas={schemas}
+        error={error}
+      />
+    ),
   };
+}
+
+export function AddedInputs(props: {
+  fields: Field[];
+  drafts: DraftObject;
+  onChange: (drafts: DraftObject) => void;
+  schemas: ExtendedSchema[];
+  /** Answer of the server. */
+  error: unknown;
+}) {
+  return (
+    props.fields.length > 0 && (
+      <Section>
+        <ExtendedInput {...props} path="extended" />
+      </Section>
+    )
+  );
 }
 
 function Section({ children }: { children: React.ReactNode }) {

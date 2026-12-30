@@ -114,15 +114,7 @@ impl Definition {
                 return Err(unknown(&format!("extended.{key}")));
             }
         }
-        let mut checks = Checks {
-            held: HashSet::new(),
-            budget: Budget::new(MAX_TIME),
-        };
-        for field in self.active_fields() {
-            if let Some(value) = current.get(&field.key) {
-                self.hold(field, value, &mut checks);
-            }
-        }
+        let mut checks = self.checks(current);
         let mut result = Map::new();
         for field in self.active_fields() {
             let value = values.get(&field.key);
@@ -140,6 +132,52 @@ impl Definition {
             }
         }
         Ok(result)
+    }
+
+    /// Checks values that a record could have, as [`Definition::validate`] does,
+    /// without asking for the others. Groups are not accepted.
+    pub fn validate_some(
+        &self,
+        values: &Map<String, Value>,
+        current: &Map<String, Value>,
+    ) -> Result<Map<String, Value>> {
+        let mut checks = self.checks(current);
+        let mut result = Map::new();
+        for (key, value) in values {
+            let path = format!("extended.{key}");
+            let mut fields = self.active_fields();
+            let field = fields.find(|f| f.key == *key && f.field_type != FieldType::Object);
+            let field = field.ok_or_else(|| unknown(&path))?;
+            let nothing = match value {
+                Value::Null => true,
+                Value::String(text) => text.trim().is_empty(),
+                Value::Array(items) => items.is_empty(),
+                _ => false,
+            };
+            if nothing {
+                continue;
+            }
+            let value = match current.get(key) == Some(value) {
+                true => Some(value.clone()),
+                false => self.check(field, Some(value), &path, &mut checks)?,
+            };
+            result.extend(value.map(|value| (key.clone(), value)));
+        }
+        Ok(result)
+    }
+
+    /// Nothing is asked of the `current` values.
+    fn checks<'a>(&self, current: &'a Map<String, Value>) -> Checks<'a> {
+        let mut checks = Checks {
+            held: HashSet::new(),
+            budget: Budget::new(MAX_TIME),
+        };
+        for field in self.active_fields() {
+            if let Some(value) = current.get(&field.key) {
+                self.hold(field, value, &mut checks);
+            }
+        }
+        checks
     }
 
     fn hold<'a>(&self, field: &Field, value: &'a Value, checks: &mut Checks<'a>) {

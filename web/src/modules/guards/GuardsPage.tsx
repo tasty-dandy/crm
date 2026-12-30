@@ -336,7 +336,7 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
           else {
             // What was on the former type of record means nothing any more.
             if (name === "object") setObject(String(value));
-            if (name === "other") setOther(String(value) || null);
+            if (name === "other") setOther(value ? String(value) : null);
             setDraft(EMPTY);
           }
         }}
@@ -631,25 +631,30 @@ function Screen({
           <span>{texts.incomplete}</span>
         ),
     },
-    {
-      key: "try",
-      label: texts.tryOn(one),
-      group: "try",
-      type: "custom",
-      render: () =>
-        !can(type.read) ? (
-          <span>{texts.cannotSee}</span>
-        ) : (
-          <Trial
-            object={object}
-            label={texts.search(one)}
-            record={record}
-            onChoose={setRecord}
-            outcome={outcome}
-            error={asked && tried.error}
-          />
-        ),
-    },
+    // Without the other record, nothing can be tried: its group is not there either.
+    ...(other === null
+      ? [
+          {
+            key: "try",
+            label: texts.tryOn(one),
+            group: "try",
+            type: "custom",
+            render: () =>
+              !can(type.read) ? (
+                <span>{texts.cannotSee}</span>
+              ) : (
+                <Trial
+                  object={object}
+                  label={texts.search(one)}
+                  record={record}
+                  onChoose={setRecord}
+                  outcome={outcome}
+                  error={asked && tried.error}
+                />
+              ),
+          } satisfies Property,
+        ]
+      : []),
     ...(uses
       ? [
           {

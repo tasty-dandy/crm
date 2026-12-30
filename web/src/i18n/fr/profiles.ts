@@ -12,6 +12,7 @@ export default {
   team: "Équipe",
   teamHelp: "Celle des personnes qui ont ce profil. Les équipes se règlent dans « Équipes ».",
   noTeam: "Aucune équipe",
+  onlyPresets: "Ce profil est toujours là : seuls ses presets changent.",
   appliesTo: (count: number) =>
     count === 1
       ? "Vos changements s'appliqueront aussitôt à la personne qui a ce profil."

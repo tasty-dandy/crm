@@ -99,6 +99,35 @@ test("an administrator names conditions, and sees who meets them", async ({ page
   await expect(page.getByRole("heading", { name: "Aucun guard" })).toBeVisible();
 });
 
+test("a guard compares a record with another one", async ({ page, company }) => {
+  const claire = await company.admin();
+  await claire.account("Brasserie du Quai");
+  await claire.open(page, "objets/guards/nouveau");
+  await nameIt(page, "Même statut");
+  const other = page.getByLabel("Comparer avec une autre fiche");
+  const trial = page.getByRole("searchbox", { name: "Chercher : compte" });
+  await expect(trial).toBeVisible();
+  // Nothing can be tried without the other record, and it can be again.
+  for (const type of ["Compte", "Contact"]) {
+    await other.selectOption(type);
+    await expect(page.getByText("Ces conditions dépendent d'une autre fiche")).toBeVisible();
+    await expect(trial).toHaveCount(0);
+  }
+  await other.selectOption("Non");
+  await expect(trial).toBeVisible();
+
+  await other.selectOption("Compte");
+  await add(page, "Condition sur : compte");
+  await page.getByLabel("Information", { exact: true }).selectOption("Statut");
+  await page.getByLabel("Comparer à").selectOption("l'autre fiche");
+  await page.getByLabel("Information de l'autre fiche").selectOption("Statut");
+  await add(page, "Créer le guard");
+  await expect(page).toHaveURL(/guards\/[0-9a-f-]{36}$/);
+  await expect(page.getByText("Ces conditions dépendent d'une autre fiche")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Comparer à")).toHaveValue("other");
+});
+
 test("a linked table is reached, its countries by name", async ({ page, company }) => {
   const claire = await company.admin();
   await claire.open(page, "objets/guards/nouveau");

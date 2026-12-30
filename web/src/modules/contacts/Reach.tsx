@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import type { ExtendedReach } from "../../api/types/ExtendedReach.ts";
 import type { ReachInput } from "../../api/types/ReachInput.ts";
@@ -9,9 +10,11 @@ import { problemOf } from "../../i18n/messages.ts";
 import { Button, Dialog, ErrorNote, Opener, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
-import { AddedLines, isAboutAdded, useAdded } from "../records/Added.tsx";
+import { AddedInputs, AddedLines, isAboutAdded } from "../records/Added.tsx";
+import { useStart, WithPresets } from "../presets/useStart.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
+import { valuesOf } from "../schemas/values.ts";
 import { typeOptions, useTypeNames, useTypes } from "../schemas/typeLists.ts";
 import { type Channel, CHANNELS, EMAILS, PHONES } from "./channels.ts";
 import { CONTACTS } from "./kind.ts";
@@ -123,7 +126,19 @@ export function Reaches({
       {open?.reach && open.removing ? (
         <RemoveReach {...open} contactId={contact.id} reach={open.reach} onClose={close} />
       ) : (
-        open && <ReachForm {...open} contactId={contact.id} onClose={close} />
+        open && (
+          <WithPresets target={open.channel.table} parent={contact.id}>
+            {(presets) => (
+              <ReachForm
+                {...open}
+                contactId={contact.id}
+                presets={open.reach ? [] : presets}
+                schemas={schemas}
+                onClose={close}
+              />
+            )}
+          </WithPresets>
+        )
       )}
     </section>
   );
@@ -133,13 +148,24 @@ function ReachForm({
   contactId,
   channel,
   reach,
+  presets,
+  schemas,
   onClose,
-}: Open & { contactId: string; onClose: () => void }) {
+}: Open & {
+  contactId: string;
+  presets: AvailablePreset[];
+  schemas: ExtendedSchema[];
+  onClose: () => void;
+}) {
   const { api } = useTenant();
-  const [draft, setDraft] = useState({
-    kind: reach?.kind ?? "",
-    value: reach?.value ?? "",
+  const start = useStart({
+    target: channel.table,
+    schemas,
+    presets,
+    usual: { kind: reach?.kind ?? "", value: reach?.value ?? "" },
+    saved: reach?.extended,
   });
+  const { draft, set } = start;
   const types = typeOptions(useTypes(channel.types).data ?? [], reach?.kind);
   const kind = draft.kind || (types[0]?.value ?? "");
   const url = `/contacts/${contactId}/${channel.name}`;
@@ -148,7 +174,6 @@ function ReachForm({
     (input: ReachInput) => (reach ? api("PUT", `${url}/${reach.id}`, input) : api("POST", url, input)),
     onClose,
   );
-  const added = useAdded(channel.table, reach?.extended);
   const problems = {
     kind: problemOf(save.error, "kind"),
     value: problemOf(save.error, "value"),
@@ -161,13 +186,14 @@ function ReachForm({
         onSubmit={(event) => {
           event.preventDefault();
           if (save.isPending) return;
-          save.mutate({ kind, value: draft.value, extended: added.extended() });
+          save.mutate({ kind, value: draft.value, extended: valuesOf(start.properties, start.extended, schemas) });
         }}
       >
+        {start.choice}
         <Select
           label={t.common.type}
           value={kind}
-          onChange={(kind) => setDraft({ ...draft, kind })}
+          onChange={(kind) => set({ kind })}
           options={types}
           error={problems.kind}
         />
@@ -176,10 +202,16 @@ function ReachForm({
           type={channel.input}
           required
           value={draft.value}
-          onChange={(value) => setDraft({ ...draft, value })}
+          onChange={(value) => set({ value })}
           error={problems.value}
         />
-        {added.inputs(save.error)}
+        <AddedInputs
+          fields={start.properties}
+          drafts={start.extended}
+          onChange={start.setExtended}
+          schemas={schemas}
+          error={save.error}
+        />
         {!problems.kind && !problems.value && !isAboutAdded(save.error) && (
           <ErrorNote error={save.error} />
         )}

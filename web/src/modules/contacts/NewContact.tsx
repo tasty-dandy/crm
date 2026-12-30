@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
+import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ExtendedContact } from "../../api/types/ExtendedContact.ts";
 import type { NewContact as Body } from "../../api/types/NewContact.ts";
 import type { ListValueDetail } from "../../api/types/ListValueDetail.ts";
@@ -26,18 +27,21 @@ import type { Choice } from "../records/Picker.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { useIndustryNames } from "../accounts/industries.ts";
+import { useAvailable } from "../presets/queries.ts";
+import { presetsFor, useStart } from "../presets/useStart.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
-import { activeOnly, type DraftObject, valuesOf } from "../schemas/values.ts";
+import { activeOnly, valuesOf } from "../schemas/values.ts";
 import { typeOptions, useTypes } from "../schemas/typeLists.ts";
 import {
   type Channel,
   CHANNELS,
   EMAILS,
-  emptyRow,
-  filledRows,
+  isTyped,
+  newRow,
   PHONES,
   reachesOf,
+  type RowKind,
 } from "./channels.ts";
 import { ReachInputs } from "./ReachInputs.tsx";
 import { CONTACTS, jobTitleLabel, LINKS, NAMES } from "./kind.ts";
@@ -69,6 +73,7 @@ function Page({ account }: { account: Choice | null }) {
   const schemas = useSchemas();
   const emails = useTypes(EMAILS.types);
   const phones = useTypes(PHONES.types);
+  const presets = useAvailable();
   const read = [schemas, emails, phones];
   const error = read.map((query) => query.error).find(Boolean);
   const back = account ? path(`comptes/${account.id}`) : path("contacts");
@@ -79,10 +84,11 @@ function Page({ account }: { account: Choice | null }) {
         <IconTile icon={CONTACTS.icon} color={CONTACTS.color} size="large" />
         <h1>{t.contacts.list.create}</h1>
       </div>
-      {schemas.data && emails.data && phones.data ? (
+      {schemas.data && emails.data && phones.data && !presets.isPending ? (
         <Form
           schemas={schemas.data}
           types={{ emails: emails.data, phones: phones.data }}
+          presets={presets.data ?? []}
           from={account}
           back={back}
         />
@@ -98,45 +104,58 @@ function Page({ account }: { account: Choice | null }) {
   );
 }
 
-const EMPTY: Record<(typeof NAMES)[number], string> = { first_name: "", last_name: "" };
-
 type Types = Record<Channel["name"], ListValueDetail[]>;
 
 function Form({
   schemas,
   types,
+  presets,
   from,
   back,
 }: {
   schemas: ExtendedSchema[];
   types: Types;
+  presets: AvailablePreset[];
   from: Choice | null;
   back: string;
 }) {
   const { tenant, user, api, can, path } = useTenant();
-  const [draft, setDraft] = useState(EMPTY);
+  const start = useStart({
+    target: CONTACTS.name,
+    schemas,
+    presets: presetsFor(presets, CONTACTS.name),
+    usual: { first_name: "", last_name: "" },
+  });
+  const { draft, asked } = start;
   const [owner, setOwner] = useState(user.id);
   const owners = useOwnerOptions(CONTACTS, user.id);
+  // Like the other fields, their rows start the same while someone types.
+  const [rowKinds] = useState(() => {
+    const kindOf = ({ name, table }: Channel): RowKind => ({
+      type: typeOptions(types[name])[0]?.value ?? "",
+      presets: presetsFor(presets, table),
+      properties: activeOnly(fieldsOf(table, schemas)),
+      schemas,
+    });
+    return { emails: kindOf(EMAILS), phones: kindOf(PHONES) };
+  });
   const [reaches, setReaches] = useState(() => ({
-    emails: [emptyRow(typeOptions(types.emails)[0]?.value ?? "")],
-    phones: [emptyRow(typeOptions(types.phones)[0]?.value ?? "")],
+    emails: [newRow(rowKinds.emails)],
+    phones: [newRow(rowKinds.phones)],
   }));
   const [account, setAccount] = useState(from);
-  const [jobTitle, setJobTitle] = useState("");
-  const [extended, setExtended] = useState<DraftObject>({});
-  // The others are filled afterwards, on its page.
-  const requiredOf = (target: string) =>
-    activeOnly(fieldsOf(target, schemas)).filter((field) => field.required);
-  const required = requiredOf(CONTACTS.name);
-  const ofLink = requiredOf(LINKS);
-  const [link, setLink] = useState<DraftObject>({});
+  const link = useStart({
+    target: LINKS,
+    schemas,
+    presets: presetsFor(presets, LINKS),
+    usual: { job_title: "" },
+    label: `${t.presets.one} · ${tableName(LINKS)}`,
+  });
   const unsaved = useUnsavedChanges(
-    Object.values(draft).some(Boolean) ||
-      Object.values(reaches).some((rows) => filledRows(rows).length > 0) ||
-      account?.id !== from?.id ||
-      jobTitle !== "" ||
-      Object.keys(extended).length > 0 ||
-      Object.keys(link).length > 0,
+    start.typed ||
+      link.typed ||
+      CHANNELS.some(({ name }) => reaches[name].some((row) => isTyped(rowKinds[name], row))) ||
+      account?.id !== from?.id,
   );
   const create = useRecordChange(
     CONTACTS,
@@ -160,19 +179,20 @@ function Form({
             first_name: draft.first_name || null,
             last_name: draft.last_name,
             assigned_user_id: owner || null,
-            extended: valuesOf(required, extended, schemas),
+            extended: valuesOf(asked, start.extended, schemas),
           },
-          emails: reachesOf(reaches.emails, requiredOf(EMAILS.table), schemas),
-          phones: reachesOf(reaches.phones, requiredOf(PHONES.table), schemas),
+          emails: reachesOf(reaches.emails, rowKinds.emails),
+          phones: reachesOf(reaches.phones, rowKinds.phones),
           account: account && {
             account_id: account.id,
-            job_title: jobTitle || null,
-            extended: valuesOf(ofLink, link, schemas),
+            job_title: link.draft.job_title || null,
+            extended: valuesOf(link.asked, link.extended, schemas),
           },
         });
       }}
     >
       {locked && <RecordLockNote what={t.contacts.toCreate} />}
+      {start.choice}
       {NAMES.map((key) => (
         <TextInput
           key={key}
@@ -180,7 +200,7 @@ function Form({
           optional={!CONTACTS.required.includes(key)}
           required={CONTACTS.required.includes(key)}
           value={draft[key]}
-          onChange={(value) => setDraft({ ...draft, [key]: value })}
+          onChange={(value) => start.set({ [key]: value })}
           error={problemOf(create.error, key)}
         />
       ))}
@@ -200,8 +220,7 @@ function Form({
           rows={reaches[channel.name]}
           onChange={(rows) => setReaches({ ...reaches, [channel.name]: rows })}
           error={create.error}
-          fields={requiredOf(channel.table)}
-          schemas={schemas}
+          of={rowKinds[channel.name]}
         />
       ))}
       {can(readOf(ACCOUNTS)) && (
@@ -215,18 +234,19 @@ function Form({
       )}
       {account && (
         <>
+          {link.choice}
           <TextInput
             label={jobTitleLabel()}
             optional
             help={t.contacts.roleAt(account.name)}
-            value={jobTitle}
-            onChange={setJobTitle}
+            value={link.draft.job_title}
+            onChange={(job_title) => link.set({ job_title })}
             error={problemOf(create.error, "account.job_title")}
           />
           <ExtendedInput
-            fields={ofLink}
-            drafts={link}
-            onChange={setLink}
+            fields={link.asked}
+            drafts={link.extended}
+            onChange={link.setExtended}
             schemas={schemas}
             error={create.error}
             path="account.extended"
@@ -234,9 +254,9 @@ function Form({
         </>
       )}
       <ExtendedInput
-        fields={required}
-        drafts={extended}
-        onChange={setExtended}
+        fields={asked}
+        drafts={start.extended}
+        onChange={start.setExtended}
         schemas={schemas}
         error={create.error}
         path="extended"
@@ -245,11 +265,11 @@ function Form({
       <Refusal
         kind={CONTACTS}
         error={create.error}
-        fields={required}
+        fields={asked}
         parts={{
-          emails: { target: EMAILS.table, fields: requiredOf(EMAILS.table) },
-          phones: { target: PHONES.table, fields: requiredOf(PHONES.table) },
-          account: { target: LINKS, fields: ofLink },
+          emails: { target: EMAILS.table, fields: rowKinds.emails.properties },
+          phones: { target: PHONES.table, fields: rowKinds.phones.properties },
+          account: { target: LINKS, fields: link.asked },
         }}
       />
       <div className="row">

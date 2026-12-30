@@ -2,7 +2,8 @@ name: build-app
 
 on:
   push:
-    branches: [dev, main]
+    # Dev se construit sur son serveur : voir deploy/komodo/dev.toml.
+    branches: [main]
   workflow_dispatch: {}
 
 # Deux push rapprochés : sans file d'attente, le plus ancien pourrait finir en
@@ -28,7 +29,6 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - run: |
           case "$GITHUB_REF" in
-            refs/heads/dev) CHANNEL=dev ;;
             refs/heads/main) CHANNEL=uat ;;
             *) echo "::error::branche sans environnement : $GITHUB_REF"; exit 1 ;;
           esac
@@ -46,11 +46,11 @@ jobs:
       - run: .github/scripts/try_image.sh "$CHANNEL"
       - run: docker push "$IMAGE:sha-$GITHUB_SHA" && docker push "$IMAGE:$CHANNEL"
 
-  # Après la publication de l'image : un webhook GitHub sur le push partirait
-  # avant, et Komodo redéploierait l'image précédente.
+  # Après la publication de l'image : un webhook GitHub sur le push, comme pour
+  # dev, partirait avant, et Komodo redéploierait l'image précédente.
   notify-komodo:
     needs: build
-    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -59,5 +59,4 @@ jobs:
       - run: python3 .github/scripts/notify_komodo.py
         env:
           KOMODO_URL: ${{ secrets.KOMODO_URL }}
-          KOMODO_DEV_WEBHOOK_SECRET: ${{ secrets.KOMODO_DEV_WEBHOOK_SECRET }}
           KOMODO_UAT_WEBHOOK_SECRET: ${{ secrets.KOMODO_UAT_WEBHOOK_SECRET }}
