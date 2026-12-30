@@ -1,5 +1,5 @@
-# Installation sur un serveur : images publiées seulement. Les valeurs viennent
-# de deploy/komodo/. Pour développer, voir compose.dev.yaml.
+# Installation sur un serveur : images publiées seulement, sauf pour dev, qui
+# ajoute docker-compose.build.yml. Les valeurs viennent de deploy/komodo/. Pour développer, voir compose.dev.yaml.
 services:
   postgres:
     image: postgres:16

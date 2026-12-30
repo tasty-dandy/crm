@@ -11,7 +11,14 @@ description = "CRM modulaire multi-entreprises"
 server = "komodo1"
 repo = "tasty-dandy/crm"
 branch = "dev"
-file_paths = ["docker-compose.yml"]
+# Le serveur construit l'image lui-même, puis remplace les conteneurs. Si elle ne
+# se construit pas, la version en place continue de tourner.
+file_paths = ["docker-compose.yml", "docker-compose.build.yml"]
+run_build = true
+# Rien à télécharger : l'image n'existe que sur le serveur.
+auto_pull = false
+poll_for_updates = false
+auto_update = false
 environment = """
 IMAGE_TAG = dev
 APP_PORT = 8530
