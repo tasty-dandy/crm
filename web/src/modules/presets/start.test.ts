@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Field } from "../../api/types/Field.ts";
-import type { Preset } from "../../api/types/Preset.ts";
+import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import { filledBy, restarted, startWith, typedIn } from "./start.ts";
 
@@ -22,17 +22,18 @@ const property = (key: string, multiple = false): Field => ({
   column_name: null,
 });
 type Values = { [key: string]: JsonValue };
-const preset = (fields: Values, extended: Values = {}): Preset => ({
+const preset = (fields: Values, extended: Values = {}): AvailablePreset => ({
   id: "p",
   target: "accounts.addresses",
   labels: { fr: "p" },
   fields,
   extended,
+  is_default: false,
 });
 
 const properties = [property("door"), property("tags", true)];
 const usual = { fields: { city: "", country: "FR" }, extended: { door: "", tags: [] } };
-const start = (one: Preset | null) => startWith(usual, one, properties, []);
+const start = (one: AvailablePreset | null) => startWith(usual, one, properties, []);
 const spain = preset({ country: "ES", gone: "x" }, { door: "B", tags: ["a"], gone: "x" });
 const madrid = preset({ city: "Madrid", country: "ES" });
 

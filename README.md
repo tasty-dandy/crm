@@ -431,7 +431,7 @@ Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact
 | Appel | Effet |
 |---|---|
 | `GET /api/presets` | Les presets, avec les profils qui les ont (`profiles`). Ouvert à chaque membre |
-| `POST /api/presets` | Créer : `target` (le nom de la table dans les schémas, comme `accounts.addresses`), `labels`, `fields` et `extended`. Demande le droit `presets.write`, comme les deux suivants |
+| `POST /api/presets` | Créer : `target` (le nom de la table dans les schémas, comme `accounts.addresses`), `labels`, `fields` et `extended`. Ces deux-là peuvent être vides : on crée le preset, puis on ajoute ses champs. Demande le droit `presets.write`, comme les deux suivants |
 | `PUT /api/presets/{id}` | Modifier `labels`, `fields` et `extended`. L'objet ne change jamais |
 | `DELETE /api/presets/{id}` | Le supprimer. Les profils qui l'avaient ne l'ont plus |
 | `GET /api/presets/objects` | Ce qu'un preset peut remplir, par objet : les colonnes. Les champs de l'entreprise s'y ajoutent, lus dans les schémas |
@@ -439,6 +439,7 @@ Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact
 | `GET /api/presets/available` | Ceux que la personne peut choisir, d'après son profil. Aucun pour un jeton d'API |
 
 - **Un preset remplit un formulaire, il n'impose rien.** Les modules ne connaissent pas les presets : ils vérifient ce qu'ils reçoivent comme d'habitude, et l'API n'en applique aucun.
+- **Chaque champ dit comment il se remplit** : `{ "country": { "mode": "constant", "value": "FR" } }`. Seul `constant` existe. Un mode de plus s'ajoute à `Fill` (`crates/modules/presets/src/model.rs`) et à `MODES` côté écran. `available` donne toujours des valeurs déjà calculées : les formulaires ne connaissent pas les modes.
 - **Ce qui se remplit** vient de ce que chaque module déclare de ses tables (`crates/modules/presets/src/fillable.rs`). Ni une personne, ni une autre fiche, ni un champ de type objet.
 - **Changer de preset garde ce qui est saisi** : seuls les champs restés à leur valeur de départ changent (`web/src/modules/presets/start.ts`). Un preset ne s'applique jamais à ce qui existe déjà.
 - **Ce qu'un preset utilise** (champ ajouté, valeur d'une liste) s'archive, mais ne se supprime pas. Une valeur archivée n'est plus proposée, et revient si on la restaure.
@@ -564,6 +565,7 @@ Règles à respecter :
 - **Place à l'écran** : `FoldButton` cache une colonne avec un chevron, `Splitter` règle la largeur d'un panneau. Le navigateur s'en souvient.
 - **Noms à charger pour le journal** : `objects` montre les changements d'un objet. Quand ses valeurs ont besoin de noms venus du serveur, comme les conditions d'un guard, les donner dans `useObjects`.
 - **Écran rangé par l'entreprise** : `<Screen screen="…" record={id} />` montre son rangement. `supplied` donne le composant de chaque widget déclaré dans `supplied()`, par sa clé.
+- **Presets** : une table déclarée dans `TABLES` en a d'office, sans rien ajouter côté serveur. Son formulaire de création doit partir de `useStart` et montrer son `choice` au-dessus des champs ; pour des lignes répétées, `PresetChoice` dans chaque ligne. Le sélecteur apparaît dès qu'il y a un choix à faire. Ajouter ce formulaire à `FORMS` dans `web/e2e/presets.spec.ts` : un objet qui n'y est pas ne compile pas, et le test vérifie que son sélecteur marche.
 - **Propriétés personnalisées** : `ExtendedInput` et `ExtendedValues`, dans `modules/schemas`, les affichent pour n'importe quel module.
 
 Pendant le développement, `npm run dev` dans `web/` recharge les écrans à chaque modification, avec `cargo run -- serve` à côté.

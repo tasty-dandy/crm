@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Navigate, useLocation, useParams } from "react-router";
+import type { Field } from "../../api/types/Field.ts";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { PresetDetail } from "../../api/types/PresetDetail.ts";
 import type { PresetField } from "../../api/types/PresetField.ts";
@@ -10,7 +11,7 @@ import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import { isAboutNames, NameInputs } from "../../core/NameInputs.tsx";
 import { SettingsLockNote, useSettingsLock } from "../../core/SettingsLock.tsx";
 import { useTenant } from "../../core/tenant.ts";
-import { culture, t } from "../../i18n/index.ts";
+import { culture, languageOf, t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { named, ownName } from "../../i18n/names.ts";
 import { capital } from "../../i18n/words.ts";
@@ -37,9 +38,19 @@ import { Layout, objectsOf } from "../schemas/objects/Layout.tsx";
 import { scopeOf } from "../schemas/objects/model.ts";
 import { Choices, useData } from "../schemas/objects/ObjectsPage.tsx";
 import { type DraftObject, draftsOf, valuesOf } from "../schemas/values.ts";
-import { type Fillable, linesOf, optionsOf, propertiesIn } from "./fields.ts";
+import {
+  constants,
+  constantsIn,
+  type Fillable,
+  linesOf,
+  MODES,
+  optionsOf,
+  propertiesIn,
+} from "./fields.ts";
 import { useFillable, usePresetChange, usePresets } from "./queries.ts";
+import { propertyKey } from "./start.ts";
 import "../guards/guards.css";
+import "./presets.css";
 
 const PRESETS = "objets/presets";
 
@@ -146,7 +157,7 @@ function List({ presets, fillable }: Loaded) {
                     <strong>
                       <Opener to={path(`${PRESETS}/${preset.id}`)}>{named(preset.labels)}</Opener>
                     </strong>
-                    <span className="muted">{linesOf(preset, object, fillable).join(" · ")}</span>
+                    <span className="muted">{linesOf(preset, object, fillable).join(" · ") || texts.noFields}</span>
                   </span>
                   <span className="chip">{texts.profiles(preset.profiles.length)}</span>
                 </li>
@@ -188,6 +199,8 @@ export function EditPreset() {
 interface Draft {
   labels: Labels;
   target: string;
+  /** What it fills, in the order shown: `country`, `extended.headcount`. */
+  filled: string[];
   fields: Record<string, string>;
   extended: DraftObject;
 }
@@ -198,10 +211,12 @@ const typedText = (value: JsonValue) =>
 
 /** As the server wants it. */
 function valueFor({ kind }: PresetField, text: string): JsonValue {
+  if (!text.trim()) return null;
   if (kind === "boolean") return text === "true";
   return kind === "number" ? (readNumber(text) ?? text) : text;
 }
 
+/** A name and an object to make it, then the fields to fill on its own page. */
 function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail }) {
   const texts = t.presets;
   const { tenant, api, path } = useTenant();
@@ -209,12 +224,21 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
   const { objects, schemas } = fillable;
   const [draft, setDraft] = useState<Draft>(() => {
     const target = preset?.target ?? objects[0]!.target;
-    const fields = Object.entries(preset?.fields ?? {});
+    const fields = constantsIn(preset?.fields ?? {});
+    const extended = constantsIn(preset?.extended ?? {});
+    const columns = objects.find((one) => one.target === target)!.fields;
+    const properties = propertiesIn(target, fillable).filter(({ key }) => key in extended);
     return {
       labels: preset?.labels ?? {},
       target,
-      fields: Object.fromEntries(fields.map(([key, value]) => [key, typedText(value!)])),
-      extended: draftsOf(propertiesIn(target, fillable), preset?.extended ?? {}, schemas),
+      filled: [
+        ...columns.map(({ key }) => key).filter((key) => key in fields),
+        ...properties.map(({ key }) => propertyKey(key)),
+      ],
+      fields: Object.fromEntries(
+        Object.entries(fields).map(([key, value]) => [key, typedText(value!)]),
+      ),
+      extended: draftsOf(properties, extended, schemas),
     };
   });
   const [before] = useState(draft);
@@ -223,31 +247,47 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
   const properties = propertiesIn(draft.target, fillable);
   const unsaved = useUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before));
   const back = () => unsaved.leave(path(PRESETS), { replace: true });
+  const has = (key: string) => draft.filled.includes(key);
   const save = usePresetChange(
     () => {
-      const filled = object.fields.filter(({ key }) => draft.fields[key]?.trim());
+      if (!preset) {
+        const input: PresetInput = {
+          labels: draft.labels,
+          target: draft.target,
+          fields: {},
+          extended: {},
+        };
+        return api<PresetDetail>("POST", "/presets", input);
+      }
+      const columns = object.fields.filter(({ key }) => has(key));
+      const added = properties.filter(({ key }) => has(propertyKey(key)));
+      const typed = valuesOf(added, draft.extended, schemas);
       const update: PresetUpdate = {
         labels: draft.labels,
-        fields: Object.fromEntries(
-          filled.map((field) => [field.key, valueFor(field, draft.fields[field.key]!)]),
+        fields: constants(
+          Object.fromEntries(
+            columns.map((field) => [field.key, valueFor(field, draft.fields[field.key] ?? "")]),
+          ),
         ),
-        extended: valuesOf(properties, draft.extended, schemas),
+        // The server tells which ones have no value.
+        extended: constants(
+          Object.fromEntries(added.map(({ key }) => [key, typed[key] ?? null])),
+        ),
       };
-      const input: PresetInput = { ...update, target: draft.target };
-      return preset
-        ? api<PresetDetail>("PUT", `/presets/${preset.id}`, update)
-        : api<PresetDetail>("POST", "/presets", input);
+      return api<PresetDetail>("PUT", `/presets/${preset.id}`, update);
     },
-    { onSaved: unsaved.release, onDone: back },
+    {
+      onSaved: unsaved.release,
+      // Once made, on to its fields.
+      onDone: ({ id }) =>
+        preset ? back() : unsaved.leave(path(`${PRESETS}/${id}`), { replace: true }),
+    },
   );
   const form = useFocusOnRefusal(save.error);
   const { error } = save;
+  const pathOf = (key: string) => (key.startsWith("extended.") ? key : `fields.${key}`);
   const shownBelow =
-    isAboutNames(error, tenant) ||
-    object.fields.some(({ key }) => problemOf(error, `fields.${key}`)) ||
-    properties.some(({ key }) => problemOf(error, `extended.${key}`));
-  const setField = (key: string) => (value: string) =>
-    setDraft({ ...draft, fields: { ...draft.fields, [key]: value } });
+    isAboutNames(error, tenant) || draft.filled.some((key) => problemOf(error, pathOf(key)));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!locked && !save.isPending) save.mutate();
@@ -269,53 +309,27 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
           />
           <Select
             label={texts.object}
-            help={preset ? texts.objectFixed : undefined}
+            help={preset ? texts.objectFixed : texts.objectHelp}
             disabled={Boolean(preset)}
             value={draft.target}
-            onChange={(target) =>
-              setDraft({
-                ...draft,
-                target,
-                fields: {},
-                extended: draftsOf(propertiesIn(target, fillable), {}, schemas),
-              })
-            }
+            onChange={(target) => setDraft({ ...draft, target })}
             options={objects.map((one) => ({ value: one.target, label: nameOf(one) }))}
           />
-          <fieldset disabled={locked} className="stack tight">
-            <legend>
-              <strong>{texts.values}</strong>
-            </legend>
-            <p className="muted">{texts.valuesHelp}</p>
-            {object.fields.map((field) => {
-              const value = draft.fields[field.key] ?? "";
-              const common = {
-                label: ownName(field.names),
-                value,
-                onChange: setField(field.key),
-                error: problemOf(error, `fields.${field.key}`),
-              };
-              const options = optionsOf(field, value, fillable);
-              if (options) return <Select key={field.key} {...common} options={options} />;
-              return (
-                <TextInput
-                  key={field.key}
-                  {...common}
-                  autoComplete="off"
-                  {...(field.kind === "date" && { type: "date", max: "9999-12-31" })}
-                  {...(field.kind === "number" && { inputMode: "decimal" })}
-                />
-              );
-            })}
-            <ExtendedInput
-              fields={properties}
-              drafts={draft.extended}
-              onChange={(extended) => setDraft({ ...draft, extended })}
-              schemas={schemas}
+          {preset && (
+            <Fields
+              draft={draft}
+              onChange={(change) => {
+                setDraft({ ...draft, ...change });
+                // What was wrong may no longer be there.
+                if (error) save.reset();
+              }}
+              object={object}
+              properties={properties}
+              fillable={fillable}
+              locked={locked}
               error={error}
-              path="extended"
             />
-          </fieldset>
+          )}
           {!shownBelow && <ErrorNote error={error} />}
           <div className="row apart">
             <div className="row">
@@ -342,6 +356,129 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
         {unsaved.dialog}
       </section>
     </>
+  );
+}
+
+/** Those that it fills, each with the way to, and the others to add. */
+function Fields({
+  draft,
+  onChange,
+  object,
+  properties,
+  fillable,
+  locked,
+  error,
+}: {
+  draft: Draft;
+  onChange: (change: Partial<Draft>) => void;
+  object: PresetObject;
+  properties: Field[];
+  fillable: Fillable;
+  locked: boolean;
+  error: unknown;
+}) {
+  const texts = t.presets;
+  const { filled, fields, extended } = draft;
+  const all = [
+    ...object.fields.map((column) => ({
+      key: column.key,
+      name: ownName(column.names),
+      value: <ColumnValue {...{ column, fields, fillable, error, onChange }} />,
+    })),
+    ...properties.map((property) => ({
+      key: propertyKey(property.key),
+      name: named(property.labels),
+      value: (
+        <ExtendedInput
+          // Its name is above.
+          fields={[{ ...property, labels: { [languageOf(culture)]: texts.value }, required: true }]}
+          drafts={extended}
+          onChange={(extended) => onChange({ extended })}
+          schemas={fillable.schemas}
+          error={error}
+          path="extended"
+        />
+      ),
+    })),
+  ];
+  const left = all.filter(({ key }) => !filled.includes(key));
+  return (
+    <fieldset disabled={locked} className="stack tight">
+      <legend>
+        <strong>{texts.fields}</strong>
+      </legend>
+      <p className="muted">{texts.fieldsHelp}</p>
+      {filled.length === 0 && <p>{texts.noFields}</p>}
+      {filled.map((key) => {
+        const field = all.find((one) => one.key === key);
+        if (!field) return null;
+        return (
+          <fieldset key={key} className="preset-field" aria-label={field.name}>
+            <div className="row apart">
+              <strong>{field.name}</strong>
+              <Button
+                aria-label={t.common.removeThis(field.name)}
+                onClick={() => onChange({ filled: filled.filter((one) => one !== key) })}
+              >
+                {t.common.remove}
+              </Button>
+            </div>
+            <div className="preset-fill">
+              <Select
+                label={texts.mode}
+                value={MODES[0]!}
+                onChange={() => {}}
+                options={MODES.map((mode) => ({ value: mode, label: texts.modes[mode] }))}
+              />
+              {field.value}
+            </div>
+          </fieldset>
+        );
+      })}
+      {left.length > 0 && (
+        <Select
+          label={texts.addField}
+          value=""
+          onChange={(key) => key && onChange({ filled: [...filled, key] })}
+          options={[
+            { value: "", label: t.objects.choose },
+            ...left.map(({ key, name }) => ({ value: key, label: name })),
+          ]}
+        />
+      )}
+    </fieldset>
+  );
+}
+
+function ColumnValue({
+  column,
+  fields,
+  fillable,
+  error,
+  onChange,
+}: {
+  column: PresetField;
+  fields: Draft["fields"];
+  fillable: Fillable;
+  error: unknown;
+  onChange: (change: Partial<Draft>) => void;
+}) {
+  const value = fields[column.key] ?? "";
+  const common = {
+    label: t.presets.value,
+    value,
+    onChange: (value: string) => onChange({ fields: { ...fields, [column.key]: value } }),
+    error: problemOf(error, `fields.${column.key}`),
+  };
+  const options = optionsOf(column, value, fillable);
+  if (options) return <Select {...common} options={options} />;
+  return (
+    <TextInput
+      {...common}
+      autoComplete="off"
+      {...(column.kind === "date" && { type: "date", max: "9999-12-31" })}
+      {...(column.kind === "number" && { inputMode: "decimal" })}
+    />
   );
 }
 
