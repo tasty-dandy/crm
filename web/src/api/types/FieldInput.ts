@@ -2,6 +2,7 @@
 import type { FieldType } from "./FieldType";
 import type { Labels } from "./Labels";
 import type { ValueListInput } from "./ValueListInput";
+import type { JsonValue } from "./serde_json/JsonValue";
 
 export type FieldInput = { key: string, labels: Labels, type: FieldType, multiple: boolean, required: boolean, 
 /**
@@ -12,6 +13,14 @@ list?: string | null,
  * Or a new list, made with the field.
  */
 new_list?: ValueListInput | null, 
+/**
+ * Key of a norm, for a text.
+ */
+norm?: string | null, 
+/**
+ * For a number or a date.
+ */
+minimum?: JsonValue | null, maximum?: JsonValue | null, 
 /**
  * For an object. A new empty structure by default.
  */

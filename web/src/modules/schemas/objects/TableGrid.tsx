@@ -10,6 +10,7 @@ import {
   addedType,
   isMany,
   nativeFields,
+  ownerOf,
   schemaOf,
   type Scope,
   tableOf,
@@ -31,9 +32,7 @@ export function TableGrid({ table }: { table: StructureTable }) {
   const extendable = table.target !== null;
   const fieldLock = useFieldLock();
   const lock = extendable && fieldLock;
-  const owner = scope.structure.tables.find(
-    ({ kind, object }) => kind === "object" && object === table.object,
-  );
+  const owner = ownerOf(scope, table);
   const readOnly = { readOnly: true, type: "text" } as const;
   const properties: Property[] = [
     { key: "key", label: t.objects.key, group: "general", ...readOnly },

@@ -18,7 +18,7 @@ export function psql(url: string, sql: string): string {
 type Json = Record<string, unknown>;
 
 /** Someone who can sign in, and their access to the API. */
-class Person {
+export class Person {
   readonly company: Company;
   readonly email: string;
   readonly id: string;

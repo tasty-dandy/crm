@@ -25,5 +25,8 @@ export function keyFor(label: string, taken: string[]): string {
 /** The same for a list. */
 export const listKeyFor = (label: string, taken: string[]) => free(plain(label) || "list", taken);
 
+/** The same for a norm. */
+export const normKeyFor = (label: string, taken: string[]) => free(plain(label) || "norm", taken);
+
 /** The same for a value of a list, that the records will have. */
 export const valueKeyFor = (label: string, taken: string[]) => free(plain(label) || "value", taken);

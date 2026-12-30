@@ -12,7 +12,7 @@ use crate::model::{
     NewContact,
 };
 use crate::reach::{EMAILS, PHONES};
-use crate::{LINKS, Reason, TABLE, objects};
+use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, Reason, TABLE, objects};
 
 /// Columns of a [`Contact`]. Never `*`: tenants add columns to the table.
 const COLUMNS: &str = "id, first_name, last_name, assigned_user_id, version, created_at,
@@ -45,6 +45,8 @@ pub struct Filter {
     pub search: Option<String>,
     pub account_id: Option<Uuid>,
     pub assigned_user_id: Option<Uuid>,
+    /// Only those with a value that does not respect what this property asks.
+    pub off_rule: Option<Uuid>,
     pub archived: bool,
     pub limit: i64,
     pub offset: i64,
@@ -52,6 +54,14 @@ pub struct Filter {
 
 /// One page of contacts sorted by name, and the total number of matches.
 pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Contact>, i64)> {
+    let only: Option<Vec<Uuid>> = match filter.off_rule {
+        Some(field) => {
+            let tables = [TABLE, EMAIL_TABLE, PHONE_TABLE, LINKS];
+            let (found, _) = crm_schemas::off_rule(tx, &tables, field, filter.archived).await?;
+            Some(found.into_iter().collect())
+        }
+        None => None,
+    };
     const MATCHES: &str = r"FROM contacts.contacts c
          WHERE ($1::text IS NULL
                 OR strpos(lower(concat_ws(' ', first_name, last_name, first_name)), lower($1)) > 0
@@ -64,21 +74,24 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Contact>, i
            AND ($2::uuid IS NULL OR EXISTS (
                 SELECT FROM contacts.links l WHERE l.contact_id = c.id AND l.account_id = $2))
            AND (archived_at IS NOT NULL) = $3
-           AND ($4::uuid IS NULL OR assigned_user_id = $4)";
+           AND ($4::uuid IS NULL OR assigned_user_id = $4)
+           AND ($5::uuid[] IS NULL OR id = ANY ($5))";
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {MATCHES}")))
         .bind(&filter.search)
         .bind(filter.account_id)
         .bind(filter.archived)
         .bind(filter.assigned_user_id)
+        .bind(&only)
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {MATCHES} ORDER BY lower(last_name), lower(first_name), id LIMIT $5 OFFSET $6"
+        "SELECT {COLUMNS} {MATCHES} ORDER BY lower(last_name), lower(first_name), id LIMIT $6 OFFSET $7"
     )))
     .bind(&filter.search)
     .bind(filter.account_id)
     .bind(filter.archived)
     .bind(filter.assigned_user_id)
+    .bind(&only)
     .bind(filter.limit)
     .bind(filter.offset)
     .fetch_all(tx.conn())

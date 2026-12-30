@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { Control, Property, Texts, Value } from "./types.ts";
+import type { Choice, Control, Property, Texts, Value } from "./types.ts";
 
 interface Props {
   property: Property;
@@ -13,7 +13,7 @@ interface Props {
 /** A property: its name, then its value or the input that changes it. */
 export function Line({ property, value, onChange, error, texts, locale }: Props) {
   const id = useId();
-  const { label, help, type } = property;
+  const { label, help, status, type } = property;
   const entered = type === "custom" || !property.readOnly;
   const control: Control = {
     id,
@@ -52,6 +52,12 @@ export function Line({ property, value, onChange, error, texts, locale }: Props)
             {error}
           </p>
         )}
+        {/* Always there: a screen reader only tells what changes inside. */}
+        {"status" in property && (
+          <output htmlFor={id} className={`pg-status pg-status-${status?.tone}`}>
+            {status?.text}
+          </output>
+        )}
         {help && (
           <p id={`${id}-help`} className="pg-help">
             {help}
@@ -65,7 +71,8 @@ export function Line({ property, value, onChange, error, texts, locale }: Props)
 type Entered = Exclude<Property, { type: "custom" }>;
 
 function Shown({ property, text, id }: { property: Entered; text: string; id: string }) {
-  if (!property.onOpen) return <span>{text}</span>;
+  const code = property.type === "text" && property.code ? "pg-code" : undefined;
+  if (!property.onOpen) return <span className={code}>{text}</span>;
   return (
     <button
       type="button"
@@ -145,19 +152,40 @@ function Input({ property, value, onChange, control, texts }: InputProps) {
         }
       >
         {(value === null || !required) && <option value="">{texts.choose}</option>}
-        {choices.map((choice) => (
-          <option key={choice.value} value={choice.value}>
-            {choice.label}
-          </option>
-        ))}
+        {inGroups(choices).map(({ group, choices }) =>
+          group ? (
+            <optgroup key={choices[0]!.value} label={group}>
+              {choices.map(option)}
+            </optgroup>
+          ) : (
+            choices.map(option)
+          ),
+        )}
       </select>
+    );
+  }
+
+  const code = type === "text" && property.code;
+  const written = {
+    ...tied,
+    className: code ? "pg-input pg-code" : "pg-input",
+    ...(code && { spellCheck: false, autoCapitalize: "off", autoCorrect: "off" }),
+  };
+  if (type === "text" && property.multiline) {
+    return (
+      <textarea
+        {...written}
+        rows={3}
+        aria-required={required}
+        value={String(value ?? "")}
+        onChange={({ target }) => onChange(target.value === "" ? null : target.value)}
+      />
     );
   }
 
   return (
     <input
-      {...tied}
-      className="pg-input"
+      {...written}
       type={type}
       step={type === "number" ? "any" : undefined}
       aria-required={required}
@@ -168,4 +196,20 @@ function Input({ property, value, onChange, control, texts }: InputProps) {
       }
     />
   );
+}
+
+const option = ({ value, label }: Choice) => (
+  <option key={value} value={value}>
+    {label}
+  </option>
+);
+
+function inGroups(choices: Choice[]): { group: string | undefined; choices: Choice[] }[] {
+  const groups: { group: string | undefined; choices: Choice[] }[] = [];
+  for (const choice of choices) {
+    const last = groups.at(-1);
+    if (last && last.group === choice.group) last.choices.push(choice);
+    else groups.push({ group: choice.group, choices: [choice] });
+  }
+  return groups;
 }

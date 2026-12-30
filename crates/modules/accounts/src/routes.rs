@@ -36,6 +36,8 @@ struct ListQuery {
     assigned_user_id: Option<Uuid>,
     /// Also gives the accounts of the industries below it.
     industry: Option<String>,
+    /// Only those with a value that does not respect what this property asks.
+    off_rule: Option<Uuid>,
     /// `true` lists archived accounts instead of active ones.
     #[serde(default)]
     archived: bool,
@@ -69,6 +71,7 @@ async fn list(
         status: query.status,
         assigned_user_id: query.assigned_user_id,
         industry: query.industry,
+        off_rule: query.off_rule,
         archived: query.archived,
         limit,
         offset: query.offset,

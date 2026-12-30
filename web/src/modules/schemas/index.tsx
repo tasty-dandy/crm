@@ -33,7 +33,11 @@ export const schemas: ScreenModule = {
         return target ? tableName(target) : name;
       },
       value: (field, value) =>
-        field === "type" ? t.schemas.types[value as FieldType] : undefined,
+        field === "type"
+          ? t.schemas.types[value as FieldType]
+          : (field === "minimum" || field === "maximum") && value === "today"
+            ? t.norms.entryDay
+            : undefined,
     },
     list: { icon: "tree", color: "orange", path: () => "objets" },
     layout: {
@@ -43,6 +47,7 @@ export const schemas: ScreenModule = {
       value: (field, value) =>
         field === "places" ? t.objects.tables(Object.keys(value as object).length) : undefined,
     },
+    norm: { icon: "check", color: "orange", path: () => "objets" },
     list_value: { icon: "tree", color: "orange", path: () => "objets" },
   },
   routes: [

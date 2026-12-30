@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTenant } from "../../core/tenant.ts";
+import type { Norm } from "../../api/types/Norm.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
 import { useAction } from "../../api/useAction.ts";
-import { withLists } from "./schema.ts";
+import { extendedSchema } from "./schema.ts";
 
 /** Every schema of the tenant, archived ones included: old values use them. */
 export function useSchemas() {
@@ -12,12 +13,13 @@ export function useSchemas() {
   return useQuery({
     queryKey: [tenant.id, "schemas"],
     queryFn: async () => {
-      const [lists, active, archived] = await Promise.all([
+      const [lists, norms, active, archived] = await Promise.all([
         queryClient.fetchQuery(listsOf(tenant.id, api)),
+        queryClient.fetchQuery(normsOf(tenant.id, api)),
         api<SchemaDetail[]>("GET", "/schemas"),
         api<SchemaDetail[]>("GET", "/schemas?archived=true"),
       ]);
-      return [...active, ...archived].map((schema) => withLists(schema, lists));
+      return [...active, ...archived].map((schema) => extendedSchema(schema, lists, norms));
     },
   });
 }
@@ -31,6 +33,17 @@ const listsOf = (tenant: string, api: ReturnType<typeof useTenant>["api"]) => ({
 export function useLists() {
   const { tenant, api } = useTenant();
   return useQuery(listsOf(tenant.id, api));
+}
+
+const normsOf = (tenant: string, api: ReturnType<typeof useTenant>["api"]) => ({
+  queryKey: [tenant, "schemas", "norms"],
+  queryFn: () => api<Norm[]>("GET", "/schemas/norms"),
+});
+
+/** Every norm: those of the CRM, then those of the tenant. */
+export function useNorms() {
+  const { tenant, api } = useTenant();
+  return useQuery(normsOf(tenant.id, api));
 }
 
 /** Ids of the properties filled in at least one record. */

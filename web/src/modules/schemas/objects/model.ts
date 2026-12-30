@@ -101,17 +101,24 @@ export function scopeFor(scope: Scope, key: string): Scope {
   return list ? { ...scope, tables: [list], links: [], relations: [] } : scope;
 }
 
-/** A field with a list, and the table it belongs to, unless it is in a group that none has. */
-export interface ListUser {
+/** A field, and the table it belongs to, unless it is in a group that none has. */
+export interface FieldUser {
   field: Field;
   table: StructureTable | undefined;
 }
 
-/** All of them for a list, even archived or in a group. */
-export function listUsers(scope: Scope, list: string): ListUser[] {
+/** All those with a list, even archived or in a group. */
+export const listUsers = (scope: Scope, list: string) =>
+  fieldsWhere(scope, (field) => field.list === list);
+
+/** The same with a norm. */
+export const normUsers = (scope: Scope, norm: string) =>
+  fieldsWhere(scope, (field) => field.norm === norm);
+
+function fieldsWhere(scope: Scope, wanted: (field: Field) => boolean): FieldUser[] {
   const fields = scope.schemas.flatMap((schema) => schema.fields);
   return fields
-    .filter((field) => field.list === list)
+    .filter(wanted)
     .map((field) => ({
       field,
       table: scope.structure.tables.find(
@@ -119,6 +126,17 @@ export function listUsers(scope: Scope, list: string): ListUser[] {
       ),
     }));
 }
+
+/** « Comptes, Origine du contact », or the group of fields when no table has it. */
+export function userName(scope: Scope, { field, table }: FieldUser): string {
+  const group = scope.schemas.find(({ id }) => id === field.schema_id)!;
+  const name = `${table ? ownName(table.names) : group.name}, ${named(field.labels)}`;
+  return isArchived(scope, field) ? t.objects.archivedUser(name) : name;
+}
+
+/** The object that a table is a part of, or is itself. */
+export const ownerOf = ({ structure }: Scope, { object }: StructureTable) =>
+  structure.tables.find((table) => table.kind === "object" && table.object === object);
 
 /** The object where to see a list of the tenant: this one, unless only another uses it. */
 export function objectOf(scope: Scope, list: string): string {
@@ -278,8 +296,9 @@ export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: Diagra
 }
 
 /** What to highlight in the diagram, for what is in the grid. */
-export function selectionOf(scope: Scope, place: Place): Selection {
+export function selectionOf(scope: Scope, place: Place): Selection | null {
   if (place.kind === "link") return { kind: "link", link: place.link };
+  if (place.kind === "norm" || place.kind === "newNorm") return null;
   const own = tableOf(scope, place.table)!;
   const link = linkOf(scope, own);
   const table = link?.from ?? own.key;

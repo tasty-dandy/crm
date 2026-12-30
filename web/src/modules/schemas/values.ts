@@ -1,4 +1,5 @@
 import type { Field } from "../../api/types/Field.ts";
+import type { Norm } from "../../api/types/Norm.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { calendarDate } from "../../ui/format.ts";
@@ -58,6 +59,11 @@ export function draftsOf(fields: Field[], values: Values, schemas: ExtendedSchem
 export function listOf(field: Field, schemas: ExtendedSchema[]): ValueList | undefined {
   const schema = schemas.find(({ id }) => id === field.schema_id);
   return schema?.lists.find(({ key }) => key === field.list);
+}
+
+export function normOf(field: Field, schemas: ExtendedSchema[]): Norm | undefined {
+  const schema = schemas.find(({ id }) => id === field.schema_id);
+  return schema?.norms.find(({ key }) => key === field.norm);
 }
 
 /** Name of a value of the list, even if it was withdrawn since. */

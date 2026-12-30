@@ -2,10 +2,11 @@ use chrono::{DateTime, Utc};
 use crm_kernel::culture::{Labels, Language};
 use crm_kernel::{Error, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::Reason;
+use crate::{Reason, rules};
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
@@ -64,6 +65,12 @@ pub struct Field {
     pub required: bool,
     /// Key of the list whose values can be chosen.
     pub list: Option<String>,
+    /// Key of the norm that a text respects.
+    pub norm: Option<String>,
+    /// For a number, a number. For a date, `YYYY-MM-DD`, or `today` for the day
+    /// when it is typed.
+    pub minimum: Option<Value>,
+    pub maximum: Option<Value>,
     pub nested_schema_id: Option<Uuid>,
     pub position: i32,
     pub archived_at: Option<DateTime<Utc>>,
@@ -87,6 +94,14 @@ pub struct FieldInput {
     /// Or a new list, made with the field.
     #[ts(optional = nullable)]
     pub new_list: Option<ListInput>,
+    /// Key of a norm, for a text.
+    #[ts(optional = nullable)]
+    pub norm: Option<String>,
+    /// For a number or a date.
+    #[ts(optional = nullable)]
+    pub minimum: Option<Value>,
+    #[ts(optional = nullable)]
+    pub maximum: Option<Value>,
     /// For an object. A new empty structure by default.
     pub nested_schema_id: Option<Uuid>,
     /// Last by default.
@@ -136,6 +151,11 @@ impl FieldInput {
         if self.field_type != FieldType::Object && self.nested_schema_id.is_some() {
             return Err(Error::invalid(Reason::NestedOnlyInGroups).on("nested_schema_id"));
         }
+        if self.field_type != FieldType::Text && self.norm.is_some() {
+            return Err(Error::invalid(Reason::RuleMismatch).on("norm"));
+        }
+        rules::clean_limits(self.field_type, &mut self.minimum, &mut self.maximum)?;
+        rules::check_order(&self.minimum, &self.maximum)?;
         Ok(self)
     }
 }
@@ -150,5 +170,13 @@ pub struct FieldUpdate {
     /// Back to a single value only if no record has several.
     pub multiple: bool,
     pub required: bool,
+    /// Key of a norm, for a text.
+    #[ts(optional = nullable)]
+    pub norm: Option<String>,
+    /// For a number or a date.
+    #[ts(optional = nullable)]
+    pub minimum: Option<Value>,
+    #[ts(optional = nullable)]
+    pub maximum: Option<Value>,
     pub position: i32,
 }

@@ -10,6 +10,13 @@ export interface Arrival {
   added?: string;
   /** Asked from the list on the left: shows all the diagram again. */
   opening?: true;
+  /** A field that was not saved when a norm was made for it: where it is, and what was typed. */
+  typing?: {
+    place: Place;
+    draft: { norm: string | null };
+    /** Whether something would be lost without it. */
+    changed: boolean;
+  };
 }
 
 /** The object on the screen, for its grids. */

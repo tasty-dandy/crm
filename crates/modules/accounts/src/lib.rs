@@ -145,6 +145,7 @@ pub const TABLE: Table = Table {
         },
     ],
     name: "accounts.accounts",
+    object: "accounts.accounts",
     read: READ,
     owner: None,
 };
@@ -200,6 +201,7 @@ pub const ADDRESSES: Table = Table {
         },
     ],
     name: "accounts.addresses",
+    object: "accounts.accounts",
     read: READ,
     owner: Some(Column {
         key: "account_id",

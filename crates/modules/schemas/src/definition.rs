@@ -1,14 +1,17 @@
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
-use chrono::{Datelike, NaiveDate};
 use crm_kernel::{Error, Reason as Common, Result};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::rules::{self, Budget, Norm, Rule, When};
 use crate::{Field, FieldType, Reason, Schema};
 
 const MAX_TEXT: usize = 10_000;
 const MAX_ITEMS: usize = 1_000;
+/// Given to the norms for a whole record: they usually take a thousand times less.
+const MAX_TIME: Duration = Duration::from_millis(250);
 
 /// A schema with its fields and those of every schema nested in it.
 pub struct Definition {
@@ -18,10 +21,17 @@ pub struct Definition {
     /// Those of the lists used, by list then by key: whether each one is
     /// archived.
     values: HashMap<String, HashMap<String, bool>>,
+    /// Those that the fields respect, by key.
+    norms: HashMap<String, Norm>,
 }
 
-/// The values of lists that a record has already, by property.
-type Held<'a> = HashSet<(Uuid, &'a str)>;
+/// What goes with the checks of the values of a record.
+struct Checks<'a> {
+    /// The values that it has already, by property. Nothing is asked of them:
+    /// the value of a list may be archived since, and the norm may be new.
+    held: HashSet<(Uuid, &'a Value)>,
+    budget: Budget,
+}
 
 impl Definition {
     pub(crate) fn new(schema: Schema, all_fields: Vec<Field>) -> Self {
@@ -33,7 +43,20 @@ impl Definition {
             schema,
             fields,
             values: HashMap::new(),
+            norms: HashMap::new(),
         }
+    }
+
+    /// Keys of the norms used, at any depth.
+    pub(crate) fn norms(&self) -> Vec<String> {
+        let fields = self.fields.values().flatten();
+        let norms: HashSet<_> = fields.filter_map(|field| field.norm.clone()).collect();
+        norms.into_iter().collect()
+    }
+
+    pub(crate) fn set_norms(&mut self, norms: Vec<Norm>) {
+        let norms = norms.into_iter().map(|norm| (norm.key.clone(), norm));
+        self.norms.extend(norms);
     }
 
     /// Keys of the lists used, at any depth.
@@ -91,10 +114,13 @@ impl Definition {
                 return Err(unknown(&format!("extended.{key}")));
             }
         }
-        let mut held = Held::new();
+        let mut checks = Checks {
+            held: HashSet::new(),
+            budget: Budget::new(MAX_TIME),
+        };
         for field in self.active_fields() {
             if let Some(value) = current.get(&field.key) {
-                self.hold(field, value, &mut held);
+                self.hold(field, value, &mut checks);
             }
         }
         let mut result = Map::new();
@@ -102,7 +128,12 @@ impl Definition {
             let value = values.get(&field.key);
             let value = match value {
                 Some(value) if current.get(&field.key) == Some(value) => Some(value.clone()),
-                _ => self.check(field, value, &format!("extended.{}", field.key), &held)?,
+                _ => self.check(
+                    field,
+                    value,
+                    &format!("extended.{}", field.key),
+                    &mut checks,
+                )?,
             };
             if let Some(value) = value {
                 result.insert(field.key.clone(), value);
@@ -111,24 +142,23 @@ impl Definition {
         Ok(result)
     }
 
-    fn hold<'a>(&self, field: &Field, value: &'a Value, held: &mut Held<'a>) {
+    fn hold<'a>(&self, field: &Field, value: &'a Value, checks: &mut Checks<'a>) {
         match value {
             Value::Array(items) => {
                 for item in items {
-                    self.hold(field, item, held);
+                    self.hold(field, item, checks);
                 }
             }
             Value::Object(object) => {
                 for field in self.nested(field) {
                     if let Some(value) = object.get(&field.key) {
-                        self.hold(field, value, held);
+                        self.hold(field, value, checks);
                     }
                 }
             }
-            Value::String(key) if field.list.is_some() => {
-                held.insert((field.id, key));
+            _ => {
+                checks.held.insert((field.id, value));
             }
-            _ => {}
         }
     }
 
@@ -139,7 +169,7 @@ impl Definition {
         field: &Field,
         value: Option<&Value>,
         path: &str,
-        held: &Held,
+        checks: &mut Checks,
     ) -> Result<Option<Value>> {
         let checked = match value {
             None | Some(Value::Null) => None,
@@ -150,7 +180,7 @@ impl Definition {
                 let mut checked = Vec::with_capacity(items.len());
                 for (i, item) in items.iter().enumerate() {
                     let path = format!("{path}[{i}]");
-                    let item = self.check_one(field, item, &path, held)?;
+                    let item = self.check_one(field, item, &path, checks)?;
                     if field.field_type == FieldType::List
                         && item.as_ref().is_some_and(|item| checked.contains(item))
                     {
@@ -163,7 +193,7 @@ impl Definition {
             Some(_) if field.multiple => {
                 return Err(Error::invalid(Reason::ListExpected).on(path));
             }
-            Some(value) => self.check_one(field, value, path, held)?,
+            Some(value) => self.check_one(field, value, path, checks)?,
         };
         // Archived fields can still be found in nested structures.
         if checked.is_none() && field.required && field.archived_at.is_none() {
@@ -177,7 +207,28 @@ impl Definition {
         field: &Field,
         value: &Value,
         path: &str,
-        held: &Held,
+        checks: &mut Checks,
+    ) -> Result<Option<Value>> {
+        let checked = self.typed(field, value, path, checks)?;
+        let norm = field.norm.as_ref().and_then(|key| self.norms.get(key));
+        let Some((value, rule)) = checked.as_ref().zip(Rule::of(field, norm)) else {
+            return Ok(checked);
+        };
+        if checks.held.contains(&(field.id, value)) {
+            return Ok(checked);
+        }
+        let respected = rule.check(value, When::Typed, &mut checks.budget);
+        let respected = respected.map_err(|reason| Error::invalid(reason).on(path))?;
+        Ok(Some(respected))
+    }
+
+    /// Checks that a value is one of its type.
+    fn typed(
+        &self,
+        field: &Field,
+        value: &Value,
+        path: &str,
+        checks: &mut Checks,
     ) -> Result<Option<Value>> {
         let expected = |reason: Reason| Err(Error::invalid(reason).on(path));
         Ok(match (field.field_type, value) {
@@ -200,18 +251,16 @@ impl Definition {
             (FieldType::Number, _) => return expected(Reason::NumberExpected),
             (FieldType::Boolean, Value::Bool(_)) => Some(value.clone()),
             (FieldType::Boolean, _) => return expected(Reason::BooleanExpected),
-            (FieldType::Date, _) => match value.as_str().map(str::parse::<NaiveDate>) {
-                Some(Ok(date)) if (1..=9999).contains(&date.year()) => {
-                    Some(date.to_string().into())
-                }
-                _ => return expected(Reason::DateExpected),
+            (FieldType::Date, _) => match rules::date(value) {
+                Some(date) => Some(date.to_string().into()),
+                None => return expected(Reason::DateExpected),
             },
             (FieldType::List, _) => {
                 let key = value.as_str().unwrap_or_default();
                 let values = field.list.as_ref().and_then(|list| self.values.get(list));
                 match values.and_then(|values| values.get(key)) {
                     Some(false) => Some(value.clone()),
-                    Some(true) if held.contains(&(field.id, key)) => Some(value.clone()),
+                    Some(true) if checks.held.contains(&(field.id, value)) => Some(value.clone()),
                     Some(true) => return expected(Reason::ValueArchived),
                     None => return expected(Reason::UnknownValue),
                 }
@@ -227,7 +276,7 @@ impl Definition {
                 let mut result = Map::new();
                 for field in nested {
                     let path = format!("{path}.{}", field.key);
-                    if let Some(value) = self.check(field, object.get(&field.key), &path, held)? {
+                    if let Some(value) = self.check(field, object.get(&field.key), &path, checks)? {
                         result.insert(field.key.clone(), value);
                     }
                 }

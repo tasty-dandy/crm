@@ -105,6 +105,7 @@ pub const TABLE: Table = Table {
         },
     ],
     name: "contacts.contacts",
+    object: "contacts.contacts",
     read: READ,
     owner: None,
 };
@@ -132,6 +133,7 @@ pub const EMAIL_TABLE: Table = Table {
         },
     ],
     name: "contacts.emails",
+    object: "contacts.contacts",
     read: READ,
     owner: Some(Column {
         key: "contact_id",
@@ -160,6 +162,7 @@ pub const PHONE_TABLE: Table = Table {
         },
     ],
     name: "contacts.phones",
+    object: "contacts.contacts",
     read: READ,
     owner: Some(Column {
         key: "contact_id",
@@ -188,6 +191,7 @@ pub const LINKS: Table = Table {
         },
     ],
     name: "contacts.links",
+    object: "contacts.contacts",
     read: READ,
     owner: Some(Column {
         key: "contact_id",

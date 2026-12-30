@@ -19,13 +19,19 @@ impl Table {
     /// The properties of these records, if the tenant defined some. None of
     /// their columns goes away until the end of the transaction.
     pub async fn definition(&self, tx: &mut TenantTx) -> Result<Option<Definition>> {
+        self.hold(tx).await?;
+        store::for_target(tx, self.target).await
+    }
+
+    /// None of its columns goes away until the end of the transaction.
+    pub(crate) async fn hold(&self, tx: &mut TenantTx) -> Result<()> {
         sqlx::query(AssertSqlSafe(format!(
             "LOCK TABLE {} IN ACCESS SHARE MODE",
             self.name
         )))
         .execute(tx.conn())
         .await?;
-        store::for_target(tx, self.target).await
+        Ok(())
     }
 
     /// Values of the active properties of a record, by property key.

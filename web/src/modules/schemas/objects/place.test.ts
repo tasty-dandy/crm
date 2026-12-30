@@ -13,6 +13,8 @@ test("every place has its address", () => {
     { kind: "newValue", table: "accounts.industries", parent: null },
     { kind: "newValue", table: "accounts.industries", parent: "2" },
     { kind: "link", link: "accounts.accounts.industry" },
+    { kind: "norm", norm: "contract_number" },
+    { kind: "newNorm" },
   ];
   const paths = places.map((place) => pathTo("account", place));
   expect(new Set(paths).size).toBe(places.length);
@@ -25,7 +27,7 @@ test("the address of an object shows its table", () => {
 });
 
 test("other addresses lead nowhere", () => {
-  for (const rest of ["autre", "tables", "tables/a/champs", "tables/a/valeurs/1/x", "liaisons"]) {
+  for (const rest of ["autre", "tables", "tables/a/champs", "tables/a/valeurs/1/x", "liaisons", "normes", "normes/a/b", "nouvelle-norme/a"]) {
     expect(placeOf(rest, MAIN)).toBeNull();
   }
 });
