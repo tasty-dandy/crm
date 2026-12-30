@@ -1,4 +1,4 @@
-//! Profiles: what a member gets in one go. A role for now.
+//! Profiles: what a member gets in one go. A role, and maybe a team.
 
 use axum::Router;
 use axum::extract::State;
@@ -9,6 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::members::{check_admin_left, check_role, has_admin, lock_invitations, lock_members};
+use super::teams::check_team;
 use super::{Context, Permission, objects};
 use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
@@ -48,6 +49,7 @@ struct MemberProfile {
     id: Uuid,
     name: String,
     role_id: Uuid,
+    team_id: Option<Uuid>,
     /// Cannot be changed nor deleted.
     builtin: Option<BuiltinProfile>,
 }
@@ -58,12 +60,13 @@ struct MemberProfile {
 struct ProfileInput {
     name: String,
     role_id: Uuid,
+    team_id: Option<Uuid>,
 }
 
 async fn list_profiles(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<MemberProfile>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let profiles = sqlx::query_as(
-        "SELECT id, name, role_id, builtin FROM kernel.profiles
+        "SELECT id, name, role_id, team_id, builtin FROM kernel.profiles
          ORDER BY builtin NULLS LAST, lower(name), id",
     )
     .fetch_all(tx.conn())
@@ -79,13 +82,17 @@ async fn create_profile(
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     let name = required("name", input.name)?;
     check_role(&mut tx, input.role_id, "role_id").await?;
+    if let Some(team) = input.team_id {
+        check_team(&mut tx, team, "team_id").await?;
+    }
     let profile: MemberProfile = sqlx::query_as(
-        "INSERT INTO kernel.profiles (id, name, role_id) VALUES ($1, $2, $3)
-         RETURNING id, name, role_id, builtin",
+        "INSERT INTO kernel.profiles (id, name, role_id, team_id) VALUES ($1, $2, $3, $4)
+         RETURNING id, name, role_id, team_id, builtin",
     )
     .bind(Uuid::now_v7())
     .bind(name)
     .bind(input.role_id)
+    .bind(input.team_id)
     .fetch_one(tx.conn())
     .await
     .map_err(name_taken)?;
@@ -105,14 +112,19 @@ async fn update_profile(
     lock_members(&mut tx).await?;
     let name = required("name", input.name)?;
     check_role(&mut tx, input.role_id, "role_id").await?;
+    if let Some(team) = input.team_id {
+        check_team(&mut tx, team, "team_id").await?;
+    }
     let had_admin = has_admin(&mut tx).await?;
     let profile: MemberProfile = sqlx::query_as(
-        "UPDATE kernel.profiles SET name = $2, role_id = $3 WHERE id = $1 AND builtin IS NULL
-         RETURNING id, name, role_id, builtin",
+        "UPDATE kernel.profiles SET name = $2, role_id = $3, team_id = $4
+         WHERE id = $1 AND builtin IS NULL
+         RETURNING id, name, role_id, team_id, builtin",
     )
     .bind(id)
     .bind(name)
     .bind(input.role_id)
+    .bind(input.team_id)
     .fetch_optional(tx.conn())
     .await
     .map_err(name_taken)?

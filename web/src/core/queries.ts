@@ -9,6 +9,7 @@ import type { PendingInvitation } from "../api/types/PendingInvitation.ts";
 import type { Profile } from "../api/types/Profile.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
 import type { Role } from "../api/types/Role.ts";
+import type { Team } from "../api/types/Team.ts";
 import type { SetupState } from "../api/types/SetupState.ts";
 import type { SignInPage } from "../api/types/SignInPage.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
@@ -60,6 +61,14 @@ export function useProfiles() {
   return useQuery({
     queryKey: [tenant.id, "profiles"],
     queryFn: () => api<MemberProfile[]>("GET", "/profiles"),
+  });
+}
+
+export function useTeams() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "teams"],
+    queryFn: () => api<Team[]>("GET", "/teams"),
   });
 }
 

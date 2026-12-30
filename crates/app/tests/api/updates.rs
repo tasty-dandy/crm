@@ -341,6 +341,44 @@ async fn those_who_lose_their_profile_get_the_default_one(pool: PgPool) {
     assert_eq!(pending[0]["profile_id"], profiles[1]["id"], "{pending}");
 }
 
+#[sqlx::test(migrations = false)]
+async fn a_version_carries_the_teams(pool: PgPool) {
+    let db = db(&pool).await;
+    let norelia = norelia(&db).await;
+    let claire = &norelia.client;
+    let role = claire.ok("GET", "/roles", Value::Null).await[1]["id"].clone();
+    let input = |team: &Value| json!({ "name": "Ventes", "role_id": role, "team_id": team });
+    let old = claire.ok("POST", "/teams", json!({ "name": "Nord" })).await["id"].clone();
+    let sales = claire.ok("POST", "/profiles", input(&old)).await["id"].clone();
+    let copy = norelia.copy(norelia.input("Recette")).await;
+    let base = copy["version"]["number"].as_i64().unwrap();
+    let recette = norelia.within(&copy);
+    open(&recette).await;
+    // Another team takes the name of the one that goes away.
+    let path = format!("/teams/{}", old.as_str().unwrap());
+    recette.ok("DELETE", &path, Value::Null).await;
+    let new = recette
+        .ok("POST", "/teams", json!({ "name": "Nord" }))
+        .await["id"]
+        .clone();
+    let path = format!("/profiles/{}", sales.as_str().unwrap());
+    recette.ok("PUT", &path, input(&new)).await;
+    recette.ok("GET", BATCH, Value::Null).await;
+    recette
+        .ok("POST", CLOSE, json!({ "name": "Équipes" }))
+        .await;
+
+    let update = update_of(&copy);
+    let choices = json!({ "version": base + 1, "choices": {} });
+    claire.ok("POST", &update, choices).await;
+    let shown = ended(claire).await;
+    assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
+    let teams = claire.ok("GET", "/teams", Value::Null).await;
+    assert_eq!(teams, json!([{ "id": new, "name": "Nord" }]));
+    let profiles = claire.ok("GET", "/profiles", Value::Null).await;
+    assert_eq!(profiles[2]["team_id"], new);
+}
+
 /// What a profile gives changes with a version: someone must still be able to
 /// administer the company.
 #[sqlx::test(migrations = false)]

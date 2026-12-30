@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::access::{grant, has_access, withdraw};
 use super::profiles::{self, check_profile};
-use super::{Context, Permission, hash_secret, new_secret, objects, tenant};
+use super::{Context, Permission, hash_secret, new_secret, objects, teams, tenant};
 use crate::assignment::{self, Assigned, Assignment};
 use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
@@ -39,6 +39,7 @@ pub fn routes(permissions: Vec<Permission>, assignments: Vec<&'static Assignment
         .route("/roles", get(list_roles).post(create_role))
         .route("/roles/{id}", put(update_role).delete(delete_role))
         .merge(profiles::routes())
+        .merge(teams::routes())
         .route("/permissions", get(list_permissions))
         .route("/tenant", put(tenant::update))
         .route("/tenant/cultures", put(tenant::update_cultures))
