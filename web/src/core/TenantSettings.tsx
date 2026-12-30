@@ -85,6 +85,8 @@ function SettingsForm({
         accessQuery(tenant.id).queryKey,
         (access) => access && { ...access, ...kept, country: saved.country ?? access.country },
       );
+      // Such as the presets that copy its country.
+      void queryClient.invalidateQueries({ queryKey: [tenant.id] });
       queryClient.setQueryData(profileQuery.queryKey, (profile) =>
         profile && {
           ...profile,

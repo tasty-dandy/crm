@@ -22,7 +22,8 @@ const presets: Texts["presets"] = {
   addField: "Add a field",
   /** How a field is filled. */
   mode: "Filled with",
-  modes: { constant: "Constant" },
+  modes: { constant: "Constant", copy: "Copy from a source" },
+  source: "Source",
   value: "Value",
   profiles: (count) => (count ? plural(count, "profile", "profiles") : "No profile"),
   deletion: (count) =>

@@ -91,7 +91,7 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
         <RemoveAddress accountId={account.id} address={open.address} onClose={close} />
       ) : (
         open && (
-          <WithPresets target={ADDRESSES}>
+          <WithPresets target={ADDRESSES} parent={account.id}>
             {(presets) => (
               <AddressForm
                 accountId={account.id}

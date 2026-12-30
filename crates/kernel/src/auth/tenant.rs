@@ -6,10 +6,10 @@ use ts_rs::TS;
 
 use super::operator::slug_error;
 use super::{Context, Permission, objects};
-use crate::culture::Culture;
+use crate::culture::{self, Culture};
 use crate::http::Json;
 use crate::text::required;
-use crate::{Db, Error, Reason, Result, events};
+use crate::{Db, Error, Reason, Result, TenantTx, events};
 
 /// Sent, then given back as saved.
 #[derive(Serialize, Deserialize, sqlx::FromRow, TS)]
@@ -21,6 +21,28 @@ pub struct TenantSettings {
     /// empty as long as nobody chose one: that of its culture is then used.
     #[serde(default)]
     country: Option<String>,
+}
+
+/// What a tenant is, for what is filled with it.
+#[derive(Debug)]
+pub struct Identity {
+    pub name: String,
+    /// ISO2 code of its country of reference: the one chosen, or that of its
+    /// culture of reference.
+    pub country: String,
+}
+
+pub async fn identity(tx: &mut TenantTx) -> Result<Identity> {
+    let (name, country): (String, Option<String>) =
+        sqlx::query_as("SELECT name, country FROM system.tenants WHERE id = $1")
+            .bind(tx.tenant_id())
+            .fetch_one(&tx.system)
+            .await?;
+    let country = match country {
+        Some(country) => country,
+        None => culture::reference(tx).await?.country().to_owned(),
+    };
+    Ok(Identity { name, country })
 }
 
 fn refusal(error: sqlx::Error) -> Error {

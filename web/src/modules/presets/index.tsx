@@ -6,7 +6,7 @@ import { named, ownName } from "../../i18n/names.ts";
 import { capital } from "../../i18n/words.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
 import { isObject } from "../schemas/values.ts";
-import { constantsIn, fieldLines, propertyLines } from "./fields.ts";
+import { fieldLines, propertyLines } from "./fields.ts";
 import { useFillable } from "./queries.ts";
 
 /** They are a part of the screen of the objects, which only comes when it is shown. */
@@ -63,15 +63,13 @@ export const presets: ScreenModule = {
             const object = known.objects.find(({ fields }) =>
               keys.every((key) => fields.some((one) => one.key === key)),
             );
-            return object && fieldLines(object, constantsIn(value), known).join(", ");
+            return object && fieldLines(object, value, known).join(", ");
           }
           const schema = known.schemas.find(
             ({ target, fields }) =>
               target && keys.every((key) => fields.some((one) => one.key === key)),
           );
-          return schema?.target
-            ? propertyLines(schema.target, constantsIn(value), known).join(", ")
-            : undefined;
+          return schema?.target ? propertyLines(schema.target, value, known).join(", ") : undefined;
         },
       },
     };
