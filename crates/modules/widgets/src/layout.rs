@@ -287,7 +287,7 @@ pub async fn check_with_widget(
     components: &[Component],
     key: &str,
 ) -> Result<()> {
-    let screens = tx.screens();
+    let screens = tx.screens().await?;
     for saved in all(tx).await? {
         let Some(mut sections) = saved.sections() else {
             continue;
@@ -351,7 +351,7 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     if layouts.is_empty() {
         return Ok(Vec::new());
     }
-    let screens = tx.screens();
+    let screens = tx.screens().await?;
     Ok(match setting.kind {
         WIDGET => with_widget(&layouts, &screens, setting.key),
         GUARD => using(&layouts, &screens, |_, sections| {

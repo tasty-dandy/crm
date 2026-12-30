@@ -16,12 +16,11 @@ import { Icon, type IconName } from "../../ui/Icon.tsx";
 import { type Color, IconTile } from "../../ui/tiles.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import { useSchemas } from "../schemas/queries.ts";
-import { type AnyRecord, archiveOf, propertiesOf, type RecordKind } from "./kind.ts";
+import { type AnyRecord, archiveOf, propertiesOf, type RecordKind, titleOf } from "./kind.ts";
 import { RecordLockNote, usePause, useRecordLock } from "./lock.tsx";
 import { useArchive, useRecord } from "./queries.ts";
 import { Refusal } from "./Refusal.tsx";
 import { t } from "../../i18n/index.ts";
-import { tableName } from "../../i18n/names.ts";
 
 export interface RecordProps<Detail> {
   record: Detail;
@@ -49,7 +48,7 @@ export function RecordPage<Detail extends AnyRecord>({
   const unknown = error instanceof ApiError && (error.status === 404 || error.status === 400);
   return (
     <div className="stack">
-      <BackLink to={path(kind.path)}>{tableName(kind.name)}</BackLink>
+      <BackLink to={path(kind.path)}>{titleOf(kind)}</BackLink>
       {record.data && schemas.data ? (
         children({ record: record.data, at, schemas: schemas.data })
       ) : unknown ? (

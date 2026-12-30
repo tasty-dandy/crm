@@ -32,7 +32,7 @@ import { modules } from "./modules/index.ts";
 const tenantPages = {
   element: <TenantShell modules={modules} />,
   children: [
-    { index: true, element: <FirstPage modules={modules} /> },
+    { index: true, element: <FirstPage /> },
     ...modules.flatMap((module) => module.routes),
     { path: CHANGES_PAGE, element: <ChangesPage /> },
     {

@@ -12,7 +12,10 @@ import { tableName } from "../../i18n/names.ts";
  * need to know. `Key` are its own editable fields, which its properties extend.
  */
 export interface RecordKind<Key extends string> {
-  /** Its name on the server: `/api/<name>`, its table, and its properties. */
+  /**
+   * Its name on the server: `/api/<name>`, its table, and its properties. Of an object that
+   * the tenant made, only that of its events and of its permissions.
+   */
   name: string;
   /** Name of one record in the events and in what is sent. */
   one: string;
@@ -27,6 +30,16 @@ export interface RecordKind<Key extends string> {
   required: Key[];
   /** Those whose value means nothing to people. */
   opaque?: Key[];
+  /** Of an object that the tenant made. */
+  made?: {
+    /** After `/api/`, and name of a record in what is sent there. */
+    api: string;
+    body: string;
+    /** Its table, and its properties. */
+    table: string;
+    /** Several of them. */
+    title: string;
+  };
   readonly texts: {
     edit: string;
     /** « Pour modifier… », before saying whom to ask. */
@@ -68,13 +81,20 @@ export function fieldsOf(target: string, schemas: ExtendedSchema[]): Field[] {
 
 /** The same for a type of record. */
 export const propertiesOf = (kind: RecordKind<string>, schemas: ExtendedSchema[]) =>
-  fieldsOf(kind.name, schemas);
+  fieldsOf(targetOf(kind), schemas);
+
+/** Address of its records on the server, after `/api`. */
+export const apiOf = ({ name, made }: RecordKind<string>) => `/${made?.api ?? name}`;
+/** Name of its properties in the schemas. */
+export const targetOf = ({ name, made }: RecordKind<string>) => made?.table ?? name;
+/** Several of them, at the top of their list. */
+export const titleOf = ({ name, made }: RecordKind<string>) => made?.title ?? tableName(name);
 
 export const readOf = (kind: RecordKind<string>) => `${kind.name}.read`;
 export const writeOf = (kind: RecordKind<string>) => `${kind.name}.write`;
 export const archiveOf = (kind: RecordKind<string>) => `${kind.name}.archive`;
 
 export function menuItemOf(kind: RecordKind<string>): MenuItem {
-  const { name, path, icon, color } = kind;
-  return { path, label: tableName(name), icon, color, permission: readOf(kind) };
+  const { path, icon, color } = kind;
+  return { path, label: titleOf(kind), icon, color, permission: readOf(kind) };
 }

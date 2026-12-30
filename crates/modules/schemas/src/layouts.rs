@@ -16,7 +16,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::is_key;
-use crate::{Reason, WRITE, objects};
+use crate::{Reason, WRITE, objects, own};
 
 pub const LAYOUTS: &str = "schemas.layouts";
 
@@ -64,7 +64,7 @@ async fn arrange(
     Json(places): Json<Places>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    if !is_key(&object) {
+    if !own::is_object(&object) {
         return Err(Error::NotFound);
     }
     for (table, TablePlace { x, y }) in &places {

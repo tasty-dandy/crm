@@ -19,6 +19,7 @@ const roles: Texts["roles"] = {
   limits: { team: "fichas del equipo", own: "sus fichas" },
   scopeHelp:
     "«Las del equipo»: las fichas cuyo responsable está en el mismo equipo. El equipo viene del perfil. Sin equipo, cada uno solo ve sus propias fichas. Una ficha sin responsable solo la ven quienes las ven todas.",
+  newObjects: "Al principio, solo el administrador ve un objeto nuevo. Lo abre a los roles que elija.",
   everything: "todo",
   nothing: "Todavía no permite nada.",
   always: "Siempre presente",

@@ -21,7 +21,7 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { authorOf, differences, same } from "./changes.ts";
 import { draftOf, inputOf, isTouched, merge, type RecordDraft } from "./form.ts";
-import { type AnyRecord, propertiesOf, type RecordKind, type Words } from "./kind.ts";
+import { type AnyRecord, apiOf, propertiesOf, type RecordKind, type Words } from "./kind.ts";
 import { RecordLockNote, useRecordLock } from "./lock.tsx";
 import { useRecord, useSave } from "./queries.ts";
 import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
@@ -119,8 +119,8 @@ function Form<Key extends string, Detail extends AnyRecord>({
   const compare = useAction({
     mutationFn: async (): Promise<Conflict<Detail>> => {
       const [latest, history] = await Promise.all([
-        api<Detail>("GET", `/${kind.name}/${id}`),
-        api<Event[]>("GET", `/${kind.name}/${id}/history`),
+        api<Detail>("GET", `${apiOf(kind)}/${id}`),
+        api<Event[]>("GET", `${apiOf(kind)}/${id}/history`),
       ]);
       const since = Date.parse(base.updated_at);
       // Those that change its version.

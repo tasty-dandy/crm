@@ -52,7 +52,7 @@ pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Widget> {
 /// With the screens that have them.
 pub async fn details(tx: &mut TenantTx, widgets: Vec<Widget>) -> Result<Vec<WidgetDetail>> {
     let layouts = layout::all(tx).await?;
-    let screens = tx.screens();
+    let screens = tx.screens().await?;
     let detail = |widget: Widget| WidgetDetail {
         used_by: layout::with_widget(&layouts, &screens, &widget.key),
         widget,

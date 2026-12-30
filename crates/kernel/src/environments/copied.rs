@@ -39,6 +39,8 @@ impl CopiedTable {
 pub enum Mask {
     /// Left without a value.
     Empty(String),
+    /// A text made up, for a column that must have one.
+    Text(&'static str),
     /// Names made up. No first name stays so.
     Person {
         first_name: &'static str,

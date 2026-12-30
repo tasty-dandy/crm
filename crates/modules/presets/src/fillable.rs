@@ -56,13 +56,13 @@ impl Target {
 }
 
 /// Those of the installed modules, in the order of `tables`.
-pub fn all(records: &[RecordType], tables: &'static [Table]) -> Vec<Target> {
+pub fn all(records: &[RecordType], tables: &[&'static Table]) -> Vec<Target> {
     tables.iter().filter_map(|t| target(records, t)).collect()
 }
 
 /// The one with this name in the schemas.
-pub fn find(records: &[RecordType], tables: &'static [Table], name: &str) -> Option<Target> {
-    let table = tables.iter().find(|table| table.target == name)?;
+pub fn find(records: &[RecordType], tables: &[&'static Table], name: &str) -> Option<Target> {
+    let table = tables.iter().copied().find(|table| table.target == name)?;
     target(records, table)
 }
 

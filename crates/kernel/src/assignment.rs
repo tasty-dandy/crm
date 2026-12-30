@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::auth::is_active_member;
 use crate::culture::Names;
 use crate::events::{self, Column, EventType};
-use crate::{Error, Permission, Reason, Result, TenantTx};
+use crate::{Error, Permission, Reason, Result, TenantTx, own};
 
 /// The column that every object has for the person in charge.
 pub const IN_CHARGE: Column = Column {
@@ -65,6 +65,15 @@ pub struct Assignment {
     pub read: Permission,
 }
 
+/// Those of the modules, then those of the objects that the tenant made.
+pub(crate) async fn all(
+    tx: &mut TenantTx,
+    known: &[&'static Assignment],
+) -> Result<Vec<&'static Assignment>> {
+    let own = own::all(tx).await?.into_iter().map(|own| &own.assignment);
+    Ok(known.iter().copied().chain(own).collect())
+}
+
 /// How many records of a type someone is in charge of.
 #[derive(Serialize, TS)]
 #[ts(export)]
@@ -88,7 +97,8 @@ pub(crate) async fn count(
         ..
     } in assignments
     {
-        // These names come from the code of the modules.
+        // These names come from the code of the modules, or were checked: see
+        // `OwnObject`.
         let count: i64 = sqlx::query_scalar(AssertSqlSafe(format!(
             "SELECT count(*) FROM {table} WHERE {column} = $1"
         )))

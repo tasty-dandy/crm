@@ -125,6 +125,8 @@ function columnDifferences(
   ];
 }
 
+const tableOf = ({ name, made }: RecordKind<string>) => made?.table ?? `${name}.${name}`;
+
 /** What changed in the record itself or in its properties. */
 export function changedFields<Key extends string>(
   kind: RecordKind<Key>,
@@ -132,7 +134,7 @@ export function changedFields<Key extends string>(
   words: Words<Key>,
 ): Difference[] {
   return event.changes.flatMap((change: Change) => {
-    if (change.table_name !== `${kind.name}.${kind.name}`) return [];
+    if (change.table_name !== tableOf(kind)) return [];
     const before = (change.before ?? {}) as Values;
     const after = (change.after ?? {}) as Values;
     return [

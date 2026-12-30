@@ -13,6 +13,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
 | `crates/modules/presets` | Les presets : des valeurs de départ pour ce qu'on crée, données par le profil |
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
+| `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
@@ -358,6 +359,9 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `GET /api/schemas/modules` | Les modules créés par l'entreprise : `key`, `labels`, `descriptions`, `needs`. Ouvert à chaque membre |
 | `POST /api/schemas/modules` | En créer un, dans une copie dont un lot est ouvert. La clé vient du nom anglais et ne change plus. Demande « Créer des modules », comme la ligne suivante |
 | `PUT /api/schemas/modules/{clé}` | Changer son nom, sa description et les modules dont il a besoin. Un cercle est refusé (`module_circle`) |
+| `GET /api/schemas/objects` | Les objets créés par l'entreprise : `module`, `key`, `labels`, `plurals`. Ouvert à chaque membre |
+| `POST /api/schemas/modules/{module}/objects` | En créer un dans un module de l'entreprise : `{ "key": "deal", "labels": { "fr": "Opportunité" }, "plurals": { "fr": "Opportunités" } }`. Mêmes conditions que pour un module. La clé ne change plus. Refus : `object_key_taken`, `object_key_reserved`, `object_exists` |
+| `PUT /api/schemas/modules/{module}/objects/{clé}` | Changer ses noms. Ses champs s'ajoutent ensuite comme à un compte, avec la table `m_<module>.<clé>` |
 | `GET /api/schemas/layouts` | Où les tables des diagrammes ont été déplacées, par objet. La même place pour toute l'entreprise. Ouvert à chaque membre |
 | `PUT /api/schemas/layouts/{objet}` | Déplacer des tables : `{ "accounts.accounts": { "x": 40, "y": 0 } }`. Celles qui ne sont pas données ne bougent pas. Possible même quand les réglages sont verrouillés, et hors des versions : une copie démarre avec celle de sa source. Demande le droit sur les propriétés, comme tout remettre en place avec `DELETE` |
 
@@ -518,6 +522,30 @@ Le journal réunit la base de l'entreprise et ce que la base système garde sur 
 - **Dans l'ordre** : les évènements d'un même objet sont traités l'un après l'autre.
 - **En cas d'échec** : nouvel essai après 10 secondes, 1 minute, 5 minutes, 30 minutes, puis 2 heures. Ensuite, l'évènement est mis de côté. Seuls ceux du même objet attendent.
 - **Chaîne** : un évènement causé par le traitement d'un autre garde sa cause et la personne à l'origine. Après 20 évènements à la suite, la chaîne est mise de côté : deux traitements se répondent sans doute sans fin.
+
+## Les objets de l'entreprise
+
+Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'en sert aussitôt comme d'un compte, sans code.
+
+- **Une vraie table** : l'objet `deal` du module `sales` est la table `m_sales.deal`, avec son historique, au standard « Objet ». Ses champs sont de vraies colonnes. Il est créé comme un module : dans une copie, avec un lot ouvert, puis mis en production. Sa table y arrive vide.
+- **Ses noms techniques** : `m_sales:deal` pour son type d'objet, `m_sales:deal.read`, `.write` et `.archive` pour ses droits, `m_sales:deal.created`, `.updated`, `.archived` et `.restored` pour ses évènements.
+- **Qui le voit** : l'administrateur seul au départ. Il l'ouvre ensuite aux rôles de son choix, avec les mêmes portées que pour les comptes.
+- **Listes de valeurs** : un champ choisit parmi les listes de son module et celles des modules cochés dans « A besoin de », le module de base compris. Décocher un module dont une liste sert est refusé (`list_out_of_reach`).
+- **Guards, widgets, presets, journal, « qui reprend ? », copies** : rien à ajouter, ils lisent les objets de l'entreprise en cours. Une copie reçoit les 1 000 dernières fiches, avec un nom inventé, sans responsable ni texte libre.
+
+| Adresse | Rôle |
+|---|---|
+| `GET /api/records/{module}/{objet}` | La liste, comme celle des comptes. `sort` : `name`, `created_at` ou `updated_at`, avec `descending` |
+| `POST /api/records/{module}/{objet}` | Créer : `{ "name": "Refonte du site", "assigned_user_id": null, "extended": {} }` |
+| `GET` et `PUT /api/records/{module}/{objet}/{id}` | Lire, aussi à une date passée (`?at=`), et modifier avec la `version` lue |
+| `POST …/{id}/archive` et `…/{id}/restore` | Archiver, restaurer |
+| `GET …/{id}/history` | Son historique |
+
+Dans le code :
+
+- `crm_kernel::own` décrit un objet de l'entreprise (`OwnObject`). Ses noms viennent de clés vérifiées (`a-z`, `0-9`, `_`, 40 caractères au plus), jamais d'un texte tapé. Tout nom mis dans une requête est vérifié puis entre guillemets.
+- Un module qui parcourt les types d'objets doit y ajouter ceux de l'entreprise en cours, sinon il ne verra que ceux du programme.
+- `crates/modules/records` sert toutes ces fiches, et `web/src/modules/own` leurs écrans : ce sont ceux des comptes et des contacts (`modules/records`), pas une copie. `useTenantPart` d'un `ScreenModule` donne les menus et les objets propres à l'entreprise.
 
 ## Ajouter un module
 

@@ -122,7 +122,7 @@ struct SuppliedView {
 }
 
 async fn screens(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ScreenView>>> {
-    let tx = db.begin(&ctx, Permission::Member).await?;
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
     let view = |ScreenType { screen, supplied }: &ScreenType| ScreenView {
         key: screen.key,
         names: screen.names.into(),
@@ -134,7 +134,7 @@ async fn screens(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ScreenVi
             })
             .collect(),
     };
-    Ok(Json(tx.screens().iter().map(view).collect()))
+    Ok(Json(tx.screens().await?.iter().map(view).collect()))
 }
 
 async fn read_layout(
@@ -143,7 +143,7 @@ async fn read_layout(
     Path(screen): Path<String>,
 ) -> Result<Json<Layout>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    let screens = tx.screens();
+    let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
     Ok(Json(layout::get(&mut tx, screen).await?))
 }
@@ -156,7 +156,7 @@ async fn save_layout(
     Json(input): Json<LayoutInput>,
 ) -> Result<Json<Layout>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let screens = tx.screens();
+    let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
     let saved = layout::save(&mut tx, components, screen, input).await?;
     tx.commit().await?;
@@ -176,7 +176,7 @@ async fn reset_layout(
     Query(Known { version }): Query<Known>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let screens = tx.screens();
+    let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
     layout::reset(&mut tx, screen, version).await?;
     tx.commit().await?;
@@ -200,7 +200,7 @@ async fn read_page(
     Query(Asked { record, past }): Query<Asked>,
 ) -> Result<Json<Page>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    let screens = tx.screens();
+    let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
     let page = page::of(&mut tx, &ctx, components, screen, record, past).await?;
     Ok(Json(page))
@@ -214,7 +214,7 @@ async fn read_data(
     Query(Asked { record, .. }): Query<Asked>,
 ) -> Result<Json<Data>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    let screens = tx.screens();
+    let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
     let data = page::data(&mut tx, &ctx, components, screen, &key, record).await?;
     Ok(Json(data))
@@ -239,7 +239,7 @@ async fn preview(
         detail: error.to_string(),
     })?;
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let screens = tx.screens();
+    let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
     let data = page::preview(&mut tx, &ctx, components, screen, draft, record).await?;
     Ok(Json(data))

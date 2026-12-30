@@ -11,6 +11,7 @@ use crate::layouts::LAYOUTS;
 use crate::lists::{LISTS, OWN_FIELDS, VALUES, ValueEvents};
 use crate::modules::MODULES;
 use crate::norms::NORMS;
+use crate::own::OBJECTS as OWN_OBJECTS;
 
 crm_kernel::declare_events! { EVENTS:
     SCHEMA_CREATED = "schema.created", CREATED;
@@ -42,7 +43,7 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 6] = [MODULE, SCHEMA, LIST, VALUE, NORM, LAYOUT];
+pub static OBJECTS: [ObjectType; 7] = [MODULE, OBJECT, SCHEMA, LIST, VALUE, NORM, LAYOUT];
 
 crm_kernel::declare_events! { MODULE_EVENTS:
     MODULE_CREATED = "module.created", CREATED;
@@ -92,6 +93,44 @@ const MODULE: ObjectType = ObjectType {
     parts: &[],
     properties: None,
     events: MODULE_EVENTS,
+};
+
+crm_kernel::declare_events! { OBJECT_EVENTS:
+    OBJECT_CREATED = "object.created", CREATED;
+    OBJECT_UPDATED = "object.updated", RENAMED;
+}
+
+/// One that the tenant made in a module.
+const OBJECT: ObjectType = ObjectType {
+    name: "object",
+    names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
+    table: OWN_OBJECTS,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[("module", structure::MODULE)],
+    fields: &[
+        Column {
+            key: "module",
+            names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
+        },
+        Column {
+            key: "key",
+            names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+        },
+        Column {
+            key: "labels",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+        Column {
+            key: "plurals",
+            names: Names::new("Au pluriel", "Plural", "En plural", "Plural", "Al plurale"),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: OBJECT_EVENTS,
 };
 
 crm_kernel::declare_events! { LAYOUT_EVENTS:
@@ -198,7 +237,7 @@ const LIST: ObjectType = ObjectType {
     list: None,
     id: "id",
     title: &["labels"],
-    links: &[],
+    links: &[("own_module", structure::MODULE)],
     fields: &[
         Column {
             key: "key",
@@ -217,6 +256,10 @@ const LIST: ObjectType = ObjectType {
                 "Hierarchie",
                 "Gerarchia",
             ),
+        },
+        Column {
+            key: "own_module",
+            names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
         },
     ],
     archivable: false,

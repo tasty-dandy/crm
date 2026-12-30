@@ -147,7 +147,7 @@ fn fixed(key: &str, from: Names, labels: Names, kind: Kind, at: At) -> Source {
 /// All that can be copied into the rows of this table.
 pub fn all(
     records: &[RecordType],
-    tables: &'static [Table],
+    tables: &[&'static Table],
     properties: &Properties,
     target: &Target,
 ) -> Vec<Source> {
@@ -173,7 +173,7 @@ pub fn all(
         return found;
     };
     let mut add = |record: &RecordType, via: Option<(&str, &'static str)>, from: Vec<Labels>| {
-        let mut tables_of = tables.iter();
+        let mut tables_of = tables.iter().copied();
         let Some(table) = tables_of.find(|table| table.name == record.object.table) else {
             return;
         };
@@ -296,7 +296,7 @@ impl<'a> Reader<'a> {
         table: &'static Table,
         id: Option<Uuid>,
     ) -> Result<Option<Row>> {
-        let records = tx.records();
+        let records = tx.records().await?;
         let record = records.iter().find(|r| r.object.table == table.name);
         let record = record.filter(|record| self.ctx.allows(record.table.read));
         let (Some(id), Some(record)) = (id, record) else {

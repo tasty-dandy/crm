@@ -18,13 +18,13 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::lists::VALUES;
+use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType, Schema};
 use crate::table::Inner;
-use crate::{Table, lists, norms};
+use crate::{Table, lists, norms, own};
 
 const SCHEMAS: &str = "schemas.schemas";
-const FIELDS: &str = "schemas.fields";
+pub const FIELDS: &str = "schemas.fields";
 
 /// Longest name in PostgreSQL. All those made here are ASCII.
 const MAX_NAME: usize = 63;
@@ -37,7 +37,7 @@ pub struct Properties {
 }
 
 impl Properties {
-    fn of(state: &SettingsState) -> Self {
+    pub fn of(state: &SettingsState) -> Self {
         Self {
             schemas: read(state, SCHEMAS),
             fields: read(state, FIELDS),
@@ -368,7 +368,7 @@ struct Steps {
 
 /// The SQL statements that lead from the tables for some properties to those
 /// for others, values included.
-pub fn changes(tables: &[Table], before: &Properties, after: &Properties) -> Vec<String> {
+pub fn changes(tables: &[&Table], before: &Properties, after: &Properties) -> Vec<String> {
     let mut all = Vec::new();
     for table in tables {
         let mut steps = Steps::default();
@@ -409,9 +409,22 @@ pub fn changes(tables: &[Table], before: &Properties, after: &Properties) -> Vec
     all
 }
 
-/// The same from the settings of a version to those of another.
-pub fn restructure(tables: &[Table], before: &SettingsState, after: &SettingsState) -> Vec<String> {
-    changes(tables, &Properties::of(before), &Properties::of(after))
+/// The same from the settings of a version to those of another, with the tables
+/// of the objects that the tenant makes.
+pub fn restructure(
+    tables: &'static [Table],
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Vec<String> {
+    let tables = own::tables_in(tables, &[before, after]);
+    let mut all = own::made(before, after);
+    all.extend(changes(
+        &tables,
+        &Properties::of(before),
+        &Properties::of(after),
+    ));
+    all.extend(own::gone(before, after));
+    all
 }
 
 type Side<'a> = (&'a Properties, Option<Uuid>);
@@ -709,15 +722,21 @@ pub fn inner_tables(table: &Table, settings: &SettingsState) -> Vec<Inner> {
 }
 
 /// The properties that go away while records may have a value for them.
-pub fn removals(tables: &[Table], before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+pub fn removals(
+    tables: &'static [Table],
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Vec<Removal> {
+    // The records of an object that goes away do too, whatever they have.
+    let tables = own::tables_in(tables, &[after]);
     let (old, new) = (Properties::of(before), Properties::of(after));
     let rows = before.get(FIELDS).map_or(&[][..], Vec::as_slice);
-    let mut removals = Vec::new();
+    let mut removals = own::removals(before, after);
     for field in &old.fields {
         if new.field(field.id).is_some() {
             continue;
         }
-        let staying = |table: &&Table| {
+        let staying = |table: &&&Table| {
             // What is inside a group goes with it.
             let holders = new.holders(table).into_iter();
             let mut schemas = holders.map(|holder| holder.schema);
@@ -741,13 +760,13 @@ pub fn removals(tables: &[Table], before: &SettingsState, after: &SettingsState)
             None => removal,
         });
     }
-    removals.extend(values_gone(tables, (before, &old), (after, &new)));
+    removals.extend(values_gone(&tables, (before, &old), (after, &new)));
     removals
 }
 
 /// The values of lists that go away while records may have them.
 fn values_gone(
-    tables: &[Table],
+    tables: &[&Table],
     (before, old): (&SettingsState, &Properties),
     (after, new): (&SettingsState, &Properties),
 ) -> Vec<Removal> {
@@ -760,7 +779,7 @@ fn values_gone(
                 let places = properties.chosen(table, list).into_iter();
                 places.map(move |place| (table, place))
             };
-            tables.iter().flat_map(of).collect()
+            tables.iter().copied().flat_map(of).collect()
         };
         let (from, to) = (places(old), places(new));
         if from.is_empty() {
@@ -791,8 +810,8 @@ fn values_gone(
     removals
 }
 
-/// Gives the settings of a former version the form that the migrations 0005 and
-/// 0008 gave to the tables.
+/// Gives the settings of a former version the form that the migrations 0005,
+/// 0008 and 0011 gave to the tables.
 pub fn upgrade(state: &mut SettingsState) {
     for row in state.get_mut(FIELDS).into_iter().flatten() {
         let Some(field) = row.as_object_mut() else {
@@ -808,14 +827,20 @@ pub fn upgrade(state: &mut SettingsState) {
             field.entry(column).or_insert(Value::Null);
         }
     }
+    for row in state.get_mut(LISTS).into_iter().flatten() {
+        if let Some(list) = row.as_object_mut() {
+            list.entry("own_module").or_insert(Value::Null);
+        }
+    }
 }
 
 /// The properties that are to have a single value.
 pub fn corrections(
-    tables: &[Table],
+    tables: &'static [Table],
     before: &SettingsState,
     after: &SettingsState,
 ) -> Vec<Correction> {
+    let tables = own::tables_in(tables, &[after]);
     let (old, new) = (Properties::of(before), Properties::of(after));
     let single = |field: &&Field| {
         let after = new.field(field.id);

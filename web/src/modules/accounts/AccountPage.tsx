@@ -50,7 +50,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   };
   const { frozen, locked } = state;
   const { labels } = ACCOUNTS;
-  const supplied = useSupplied({ id: account.id, name: account.name, frozen });
+  const supplied = useSupplied({ object: ACCOUNTS.one, id: account.id, name: account.name, frozen });
 
   function changeStatus(status: Status, undo = false) {
     state.archiving.reset();

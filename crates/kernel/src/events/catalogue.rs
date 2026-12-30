@@ -10,7 +10,7 @@ use ts_rs::TS;
 
 use crate::culture::Names;
 use crate::structure::Block;
-use crate::{Result, TenantTx};
+use crate::{Result, TenantTx, own};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -274,6 +274,14 @@ impl Catalogue {
         Self { objects, blocks }
     }
 
+    /// With the types of record of a tenant.
+    pub(crate) async fn of(&self, tx: &mut TenantTx) -> Result<Self> {
+        let mut all = self.clone();
+        let own = own::all(tx).await?.into_iter();
+        all.objects.extend(own.map(|own| &own.object));
+        Ok(all)
+    }
+
     pub(crate) fn blocks(&self) -> &[Block] {
         &self.blocks
     }
@@ -305,7 +313,7 @@ impl Catalogue {
 }
 
 /// A type of object, as told to people. Its names are not
-/// tied to the code: a tenant could have types of its own.
+/// tied to the code: tenants have types of their own.
 #[derive(Serialize, TS)]
 #[ts(export, rename = "EventObject")]
 pub(super) struct ObjectView {

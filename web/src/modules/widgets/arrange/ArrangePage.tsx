@@ -439,7 +439,7 @@ function Arranging({
                 <span>{shownRecord || !examples.data ? t.arrange.fixed : t.arrange.noRecord}</span>
               </div>
             )}
-            <WithSupplied record={shownRecord}>
+            <WithSupplied object={screen.object ?? ""} record={shownRecord}>
               {(supplied) => (
                 <Canvas
                   {...editor}
@@ -561,14 +561,16 @@ function Panels() {
 
 /** What the modules supply, for the record of the example. It can only be seen. */
 function WithSupplied({
+  object,
   record,
   children,
 }: {
+  object: string;
   record: GuardRecord | null;
   children: (supplied: Record<string, ReactNode>) => ReactNode;
 }) {
   const { id = "", name = "" } = record ?? {};
-  const supplied = useSupplied({ id, name, frozen: true });
+  const supplied = useSupplied({ object, id, name, frozen: true });
   return children(record ? supplied : {});
 }
 

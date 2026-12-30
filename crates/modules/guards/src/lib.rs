@@ -78,7 +78,10 @@ impl Module for Guards {
     }
 
     fn settings(&self) -> &'static [SettingsTable] {
-        const { &[SettingsTable::new(TABLE)] }
+        const {
+            &[SettingsTable::new(TABLE)
+                .also_in_modules(|all| crm_schemas::rows_in_modules(all, TABLE, "object"))]
+        }
     }
 
     fn uses<'a>(

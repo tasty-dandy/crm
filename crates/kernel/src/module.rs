@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::extract::State;
 use axum::routing::get;
 use axum::{Router, middleware};
 use sqlx::PgPool;
@@ -14,6 +15,7 @@ use crate::{
     SettingsState, SettingsTable, TenantTx, countries, environments, events,
     http::Json,
     migrate,
+    own::{self, OwnObject},
     records::{self, RecordType, Relation},
     screens::{self, Screen, ScreenType, Supplied},
     standard,
@@ -61,6 +63,16 @@ pub trait Module: Send + Sync {
     /// same names.
     fn objects(&self) -> &'static [ObjectType] {
         &[]
+    }
+
+    /// The types of record that this tenant made: what its events are about, its
+    /// permissions, its page and who is in charge are told with each one.
+    fn own_objects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<&'static OwnObject>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// How its objects are shown to those who add fields to them. The place of
@@ -168,7 +180,10 @@ pub trait Module: Send + Sync {
 /// Whether a module could not have this name: it is one of PostgreSQL, or one
 /// that the kernel uses.
 pub(crate) fn is_reserved(name: &str) -> bool {
-    RESERVED.contains(&name) || name.starts_with("pg_") || name == "information_schema"
+    RESERVED.contains(&name)
+        || name.starts_with("pg_")
+        || name.starts_with(own::PREFIX)
+        || name == "information_schema"
 }
 
 /// Paths used by the kernel under `/api`, and database schemas not available
@@ -470,13 +485,17 @@ impl Registry {
     /// except signing in and installing under `/api/auth`.
     pub fn router(&self, db: Db, oidc: impl Into<Arc<Oidc>>) -> Router {
         let names = self.names();
-        let structure = self.structure.clone();
+        let (structure, catalogue) = (self.structure.clone(), self.catalogue.clone());
         let oidc = oidc.into();
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
             .route(
                 "/structure",
-                get(async move |_: Context| Json(structure.clone())),
+                get(async move |State(db): State<Db>, ctx: Context| {
+                    let mut tx = db.begin(&ctx, Permission::Member).await?;
+                    let own = own::all(&mut tx).await?;
+                    structure.with(&own, &catalogue).map(Json)
+                }),
             )
             .merge(auth::member_routes(self.permissions(), self.assignments()))
             .merge(auth::provider_routes(oidc.clone()))
@@ -544,7 +563,7 @@ fn check_events(catalogue: &Catalogue) -> Result<(), RegistryError> {
     Ok(())
 }
 
-async fn health(axum::extract::State(db): axum::extract::State<Db>) -> crate::Result<&'static str> {
+async fn health(State(db): State<Db>) -> crate::Result<&'static str> {
     sqlx::query("SELECT 1").execute(db.system()).await?;
     Ok("ok")
 }
@@ -604,7 +623,7 @@ mod tests {
             registry(vec![Fake("a", &[]), Fake("a", &[])]),
             Err(RegistryError::Duplicate("a"))
         ));
-        for name in ["", "kernel", "users", "pg_x", "a; DROP"] {
+        for name in ["", "kernel", "users", "pg_x", "m_x", "a; DROP"] {
             assert!(matches!(
                 registry(vec![Fake(name, &[])]),
                 Err(RegistryError::InvalidName(_))
