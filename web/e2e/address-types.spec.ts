@@ -18,7 +18,7 @@ test("choosing the types of address of the company", async ({ page, company }) =
   await expect(grid.getByText("« Facturation » existe déjà dans cette liste.")).toBeVisible();
   await expect(label).toHaveAttribute("aria-invalid", "true");
   await nameIt(page, "Siège social", "Head office");
-  await grid.getByLabel("Place").selectOption("En premier");
+  await grid.getByLabel("Place", { exact: true }).selectOption("En premier");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(grid.getByText("« Siège social » est ajoutée.")).toBeVisible();
   await expect(values.first()).toContainText("Siège social");

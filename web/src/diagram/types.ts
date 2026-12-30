@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Point } from "./layout.ts";
 
 /** Colour of the title of a table. */
 export type Tone = "main" | "linked" | "list";
@@ -40,6 +41,8 @@ export type Selection =
   | { kind: "field"; table: string; field: string }
   | { kind: "link"; link: string };
 
+export type Places = Record<string, Point>;
+
 export interface DiagramTexts {
   /** Of the whole diagram. */
   title: string;
@@ -56,6 +59,8 @@ export interface DiagramTexts {
   fit: string;
   /** Of the button that goes to what is chosen. */
   focus: string;
+  /** Of the button that puts the tables back. */
+  tidy: string;
 }
 
 export interface DiagramProps {
@@ -63,6 +68,12 @@ export interface DiagramProps {
   links: DiagramLink[];
   selected: Selection | null;
   onSelect: (selection: Selection) => void;
+  /** Where tables were moved to, by key. The others have the place that the diagram gives them. */
+  places?: Places;
+  /** Where some tables were just moved to. Without it, only this diagram knows it. */
+  onMove?: (places: Places) => void;
+  /** Asks to forget `places`. Without it, only what was moved here is. */
+  onTidy?: () => void;
   /** Another value shows all of it again, in the middle. */
   opening?: string;
   /** In a corner. */

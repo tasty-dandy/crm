@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
 
 test("going through an object with the mouse", async ({ page, company }) => {
@@ -155,6 +156,84 @@ test("arranging the tables of the diagram", async ({ page, company }) => {
   for (const table of await diagram.getByRole("group").all()) {
     await expect(table).toBeInViewport({ ratio: 1 });
   }
+});
+
+test("the place of the tables is the same for everyone", async ({ page, company, browser }) => {
+  const admin = await company.admin();
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await admin.open(page, "objets");
+  const NAMES = ["Comptes, Objet", "Contacts, Objet"];
+  /** From one table to the other. */
+  const between = async (where: Page) => {
+    const boxes = await Promise.all(
+      NAMES.map((name) => where.getByRole("button", { name, exact: true }).boundingBox()),
+    );
+    const [first, second] = boxes;
+    return [Math.round(second!.x - first!.x), Math.round(second!.y - first!.y)];
+  };
+  const drag = async (where: Page, name: string, dx: number, dy: number) => {
+    const title = where.getByRole("button", { name, exact: true });
+    const { x, y } = (await title.boundingBox())!;
+    const saved = where.waitForResponse((response) => response.url().includes("/layouts/account"));
+    await where.mouse.move(x + 20, y + 60);
+    await where.mouse.down();
+    await where.mouse.move(x + 25, y + 60);
+    await where.mouse.move(x + 25 + dx, y + 60 + dy, { steps: 5 });
+    await where.mouse.up();
+    expect((await saved).status()).toBe(204);
+  };
+  const tidy = page.getByRole("button", { name: "Remettre les tables en place" });
+  const [x, y] = (await between(page)) as [number, number];
+  await expect(tidy).toBeDisabled();
+  await drag(page, NAMES[1]!, 80, 40);
+  expect(await between(page)).toEqual([x + 80, y + 40]);
+  await page.reload();
+  await expect.poll(() => between(page)).toEqual([x + 80, y + 40]);
+
+  // Someone else finds it there, without being able to change it for the others.
+  const reader = await company.member(admin, "Awa Diallo", ["accounts.read", "contacts.read"]);
+  const other = await browser.newPage({ viewport: { width: 1500, height: 900 } });
+  await reader.open(other, "objets");
+  await expect.poll(() => between(other)).toEqual([x + 80, y + 40]);
+  const asked: string[] = [];
+  other.on("request", (request) => {
+    if (request.method() !== "GET") asked.push(request.url());
+  });
+  const title = other.getByRole("button", { name: NAMES[1]!, exact: true });
+  const place = (await title.boundingBox())!;
+  await other.mouse.move(place.x + 20, place.y + 60);
+  await other.mouse.down();
+  await other.mouse.move(place.x + 25, place.y + 60);
+  await other.mouse.move(place.x + 75, place.y + 60, { steps: 5 });
+  await other.mouse.up();
+  expect(await between(other)).toEqual([x + 130, y + 40]);
+  await other.getByRole("button", { name: "Remettre les tables en place" }).click();
+  await expect.poll(() => between(other)).toEqual([x + 80, y + 40]);
+  expect(asked).toEqual([]);
+
+  // Back in their place, once confirmed.
+  await tidy.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Annuler" }).click();
+  expect(await between(page)).toEqual([x + 80, y + 40]);
+  await tidy.click();
+  await dialog.getByRole("button", { name: "Remettre en place" }).click();
+  await expect.poll(() => between(page)).toEqual([x, y]);
+  await expect(tidy).toBeDisabled();
+  await other.reload();
+  await expect.poll(() => between(other)).toEqual([x, y]);
+  await other.close();
+
+  // What the server refuses is told, and undone.
+  await page.route("**/schemas/layouts/account", (route) => route.abort());
+  const box = (await page.getByRole("button", { name: NAMES[1]!, exact: true }).boundingBox())!;
+  await page.mouse.move(box.x + 20, box.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 25, box.y + 60);
+  await page.mouse.move(box.x + 95, box.y + 60, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator(".objects-diagram").getByRole("alert")).toBeVisible();
+  await expect.poll(() => between(page)).toEqual([x, y]);
 });
 
 test("the width of the grid is chosen, and kept", async ({ page, company }) => {

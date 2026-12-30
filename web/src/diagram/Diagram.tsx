@@ -77,7 +77,7 @@ const Shared = createContext<SharedProps | null>(null);
 
 /**
  * Tables and what links them, to look at, to choose from and to arrange.
- * Where the tables are moved to is forgotten with the diagram.
+ * Where the tables are moved to is forgotten with the diagram, unless `onMove` keeps it.
  */
 export function Diagram(props: DiagramProps) {
   return (
@@ -92,6 +92,9 @@ function Canvas({
   links,
   selected,
   onSelect,
+  places,
+  onMove,
+  onTidy,
   opening,
   legend,
   texts,
@@ -103,15 +106,23 @@ function Canvas({
   const height = useViewportStore((state) => state.height);
 
   const [moved, setMoved] = useState<ReadonlyMap<string, Point>>(new Map());
+  // They were kept, or someone else moved some.
+  const [kept, setKept] = useState(places);
+  if (kept !== places) {
+    setKept(places);
+    setMoved(new Map());
+  }
+  const isKept = tables.some(({ key }) => places?.[key]);
+  const arranged = isKept || moved.size > 0;
   const boxes = useMemo(() => {
     const positions = positionsOf(tables);
     return new Map(
       tables.map((table) => {
         const { key } = table;
-        return [key, { ...(moved.get(key) ?? positions.get(key)!), height: heightOf(table) }];
+        return [key, { ...(moved.get(key) ?? places?.[key] ?? positions.get(key)!), height: heightOf(table) }];
       }),
     );
-  }, [tables, moved]);
+  }, [tables, places, moved]);
 
   const selectedLink = selected?.kind === "link" ? selected.link : null;
   const selectedTable = selected && selected.kind !== "link" ? selected.table : null;
@@ -181,15 +192,18 @@ function Canvas({
   );
 
   // All of it in the middle, each time something else is opened.
-  // Then the place chosen by whoever looks at it is kept, whatever its size becomes.
+  // The same once the tables are back in their place. Then the place chosen by whoever looks at it is kept, whatever its size becomes.
   const opened = `${opening ?? ""} ${tables.map(({ key }) => key).join(" ")}`;
   const placed = useRef("");
+  const wasArranged = useRef(arranged);
   useEffect(() => {
-    if (!width || !height || placed.current === opened) return;
+    const tidied = wasArranged.current && !arranged;
+    wasArranged.current = arranged;
+    if (!width || !height || (placed.current === opened && !tidied)) return;
     placed.current = opened;
     const room = { x: BESIDE, y: MARGIN, width: width - 2 * BESIDE, height: height - BELOW };
     void flow.setViewport(framed(boxes.values(), room));
-  }, [flow, width, height, opened, boxes]);
+  }, [flow, width, height, opened, arranged, boxes]);
 
   /** What is chosen elsewhere, or reached with the keyboard, may be out of sight. */
   function reveal(element: Element) {
@@ -253,18 +267,24 @@ function Canvas({
           nodeTypes={NODES}
           edgeTypes={EDGES}
           onNodesChange={(changes) => {
-            const places = new Map(moved);
+            const now = new Map(moved);
             const chosen = new Set(together);
             for (const change of changes) {
               if (change.type === "position" && change.position) {
-                places.set(change.id, change.position);
+                now.set(change.id, change.position);
               } else if (change.type === "select") {
                 if (change.selected) chosen.add(change.id);
                 else chosen.delete(change.id);
               }
             }
-            setMoved(places);
+            setMoved(now);
             setGroup(chosen);
+          }}
+          onNodeDragStop={(_event, _node, dragged) => {
+            const places = dragged.map(({ id, position: { x, y } }) => {
+              return [id, { x: Math.round(x), y: Math.round(y) }] as const;
+            });
+            onMove?.(Object.fromEntries(places));
           }}
           onSelectionStart={() => {
             lasso.current = true;
@@ -306,7 +326,19 @@ function Canvas({
               {legend}
             </Panel>
           )}
-          <Zoom texts={texts} locale={locale} focused={focused} />
+          <Zoom
+            texts={texts}
+            locale={locale}
+            focused={focused}
+            tidy={
+              moved.size > 0 || (isKept && onTidy)
+                ? () => {
+                    setMoved(new Map());
+                    if (isKept) onTidy?.();
+                  }
+                : undefined
+            }
+          />
         </ReactFlow>
       </section>
     </Shared>
@@ -316,9 +348,11 @@ function Canvas({
 interface ZoomProps extends Pick<DiagramProps, "texts" | "locale"> {
   /** The tables to go to. */
   focused: string[];
+  /** Puts the tables back, if there are some to. */
+  tidy: (() => void) | undefined;
 }
 
-function Zoom({ texts, locale, focused }: ZoomProps) {
+function Zoom({ texts, locale, focused, tidy }: ZoomProps) {
   const flow = useReactFlow();
   const zoom = useViewportStore((state) => state.transform[2]);
   const percent = zoom.toLocaleString(locale, { style: "percent" });
@@ -352,6 +386,15 @@ function Zoom({ texts, locale, focused }: ZoomProps) {
         }}
       >
         <Shape path="M12 2v5M12 17v5M2 12h5M17 12h5M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10z" />
+      </button>
+      <button
+        type="button"
+        aria-label={texts.tidy}
+        title={texts.tidy}
+        disabled={!tidy}
+        onClick={tidy}
+      >
+        <Shape path="M4 5h7v5H4zM15 5h5v5h-5zM4 14h7v5H4zM15 14h5v5h-5z" />
       </button>
     </Panel>
   );

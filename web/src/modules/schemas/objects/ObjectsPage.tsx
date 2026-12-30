@@ -12,6 +12,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import type { ExtendedSchema } from "../schema.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
+import type { TablePlace } from "../../../api/types/TablePlace.ts";
 import type { ValueList } from "../../../api/types/ValueList.ts";
 import { isAllowed, useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
@@ -19,7 +20,15 @@ import { Diagram, type Selection } from "../../../diagram/index.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import { capital } from "../../../i18n/words.ts";
-import { LoadFailure, Loading, Select, usePageTitle } from "../../../ui/controls.tsx";
+import {
+  Button,
+  Dialog,
+  ErrorNote,
+  LoadFailure,
+  Loading,
+  Select,
+  usePageTitle,
+} from "../../../ui/controls.tsx";
 import { FoldButton, useFold } from "../../../ui/Fold.tsx";
 import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
 import { useLists, useSchemas, useUsedFields } from "../queries.ts";
@@ -41,8 +50,9 @@ import {
 } from "./model.ts";
 import { isOwn } from "./ownLists.ts";
 import { pathTo, type Place, placeOf } from "./place.ts";
-import { useStructure, useValues } from "./queries.ts";
+import { useArrange, useLayouts, useStructure, useValues } from "./queries.ts";
 import { type Arrival, CurrentObject, useObject } from "./scope.ts";
+import { useFieldLock } from "./Grid.tsx";
 import { TableGrid } from "./TableGrid.tsx";
 import "./objects.css";
 
@@ -52,17 +62,19 @@ function useData() {
   const schemas = useSchemas();
   const lists = useLists();
   const used = useUsedFields();
-  if (structure.data && schemas.data && lists.data && used.data) {
+  const layouts = useLayouts();
+  if (structure.data && schemas.data && lists.data && used.data && layouts.data) {
     return {
       data: {
         structure: structure.data,
         schemas: schemas.data,
         lists: lists.data,
         used: used.data,
+        layouts: layouts.data,
       },
     };
   }
-  const failed = [structure, schemas, lists, used].find((query) => query.error);
+  const failed = [structure, schemas, lists, used, layouts].find((query) => query.error);
   return {
     waiting: failed ? (
       <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
@@ -93,12 +105,17 @@ interface Props {
   schemas: ExtendedSchema[];
   lists: ValueList[];
   used: string[];
+  /** Where the tables were moved to, by object. */
+  layouts: Record<string, Record<string, TablePlace>>;
 }
 
-function ObjectPage({ object, structure, schemas, lists, used }: Props) {
+function ObjectPage({ object, structure, schemas, lists, used, layouts }: Props) {
   const { tenant, path } = useTenant();
   const navigate = useNavigate();
   const grid = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
+  const arrange = useArrange(object);
+  const [tidying, setTidying] = useState(false);
+  const locked = Boolean(useFieldLock());
   const { "*": rest = "" } = useParams();
   const { state, pathname, key } = useLocation();
   // What was opened last from the list, even once something else is chosen in the diagram.
@@ -124,6 +141,7 @@ function ObjectPage({ object, structure, schemas, lists, used }: Props) {
       zoom: t.objects.zoom,
       fit: t.objects.fit,
       focus: t.objects.focus,
+      tidy: t.objects.tidy,
     }),
     [scope],
   );
@@ -142,6 +160,11 @@ function ObjectPage({ object, structure, schemas, lists, used }: Props) {
   const home = scope !== whole ? objectOf(whole, shown) : object;
   if (home !== object) return <Navigate to={path(pathTo(home, place))} state={state} replace />;
 
+  // Alone, a list has nothing to be arranged with. On a touch screen, a finger that only goes
+  // through the diagram often takes a table: nothing is changed for everyone.
+  const kept = scope === whole;
+  const shared = kept && !locked && matchMedia("(pointer: fine)").matches;
+
   function exists(place: Place): boolean {
     return place.kind === "link"
       ? scope!.links.some(({ key }) => key === place.link)
@@ -152,11 +175,14 @@ function ObjectPage({ object, structure, schemas, lists, used }: Props) {
       <div className="objects" style={{ "--grid-width": `${grid.width}px` } as CSSProperties}>
         <Choices scope={whole} shown={tableOf(scope, shown)} />
         <div className="objects-diagram">
+          <ErrorNote error={arrange.error} />
           <Diagram
             {...diagram}
             selected={selectionOf(scope, place)}
             onSelect={open}
             opening={opening}
+            {...(kept && layouts[object] && { places: layouts[object] })}
+            {...(shared && { onMove: arrange.mutate, onTidy: () => setTidying(true) })}
             legend={<Legend />}
             texts={texts}
             locale={culture}
@@ -168,6 +194,23 @@ function ObjectPage({ object, structure, schemas, lists, used }: Props) {
           used={used}
           edge={<Splitter label={t.objects.gridWidth} {...grid} />}
         />
+        {tidying && (
+          <Dialog title={t.objects.tidy} onClose={() => setTidying(false)}>
+            <p>{t.objects.tidyHelp(tenant.name)}</p>
+            <div className="row">
+              <Button
+                primary
+                onClick={() => {
+                  arrange.mutate(null);
+                  setTidying(false);
+                }}
+              >
+                {t.objects.tidyConfirm}
+              </Button>
+              <Button onClick={() => setTidying(false)}>{t.common.cancel}</Button>
+            </div>
+          </Dialog>
+        )}
       </div>
     </CurrentObject>
   );
