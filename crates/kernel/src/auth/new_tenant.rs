@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use super::access::grant;
 use super::operator::slug_error;
+use super::profiles::{self, BuiltinProfile};
 use super::sign_in::{Profile, SignedIn, User, insert_member, profile};
 use super::space::{Share, SpaceLevel};
 use super::{Context, Permission, objects, space, tenant_database};
@@ -261,8 +262,9 @@ impl Creation {
             tenant_database::free_name(&mut tx, server_id, &full_name, ending, &taken).await?;
         let slug = sqlx::query_scalar(
             "INSERT INTO system.tenants (id, name, slug, server_id, database_name, customer_id,
-                                         production_id, source_id)
-             VALUES ($1, $2, COALESCE($3, system.free_slug($7)), $4, $5, $6, $8, $9)
+                                         production_id, source_id, country)
+             VALUES ($1, $2, COALESCE($3, system.free_slug($7)), $4, $5, $6, $8, $9,
+                     (SELECT country FROM system.tenants WHERE id = $8))
              RETURNING slug",
         )
         .bind(id)
@@ -611,8 +613,17 @@ impl Unfinished {
         .bind(role_id)
         .execute(tx.conn())
         .await?;
+        let profile_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO kernel.profiles (id, name, role_id, builtin)
+             VALUES ($1, 'Administrateur', $2, 'admin')",
+        )
+        .bind(profile_id)
+        .bind(role_id)
+        .execute(tx.conn())
+        .await?;
         events::record(&mut tx, objects::SETTINGS_CREATED, self.tenant_id).await?;
-        self.let_founder_in(db, &mut tx, role_id).await?;
+        self.let_founder_in(db, &mut tx, profile_id).await?;
         tx.commit().await?;
         Ok(None)
     }
@@ -630,10 +641,8 @@ impl Unfinished {
         let to = db.options(&self.address)?;
         let version = environments::fill(db, context, copy, (&from, &to)).await?;
         let (mut tx, _) = db.start(pool, context).await?;
-        let role_id = sqlx::query_scalar("SELECT id FROM kernel.roles WHERE is_admin ORDER BY id")
-            .fetch_one(tx.conn())
-            .await?;
-        self.let_founder_in(db, &mut tx, role_id).await?;
+        let profile_id = profiles::builtin(&mut tx, BuiltinProfile::Admin).await?;
+        self.let_founder_in(db, &mut tx, profile_id).await?;
         // As everywhere, until it is time to change them.
         sqlx::query("UPDATE kernel.settings_lock SET locked = true")
             .execute(tx.conn())
@@ -642,7 +651,7 @@ impl Unfinished {
         Ok(version)
     }
 
-    async fn let_founder_in(&self, db: &Db, tx: &mut TenantTx, role_id: Uuid) -> Result<()> {
+    async fn let_founder_in(&self, db: &Db, tx: &mut TenantTx, profile_id: Uuid) -> Result<()> {
         let Some(founder) = self.founder_id else {
             return Ok(());
         };
@@ -651,7 +660,7 @@ impl Unfinished {
                 .bind(founder)
                 .fetch_one(db.system())
                 .await?;
-        insert_member(tx, &founder, role_id).await
+        insert_member(tx, &founder, profile_id).await
     }
 }
 

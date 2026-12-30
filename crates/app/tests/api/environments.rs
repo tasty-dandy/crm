@@ -248,9 +248,10 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     let kept = files(&git, "norelia", "v1").await;
     let paths: Vec<_> = kept.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(
-        paths[..7],
+        paths[..8],
         [
             "crm.json",
+            "settings/kernel.profiles.json",
             "settings/kernel.roles.json",
             "settings/kernel.settings.json",
             "settings/schemas.fields.json",
@@ -259,7 +260,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
             "settings/schemas.norms.json",
         ]
     );
-    assert_eq!(paths.len(), 9);
+    assert_eq!(paths.len(), 10);
     let all = kept
         .iter()
         .map(|(_, text)| text.as_str())
@@ -273,13 +274,12 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     let (path, migration) = kept.last().unwrap();
     assert!(path.starts_with("supabase/migrations/20") && path.ends_with("_v1.sql"));
     let database = inside(&pool, "Copy").await;
-    // Its first administrator holds a role that goes away.
+    // Its first administrator holds a profile that goes away.
     let mut tx = database.begin().await.unwrap();
-    let admin =
-        r#"SELECT id FROM jsonb_to_recordset($1) r (id uuid, is_admin boolean) WHERE is_admin"#;
-    let roles: Value = serde_json::from_str(&kept[1].1).unwrap();
+    let admin = r#"SELECT id FROM jsonb_to_recordset($1) r (id uuid, builtin text) WHERE builtin = 'admin'"#;
+    let profiles: Value = serde_json::from_str(&kept[1].1).unwrap();
     let admin: uuid::Uuid = sqlx::query_scalar(admin)
-        .bind(roles)
+        .bind(profiles)
         .fetch_one(&mut *tx)
         .await
         .unwrap();
@@ -287,7 +287,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::query("UPDATE kernel.members SET role_id = $1")
+    sqlx::query("UPDATE kernel.members SET profile_id = $1")
         .bind(admin)
         .execute(&mut *tx)
         .await

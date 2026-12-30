@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::backups::join;
+use crate::backups::join_as;
 use crate::batches::{BATCH, CLOSE, lines, norelia, open};
 use crate::common::{Client, app, as_tenant, client, db, inside};
 use crate::copies::reason;
@@ -684,7 +684,7 @@ async fn without_the_right_nobody_makes_a_norm(pool: PgPool) {
     let claire = client(&db, &app, "Norelia").await;
     let role = json!({ "name": "Lecture", "permissions": ["accounts.read"] });
     let role = claire.ok("POST", "/roles", role).await;
-    let mut ines = join(&claire, "ines", &role["id"]).await;
+    let mut ines = join_as(&claire, "ines", &role["id"]).await;
     let companies = ines.ok("GET", "/auth/me", Value::Null).await;
     ines.tenant = Some(companies["tenants"][0]["id"].as_str().unwrap().into());
     let norm = json!({ "labels": { "fr": "Agence" }, "pattern": "AG-[0-9]{3}",

@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Navigate, useParams } from "react-router";
 import type { Grant } from "../api/types/Grant.ts";
 import type { Member } from "../api/types/Member.ts";
-import type { PendingInvitation } from "../api/types/PendingInvitation.ts";
+import type { MemberProfile } from "../api/types/MemberProfile.ts";
 import type { Role } from "../api/types/Role.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
@@ -24,7 +24,7 @@ import {
   useUnsavedChanges,
 } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { useInvitations, useMembers, useRefresh, useRoles } from "./queries.ts";
+import { useMembers, useProfiles, useRefresh, useRoles } from "./queries.ts";
 import { ACTIONS, summaryOf, useRights, withPermission } from "./roles.ts";
 import { SettingsLockNote, useSettingsLock } from "./SettingsLock.tsx";
 import { roleName, useTenant } from "./tenant.ts";
@@ -33,7 +33,7 @@ interface Data {
   roles: Role[];
   grants: Grant[];
   members: Member[];
-  invitations: PendingInvitation[];
+  profiles: MemberProfile[];
 }
 
 /** What people may do in the tenant. */
@@ -83,20 +83,20 @@ function Loaded({ children }: { children: (data: Data) => ReactNode }) {
   const { tenant, api } = useTenant();
   const roles = useRoles();
   const members = useMembers();
-  const invitations = useInvitations();
+  const profiles = useProfiles();
   const grants = useQuery({
     queryKey: [tenant.id, "permissions"],
     queryFn: () => api<Grant[]>("GET", "/permissions"),
   });
-  if (roles.data && members.data && invitations.data && grants.data) {
+  if (roles.data && members.data && profiles.data && grants.data) {
     return children({
       roles: roles.data,
       members: members.data,
-      invitations: invitations.data,
+      profiles: profiles.data,
       grants: grants.data,
     });
   }
-  const failed = [roles, members, invitations, grants].filter(({ error }) => error);
+  const failed = [roles, members, profiles, grants].filter(({ error }) => error);
   if (!failed.length) return <Loading />;
   return (
     <LoadFailure
@@ -108,10 +108,16 @@ function Loaded({ children }: { children: (data: Data) => ReactNode }) {
   );
 }
 
-const peopleWith = (role: Role, members: Member[]) =>
-  members.filter((member) => member.active && member.role_id === role.id).length;
+const profilesWith = (role: Role, profiles: MemberProfile[]) =>
+  profiles.filter((profile) => profile.role_id === role.id);
 
-function List({ roles, members, grants }: Data) {
+/** Through their profile. */
+const peopleWith = (role: Role, { members, profiles }: Pick<Data, "members" | "profiles">) => {
+  const given = profilesWith(role, profiles).map(({ id }) => id);
+  return members.filter((member) => member.active && given.includes(member.profile_id)).length;
+};
+
+function List({ roles, members, profiles, grants }: Data) {
   const texts = t.roles;
   const { tenant, path } = useTenant();
   const rights = useRights(grants);
@@ -139,7 +145,7 @@ function List({ roles, members, grants }: Data) {
                     )}
                   </strong>
                   <span className="muted">
-                    {usual || summaryOf(role, rights)} · {texts.people(peopleWith(role, members))}
+                    {usual || summaryOf(role, rights)} · {texts.people(peopleWith(role, { members, profiles }))}
                   </span>
                 </span>
               </span>
@@ -201,7 +207,7 @@ function Form({
     onDone: back,
   });
   const problem = problemOf(save.error, "name");
-  const people = role ? peopleWith(role, existing.data.members) : 0;
+  const people = role ? peopleWith(role, existing.data) : 0;
   const box = (permission: string) => ({
     checked: permissions.includes(permission),
     onChange: (given: boolean) =>
@@ -302,7 +308,7 @@ function Form({
 
 function Deletion({
   role,
-  data: { roles, members, invitations },
+  data: { roles, profiles },
   onClose,
   onDeleted,
   onDone,
@@ -318,32 +324,26 @@ function Deletion({
   const refresh = useRefresh();
   const others = roles.filter(({ id }) => id !== role.id);
   const [successor, setSuccessor] = useState(others.find((one) => one.is_default)?.id ?? "");
-  const people = peopleWith(role, members);
-  // Invited with it, or gone with it.
-  const absent =
-    invitations.some((invitation) => invitation.role_id === role.id) ||
-    members.some((member) => !member.active && member.role_id === role.id);
+  const given = profilesWith(role, profiles).length;
   const remove = useAction({
     mutationFn: () => {
-      const query = people || absent ? `?successor=${successor}` : "";
+      const query = given ? `?successor=${successor}` : "";
       return api<void>("DELETE", `/roles/${role.id}${query}`);
     },
     onSuccess: () => {
       onDeleted();
       return refresh();
     },
-    // Someone may have been given the role meanwhile: the question shows up.
+    // A profile may have been given the role meanwhile: the question shows up.
     onError: refresh,
     onDone,
   });
   return (
     <Dialog title={t.common.deleting(role.name)} onClose={onClose}>
-      {people || absent ? (
+      {given ? (
         <Select
-          label={people ? texts.successor(people) : texts.successorOfOthers}
-          help={
-            people && absent ? `${texts.changesAtOnce} ${texts.othersToo}` : texts.changesAtOnce
-          }
+          label={texts.successor(given)}
+          help={texts.changesAtOnce}
           value={successor}
           onChange={setSuccessor}
           options={others

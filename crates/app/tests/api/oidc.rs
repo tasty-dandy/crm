@@ -496,9 +496,8 @@ async fn only_administrators_declare_working_providers(pool: PgPool) {
         assert_eq!(admin.status("POST", path, declaration(issuer)).await, 422);
     }
 
-    let role = json!({ "name": "None", "permissions": [] });
-    let role = admin.ok("POST", "/roles", role).await;
-    let invite = json!({ "email": "bob@example.com", "role_id": role["id"] });
+    let profile = admin.profile("None", &[]).await;
+    let invite = json!({ "email": "bob@example.com", "profile_id": profile["id"] });
     let token = admin.ok("POST", "/users/invitations", invite).await["token"].clone();
     let accept = json!({ "token": token, "password": PASSWORD, "name": "Bob" });
     let session = guest(&app).ok("POST", "/auth/invitation", accept).await;

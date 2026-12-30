@@ -6,11 +6,11 @@ import { dayOf } from "../ui/format.ts";
 /** One line of a list of people: they have not accepted yet. */
 export function PendingInvitation({
   invitation: { email, expires_at },
-  role,
+  profile,
   cancel,
 }: {
   invitation: { email: string; expires_at: string };
-  role?: string | undefined;
+  profile?: string | undefined;
   cancel: { mutate: () => void; isPending: boolean; error: Error | null };
 }) {
   const texts = t.members;
@@ -24,7 +24,7 @@ export function PendingInvitation({
           </span>
           <span className="lines grow">
             <strong>{email}</strong>
-            <span className="muted">{role ? `${role} · ${waiting}` : waiting}</span>
+            <span className="muted">{profile ? `${profile} · ${waiting}` : waiting}</span>
           </span>
         </span>
         <Button

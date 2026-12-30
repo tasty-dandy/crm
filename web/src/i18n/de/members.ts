@@ -4,7 +4,8 @@ import type { Texts } from "../index.ts";
 const members: Texts["members"] = {
   title: "Mitglieder",
   intro: (tenant) => `Wer bei ${tenant} arbeitet und was die Einzelnen dort tun können.`,
-  role: "Rolle",
+  profile: "Profil",
+  withRole: (role) => `Gibt die Rolle „${role}“.`,
   memberHelp: "Arbeitet mit Firmen und Kontakten. Ändert keine Einstellungen.",
   administratorHelp: "Darf alles, auch Einstellungen und Mitglieder verwalten.",
   removed: "Zugang entzogen",

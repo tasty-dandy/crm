@@ -12,6 +12,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::external::{Purpose, StartedFlow, start_flow};
+use super::members::admins;
 use super::oidc::{Oidc, Provider, Service};
 use super::sign_in::Services;
 use super::{Context, Permission, objects, site};
@@ -397,12 +398,7 @@ async fn check_domains(tx: &mut SystemTx, row: &Row) -> Result<()> {
 /// Refuses to withdraw a provider when no administrator could enter after that.
 async fn check_way_in(db: &Db, ctx: &Context, tx: &mut SystemTx, id: Uuid) -> Result<()> {
     let mut tenant = db.begin(ctx, Permission::Admin).await?;
-    let admins: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT m.user_id FROM kernel.members m JOIN kernel.roles r ON r.id = m.role_id
-         WHERE m.active AND r.is_admin",
-    )
-    .fetch_all(tenant.conn())
-    .await?;
+    let admins = admins(&mut tenant).await?;
     drop(tenant);
     let (concerned, left): (bool, bool) = sqlx::query_as(
         "SELECT EXISTS (SELECT FROM system.user_identities

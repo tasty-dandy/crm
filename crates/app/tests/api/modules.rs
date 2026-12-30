@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::backups::{BACKUPS, go_back, join, put};
+use crate::backups::{BACKUPS, go_back, join, join_as, put};
 use crate::batches::{BATCH, CLOSE, lines, locks, norelia, open};
 use crate::common::{Client, as_tenant, db, inside};
 use crate::copies::{Company, ENVIRONMENTS, reason};
@@ -46,7 +46,14 @@ async fn keys(client: &Client) -> Vec<String> {
 async fn hugo(claire: &Client, permissions: Value) -> (Client, Value) {
     let role = json!({ "name": "Métier", "permissions": permissions });
     let role = claire.ok("POST", "/roles", role).await;
-    (join(claire, "hugo", &role["id"]).await, role)
+    (join_as(claire, "hugo", &role["id"]).await, role)
+}
+
+async fn profile_of_hugo(client: &Client) -> Value {
+    let profiles = client.ok("GET", "/profiles", Value::Null).await;
+    let mut profiles = profiles.as_array().unwrap().iter();
+    let profile = profiles.find(|profile| profile["name"] == "hugo");
+    profile.unwrap()["id"].clone()
 }
 
 /// Norelia, with a copy where Hugo may make modules.
@@ -54,16 +61,13 @@ async fn ready(db: &crm_kernel::Db) -> (Company, Value, Client) {
     let norelia = norelia(db).await;
     let (hugo, _) = hugo(&norelia.client, json!(["schemas.create_modules"])).await;
     let copy = norelia.copy(norelia.input("Recette")).await;
-    // The role came with the settings.
+    // The profile and its role came with the settings.
     let recette = norelia.within(&copy);
-    let roles = recette.ok("GET", "/roles", Value::Null).await;
-    let role = roles.as_array().unwrap().iter();
-    let mut role = role.filter(|role| role["name"] == "Métier");
-    let role = role.next().unwrap()["id"].clone();
+    let profile = profile_of_hugo(&recette).await;
     let members = recette.ok("GET", "/users", Value::Null).await;
     drop(hugo);
     assert_eq!(members.as_array().unwrap().len(), 1, "{members}");
-    let hugo = join(&recette, "hugo.recette", &role).await;
+    let hugo = join(&recette, "hugo.recette", &profile).await;
     (norelia, copy, hugo)
 }
 
@@ -140,10 +144,8 @@ async fn a_role_makes_modules_and_nothing_more(pool: PgPool) {
     assert_eq!(locks(&hugo).await, (json!(true), json!(false)));
 
     // The right is of no use in the production, even with the same role.
-    let roles = claire.ok("GET", "/roles", Value::Null).await;
-    let roles = roles.as_array().unwrap();
-    let role = roles.iter().find(|role| role["name"] == "Métier").unwrap();
-    let gaelle = join(claire, "gaelle", &role["id"]).await;
+    let profile = profile_of_hugo(claire).await;
+    let gaelle = join(claire, "gaelle", &profile).await;
     for (method, path) in [("GET", BATCH), ("POST", BATCH), ("DELETE", BATCH)] {
         let status = gaelle.status(method, path, Value::Null).await;
         assert_eq!(status, 404, "{method}");
@@ -156,7 +158,7 @@ async fn a_role_makes_modules_and_nothing_more(pool: PgPool) {
     let role = json!({ "name": "Champs", "permissions": ["schemas.write"] });
     open(&recette).await;
     let role = recette.ok("POST", "/roles", role).await;
-    let ines = join(&recette, "ines", &role["id"]).await;
+    let ines = join_as(&recette, "ines", &role["id"]).await;
     let shown = ines.ok("GET", &access, Value::Null).await;
     assert_eq!(shown["changes_settings"], false);
     assert_eq!(keys(&ines).await, ["opportunities"]);

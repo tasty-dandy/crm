@@ -3,4 +3,4 @@
 /**
  * What becomes of the records if such a setting really goes away.
  */
-export type Held = "value" | "part" | "role";
+export type Held = "value" | "part" | "profile";

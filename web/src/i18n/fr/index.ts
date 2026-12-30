@@ -10,10 +10,11 @@ import members from "./members.ts";
 import modules from "./modules.ts";
 import norms from "./norms.ts";
 import objects from "./objects.ts";
+import profiles from "./profiles.ts";
 import providers from "./providers.ts";
 import records from "./records.ts";
 import roles from "./roles.ts";
 import schemas from "./schemas.ts";
 import servers from "./servers.ts";
 
-export default { accounts, common, contacts, core, customers, environments, failures, journal, members, modules, norms, objects, permissionHelp, permissions, providers, reasons, records, roles, schemas, servers };
+export default { accounts, common, contacts, core, customers, environments, failures, journal, members, modules, norms, objects, permissionHelp, permissions, profiles, providers, reasons, records, roles, schemas, servers };

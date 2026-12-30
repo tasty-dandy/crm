@@ -56,6 +56,11 @@ export function cultureName(of: string): string {
   return capital(names.of(of) ?? of);
 }
 
+const countries = perCulture((of) => new Intl.DisplayNames(of, { type: "region" }));
+
+/** Name of a country, from its ISO2 code. */
+export const countryName = (iso2: string) => countries().of(iso2) ?? iso2;
+
 const languages = perCulture((of) => new Intl.DisplayNames(of, { type: "language" }));
 
 /** Name of a language, in the current one. */

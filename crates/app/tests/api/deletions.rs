@@ -32,8 +32,8 @@ async fn a_copy_goes_away_and_its_versions_stay(pool: PgPool) {
     let essai = norelia.copy(input).await;
 
     // All that a tenant can have of its own.
-    let roles = there.ok("GET", "/roles", Value::Null).await;
-    let invitation = json!({ "email": "bob@example.com", "role_id": roles[0]["id"] });
+    let profiles = there.ok("GET", "/profiles", Value::Null).await;
+    let invitation = json!({ "email": "bob@example.com", "profile_id": profiles[0]["id"] });
     there.ok("POST", "/users/invitations", invitation).await;
     let id: uuid::Uuid = recette["id"].as_str().unwrap().parse().unwrap();
     let token = auth::create_token(&db, id, "test").await.unwrap();

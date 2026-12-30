@@ -58,6 +58,14 @@ impl Client {
         self.send("GET", path, Value::Null).await
     }
 
+    /// A profile with a role of its own, of the same name.
+    pub async fn profile(&self, name: &str, permissions: &[&str]) -> Value {
+        let role = json!({ "name": name, "permissions": permissions });
+        let role = self.ok("POST", "/roles", role).await;
+        let profile = json!({ "name": name, "role_id": role["id"] });
+        self.ok("POST", "/profiles", profile).await
+    }
+
     /// The customer account of this person, made if there is none. Whoever
     /// administers the CRM gives theirs all it wants.
     pub async fn customer(&self) -> Value {

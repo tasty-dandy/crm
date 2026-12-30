@@ -18,6 +18,7 @@ import { ProviderReturn } from "./core/oidc.tsx";
 import { NewProvider, ProviderPage } from "./core/ProviderForm.tsx";
 import { Providers } from "./core/Providers.tsx";
 import { Relay } from "./core/relay.tsx";
+import { NewProfile, ProfilePage, Profiles } from "./core/Profiles.tsx";
 import { NewRole, RolePage, Roles } from "./core/Roles.tsx";
 import { Settings } from "./core/Settings.tsx";
 import { SignUp } from "./core/SignUp.tsx";
@@ -39,6 +40,9 @@ const tenantPages = {
       children: [
         { index: true, element: <TenantSettings /> },
         { path: "membres", element: <Members /> },
+        { path: "profils", element: <Profiles /> },
+        { path: "profils/nouveau", element: <NewProfile /> },
+        { path: "profils/:id", element: <ProfilePage /> },
         { path: "roles", element: <Roles /> },
         { path: "roles/nouveau", element: <NewRole /> },
         { path: "roles/:id", element: <RolePage /> },

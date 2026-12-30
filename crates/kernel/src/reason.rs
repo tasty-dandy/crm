@@ -42,12 +42,14 @@ pub enum Reason {
 
     LastAdministrator,
     UnknownRole,
+    UnknownProfile,
     /// Not among the active members.
     UnknownMember,
     UnknownPermission {
         name: String,
     },
     RoleNameTaken,
+    ProfileNameTaken,
     AlreadyMember,
     AlreadyAdministrator,
     /// Another link for the same person still works.

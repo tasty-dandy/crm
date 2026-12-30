@@ -290,7 +290,9 @@ async fn an_administrator_lets_themselves_in(pool: PgPool) {
         .unwrap()
         .iter()
         .find(|m| m["name"] == "Paul");
-    assert_eq!(me.unwrap()["role_name"], "Administrateur");
+    let profiles = paul.get("/profiles").await.1;
+    assert_eq!(profiles[0]["builtin"], "admin");
+    assert_eq!(me.unwrap()["profile_id"], profiles[0]["id"]);
     // Asking again changes nothing.
     paul.ok("POST", &access, Value::Null).await;
     let told: Vec<(String, String)> =

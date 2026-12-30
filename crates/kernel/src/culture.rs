@@ -56,6 +56,11 @@ macro_rules! cultures {
                 match self { $(Self::$name => $tag,)* }
             }
 
+            /// Its ISO2 code.
+            pub fn country(self) -> &'static str {
+                self.tag().split_once('-').expect("a language and a country").1
+            }
+
             pub fn language(self) -> Language {
                 match self { $(Self::$name => Language::$language,)* }
             }

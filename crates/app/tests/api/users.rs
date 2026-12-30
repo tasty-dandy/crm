@@ -56,8 +56,8 @@ async fn tenant(db: &Db, app: &Router, name: &str, email: &str) -> (Uuid, Client
     (id, member(app, &session, id))
 }
 
-async fn invite(admin: &Client, email: &str, role: &Value) -> String {
-    let body = json!({ "email": email, "role_id": role["id"] });
+async fn invite(admin: &Client, email: &str, profile: &Value) -> String {
+    let body = json!({ "email": email, "profile_id": profile["id"] });
     let invitation = admin.ok("POST", "/users/invitations", body).await;
     invitation["token"].as_str().unwrap().to_owned()
 }
@@ -105,8 +105,10 @@ async fn roles_limit_what_members_can_do(pool: PgPool) {
     let reader = json!({ "name": "Reader", "permissions": ["accounts.read"] });
     let role = admin.ok("POST", "/roles", reader.clone()).await;
     assert_eq!(admin.status("POST", "/roles", reader).await, 409);
+    let profile = json!({ "name": "Reader", "role_id": role["id"] });
+    let profile = admin.ok("POST", "/profiles", profile).await;
 
-    let token = invite(&admin, "bob@example.com", &role).await;
+    let token = invite(&admin, "bob@example.com", &profile).await;
     let bob = member(&app, &accept(&app, &token, "Bob").await.1, tenant_id);
     let account = json!({ "name": "New", "status": "prospect" });
     let path = format!("/accounts/{id}");
@@ -165,10 +167,11 @@ async fn roles_limit_what_members_can_do(pool: PgPool) {
     // The last administrator cannot be removed, nor demoted.
     let ada_path = format!("/users/{}", find("Ada")["id"].as_str().unwrap());
     assert_eq!(admin.status("DELETE", &ada_path, Value::Null).await, 409);
-    let demoted = json!({ "role_id": role["id"] });
+    let demoted = json!({ "profile_id": profile["id"] });
     assert_eq!(admin.status("PUT", &ada_path, demoted).await, 409);
     // The administrator role cannot be weakened.
-    let admin_role = format!("/roles/{}", find("Ada")["role_id"].as_str().unwrap());
+    let admin_role = admin.get("/roles").await.1[0]["id"].clone();
+    let admin_role = format!("/roles/{}", admin_role.as_str().unwrap());
     let weakened = json!({ "name": "x", "permissions": [] });
     assert_eq!(admin.status("PUT", &admin_role, weakened).await, 404);
 }
@@ -187,8 +190,8 @@ async fn one_person_works_with_several_tenants(pool: PgPool) {
     elsewhere.tenant = None;
     assert_eq!(elsewhere.status("GET", "/accounts", Value::Null).await, 422);
 
-    let role = eve.get("/roles").await.1[0].clone();
-    let token = invite(&eve, "ada@example.com", &role).await;
+    let profile = eve.get("/profiles").await.1[0].clone();
+    let token = invite(&eve, "ada@example.com", &profile).await;
     // The account exists: its own password is needed, not a new one.
     let wrong = json!({ "token": token, "password": "another long password", "name": "X" });
     let guest = anonymous(&app);
@@ -209,13 +212,13 @@ async fn one_person_works_with_several_tenants(pool: PgPool) {
     assert_eq!(ada.get("/users").await.1.as_array().unwrap().len(), 1);
     let eve_id = eve.get("/auth/me").await.1["user"]["id"].clone();
     let user_path = format!("/users/{}", eve_id.as_str().unwrap());
-    let own_role = ada.get("/roles").await.1[0]["id"].clone();
-    let update = json!({ "role_id": own_role });
+    let own = ada.get("/profiles").await.1[0]["id"].clone();
+    let update = json!({ "profile_id": own });
     assert_eq!(ada.status("PUT", &user_path, update).await, 404);
     assert_eq!(ada.status("DELETE", &user_path, Value::Null).await, 404);
     let restore = format!("{user_path}/restore");
     assert_eq!(ada.status("POST", &restore, Value::Null).await, 404);
-    let foreign = json!({ "email": "x@example.com", "role_id": role["id"] });
+    let foreign = json!({ "email": "x@example.com", "profile_id": profile["id"] });
     assert_eq!(ada.status("POST", "/users/invitations", foreign).await, 422);
 
     // An API token belongs to a single tenant.
@@ -229,10 +232,10 @@ async fn invitations_work_once(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
     let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
-    let role = admin.get("/roles").await.1[0].clone();
+    let profile = admin.get("/profiles").await.1[0].clone();
 
-    let token = invite(&admin, "bob@example.com", &role).await;
-    let twice = json!({ "email": " Bob@example.com", "role_id": role["id"] });
+    let token = invite(&admin, "bob@example.com", &profile).await;
+    let twice = json!({ "email": " Bob@example.com", "profile_id": profile["id"] });
     let (status, refused) = admin.send("POST", "/users/invitations", twice).await;
     assert_eq!(status, 409);
     assert_eq!(refused["error"]["reason"], "already_invited");
@@ -248,10 +251,10 @@ async fn invitations_work_once(pool: PgPool) {
     assert_eq!(accept(&app, &token, "Bob").await.0, 422);
     // Another link for an active member changes nothing.
     assert_eq!(accept(&app, &second_link, "Bob").await.0, 409);
-    let again = json!({ "email": "bob@example.com", "role_id": role["id"] });
+    let again = json!({ "email": "bob@example.com", "profile_id": profile["id"] });
     assert_eq!(admin.status("POST", "/users/invitations", again).await, 409);
 
-    let token = invite(&admin, "cid@example.com", &role).await;
+    let token = invite(&admin, "cid@example.com", &profile).await;
     let pending = admin.get("/users/invitations").await.1;
     let pending = pending.as_array().unwrap();
     let cid = pending.iter().find(|i| i["email"] == "cid@example.com");
@@ -305,8 +308,8 @@ async fn records_have_a_member_in_charge(pool: PgPool) {
     let app = app(&db);
     let (_, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let (_, stranger) = tenant(&db, &app, "Other", "eve@example.com").await;
-    let role = admin.get("/roles").await.1[0].clone();
-    let token = invite(&admin, "bob@example.com", &role).await;
+    let profile = admin.get("/profiles").await.1[0].clone();
+    let token = invite(&admin, "bob@example.com", &profile).await;
     let bob = accept(&app, &token, "Bob").await.1["user"]["id"].clone();
     let eve = stranger.get("/auth/me").await.1["user"]["id"].clone();
 
@@ -370,12 +373,12 @@ async fn records_have_a_member_in_charge(pool: PgPool) {
     assert_eq!(admin.status("POST", "/accounts", account(&bob)).await, 422);
     assert_eq!(admin.status("POST", "/contacts", contact(&bob)).await, 422);
 
-    // Back with the same role, but not with the accounts.
+    // Back with the same profile, but not with the accounts.
     let back = admin
         .ok("POST", &format!("{bob_path}/restore"), Value::Null)
         .await;
     assert_eq!(back["active"], true);
-    assert_eq!(back["role_id"], role["id"]);
+    assert_eq!(back["profile_id"], profile["id"]);
     assert_eq!(admin.get(&assigned).await.1, json!([]));
     admin.ok("POST", "/accounts", account(&bob)).await;
     let person = admin.ok("POST", "/contacts", contact(&bob)).await;
@@ -400,7 +403,17 @@ async fn every_tenant_has_a_role_for_its_members(pool: PgPool) {
     assert_eq!(role["is_default"], true);
     assert_eq!(role["is_admin"], false);
 
-    let token = invite(&admin, "bob@example.com", role).await;
+    // And a profile that gives it.
+    let profiles = admin.get("/profiles").await.1;
+    let profile = &profiles[1];
+    assert_eq!(profile["builtin"], "default");
+    assert_eq!(profile["role_id"], role["id"]);
+    let path = format!("/profiles/{}", profile["id"].as_str().unwrap());
+    let changed = json!({ "name": "x", "role_id": roles[0]["id"] });
+    assert_eq!(admin.status("PUT", &path, changed).await, 404);
+    assert_eq!(admin.status("DELETE", &path, Value::Null).await, 404);
+
+    let token = invite(&admin, "bob@example.com", profile).await;
     let bob = member(&app, &accept(&app, &token, "Bob").await.1, tenant_id);
     // On all the records, but no setting.
     let id = bob.create("ACME", None).await;
@@ -450,14 +463,14 @@ async fn a_role_is_deleted_for_another_one(pool: PgPool) {
     let expected = json!(["contacts.archive", "contacts.read"]);
     assert_eq!(changed["permissions"], expected);
 
-    // Someone who has it, someone who had left with it, and an invitation.
-    let token = invite(&admin, "bob@example.com", &role).await;
+    // A profile gives it, and someone has that profile.
+    let profile = json!({ "name": "Seller", "role_id": role["id"] });
+    let profile = admin.ok("POST", "/profiles", profile).await;
+    let token = invite(&admin, "bob@example.com", &profile).await;
     let bob = member(&app, &accept(&app, &token, "Bob").await.1, tenant_id);
-    let token = invite(&admin, "eve@example.com", &role).await;
-    let (_, eve) = accept(&app, &token, "Eve").await;
-    let eve = format!("/users/{}", eve["user"]["id"].as_str().unwrap());
-    assert_eq!(admin.status("DELETE", &eve, Value::Null).await, 204);
-    let waiting = invite(&admin, "paul@example.com", &role).await;
+    let account = json!({ "name": "ACME", "status": "prospect" });
+    let answer = bob.status("POST", "/accounts", account).await;
+    assert_eq!(answer, 403);
 
     assert_eq!(bob.status("DELETE", &path, Value::Null).await, 403);
     let (status, refused) = admin.send("DELETE", &path, Value::Null).await;
@@ -474,18 +487,12 @@ async fn a_role_is_deleted_for_another_one(pool: PgPool) {
     assert_eq!(deleted, 204);
     let again = admin.status("DELETE", &to_default, Value::Null).await;
     assert_eq!(again, 404);
-
-    let users = admin.get("/users").await.1;
-    for user in users.as_array().unwrap() {
-        assert_eq!(user["is_default"], user["name"] != "Ada", "{user}");
-    }
+    let profiles = admin.get("/profiles").await.1;
+    assert_eq!(profiles[2]["name"], "Seller");
+    assert_eq!(profiles[2]["role_id"], roles[1]["id"]);
     bob.create("ACME", None).await;
-    let (status, session) = accept(&app, &waiting, "Paul").await;
-    assert_eq!(status, 200, "{session}");
-    let paul = member(&app, &session, tenant_id);
-    paul.create("Brasserie", None).await;
 
-    // Nobody has this one, and those of the CRM stay.
+    // Nothing gives this one, and those of the CRM stay.
     let unused = json!({ "name": "Sales", "permissions": [] });
     let unused = admin.ok("POST", "/roles", unused).await;
     let unused = format!("/roles/{}", unused["id"].as_str().unwrap());
@@ -494,37 +501,151 @@ async fn a_role_is_deleted_for_another_one(pool: PgPool) {
         let kept = format!("/roles/{}", kept["id"].as_str().unwrap());
         assert_eq!(admin.status("DELETE", &kept, Value::Null).await, 404);
     }
+}
 
-    // Nothing keeps the role that is gone.
+#[sqlx::test(migrations = false)]
+async fn a_profile_gives_its_role_at_once(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let roles = admin.get("/roles").await.1;
+    let reader = json!({ "name": "Reader", "permissions": ["accounts.read"] });
+    let reader = admin.ok("POST", "/roles", reader).await;
+    let input = |name: &str, role: &Value| json!({ "name": name, "role_id": role["id"] });
+    let profile = admin
+        .ok("POST", "/profiles", input("Office", &reader))
+        .await;
+    assert_eq!(profile["builtin"], Value::Null);
+    let path = format!("/profiles/{}", profile["id"].as_str().unwrap());
+
+    let nowhere = json!({ "name": "x", "role_id": Uuid::now_v7() });
+    let (status, refused) = admin.send("POST", "/profiles", nowhere).await;
+    assert_eq!(status, 422);
+    assert_eq!(refused["error"]["reason"], "unknown_role");
+    let (status, refused) = admin
+        .send("POST", "/profiles", input("Office", &reader))
+        .await;
+    assert_eq!(status, 409);
+    assert_eq!(refused["error"]["reason"], "profile_name_taken");
+    assert_eq!(refused["error"]["field"], "name");
+
+    let token = invite(&admin, "bob@example.com", &profile).await;
+    let bob = member(&app, &accept(&app, &token, "Bob").await.1, tenant_id);
+    let account = json!({ "name": "ACME", "status": "prospect" });
+    let refused = bob.status("POST", "/accounts", account).await;
+    assert_eq!(refused, 403);
+    assert_eq!(bob.status("GET", "/profiles", Value::Null).await, 200);
+    let stronger = input("Office", &roles[0]);
+    let refused = bob.status("PUT", &path, stronger.clone()).await;
+    assert_eq!(refused, 403);
+    admin.ok("PUT", &path, stronger).await;
+    bob.create("ACME", None).await;
+    assert_eq!(
+        bob.status("GET", &path_of_ada(&bob).await, Value::Null)
+            .await,
+        200
+    );
+
+    // Bob is the only one left who administers, through that profile.
+    let ada = path_of_ada(&bob).await.replace("/assigned", "");
+    let profiles = admin.get("/profiles").await.1;
+    let weaker = json!({ "profile_id": profiles[1]["id"] });
+    bob.ok("PUT", &ada, weaker).await;
+    let (status, refused) = bob.send("PUT", &path, input("Office", &reader)).await;
+    assert_eq!(status, 409);
+    assert_eq!(refused["error"]["reason"], "last_administrator");
+    let to_default = format!("{path}?successor={}", profiles[1]["id"].as_str().unwrap());
+    assert_eq!(bob.status("DELETE", &to_default, Value::Null).await, 409);
+    let to_admin = format!("{path}?successor={}", profiles[0]["id"].as_str().unwrap());
+    assert_eq!(bob.status("DELETE", &to_admin, Value::Null).await, 204);
+}
+
+/// What only an administrator may read.
+async fn path_of_ada(client: &Client) -> String {
+    let users = client.get("/users").await.1;
+    let mut users = users.as_array().unwrap().iter();
+    let ada = users.find(|user| user["name"] == "Ada").unwrap();
+    format!("/users/{}/assigned", ada["id"].as_str().unwrap())
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_profile_is_deleted_for_another_one(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let profile = admin.profile("Sales", &["contacts.read"]).await;
+    let path = format!("/profiles/{}", profile["id"].as_str().unwrap());
+
+    // Someone who has it, someone who had left with it, and an invitation.
+    let token = invite(&admin, "bob@example.com", &profile).await;
+    let bob = member(&app, &accept(&app, &token, "Bob").await.1, tenant_id);
+    let token = invite(&admin, "eve@example.com", &profile).await;
+    let (_, eve) = accept(&app, &token, "Eve").await;
+    let eve = format!("/users/{}", eve["user"]["id"].as_str().unwrap());
+    assert_eq!(admin.status("DELETE", &eve, Value::Null).await, 204);
+    let waiting = invite(&admin, "paul@example.com", &profile).await;
+
+    assert_eq!(bob.status("DELETE", &path, Value::Null).await, 403);
+    let (status, refused) = admin.send("DELETE", &path, Value::Null).await;
+    assert_eq!(status, 422);
+    assert_eq!(refused["error"]["field"], "successor", "{refused}");
+    let profiles = admin.get("/profiles").await.1;
+    let default = profiles[1]["id"].as_str().unwrap();
+    for wrong in [profile["id"].as_str().unwrap(), &Uuid::now_v7().to_string()] {
+        let to_wrong = format!("{path}?successor={wrong}");
+        assert_eq!(admin.status("DELETE", &to_wrong, Value::Null).await, 422);
+    }
+    let to_default = format!("{path}?successor={default}");
+    let deleted = admin.status("DELETE", &to_default, Value::Null).await;
+    assert_eq!(deleted, 204);
+    let again = admin.status("DELETE", &to_default, Value::Null).await;
+    assert_eq!(again, 404);
+
+    let users = admin.get("/users").await.1;
+    for user in users.as_array().unwrap() {
+        let has_default = user["profile_id"] == default;
+        assert_eq!(has_default, user["name"] != "Ada", "{user}");
+    }
+    bob.create("ACME", None).await;
+    let (status, session) = accept(&app, &waiting, "Paul").await;
+    assert_eq!(status, 200, "{session}");
+    let paul = member(&app, &session, tenant_id);
+    paul.create("Brasserie", None).await;
+
+    // Nobody has this one.
+    let unused = admin.profile("Unused", &[]).await;
+    let unused = format!("/profiles/{}", unused["id"].as_str().unwrap());
+    assert_eq!(admin.status("DELETE", &unused, Value::Null).await, 204);
+
+    // Nothing keeps the profile that is gone.
     let left: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM system.invitations
-         WHERE role_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL",
+         WHERE profile_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL",
     )
-    .bind(Uuid::parse_str(role["id"].as_str().unwrap()).unwrap())
+    .bind(Uuid::parse_str(profile["id"].as_str().unwrap()).unwrap())
     .fetch_one(&mut *as_tenant(&pool, tenant_id).await)
     .await
     .unwrap();
     assert_eq!(left, 0);
 }
 
-/// Whichever comes first, the invitation gets a role that exists.
+/// Whichever comes first, the invitation gets a profile that exists.
 #[sqlx::test(migrations = false)]
-async fn a_role_is_not_given_while_it_is_deleted(pool: PgPool) {
+async fn a_profile_is_not_given_while_it_is_deleted(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
     let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
-    let default = admin.get("/roles").await.1[1]["id"].clone();
+    let default = admin.get("/profiles").await.1[1]["id"].clone();
     for turn in 0..8 {
-        let role = json!({ "name": format!("Role {turn}"), "permissions": [] });
-        let role = admin.ok("POST", "/roles", role).await;
-        let first = invite(&admin, &format!("a{turn}@example.com"), &role).await;
+        let profile = admin.profile(&format!("Profile {turn}"), &[]).await;
+        let first = invite(&admin, &format!("a{turn}@example.com"), &profile).await;
         let path = format!(
-            "/roles/{}?successor={}",
-            role["id"].as_str().unwrap(),
+            "/profiles/{}?successor={}",
+            profile["id"].as_str().unwrap(),
             default.as_str().unwrap()
         );
         let email = format!("b{turn}@example.com");
-        let body = json!({ "email": email, "role_id": role["id"] });
+        let body = json!({ "email": email, "profile_id": profile["id"] });
         let (deleted, (joined, session), (invited, invitation)) = tokio::join!(
             admin.status("DELETE", &path, Value::Null),
             accept(&app, &first, "Bob"),
@@ -557,7 +678,11 @@ async fn changes_of_access_are_tracked(pool: PgPool) {
             "system",
             &["accesses", "api_tokens", "invitations", "tenants"][..],
         ),
-        (&inside, "kernel", &["members", "roles", "settings"]),
+        (
+            &inside,
+            "kernel",
+            &["members", "profiles", "roles", "settings"],
+        ),
     ] {
         let tables: Vec<String> = sqlx::query_scalar(AssertSqlSafe(format!(
             "SELECT DISTINCT split_part(table_name, '.', 2) AS name FROM {schema}.tracking
@@ -614,17 +739,16 @@ async fn screens_know_what_the_person_may_do(pool: PgPool) {
     let app = app(&db);
     let (_, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let (_, other) = tenant(&db, &app, "Other", "eve@example.com").await;
-    let role = json!({ "name": "Lecture", "permissions": ["accounts.read"] });
-    let role = admin.ok("POST", "/roles", role).await;
-    let token = invite(&admin, "bob@example.com", &role).await;
+    let profile = admin.profile("Lecture", &["accounts.read"]).await;
+    let token = invite(&admin, "bob@example.com", &profile).await;
 
     let preview = |token: &str| json!({ "token": token });
     let previews = "/auth/invitation/preview";
     let seen = anonymous(&app).ok("POST", previews, preview(&token)).await;
     assert_eq!(seen["tenant"]["name"], "Tenant");
-    assert_eq!(seen["role_name"], "Lecture");
+    assert_eq!(seen["profile_name"], "Lecture");
     assert_eq!(seen["email"], "bob@example.com");
-    assert_eq!(seen["is_admin"], false);
+    assert_eq!(seen["profile_builtin"], Value::Null);
     assert_eq!(seen["has_account"], false);
     let guess = preview("inv_unknown");
     assert_eq!(anonymous(&app).status("POST", previews, guess).await, 422);
@@ -636,13 +760,13 @@ async fn screens_know_what_the_person_may_do(pool: PgPool) {
     let access = bob.ok("GET", &path, Value::Null).await;
     assert_eq!(access["name"], "Tenant");
     assert_eq!(access["cultures"], json!(["fr-FR"]));
-    assert_eq!(access["role_name"], "Lecture");
+    assert_eq!(access["profile_name"], "Lecture");
     assert_eq!(access["is_admin"], false);
     assert_eq!(access["permissions"], json!(["accounts.read"]));
 
-    // Several tenants, each with its own role.
-    let roles = other.ok("GET", "/roles", Value::Null).await;
-    let token = invite(&other, "bob@example.com", &roles[0]).await;
+    // Several tenants, each with its own profile.
+    let profiles = other.ok("GET", "/profiles", Value::Null).await;
+    let token = invite(&other, "bob@example.com", &profiles[0]).await;
     let seen = anonymous(&app).ok("POST", previews, preview(&token)).await;
     assert_eq!(seen["has_account"], true);
     let (status, session) = accept(&app, &token, "Bob").await;

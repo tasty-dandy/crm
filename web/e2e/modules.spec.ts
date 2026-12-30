@@ -100,9 +100,13 @@ async function member({ claire, copy }: Norelia, name: string, permissions: stri
     name: `Rôle de ${name}`,
     permissions,
   });
+  const profile = await claire<{ id: string }>(copy.id, "POST", "/profiles", {
+    name: `Profil de ${name}`,
+    role_id: role.id,
+  });
   const invitation = await claire<{ token: string }>(copy.id, "POST", "/users/invitations", {
     email: `${name.toLowerCase()}@norelia.test`,
-    role_id: role.id,
+    profile_id: profile.id,
   });
   const answer = { token: invitation.token, password: PASSWORD, name };
   return (await call<{ token: string }>("", "", "POST", "/auth/invitation", answer)).token;

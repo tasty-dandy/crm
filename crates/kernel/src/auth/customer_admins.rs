@@ -16,6 +16,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::access::{grant, has_access};
+use super::profiles::{self, BuiltinProfile};
 use super::sign_in::{
     Acceptance, Account, NewSession, PresentedInvitation, Profile, Services, SignedIn, User,
     find_by_email, identify, insert_user, invalid_invitation, member_joins, open_session, profile,
@@ -257,13 +258,11 @@ async fn let_in(
     if !open {
         return Err(Error::NotFound);
     }
-    // Someone who may already enter keeps their role.
+    // Someone who may already enter keeps their profile.
     if !has_access(&mut system, user.id).await? {
         let mut tx = db.begin(&context, Permission::Admin).await?;
-        let role_id = sqlx::query_scalar("SELECT id FROM kernel.roles WHERE is_admin ORDER BY id")
-            .fetch_one(tx.conn())
-            .await?;
-        member_joins(&mut tx, &user, role_id, objects::USER_LET_IN).await?;
+        let profile_id = profiles::builtin(&mut tx, BuiltinProfile::Admin).await?;
+        member_joins(&mut tx, &user, profile_id, objects::USER_LET_IN).await?;
         tx.commit().await?;
         grant(&mut system, user.id).await?;
     }

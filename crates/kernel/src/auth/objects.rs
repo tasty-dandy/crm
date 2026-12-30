@@ -116,6 +116,13 @@ crate::declare_events! { TENANT_EVENTS:
         "Adressänderung",
         "Cambio di indirizzo",
     );
+    TENANT_COUNTRY_CHANGED = "tenant.country_changed", Names::new(
+        "Changement de pays",
+        "Change of country",
+        "Cambio de país",
+        "Wechsel des Landes",
+        "Cambio di paese",
+    );
 }
 
 crate::declare_events! { ACCESS_EVENTS:
@@ -146,6 +153,12 @@ crate::declare_events! { ROLE_EVENTS:
     ROLE_CREATED = "role.created", CREATED;
     ROLE_UPDATED = "role.updated", UPDATED;
     ROLE_DELETED = "role.deleted", DELETED;
+}
+
+crate::declare_events! { PROFILE_EVENTS:
+    PROFILE_CREATED = "profile.created", CREATED;
+    PROFILE_UPDATED = "profile.updated", UPDATED;
+    PROFILE_DELETED = "profile.deleted", DELETED;
 }
 
 crate::declare_events! { INVITATION_EVENTS:
@@ -187,6 +200,10 @@ const SLUG: Column = Column {
     key: "slug",
     names: Names::new("Adresse", "Address", "Dirección", "Adresse", "Indirizzo"),
 };
+const COUNTRY: Column = Column {
+    key: "country",
+    names: Names::new("Pays", "Country", "País", "Land", "Paese"),
+};
 const ACTIVE: Column = Column {
     key: "active",
     names: Names::new("Actif", "Active", "Activo", "Aktiv", "Attivo"),
@@ -194,6 +211,10 @@ const ACTIVE: Column = Column {
 const ROLE: Column = Column {
     key: "role_id",
     names: Names::new("Rôle", "Role", "Rol", "Rolle", "Ruolo"),
+};
+const PROFILE: Column = Column {
+    key: "profile_id",
+    names: Names::new("Profil", "Profile", "Perfil", "Profil", "Profilo"),
 };
 const PERMISSIONS: Column = Column {
     key: "permissions",
@@ -250,7 +271,7 @@ const REVOKED_AT: Column = Column {
 
 /// The first ones are in the database of each tenant, the others in the system
 /// one.
-pub(crate) static OBJECTS: [ObjectType; 8] = [
+pub(crate) static OBJECTS: [ObjectType; 9] = [
     ObjectType {
         name: "user",
         names: Names::new("Membre", "Member", "Miembro", "Mitglied", "Membro"),
@@ -258,8 +279,9 @@ pub(crate) static OBJECTS: [ObjectType; 8] = [
         list: None,
         id: "user_id",
         title: &["name"],
-        links: &[("role_id", "role")],
-        fields: &[NAME, ROLE, ACTIVE, CULTURE],
+        // They had a role of their own before the profiles: it is in the history.
+        links: &[("profile_id", "profile"), ("role_id", "role")],
+        fields: &[NAME, PROFILE, ROLE, ACTIVE, CULTURE],
         archivable: false,
         parts: &[],
         properties: None,
@@ -300,6 +322,20 @@ pub(crate) static OBJECTS: [ObjectType; 8] = [
         events: ROLE_EVENTS,
     },
     ObjectType {
+        name: "profile",
+        names: Names::new("Profil", "Profile", "Perfil", "Profil", "Profilo"),
+        table: "kernel.profiles",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[("role_id", "role")],
+        fields: &[NAME, ROLE],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: PROFILE_EVENTS,
+    },
+    ObjectType {
         name: "tenant",
         names: Names::new("Entreprise", "Company", "Empresa", "Unternehmen", "Azienda"),
         table: "system.tenants",
@@ -307,7 +343,7 @@ pub(crate) static OBJECTS: [ObjectType; 8] = [
         id: "id",
         title: &["name"],
         links: &[],
-        fields: &[NAME, SLUG],
+        fields: &[NAME, SLUG, COUNTRY],
         archivable: false,
         parts: &[],
         properties: None,
@@ -351,8 +387,9 @@ pub(crate) static OBJECTS: [ObjectType; 8] = [
         list: None,
         id: "id",
         title: &["email"],
-        links: &[("role_id", "role")],
-        fields: &[EMAIL, ROLE, REVOKED_AT],
+        // As for the members.
+        links: &[("profile_id", "profile"), ("role_id", "role")],
+        fields: &[EMAIL, PROFILE, ROLE, REVOKED_AT],
         archivable: false,
         parts: &[],
         properties: None,
