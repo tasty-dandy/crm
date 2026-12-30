@@ -211,7 +211,7 @@ async fn access_requires_a_live_token(pool: PgPool) {
         client.get("/modules").await,
         (
             StatusCode::OK,
-            json!(["schemas", "guards", "accounts", "contacts"])
+            json!(["schemas", "guards", "widgets", "accounts", "contacts"])
         )
     );
     auth::revoke_token(&db, tenant_id, token.id).await.unwrap();

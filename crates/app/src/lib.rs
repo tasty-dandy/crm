@@ -29,6 +29,9 @@ pub fn modules() -> Vec<Box<dyn Module>> {
     vec![
         Box::new(crm_schemas::Schemas { tables: TABLES }),
         Box::new(crm_guards::Guards),
+        Box::new(crm_widgets::Widgets {
+            components: crm_widgets::STANDARD,
+        }),
         Box::new(crm_accounts::Accounts),
         Box::new(crm_contacts::Contacts),
     ]

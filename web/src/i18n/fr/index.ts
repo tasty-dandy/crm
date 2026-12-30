@@ -18,5 +18,6 @@ import roles from "./roles.ts";
 import schemas from "./schemas.ts";
 import servers from "./servers.ts";
 import teams from "./teams.ts";
+import widgets from "./widgets.ts";
 
-export default { accounts, common, contacts, core, customers, environments, failures, guards, journal, members, modules, norms, objects, permissionHelp, permissions, profiles, providers, reasons, records, roles, schemas, servers, teams };
+export default { accounts, common, contacts, core, customers, environments, failures, guards, journal, members, modules, norms, objects, permissionHelp, permissions, profiles, providers, reasons, records, roles, schemas, servers, teams, widgets };

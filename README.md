@@ -11,6 +11,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
+| `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
@@ -421,6 +422,40 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 - **Ce qu'un guard utilise** (propriété, valeur d'une liste) s'archive, mais ne se supprime pas.
 - **Écrans** : dans « Objets » (`objets/guards`). Changer un guard utilisé demande d'abord une confirmation, avec le nombre de fiches qui le remplissaient et qui le rempliront.
 
+### Widgets et rangement des écrans
+
+Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiffre, Informations, Liste, Tableau, Barres, Chronologie, Rail), un type de fiche et ce qui va dans chaque emplacement. Il ne sait pas où il est posé. Le rangement d'un écran dit quels widgets y sont, dans quelles sections, et par quelles relations passer depuis la fiche affichée. Ce sont deux réglages de l'entreprise, versionnés et verrouillés comme les autres.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/widgets`, `GET …/{id}` | Les widgets, avec ce qui les utilise (`used_by`). Ouvert à chaque membre |
+| `POST /api/widgets`, `PUT …/{id}` | Créer, modifier : `labels`, `component`, `object`, `definition`, et `key` à la création pour choisir sa clé. Demande le droit `schemas.write`, comme toutes les écritures |
+| `DELETE /api/widgets/{id}` | Le supprimer. Refusé (`setting_used`) tant qu'un écran l'utilise |
+| `GET /api/widgets/components` | Les composants, avec leurs emplacements et ce que chacun accepte |
+| `GET /api/widgets/objects` | Par type de fiche que la personne peut voir : ses informations et ses relations |
+| `GET /api/widgets/screens` | Les écrans que l'entreprise peut ranger, avec les widgets fournis par les modules |
+| `GET …/screens/{screen}/layout` | Le rangement. `version` est vide si personne n'a rien rangé : les sections sont alors celles d'origine |
+| `PUT …/screens/{screen}/layout` | L'enregistrer : `version` (celle qui a été lue) et `sections`. Refusé (`layout_changed`) si quelqu'un l'a changé depuis |
+| `DELETE …/screens/{screen}/layout?version=` | Revenir au rangement d'origine |
+| `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. `past=true` : la fiche est montrée à une date passée |
+| `GET …/screens/{screen}/data/{clé}?record=` | Les données d'un widget posé |
+
+```json
+{ "key": "top", "width": "two_thirds", "arrangement": "top", "content": [
+  { "type": "widget", "key": "contacts", "widget": "contacts", "path": ["contacts"], "size": "large" },
+  { "type": "supplied", "key": "accounts.addresses" } ] }
+```
+
+- **Sections** : quatre niveaux au plus, l'un dans l'autre. Une section range son contenu à gauche, en haut ou en onglets. Ce qui est caché ne laisse pas de trou, et une section dont tout est caché disparaît.
+- **Chemin** : trois relations au plus, depuis la fiche de l'écran. Une fiche atteinte par deux chemins ne compte qu'une fois.
+- **Droits** : une fiche que la personne ne peut pas voir ne compte nulle part, à aucune étape d'un chemin, guard compris. Sans le droit de voir un type de fiche, tout widget qui passe par lui disparaît.
+- **Guard d'un onglet ou d'un widget** : il range l'écran et ne protège rien. Ce sont les droits qui protègent.
+- **Ce que dit un lien** : la fonction d'un contact est sur son lien avec un compte (`accounts.link.job_title`). Un widget montre celle du lien par lequel il est passé, et rien s'il n'en a pas suivi.
+- **Rail** : les étapes viennent de guards ou des valeurs d'une liste. Cliquer sur une étape ouvre un onglet, et ne change rien.
+- **Widgets fournis** par un module (adresses, historique, contacts…) : ils se placent comme les autres. Ceux qui ne sont pas placés restent à la fin de la page.
+- **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
+- **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
+
 ### Suivi des changements
 
 La base de données écrit elle-même la trace de chaque changement, dans la même transaction :
@@ -478,6 +513,8 @@ Règles à respecter :
 - **Listes de valeurs** : elles sont toutes dans `schemas.list_values`, arbres compris. Un module n'en fait pas une table : une migration ajoute la sienne à `schemas.lists`, avec ses premières valeurs, et un objet la déclare avec `list`. La clé (`key`) d'une valeur est créée une fois pour toutes à partir de son nom : renommer ou traduire ne la change pas. La table qui utilise une valeur a une colonne fixe pour la liste et une clé étrangère sur les deux, comme `accounts.addresses` : la base refuse alors une valeur d'une autre liste. Pour une liste simple, `crm_schemas::TypeList` fait le reste.
 - **Relations** : `relations()` dit par où aller d'un type de fiche à un autre, à travers une table du module. C'est le seul endroit où elles sont déclarées. Une relation fausse empêche le CRM de démarrer.
 - **Guards** : garder la clé d'un guard dans ses réglages après `crm_guards::check`, demander `crm_guards::is_met` pour une fiche, ou `crm_guards::filter` pour une condition à mettre dans sa propre requête. Dire dans `uses()` lesquels de ses réglages utilisent un guard. Une liste d'objets accepte `?guard=`, et `list` dans les `objects` de ses écrans donne son adresse.
+- **Widgets** : rien à faire pour que les fiches et les relations d'un module y soient proposées : tout vient des types d'objets et de `relations()`. `screens()` déclare un écran que l'entreprise range, `supplied()` un widget que le module fournit, avec le droit nécessaire. Une erreur empêche le CRM de démarrer.
+- **Un composant de plus** : l'ajouter à la liste donnée à `Widgets` (`STANDARD` dans `component.rs`), et son dessin dans `web/src/modules/widgets/components.tsx`. Ni les widgets, ni les rangements ne changent.
 - **Réglages qui en utilisent d'autres** : `uses()` les donne. Avant de supprimer un réglage, appeler `uses::check_none` ; avant d'en enregistrer un qui dépend d'un autre, `uses::lock`.
 - **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique, puis `kernel.guard_settings` pour des réglages ou `kernel.guard_records` pour des fiches. Une table qui dit seulement comment montrer quelque chose, sans que le travail en dépende, n'a pas de verrou : le module la donne dans `unlocked()`. Sinon, aucune base d'entreprise ne s'ouvre. Les sous-tables des propriétés appellent seulement `kernel.add_inner` : ce qui y change est écrit dans l'historique de la fiche, avec elle.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
@@ -504,6 +541,7 @@ Règles à respecter :
   - Une ligne qui n'ouvre rien, ou qui ouvre plusieurs choses comme un pays, ne se clique pas.
 - **Place à l'écran** : `FoldButton` cache une colonne avec un chevron, `Splitter` règle la largeur d'un panneau. Le navigateur s'en souvient.
 - **Noms à charger pour le journal** : `objects` montre les changements d'un objet. Quand ses valeurs ont besoin de noms venus du serveur, comme les conditions d'un guard, les donner dans `useObjects`.
+- **Écran rangé par l'entreprise** : `<Screen screen="…" record={id} />` montre son rangement. `supplied` donne le composant de chaque widget déclaré dans `supplied()`, par sa clé.
 - **Propriétés personnalisées** : `ExtendedInput` et `ExtendedValues`, dans `modules/schemas`, les affichent pour n'importe quel module.
 
 Pendant le développement, `npm run dev` dans `web/` recharge les écrans à chaque modification, avec `cargo run -- serve` à côté.

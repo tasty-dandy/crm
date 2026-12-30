@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, TenantTx, events};
@@ -298,6 +300,73 @@ pub async fn check(tx: &mut TenantTx, key: &str, object: &str, other: Option<&st
     uses::lock(tx).await?;
     suited(tx, key, object, |needed| other == Some(needed)).await?;
     Ok(())
+}
+
+/// The same for several guards at once, each with where it is in what is being
+/// saved.
+pub async fn check_all(tx: &mut TenantTx, object: &str, guards: &[(String, &str)]) -> Result<()> {
+    if guards.is_empty() {
+        return Ok(());
+    }
+    uses::lock(tx).await?;
+    let keys: Vec<_> = guards.iter().map(|(_, key)| (*key).to_owned()).collect();
+    let known = find_all(tx, &keys).await?;
+    for (path, key) in guards {
+        let guard = known.get(*key).filter(|guard| guard.object == object);
+        let reason = match guard {
+            None => Reason::UnknownGuard,
+            Some(guard) if guard.other.is_some() => Reason::OtherRecordNeeded,
+            Some(_) => continue,
+        };
+        return Err(Error::invalid(reason).on(path));
+    }
+    Ok(())
+}
+
+async fn find_all(tx: &mut TenantTx, keys: &[String]) -> Result<HashMap<String, Guard>> {
+    let guards: Vec<Guard> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM guards.guards WHERE key = ANY ($1)"
+    )))
+    .bind(keys)
+    .fetch_all(tx.conn())
+    .await?;
+    let guards = guards.into_iter();
+    Ok(guards.map(|guard| (guard.key.clone(), guard)).collect())
+}
+
+/// Several guards for a single query of a module, that all share one parameter.
+/// None of them compares with another record.
+pub struct Conditions<'a> {
+    query: Query<'a>,
+    guards: HashMap<String, Guard>,
+}
+
+impl<'a> Conditions<'a> {
+    /// `parameter` is the number of the one to bind [`Conditions::input`] to.
+    pub async fn load(
+        tx: &mut TenantTx,
+        ctx: &'a Context,
+        catalogue: &'a Catalogue,
+        keys: &[String],
+        parameter: usize,
+    ) -> Result<Self> {
+        Ok(Self {
+            guards: find_all(tx, keys).await?,
+            query: Query::new(catalogue, ctx, None, parameter),
+        })
+    }
+
+    /// The condition of a guard for the rows called `row`, of this type of record.
+    /// The query still has to keep to those that the person sees.
+    pub fn sql(&self, key: &str, object: &str, row: &str) -> std::result::Result<String, Reason> {
+        let guard = self.guards.get(key).filter(|guard| guard.object == object);
+        self.query.row(guard.ok_or(Reason::UnknownGuard)?, row)
+    }
+
+    /// Once all the SQL is made.
+    pub fn input(&self) -> Json<Value> {
+        self.query.input(None, None)
+    }
 }
 
 /// Whether the person sees this record: one that they do not see does not exist

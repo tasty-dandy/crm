@@ -28,5 +28,5 @@ export const contacts: ScreenModule = {
     email_type: { icon: "mail", color: "teal", path: () => "objets/contact/tables/contacts.email_types" },
     phone_type: { icon: "phone", color: "green", path: () => "objets/contact/tables/contacts.phone_types" },
   },
-  sections: { accounts: AccountContacts },
+  supplied: { "contacts.contacts": AccountContacts },
 };

@@ -1,7 +1,9 @@
 //! How the objects of this module are shown to those who add fields to them.
 
+use crm_kernel::IN_CHARGE;
 use crm_kernel::culture::Names;
 use crm_kernel::records::{Relation, Way};
+use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::{
     Block, Choice, FieldKind, ObjectTable, PartLook, PartTable, Shown, Structure, Values,
 };
@@ -64,6 +66,66 @@ pub const RELATIONS: &[Relation] = &[
         ),
         many: true,
         way: Way::Back("parent_id"),
+    },
+];
+
+/// The page of an account.
+pub const SCREENS: &[Screen] = &[Screen {
+    key: "account",
+    names: Names::new(
+        "Fiche d'un compte",
+        "Page of an account",
+        "Ficha de una cuenta",
+        "Seite einer Firma",
+        "Scheda di un'azienda",
+    ),
+    object: Some("account"),
+}];
+
+pub const SUPPLIED: &[Supplied] = &[
+    Supplied {
+        key: "accounts.properties",
+        names: Names::new(
+            "Champs ajoutés",
+            "Added fields",
+            "Campos añadidos",
+            "Hinzugefügte Felder",
+            "Campi aggiunti",
+        ),
+        screen: "account",
+        read: None,
+        aside: false,
+        past: true,
+    },
+    Supplied {
+        key: "accounts.addresses",
+        names: ADDRESSES.names,
+        screen: "account",
+        read: None,
+        aside: false,
+        past: true,
+    },
+    Supplied {
+        key: "accounts.owner",
+        names: IN_CHARGE.names,
+        screen: "account",
+        read: None,
+        aside: false,
+        past: true,
+    },
+    Supplied {
+        key: "accounts.history",
+        names: Names::new(
+            "Historique",
+            "History",
+            "Historial",
+            "Verlauf",
+            "Cronologia",
+        ),
+        screen: "account",
+        read: None,
+        aside: true,
+        past: true,
     },
 ];
 

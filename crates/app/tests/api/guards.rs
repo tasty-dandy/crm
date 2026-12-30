@@ -31,7 +31,7 @@ use crate::users::{accept, invite, member, tenant};
 
 const GUARDS: &str = "/guards";
 
-fn percent(text: &str) -> String {
+pub fn percent(text: &str) -> String {
     let bytes = text.bytes();
     bytes.map(|byte| format!("%{byte:02X}")).collect()
 }
@@ -78,12 +78,12 @@ async fn try_on(client: &Client, definition: &Value, record: &str) -> Value {
 }
 
 /// Status, field and reason of an error.
-fn why((status, body): &(axum::http::StatusCode, Value)) -> (u16, &str, &str) {
+pub fn why((status, body): &(axum::http::StatusCode, Value)) -> (u16, &str, &str) {
     let text = |key: &str| body["error"][key].as_str().unwrap_or("-");
     (status.as_u16(), text("field"), text("reason"))
 }
 
-fn id(value: &Value) -> &str {
+pub fn id(value: &Value) -> &str {
     value["id"].as_str().unwrap()
 }
 
@@ -103,7 +103,7 @@ const fn column(key: &'static str) -> Column {
     }
 }
 
-const TABLE: Table = Table {
+pub const TABLE: Table = Table {
     target: "sites",
     names: NAMES,
     columns: &[
@@ -135,7 +135,7 @@ static OBJECTS: [ObjectType; 1] = [ObjectType {
     events: EVENTS,
 }];
 
-struct Sites;
+pub struct Sites;
 
 impl Module for Sites {
     fn name(&self) -> &'static str {
