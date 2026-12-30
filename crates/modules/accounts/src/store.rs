@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use crm_kernel::{
-    Error, Reason as Common, Result, TenantTx, check_in_charge, countries, events, history,
+    Context, Error, Reason as Common, Result, TenantTx, check_in_charge, countries, events, history,
 };
 use serde_json::Map;
 use uuid::Uuid;
@@ -44,13 +44,19 @@ pub struct Filter {
     pub assigned_user_id: Option<Uuid>,
     /// With those below it.
     pub industry: Option<String>,
+    /// Key of a guard that they meet, for the person who asks.
+    pub guard: Option<String>,
     pub archived: bool,
     pub limit: i64,
     pub offset: i64,
 }
 
 /// One page of accounts sorted by name, and the total number of matches.
-pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Account>, i64)> {
+pub async fn list(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    filter: &Filter,
+) -> Result<(Vec<Account>, i64)> {
     const MATCHES: &str = "FROM accounts.accounts
          WHERE ($1::text IS NULL OR strpos(lower(name), lower($1)) > 0
                 OR strpos(lower(registration_number), lower($1)) > 0)
@@ -65,22 +71,31 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Account>, i
                     SELECT i.id, i.key
                     FROM schemas.list_values i JOIN below b ON i.parent_id = b.id
                 ) SELECT key FROM below))";
-    let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {MATCHES}")))
+    let guard = match &filter.guard {
+        Some(key) => crm_guards::filter(tx, ctx, key, "account", None, "accounts", 6)
+            .await
+            .map_err(|error| error.on("guard"))?,
+        None => crm_guards::Filter::none(6),
+    };
+    let matches = format!("{MATCHES} AND {}", guard.sql);
+    let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {matches}")))
         .bind(&filter.search)
         .bind(filter.status)
         .bind(filter.archived)
         .bind(filter.assigned_user_id)
         .bind(&filter.industry)
+        .bind(&guard.input)
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {MATCHES} ORDER BY lower(name), id LIMIT $6 OFFSET $7"
+        "SELECT {COLUMNS} {matches} ORDER BY lower(name), id LIMIT $7 OFFSET $8"
     )))
     .bind(&filter.search)
     .bind(filter.status)
     .bind(filter.archived)
     .bind(filter.assigned_user_id)
     .bind(&filter.industry)
+    .bind(&guard.input)
     .bind(filter.limit)
     .bind(filter.offset)
     .fetch_all(tx.conn())

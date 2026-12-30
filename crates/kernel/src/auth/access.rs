@@ -93,7 +93,7 @@ impl Context {
     }
 
     /// `None` for an access token.
-    pub(crate) fn user_id(&self) -> Option<Uuid> {
+    pub fn user_id(&self) -> Option<Uuid> {
         self.actor.strip_prefix("user:")?.parse().ok()
     }
 

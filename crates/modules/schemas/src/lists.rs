@@ -23,6 +23,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Labels, Names};
 use crm_kernel::events::{Column, EventType, ListKey, ObjectType};
 use crm_kernel::http::{Json, Path};
+use crm_kernel::uses::{self, Setting};
 use crm_kernel::{
     Context, Db, Error, Held, Kept, Permission, Reason as Common, Removal, Result, SettingsState,
     TenantTx, events, quoted,
@@ -922,6 +923,12 @@ async fn delete(
         return Err(Error::conflict(Reason::ValueNotEmpty));
     }
     list.check_not_last(&tree, id)?;
+    let setting = Setting {
+        kind: "list_value",
+        within: &list.key,
+        key: &value.key,
+    };
+    uses::check_none(&mut tx, setting).await?;
     sqlx::query("DELETE FROM schemas.list_values WHERE id = $1")
         .bind(id)
         .execute(tx.conn())

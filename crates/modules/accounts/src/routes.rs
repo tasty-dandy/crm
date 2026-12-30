@@ -36,6 +36,8 @@ struct ListQuery {
     assigned_user_id: Option<Uuid>,
     /// Also gives the accounts of the industries below it.
     industry: Option<String>,
+    /// Key of a guard that they meet.
+    guard: Option<String>,
     /// `true` lists archived accounts instead of active ones.
     #[serde(default)]
     archived: bool,
@@ -69,12 +71,13 @@ async fn list(
         status: query.status,
         assigned_user_id: query.assigned_user_id,
         industry: query.industry,
+        guard: query.guard,
         archived: query.archived,
         limit,
         offset: query.offset,
     };
     let mut tx = db.begin(&ctx, READ).await?;
-    let (items, total) = store::list(&mut tx, &filter).await?;
+    let (items, total) = store::list(&mut tx, &ctx, &filter).await?;
     Ok(Json(Page { items, total }))
 }
 

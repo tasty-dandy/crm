@@ -30,8 +30,9 @@ use crm_kernel::{
 
 pub use definition::Definition;
 pub use lists::{VALUES, ValueEvents, ValueList};
-pub use model::{Field, FieldType, Schema};
+pub use model::{Field, FieldType, Schema, is_key};
 pub use reason::Reason;
+pub use store::fields_by_target;
 pub use table::{Inner, Table};
 pub use values::validate;
 
@@ -77,6 +78,10 @@ impl Module for Schemas {
             Migration {
                 version: 5,
                 sql: include_str!("../migrations/0005_lists_of_values.sql"),
+            },
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_values_below.sql"),
             },
         ]
     }

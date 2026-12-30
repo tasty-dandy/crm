@@ -16,6 +16,7 @@ mod structure;
 use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
+use crm_kernel::records::Relation;
 use crm_kernel::structure::Structure;
 use crm_kernel::{
     Assignment, CopiedTable, Db, Held, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
@@ -170,7 +171,7 @@ impl Module for Accounts {
     }
 
     fn dependencies(&self) -> &'static [&'static str] {
-        &["schemas"]
+        &["schemas", "guards"]
     }
 
     fn migrations(&self) -> &'static [Migration] {
@@ -208,6 +209,10 @@ impl Module for Accounts {
 
     fn structure(&self) -> Option<Structure> {
         Some(structure::STRUCTURE)
+    }
+
+    fn relations(&self) -> &'static [Relation] {
+        structure::RELATIONS
     }
 
     fn assignments(&self) -> &'static [Assignment] {

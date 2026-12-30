@@ -1,0 +1,143 @@
+use crm_kernel::culture::Labels;
+use crm_kernel::uses::Usage;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::types::Json;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Reason;
+
+#[derive(Clone, Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
+pub struct Guard {
+    pub id: Uuid,
+    /// What uses it by. Never changes, nor does the type of record.
+    pub key: String,
+    /// Type of record that it is about.
+    pub object: String,
+    /// Type of the other record that it compares with, given by its user.
+    pub other: Option<String>,
+    #[sqlx(json)]
+    pub labels: Labels,
+    #[ts(as = "Group")]
+    pub definition: Json<Group>,
+}
+
+/// A guard for the screens.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct GuardDetail {
+    #[serde(flatten)]
+    pub guard: Guard,
+    pub used_by: Vec<Usage>,
+    /// Why it cannot be used: it names something that is not there.
+    pub problem: Option<Reason>,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct GuardInput {
+    /// Made from its name by default.
+    #[ts(optional)]
+    pub key: Option<String>,
+    pub object: String,
+    #[ts(optional = nullable)]
+    pub other: Option<String>,
+    pub labels: Labels,
+    pub definition: Group,
+}
+
+/// What may change once it exists.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct GuardUpdate {
+    pub labels: Labels,
+    pub definition: Group,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Matching {
+    #[default]
+    All,
+    Any,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "GuardGroup")]
+pub struct Group {
+    pub matching: Matching,
+    pub conditions: Vec<Condition>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export, rename = "GuardCondition")]
+pub enum Condition {
+    /// On an information of the record.
+    Field {
+        /// Its key: a column, or `extended.` and the key of a property.
+        field: String,
+        is: Comparison,
+        /// The key of a choice, not its name. A list for « one of », its two
+        /// ends for « between ». None if the comparison needs none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        value: Option<Value>,
+        /// Instead of a value, an information of the other record.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        other: Option<String>,
+    },
+    Group {
+        matching: Matching,
+        conditions: Vec<Condition>,
+    },
+    /// On the records that a relation leads to.
+    Related {
+        relation: String,
+        quantity: Quantity,
+        /// For « at least ».
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        least: Option<u32>,
+        /// All of them are about the same related record.
+        matching: Matching,
+        conditions: Vec<Condition>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "GuardQuantity")]
+pub enum Quantity {
+    Some,
+    None,
+    AtLeast,
+}
+
+/// Without a value, a record meets none of them but `Empty`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "GuardComparison")]
+pub enum Comparison {
+    Is,
+    IsNot,
+    Contains,
+    Above,
+    Below,
+    /// Both ends included.
+    Between,
+    OneOf,
+    /// A value of a tree, or one below it.
+    Within,
+    /// The person who looks.
+    Me,
+    Empty,
+    Filled,
+}

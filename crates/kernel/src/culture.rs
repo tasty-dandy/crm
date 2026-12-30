@@ -114,6 +114,22 @@ impl FromIterator<(Language, String)> for Labels {
     }
 }
 
+impl From<Names> for Labels {
+    fn from(names: Names) -> Self {
+        let languages = [
+            Language::Fr,
+            Language::En,
+            Language::Es,
+            Language::De,
+            Language::It,
+        ];
+        languages
+            .map(|language| (language, names.get(language).to_owned()))
+            .into_iter()
+            .collect()
+    }
+}
+
 impl Labels {
     pub fn get(&self, language: Language) -> Option<&str> {
         self.0.get(&language).map(String::as_str)
