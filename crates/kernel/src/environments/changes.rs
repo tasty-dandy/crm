@@ -163,7 +163,11 @@ pub fn describe(
                 (_, None) => Action::Removed,
                 _ => Action::Changed,
             };
-            if let (Some(owner), Action::Added | Action::Removed) = (&owner, action) {
+            // A mere link to something else, which has no name, says too little.
+            let has_name = kind.columns().iter().any(|column| column.key == "labels");
+            if let (Some(owner), Action::Added | Action::Removed) = (&owner, action)
+                && has_name
+            {
                 told_by_parts.push((kind.object.table, action, owner["id"].clone()));
             }
             let fields = fields(kind, was, is, &titles);

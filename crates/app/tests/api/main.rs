@@ -30,6 +30,7 @@ mod lists;
 mod modules;
 mod norms;
 mod oidc;
+mod presets;
 mod schemas;
 mod servers;
 mod setup;

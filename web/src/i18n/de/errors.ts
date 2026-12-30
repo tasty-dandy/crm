@@ -31,6 +31,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "Eigenschaften der Datensätze anpassen",
   "schemas.create_modules": "Module anlegen",
   "guards.write": "Guards anlegen und ändern",
+  "presets.write": "Presets anlegen und ändern",
   "accounts.read": "Firmen ansehen",
   "accounts.write": "Firmen bearbeiten",
   "accounts.archive": "Firmen archivieren",
@@ -338,4 +339,10 @@ export const reasons: ReasonTexts = {
   unknown_step: ({ key }) => `Den Schritt „${key}“ gibt es nicht.`,
   no_central_record: "Diese Seite zeigt keinen Eintrag: Ein Guard hat hier nichts zu prüfen.",
   layout_changed: "Jemand hat diese Seite inzwischen geändert. Laden Sie sie neu.",
+
+  preset_exists: ({ name }) => `Das Preset „${name}“ gibt es für dieses Objekt schon.`,
+  unknown_preset_object: "Für dieses Objekt kann es keine Presets geben.",
+  empty_preset: "Füllen Sie mindestens einen Wert aus.",
+  unknown_preset: "Dieses Preset gibt es nicht mehr. Laden Sie die Seite neu.",
+  several_default_presets: "Nur ein Standard-Preset pro Objekt.",
 };

@@ -9,13 +9,14 @@ import { Icon } from "../../ui/Icon.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { typeOptions } from "../schemas/typeLists.ts";
-import { type Channel, emptyRow, filledRows, type ReachRow } from "./channels.ts";
+import { type Channel, filledRows, type ReachRow } from "./channels.ts";
 
 /** The e-mails or the phones of a new contact. */
 export function ReachInputs({
   channel,
   types,
   rows,
+  create,
   onChange,
   error,
   fields,
@@ -24,6 +25,8 @@ export function ReachInputs({
   channel: Channel;
   types: ListValueDetail[];
   rows: ReachRow[];
+  /** Another row, as it starts. */
+  create: () => ReachRow;
   onChange: (rows: ReachRow[]) => void;
   /** Answer of the server, about the rows that are not empty. */
   error: unknown;
@@ -101,7 +104,7 @@ export function ReachInputs({
       <div>
         <Button
           onClick={() => {
-            const row = emptyRow(options[0]?.value ?? "");
+            const row = create();
             setAdded(row.id);
             onChange([...rows, row]);
           }}

@@ -13,6 +13,7 @@ const profiles: Texts["profiles"] = {
   team: "Equipo",
   teamHelp: "El de las personas que tienen este perfil. Los equipos se ajustan en «Equipos».",
   noTeam: "Ningún equipo",
+  onlyPresets: "Este perfil siempre está: solo cambian sus presets.",
   appliesTo: (count) =>
     count === 1
       ? "Sus cambios se aplicarán de inmediato a la persona que tiene este perfil."

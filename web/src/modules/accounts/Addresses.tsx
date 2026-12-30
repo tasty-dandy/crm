@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { ExtendedAddress } from "../../api/types/ExtendedAddress.ts";
 import type { AddressInput } from "../../api/types/AddressInput.ts";
+import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import { useCountries, useCountryName } from "../../core/countries.ts";
 import { countryOptions } from "../../core/countryList.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -9,8 +10,10 @@ import { Button, Dialog, ErrorNote, Opener, Select, TextInput } from "../../ui/c
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { typeOptions, useTypeNames, useTypes } from "../schemas/typeLists.ts";
-import { AddedLines, isAboutAdded, useAdded } from "../records/Added.tsx";
+import { AddedInputs, AddedLines, isAboutAdded } from "../records/Added.tsx";
+import { useStart, WithPresets } from "../presets/useStart.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
+import { valuesOf } from "../schemas/values.ts";
 import { ADDRESS_TYPES, ADDRESSES } from "./kind.ts";
 import { useAccountChange } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
@@ -87,31 +90,53 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
       {open?.address && open.removing ? (
         <RemoveAddress accountId={account.id} address={open.address} onClose={close} />
       ) : (
-        open && <AddressForm accountId={account.id} address={open.address} onClose={close} />
+        open && (
+          <WithPresets target={ADDRESSES}>
+            {(presets) => (
+              <AddressForm
+                accountId={account.id}
+                address={open.address}
+                presets={open.address ? [] : presets}
+                schemas={schemas}
+                onClose={close}
+              />
+            )}
+          </WithPresets>
+        )
       )}
     </section>
   );
 }
 
-const EMPTY = { kind: "", line1: "", line2: "", postal_code: "", city: "" };
-
 function AddressForm({
   accountId,
   address,
+  presets,
+  schemas,
   onClose,
 }: {
   accountId: string;
   address: ExtendedAddress | undefined;
+  presets: AvailablePreset[];
+  schemas: ExtendedSchema[];
   onClose: () => void;
 }) {
   const { api, tenant } = useTenant();
-  const [draft, setDraft] = useState({
-    ...EMPTY,
-    country: tenant.country,
-    ...address,
-    line2: address?.line2 ?? "",
-    postal_code: address?.postal_code ?? "",
+  const start = useStart({
+    target: ADDRESSES,
+    schemas,
+    presets,
+    usual: {
+      kind: address?.kind ?? "",
+      line1: address?.line1 ?? "",
+      line2: address?.line2 ?? "",
+      postal_code: address?.postal_code ?? "",
+      city: address?.city ?? "",
+      country: address?.country ?? tenant.country,
+    },
+    saved: address?.extended,
   });
+  const { draft, set } = start;
   const countries = countryOptions(useCountries().data ?? [], draft.country);
   const types = typeOptions(useTypes(ADDRESS_TYPES).data ?? [], address?.kind);
   const kind = draft.kind || (types[0]?.value ?? "");
@@ -122,14 +147,13 @@ function AddressForm({
         : api("POST", `/accounts/${accountId}/addresses`, input),
     onClose,
   );
-  const added = useAdded(ADDRESSES, address?.extended);
   const text = (key: "line1" | "line2" | "postal_code" | "city", label: string, optional = false) => (
     <TextInput
       label={label}
       optional={optional}
       required={!optional}
       value={draft[key]}
-      onChange={(value) => setDraft({ ...draft, [key]: value })}
+      onChange={(value) => set({ [key]: value })}
       error={problemOf(save.error, key)}
     />
   );
@@ -148,14 +172,15 @@ function AddressForm({
             postal_code: draft.postal_code || null,
             city: draft.city,
             country: draft.country,
-            extended: added.extended(),
+            extended: valuesOf(start.properties, start.extended, schemas),
           });
         }}
       >
+        {start.choice}
         <Select
           label={t.accounts.usedFor}
           value={kind}
-          onChange={(value) => setDraft({ ...draft, kind: value })}
+          onChange={(value) => set({ kind: value })}
           options={types}
           error={problemOf(save.error, "kind")}
         />
@@ -166,11 +191,17 @@ function AddressForm({
         <Select
           label={t.accounts.country}
           value={draft.country}
-          onChange={(value) => setDraft({ ...draft, country: value })}
+          onChange={(value) => set({ country: value })}
           options={countries}
           error={problemOf(save.error, "country")}
         />
-        {added.inputs(save.error)}
+        <AddedInputs
+          fields={start.properties}
+          drafts={start.extended}
+          onChange={start.setExtended}
+          schemas={schemas}
+          error={save.error}
+        />
         {!isAboutAdded(save.error) && <ErrorNote error={save.error} />}
         <div className="row">
           <Button type="submit" primary busy={save.isPending}>

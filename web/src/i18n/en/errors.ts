@@ -31,6 +31,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "customise the properties of records",
   "schemas.create_modules": "create modules",
   "guards.write": "create and change guards",
+  "presets.write": "create and change presets",
   "accounts.read": "see accounts",
   "accounts.write": "edit accounts",
   "accounts.archive": "archive accounts",
@@ -337,4 +338,10 @@ export const reasons: ReasonTexts = {
   unknown_step: ({ key }) => `The step “${key}” does not exist.`,
   no_central_record: "This page shows no record: a guard has nothing to check here.",
   layout_changed: "Someone changed this page in the meantime. Reload it.",
+
+  preset_exists: ({ name }) => `The preset “${name}” already exists for this object.`,
+  unknown_preset_object: "This object cannot have presets.",
+  empty_preset: "Fill in at least one value.",
+  unknown_preset: "This preset no longer exists. Reload the page.",
+  several_default_presets: "Only one default preset for each object.",
 };

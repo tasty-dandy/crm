@@ -1,0 +1,403 @@
+use std::collections::{HashMap, HashSet};
+
+use crm_kernel::culture::{self, Labels};
+use crm_kernel::uses::{self, Setting, Usage};
+use crm_kernel::{Context, Error, Result, TenantTx, auth, events};
+use crm_schemas::{Definition, Table};
+use serde_json::{Map, Value};
+use sqlx::types::Json;
+use uuid::Uuid;
+
+use crate::fillable::{self, Target};
+use crate::model::{
+    AvailablePreset, GivenPreset, Preset, PresetDetail, PresetInput, PresetProfile, PresetUpdate,
+};
+use crate::{PRESET, Reason, objects};
+
+type Values = Map<String, Value>;
+
+async fn presets(tx: &mut TenantTx) -> Result<Vec<Preset>> {
+    let presets = sqlx::query_as(
+        "SELECT id, target, labels, fields, extended FROM presets.presets ORDER BY id",
+    );
+    Ok(presets.fetch_all(tx.conn()).await?)
+}
+
+/// With the profiles that have them.
+pub async fn all(tx: &mut TenantTx) -> Result<Vec<PresetDetail>> {
+    let given: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
+        "SELECT preset_id, profile_id, is_default FROM presets.profile_presets ORDER BY id",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let mut profiles: HashMap<Uuid, Vec<PresetProfile>> = HashMap::new();
+    for (preset, profile_id, is_default) in given {
+        profiles.entry(preset).or_default().push(PresetProfile {
+            profile_id,
+            is_default,
+        });
+    }
+    let detail = |preset: Preset| PresetDetail {
+        profiles: profiles.remove(&preset.id).unwrap_or_default(),
+        preset,
+    };
+    Ok(presets(tx).await?.into_iter().map(detail).collect())
+}
+
+pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<PresetDetail> {
+    let mut all = all(tx).await?.into_iter();
+    all.find(|detail| detail.preset.id == id)
+        .ok_or(Error::NotFound)
+}
+
+/// Those of the profile of the person, by age. An access token has none.
+pub async fn available(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    tables: &'static [Table],
+) -> Result<Vec<AvailablePreset>> {
+    let Some(profile) = auth::own_profile(tx, ctx).await? else {
+        return Ok(Vec::new());
+    };
+    let given: HashMap<Uuid, bool> = sqlx::query_as(
+        "SELECT preset_id, is_default FROM presets.profile_presets WHERE profile_id = $1",
+    )
+    .bind(profile)
+    .fetch_all(tx.conn())
+    .await?
+    .into_iter()
+    .collect();
+    if given.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut targets: HashMap<String, Option<(Target, Option<Definition>)>> = HashMap::new();
+    let mut found = Vec::with_capacity(given.len());
+    for mut preset in presets(tx).await? {
+        let Some(&is_default) = given.get(&preset.id) else {
+            continue;
+        };
+        if !targets.contains_key(&preset.target) {
+            let target = fillable::find(&tx.records(), tables, &preset.target);
+            let target = match target {
+                Some(target) => {
+                    let definition = target.table.definition(tx).await?;
+                    Some((target, definition))
+                }
+                // Of a module that is gone.
+                None => None,
+            };
+            targets.insert(preset.target.clone(), target);
+        }
+        let Some((target, definition)) = &targets[&preset.target] else {
+            continue;
+        };
+        preset.fields = Json(still_filled(tx, target, &preset.fields).await?);
+        preset.extended = Json(still_extended(definition.as_ref(), &preset.extended));
+        found.push(AvailablePreset { preset, is_default });
+    }
+    Ok(found)
+}
+
+/// Without the values withdrawn since: a new record would be refused.
+async fn still_filled(tx: &mut TenantTx, target: &Target, fields: &Values) -> Result<Values> {
+    let mut left = Values::new();
+    for (key, value) in fields {
+        let Some(field) = target.field(key) else {
+            continue;
+        };
+        match field.check(tx, value).await {
+            Ok(value) => left.extend(value.map(|value| (key.clone(), value))),
+            Err(Error::Invalid(_)) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(left)
+}
+
+/// The same for the properties: one may be archived, or have a new norm.
+fn still_extended(definition: Option<&Definition>, extended: &Values) -> Values {
+    let Some(definition) = definition else {
+        return Values::new();
+    };
+    let suited = suited(definition, extended.clone()).into_iter();
+    suited
+        .filter_map(|(key, value)| {
+            let alone = Values::from_iter([(key, value)]);
+            definition.validate_some(&alone, &Values::new()).ok()
+        })
+        .flatten()
+        .collect()
+}
+
+/// A property may have been given several values since, or a single one.
+fn suited(definition: &Definition, mut extended: Values) -> Values {
+    for field in definition.active_fields() {
+        let Some(value) = extended.get_mut(&field.key) else {
+            continue;
+        };
+        *value = match value.take() {
+            Value::Array(items) if !field.multiple => items.into_iter().next().unwrap_or_default(),
+            Value::Array(items) => Value::Array(items),
+            one if field.multiple => Value::Array(vec![one]),
+            one => one,
+        };
+    }
+    extended
+}
+
+/// What it fills, checked and cleaned up. What it relies on stays until the end of
+/// the transaction. `before`: what it filled already, that stays accepted.
+async fn checked(
+    tx: &mut TenantTx,
+    target: &Target,
+    fields: Values,
+    extended: Values,
+    before: Option<&Preset>,
+) -> Result<(Json<Values>, Json<Values>)> {
+    let nothing = Values::new();
+    let (old_fields, old_extended) = match before {
+        Some(before) => (&before.fields.0, &before.extended.0),
+        None => (&nothing, &nothing),
+    };
+    let mut filled = Values::new();
+    for (key, value) in &fields {
+        let unknown = || {
+            let error = Error::invalid(crm_schemas::Reason::UnknownProperty);
+            error.on(format!("fields.{key}"))
+        };
+        let field = target.field(key).ok_or_else(unknown)?;
+        let value = match old_fields.get(key) == Some(value) {
+            true => Some(value.clone()),
+            false => field.check(tx, value).await?,
+        };
+        filled.extend(value.map(|value| (key.clone(), value)));
+    }
+    let extended = match target.table.definition(tx).await? {
+        Some(definition) => {
+            let current = suited(&definition, old_extended.clone());
+            let mut checked = definition.validate_some(&extended, &current)?;
+            // Those of archived properties come back with them.
+            let active: HashSet<_> = definition.active_fields().map(|field| &field.key).collect();
+            let hidden = old_extended.iter().filter(|(key, _)| !active.contains(key));
+            checked.extend(hidden.map(|(key, value)| (key.clone(), value.clone())));
+            checked
+        }
+        None => crm_schemas::validate(None, &extended, &nothing)?,
+    };
+    if filled.is_empty() && extended.is_empty() {
+        return Err(Error::invalid(Reason::EmptyPreset).on("fields"));
+    }
+    Ok((Json(filled), Json(extended)))
+}
+
+pub async fn create(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    input: PresetInput,
+) -> Result<Uuid> {
+    // What it relies on is not deleted meanwhile, nor its name given.
+    uses::lock(tx).await?;
+    let language = culture::reference(tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    let target = fillable::find(&tx.records(), tables, &input.target);
+    let target = target.ok_or_else(|| Error::invalid(Reason::UnknownPresetObject).on("target"))?;
+    check_labels(tx, &input.target, &labels, None).await?;
+    let (fields, extended) = checked(tx, &target, input.fields, input.extended, None).await?;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO presets.presets (id, target, labels, fields, extended)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(id)
+    .bind(&input.target)
+    .bind(Json(&labels))
+    .bind(fields)
+    .bind(extended)
+    .execute(tx.conn())
+    .await?;
+    events::record(tx, objects::PRESET_CREATED, id).await?;
+    Ok(id)
+}
+
+pub async fn update(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    id: Uuid,
+    input: PresetUpdate,
+) -> Result<()> {
+    uses::lock(tx).await?;
+    let language = culture::reference(tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    let before = get(tx, id).await?.preset;
+    let target = fillable::find(&tx.records(), tables, &before.target);
+    let target = target.ok_or_else(|| Error::conflict(Reason::UnknownPresetObject))?;
+    check_labels(tx, &before.target, &labels, Some(id)).await?;
+    let (fields, extended) =
+        checked(tx, &target, input.fields, input.extended, Some(&before)).await?;
+    sqlx::query("UPDATE presets.presets SET labels = $2, fields = $3, extended = $4 WHERE id = $1")
+        .bind(id)
+        .bind(Json(&labels))
+        .bind(fields)
+        .bind(extended)
+        .execute(tx.conn())
+        .await?;
+    events::record(tx, objects::PRESET_UPDATED, id).await
+}
+
+pub async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<()> {
+    uses::lock(tx).await?;
+    let gone = sqlx::query("DELETE FROM presets.presets WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    if gone.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    events::record(tx, objects::PRESET_DELETED, id).await
+}
+
+/// Two presets for the same object never have the same name.
+async fn check_labels(
+    tx: &mut TenantTx,
+    target: &str,
+    labels: &Labels,
+    except: Option<Uuid>,
+) -> Result<()> {
+    let taken: Option<(String, String)> = sqlx::query_as(
+        "SELECT language, theirs.value
+         FROM presets.presets, jsonb_each_text(labels) theirs (language, value)
+         JOIN jsonb_each_text($1) ours (language, value) USING (language)
+         WHERE target = $2 AND id IS DISTINCT FROM $3
+             AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
+         LIMIT 1",
+    )
+    .bind(Json(labels))
+    .bind(target)
+    .bind(except)
+    .fetch_optional(tx.conn())
+    .await?;
+    match taken {
+        None => Ok(()),
+        Some((language, name)) => {
+            let error = Error::conflict(Reason::PresetExists { name });
+            Err(error.on(format!("labels.{language}")))
+        }
+    }
+}
+
+/// Changes only what differs. Each preset touched tells it in its history.
+pub async fn give(tx: &mut TenantTx, profile: Uuid, given: &[GivenPreset]) -> Result<()> {
+    uses::lock(tx).await?;
+    auth::check_profile(tx, profile, "profile_id").await?;
+    let targets: HashMap<Uuid, String> = presets(tx)
+        .await?
+        .into_iter()
+        .map(|preset| (preset.id, preset.target))
+        .collect();
+    let mut wanted: HashMap<Uuid, bool> = HashMap::new();
+    let mut defaults = HashSet::new();
+    for GivenPreset {
+        preset_id,
+        is_default,
+    } in given
+    {
+        let target = targets.get(preset_id);
+        let target = target.ok_or_else(|| Error::invalid(Reason::UnknownPreset).on("presets"))?;
+        let again = wanted.insert(*preset_id, *is_default).is_some();
+        if !again && *is_default && !defaults.insert(target) {
+            return Err(Error::invalid(Reason::SeveralDefaultPresets).on("presets"));
+        }
+    }
+    let current: HashMap<Uuid, bool> = sqlx::query_as(
+        "SELECT preset_id, is_default FROM presets.profile_presets WHERE profile_id = $1",
+    )
+    .bind(profile)
+    .fetch_all(tx.conn())
+    .await?
+    .into_iter()
+    .collect();
+    let gone = current.keys().filter(|id| !wanted.contains_key(id));
+    let gone: Vec<Uuid> = gone.copied().collect();
+    let changed = wanted.iter().filter(|(id, d)| current.get(id) != Some(d));
+    let mut changed: Vec<(Uuid, bool)> = changed.map(|(id, d)| (*id, *d)).collect();
+    // The former default leaves its place first.
+    changed.sort_by_key(|(id, is_default)| (*is_default, *id));
+    sqlx::query(
+        "DELETE FROM presets.profile_presets WHERE profile_id = $1 AND preset_id = ANY ($2)",
+    )
+    .bind(profile)
+    .bind(&gone)
+    .execute(tx.conn())
+    .await?;
+    for (preset, is_default) in &changed {
+        let known = current.contains_key(preset);
+        let query = match known {
+            true => sqlx::query(
+                "UPDATE presets.profile_presets SET is_default = $3
+                 WHERE profile_id = $1 AND preset_id = $2",
+            ),
+            false => sqlx::query(
+                "INSERT INTO presets.profile_presets (id, profile_id, preset_id, target, is_default)
+                 SELECT $4, $1, id, target, $3 FROM presets.presets WHERE id = $2",
+            ),
+        };
+        let query = query.bind(profile).bind(preset).bind(is_default);
+        let query = match known {
+            true => query,
+            false => query.bind(Uuid::now_v7()),
+        };
+        query.execute(tx.conn()).await?;
+    }
+    let touched = gone.into_iter().chain(changed.iter().map(|(id, _)| *id));
+    let touched: Vec<Uuid> = touched.collect();
+    events::record_all(tx, objects::PRESET_UPDATED, &touched).await?;
+    Ok(())
+}
+
+/// Kinds of what a preset relies on, among the settings that others use.
+const PROPERTY: &str = "schema.field";
+const VALUE: &str = "list_value";
+
+/// The presets that rely on a property, or on a value of a list.
+pub async fn relying_on(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    setting: &Setting<'_>,
+) -> Result<Vec<Usage>> {
+    if !matches!(setting.kind, PROPERTY | VALUE) {
+        return Ok(Vec::new());
+    }
+    let presets = presets(tx).await?;
+    if presets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let properties = crm_schemas::fields_by_target(tx).await?;
+    let targets = fillable::all(&tx.records(), tables);
+    let is_it = |value: &Value| match value {
+        Value::Array(items) => items.iter().any(|item| item == setting.key),
+        one => one == setting.key,
+    };
+    let relies = |preset: &Preset| {
+        if setting.kind == PROPERTY {
+            return preset.target == setting.within && preset.extended.contains_key(setting.key);
+        }
+        let mut targets = targets.iter();
+        let target = targets.find(|target| target.table.target == preset.target);
+        let own = target.into_iter().flat_map(|target| &target.fields);
+        let own = own
+            .filter(|field| field.list == Some(setting.within))
+            .filter_map(|field| preset.fields.get(field.key));
+        let added = properties.get(&preset.target).into_iter().flatten();
+        let added = added
+            .filter(|field| field.list.as_deref() == Some(setting.within))
+            .filter_map(|field| preset.extended.get(&field.key));
+        own.chain(added).any(is_it)
+    };
+    let usage = |preset: Preset| Usage {
+        object: PRESET,
+        id: preset.id,
+        labels: preset.labels,
+    };
+    let relying = presets.into_iter().filter(|preset| relies(preset));
+    Ok(relying.map(usage).collect())
+}

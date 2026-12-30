@@ -1,14 +1,17 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Account } from "../../api/types/Account.ts";
+import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ContactSummary } from "../../api/types/ContactSummary.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Button, Dialog, ErrorNote, TextInput } from "../../ui/controls.tsx";
 import { useIndustryNames } from "../accounts/industries.ts";
 import { ACCOUNTS } from "../accounts/kind.ts";
-import { isAboutAdded, useAdded } from "../records/Added.tsx";
+import { AddedInputs, isAboutAdded, useAdded } from "../records/Added.tsx";
 import { type Choice, Picker } from "../records/Picker.tsx";
-import type { Values } from "../schemas/values.ts";
+import { useStart, WithPresets } from "../presets/useStart.tsx";
+import { useSchemas } from "../schemas/queries.ts";
+import { type Values, valuesOf } from "../schemas/values.ts";
 import { CONTACTS, fullName, jobTitleLabel, LINKS } from "./kind.ts";
 import { useLinks } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
@@ -37,13 +40,24 @@ export function AccountPicker(props: {
 type Known = { contactId: string } | { account: Choice };
 
 /** Links a contact and an account that both exist. */
-export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) {
+export function AddLink(props: Known & { onClose: () => void }) {
+  return (
+    <WithPresets target={LINKS}>{(presets) => <LinkForm {...props} presets={presets} />}</WithPresets>
+  );
+}
+
+function LinkForm({
+  onClose,
+  presets,
+  ...known
+}: Known & { presets: AvailablePreset[]; onClose: () => void }) {
   const { path } = useTenant();
   const [choice, setChoice] = useState<Choice | null>(null);
-  const [jobTitle, setJobTitle] = useState("");
   const [missing, setMissing] = useState(false);
   const { add } = useLinks(onClose);
-  const added = useAdded(LINKS);
+  // Already read by the page of the record.
+  const schemas = useSchemas().data ?? [];
+  const start = useStart({ target: LINKS, schemas, presets, usual: { job_title: "" } });
   const error = missing && !choice ? t.contacts.chooseInList : problemOf(add.error, "account_id");
   return (
     <Dialog title={"account" in known ? t.contacts.addContact : t.contacts.addAccount} onClose={onClose}>
@@ -58,11 +72,12 @@ export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) 
           add.mutate({
             contactId: "account" in known ? choice.id : known.contactId,
             account_id: "account" in known ? known.account.id : choice.id,
-            job_title: jobTitle || null,
-            extended: added.extended(),
+            job_title: start.draft.job_title || null,
+            extended: valuesOf(start.properties, start.extended, schemas),
           });
         }}
       >
+        {start.choice}
         {"account" in known ? (
           <>
             <p>
@@ -90,11 +105,17 @@ export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) 
         <TextInput
           label={jobTitleLabel()}
           optional
-          value={jobTitle}
-          onChange={setJobTitle}
+          value={start.draft.job_title}
+          onChange={(job_title) => start.set({ job_title })}
           error={problemOf(add.error, "job_title")}
         />
-        {added.inputs(add.error)}
+        <AddedInputs
+          fields={start.properties}
+          drafts={start.extended}
+          onChange={start.setExtended}
+          schemas={schemas}
+          error={add.error}
+        />
         {!error && !isAboutAdded(add.error) && <ErrorNote error={add.error} />}
         <div className="row">
           <Button type="submit" primary busy={add.isPending}>

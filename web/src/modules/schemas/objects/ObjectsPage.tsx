@@ -4,7 +4,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { ExtendedSchema } from "../schema.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
@@ -263,7 +263,7 @@ interface ChoicesProps {
   shown?: StructureTable | undefined;
   modules: OwnModule[];
   norms: Norm[];
-  /** `null`: the guards are shown instead of an object. */
+  /** `null`: the guards or the presets are shown instead of an object. */
   place: Place | null;
 }
 
@@ -297,12 +297,13 @@ export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
               ))}
           </ul>
         </nav>
-        <nav aria-label={t.guards.title} className="objects-lists">
+        <nav aria-label={`${t.guards.title}, ${t.presets.title}`} className="objects-lists">
           <ul>
             <li>
-              <Link to={path("objets/guards")} aria-current={!place ? "true" : undefined}>
-                {t.guards.title}
-              </Link>
+              <NavLink to={path("objets/guards")}>{t.guards.title}</NavLink>
+            </li>
+            <li>
+              <NavLink to={path("objets/presets")}>{t.presets.title}</NavLink>
             </li>
           </ul>
         </nav>

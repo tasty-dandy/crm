@@ -11,6 +11,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
+| `crates/modules/presets` | Les presets : des valeurs de départ pour ce qu'on crée, données par le profil |
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
@@ -144,13 +145,14 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 
 - Seuls les administrateurs gèrent les membres, les profils, les équipes et les rôles. Il en reste toujours au moins un.
 - Un membre a un profil, et le profil donne le rôle, et une équipe s'il en a une. Ce qui s'ajoutera pour une personne ira dans le profil, jamais dans le membre.
-- Chaque entreprise a deux profils d'office (`builtin`) : `admin` donne le rôle « Administrateur », `default` le rôle « Membre ». Ils ne se modifient ni ne se suppriment.
+- Chaque entreprise a deux profils d'office (`builtin`) : `admin` donne le rôle « Administrateur », `default` le rôle « Membre ». Ils ne se modifient ni ne se suppriment : seuls leurs presets se choisissent.
 - Chaque entreprise a deux rôles d'office. « Administrateur » permet tout. « Membre » (`is_default`) permet de lire, créer, modifier et archiver les fiches de tous les modules, sans toucher aux réglages. Aucun des deux ne se modifie ni ne se supprime.
 - Un rôle dit quelles fiches sont vues, par type : toutes, celles de l'équipe (`team`), ou les siennes (`own`). C'est le responsable de la fiche qui compte : `team` montre celles des personnes de la même équipe, et les siennes à qui n'a pas d'équipe. Une fiche sans responsable n'est vue que par ceux qui les voient toutes.
 - Une fiche qui n'est pas vue n'existe pas pour la personne : listes, totaux, adresse directe (404), historique, compte d'un contact. Elle ne peut pas non plus donner une fiche à quelqu'un dont elle ne voit pas les fiches (`owner_out_of_sight`). Les administrateurs et les jetons d'API voient tout. Les fiches copiées dans un environnement n'ont pas de responsable : un rôle limité n'y voit donc que celles qu'on lui donne.
 - Un droit peut en demander un autre (`Permission::needing`) : modifier ou archiver demande de voir. Le serveur ajoute le droit manquant.
 - « Créer des modules » (`schemas.create_modules`) demande celui sur les propriétés. Aucun rôle ne l'a au départ, sauf l'administrateur. Il permet aussi d'ouvrir et de fermer un lot dans une copie où la personne a accès. Appliquer en production, créer ou supprimer une copie, abandonner des changements, revenir à une sauvegarde et régler git restent à l'administrateur.
 - « Créer et modifier les guards » (`guards.write`) ne demande aucun autre droit. Aucun rôle ne l'a au départ, sauf l'administrateur. Tous les membres lisent les guards.
+- « Créer et modifier les presets » (`presets.write`) suit la même règle. Donner un preset à un profil reste à l'administrateur.
 - Couper un accès garde le nom de la personne dans l'historique. Chaque fiche qui change de responsable y a une ligne. Rendre l'accès ne rend pas ces fiches.
 - Un changement de profil, de rôle ou un retrait d'accès prend effet immédiatement.
 - Après 10 mots de passe faux en 15 minutes, l'adresse e-mail est bloquée jusqu'à la fin de ce délai.
@@ -421,6 +423,26 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 - **Fiches de l'équipe ou les siennes** : quand un rôle limite les fiches vues, les autres n'existent pas pour un guard : ni dans les fiches reliées, ni dans les totaux, ni à l'essai, ni comme autre fiche à comparer. Un même guard peut donc répondre différemment selon la personne. `crm_guards::filter` ne donne que la condition du guard : la requête du module respecte elle-même `tx.owners_seen`.
 - **Ce qu'un guard utilise** (propriété, valeur d'une liste) s'archive, mais ne se supprime pas.
 - **Écrans** : dans « Objets » (`objets/guards`). Changer un guard utilisé demande d'abord une confirmation, avec le nombre de fiches qui le remplissaient et qui le rempliront.
+
+### Presets
+
+Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact, une adresse, un e-mail, un téléphone ou le lien entre un contact et un compte. C'est un réglage de l'entreprise, versionné et verrouillé comme les autres. Un profil dit lesquels ses membres peuvent choisir, et lequel s'applique d'office, un au plus par objet.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/presets` | Les presets, avec les profils qui les ont (`profiles`). Ouvert à chaque membre |
+| `POST /api/presets` | Créer : `target` (le nom de la table dans les schémas, comme `accounts.addresses`), `labels`, `fields` et `extended`. Demande le droit `presets.write`, comme les deux suivants |
+| `PUT /api/presets/{id}` | Modifier `labels`, `fields` et `extended`. L'objet ne change jamais |
+| `DELETE /api/presets/{id}` | Le supprimer. Les profils qui l'avaient ne l'ont plus |
+| `GET /api/presets/objects` | Ce qu'un preset peut remplir, par objet : les colonnes. Les champs de l'entreprise s'y ajoutent, lus dans les schémas |
+| `PUT /api/presets/profiles/{id}` | Les presets d'un profil : `[{ "preset_id": …, "is_default": true }]`. Remplace les précédents. Réservé aux administrateurs |
+| `GET /api/presets/available` | Ceux que la personne peut choisir, d'après son profil. Aucun pour un jeton d'API |
+
+- **Un preset remplit un formulaire, il n'impose rien.** Les modules ne connaissent pas les presets : ils vérifient ce qu'ils reçoivent comme d'habitude, et l'API n'en applique aucun.
+- **Ce qui se remplit** vient de ce que chaque module déclare de ses tables (`crates/modules/presets/src/fillable.rs`). Ni une personne, ni une autre fiche, ni un champ de type objet.
+- **Changer de preset garde ce qui est saisi** : seuls les champs restés à leur valeur de départ changent (`web/src/modules/presets/start.ts`). Un preset ne s'applique jamais à ce qui existe déjà.
+- **Ce qu'un preset utilise** (champ ajouté, valeur d'une liste) s'archive, mais ne se supprime pas. Une valeur archivée n'est plus proposée, et revient si on la restaure.
+- **Écrans** : dans « Objets » (`objets/presets`) pour les construire, dans « Réglages › Profils » pour les donner.
 
 ### Widgets et rangement des écrans
 

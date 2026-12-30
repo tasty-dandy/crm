@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
+import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ExtendedAccount } from "../../api/types/ExtendedAccount.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { Status } from "../../api/types/Status.ts";
@@ -18,12 +19,14 @@ import {
 import { IconTile } from "../../ui/tiles.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
-import { activeOnly, type DraftObject, valuesOf } from "../schemas/values.ts";
-import { propertiesOf } from "../records/kind.ts";
+import { valuesOf } from "../schemas/values.ts";
+import { keyOptions } from "../schemas/valueTree.ts";
+import { useStart, WithPresets } from "../presets/useStart.tsx";
 import { useOwnerOptions } from "../records/owner.tsx";
 import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { ACCOUNTS, statusOptions } from "./kind.ts";
+import { useIndustries } from "./industries.ts";
 import { useAccountChange } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -42,7 +45,9 @@ export function NewAccount() {
         <h1>{t.accounts.list.create}</h1>
       </div>
       {schemas.data ? (
-        <Form schemas={schemas.data} />
+        <WithPresets target={ACCOUNTS.name}>
+          {(presets) => <Form schemas={schemas.data} presets={presets} />}
+        </WithPresets>
       ) : schemas.error ? (
         <LoadFailure error={schemas.error} retry={() => void schemas.refetch()} />
       ) : (
@@ -52,15 +57,29 @@ export function NewAccount() {
   );
 }
 
-function Form({ schemas }: { schemas: ExtendedSchema[] }) {
+/** Not asked for, unless a preset fills them. */
+const OTHERS = ["website", "registration_number", "vat_number"] as const;
+
+function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: AvailablePreset[] }) {
   const { tenant, user, api, path } = useTenant();
-  const [name, setName] = useState("");
-  const [status, setStatus] = useState<Status>("prospect");
+  const start = useStart({
+    target: ACCOUNTS.name,
+    schemas,
+    presets,
+    usual: {
+      name: "",
+      status: "prospect",
+      industry: "",
+      website: "",
+      registration_number: "",
+      vat_number: "",
+    },
+  });
+  const { draft, set, asked } = start;
   const [owner, setOwner] = useState(user.id);
-  const [extended, setExtended] = useState<DraftObject>({});
+  const industries = useIndustries().data ?? [];
   const owners = useOwnerOptions(ACCOUNTS, user.id);
-  const required = activeOnly(propertiesOf(ACCOUNTS, schemas)).filter((field) => field.required);
-  const unsaved = useUnsavedChanges(name !== "" || Object.keys(extended).length > 0);
+  const unsaved = useUnsavedChanges(start.typed);
   const create = useAccountChange(
     (input: AccountInput) => api<ExtendedAccount>("POST", "/accounts", input),
     (account) => unsaved.leave(path(`comptes/${account.id}`), { replace: true }),
@@ -77,30 +96,31 @@ function Form({ schemas }: { schemas: ExtendedSchema[] }) {
         event.preventDefault();
         if (create.isPending || locked) return;
         create.mutate({
-          name,
-          status,
+          name: draft.name,
+          status: draft.status as Status,
           assigned_user_id: owner || null,
-          registration_number: null,
-          vat_number: null,
-          website: null,
-          industry: null,
+          registration_number: draft.registration_number || null,
+          vat_number: draft.vat_number || null,
+          website: draft.website || null,
+          industry: draft.industry || null,
           parent_id: null,
-          extended: valuesOf(required, extended, schemas),
+          extended: valuesOf(asked, start.extended, schemas),
         });
       }}
     >
       {locked && <RecordLockNote what={t.accounts.toCreate} />}
+      {start.choice}
       <TextInput
         label={labels.name}
         required
-        value={name}
-        onChange={setName}
+        value={draft.name}
+        onChange={(name) => set({ name })}
         error={problemOf(create.error, "name")}
       />
       <Select
         label={labels.status}
-        value={status}
-        onChange={(value) => setStatus(value as Status)}
+        value={draft.status}
+        onChange={(status) => set({ status })}
         options={statusOptions()}
       />
       <Select
@@ -111,17 +131,40 @@ function Form({ schemas }: { schemas: ExtendedSchema[] }) {
         options={owners}
         error={problemOf(create.error, "assigned_user_id")}
       />
+      {start.shows("industry") && (
+        <Select
+          label={labels.industry}
+          optional
+          value={draft.industry}
+          onChange={(industry) => set({ industry })}
+          options={[
+            { value: "", label: t.common.notFilled },
+            ...keyOptions(industries, draft.industry),
+          ]}
+          error={problemOf(create.error, "industry")}
+        />
+      )}
+      {OTHERS.filter(start.shows).map((key) => (
+        <TextInput
+          key={key}
+          label={labels[key]}
+          optional
+          value={draft[key]}
+          onChange={(value) => set({ [key]: value })}
+          error={problemOf(create.error, key)}
+        />
+      ))}
       <ExtendedInput
-        fields={required}
-        drafts={extended}
-        onChange={setExtended}
+        fields={asked}
+        drafts={start.extended}
+        onChange={start.setExtended}
         schemas={schemas}
         error={create.error}
         path="extended"
         help={t.accounts.askedForEach(tenant.name)}
       />
       <p className="muted">{t.accounts.restLater}</p>
-      <Refusal kind={ACCOUNTS} error={create.error} fields={required} />
+      <Refusal kind={ACCOUNTS} error={create.error} fields={asked} />
       <div className="row">
         <Button type="submit" primary locked={locked} busy={create.isPending}>
           {t.accounts.create}

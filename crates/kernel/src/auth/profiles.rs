@@ -212,6 +212,15 @@ pub async fn check_profile(tx: &mut TenantTx, id: Uuid, field: &'static str) -> 
     }
 }
 
+/// The profile of whoever is calling. `None` for an access token.
+pub async fn own_profile(tx: &mut TenantTx, ctx: &Context) -> Result<Option<Uuid>> {
+    let profile = sqlx::query_scalar("SELECT profile_id FROM kernel.members WHERE user_id = $1");
+    Ok(profile
+        .bind(ctx.user_id())
+        .fetch_optional(tx.conn())
+        .await?)
+}
+
 /// How many invitations wait with a profile.
 pub(crate) async fn waiting_invitations(tx: &mut SystemTx, profile: Uuid) -> Result<i64> {
     Ok(sqlx::query_scalar(
