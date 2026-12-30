@@ -261,8 +261,9 @@ impl Creation {
             tenant_database::free_name(&mut tx, server_id, &full_name, ending, &taken).await?;
         let slug = sqlx::query_scalar(
             "INSERT INTO system.tenants (id, name, slug, server_id, database_name, customer_id,
-                                         production_id, source_id)
-             VALUES ($1, $2, COALESCE($3, system.free_slug($7)), $4, $5, $6, $8, $9)
+                                         production_id, source_id, country)
+             VALUES ($1, $2, COALESCE($3, system.free_slug($7)), $4, $5, $6, $8, $9,
+                     (SELECT country FROM system.tenants WHERE id = $8))
              RETURNING slug",
         )
         .bind(id)

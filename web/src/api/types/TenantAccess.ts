@@ -22,7 +22,11 @@ updating: boolean,
 /**
  * Nothing as long as there is room.
  */
-space: TenantSpace | null, id: string, name: string, slug: string, 
+space: TenantSpace | null, 
+/**
+ * Its ISO2 code: the one chosen, or that of the culture of reference.
+ */
+country: string, id: string, name: string, slug: string, 
 /**
  * The one that it is a copy of, if it is one.
  */

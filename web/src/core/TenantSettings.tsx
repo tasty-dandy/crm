@@ -7,10 +7,13 @@ import {
   Button,
   ErrorNote,
   Labeled,
+  Select,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
 } from "../ui/controls.tsx";
+import { useCountries } from "./countries.ts";
+import { countryOptions } from "./countryList.ts";
 import { accessQuery, profileQuery } from "./queries.ts";
 import { relayed } from "./relay.tsx";
 import { aroundSlug, tenantOrigin, usePlace } from "./site.ts";
@@ -21,7 +24,7 @@ import { FailedReactions } from "./FailedReactions.tsx";
 import { LanguageSettings } from "./LanguageSettings.tsx";
 import { TenantAddress } from "./TenantAddress.tsx";
 
-/** Name, address and languages of the tenant. */
+/** Name, address, country and languages of the tenant. */
 export function TenantSettings() {
   usePageTitle(t.core.settings);
   const { tenant } = useTenant();
@@ -59,14 +62,17 @@ function SettingsForm({
   const navigate = useNavigate();
   const [name, setName] = useState(tenant.name);
   const [slug, setSlug] = useState(tenant.slug);
+  const [country, setCountry] = useState(tenant.country);
+  const countries = countryOptions(useCountries().data ?? [], country);
   const { before, after } = aroundSlug(place.site);
   const moving = slug.trim().toLowerCase() !== tenant.slug;
-  const changed = name !== tenant.name || slug !== tenant.slug;
+  const changed = name !== tenant.name || slug !== tenant.slug || country !== tenant.country;
   useEffect(() => onChanged(changed), [changed, onChanged]);
   const locked = !tenant.is_admin;
   const save = useAction({
     mutationFn: (body: Settings) => api<Settings>("PUT", "/tenant", body),
-    onSuccess: async (kept) => {
+    onSuccess: async (saved) => {
+      const kept = { name: saved.name, slug: saved.slug };
       setName(kept.name);
       setSlug(kept.slug);
       const origin = place.slug && tenantOrigin(place.site, kept.slug);
@@ -77,7 +83,7 @@ function SettingsForm({
       }
       queryClient.setQueryData(
         accessQuery(tenant.id).queryKey,
-        (access) => access && { ...access, ...kept },
+        (access) => access && { ...access, ...kept, country: saved.country ?? access.country },
       );
       queryClient.setQueryData(profileQuery.queryKey, (profile) =>
         profile && {
@@ -93,13 +99,19 @@ function SettingsForm({
       }
     },
   });
-  const problems = { name: problemOf(save.error, "name"), slug: problemOf(save.error, "slug") };
+  const problems = {
+    name: problemOf(save.error, "name"),
+    slug: problemOf(save.error, "slug"),
+    country: problemOf(save.error, "country"),
+  };
   return (
     <form
       className="card stack form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (changed && !locked && !save.isPending) save.mutate({ name, slug });
+        if (!changed || locked || save.isPending) return;
+        // Not chosen, it goes on following the reference language.
+        save.mutate({ name, slug, country: country === tenant.country ? null : country });
       }}
     >
       <TextInput
@@ -147,7 +159,16 @@ function SettingsForm({
         </p>
       )}
       {!locked && <TenantAddress />}
-      {!problems.name && !problems.slug && <ErrorNote error={save.error} />}
+      <Select
+        label={t.core.referenceCountry}
+        help={t.core.referenceCountryHelp}
+        error={problems.country}
+        disabled={locked}
+        value={country}
+        onChange={setCountry}
+        options={countries}
+      />
+      {!problems.name && !problems.slug && !problems.country && <ErrorNote error={save.error} />}
       {save.isSuccess && !changed && (
         <output className="banner good">{t.core.settingsSaved}</output>
       )}
@@ -160,6 +181,7 @@ function SettingsForm({
           onClick={() => {
             setName(tenant.name);
             setSlug(tenant.slug);
+            setCountry(tenant.country);
             save.reset();
           }}
         >

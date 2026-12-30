@@ -113,6 +113,8 @@ export default {
   nameHelp: "Le changer ne modifie pas l'adresse.",
   address: "Adresse dans le CRM",
   addressHelp: "Minuscules sans accent, chiffres et tirets.",
+  referenceCountry: "Pays de référence",
+  referenceCountryHelp: "Proposé par défaut pour chaque nouvelle adresse.",
   ownAddress: "Adresse web",
   noOwnAddress: "Aucun host n'est réglé pour l'instant. Il se choisit dans « Administrer le CRM ».",
   ownAddressWaiting: "Pas encore utilisée : l'adresse ci-dessus reste la bonne en attendant.",

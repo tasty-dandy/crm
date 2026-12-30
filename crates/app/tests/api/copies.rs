@@ -198,6 +198,8 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         }
         columns.push(made);
     }
+    let belgian = json!({ "name": "Norélia", "slug": "norelia", "country": "BE" });
+    claire.ok("PUT", "/tenant", belgian).await;
     norelia.link().await;
     norelia.give(json!([norelia.main]), 2).await;
 
@@ -329,6 +331,7 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         let path = format!("/auth/access/{}", client.tenant.as_ref().unwrap());
         let access = client.ok("GET", &path, Value::Null).await;
         assert_eq!(access["settings_locked"], locked);
+        assert_eq!(access["country"], "BE");
         for (method, path, body) in [
             (
                 "POST",

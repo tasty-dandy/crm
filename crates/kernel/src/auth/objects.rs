@@ -116,6 +116,13 @@ crate::declare_events! { TENANT_EVENTS:
         "Adressänderung",
         "Cambio di indirizzo",
     );
+    TENANT_COUNTRY_CHANGED = "tenant.country_changed", Names::new(
+        "Changement de pays",
+        "Change of country",
+        "Cambio de país",
+        "Wechsel des Landes",
+        "Cambio di paese",
+    );
 }
 
 crate::declare_events! { ACCESS_EVENTS:
@@ -186,6 +193,10 @@ const CULTURES: Column = Column {
 const SLUG: Column = Column {
     key: "slug",
     names: Names::new("Adresse", "Address", "Dirección", "Adresse", "Indirizzo"),
+};
+const COUNTRY: Column = Column {
+    key: "country",
+    names: Names::new("Pays", "Country", "País", "Land", "Paese"),
 };
 const ACTIVE: Column = Column {
     key: "active",
@@ -307,7 +318,7 @@ pub(crate) static OBJECTS: [ObjectType; 8] = [
         id: "id",
         title: &["name"],
         links: &[],
-        fields: &[NAME, SLUG],
+        fields: &[NAME, SLUG, COUNTRY],
         archivable: false,
         parts: &[],
         properties: None,

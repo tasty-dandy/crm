@@ -264,6 +264,8 @@ struct TenantAccess {
     updating: bool,
     /// Nothing as long as there is room.
     space: Option<TenantSpace>,
+    /// Its ISO2 code: the one chosen, or that of the culture of reference.
+    country: String,
 }
 
 #[derive(Serialize, sqlx::FromRow, TS)]
@@ -297,7 +299,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     let user = &signed_in.user;
     let context = Context::unrestricted(tenant_id, format!("user:{}", user.id));
     let mut tx = db.begin(&context, Permission::Member).await?;
-    let membership = sqlx::query_as(
+    let membership: Membership = sqlx::query_as(
         "SELECT r.name AS role_name, r.is_admin, r.is_default, r.permissions, s.cultures, s.culture,
                 m.culture AS own_culture
          FROM kernel.settings s, kernel.members m JOIN kernel.roles r ON r.id = m.role_id
@@ -322,7 +324,13 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     .bind(tenant_id)
     .fetch_one(db.system())
     .await?;
+    let country: Option<String> =
+        sqlx::query_scalar("SELECT country FROM system.tenants WHERE id = $1")
+            .bind(tenant_id)
+            .fetch_one(db.system())
+            .await?;
     Ok(TenantAccess {
+        country: country.unwrap_or_else(|| membership.culture.country().to_owned()),
         tenant,
         membership,
         settings_locked: locks.settings,

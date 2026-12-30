@@ -93,6 +93,33 @@ test("closing a language brings its readers back to the reference", async ({ pag
   await expect(languages.getByRole("combobox")).toBeDisabled();
 });
 
+test("the reference country is the one suggested for addresses", async ({ page, browser, company }) => {
+  const admin = await company.admin();
+  const { id } = await admin.account("Brasserie");
+  await admin.open(page, "reglages");
+  const country = page.getByLabel("Pays de référence");
+  await expect(country).toHaveValue("FR");
+  await country.selectOption("Luxembourg");
+  await page.getByRole("button", { name: "Enregistrer" }).first().click();
+  await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
+  await page.reload();
+  await expect(country).toHaveValue("LU");
+  await admin.open(page, `comptes/${id}`);
+  await page.getByRole("button", { name: "Ajouter une adresse" }).click();
+  await expect(page.getByRole("dialog").getByLabel("Pays")).toHaveValue("LU");
+  await page.getByRole("dialog").getByRole("button", { name: "Annuler" }).click();
+
+  const marc = await company.member(admin, "Marc Delage", ["accounts.read"]);
+  const his = await browser.newPage();
+  await marc.open(his, "reglages");
+  await expect(his.getByLabel("Pays de référence")).toHaveValue("LU");
+  await expect(his.getByLabel("Pays de référence")).toBeDisabled();
+  await his.close();
+  await admin.open(page, "reglages/evenements?evenement=tenant.country_changed");
+  await page.getByRole("button", { name: /Changement de pays/ }).click();
+  await expect(page.getByRole("row", { name: "Pays" })).toContainText("Luxembourg");
+});
+
 test("changing the language of the company", async ({ page, company }) => {
   const admin = await company.admin();
   await admin.api("POST", "/accounts/address-types", { labels: { fr: "Entrepôt" } });
