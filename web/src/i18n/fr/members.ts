@@ -13,6 +13,8 @@ export default {
   removeTitle: (name: string) => `Couper l'accès de ${name} ?`,
   removeHelp: (name: string, tenant: string) =>
     `${name} ne pourra plus entrer dans ${tenant}. Son nom reste dans l'historique, et vous pourrez lui rendre l'accès.`,
+  /** « 2 comptes et 1 contact ». */
+  successor: (records: string) => `Qui reprend ${records} ?`,
   nobody: "Sans responsable",
   nobodyHelp: "Vous pouvez aussi les laisser sans responsable.",
 

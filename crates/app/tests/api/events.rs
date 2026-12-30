@@ -14,9 +14,10 @@ use crm_kernel::events::{
     self, BoxFuture, Dispatcher, Listener, MAX_CHAIN, ObjectType, Occurrence, names,
 };
 use crm_kernel::http::{Json, Path};
+use crm_kernel::structure::{Block, ObjectTable, Structure};
 use crm_kernel::{
-    Context, Db, Error, Migration, Module, Permission, Reason, Registry, RegistryError, Result,
-    TenantTx,
+    Assignment, Context, Db, Error, Migration, Module, Permission, Reason, Registry, RegistryError,
+    Result, TenantTx,
 };
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgPool};
@@ -38,14 +39,29 @@ static OBJECTS: [ObjectType; 1] = [ObjectType {
     table: "probe.notes",
     list: None,
     id: "about",
-    title: &[],
+    title: &["name"],
     links: &[],
     fields: &[],
-    archivable: false,
+    archivable: true,
     parts: &[],
     properties: None,
     events: NOTE_EVENTS,
 }];
+
+const STRUCTURE: Structure = Structure {
+    block: Block {
+        key: "probe",
+        names: NAMES,
+    },
+    tables: &[ObjectTable {
+        object: "note",
+        names: NAMES,
+        read: Permission::Admin,
+        fields: &[],
+        values: None,
+        parts: &[],
+    }],
+};
 
 /// What a listener does of an event.
 #[derive(Clone, Copy, PartialEq)]
@@ -143,7 +159,13 @@ impl Module for Probe {
             version: 1,
             sql: "CREATE TABLE probe.notes (
                       id    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-                      about uuid NOT NULL
+                      about uuid NOT NULL,
+                      name  text,
+                      assigned_user_id uuid REFERENCES kernel.members (user_id),
+                      version     int NOT NULL DEFAULT 1,
+                      created_at  timestamptz NOT NULL DEFAULT now(),
+                      updated_at  timestamptz NOT NULL DEFAULT now(),
+                      archived_at timestamptz
                   );
                   SELECT kernel.track_table('probe.notes', 'about');
                   SELECT kernel.guard_records('probe.notes');",
@@ -151,6 +173,17 @@ impl Module for Probe {
     }
     fn objects(&self) -> &'static [ObjectType] {
         &OBJECTS
+    }
+    fn structure(&self) -> Option<Structure> {
+        Some(STRUCTURE)
+    }
+    fn assignments(&self) -> &'static [Assignment] {
+        &[Assignment {
+            object: "note",
+            table: "probe.notes",
+            column: "assigned_user_id",
+            changed: NOTE_ADDED,
+        }]
     }
     fn listeners(&self) -> Vec<Arc<dyn Listener>> {
         let ears = self.0.iter().cloned();

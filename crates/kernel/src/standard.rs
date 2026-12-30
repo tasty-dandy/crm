@@ -1,0 +1,178 @@
+//! The two standards that every table of records follows. Its place in the
+//! [`structure`](crate::structure) of its module tells which: an object of its
+//! own, or a part of one. The values of lists, and the inner tables of the
+//! properties, are not records and follow none.
+//!
+//! What the code tells is checked when the program starts, and the columns
+//! when a database is opened.
+
+use sqlx::PgConnection;
+
+use crate::events::ObjectType;
+use crate::structure::ObjectTable;
+use crate::{Module, RegistryError};
+
+/// Of every object, besides its name and the person in charge.
+const DATES: [&str; 3] = ["created_at", "updated_at", "archived_at"];
+
+enum Standard {
+    /// Exists on its own, with a page and a list. It has a name, someone in
+    /// charge or nobody, its dates, and a history of its own.
+    Object {
+        name: &'static [&'static str],
+        in_charge: &'static str,
+    },
+    /// Always inside a record, whose history tells its changes.
+    Linked {
+        owner: &'static str,
+        /// Table of the record.
+        to: &'static str,
+    },
+}
+
+/// The tables of records that a module declares, each with its standard. Fails
+/// if one follows none, or lacks what the code has to tell.
+fn declared(module: &dyn Module) -> Result<Vec<(&'static str, Standard)>, RegistryError> {
+    let shown = module.structure().map_or(&[][..], |told| told.tables);
+    let mut tables = Vec::new();
+    for object in module.objects().iter().filter(|o| o.list.is_none()) {
+        if (module.settings().iter()).any(|settings| settings.name() == object.table) {
+            continue;
+        }
+        let place = shown.iter().find(|table| table.object == object.name);
+        let place = place.ok_or(RegistryError::NoStandard(object.table.to_owned()))?;
+        tables.push((object.table, as_object(module, object)?));
+        for part in object.parts {
+            if !place.has_part(part.field) {
+                return Err(RegistryError::NoStandard(part.table.to_owned()));
+            }
+            let linked = Standard::Linked {
+                owner: part.owner,
+                to: object.table,
+            };
+            tables.push((part.table, linked));
+        }
+    }
+    Ok(tables)
+}
+
+fn as_object(module: &dyn Module, object: &ObjectType) -> Result<Standard, RegistryError> {
+    let lacks = |what: &str| RegistryError::Substandard {
+        table: object.table,
+        standard: "an object",
+        lacks: what.to_owned(),
+    };
+    if object.title.is_empty() {
+        return Err(lacks("a name: tell its columns in `title`"));
+    }
+    if !object.archivable {
+        return Err(lacks("archiving: make it `archivable`"));
+    }
+    let mut assignments = module.assignments().iter();
+    let in_charge = assignments.find(|assignment| assignment.table == object.table);
+    let in_charge = in_charge.ok_or(lacks("someone in charge: add it to `assignments()`"))?;
+    Ok(Standard::Object {
+        name: object.title,
+        in_charge: in_charge.column,
+    })
+}
+
+impl ObjectTable {
+    fn has_part(&self, field: &str) -> bool {
+        self.parts.iter().any(|part| part.field == field)
+    }
+}
+
+/// Refuses a module whose tables do not say their standard.
+pub(crate) fn check(module: &dyn Module) -> Result<(), RegistryError> {
+    declared(module).map(|_| ())
+}
+
+#[derive(sqlx::FromRow)]
+struct Table {
+    /// Full name.
+    name: String,
+    columns: Vec<String>,
+    /// Those that cannot be empty.
+    required: Vec<String>,
+    /// Columns that lead to another table, and this table.
+    links: Vec<String>,
+}
+
+/// Refuses a module with a table of records that follows no standard, or lacks
+/// a column that its standard gives.
+pub(crate) async fn check_tables(
+    tx: &mut PgConnection,
+    module: &dyn Module,
+) -> Result<(), RegistryError> {
+    let declared = declared(module)?;
+    let tables: Vec<Table> = sqlx::query_as(
+        "SELECT n.nspname || '.' || c.relname AS name,
+                ARRAY(SELECT a.attname::text FROM pg_attribute a
+                      WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS columns,
+                ARRAY(SELECT a.attname::text FROM pg_attribute a
+                      WHERE a.attrelid = c.oid AND a.attnum > 0 AND a.attnotnull) AS required,
+                ARRAY(SELECT a.attname || ' ' || tn.nspname || '.' || t.relname
+                      FROM pg_constraint k
+                      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.conkey[1]
+                      JOIN pg_class t ON t.oid = k.confrelid
+                      JOIN pg_namespace tn ON tn.oid = t.relnamespace
+                      WHERE k.conrelid = c.oid AND k.contype = 'f'
+                        AND cardinality(k.conkey) = 1) AS links
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')
+           -- The tables of records are guarded as such.
+           AND EXISTS (SELECT FROM pg_trigger g
+                       WHERE g.tgrelid = c.oid
+                         AND g.tgfoid = 'kernel.refuse_locked_records'::regproc)
+           -- The inner tables are too, but are a part of the properties.
+           AND NOT EXISTS (SELECT FROM pg_trigger i
+                           WHERE i.tgrelid = c.oid AND i.tgfoid = 'kernel.track_inner'::regproc)
+         ORDER BY name",
+    )
+    .bind(module.name())
+    .fetch_all(tx)
+    .await?;
+    for table in tables {
+        let known = declared.iter().find(|(name, _)| *name == table.name);
+        let Some((name, standard)) = known else {
+            return Err(RegistryError::NoStandard(table.name));
+        };
+        table.check(name, standard)?;
+    }
+    Ok(())
+}
+
+impl Table {
+    fn check(&self, table: &'static str, standard: &Standard) -> Result<(), RegistryError> {
+        let has = |columns: &[String], column: &str| columns.iter().any(|known| known == column);
+        match standard {
+            Standard::Object { name, in_charge } => {
+                let lacks = |lacks: String| RegistryError::Substandard {
+                    table,
+                    standard: "an object",
+                    lacks,
+                };
+                let mut expected = name.iter().chain([in_charge]).chain(&DATES);
+                if let Some(missing) = expected.find(|column| !has(&self.columns, column)) {
+                    return Err(lacks(format!("the column {missing}")));
+                }
+                if has(&self.required, in_charge) {
+                    return Err(lacks(format!(
+                        "the choice of nobody: {in_charge} is NOT NULL"
+                    )));
+                }
+            }
+            Standard::Linked { owner, to } => {
+                if !has(&self.required, owner) || !has(&self.links, &format!("{owner} {to}")) {
+                    return Err(RegistryError::Substandard {
+                        table,
+                        standard: "a linked table",
+                        lacks: format!("its link: {owner} must be NOT NULL and refer to {to}"),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+}

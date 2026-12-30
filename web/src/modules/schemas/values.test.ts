@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "./schema.ts";
-import { keyFor, valueKeyFor } from "./keys.ts";
+import { keyFor, listKeyFor, valueKeyFor } from "./keys.ts";
 import { draftsOf, valuesOf, valueText } from "./values.ts";
 
 function field(key: string, type: Field["type"], more: Partial<Field> = {}): Field {
@@ -104,6 +104,8 @@ test("keys come from labels, and are never used twice", () => {
   expect(keyFor("Été", ["ete", "ete_2"])).toBe("ete_3");
   expect(keyFor("2e site", [])).toBe("p_2e_site");
   expect(keyFor("公司", [])).toBe("p");
+  expect(listKeyFor("Contact sources", ["contact_sources"])).toBe("contact_sources_2");
+  expect(listKeyFor("公司", [])).toBe("list");
   expect(valueKeyFor("Site web", ["salon"])).toBe("site_web");
   expect(valueKeyFor("2e choix", [])).toBe("2e_choix");
   expect(valueKeyFor("公司", ["value"])).toBe("value_2");

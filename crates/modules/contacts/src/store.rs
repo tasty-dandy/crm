@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use crm_kernel::text::optional;
-use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
+use crm_kernel::{Error, Reason as Common, Result, TenantTx, check_in_charge, events, history};
 use serde::Deserialize;
 use serde_json::Map;
 use uuid::Uuid;
@@ -14,7 +14,8 @@ use crate::reach::{EMAILS, PHONES};
 use crate::{Reason, TABLE, objects};
 
 /// Columns of a [`Contact`]. Never `*`: tenants add columns to the table.
-const COLUMNS: &str = "id, first_name, last_name, version, created_at, updated_at, archived_at";
+const COLUMNS: &str = "id, first_name, last_name, assigned_user_id, version, created_at,
+    updated_at, archived_at";
 
 /// Type of the other object given with some events.
 const ACCOUNT: &str = "account";
@@ -42,6 +43,7 @@ pub struct Filter {
     /// Part of the name, of the e-mail, or of a number whatever its spaces.
     pub search: Option<String>,
     pub account_id: Option<Uuid>,
+    pub assigned_user_id: Option<Uuid>,
     pub archived: bool,
     pub limit: i64,
     pub offset: i64,
@@ -60,19 +62,22 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Contact>, i
                                    regexp_replace($1, '[ .()/-]', '', 'g')) > 0)))
            AND ($2::uuid IS NULL OR EXISTS (
                 SELECT FROM contacts.links l WHERE l.contact_id = c.id AND l.account_id = $2))
-           AND (archived_at IS NOT NULL) = $3";
+           AND (archived_at IS NOT NULL) = $3
+           AND ($4::uuid IS NULL OR assigned_user_id = $4)";
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {MATCHES}")))
         .bind(&filter.search)
         .bind(filter.account_id)
         .bind(filter.archived)
+        .bind(filter.assigned_user_id)
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {MATCHES} ORDER BY lower(last_name), lower(first_name), id LIMIT $4 OFFSET $5"
+        "SELECT {COLUMNS} {MATCHES} ORDER BY lower(last_name), lower(first_name), id LIMIT $5 OFFSET $6"
     )))
     .bind(&filter.search)
     .bind(filter.account_id)
     .bind(filter.archived)
+    .bind(filter.assigned_user_id)
     .bind(filter.limit)
     .bind(filter.offset)
     .fetch_all(tx.conn())
@@ -127,15 +132,17 @@ async fn named(tx: &mut TenantTx, links: Vec<Link>) -> Result<HashMap<Uuid, Vec<
 pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContact> {
     let input = new.contact.validated()?;
     let id = Uuid::now_v7();
+    check_in_charge(tx, input.assigned_user_id, None).await?;
     let definition = TABLE.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
     let contact: Contact = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO contacts.contacts (id, first_name, last_name)
-         VALUES ($1, $2, $3) RETURNING {COLUMNS}"
+        "INSERT INTO contacts.contacts (id, first_name, last_name, assigned_user_id)
+         VALUES ($1, $2, $3, $4) RETURNING {COLUMNS}"
     )))
     .bind(id)
     .bind(input.first_name)
     .bind(input.last_name)
+    .bind(input.assigned_user_id)
     .fetch_one(tx.conn())
     .await?;
     TABLE
@@ -169,6 +176,7 @@ pub async fn update(
     if before.version != version {
         return Err(conflict());
     }
+    check_in_charge(tx, input.assigned_user_id, before.assigned_user_id).await?;
     let definition = TABLE.definition(tx).await?;
     let current = TABLE.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
@@ -181,14 +189,15 @@ pub async fn update(
     // The version is checked again: someone else may have saved meanwhile.
     let contact: Contact = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE contacts.contacts
-         SET first_name = $3, last_name = $4, version = version + 1,
-             updated_at = now()
+         SET first_name = $3, last_name = $4, assigned_user_id = $5,
+             version = version + 1, updated_at = now()
          WHERE id = $1 AND version = $2 RETURNING {COLUMNS}"
     )))
     .bind(id)
     .bind(version)
     .bind(input.first_name)
     .bind(input.last_name)
+    .bind(input.assigned_user_id)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(conflict)?;

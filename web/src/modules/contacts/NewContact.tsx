@@ -11,6 +11,7 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
+  Select,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
@@ -18,8 +19,9 @@ import {
 import { IconTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { useAccount } from "../accounts/queries.ts";
-import { keysOf, propertiesOf, readOf } from "../records/kind.ts";
+import { propertiesOf, readOf } from "../records/kind.ts";
 import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
+import { useOwnerOptions } from "../records/owner.tsx";
 import type { Choice } from "../records/Picker.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
@@ -38,7 +40,7 @@ import {
   reachesOf,
 } from "./channels.ts";
 import { ReachInputs } from "./ReachInputs.tsx";
-import { type ContactField, CONTACTS, jobTitleLabel } from "./kind.ts";
+import { CONTACTS, jobTitleLabel, NAMES } from "./kind.ts";
 import { AccountPicker } from "./LinkDialogs.tsx";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -96,7 +98,7 @@ function Page({ account }: { account: Choice | null }) {
   );
 }
 
-const EMPTY = { first_name: "", last_name: "" };
+const EMPTY: Record<(typeof NAMES)[number], string> = { first_name: "", last_name: "" };
 
 type Types = Record<Channel["name"], ListValueDetail[]>;
 
@@ -111,8 +113,10 @@ function Form({
   from: Choice | null;
   back: string;
 }) {
-  const { tenant, api, can, path } = useTenant();
-  const [draft, setDraft] = useState<Record<ContactField, string>>(EMPTY);
+  const { tenant, user, api, can, path } = useTenant();
+  const [draft, setDraft] = useState(EMPTY);
+  const [owner, setOwner] = useState(user.id);
+  const owners = useOwnerOptions(user.id);
   const [reaches, setReaches] = useState(() => ({
     emails: [emptyRow(typeOptions(types.emails)[0]?.value ?? "")],
     phones: [emptyRow(typeOptions(types.phones)[0]?.value ?? "")],
@@ -148,6 +152,7 @@ function Form({
           contact: {
             first_name: draft.first_name || null,
             last_name: draft.last_name,
+            assigned_user_id: owner || null,
             extended: valuesOf(required, extended, schemas),
           },
           emails: reachesOf(reaches.emails),
@@ -157,7 +162,7 @@ function Form({
       }}
     >
       {locked && <RecordLockNote what={t.contacts.toCreate} />}
-      {keysOf(CONTACTS).map((key) => (
+      {NAMES.map((key) => (
         <TextInput
           key={key}
           label={CONTACTS.labels[key]}
@@ -168,6 +173,14 @@ function Form({
           error={problemOf(create.error, key)}
         />
       ))}
+      <Select
+        label={CONTACTS.labels.assigned_user_id}
+        help={t.records.youByDefault}
+        value={owner}
+        onChange={setOwner}
+        options={owners}
+        error={problemOf(create.error, "assigned_user_id")}
+      />
       {CHANNELS.map((channel) => (
         <ReachInputs
           key={channel.name}

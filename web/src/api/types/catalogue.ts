@@ -98,6 +98,13 @@ export const TABLES = {
         "fr": "Comptes",
         "it": "Aziende"
       },
+      "assigned_user_id": {
+        "de": "Verantwortlich",
+        "en": "Owner",
+        "es": "Responsable",
+        "fr": "Responsable",
+        "it": "Responsabile"
+      },
       "emails": {
         "de": "E-Mails",
         "en": "Emails",

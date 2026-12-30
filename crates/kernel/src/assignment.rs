@@ -6,8 +6,37 @@ use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::events::{self, EventType};
-use crate::{Result, TenantTx};
+use crate::auth::is_active_member;
+use crate::culture::Names;
+use crate::events::{self, Column, EventType};
+use crate::{Error, Reason, Result, TenantTx};
+
+/// The column that every object has for the person in charge.
+pub const IN_CHARGE: Column = Column {
+    key: "assigned_user_id",
+    names: Names::new(
+        "Responsable",
+        "Owner",
+        "Responsable",
+        "Verantwortlich",
+        "Responsabile",
+    ),
+};
+
+/// Only an active member can be put in charge. Someone who left stays in charge
+/// of their records until these are given to someone else.
+pub async fn check_in_charge(
+    tx: &mut TenantTx,
+    user_id: Option<Uuid>,
+    current: Option<Uuid>,
+) -> Result<()> {
+    match user_id {
+        Some(id) if user_id != current && !is_active_member(tx, id).await? => {
+            Err(Error::invalid(Reason::UnknownMember).on(IN_CHARGE.key))
+        }
+        _ => Ok(()),
+    }
+}
 
 /// Tells that each record of a table has someone in charge. The table must have
 /// the columns `id`, `version` and `updated_at`.

@@ -268,7 +268,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
-| `GET /api/accounts/{id}/history` | Derniers changements, avec chaque ligne avant et après. `limit` : 100 au plus. `before` : ceux qui précèdent cet événement |
+| `GET /api/accounts/{id}/history` | Derniers changements, avec chaque ligne de la fiche avant et après, sans celles des autres fiches changées en même temps. `limit` : 100 au plus. `before` : ceux qui précèdent cet événement |
 | `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse |
 | `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
 | `GET /api/accounts/address-types` | Les types d'adresse de l'entreprise. Au départ : `billing`, `shipping`, `other` |
@@ -287,8 +287,8 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 
 | Appel | Effet |
 |---|---|
-| `GET /api/contacts` | Liste, avec les comptes de chacun. Filtres : `search` (nom, e-mail ou numéro), `account_id`, `archived`, `limit`, `offset` |
-| `POST /api/contacts` | Créer : `{ "contact": { "last_name": … }, "emails": [{ "kind": "work", "value": … }], "phones": [{ "kind": "mobile", "value": … }], "account": { "account_id": …, "job_title": … } }`. Seul `contact` est obligatoire. `account` est son premier compte |
+| `GET /api/contacts` | Liste, avec les comptes de chacun. Filtres : `search` (nom, e-mail ou numéro), `account_id`, `assigned_user_id`, `archived`, `limit`, `offset` |
+| `POST /api/contacts` | Créer : `{ "contact": { "last_name": … }, "emails": [{ "kind": "work", "value": … }], "phones": [{ "kind": "mobile", "value": … }], "account": { "account_id": …, "job_title": … } }`. Seul `contact` est obligatoire, avec `last_name`. Dans `contact`, `assigned_user_id` est le membre responsable. `account` est son premier compte |
 | `GET`, `PUT /api/contacts/{id}`, `/archive`, `/restore`, `/history` | Comme pour les comptes |
 | `POST /api/contacts/{id}/emails`, `…/phones` | Ajouter un e-mail, un téléphone : `kind` est la clé de son type, `value` l'adresse ou le numéro |
 | `PUT`, `DELETE /api/contacts/{id}/emails/{id}`, `…/phones/{id}` | Le modifier, le retirer |
@@ -334,7 +334,7 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `DELETE /api/schemas/lists/{liste}` | La supprimer avec ses valeurs. Refusé (`list_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
 | `/api/schemas/lists/{liste}/values` | Les valeurs d'une liste créée par l'entreprise, avec les mêmes appels que `/api/accounts/industries`. Les changer demande le droit sur les propriétés |
 
-Types : `text`, `number`, `boolean`, `date`, `list` (une valeur d'une liste : `list` est la clé d'une liste existante, comme `accounts.industries` ; `new_list`, comme `{ "labels": { "fr": "Origines" }, "tree": false }`, en crée une avec la propriété) et `object` (un groupe de champs, décrit par un autre schéma, créé avec la propriété si `nested_schema_id` est absent). Avec `multiple`, la valeur est une liste.
+Types : `text`, `number`, `boolean`, `date`, `list` (une valeur d'une liste : `list` est la clé d'une liste existante, comme `accounts.industries` ; `new_list`, comme `{ "key": "sources", "labels": { "fr": "Origines" }, "tree": false }`, en crée une avec la propriété ; sans `key`, sa clé vient de son nom) et `object` (un groupe de champs, décrit par un autre schéma, créé avec la propriété si `nested_schema_id` est absent). Avec `multiple`, la valeur est une liste.
 
 Un compte donne ses valeurs dans `extended` :
 
@@ -344,6 +344,7 @@ Un compte donne ses valeurs dans `extended` :
 ```
 
 - Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville` dans `field`.
+- **Les clés sont en anglais** : une entreprise dont la langue de référence n'est pas l'anglais donne aussi un nom anglais à chaque champ, liste ou valeur qu'elle crée dans « Objets ». La clé en vient, et l'écran la montre avant de créer. Ce nom sert de traduction si l'entreprise a ouvert l'anglais, sinon seulement à la clé. Le CRM ne vérifie pas que le mot est anglais, et l'API prend la clé qu'on lui donne.
 - La clé, le type et la structure d'une propriété ne changent plus après sa création. Pour en changer, archiver la propriété et en créer une autre.
 - « Plusieurs » (`multiple`) change dans les deux sens, et les valeurs suivent. Revenir à une seule valeur est refusé tant que des fiches en ont plusieurs : la réponse dit combien (`several_values`).
 - Une propriété « Liste de valeurs » donne et reçoit des clés : `"origine": "salon"`, ou `["salon", "site_web"]` avec `multiple`. La clé d'une valeur se choisit à sa création, puis ne change plus : la renommer ou la traduire ne touche aucune fiche. Plusieurs propriétés peuvent utiliser la même liste.
@@ -402,6 +403,10 @@ Règles à respecter :
 - **Isolation** : un module ne voit que la base de l'entreprise en cours. Ses tables n'ont pas de colonne pour l'entreprise, et il n'accède jamais à la base système.
 - **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise.
 - **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, appeler `kernel.allow_inner` dans une migration, une fois la table suivie, puis utiliser ses fonctions (`definition`, `read`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Ajouter ses sous-tables à `copied()` avec `inner_tables`. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Objets » la propose alors tout seul.
+- **Un des deux standards** : chaque table de fiches est un objet ou une table liée, selon sa place dans `structure()`.
+  - **Objet** (un compte, un contact) : il existe seul. Il a un nom (`title`), un responsable facultatif, `created_at`, `updated_at`, `archived_at` (`archivable`) et son propre historique.
+  - **Table liée** (les adresses d'un compte) : elle est toujours dans une fiche. Sa colonne vers cette fiche est obligatoire, avec une clé étrangère, et ses changements sont dans l'historique de la fiche.
+  - Ce qui manque est refusé, avec le nom de la table : au démarrage du programme pour ce que le module déclare, à l'ouverture de la base d'une entreprise pour ses colonnes. Les réglages, les listes de valeurs et les sous-tables des propriétés ne sont pas concernés.
 - **Écran « Objets »** : `structure()` dit sous quel module l'entreprise voit ses tables, leur nom et les champs à montrer. Tout le reste (nom des champs, liens) vient des types d'objets. Un objet ou un champ que le module n'a pas déclaré empêche le CRM de démarrer.
 - **Listes de valeurs** : elles sont toutes dans `schemas.list_values`, arbres compris. Un module n'en fait pas une table : une migration ajoute la sienne à `schemas.lists`, avec ses premières valeurs, et un objet la déclare avec `list`. La clé (`key`) d'une valeur est créée une fois pour toutes à partir de son nom : renommer ou traduire ne la change pas. La table qui utilise une valeur a une colonne fixe pour la liste et une clé étrangère sur les deux, comme `accounts.addresses` : la base refuse alors une valeur d'une autre liste. Pour une liste simple, `crm_schemas::TypeList` fait le reste.
 - **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique, puis `kernel.guard_settings` pour des réglages ou `kernel.guard_records` pour des fiches. Sinon, aucune base d'entreprise ne s'ouvre. Les sous-tables des propriétés appellent seulement `kernel.add_inner` : ce qui y change est écrit dans l'historique de la fiche, avec elle.
@@ -409,7 +414,7 @@ Règles à respecter :
 - **Personnes** : pour désigner un membre, clé étrangère vers `kernel.members (user_id)`.
 - **Événements** : déclarer ses types d'objets dans `objects()` et leurs évènements avec `declare_events!`, puis appeler `events::record` à côté de chaque changement. Ne jamais renommer un évènement livré. Les champs déclarés sont ceux que les autres modules reçoivent : n'y mettre aucun secret. `title` dit quels champs forment le nom de l'objet dans le journal, et `links` à quel objet mène un champ. Côté écran, `objects` du module donne l'icône, la couleur et l'adresse.
 - **Droits du rôle « Membre »** : une migration du module ajoute ses droits de travail au rôle `is_default` de `kernel.roles`, sur le modèle de `accounts` (`0002_member_role.sql`).
-- **Responsable d'une fiche** : le déclarer dans `assignments()`. Le noyau confie alors ces fiches à quelqu'un d'autre quand la personne s'en va, et l'écran pose la question avec le texte donné dans `successor`.
+- **Responsable d'une fiche** : tout objet en a un, facultatif. Ajouter le champ `IN_CHARGE` et sa colonne, le déclarer dans `assignments()` et appeler `check_in_charge` avant d'enregistrer. Le noyau confie alors ces fiches à quelqu'un d'autre quand la personne s'en va. Côté écran, `successor` les compte (« 2 comptes ») pour la question posée, et `records/owner.tsx` donne la liste, le filtre et l'affichage.
 - **Réagir** : écrire un `events::Listener` et le donner dans `listeners()`. Il reçoit l'objet tel que l'évènement l'a laissé, les champs changés et les objets liés. Par défaut, il ne reçoit pas les évènements d'avant son installation (`wants_past`). Pour un effet hors de la base, comme un e-mail, transmettre l'identifiant de l'évènement : après une panne, il peut être présenté deux fois.
 - **Plus tard** : `events::remind` demande un évènement à une date, `events::cancel_reminder` l'annule. Il arrive au plus tôt à cette date, au redémarrage si le programme était arrêté. Ses données restent dans le journal : y mettre des identifiants, jamais de données personnelles.
 - **Anciennes versions** : une colonne ajoutée plus tard est absente des historiques plus anciens, le code qui les relit doit l'accepter.

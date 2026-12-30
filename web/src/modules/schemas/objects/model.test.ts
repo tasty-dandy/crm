@@ -117,7 +117,7 @@ test("an object comes with what is linked to it", () => {
   ]);
   // Neither the link of a table with itself, nor those of the other object.
   expect(links.map(({ key }) => key)).toEqual(["part", "type", "jobs"]);
-  expect(links[2]!.ends).toEqual(["plusieurs", "plusieurs"]);
+  expect(links[2]!.ends).toEqual(["n", "n"]);
   // What an archived field was is not in the records any more.
   expect(tables[0]!.fields.map(({ label }) => label)).toEqual(["Nom", "size", "sites"]);
   expect(tables[1]!.fields.map(({ label }) => label)).toEqual(["Nom", "Fonction"]);
@@ -177,7 +177,7 @@ test("the list of an added field is in the diagram, linked to it", () => {
   const { tables, links } = diagramOf(account);
   expect(tables.map(({ title }) => title)).toEqual(["Comptes", "Contacts", "Adresses", "Origines"]);
   const [link] = links.filter(({ key }) => key === "origin");
-  expect(link!.ends).toEqual(["plusieurs", "1"]);
+  expect(link!.ends).toEqual(["n", "1"]);
   expect(linkName(account, account.links.find(({ key }) => key === "origin")!)).toContain("Origines");
   // From a group: its field in the table leads to the list.
   const all = scopeOf(STRUCTURE, schemas, lists, "account", () => true)!;

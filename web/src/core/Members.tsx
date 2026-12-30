@@ -22,6 +22,7 @@ import {
   TextInput,
   usePageTitle,
 } from "../ui/controls.tsx";
+import { list } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar } from "../ui/tiles.tsx";
 import { InvitationLink, PendingInvitation } from "./invitations.tsx";
@@ -365,16 +366,16 @@ function Removal({
     onSettled: refresh,
     onDone: onClose,
   });
-  const question = assigned.data
-    ?.map(({ object, count }) => modules.find((m) => m.successor?.[object])?.successor?.[object]?.(count))
-    .filter(Boolean)
-    .join(" · ");
+  const records = assigned.data?.flatMap(({ object, count }) => {
+    const counted = modules.find((module) => module.successor?.[object])?.successor?.[object];
+    return counted ? [counted(count)] : [];
+  });
   return (
     <Dialog title={texts.removeTitle(member.name)} onClose={onClose}>
       <p>{texts.removeHelp(member.name, tenant.name)}</p>
-      {question && (
+      {records && records.length > 0 && (
         <Select
-          label={question}
+          label={texts.successor(list(records))}
           help={texts.nobodyHelp}
           value={successor}
           onChange={setSuccessor}

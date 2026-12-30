@@ -14,6 +14,8 @@ pub struct Contact {
     pub id: Uuid,
     pub first_name: Option<String>,
     pub last_name: String,
+    /// Member in charge of this contact.
+    pub assigned_user_id: Option<Uuid>,
     /// Incremented by each change, to detect concurrent edits.
     pub version: i32,
     pub created_at: DateTime<Utc>,
@@ -73,6 +75,7 @@ pub struct Detail {
 pub struct ContactInput {
     pub first_name: Option<String>,
     pub last_name: String,
+    pub assigned_user_id: Option<Uuid>,
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
@@ -81,13 +84,16 @@ pub struct ContactInput {
 impl ContactInput {
     /// Whether saving this input would leave the contact's own fields as is.
     pub fn matches(&self, contact: &Contact) -> bool {
-        self.first_name == contact.first_name && self.last_name == contact.last_name
+        self.first_name == contact.first_name
+            && self.last_name == contact.last_name
+            && self.assigned_user_id == contact.assigned_user_id
     }
 
     pub fn validated(self) -> Result<Self> {
         Ok(Self {
             first_name: optional("first_name", self.first_name)?,
             last_name: required("last_name", self.last_name)?,
+            assigned_user_id: self.assigned_user_id,
             extended: self.extended,
         })
     }

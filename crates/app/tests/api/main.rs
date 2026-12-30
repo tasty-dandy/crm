@@ -31,6 +31,7 @@ mod setup;
 mod sign_up;
 mod site;
 mod space;
+mod standards;
 mod structure;
 mod updates;
 mod upgrades;

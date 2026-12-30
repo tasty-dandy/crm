@@ -1,4 +1,5 @@
 import type { ScreenModule } from "../../core/module.ts";
+import { t } from "../../i18n/index.ts";
 import { menuItemOf } from "../records/kind.ts";
 import { AccountContacts } from "./AccountContacts.tsx";
 import { ContactList } from "./ContactList.tsx";
@@ -16,6 +17,7 @@ export const contacts: ScreenModule = {
     { path: "contacts/:id", element: <ContactPage /> },
     { path: "contacts/:id/modifier", element: <EditContact /> },
   ],
+  successor: { contact: (count) => t.contacts.list.count(count) },
   objects: {
     contact: {
       icon: CONTACTS.icon,

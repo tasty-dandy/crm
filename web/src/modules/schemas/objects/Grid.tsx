@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { ApiError } from "../../../api/error.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
+import type { Language } from "../../../api/types/Language.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
-import { languagesOf } from "../../../core/NameInputs.tsx";
+import { languagesOf } from "../../../core/languages.ts";
 import { SettingsLockText } from "../../../core/SettingsLock.tsx";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
@@ -16,6 +17,7 @@ import {
   type Value,
 } from "../../../property-grid/index.ts";
 import { Button, Dialog, ErrorNote, LOCK_NOTE } from "../../../ui/controls.tsx";
+import { englishName, otherLanguages } from "./naming.ts";
 import { isOwn } from "./ownLists.ts";
 
 type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice"> & {
@@ -82,48 +84,73 @@ function ReadOnly({ children }: { children: string }) {
   );
 }
 
-const PREFIX = "labels.";
+/** Of the names, in the words of the server. */
+export const LABELS = "labels.";
 
 /** A name in each language: the one of the tenant first, then its translations. */
 export function nameProperties(tenant: TenantAccess, readOnly: boolean, help?: string): Property[] {
   const [own, ...others] = languagesOf(tenant);
+  return [nameProperty(own, readOnly, help), ...translated(own, others, readOnly)];
+}
+
+/** The same for something new: the name in English is asked with the first one. */
+export function newNameProperties(
+  tenant: TenantAccess,
+  readOnly: boolean,
+  help?: string,
+): Property[] {
+  const [own] = languagesOf(tenant);
   return [
-    {
-      key: PREFIX + own,
-      label: t.common.name,
-      group: "general",
-      type: "text",
-      required: true,
-      readOnly,
-      ...(help && !readOnly && { help }),
-    },
-    ...others.map(
-      (language, index): Property => ({
-        key: PREFIX + language,
-        label: capital(languageName(language)),
-        group: "translations",
-        type: "text",
-        readOnly,
-        // Once is enough.
-        ...(index === others.length - 1 &&
-          !readOnly && { help: t.common.untranslated(languageName(own)) }),
-      }),
-    ),
+    nameProperty(own, readOnly, help),
+    ...englishName(tenant, readOnly, LABELS),
+    ...translated(own, otherLanguages(tenant), readOnly),
   ];
 }
 
-export const nameValues = (labels: Labels): Record<string, Value> =>
-  Object.fromEntries(Object.entries(labels).map(([language, name]) => [PREFIX + language, name]));
+const nameProperty = (own: Language, readOnly: boolean, help?: string): Property => ({
+  key: LABELS + own,
+  label: t.common.name,
+  group: "general",
+  type: "text",
+  required: true,
+  readOnly,
+  ...(help && !readOnly && { help }),
+});
+
+const translated = (own: Language, others: Language[], readOnly: boolean) =>
+  others.map(
+    (language, index): Property => ({
+      key: LABELS + language,
+      label: capital(languageName(language)),
+      group: "translations",
+      type: "text",
+      readOnly,
+      // Once is enough.
+      ...(index === others.length - 1 &&
+        !readOnly && { help: t.common.untranslated(languageName(own)) }),
+    }),
+  );
+
+export const nameValues = (labels: Labels, prefix = LABELS): Record<string, Value> =>
+  Object.fromEntries(Object.entries(labels).map(([language, name]) => [prefix + language, name]));
 
 /** The names once this property is changed. `null` when it is not one of them. */
-export function renamed(labels: Labels, key: string, value: Value): Labels | null {
-  if (!key.startsWith(PREFIX)) return null;
-  return { ...labels, [key.slice(PREFIX.length)]: String(value ?? "") };
+export function renamed(
+  labels: Labels,
+  key: string,
+  value: Value,
+  prefix = LABELS,
+): Labels | null {
+  if (!key.startsWith(prefix)) return null;
+  return { ...labels, [key.slice(prefix.length)]: String(value ?? "") };
 }
 
 /** Only when there are other languages. */
 export const translations = (tenant: TenantAccess) =>
-  languagesOf(tenant).length > 1 ? [{ key: "translations", label: t.objects.translations }] : [];
+  translationsIn(languagesOf(tenant).slice(1));
+export const newTranslations = (tenant: TenantAccess) => translationsIn(otherLanguages(tenant));
+const translationsIn = (others: Language[]) =>
+  others.length > 0 ? [{ key: "translations", label: t.objects.translations }] : [];
 
 /** What the server refuses, next to the property it is about. */
 export function errorsOf(error: unknown, properties: Property[]): Record<string, string> {

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use sqlx::{AssertSqlSafe, Connection, PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{Module, RegistryError};
+use crate::{Module, RegistryError, standard};
 
 /// One step of a module's schema. Never edit a migration once it has been
 /// released: add a new one.
@@ -190,7 +190,8 @@ pub(crate) async fn tenant(
             .await?;
         apply(&mut tx, "kernel", name, module.migrations()).await?;
         check_tables(&mut tx, name).await?;
-        check_guards(&mut tx, module.name()).await?;
+        check_guards(&mut tx, name).await?;
+        standard::check_tables(&mut tx, module.as_ref()).await?;
     }
     Ok(tx.commit().await?)
 }

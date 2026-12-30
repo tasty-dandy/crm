@@ -98,6 +98,9 @@ pub struct FieldInput {
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "ValueListInput")]
 pub struct ListInput {
+    /// Made from its name by default.
+    #[ts(optional)]
+    pub key: Option<String>,
     pub labels: Labels,
     /// Its values can be parts of others.
     #[serde(default)]
