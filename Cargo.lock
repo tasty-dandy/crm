@@ -290,9 +290,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "calendarium"
-version = "0.4.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f48df586058b9178959341938b74eda5b56207aa2369a27f23edd68626a2421"
+checksum = "924d86e8632945a0af9a1eb2ec6cbd66a6d6e0244a6f625e5e414e503ba69d46"
 dependencies = [
  "chrono",
  "serde",

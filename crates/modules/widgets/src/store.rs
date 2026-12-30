@@ -9,11 +9,12 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::component::Component;
-use crate::model::{Definition, Plug, Steps, Widget, WidgetDetail, WidgetInput};
+use crate::model::{Definition, Plug, Steps, Widget, WidgetChange, WidgetDetail, WidgetInput};
 use crate::offer::{self, Offer};
 use crate::{Reason, WIDGET, check, layout, objects};
 
-const COLUMNS: &str = "id, key, labels, component, object, definition";
+const COLUMNS: &str = "id, key, labels, component, object, definition,
+     md5(concat_ws(' ', labels, component, object, definition)) AS version";
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Widget>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
@@ -77,19 +78,32 @@ async fn checked(
     uses::lock(tx).await?;
     let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", language)?;
-    let component = check::find(components, &input.component)?;
-    let catalogue = Catalogue::load(tx).await?;
-    let record = catalogue.record(&input.object);
-    record.map_err(|reason| Error::invalid(reason).on("object"))?;
-    let offers = offer::of(&catalogue, &input.object);
-    let mut definition = input.definition;
-    check::definition(component, &offers, &mut definition, language)?;
-    crm_guards::check_all(tx, &input.object, &guards(&definition)).await?;
+    let (component, object) = (&input.component, &input.object);
+    let definition = check_definition(tx, components, component, object, input.definition).await?;
     Ok(WidgetInput {
         labels,
         definition,
         ..input
     })
+}
+
+/// The same for what may not be saved.
+pub async fn check_definition(
+    tx: &mut TenantTx,
+    components: &[Component],
+    component: &str,
+    object: &str,
+    mut definition: Definition,
+) -> Result<Definition> {
+    let language = culture::reference(tx).await?.language();
+    let component = check::find(components, component)?;
+    let catalogue = Catalogue::load(tx).await?;
+    let record = catalogue.record(object);
+    record.map_err(|reason| Error::invalid(reason).on("object"))?;
+    let offers = offer::of(&catalogue, object);
+    check::definition(component, &offers, &mut definition, language)?;
+    crm_guards::check_all(tx, object, &guards(&definition)).await?;
+    Ok(definition)
 }
 
 /// The guards that a widget has, with where they are.
@@ -143,8 +157,55 @@ pub async fn create(
     Ok(saved)
 }
 
+/// With a screen that is being saved, which is checked afterwards.
+pub async fn save_with(
+    tx: &mut TenantTx,
+    components: &[Component],
+    change: WidgetChange,
+) -> Result<Widget> {
+    match change {
+        WidgetChange::New { mut widget } => {
+            if let Some(key) = &widget.key {
+                let taken = by_key(tx, std::slice::from_ref(key)).await?;
+                widget.key = widget.key.filter(|_| taken.is_empty());
+            }
+            create(tx, components, widget).await
+        }
+        WidgetChange::Changed {
+            id,
+            version,
+            widget,
+        } => {
+            uses::lock(tx).await?;
+            let now = get(tx, id).await?;
+            if now.version != version {
+                let by = author(tx, id).await?;
+                return Err(Error::conflict(Reason::WidgetChanged { key: now.key, by }));
+            }
+            change_one(tx, components, id, widget).await
+        }
+    }
+}
+
+/// Name of the person who changed a setting last.
+pub async fn author(tx: &mut TenantTx, id: Uuid) -> Result<Option<String>> {
+    let last = events::history(tx, id, None, 1).await?;
+    Ok(last.into_iter().next().and_then(|event| event.actor_name))
+}
+
 /// The screens that have it change too: they are checked again. Its key stays.
 pub async fn update(
+    tx: &mut TenantTx,
+    components: &[Component],
+    id: Uuid,
+    input: WidgetInput,
+) -> Result<Widget> {
+    let saved = change_one(tx, components, id, input).await?;
+    layout::check_with_widget(tx, components, &saved.key).await?;
+    Ok(saved)
+}
+
+async fn change_one(
     tx: &mut TenantTx,
     components: &[Component],
     id: Uuid,
@@ -163,7 +224,6 @@ pub async fn update(
     .bind(Json(&input.definition))
     .fetch_one(tx.conn())
     .await?;
-    layout::check_with_widget(tx, components, &saved.key).await?;
     events::record(tx, objects::WIDGET_UPDATED, id).await?;
     Ok(saved)
 }

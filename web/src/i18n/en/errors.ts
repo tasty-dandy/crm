@@ -337,7 +337,8 @@ export const reasons: ReasonTexts = {
   unknown_tab: ({ key }) => `The tab “${key}” does not exist on this page.`,
   unknown_step: ({ key }) => `The step “${key}” does not exist.`,
   no_central_record: "This page shows no record: a guard has nothing to check here.",
-  layout_changed: "Someone changed this page in the meantime. Reload it.",
+  layout_changed: ({ by }) => `${by ?? "Someone"} changed this page in the meantime. Reload it.`,
+  widget_changed: ({ by }) => `${by ?? "Someone"} changed a widget of this page in the meantime. Reload it.`,
 
   preset_exists: ({ name }) => `The preset “${name}” already exists for this object.`,
   unknown_preset_object: "This object cannot have presets.",

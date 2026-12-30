@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use axum::extract::State;
 use calendarium::chrono::NaiveDate;
-use calendarium::{Calendarium, DateKey, EventDate, gazetted_coverage};
+use calendarium::{Calendarium, DateKey, EventDate};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -38,7 +38,7 @@ pub struct Holiday {
     observed: NaiveDate,
     /// In English.
     name: String,
-    /// In the languages that the package knows, often none.
+    /// In the languages that the package knows.
     names: Labels,
     /// Whether people do not work on that day.
     free: bool,
@@ -96,7 +96,7 @@ fn compute(calendar: &str, year: i32) -> calendarium::Result<Holidays> {
     }
     Ok(Holidays {
         holidays: found.into_values().collect(),
-        unpublished: unpublished(calendar, year),
+        unpublished: unpublished(calendar, year)?,
     })
 }
 
@@ -121,20 +121,15 @@ fn holiday(event: &EventDate) -> Holiday {
     }
 }
 
-/// The package leaves these holidays out without a word.
-fn unpublished(calendar: &str, year: i32) -> Vec<String> {
-    let late: Vec<String> = gazetted_coverage()
-        .into_iter()
-        .filter(|(_, (_, last))| year > *last)
-        .map(|(function, _)| format!("[{function}]"))
-        .collect();
-    let configuration = CALENDARS.configuration(calendar);
-    configuration
-        .into_iter()
-        .flat_map(|country| &country.periods)
-        .filter(|period| late.iter().any(|rule| period.rule_date.contains(rule)))
-        .map(|period| period.name.clone())
-        .collect()
+/// The package leaves these holidays out. Several regions may have the same one.
+fn unpublished(calendar: &str, year: i32) -> calendarium::Result<Vec<String>> {
+    let mut names: Vec<String> = Vec::new();
+    for period in CALENDARS.get_unpublished(year, calendar, None)? {
+        if !names.contains(&period.name) {
+            names.push(period.name);
+        }
+    }
+    Ok(names)
 }
 
 #[cfg(test)]

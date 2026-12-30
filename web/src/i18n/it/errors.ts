@@ -334,7 +334,8 @@ export const reasons: ReasonTexts = {
   unknown_tab: ({ key }) => `La scheda «${key}» non esiste in questa pagina.`,
   unknown_step: ({ key }) => `Il passaggio «${key}» non esiste.`,
   no_central_record: "Questa pagina non mostra alcuna scheda: un guard non ha nulla da verificare qui.",
-  layout_changed: "Qualcuno ha cambiato questa pagina nel frattempo. La ricarichi.",
+  layout_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato questa pagina nel frattempo. La ricarichi.`,
+  widget_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato un widget di questa pagina nel frattempo. La ricarichi.`,
 
   preset_exists: ({ name }) => `Il preset «${name}» esiste già per questo oggetto.`,
   unknown_preset_object: "Questo oggetto non può avere preset.",

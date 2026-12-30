@@ -9,6 +9,7 @@ import { useMemo } from "react";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { useCountries } from "../../core/countries.ts";
+import { WIDGETS } from "../records/queries.ts";
 import { useLists } from "../schemas/queries.ts";
 
 export function useGuards() {
@@ -92,7 +93,13 @@ export function useGuardChange<Input, Output>(
 ) {
   const { tenant } = useTenant();
   const queryClient = useQueryClient();
-  const refresh = () => queryClient.invalidateQueries({ queryKey: [tenant.id, "guards"] });
+  // What the widgets show depends on them.
+  const refresh = () =>
+    Promise.all(
+      ["guards", WIDGETS].map((name) =>
+        queryClient.invalidateQueries({ queryKey: [tenant.id, name] }),
+      ),
+    );
   return useAction({
     mutationFn: change,
     onSuccess: () => {

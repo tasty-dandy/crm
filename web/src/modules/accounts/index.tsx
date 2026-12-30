@@ -7,6 +7,7 @@ import { AccountPage } from "./AccountPage.tsx";
 import { EditAccount } from "./EditAccount.tsx";
 import { NewAccount } from "./NewAccount.tsx";
 import { ACCOUNTS } from "./kind.ts";
+import { supplied } from "./supplied.tsx";
 
 /** Client companies. */
 export const accounts: ScreenModule = {
@@ -30,4 +31,5 @@ export const accounts: ScreenModule = {
     industry: { icon: "tree", color: "green", path: () => "objets/account/tables/accounts.industries" },
     address_type: { icon: "pin", color: "pink", path: () => "objets/account/tables/accounts.address_types" },
   },
+  supplied,
 };

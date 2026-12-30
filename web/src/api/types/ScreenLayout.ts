@@ -10,6 +10,15 @@ export type ScreenLayout = {
  */
 version: string | null, 
 /**
+ * The one that history and uses know. None if nobody arranged it.
+ */
+id: string | null, 
+/**
  * Those of the program otherwise.
  */
-sections: Array<Section>, };
+sections: Array<Section>, 
+/**
+ * Keys of what the modules supply and people do not want there. The rest is
+ * shown at the end when nobody placed it.
+ */
+removed: Array<string>, };

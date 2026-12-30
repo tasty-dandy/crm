@@ -11,11 +11,12 @@ use crm_kernel::screens::ScreenType;
 use crm_kernel::{Context, Error, Permission, Result, TenantTx};
 use serde::Serialize;
 use sqlx::AssertSqlSafe;
+use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::component::Component;
-use crate::model::{Arrangement, Item, Placed, Section, Size, Tab, Widget, Width};
+use crate::model::{Arrangement, Item, Placed, Section, Size, Tab, Widget, WidgetDraft, Width};
 use crate::{check, data, layout, offer, store};
 
 #[derive(Debug, Serialize, TS)]
@@ -87,8 +88,9 @@ pub async fn of(
 ) -> Result<Page> {
     let catalogue = Catalogue::load(tx).await?;
     ctx.require(permission(&catalogue, screen))?;
-    let mut sections = layout::get(tx, screen).await?.sections;
-    let left_out = layout::left_out(screen, &sections);
+    let layout = layout::get(tx, screen).await?;
+    let left_out = layout::left_out(screen, &layout);
+    let mut sections = layout.sections;
     if !left_out.is_empty() {
         sections.push(Section {
             key: "left-out".to_owned(),
@@ -342,16 +344,99 @@ pub async fn data(
     let placed = placed.ok_or(Error::NotFound)?;
     let widgets = store::by_key(tx, std::slice::from_ref(&placed.widget)).await?;
     let widget = widgets.get(&placed.widget).ok_or(Error::NotFound)?;
-    let path = check::path(&catalogue, components, screen, placed, widget)?;
+    let asker = Asker {
+        ctx,
+        components,
+        catalogue: &catalogue,
+        screen,
+        record,
+    };
+    read(tx, asker, placed, widget).await
+}
+
+/// What a widget would show, before it is saved or placed: exactly what this
+/// person would see of it on the screen.
+pub async fn preview(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    components: &[Component],
+    screen: &ScreenType,
+    draft: WidgetDraft,
+    record: Option<Uuid>,
+) -> Result<data::Data> {
+    let WidgetDraft {
+        component,
+        object,
+        definition,
+        from,
+        path,
+    } = draft;
+    let catalogue = Catalogue::load(tx).await?;
+    ctx.require(permission(&catalogue, screen))?;
+    let definition =
+        store::check_definition(tx, components, &component, &object, definition).await?;
+    let widget = Widget {
+        id: Uuid::nil(),
+        key: String::new(),
+        labels: Labels::default(),
+        component,
+        object,
+        definition: Json(definition),
+        version: String::new(),
+    };
+    let placed = Placed {
+        key: String::new(),
+        widget: String::new(),
+        from,
+        path,
+        size: Size::default(),
+        guard: None,
+        hide_when_empty: false,
+        tabs: BTreeMap::new(),
+    };
+    let asker = Asker {
+        ctx,
+        components,
+        catalogue: &catalogue,
+        screen,
+        record,
+    };
+    read(tx, asker, &placed, &widget).await
+}
+
+/// Who asks for what a widget shows, and where.
+struct Asker<'a> {
+    ctx: &'a Context,
+    components: &'a [Component],
+    catalogue: &'a Catalogue,
+    screen: &'a ScreenType,
+    record: Option<Uuid>,
+}
+
+/// What a widget shows from the end of a path, to whoever may follow it.
+async fn read(
+    tx: &mut TenantTx,
+    asker: Asker<'_>,
+    placed: &Placed,
+    widget: &Widget,
+) -> Result<data::Data> {
+    let Asker {
+        ctx,
+        components,
+        catalogue,
+        screen,
+        record,
+    } = asker;
+    let path = check::path(catalogue, components, screen, placed, widget)?;
     for read in path.permissions() {
         ctx.require(read)?;
     }
     // Even when everything behind it is seen, an unknown record shows nothing.
     if screen.screen.object.is_some() {
-        met(tx, ctx, &catalogue, screen, record, &[]).await?;
+        met(tx, ctx, catalogue, screen, record, &[]).await?;
     }
     let asked = data::Asked {
-        catalogue: &catalogue,
+        catalogue,
         ctx,
         component: check::find(components, &widget.component)?,
         widget,

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { newGuardPath, roundTripOf } from "./roundTrip.ts";
+import { guardPath, newGuardPath, roundTripOf } from "./roundTrip.ts";
 
 const read = (path: string) => roundTripOf(new URL(path, "http://crm.test").searchParams);
 
@@ -11,6 +11,7 @@ test("the page of guards knows where to go back", () => {
     from: "Restaurateur & Cie",
   };
   expect(read(newGuardPath(trip))).toEqual(trip);
+  expect(read(guardPath("1", trip))).toEqual(trip);
   expect(read(newGuardPath({ ...trip, other: "contact" }))).toEqual({ ...trip, other: "contact" });
 });
 

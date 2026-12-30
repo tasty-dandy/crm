@@ -6,7 +6,7 @@ const widgets: Texts["widgets"] = {
   /** Instead of what a widget shows. */
   nothing: "Niente da mostrare.",
   notShown: "Non è stato possibile mostrare questo widget.",
-  tabs: "Schede",
+  tabs: "Linguette",
   shown: (shown, total) => `${number(shown)} di ${number(total)}`,
   stepsDone: (done, total) => `${number(done)} di ${plural(total, "passaggio completato", "passaggi completati")}`,
   /** After the name of a step, for those who do not see its colour. */

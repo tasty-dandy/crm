@@ -18,6 +18,9 @@
 .objects.gridless {
   grid-template-columns: auto minmax(0, 1fr);
 }
+.objects.sideless {
+  grid-template-columns: minmax(0, 1fr) var(--grid);
+}
 .objects-side {
   position: relative;
   display: flex;
@@ -169,6 +172,9 @@
   }
   .objects.gridless {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .objects.sideless {
+    grid-template-rows: minmax(0, 1fr);
   }
   .objects-side {
     grid-column: 1 / -1;

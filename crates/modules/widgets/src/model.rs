@@ -22,6 +22,8 @@ pub struct Widget {
     pub object: String,
     #[ts(as = "Definition")]
     pub definition: Json<Definition>,
+    /// What it is now, to give back when it is saved with a screen.
+    pub version: String,
 }
 
 /// A widget for the screens that change it.
@@ -44,6 +46,20 @@ pub struct WidgetInput {
     pub component: String,
     pub object: String,
     pub definition: Definition,
+}
+
+/// A widget as someone is setting it, on the way from the record of a screen.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WidgetDraft {
+    pub component: String,
+    pub object: String,
+    pub definition: Definition,
+    /// As for [`Placed`].
+    #[ts(optional)]
+    pub from: Option<String>,
+    pub path: Vec<String>,
 }
 
 /// What a widget shows of its records.
@@ -258,8 +274,13 @@ pub struct Placed {
 pub struct Layout {
     /// What it is now, to give back when it is saved. None if nobody arranged it.
     pub version: Option<String>,
+    /// The one that history and uses know. None if nobody arranged it.
+    pub id: Option<Uuid>,
     /// Those of the program otherwise.
     pub sections: Vec<Section>,
+    /// Keys of what the modules supply and people do not want there. The rest is
+    /// shown at the end when nobody placed it.
+    pub removed: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -269,4 +290,54 @@ pub struct LayoutInput {
     /// The one that was read.
     pub version: Option<String>,
     pub sections: Vec<Section>,
+    #[serde(default)]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub removed: Vec<String>,
+    /// Added or changed at the same time: all of it is saved, or nothing.
+    #[serde(default)]
+    #[ts(optional, as = "Option<Vec<WidgetChange>>")]
+    pub widgets: Vec<WidgetChange>,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum WidgetChange {
+    /// The sections name it by its key. It gets another one if someone else took it
+    /// meanwhile.
+    New { widget: WidgetInput },
+    Changed {
+        id: Uuid,
+        /// The one that was read.
+        version: String,
+        widget: WidgetInput,
+    },
+}
+
+/// The settings of a screen, as they are kept. Those where nothing was removed are
+/// only the sections.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Kept {
+    Sections(Vec<Section>),
+    Whole {
+        sections: Vec<Section>,
+        removed: Vec<String>,
+    },
+}
+
+impl Kept {
+    pub fn new(sections: Vec<Section>, removed: Vec<String>) -> Self {
+        match removed.is_empty() {
+            true => Self::Sections(sections),
+            false => Self::Whole { sections, removed },
+        }
+    }
+
+    pub fn parts(self) -> (Vec<Section>, Vec<String>) {
+        match self {
+            Self::Sections(sections) => (sections, Vec::new()),
+            Self::Whole { sections, removed } => (sections, removed),
+        }
+    }
 }

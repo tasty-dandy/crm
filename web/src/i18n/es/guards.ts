@@ -11,6 +11,9 @@ const guards: Texts["guards"] = {
   delete: "Eliminar el guard",
   /** After a guard made on the way. `from`: the page that asked for it. */
   comeBack: (from) => `Una vez creado, volverá a «${from}», con este guard elegido.`,
+  /** The same for one that is only looked at. */
+  waiting: (from) => `Está configurando «${from}». Sus ajustes le esperan.`,
+  see: "Ver el guard",
   none: "Ningún guard",
   toEdit: "Para modificar los guards",
   uses: (count) => (count ? plural(count, "uso", "usos") : "Sin uso"),
