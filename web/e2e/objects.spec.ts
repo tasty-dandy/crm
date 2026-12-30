@@ -211,6 +211,10 @@ test("the place of the tables is the same for everyone", async ({ page, company,
   await other.getByRole("button", { name: "Remettre les tables en place" }).click();
   await expect.poll(() => between(other)).toEqual([x + 80, y + 40]);
   expect(asked).toEqual([]);
+  // Told, not to look for them later.
+  await expect(other.locator(".objects-diagram").getByRole("status")).toContainText(
+    "ne seront pas gardées. Lecture seule",
+  );
 
   // Back in their place, once confirmed.
   await tidy.click();
@@ -356,4 +360,17 @@ test("settings locked: nothing changes, and where they do is told", async ({ pag
   await expect(
     page.locator(".pg").getByRole("link", { name: "Voir les environnements" }),
   ).toHaveAttribute("href", `/${company.slug}/reglages/environnements`);
+
+  // A table still moves, for this visit only, and why is told at once.
+  const note = page.locator(".objects-diagram").getByRole("status");
+  await expect(note).toHaveCount(0);
+  const table = page.getByRole("button", { name: "Contacts, Objet", exact: true });
+  const { x, y } = (await table.boundingBox())!;
+  await page.mouse.move(x + 20, y + 15);
+  await page.mouse.down();
+  await page.mouse.move(x + 25, y + 15);
+  await page.mouse.move(x + 65, y + 15, { steps: 5 });
+  await page.mouse.up();
+  await expect(note).toContainText("ne seront pas gardées. Réglages verrouillés");
+  await expect(note.getByRole("link", { name: "Voir les environnements" })).toBeVisible();
 });
