@@ -42,7 +42,7 @@ test("un widget se construit en trois étapes, sans choisir de fiche", async ({ 
   ]);
   await claire.open(page, "objets");
   await expect(its(page)).toContainText(
-    "Aucun widget. Créez-en un, puis placez-le sur une fiche.",
+    "Aucun widget. Créez-en un, puis placez-le sur une fiche ou sur une page.",
     SLOW,
   );
   await its(page).getByRole("link", { name: "Nouveau widget" }).click();

@@ -87,6 +87,7 @@ export default {
   addTo: (section: string) => `Dans « ${section} »`,
   noneSet: "Aucun widget ne va ici pour l'instant.",
   next: "Continuer",
+  addHere: "Ajouter à la fiche",
   chooseWidget: "Choisissez un widget.",
   deleteWidget: "Supprimer le widget",
 

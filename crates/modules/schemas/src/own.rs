@@ -129,8 +129,8 @@ impl Object {
     pub fn told(&self, reference: Language) -> Option<&'static Own> {
         let table = self.table()?;
         let known = Known {
-            one: texts(&self.labels, reference),
-            several: texts(&self.plurals, reference),
+            one: in_all_languages(&self.labels, reference),
+            several: in_all_languages(&self.plurals, reference),
             table,
         };
         // Nothing can be left half-written there.
@@ -157,7 +157,9 @@ struct Known {
 /// in it: a few kilobytes for each object, and for each new name given to one.
 static TOLD: LazyLock<Mutex<HashMap<Known, &'static Own>>> = LazyLock::new(Mutex::default);
 
-fn texts(labels: &Labels, reference: Language) -> [String; 5] {
+/// The names in every language of the CRM. `reference` takes the place of those
+/// that are missing.
+pub fn in_all_languages(labels: &Labels, reference: Language) -> [String; 5] {
     let any = labels.iter().next().map_or("", |(_, name)| name);
     let any = labels.get(reference).unwrap_or(any);
     [
@@ -174,7 +176,8 @@ fn text(text: impl Into<String>) -> &'static str {
     Box::leak(text.into().into_boxed_str())
 }
 
-fn names(texts: &[String; 5]) -> Names {
+/// Those names, for as long as the program runs: to call once for the same ones.
+pub fn lasting(texts: &[String; 5]) -> Names {
     let [fr, en, es, de, it] = texts.each_ref().map(|name| text(name.as_str()));
     Names::new(fr, en, es, de, it)
 }
@@ -182,7 +185,7 @@ fn names(texts: &[String; 5]) -> Names {
 fn own(object: &Object, known: &Known) -> Own {
     let name = text(format!("{OWN_PREFIX}{}:{}", object.module, object.key));
     let table_name = text(known.table.as_str());
-    let (one, several) = (names(&known.one), names(&known.several));
+    let (one, several) = (lasting(&known.one), lasting(&known.several));
     let named = |what: &str| text(format!("{name}.{what}"));
     let read = Permission::new(named("read"));
     let permissions = [

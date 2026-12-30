@@ -532,6 +532,46 @@ async fn update_role(
     Ok(Json(role))
 }
 
+/// The roles that have a permission, besides those that every tenant has: the
+/// administrator has them all.
+pub async fn roles_with(tx: &mut TenantTx, permission: &str) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM kernel.roles
+         WHERE $1 = ANY (permissions) AND NOT is_admin AND NOT is_default ORDER BY id",
+    )
+    .bind(permission)
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+/// Gives a permission to these roles, and takes it from the others. For one that
+/// lets do nothing by itself: whoever makes a page says who opens it. The roles
+/// that every tenant has never change.
+pub async fn give(tx: &mut TenantTx, permission: Permission, roles: &[Uuid]) -> Result<()> {
+    let known: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM kernel.roles
+         WHERE id = ANY ($1) AND NOT is_admin AND NOT is_default",
+    )
+    .bind(roles)
+    .fetch_one(tx.conn())
+    .await?;
+    if usize::try_from(known).ok() != Some(roles.len()) {
+        return Err(Error::invalid(Reason::UnknownRole).on("roles"));
+    }
+    let changed: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE kernel.roles SET permissions = CASE WHEN id = ANY ($2)
+             THEN (SELECT array_agg(p ORDER BY p COLLATE \"C\") FROM unnest(array_append(permissions, $1)) p)
+             ELSE array_remove(permissions, $1) END
+         WHERE NOT is_admin AND NOT is_default AND (id = ANY ($2)) <> ($1 = ANY (permissions))
+         RETURNING id",
+    )
+    .bind(permission.name())
+    .bind(roles)
+    .fetch_all(tx.conn())
+    .await?;
+    events::record_all(tx, objects::ROLE_UPDATED, &changed).await
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Replacement {
@@ -612,7 +652,7 @@ fn is_scoped(permission: &str, assignments: &[&'static Assignment]) -> bool {
 }
 
 /// What roles can grant, and which records have someone in charge, with the
-/// objects that the tenant made.
+/// objects and the pages that the tenant made.
 async fn grantable(
     tx: &mut TenantTx,
     known: &[Permission],
@@ -621,6 +661,7 @@ async fn grantable(
     let own = own::all(tx).await?;
     let mut permissions = known.to_vec();
     permissions.extend(own.iter().flat_map(|own| own.permissions));
+    permissions.extend(own::pages(tx).await?.iter().map(|page| page.read));
     let mut all = assignments.to_vec();
     all.extend(own.iter().map(|own| &own.assignment));
     Ok((permissions, all))

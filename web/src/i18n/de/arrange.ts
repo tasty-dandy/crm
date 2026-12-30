@@ -86,6 +86,7 @@ const arrange: Texts["arrange"] = {
   addTo: (section) => `In „${section}“`,
   noneSet: "Noch kein Widget passt hierher.",
   next: "Weiter",
+  addHere: "Zur Seite hinzufügen",
   chooseWidget: "Wählen Sie ein Widget.",
   deleteWidget: "Widget löschen",
 

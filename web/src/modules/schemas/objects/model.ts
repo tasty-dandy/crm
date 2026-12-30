@@ -30,6 +30,9 @@ export interface Scope {
   relations: StructureTable[];
 }
 
+/** Here and not with the screens: the menu needs it, without their styles. */
+export const objectsOf = ({ tables }: Structure) => tables.filter(({ kind }) => kind === "object");
+
 /** `null` for an object that does not exist. Leaves out the lists that cannot be read. */
 export function scopeOf(
   known: Structure,

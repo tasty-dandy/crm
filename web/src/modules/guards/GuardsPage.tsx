@@ -46,8 +46,8 @@ import {
   renamed,
   translations,
 } from "../schemas/objects/Grid.tsx";
-import { Layout, objectsOf } from "../schemas/objects/Layout.tsx";
-import { scopeOf } from "../schemas/objects/model.ts";
+import { Layout } from "../schemas/objects/Layout.tsx";
+import { scopeOf, objectsOf } from "../schemas/objects/model.ts";
 import { keyOf, namesToSend } from "../schemas/objects/naming.ts";
 import { Choices, useData } from "../schemas/objects/ObjectsPage.tsx";
 import { Group } from "./Conditions.tsx";

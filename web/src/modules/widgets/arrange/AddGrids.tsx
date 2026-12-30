@@ -8,6 +8,7 @@ import type { Property } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import { Grid } from "../../schemas/objects/Grid.tsx";
+import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
 import { blockOf } from "../blocks.ts";
 import { showsOne, waysFor } from "../definition.ts";
 import { DataTree } from "../tree/DataTree.tsx";
@@ -16,9 +17,11 @@ import {
   byName,
   type Choice,
   componentOf,
+  inReach,
   type Panel,
   rootsOf,
   startOf,
+  textsOf,
   useEditor,
 } from "./editor.ts";
 import { nameOf } from "./Canvas.tsx";
@@ -30,7 +33,9 @@ const codeOf = (choice: Choice) => JSON.stringify(choice);
 
 /** The ways from the record of the screen to those of a widget, the best first. */
 const waysTo = (data: Arrangement, widget: WidgetDetail) =>
-  waysFor(widget, componentOf(data, widget.component), reached(data.objects, rootsOf(data)));
+  inReach(data, widget.object)
+    ? waysFor(widget, componentOf(data, widget.component), reached(data.objects, rootsOf(data)))
+    : [];
 
 type FormPanel = Extract<Panel, { type: "form" }>;
 
@@ -81,6 +86,8 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
     },
   ].filter(({ cards }) => cards.length > 0);
   const none = blocks.length === 0;
+  const own = data.screen.module !== null;
+  const WHICH = { key: "which", label: t.arrange.data };
   const properties = blocks.map(
     ({ key, label, cards }): Property => ({
       key,
@@ -110,9 +117,17 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
       subject="form"
       kind={t.arrange.addTo(section)}
       title={t.arrange.addWidget}
-      groups={none ? [{ key: "none", label: t.building.itsWidgets, help: t.arrange.noneSet }] : blocks}
-      properties={properties}
-      values={{}}
+      groups={
+        none
+          ? [{ key: "none", label: t.building.itsWidgets, help: textsOf(data).noneSet }]
+          : [...blocks, ...(own ? [WHICH] : [])]
+      }
+      properties={
+        own
+          ? [...properties, { ...READ_ONLY, ...WHICH, label: t.pages.which, group: WHICH.key }]
+          : properties
+      }
+      values={{ which: t.pages.everyRecord }}
       errors={asked && !choice && !none ? { [blocks[0]!.key]: t.arrange.chooseWidget } : {}}
       footer={
         <>
@@ -121,7 +136,7 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
           </Button>
           {!none && (
             <Button primary onClick={add}>
-              {t.building.add}
+              {textsOf(data).addHere}
             </Button>
           )}
           <Button onClick={() => editor.select(container)}>{t.common.cancel}</Button>

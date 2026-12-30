@@ -15,7 +15,7 @@ use crate::{
     SettingsState, SettingsTable, TenantTx, countries, environments, events,
     http::Json,
     migrate,
-    own::{self, OwnObject},
+    own::{self, OwnObject, OwnPage},
     records::{self, RecordType, Relation},
     screens::{self, Screen, ScreenType, Supplied},
     standard,
@@ -71,6 +71,15 @@ pub trait Module: Send + Sync {
         &'a self,
         tx: &'a mut TenantTx,
     ) -> BoxFuture<'a, crate::Result<Vec<&'static OwnObject>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The pages that this tenant made.
+    fn own_pages<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<&'static OwnPage>>> {
         let _ = tx;
         Box::pin(async { Ok(Vec::new()) })
     }

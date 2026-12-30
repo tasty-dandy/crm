@@ -42,7 +42,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
   const [asked, setAsked] = useState(false);
   const languages = [...languagesOf(tenant), "en" as const];
   /** Those that a page can show, and whether it only shows several of them. */
-  const ways = screen && reached(data.objects, rootsOf({ screen, objects: data.objects }));
+  const ways = screen && reached(data.objects, rootsOf({ ...data, screen }));
   const onlyMany = (object: string) =>
     ways !== null && !ways.some((way) => way.object === object && !way.many);
   const offered = (one: boolean) =>

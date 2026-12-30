@@ -19,7 +19,7 @@ const roles: Texts["roles"] = {
   limits: { team: "records of the team", own: "their own records" },
   scopeHelp:
     "“Those of the team”: the records whose owner is in the same team. The team comes from the profile. Without a team, people only see their own records. A record without an owner is only seen by those who see them all.",
-  newObjects: "At first, only the administrator sees a new object, and opens it to the roles they choose.",
+  newObjects: "At first, only the administrator sees a new object or a new page, and opens it to the roles they choose.",
   everything: "everything",
   nothing: "Allows nothing yet.",
   always: "Always there",

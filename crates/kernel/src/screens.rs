@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::culture::Names;
 use crate::records::RecordType;
-use crate::{Module, Permission, RegistryError};
+use crate::{Module, OwnPage, Permission, RegistryError};
 
 /// A screen that each tenant arranges.
 #[derive(Debug)]
@@ -41,6 +41,8 @@ pub struct ScreenType {
     /// In the order of a screen that nobody arranged: those of the other modules,
     /// then its own.
     pub supplied: Vec<&'static Supplied>,
+    /// Of a page that the tenant made.
+    pub page: Option<&'static OwnPage>,
 }
 
 /// Gathers the screens, and refuses one that does not hold.
@@ -81,7 +83,11 @@ pub(crate) fn of(
                 .flat_map(|module| module.supplied())
                 .filter(|supplied| supplied.screen == screen.key)
                 .collect();
-            screens.push(ScreenType { screen, supplied });
+            screens.push(ScreenType {
+                screen,
+                supplied,
+                page: None,
+            });
         }
     }
     Ok(screens.into())

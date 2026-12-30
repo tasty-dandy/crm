@@ -7,8 +7,10 @@ import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { t } from "../../../i18n/index.ts";
 import { ownName } from "../../../i18n/names.ts";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
+import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { LinkButton } from "../../../ui/controls.tsx";
-import { ItsObjects, Layout, objectsOf, Side } from "./Layout.tsx";
+import { ItsObjects, Layout, Side } from "./Layout.tsx";
+import { objectsOf } from "./model.ts";
 import { ModuleGrid, NewModuleGrid } from "./ModuleGrid.tsx";
 import { NewObjectGrid } from "./ObjectGrid.tsx";
 import { NEW_OBJECT, pathTo, pathToNewObject } from "./place.ts";
@@ -70,7 +72,12 @@ function InModule({
             module={module}
             current={making ? NEW_OBJECT : null}
           />
-          {module !== null && <ItsWidgets structure={structure} module={module} />}
+          {module !== null && (
+            <>
+              <ItsWidgets structure={structure} module={module} />
+              <ItsPages module={module} />
+            </>
+          )}
         </Side>
       }
       path={pathname}
