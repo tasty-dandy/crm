@@ -109,6 +109,8 @@ const core: Texts["core"] = {
   nameHelp: "Cambiarlo non modifica l'indirizzo.",
   address: "Indirizzo nel CRM",
   addressHelp: "Minuscole senza accenti, cifre e trattini.",
+  referenceCountry: "Paese di riferimento",
+  referenceCountryHelp: "Proposto per ogni nuovo indirizzo.",
   ownAddress: "Indirizzo web",
   noOwnAddress: "Nessun host è ancora impostato. Si sceglie in «Amministra il CRM».",
   ownAddressWaiting: "Non ancora in uso: nel frattempo resta valido l'indirizzo qui sopra.",

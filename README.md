@@ -122,8 +122,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET`, `POST /api/auth/servers`, `GET`, `PUT`, `DELETE …/{id}` | Serveurs de bases : `name`, `space_gb` (espace réservé au CRM) et `login` (`host`, `port`, `username`, `password`). Le mot de passe n'est jamais rendu. Un serveur qui contient des bases ne se retire pas. Réservé à l'administrateur général |
 | `POST /api/auth/servers/test`, `POST …/{id}/test` | Essayer une connexion sans l'enregistrer, ou celle qui est enregistrée |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
-| `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `role_name`, `is_admin`, `permissions`, ses langues, et l'alerte d'espace (`space`) |
-| `PUT /api/tenant` | Changer le `name` et le `slug` de l'entreprise. Réservé à ses administrateurs |
+| `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `role_name`, `is_admin`, `permissions`, ses langues, son pays de référence (`country`), et l'alerte d'espace (`space`) |
+| `PUT /api/tenant` | Changer le `name`, le `slug` et le pays de référence (`country`, code ISO2, facultatif) de l'entreprise. Réservé à ses administrateurs |
 | `GET /api/tenant/address`, `GET …/test` | Adresse de l'entreprise sous le host commun, utilisée ou non, et vérification qu'elle mène à ce CRM. Réservé à ses administrateurs |
 | `PUT /api/tenant/cultures` | Ouvrir des langues : `cultures`, et celle de référence (`culture`). Réservé à ses administrateurs |
 | `PUT /api/auth/culture` | Choisir sa langue dans une entreprise : `tenant_id`, `culture` (vide pour suivre le navigateur) |
@@ -248,6 +248,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 - **L'adresse d'un compte** n'accepte qu'un pays de cette liste.
 - **Les 13 cultures des écrans** en font partie. Les autres n'ont pas de traduction : une entreprise ne peut pas les ouvrir.
 - **Les jours fériés** viennent du package [calendarium](https://crates.io/crates/calendarium). La colonne `calendar` relie un pays à son calendrier dans le package. Il en couvre 111 ; les autres n'ont pas de jours fériés connus. Un test échoue si une nouvelle version du package ajoute un pays sans son lien.
+- **Le pays de référence** d'une entreprise se choisit dans « Réglages ». Tant que personne ne l'a choisi, c'est celui de sa langue de référence. Il est proposé pour chaque nouvelle adresse.
 - **Mettre à jour** : `crates/kernel/reference/countries.mjs` écrit les données, à placer dans une nouvelle migration.
 
 | Appel | Effet |

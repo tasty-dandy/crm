@@ -293,7 +293,10 @@ async fn renaming_a_tenant(pool: PgPool) {
     let renamed = ada
         .ok("PUT", "/tenant", change(" Norélia Groupe ", "norelia"))
         .await;
-    assert_eq!(renamed, change("Norélia Groupe", "norelia"));
+    assert_eq!(
+        renamed,
+        json!({ "name": "Norélia Groupe", "slug": "norelia", "country": null })
+    );
     ada.ok("PUT", "/tenant", change("Norélia Groupe", "norelia-groupe"))
         .await;
     // The former address still leads to it.

@@ -7,7 +7,7 @@ import type { Names } from "../api/types/Names.ts";
 import type { ExtendedSchema } from "../modules/schemas/schema.ts";
 import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
-import { cultureName, number, type PermissionTexts } from "../i18n/words.ts";
+import { countryName, cultureName, number, type PermissionTexts } from "../i18n/words.ts";
 import { moment } from "../ui/format.ts";
 import type { ObjectLook, ScreenModule } from "./module.ts";
 
@@ -53,6 +53,7 @@ function text(field: string, value: JsonValue | undefined, look: ObjectLook): st
   if (typeof value === "number") return number(value);
   if (typeof value === "string") {
     if (field === "culture") return cultureName(value);
+    if (field === "country") return countryName(value);
     if (field === "permissions") {
       const texts: Partial<PermissionTexts> = t.permissions;
       return texts[value as keyof PermissionTexts] ?? value;

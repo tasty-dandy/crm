@@ -13,7 +13,7 @@ import { AddedLines, isAboutAdded, useAdded } from "../records/Added.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { ADDRESS_TYPES, ADDRESSES } from "./kind.ts";
 import { useAccountChange } from "./queries.ts";
-import { reference, t } from "../../i18n/index.ts";
+import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { columnNames } from "../../i18n/names.ts";
 
@@ -29,6 +29,7 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
   const [open, setOpen] = useState<{ address?: ExtendedAddress; removing?: boolean } | null>(null);
   const typeName = useTypeNames(ADDRESS_TYPES);
   const countryName = useCountryName();
+  const { tenant } = useTenant();
   const close = () => setOpen(null);
   return (
     <section className="card stack">
@@ -63,7 +64,7 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
                   <span>
                     {address.postal_code} {address.city}
                   </span>
-                  {address.country !== homeCountry() && <span>{countryName(address.country)}</span>}
+                  {address.country !== tenant.country && <span>{countryName(address.country)}</span>}
                   <AddedLines target={ADDRESSES} values={address.extended} schemas={schemas} />
                 </span>
               </span>
@@ -94,9 +95,6 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
 
 const EMPTY = { kind: "", line1: "", line2: "", postal_code: "", city: "" };
 
-/** The country of the tenant. */
-const homeCountry = () => reference.slice(-2);
-
 function AddressForm({
   accountId,
   address,
@@ -106,10 +104,10 @@ function AddressForm({
   address: ExtendedAddress | undefined;
   onClose: () => void;
 }) {
-  const { api } = useTenant();
+  const { api, tenant } = useTenant();
   const [draft, setDraft] = useState({
     ...EMPTY,
-    country: homeCountry(),
+    country: tenant.country,
     ...address,
     line2: address?.line2 ?? "",
     postal_code: address?.postal_code ?? "",

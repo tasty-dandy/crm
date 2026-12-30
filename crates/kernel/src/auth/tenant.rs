@@ -1,4 +1,4 @@
-//! Name, address and languages of a tenant, changed by its administrators.
+//! Name, address, country and languages of a tenant, changed by its administrators.
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,17 @@ use crate::{Db, Error, Reason, Result, events};
 pub struct TenantSettings {
     name: String,
     slug: String,
+    /// ISO2 code of its country of reference. Unchanged if absent. Given back
+    /// empty as long as nobody chose one: that of its culture is then used.
+    #[serde(default)]
+    country: Option<String>,
+}
+
+fn refusal(error: sqlx::Error) -> Error {
+    match error.as_database_error().and_then(|e| e.constraint()) {
+        Some("tenants_country_known") => Error::invalid(Reason::UnknownCountry).on("country"),
+        _ => slug_error(error),
+    }
 }
 
 pub async fn update(
@@ -27,21 +38,26 @@ pub async fn update(
     let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let name = required("name", input.name)?;
     let slug = input.slug.trim().to_lowercase();
+    let country = input
+        .country
+        .map(|country| country.trim().to_ascii_uppercase());
     let id = tx.tenant_id();
     let before: TenantSettings =
-        sqlx::query_as("SELECT name, slug FROM system.tenants WHERE id = $1 FOR UPDATE")
+        sqlx::query_as("SELECT name, slug, country FROM system.tenants WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_one(tx.conn())
             .await?;
     let updated = sqlx::query_as(
-        "UPDATE system.tenants SET name = $2, slug = $3 WHERE id = $1 RETURNING name, slug",
+        "UPDATE system.tenants SET name = $2, slug = $3, country = COALESCE($4, country)
+         WHERE id = $1 RETURNING name, slug, country",
     )
     .bind(id)
     .bind(&name)
     .bind(&slug)
+    .bind(country)
     .fetch_one(tx.conn())
     .await;
-    let after: TenantSettings = match updated.map_err(slug_error) {
+    let after: TenantSettings = match updated.map_err(refusal) {
         Ok(after) => after,
         Err(Error::Conflict(_)) => {
             drop(tx);
@@ -59,6 +75,9 @@ pub async fn update(
     }
     if after.slug != before.slug {
         events::record_system(&mut tx, objects::TENANT_SLUG_CHANGED, id).await?;
+    }
+    if after.country != before.country {
+        events::record_system(&mut tx, objects::TENANT_COUNTRY_CHANGED, id).await?;
     }
     tx.commit().await?;
     Ok(Json(after))

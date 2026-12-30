@@ -113,6 +113,8 @@ const core: Texts["core"] = {
   nameHelp: "Eine Änderung ändert die Adresse nicht.",
   address: "Adresse im CRM",
   addressHelp: "Kleinbuchstaben ohne Umlaute, Ziffern und Bindestriche.",
+  referenceCountry: "Referenzland",
+  referenceCountryHelp: "Wird für jede neue Adresse vorgeschlagen.",
   ownAddress: "Webadresse",
   noOwnAddress: "Es ist noch kein Host eingestellt. Er wird unter „CRM verwalten“ gewählt.",
   ownAddressWaiting: "Noch nicht verwendet: Bis dahin gilt weiterhin die Adresse oben.",

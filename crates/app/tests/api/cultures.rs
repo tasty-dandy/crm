@@ -102,6 +102,41 @@ async fn members_choose_among_those_of_their_tenant(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_country_is_that_of_the_language_until_one_is_chosen(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let ada = administrator(&app, json!("fr-CH")).await;
+    let bob = member(&app, &ada).await;
+    assert_eq!(access(&bob).await["country"], "CH");
+    let belgian = json!({ "cultures": ["fr-BE"], "culture": "fr-BE" });
+    ada.ok("PUT", CULTURES, belgian).await;
+    assert_eq!(access(&bob).await["country"], "BE");
+
+    let settings =
+        |country: Value| json!({ "name": "Norélia", "slug": "norelia", "country": country });
+    let chosen = settings(json!(" lu "));
+    assert_eq!(bob.status("PUT", "/tenant", chosen.clone()).await, 403);
+    let (status, refused) = ada.send("PUT", "/tenant", settings(json!("ZZ"))).await;
+    assert_eq!(status, 422);
+    assert_eq!(refused["error"]["field"], "country");
+    assert_eq!(refused["error"]["reason"], "unknown_country");
+    assert_eq!(ada.ok("PUT", "/tenant", chosen).await["country"], "LU");
+    // Not given, it stays, whatever the language becomes.
+    ada.ok("PUT", "/tenant", settings(Value::Null)).await;
+    let swiss = json!({ "cultures": ["fr-CH"], "culture": "fr-CH" });
+    ada.ok("PUT", CULTURES, swiss).await;
+    assert_eq!(access(&bob).await["country"], "LU");
+
+    let events = "/events?event=tenant.country_changed";
+    let events = ada.ok("GET", events, Value::Null).await;
+    assert_eq!(events.as_array().unwrap().len(), 1);
+    let path = format!("/events/{}", events[0]["id"].as_str().unwrap());
+    let change = &ada.ok("GET", &path, Value::Null).await["changes"][0];
+    assert_eq!(change["key"], "country");
+    assert_eq!(change["after"], "LU");
+}
+
+#[sqlx::test(migrations = false)]
 async fn names_exist_in_the_reference_language_at_least(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);

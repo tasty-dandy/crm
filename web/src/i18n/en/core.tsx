@@ -108,6 +108,8 @@ const core: Texts["core"] = {
   nameHelp: "Changing it does not change the address.",
   address: "Address in the CRM",
   addressHelp: "Lowercase letters without accents, digits and hyphens.",
+  referenceCountry: "Reference country",
+  referenceCountryHelp: "Suggested for each new address.",
   ownAddress: "Web address",
   noOwnAddress: "No host is set yet. It is chosen in “Administer the CRM”.",
   ownAddressWaiting: "Not used yet: the address above stays the right one meanwhile.",
