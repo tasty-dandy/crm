@@ -27,6 +27,7 @@ mod sign_in;
 mod sign_up;
 mod site;
 mod space;
+mod teams;
 mod tenant;
 mod tenant_database;
 

@@ -75,7 +75,7 @@ Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entrepris
 | Base | Contenu |
 |---|---|
 | La base système, celle de `DATABASE_URL` | Les entreprises et l'emplacement de leur base, les personnes et leurs connexions, qui a accès à quoi, les services de connexion, l'adresse du site, les pays |
-| La base d'une entreprise, comme `norelia_production` | Ses membres, leurs profils et leurs rôles, ses réglages, ses comptes, ses contacts, ses propriétés, son historique et ses évènements |
+| La base d'une entreprise, comme `norelia_production` | Ses membres, leurs profils, leurs équipes et leurs rôles, ses réglages, ses comptes, ses contacts, ses propriétés, son historique et ses évènements |
 
 - **Créer une entreprise** crée sa base. Le nom de cette base ne change plus, même si l'entreprise change de nom. Le compte PostgreSQL du CRM a donc besoin du droit `CREATEDB`, mais ne doit jamais être superutilisateur.
 - **Création interrompue** : le CRM garde ce qu'il faut pour la finir (`system.creations`), et chaque étape peut être refaite. Un programme en marche reprend, en quelques secondes, celles que plus personne ne termine. La personne la voit « en cours » si elle dure plus de 2 secondes.
@@ -134,14 +134,15 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `DELETE /api/users/{id}?successor=…` | Couper un accès. Ses fiches passent à `successor`, ou restent sans responsable |
 | `POST /api/users/{id}/restore` | Rendre un accès, avec le profil d'avant |
 | `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `profile_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
-| `GET`, `POST /api/profiles`, `PUT /api/profiles/{id}` | Profils : `name`, `role_id` |
+| `GET`, `POST /api/profiles`, `PUT /api/profiles/{id}` | Profils : `name`, `role_id`, et `team_id` (facultatif) |
 | `DELETE /api/profiles/{id}?successor=` | Supprime un profil. Ses membres et ses invitations passent au profil `successor`, obligatoire s'il y en a |
+| `GET`, `POST /api/teams`, `PUT`, `DELETE /api/teams/{id}` | Équipes : `name`. En supprimer une garde ses profils, qui n'ont plus d'équipe |
 | `GET`, `POST /api/roles`, `PUT /api/roles/{id}` | Rôles : `name`, `permissions` |
 | `DELETE /api/roles/{id}?successor=` | Supprime un rôle. Les profils qui l'ont passent au rôle `successor`, obligatoire s'il y en a |
 | `GET /api/permissions` | Droits proposés par les modules installés : `name`, et `needs`, le droit qui va avec |
 
-- Seuls les administrateurs gèrent les membres, les profils et les rôles. Il en reste toujours au moins un.
-- Un membre a un profil, et le profil donne le rôle. Ce qui s'ajoutera pour une personne (d'autres facettes que le rôle) ira dans le profil, jamais dans le membre.
+- Seuls les administrateurs gèrent les membres, les profils, les équipes et les rôles. Il en reste toujours au moins un.
+- Un membre a un profil, et le profil donne le rôle, et une équipe s'il en a une. L'équipe ne change aucun droit pour l'instant. Ce qui s'ajoutera pour une personne ira dans le profil, jamais dans le membre.
 - Chaque entreprise a deux profils d'office (`builtin`) : `admin` donne le rôle « Administrateur », `default` le rôle « Membre ». Ils ne se modifient ni ne se suppriment.
 - Chaque entreprise a deux rôles d'office. « Administrateur » permet tout. « Membre » (`is_default`) permet de lire, créer, modifier et archiver les fiches de tous les modules, sans toucher aux réglages. Aucun des deux ne se modifie ni ne se supprime.
 - Un droit peut en demander un autre (`Permission::needing`) : modifier ou archiver demande de voir. Le serveur ajoute le droit manquant.

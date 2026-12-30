@@ -5,11 +5,14 @@ import { number } from "../words.ts";
 const profiles: Texts["profiles"] = {
   title: "Profile",
   intro: (tenant) =>
-    `Was jede Person erhält, die bei ${tenant} arbeitet. Ein Profil gibt eine Rolle und wird unter „Mitglieder“ gewählt.`,
+    `Was jede Person erhält, die bei ${tenant} arbeitet. Ein Profil gibt eine Rolle, manchmal ein Team, und wird unter „Mitglieder“ gewählt.`,
   create: "Profil erstellen",
   example: "Beispiel: Außendienst",
   role: "Rolle",
   roleHelp: "Was es erlaubt. Rollen legen Sie unter „Rollen“ fest.",
+  team: "Team",
+  teamHelp: "Das der Personen mit diesem Profil. Teams legen Sie unter „Teams“ fest.",
+  noTeam: "Kein Team",
   appliesTo: (count) =>
     count === 1
       ? "Ihre Änderungen gelten sofort für die Person mit diesem Profil."

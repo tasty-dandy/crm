@@ -44,6 +44,7 @@ pub enum Reason {
     LastAdministrator,
     UnknownRole,
     UnknownProfile,
+    UnknownTeam,
     /// Not among the active members.
     UnknownMember,
     UnknownPermission {
@@ -51,6 +52,7 @@ pub enum Reason {
     },
     RoleNameTaken,
     ProfileNameTaken,
+    TeamNameTaken,
     AlreadyMember,
     AlreadyAdministrator,
     /// Another link for the same person still works.

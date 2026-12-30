@@ -255,6 +255,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
             "settings/kernel.profiles.json",
             "settings/kernel.roles.json",
             "settings/kernel.settings.json",
+            "settings/kernel.teams.json",
             "settings/schemas.fields.json",
             "settings/schemas.list_values.json",
             "settings/schemas.lists.json",

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 
-use super::profiles::{self, PROFILES, ROLES};
+use super::profiles::{self, PROFILES, ROLES, TEAMS};
 use crate::events::ObjectType;
 use crate::structure::{Block, Structure};
 use crate::{Module, Permission, Result, TenantTx, auth, migrate};
@@ -75,7 +75,7 @@ impl SettingsTable {
     }
 }
 
-const KERNEL: [SettingsTable; 3] = [
+const KERNEL: [SettingsTable; 4] = [
     SettingsTable {
         name: "kernel.settings",
         only: Some(&["culture", "cultures"]),
@@ -84,6 +84,7 @@ const KERNEL: [SettingsTable; 3] = [
         module: None,
     },
     SettingsTable::new(ROLES),
+    SettingsTable::new(TEAMS),
     SettingsTable::new(PROFILES),
 ];
 

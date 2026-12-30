@@ -8,6 +8,7 @@ import type { MemberProfile } from "../api/types/MemberProfile.ts";
 import type { NewInvitation } from "../api/types/NewInvitation.ts";
 import type { PendingInvitation as Pending } from "../api/types/PendingInvitation.ts";
 import type { Role } from "../api/types/Role.ts";
+import type { Team } from "../api/types/Team.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
@@ -28,7 +29,14 @@ import { Icon } from "../ui/Icon.tsx";
 import { Avatar } from "../ui/tiles.tsx";
 import { InvitationLink, PendingInvitation } from "./invitations.tsx";
 import { Modules } from "./module.ts";
-import { useInvitations, useMembers, useProfiles, useRefresh, useRoles } from "./queries.ts";
+import {
+  useInvitations,
+  useMembers,
+  useProfiles,
+  useRefresh,
+  useRoles,
+  useTeams,
+} from "./queries.ts";
 import { profileName, roleName, useTenant } from "./tenant.ts";
 
 /** Those who work in the tenant, and what they may do. */
@@ -43,18 +51,20 @@ function Content() {
   const members = useMembers();
   const profiles = useProfiles();
   const roles = useRoles();
+  const teams = useTeams();
   const invitations = useInvitations();
-  if (members.data && profiles.data && roles.data && invitations.data) {
+  if (members.data && profiles.data && roles.data && teams.data && invitations.data) {
     return (
       <People
         members={members.data}
         profiles={profiles.data}
         roles={roles.data}
+        teams={teams.data}
         invitations={invitations.data}
       />
     );
   }
-  const failed = [members, profiles, roles, invitations].filter(({ error }) => error);
+  const failed = [members, profiles, roles, teams, invitations].filter(({ error }) => error);
   if (!failed.length) return <Loading />;
   return (
     <LoadFailure
@@ -70,11 +80,13 @@ function People({
   members,
   profiles,
   roles,
+  teams,
   invitations,
 }: {
   members: Member[];
   profiles: MemberProfile[];
   roles: Role[];
+  teams: Team[];
   invitations: Pending[];
 }) {
   const texts = t.members;
@@ -89,7 +101,10 @@ function People({
   const removed = members.filter((member) => !member.active);
   const profileNamed = (id: string) => {
     const profile = profiles.find((one) => one.id === id);
-    return profile && profileName(profile);
+    if (!profile) return undefined;
+    const team = teams.find((one) => one.id === profile.team_id);
+    const name = profileName(profile);
+    return team ? `${name} · ${t.profiles.team}${t.common.colon}${team.name}` : name;
   };
   return (
     <>
