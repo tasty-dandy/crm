@@ -30,7 +30,7 @@ interface Props<Item> {
     set: (name: string, value: string) => void;
   }) => ReactNode;
   columns: string[];
-  /** The cells of a line, the first one being its heading. */
+  /** The cells of a line, the first one being its heading, with what it opens. */
   row: (item: Item) => ReactNode;
   texts: {
     search: string;
@@ -173,7 +173,9 @@ export function RecordList<Item extends { id: string }>({
             </thead>
             <tbody>
               {records.data.items.map((item) => (
-                <tr key={item.id}>{row(item)}</tr>
+                <tr key={item.id} className="opens">
+                  {row(item)}
+                </tr>
               ))}
             </tbody>
           </table>

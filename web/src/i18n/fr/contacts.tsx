@@ -48,6 +48,7 @@ export default {
   noContactFound: "Aucun contact ne correspond.",
   chooseInList: "Choisissez dans la liste.",
   someoneAt: (contact: string, account: string) => `${contact} chez ${account}`,
+  changeJobTitle: "Modifier la fonction",
   editJobTitle: (name: string) => `Modifier la fonction : ${name}`,
   saveJobTitle: "Enregistrer la fonction",
   removingLink: "Retirer ce lien ?",

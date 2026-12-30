@@ -22,8 +22,6 @@ const servers: Texts["servers"] = {
   noSpaceHelp: "Indique qué espacio de disco está reservado al CRM: se mostrará el espacio libre.",
   count: (count) => plural(count, "base", "bases"),
   none: "Ninguna base",
-  see: "Ver las bases",
-  seeOf: (name) => `Ver las bases de ${name}`,
   system: "Base común del CRM",
   unknownSize: "Tamaño desconocido",
   name: "Nombre de la conexión",

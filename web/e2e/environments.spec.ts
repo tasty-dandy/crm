@@ -98,7 +98,7 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByRole("link", { name: "Créer une copie" }).click();
   await expect(page.getByText("Votre compte client n'a pas encore droit à des copies.")).toBeVisible();
   await page.goto(`${HOME}/administration/comptes-clients`);
-  await page.getByRole("link", { name: "Modifier Groupe Norélia" }).click();
+  await page.getByRole("link", { name: "Groupe Norélia" }).click();
   await page.getByLabel("Autoriser les copies").check();
   await page.getByRole("checkbox", { name: "CRM" }).check();
   await page.getByRole("button", { name: "Enregistrer" }).click();

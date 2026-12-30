@@ -10,6 +10,7 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
+  Opener,
   usePageTitle,
 } from "../ui/controls.tsx";
 import { dayOf } from "../ui/format.ts";
@@ -92,11 +93,13 @@ function Card({ provider }: { provider: OidcProvider }) {
     !active && tested_at ? texts.hidden : null,
   ];
   return (
-    <li className="card stack tight">
+    <li className="card stack tight opens">
       <div className="row apart">
         <span className="lines grow sentence">
           <span className="row">
-            <strong>{name}</strong>
+            <strong>
+              <Opener to={path(`${PROVIDERS_PAGE}/${id}`)}>{name}</Opener>
+            </strong>
             <span className={`chip ${state[0]}`}>{state[1]}</span>
           </span>
           <span className="muted">{details.filter(Boolean).join(" ")}</span>
@@ -124,9 +127,7 @@ function Card({ provider }: { provider: OidcProvider }) {
           >
             {texts.test}
           </Button>
-          <LinkButton to={path(`${PROVIDERS_PAGE}/${id}`)} aria-label={t.common.editThis(name)}>
-            {t.common.edit}
-          </LinkButton>
+          <Icon name="right" />
         </span>
       </div>
       <ErrorNote error={test.error ?? offer.error} />

@@ -573,6 +573,66 @@ legend {
   padding: 4px 0;
 }
 
+/* A line of a list, that opens something wherever it is clicked. */
+.opens {
+  position: relative;
+  isolation: isolate;
+}
+.opener:not(.button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.opener::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+/* The chevron stays at the end of the line, even when the buttons wrap. */
+.opens > :is(.actions, .row):last-child {
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.actions > .opener:not(.button) {
+  display: flex;
+}
+/* Its own buttons and links stay above. */
+.opens :is(a, button):not(.opener) {
+  position: relative;
+  z-index: 1;
+}
+.opener[aria-disabled]:not(.button) {
+  color: var(--muted);
+  cursor: default;
+}
+table .opener:not(.button) {
+  color: var(--blue);
+}
+li.opens:not(.card) {
+  padding: 8px 12px;
+  margin-inline: -12px;
+  border-radius: 14px;
+}
+.opens:not(.card):has(.opener:not([aria-disabled])):hover {
+  background: var(--page);
+}
+.card.opens:has(.opener:not([aria-disabled])):hover {
+  border-color: var(--focus);
+}
+.opener:focus-visible {
+  outline: 0;
+}
+.opens:has(.opener:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
 /* Colour tiles */
 .tile {
   flex: none;
@@ -708,10 +768,6 @@ legend {
   flex: 1 1 220px;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.server > .lines:last-child {
-  align-items: flex-end;
-  gap: 12px;
 }
 .halves {
   display: grid;

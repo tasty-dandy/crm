@@ -17,6 +17,7 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
+  Opener,
   Select,
   TextInput,
   usePageTitle,
@@ -125,10 +126,18 @@ function List({ roles, members, grants }: Data) {
             ? t.members.administratorHelp
             : role.is_default && t.members.memberHelp;
           return (
-            <li key={role.id} className="card row apart">
+            <li key={role.id} className="card row apart opens">
               <span className="identity">
                 <span className="lines grow">
-                  <strong>{roleName(role)}</strong>
+                  <strong>
+                    {usual ? (
+                      roleName(role)
+                    ) : (
+                      <Opener locked={locked} to={path(`reglages/roles/${role.id}`)}>
+                        {roleName(role)}
+                      </Opener>
+                    )}
+                  </strong>
                   <span className="muted">
                     {usual || summaryOf(role, rights)} · {texts.people(peopleWith(role, members))}
                   </span>
@@ -137,13 +146,7 @@ function List({ roles, members, grants }: Data) {
               {usual ? (
                 <span className="muted">{texts.always}</span>
               ) : (
-                <LinkButton
-                  locked={locked}
-                  to={path(`reglages/roles/${role.id}`)}
-                  aria-label={t.common.editThis(role.name)}
-                >
-                  {t.common.edit}
-                </LinkButton>
+                <Icon name="right" />
               )}
             </li>
           );

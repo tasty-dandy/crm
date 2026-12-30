@@ -179,7 +179,7 @@ test("a company whose space fills up", async ({ page, browser }) => {
   const rows = crm.getByRole("main").getByRole("listitem");
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText("Bientôt plein");
-  await expect(rows.nth(0).getByRole("link", { name: "Modifier Compte 43" })).toBeVisible();
+  await expect(rows.nth(0).getByRole("link", { name: "Compte 43" })).toBeVisible();
   await expect(rows.nth(1)).toContainText("Espace plein");
   await expect(rows.nth(2)).toContainText("Saisie bloquée");
   await rows.nth(2).getByRole("link", { name: "Ajouter de l'espace à Compte 55" }).click();

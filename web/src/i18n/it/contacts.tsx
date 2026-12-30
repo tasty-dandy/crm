@@ -48,6 +48,7 @@ const contacts: Texts["contacts"] = {
   noContactFound: "Nessun contatto corrispondente.",
   chooseInList: "Scelga dall'elenco.",
   someoneAt: (contact, account) => `${contact} presso ${account}`,
+  changeJobTitle: "Modifica il ruolo",
   editJobTitle: (name) => `Modifica il ruolo: ${name}`,
   saveJobTitle: "Salva il ruolo",
   removingLink: "Rimuovere questo collegamento?",

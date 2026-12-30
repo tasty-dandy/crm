@@ -45,7 +45,6 @@ export default {
 
   addAddress: "Ajouter une adresse",
   editAddress: "Modifier l'adresse",
-  editThisAddress: (line: string) => `Modifier l'adresse ${line}`,
   removeThisAddress: (line: string) => `Retirer l'adresse ${line}`,
   noAddress: "Aucune adresse",
   usedFor: "Utilisée pour",

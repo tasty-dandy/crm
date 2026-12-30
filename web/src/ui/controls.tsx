@@ -104,6 +104,44 @@ export function LinkButton({
   );
 }
 
+type Opened = { to: string; onOpen?: never } | { to?: never; onOpen: () => void };
+
+/**
+ * What a line of a list opens: a page (`to`), or a window (`onOpen`). Goes on
+ * the name of the line. The whole line, of class `opens`, then answers to a
+ * click, besides its own buttons and links.
+ */
+export function Opener({
+  to,
+  onOpen,
+  locked,
+  writes,
+  children,
+  "aria-label": label,
+}: Opened & Pick<Look, "locked"> & Purpose & { children: ReactNode; "aria-label"?: string }) {
+  const lock = useLock(locked, writes);
+  if (to !== undefined && !lock) {
+    return (
+      <Link className="opener" to={to} aria-label={label}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="opener"
+      aria-label={label}
+      aria-haspopup={onOpen && "dialog"}
+      aria-disabled={lock ? true : undefined}
+      aria-describedby={lock}
+      onClick={lock ? undefined : onOpen}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function LockNote({ title, children }: { title: string; children: ReactNode }) {
   return (
     <p id={LOCK_NOTE} className="banner warm">

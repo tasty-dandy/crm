@@ -21,8 +21,6 @@ export default {
   noSpaceHelp: "Dites quel espace disque est réservé au CRM : l'espace libre sera affiché.",
   count: (count: number) => plural(count, "base", "bases"),
   none: "Aucune base",
-  see: "Voir les bases",
-  seeOf: (name: string) => `Voir les bases de ${name}`,
   system: "Base commune du CRM",
   unknownSize: "Taille inconnue",
   name: "Nom de la connexion",

@@ -46,7 +46,6 @@ const accounts: Texts["accounts"] = {
 
   addAddress: "Añadir una dirección",
   editAddress: "Modificar la dirección",
-  editThisAddress: (line) => `Modificar la dirección ${line}`,
   removeThisAddress: (line) => `Quitar la dirección ${line}`,
   noAddress: "Ninguna dirección",
   usedFor: "Se usa para",

@@ -96,7 +96,7 @@ test("signing in with the service of the company", async ({ page, browser }) => 
   // Withdrawn: the password is the only way again.
   await page.reload();
   await expect(page.getByText("1 personne l'utilise.")).toBeVisible();
-  await page.getByRole("link", { name: "Modifier Norélia ID" }).click();
+  await page.getByRole("link", { name: "Norélia ID" }).click();
   await page.getByRole("button", { name: "Retirer…" }).click();
   const dialog = page.getByRole("dialog", { name: "Retirer « Norélia ID » ?" });
   await expect(dialog.getByText("1 personne entre avec Norélia ID.")).toBeVisible();
