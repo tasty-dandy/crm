@@ -42,6 +42,8 @@ test("a line opens wherever it is clicked", async ({ page, company }) => {
   await line("Diallo").getByRole("link", { name: "Diallo" }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/contacts/${contact.id}$`));
+  // The page before shows this address too, and stays a moment after the URL changed.
+  await expect(page.getByRole("heading", { name: "Diallo", level: 1 })).toBeVisible();
   await clickBeside(line("awa@example.test"));
   await expect(dialog.getByLabel("E-mail")).toHaveValue("awa@example.test");
   await dialog.getByRole("button", { name: "Annuler" }).click();
