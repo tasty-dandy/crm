@@ -59,7 +59,7 @@ export function useFillable() {
 /** A change of the presets, after which they are read again. */
 export function usePresetChange<Input, Output>(
   change: (input: Input) => Promise<Output>,
-  { onSaved, onDone }: { onSaved: () => void; onDone: () => void },
+  { onSaved, onDone }: { onSaved: () => void; onDone: (output: Output) => void },
 ) {
   const { tenant } = useTenant();
   const queryClient = useQueryClient();

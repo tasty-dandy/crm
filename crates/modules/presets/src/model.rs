@@ -1,9 +1,23 @@
+use std::collections::BTreeMap;
+
 use crm_kernel::culture::Labels;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
+
+/// How a field is filled.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export, rename = "PresetFill")]
+pub enum Fill {
+    /// Always with the same value.
+    Constant { value: Value },
+}
+
+/// By key of the field.
+pub type Fills = BTreeMap<String, Fill>;
 
 #[derive(Clone, Debug, Serialize, sqlx::FromRow, TS)]
 #[ts(export)]
@@ -14,12 +28,12 @@ pub struct Preset {
     pub target: String,
     #[sqlx(json)]
     pub labels: Labels,
-    /// Values of the columns, by key.
-    #[ts(as = "Map<String, Value>")]
-    pub fields: Json<Map<String, Value>>,
-    /// Those of the custom properties, by key.
-    #[ts(as = "Map<String, Value>")]
-    pub extended: Json<Map<String, Value>>,
+    /// The columns that it fills, by key.
+    #[ts(as = "Fills")]
+    pub fields: Json<Fills>,
+    /// The same for the custom properties.
+    #[ts(as = "Fills")]
+    pub extended: Json<Fills>,
 }
 
 /// A preset for the screens of the settings.
@@ -39,13 +53,19 @@ pub struct PresetProfile {
     pub is_default: bool,
 }
 
-/// A preset that the person can choose.
+/// A preset that the person can choose, with what it gives them: whatever the way
+/// a field is filled, the forms receive its value.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct AvailablePreset {
-    /// Without the values that a record can no longer have.
-    #[serde(flatten)]
-    pub preset: Preset,
+    pub id: Uuid,
+    pub target: String,
+    pub labels: Labels,
+    /// Values of the columns, by key, without those that a record can no longer
+    /// have.
+    pub fields: Map<String, Value>,
+    /// The same for the custom properties.
+    pub extended: Map<String, Value>,
     /// Applied without being asked for.
     pub is_default: bool,
 }
@@ -57,9 +77,9 @@ pub struct PresetInput {
     pub target: String,
     pub labels: Labels,
     #[serde(default)]
-    pub fields: Map<String, Value>,
+    pub fields: Fills,
     #[serde(default)]
-    pub extended: Map<String, Value>,
+    pub extended: Fills,
 }
 
 /// What may change once it exists.
@@ -69,9 +89,9 @@ pub struct PresetInput {
 pub struct PresetUpdate {
     pub labels: Labels,
     #[serde(default)]
-    pub fields: Map<String, Value>,
+    pub fields: Fills,
     #[serde(default)]
-    pub extended: Map<String, Value>,
+    pub extended: Fills,
 }
 
 /// A preset given to a profile.

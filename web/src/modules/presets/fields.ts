@@ -1,6 +1,7 @@
 /** What a preset can fill, and its values as people read them. */
 import type { Country } from "../../api/types/Country.ts";
 import type { Preset } from "../../api/types/Preset.ts";
+import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { PresetField } from "../../api/types/PresetField.ts";
 import type { PresetObject } from "../../api/types/PresetObject.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
@@ -12,7 +13,7 @@ import { number } from "../../i18n/words.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { fieldsOf } from "../records/kind.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
-import { activeOnly, type Values, valueText } from "../schemas/values.ts";
+import { activeOnly, isObject, type Values, valueText } from "../schemas/values.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
 
 export interface Fillable {
@@ -60,6 +61,25 @@ function fieldText(field: PresetField, value: JsonValue, fillable: Fillable): st
   return typeof value === "number" ? number(value) : text;
 }
 
+/** The ways to fill a field. */
+export const MODES: PresetFill["mode"][] = ["constant"];
+
+type Fills = Preset["fields"];
+
+export const constants = (values: Values): Fills =>
+  Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, { mode: "constant", value: value! }]),
+  );
+
+/** The history also has those of a time when a field only had its value. */
+export const constantsIn = (fills: Values | Fills): Values =>
+  Object.fromEntries(
+    Object.entries(fills).map(([key, fill]) => [
+      key,
+      isObject(fill) && fill.mode === "constant" ? fill.value : (fill as JsonValue),
+    ]),
+  );
+
 /** « Pays : France ». */
 export function fieldLines(object: PresetObject, values: Values, fillable: Fillable): string[] {
   return object.fields.flatMap((field) => {
@@ -78,6 +98,6 @@ export function propertyLines(target: string, values: Values, { schemas }: Filla
 }
 
 export const linesOf = ({ fields, extended }: Preset, object: PresetObject, fillable: Fillable) => [
-  ...fieldLines(object, fields, fillable),
-  ...propertyLines(object.target, extended, fillable),
+  ...fieldLines(object, constantsIn(fields), fillable),
+  ...propertyLines(object.target, constantsIn(extended), fillable),
 ];

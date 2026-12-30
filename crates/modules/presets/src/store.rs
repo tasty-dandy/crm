@@ -1,20 +1,54 @@
 use std::collections::{HashMap, HashSet};
 
+use crm_kernel::SettingsState;
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, TenantTx, auth, events};
 use crm_schemas::{Definition, Table};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::fillable::{self, Target};
 use crate::model::{
-    AvailablePreset, GivenPreset, Preset, PresetDetail, PresetInput, PresetProfile, PresetUpdate,
+    AvailablePreset, Fill, Fills, GivenPreset, Preset, PresetDetail, PresetInput, PresetProfile,
+    PresetUpdate,
 };
-use crate::{PRESET, Reason, objects};
+use crate::{PRESET, Reason, TABLE, objects};
 
 type Values = Map<String, Value>;
+
+/// What the fields are filled with.
+fn values_of(fills: &Fills) -> Values {
+    let value = |fill: &Fill| match fill {
+        Fill::Constant { value } => value.clone(),
+    };
+    let values = fills.iter().map(|(key, fill)| (key.clone(), value(fill)));
+    values.collect()
+}
+
+fn constants(values: Values) -> Json<Fills> {
+    let values = values.into_iter();
+    Json(
+        values
+            .map(|(key, value)| (key, Fill::Constant { value }))
+            .collect(),
+    )
+}
+
+/// The first presets had values only: see the migration `0002_fill_modes.sql`. No
+/// value is an object.
+pub fn upgrade(state: &mut SettingsState) {
+    let presets = state.get_mut(TABLE).into_iter().flatten();
+    for preset in presets {
+        for column in ["fields", "extended"] {
+            let fills = preset[column].as_object_mut().into_iter().flatten();
+            for (_, fill) in fills.filter(|(_, fill)| !fill.is_object()) {
+                *fill = json!({ "mode": "constant", "value": fill.take() });
+            }
+        }
+    }
+}
 
 async fn presets(tx: &mut TenantTx) -> Result<Vec<Preset>> {
     let presets = sqlx::query_as(
@@ -72,7 +106,7 @@ pub async fn available(
     }
     let mut targets: HashMap<String, Option<(Target, Option<Definition>)>> = HashMap::new();
     let mut found = Vec::with_capacity(given.len());
-    for mut preset in presets(tx).await? {
+    for preset in presets(tx).await? {
         let Some(&is_default) = given.get(&preset.id) else {
             continue;
         };
@@ -91,9 +125,16 @@ pub async fn available(
         let Some((target, definition)) = &targets[&preset.target] else {
             continue;
         };
-        preset.fields = Json(still_filled(tx, target, &preset.fields).await?);
-        preset.extended = Json(still_extended(definition.as_ref(), &preset.extended));
-        found.push(AvailablePreset { preset, is_default });
+        let fields = still_filled(tx, target, &values_of(&preset.fields)).await?;
+        let extended = still_extended(definition.as_ref(), &values_of(&preset.extended));
+        found.push(AvailablePreset {
+            id: preset.id,
+            target: preset.target,
+            labels: preset.labels,
+            fields,
+            extended,
+            is_default,
+        });
     }
     Ok(found)
 }
@@ -150,15 +191,15 @@ fn suited(definition: &Definition, mut extended: Values) -> Values {
 async fn checked(
     tx: &mut TenantTx,
     target: &Target,
-    fields: Values,
-    extended: Values,
+    fields: &Fills,
+    extended: &Fills,
     before: Option<&Preset>,
-) -> Result<(Json<Values>, Json<Values>)> {
-    let nothing = Values::new();
-    let (old_fields, old_extended) = match before {
-        Some(before) => (&before.fields.0, &before.extended.0),
-        None => (&nothing, &nothing),
-    };
+) -> Result<(Json<Fills>, Json<Fills>)> {
+    let old = |fills: fn(&Preset) -> &Fills| before.map(fills).map(values_of).unwrap_or_default();
+    let (old_fields, old_extended) = (old(|preset| &preset.fields), old(|preset| &preset.extended));
+    let (fields, extended) = (values_of(fields), values_of(extended));
+    // A field that is there is filled.
+    let required = |path: String| Error::invalid(crm_kernel::Reason::Required).on(path);
     let mut filled = Values::new();
     for (key, value) in &fields {
         let unknown = || {
@@ -170,9 +211,10 @@ async fn checked(
             true => Some(value.clone()),
             false => field.check(tx, value).await?,
         };
-        filled.extend(value.map(|value| (key.clone(), value)));
+        let value = value.ok_or_else(|| required(format!("fields.{key}")))?;
+        filled.insert(key.clone(), value);
     }
-    let extended = match target.table.definition(tx).await? {
+    let checked = match target.table.definition(tx).await? {
         Some(definition) => {
             let current = suited(&definition, old_extended.clone());
             let mut checked = definition.validate_some(&extended, &current)?;
@@ -182,12 +224,12 @@ async fn checked(
             checked.extend(hidden.map(|(key, value)| (key.clone(), value.clone())));
             checked
         }
-        None => crm_schemas::validate(None, &extended, &nothing)?,
+        None => crm_schemas::validate(None, &extended, &Values::new())?,
     };
-    if filled.is_empty() && extended.is_empty() {
-        return Err(Error::invalid(Reason::EmptyPreset).on("fields"));
+    if let Some(key) = extended.keys().find(|key| !checked.contains_key(*key)) {
+        return Err(required(format!("extended.{key}")));
     }
-    Ok((Json(filled), Json(extended)))
+    Ok((constants(filled), constants(checked)))
 }
 
 pub async fn create(
@@ -202,7 +244,7 @@ pub async fn create(
     let target = fillable::find(&tx.records(), tables, &input.target);
     let target = target.ok_or_else(|| Error::invalid(Reason::UnknownPresetObject).on("target"))?;
     check_labels(tx, &input.target, &labels, None).await?;
-    let (fields, extended) = checked(tx, &target, input.fields, input.extended, None).await?;
+    let (fields, extended) = checked(tx, &target, &input.fields, &input.extended, None).await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO presets.presets (id, target, labels, fields, extended)
@@ -233,7 +275,7 @@ pub async fn update(
     let target = target.ok_or_else(|| Error::conflict(Reason::UnknownPresetObject))?;
     check_labels(tx, &before.target, &labels, Some(id)).await?;
     let (fields, extended) =
-        checked(tx, &target, input.fields, input.extended, Some(&before)).await?;
+        checked(tx, &target, &input.fields, &input.extended, Some(&before)).await?;
     sqlx::query("UPDATE presets.presets SET labels = $2, fields = $3, extended = $4 WHERE id = $1")
         .bind(id)
         .bind(Json(&labels))
@@ -373,9 +415,11 @@ pub async fn relying_on(
     }
     let properties = crm_schemas::fields_by_target(tx).await?;
     let targets = fillable::all(&tx.records(), tables);
-    let is_it = |value: &Value| match value {
-        Value::Array(items) => items.iter().any(|item| item == setting.key),
-        one => one == setting.key,
+    let is_it = |fill: &Fill| match fill {
+        Fill::Constant {
+            value: Value::Array(items),
+        } => items.iter().any(|item| item == setting.key),
+        Fill::Constant { value } => value == setting.key,
     };
     let relies = |preset: &Preset| {
         if setting.kind == PROPERTY {
@@ -400,4 +444,30 @@ pub async fn relying_on(
     };
     let relying = presets.into_iter().filter(|preset| relies(preset));
     Ok(relying.map(usage).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_values_of_former_versions_are_constants() {
+        let constant = |value: Value| json!({ "mode": "constant", "value": value });
+        let mut state = SettingsState::from([(
+            TABLE.to_owned(),
+            vec![
+                json!({ "id": "p", "fields": { "country": "FR" }, "extended": { "tags": ["a"] } }),
+            ],
+        )]);
+        let expected = json!([{
+            "id": "p",
+            "fields": { "country": constant(json!("FR")) },
+            "extended": { "tags": constant(json!(["a"])) },
+        }]);
+        upgrade(&mut state);
+        assert_eq!(json!(state[TABLE]), expected);
+        // Those that have the form already are left as they are.
+        upgrade(&mut state);
+        assert_eq!(json!(state[TABLE]), expected);
+    }
 }

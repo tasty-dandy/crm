@@ -1,4 +1,4 @@
-import type { Preset } from "../../api/types/Preset.ts";
+import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { type Draft, type DraftObject, draftsOf } from "../schemas/values.ts";
@@ -15,13 +15,13 @@ const PROPERTY = "extended.";
 export const propertyKey = (key: string) => PROPERTY + key;
 
 /** What it fills: `country`, `extended.headcount`. */
-export const filledBy = (preset: Preset | null): string[] =>
+export const filledBy = (preset: AvailablePreset | null): string[] =>
   preset ? [...Object.keys(preset.fields), ...Object.keys(preset.extended).map(propertyKey)] : [];
 
 /** The form as it opens: what it always has, then what the preset gives. */
 export function startWith<Key extends string>(
   usual: Content<Key>,
-  preset: Preset | null,
+  preset: AvailablePreset | null,
   properties: Field[],
   schemas: ExtendedSchema[],
 ): Content<Key> {

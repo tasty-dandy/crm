@@ -7,7 +7,8 @@
 //!
 //! They fill forms, and impose nothing: the modules know nothing of them, and check
 //! what they receive as usual. What can be filled comes from what each module
-//! declares of its tables: see `fillable.rs`.
+//! declares of its tables: see `fillable.rs`. How each field is filled is told by its
+//! [`model::Fill`]: a constant for now.
 
 mod fillable;
 mod model;
@@ -17,6 +18,7 @@ mod routes;
 mod store;
 
 use axum::Router;
+use crm_kernel::SettingsState;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Db, Migration, Module, Permission, Result, SettingsTable, TenantTx};
@@ -49,10 +51,16 @@ impl Module for Presets {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_presets.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_presets.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_fill_modes.sql"),
+            },
+        ]
     }
 
     fn permissions(&self) -> &'static [Permission] {
@@ -65,6 +73,10 @@ impl Module for Presets {
 
     fn settings(&self) -> &'static [SettingsTable] {
         const { &[SettingsTable::new(TABLE), SettingsTable::new(OF_PROFILES)] }
+    }
+
+    fn upgrade_settings(&self, state: &mut SettingsState) {
+        store::upgrade(state);
     }
 
     fn uses<'a>(

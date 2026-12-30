@@ -14,8 +14,15 @@ export default {
   toEdit: "Pour modifier les presets",
   object: "S'applique à",
   objectFixed: "Ne change plus une fois le preset créé.",
-  values: "Valeurs de départ",
-  valuesHelp: "Remplissez seulement ce que le preset doit donner.",
+  objectHelp: "Vous choisirez ensuite les champs à remplir.",
+  fields: "Champs pré-remplis",
+  fieldsHelp: "Ajoutez un champ, puis dites comment le remplir.",
+  noFields: "Aucun champ pour l'instant.",
+  addField: "Ajouter un champ",
+  /** How a field is filled. */
+  mode: "Remplissage",
+  modes: { constant: "Constante" },
+  value: "Valeur",
   profiles: (count: number) => (count ? plural(count, "profil", "profils") : "Aucun profil"),
   deletion: (count: number) =>
     count === 0

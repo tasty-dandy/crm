@@ -4,4 +4,4 @@
  * Why this module refuses something, besides [`crm_kernel::Reason`] and
  * [`crm_schemas::Reason`].
  */
-export type PresetsReason = { "reason": "preset_exists", name: string, } | { "reason": "unknown_preset_object" } | { "reason": "empty_preset" } | { "reason": "unknown_preset" } | { "reason": "several_default_presets" };
+export type PresetsReason = { "reason": "preset_exists", name: string, } | { "reason": "unknown_preset_object" } | { "reason": "unknown_preset" } | { "reason": "several_default_presets" };

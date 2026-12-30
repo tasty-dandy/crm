@@ -3,23 +3,20 @@ import type { Labels } from "./Labels";
 import type { JsonValue } from "./serde_json/JsonValue";
 
 /**
- * A preset that the person can choose.
+ * A preset that the person can choose, with what it gives them: whatever the way
+ * a field is filled, the forms receive its value.
  */
-export type AvailablePreset = { 
+export type AvailablePreset = { id: string, target: string, labels: Labels, 
 /**
- * Applied without being asked for.
- */
-is_default: boolean, id: string, 
-/**
- * What it fills, by its name in the schemas: `accounts.addresses`. Never
- * changes.
- */
-target: string, labels: Labels, 
-/**
- * Values of the columns, by key.
+ * Values of the columns, by key, without those that a record can no longer
+ * have.
  */
 fields: { [key in string]: JsonValue }, 
 /**
- * Those of the custom properties, by key.
+ * The same for the custom properties.
  */
-extended: { [key in string]: JsonValue }, };
+extended: { [key in string]: JsonValue }, 
+/**
+ * Applied without being asked for.
+ */
+is_default: boolean, };

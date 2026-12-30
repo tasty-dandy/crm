@@ -15,8 +15,15 @@ const presets: Texts["presets"] = {
   toEdit: "To change the presets",
   object: "Applies to",
   objectFixed: "Does not change once the preset is created.",
-  values: "Starting values",
-  valuesHelp: "Only fill in what the preset must give.",
+  objectHelp: "You will then choose the fields to fill in.",
+  fields: "Fields filled in",
+  fieldsHelp: "Add a field, then tell how to fill it in.",
+  noFields: "No field yet.",
+  addField: "Add a field",
+  /** How a field is filled. */
+  mode: "Filled with",
+  modes: { constant: "Constant" },
+  value: "Value",
   profiles: (count) => (count ? plural(count, "profile", "profiles") : "No profile"),
   deletion: (count) =>
     count === 0
