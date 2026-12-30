@@ -236,3 +236,95 @@ test("the others only read the guards", async ({ page, company }) => {
   await expect(page.getByLabel("Comparaison")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Enregistrer" })).toHaveCount(0);
 });
+
+test("a field added to the link with a contact is in a condition, then kept", async ({ page, company }) => {
+  const claire = await company.admin();
+  const { id: schema } = await claire.api("PUT", "/schemas/tables/contacts.links");
+  const influence = await claire.api("POST", `/schemas/${schema}/fields`, {
+    key: "influence",
+    labels: { fr: "Influence" },
+    type: "number",
+  });
+  const quai = await claire.account("Brasserie du Quai");
+  await claire.account("Garage des Dunes");
+  const link = { account_id: quai.id, extended: { influence: 8 } };
+  await claire.api("POST", "/contacts", { contact: { last_name: "Riou" }, account: link });
+
+  await claire.open(page, "objets/guards/nouveau");
+  await nameIt(page, "Bien introduit", "Well connected");
+  await add(page, "Condition sur un objet relié");
+  const related = page.getByRole("group", { name: "Objet relié", exact: true });
+  await related.getByLabel("Relation", { exact: true }).selectOption("Contacts");
+  await add(related, "Condition sur : contact");
+  await related.getByLabel("Information", { exact: true }).selectOption("Influence");
+  await related.getByLabel("Comparaison", { exact: true }).selectOption("est supérieur à");
+  await related.getByLabel("Valeur", { exact: true }).fill("5");
+  await expect(page.getByText("1 sur 2", { exact: true })).toBeVisible();
+  await add(page, "Créer le guard");
+  await expect(page).toHaveURL(/guards\/[0-9a-f-]{36}$/);
+
+  // Beside the conditions, the panel is hidden and shown as beside the diagram.
+  const grid = page.locator(".pg");
+  await add(page, "Masquer la grille");
+  await expect(grid).toBeHidden();
+  await add(page, "Afficher la grille");
+  await expect(grid.getByText("well_connected", { exact: true })).toBeVisible();
+
+  const path = `/api/schemas/${schema}/fields/${influence.id}`;
+  const refused = await page.request.delete(path, {
+    headers: { authorization: `Bearer ${claire.token}`, "x-tenant": company.id },
+  });
+  expect(await refused.json()).toMatchObject({ error: { reason: "setting_used" } });
+});
+
+test("settings locked: a guard is only read, and still tried", async ({ page, company }) => {
+  const claire = await company.admin();
+  await claire.account("Brasserie du Quai", { status: "customer" });
+  await claire.account("Garage des Dunes");
+  const field = { type: "field", field: "status", is: "is", value: "customer" };
+  const definition = { matching: "all", conditions: [field] };
+  const guard = { labels: { fr: "Client en activité" }, object: "account", definition };
+  await claire.api("POST", "/guards", guard);
+  company.sql("UPDATE kernel.settings_lock SET locked = true");
+  await claire.open(page, "objets/guards");
+  await expect(page.getByText("Ils ne se modifient plus en production")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Nouveau guard", exact: true })).toBeDisabled();
+  await page.getByRole("link", { name: "Client en activité", exact: true }).click();
+  const grid = page.locator(".pg");
+  await expect(grid.getByRole("link", { name: "Voir les environnements", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Valeur", { exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Enregistrer", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Supprimer", exact: true })).toHaveCount(0);
+  await expect(grid.getByText("1 sur 2", { exact: true })).toBeVisible();
+  await grid.getByRole("button", { name: "Garage des Dunes", exact: true }).click();
+  await expect(grid.getByText("✕ Pas rempli", { exact: true })).toBeVisible();
+  await expect(page.locator(".guards-center .guard-mark")).toHaveText([/Pas rempli$/]);
+  await grid.getByRole("link", { name: "Les voir", exact: true }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+});
+
+test("on a phone, the panel is below the conditions", async ({ page, company }) => {
+  const claire = await company.admin();
+  await claire.account("Brasserie du Quai");
+  const field = { type: "field", field: "country", is: "is", value: "FR" };
+  const related = { type: "related", relation: "addresses", quantity: "none", matching: "all", conditions: [field] };
+  const name = { type: "field", field: "name", is: "contains", value: "quai", case_sensitive: true };
+  const definition = { matching: "all", conditions: [name, related] };
+  const guard = { labels: { fr: "Sans adresse en France" }, object: "account", definition };
+  await claire.api("POST", "/guards", guard);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
+  await claire.open(page, "objets/guards");
+  await page.getByRole("link", { name: "Sans adresse en France", exact: true }).click();
+  const center = page.locator(".guards-center");
+  await expect(center.getByLabel("Relation", { exact: true })).toBeVisible();
+  expect(await wide()).toBe(390);
+  const grid = page.locator(".pg");
+  const top = async (part: typeof grid) => (await part.boundingBox())!.y;
+  expect(await top(grid)).toBeGreaterThan(await top(center));
+  await center.getByLabel("Respecter les majuscules").uncheck();
+  await expect(grid.getByText("1 sur 1", { exact: true })).toBeVisible();
+  await grid.getByRole("button", { name: "Brasserie du Quai", exact: true }).click();
+  await expect(grid.getByText("✓ Rempli", { exact: true })).toBeVisible();
+  expect(await wide()).toBe(390);
+});
