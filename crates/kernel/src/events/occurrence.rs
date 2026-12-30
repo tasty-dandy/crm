@@ -1,7 +1,7 @@
 //! An event with all that is needed to decide, without reading the object
 //! again: it may have changed since.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
-use super::catalogue::{Catalogue, ObjectType, Part};
+use super::catalogue::{Catalogue, ObjectType, Part, Properties};
 use super::history::{Change, changes_of};
 use crate::{Error, Result, TenantTx};
 
@@ -137,8 +137,15 @@ impl Past {
         }
         for part in object.parts {
             let rows = self.rows(tx, part.table, part.owner, false).await?;
-            let rows = rows.iter().map(|row| told(row, part)).collect();
-            state.insert(part.field.to_owned(), rows);
+            let columns = self.properties(tx, &part.properties).await?;
+            let rows = rows.iter().map(|row| {
+                let mut told = told(row, part);
+                if let Some(columns) = &columns {
+                    told.insert("extended".to_owned(), extended(row, columns).into());
+                }
+                Value::from(told)
+            });
+            state.insert(part.field.to_owned(), rows.collect());
         }
 
         let changes = changes_of(tx, &[operation]).await?;
@@ -155,14 +162,8 @@ impl Past {
             }
         }
 
-        if let Some(properties) = &object.properties {
-            // Each is a column of the table of the object.
-            let columns = (properties.columns)(tx, properties.target, self.at).await?;
-            let mut extended = Map::new();
+        if let Some(columns) = self.properties(tx, &object.properties).await? {
             for (column, key) in &columns {
-                if let Some(value) = own.get(column).filter(|value| !value.is_null()) {
-                    extended.insert(key.clone(), value.clone());
-                }
                 let ours = |change: &&Change| {
                     change.table_name == object.table && change.belongs_to(object.id, self.id)
                 };
@@ -170,9 +171,21 @@ impl Past {
                     changed.insert(format!("extended.{key}"));
                 }
             }
-            state.insert("extended".to_owned(), extended.into());
+            state.insert("extended".to_owned(), extended(&own, &columns).into());
         }
         Ok((state, changed.into_iter().collect()))
+    }
+
+    /// Keys of the custom properties that there were then, by column.
+    async fn properties(
+        &self,
+        tx: &mut TenantTx,
+        properties: &Option<Properties>,
+    ) -> Result<Option<HashMap<String, String>>> {
+        Ok(match properties {
+            Some(properties) => Some((properties.columns)(tx, properties.target, self.at).await?),
+            None => None,
+        })
     }
 
     /// Rows of a tracked table whose column holds the id of the object, sorted
@@ -210,12 +223,19 @@ impl Past {
     }
 }
 
-fn told(row: &Fields, part: &Part) -> Value {
+/// The custom properties of a row that have a value.
+fn extended(row: &Fields, columns: &HashMap<String, String>) -> Fields {
+    let values = columns
+        .iter()
+        .filter_map(|(column, key)| Some((key.clone(), row.get(column)?.clone())));
+    values.filter(|(_, value)| !value.is_null()).collect()
+}
+
+fn told(row: &Fields, part: &Part) -> Fields {
     let columns = std::iter::once("id").chain(part.columns.iter().map(|column| column.key));
     columns
         .filter_map(|column| Some((column.to_owned(), row.get(column)?.clone())))
-        .collect::<Fields>()
-        .into()
+        .collect()
 }
 
 impl Change {

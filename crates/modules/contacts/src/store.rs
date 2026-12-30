@@ -4,14 +4,15 @@ use chrono::{DateTime, Utc};
 use crm_kernel::text::optional;
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, check_in_charge, events, history};
 use serde::Deserialize;
-use serde_json::Map;
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::model::{
-    Contact, ContactAccount, ContactInput, Detail, ExtendedContact, LinkInput, NewContact,
+    Contact, ContactAccount, ContactInput, Detail, ExtendedContact, LinkInput, LinkUpdate,
+    NewContact,
 };
 use crate::reach::{EMAILS, PHONES};
-use crate::{Reason, TABLE, objects};
+use crate::{LINKS, Reason, TABLE, objects};
 
 /// Columns of a [`Contact`]. Never `*`: tenants add columns to the table.
 const COLUMNS: &str = "id, first_name, last_name, assigned_user_id, version, created_at,
@@ -87,6 +88,7 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Contact>, i
 
 #[derive(Deserialize, sqlx::FromRow)]
 struct Link {
+    id: Uuid,
     contact_id: Uuid,
     account_id: Uuid,
     job_title: Option<String>,
@@ -97,20 +99,31 @@ pub async fn accounts(
     tx: &mut TenantTx,
     contacts: &[Uuid],
 ) -> Result<HashMap<Uuid, Vec<ContactAccount>>> {
-    let links = sqlx::query_as(
-        "SELECT contact_id, account_id, job_title FROM contacts.links WHERE contact_id = ANY($1)",
+    let definition = LINKS.definition(tx).await?;
+    let links: Vec<Link> = sqlx::query_as(
+        "SELECT id, contact_id, account_id, job_title FROM contacts.links WHERE contact_id = ANY($1)",
     )
     .bind(contacts)
     .fetch_all(tx.conn())
     .await?;
-    named(tx, links).await
+    let ids: Vec<Uuid> = links.iter().map(|link| link.id).collect();
+    let mut values = LINKS.read_all(tx, &ids, definition.as_ref()).await?;
+    let links = links.into_iter().map(|link| {
+        let extended = values.remove(&link.id).unwrap_or_default();
+        (link, extended)
+    });
+    named(tx, links.collect()).await
 }
 
-async fn named(tx: &mut TenantTx, links: Vec<Link>) -> Result<HashMap<Uuid, Vec<ContactAccount>>> {
-    let ids: Vec<Uuid> = links.iter().map(|link| link.account_id).collect();
+/// `links` come with the values of their custom properties.
+async fn named(
+    tx: &mut TenantTx,
+    links: Vec<(Link, Map<String, Value>)>,
+) -> Result<HashMap<Uuid, Vec<ContactAccount>>> {
+    let ids: Vec<Uuid> = links.iter().map(|(link, _)| link.account_id).collect();
     let names = crm_accounts::names(tx, &ids).await?;
     let mut result: HashMap<Uuid, Vec<ContactAccount>> = HashMap::new();
-    for link in links {
+    for (link, extended) in links {
         let Some(name) = names.get(&link.account_id) else {
             continue;
         };
@@ -121,6 +134,7 @@ async fn named(tx: &mut TenantTx, links: Vec<Link>) -> Result<HashMap<Uuid, Vec<
                 account_id: link.account_id,
                 name: name.clone(),
                 job_title: link.job_title,
+                extended,
             });
     }
     for accounts in result.values_mut() {
@@ -156,7 +170,9 @@ pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContac
         .map(|link| (ACCOUNT, link.account_id))
         .collect();
     if let Some(link) = new.account {
-        insert_link(tx, id, link).await?;
+        insert_link(tx, id, link)
+            .await
+            .map_err(|error| error.within("account"))?;
     }
     events::record_about(tx, objects::CONTACT_CREATED, id, &related).await?;
     Ok(ExtendedContact { contact, extended })
@@ -244,7 +260,7 @@ pub async fn get_at(tx: &mut TenantTx, id: Uuid, at: DateTime<Utc>) -> Result<De
         .await?
         .ok_or(Error::NotFound)?;
     let extended = TABLE.read_at(tx, id, at).await?;
-    let links = history::children_at(tx, "contacts.links", "contact_id", id, at).await?;
+    let links = LINKS.rows_at(tx, id, at).await?;
     let accounts = named(tx, links).await?.remove(&id).unwrap_or_default();
     Ok(Detail {
         contact: ExtendedContact { contact, extended },
@@ -264,14 +280,17 @@ pub async fn link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
 
 async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
     let job_title = optional("job_title", input.job_title)?;
+    let definition = LINKS.definition(tx).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
     if crm_accounts::find(tx, input.account_id).await?.is_none() {
         return Err(Error::invalid(crm_accounts::Reason::UnknownAccount).on("account_id"));
     }
+    let link_id = Uuid::now_v7();
     let added = sqlx::query(
         "INSERT INTO contacts.links (id, contact_id, account_id, job_title)
          VALUES ($1, $2, $3, $4) ON CONFLICT (contact_id, account_id) DO NOTHING",
     )
-    .bind(Uuid::now_v7())
+    .bind(link_id)
     .bind(id)
     .bind(input.account_id)
     .bind(job_title)
@@ -281,36 +300,41 @@ async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()
     if added == 0 {
         return Err(Error::conflict(Reason::AlreadyLinked).on("account_id"));
     }
-    Ok(())
+    LINKS
+        .save(tx, link_id, definition.as_ref(), &extended, &Map::new())
+        .await
 }
 
-/// Changes what someone does in an account. Does nothing if already so.
+/// Changes the link of someone with an account. Does nothing if already so.
 pub async fn update_link(
     tx: &mut TenantTx,
     id: Uuid,
     account_id: Uuid,
-    job_title: Option<String>,
+    input: LinkUpdate,
 ) -> Result<()> {
-    let job_title = optional("job_title", job_title)?;
-    let current: Option<String> = sqlx::query_scalar(
-        "SELECT job_title FROM contacts.links WHERE contact_id = $1 AND account_id = $2 FOR UPDATE",
+    let job_title = optional("job_title", input.job_title)?;
+    let (link_id, before): (Uuid, Option<String>) = sqlx::query_as(
+        "SELECT id, job_title FROM contacts.links WHERE contact_id = $1 AND account_id = $2 FOR UPDATE",
     )
     .bind(id)
     .bind(account_id)
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)?;
-    if current == job_title {
+    let definition = LINKS.definition(tx).await?;
+    let current = LINKS.read(tx, link_id, definition.as_ref()).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
+    if before == job_title && extended == current {
         return Ok(());
     }
-    sqlx::query(
-        "UPDATE contacts.links SET job_title = $3 WHERE contact_id = $1 AND account_id = $2",
-    )
-    .bind(id)
-    .bind(account_id)
-    .bind(job_title)
-    .execute(tx.conn())
-    .await?;
+    sqlx::query("UPDATE contacts.links SET job_title = $2 WHERE id = $1")
+        .bind(link_id)
+        .bind(job_title)
+        .execute(tx.conn())
+        .await?;
+    LINKS
+        .save(tx, link_id, definition.as_ref(), &extended, &current)
+        .await?;
     events::record_about(tx, objects::ACCOUNT_UPDATED, id, &[(ACCOUNT, account_id)]).await
 }
 

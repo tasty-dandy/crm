@@ -4,7 +4,8 @@
 //! by reading the `account.*` events. They store the account id, nothing else.
 //!
 //! Custom properties are defined in the `schemas` module; each is a
-//! column of `accounts.accounts`, or a table of its own.
+//! column of `accounts.accounts` or of `accounts.addresses`, or a table of its
+//! own.
 
 mod model;
 mod objects;
@@ -145,6 +146,65 @@ pub const TABLE: Table = Table {
     ],
     name: "accounts.accounts",
     read: READ,
+    owner: None,
+};
+
+const ACCOUNT: Names = Names::new("Compte", "Account", "Cuenta", "Firma", "Azienda");
+
+/// The addresses of an account.
+pub const ADDRESSES: Table = Table {
+    target: "accounts.addresses",
+    names: Names::new(
+        "Adresses",
+        "Addresses",
+        "Direcciones",
+        "Adressen",
+        "Indirizzi",
+    ),
+    columns: &[
+        Column {
+            key: "kind",
+            names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
+        },
+        Column {
+            key: "line1",
+            names: Names::new("Rue", "Street", "Calle", "Straße", "Via"),
+        },
+        Column {
+            key: "line2",
+            names: Names::new(
+                "Complément",
+                "Second line",
+                "Complemento",
+                "Adresszusatz",
+                "Complemento",
+            ),
+        },
+        Column {
+            key: "postal_code",
+            names: Names::new(
+                "Code postal",
+                "Postal code",
+                "Código postal",
+                "Postleitzahl",
+                "CAP",
+            ),
+        },
+        Column {
+            key: "city",
+            names: Names::new("Ville", "City", "Ciudad", "Ort", "Città"),
+        },
+        Column {
+            key: "country",
+            names: Names::new("Pays", "Country", "País", "Land", "Paese"),
+        },
+    ],
+    name: "accounts.addresses",
+    read: READ,
+    owner: Some(Column {
+        key: "account_id",
+        names: ACCOUNT,
+    }),
 };
 
 /// The accounts that a copy of a tenant has: the latest ones, never without
@@ -194,6 +254,10 @@ impl Module for Accounts {
             Migration {
                 version: 5,
                 sql: include_str!("../migrations/0005_industry_key.sql"),
+            },
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_address_properties.sql"),
             },
         ]
     }
@@ -253,9 +317,11 @@ impl Module for Accounts {
             CopiedTable::new("accounts.accounts")
                 .only(format!("accounts.accounts.id IN ({COPIED})"))
                 .mask(Mask::Empty(IN_CHARGE.key.to_owned())),
-            CopiedTable::new("accounts.addresses"),
+            CopiedTable::new(ADDRESSES.name),
         ];
-        let inner = TABLE.inner_tables(settings).into_iter();
+        let inner = [TABLE, ADDRESSES]
+            .into_iter()
+            .flat_map(|table| table.inner_tables(settings));
         tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
         tables
     }

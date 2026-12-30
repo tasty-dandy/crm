@@ -175,11 +175,19 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         ("contacts", "grades", "number"),
         ("contacts", "home", "object"),
         ("accounts", "tags", "text"),
+        ("accounts.addresses", "hours", "text"),
+        ("accounts.addresses", "days", "text"),
+        ("contacts.emails", "note", "text"),
+        ("contacts.emails", "speaks", "text"),
+        ("contacts.phones", "note", "text"),
+        ("contacts.phones", "marks", "number"),
+        ("contacts.links", "note", "text"),
+        ("contacts.links", "vip", "boolean"),
     ] {
         let path = format!("/schemas/tables/{table}");
         let schema = claire.ok("PUT", &path, Value::Null).await;
         let path = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
-        let multiple = ["speaks", "grades", "tags"].contains(&key);
+        let multiple = ["speaks", "grades", "tags", "days", "marks"].contains(&key);
         let field = json!({ "key": key, "labels": { "fr": key }, "type": kind,
                             "multiple": multiple });
         let made = claire.ok("POST", &path, field).await;
@@ -203,15 +211,23 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
     claire
         .ok("PUT", &format!("/accounts/{child}"), change)
         .await;
+    let hours = json!({ "hours": "8 h", "days": ["lundi", "mardi"] });
+    let address = json!({ "kind": "billing", "line1": "1 rue", "city": "Nantes",
+                          "country": "FR", "extended": hours });
+    let addresses = format!("/accounts/{child}/addresses");
+    claire.ok("POST", &addresses, address).await;
     let contact = json!({
         "contact": {
             "first_name": "Honorine", "last_name": "Quimperlé", "assigned_user_id": me,
             "extended": { "note": "Honorine aime le thé", "speaks": ["Honorine"], "vip": true,
                           "grades": [12, 8], "home": { "door": "Chez Honorine" } },
         },
-        "emails": [{ "kind": "work", "value": "honorine@quimperle.fr" }],
-        "phones": [{ "kind": "mobile", "value": "+33612345678" }],
-        "account": { "account_id": child, "job_title": "Directrice" },
+        "emails": [{ "kind": "work", "value": "honorine@quimperle.fr",
+                     "extended": { "note": "Honorine", "speaks": ["Honorine"] } }],
+        "phones": [{ "kind": "mobile", "value": "+33612345678",
+                     "extended": { "note": "Honorine", "marks": [3, 4] } }],
+        "account": { "account_id": child, "job_title": "Directrice",
+                     "extended": { "note": "Honorine", "vip": true } },
     });
     claire.ok("POST", "/contacts", contact).await;
     let alone = json!({ "contact": { "last_name": "Sans compte" } });
@@ -265,6 +281,8 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         account["extended"],
         json!({ "headcount": 12, "tags": ["b", "a"] })
     );
+    // Those of an address too.
+    assert_eq!(account["addresses"][0]["extended"], hours);
     assert_eq!(account["assigned_user_id"], Value::Null);
     let contacts = recette.ok("GET", "/contacts", Value::Null).await;
     assert!(
@@ -277,7 +295,9 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
              SELECT to_jsonb(t)::text AS row FROM contacts.contacts t
              UNION ALL SELECT to_jsonb(t)::text FROM contacts.emails t
              UNION ALL SELECT to_jsonb(t)::text FROM contacts.phones t
+             UNION ALL SELECT to_jsonb(t)::text FROM contacts.links t
              UNION ALL SELECT to_jsonb(t)::text FROM contacts.contacts_history t
+             UNION ALL SELECT to_jsonb(t)::text FROM contacts.links_history t
              UNION ALL SELECT to_jsonb(t)::text FROM contacts.emails_history t
              UNION ALL SELECT to_jsonb(t)::text FROM contacts.phones_history t
              UNION ALL SELECT to_jsonb(t)::text FROM kernel.events t) everything",
@@ -294,6 +314,12 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         let table = format!("contacts.x_{table}");
         assert_eq!(count(&copied, &table).await, expected, "{table}");
     }
+    let contact = contacts["items"][0]["id"].as_str().unwrap();
+    let path = format!("/contacts/{contact}");
+    let contact = recette.ok("GET", &path, Value::Null).await;
+    assert_eq!(contact["emails"][0]["extended"], json!({}));
+    assert_eq!(contact["phones"][0]["extended"], json!({ "marks": [3, 4] }));
+    assert_eq!(contact["accounts"][0]["extended"], json!({ "vip": true }));
     // It lives on its own.
     recette.create("Forges", None).await;
     assert_eq!(count(&production, "accounts.accounts").await, 2);

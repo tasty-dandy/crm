@@ -106,6 +106,93 @@ pub const TABLE: Table = Table {
     ],
     name: "contacts.contacts",
     read: READ,
+    owner: None,
+};
+
+const CONTACT: Names = Names::new("Contact", "Contact", "Contacto", "Kontakt", "Contatto");
+
+/// The e-mails of a contact.
+pub const EMAIL_TABLE: Table = Table {
+    target: "contacts.emails",
+    names: Names::new(
+        "E-mails",
+        "Emails",
+        "Correos electrónicos",
+        "E-Mails",
+        "E-mail",
+    ),
+    columns: &[
+        Column {
+            key: "kind",
+            names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
+        },
+        Column {
+            key: "value",
+            names: Names::new("Adresse", "Address", "Dirección", "Adresse", "Indirizzo"),
+        },
+    ],
+    name: "contacts.emails",
+    read: READ,
+    owner: Some(Column {
+        key: "contact_id",
+        names: CONTACT,
+    }),
+};
+
+/// Their phones.
+pub const PHONE_TABLE: Table = Table {
+    target: "contacts.phones",
+    names: Names::new(
+        "Téléphones",
+        "Phones",
+        "Teléfonos",
+        "Telefonnummern",
+        "Telefoni",
+    ),
+    columns: &[
+        Column {
+            key: "kind",
+            names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
+        },
+        Column {
+            key: "value",
+            names: Names::new("Numéro", "Number", "Número", "Nummer", "Numero"),
+        },
+    ],
+    name: "contacts.phones",
+    read: READ,
+    owner: Some(Column {
+        key: "contact_id",
+        names: CONTACT,
+    }),
+};
+
+/// The accounts they work with. Only shown to people who may see accounts too.
+pub const LINKS: Table = Table {
+    target: "contacts.links",
+    names: Names::new(
+        "Liens avec un compte",
+        "Links to an account",
+        "Vínculos con una cuenta",
+        "Verknüpfungen mit einer Firma",
+        "Legami con un'azienda",
+    ),
+    columns: &[
+        Column {
+            key: "account_id",
+            names: Names::new("Compte", "Account", "Cuenta", "Firma", "Azienda"),
+        },
+        Column {
+            key: "job_title",
+            names: Names::new("Fonction", "Job title", "Cargo", "Funktion", "Ruolo"),
+        },
+    ],
+    name: "contacts.links",
+    read: READ,
+    owner: Some(Column {
+        key: "contact_id",
+        names: CONTACT,
+    }),
 };
 
 pub struct Contacts;
@@ -141,6 +228,10 @@ impl Module for Contacts {
                 version: 5,
                 sql: include_str!("../migrations/0005_in_charge.sql"),
             },
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_linked_properties.sql"),
+            },
         ]
     }
 
@@ -175,7 +266,14 @@ impl Module for Contacts {
     /// Those of the accounts copied. Nobody can be recognised, and nothing can
     /// be sent to them. Nobody is in charge there: the copy has its own members.
     fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
-        let mut contacts = CopiedTable::new("contacts.contacts")
+        // Anything can be written in some properties.
+        let emptied = |mut copied: CopiedTable, table: &Table| {
+            for column in table.free_columns(settings) {
+                copied = copied.mask(Mask::Empty(column));
+            }
+            copied
+        };
+        let contacts = CopiedTable::new(TABLE.name)
             .only(format!(
                 "contacts.contacts.id IN (SELECT l.contact_id FROM contacts.links l
                                           WHERE l.account_id IN ({COPIED}))"
@@ -185,18 +283,20 @@ impl Module for Contacts {
                 last_name: "last_name",
             })
             .mask(Mask::Empty(IN_CHARGE.key.to_owned()));
-        for column in TABLE.free_columns(settings) {
-            contacts = contacts.mask(Mask::Empty(column));
-        }
+        let links =
+            CopiedTable::new(LINKS.name).only(format!("contacts.links.account_id IN ({COPIED})"));
+        let emails = CopiedTable::new(EMAIL_TABLE.name).mask(Mask::Email("value"));
+        let phones = CopiedTable::new(PHONE_TABLE.name).mask(Mask::Phone("value"));
         let mut tables = vec![
-            contacts,
-            CopiedTable::new("contacts.links")
-                .only(format!("contacts.links.account_id IN ({COPIED})")),
-            CopiedTable::new("contacts.emails").mask(Mask::Email("value")),
-            CopiedTable::new("contacts.phones").mask(Mask::Phone("value")),
+            emptied(contacts, &TABLE),
+            emptied(links, &LINKS),
+            emptied(emails, &EMAIL_TABLE),
+            emptied(phones, &PHONE_TABLE),
         ];
-        let inner = TABLE.inner_tables(settings).into_iter();
-        let inner = inner.filter(|inner| !inner.free);
+        let inner = [TABLE, LINKS, EMAIL_TABLE, PHONE_TABLE]
+            .into_iter()
+            .flat_map(|table| table.inner_tables(settings))
+            .filter(|inner| !inner.free);
         tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
         tables
     }

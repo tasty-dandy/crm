@@ -33,7 +33,7 @@ test("a line opens wherever it is clicked", async ({ page, company }) => {
   await line("3 quai des Brasseurs").getByRole("button", { name: /^Retirer/ }).click();
   await expect(dialog.getByRole("button", { name: "Retirer l'adresse" })).toBeVisible();
   await dialog.getByRole("button", { name: "Annuler" }).click();
-  await line("Diallo").getByRole("button", { name: /^Modifier la fonction/ }).click();
+  await line("Diallo").getByRole("button", { name: /^Modifier le lien/ }).click();
   await expect(dialog.getByLabel("Fonction")).toHaveValue("Gérante");
   await dialog.getByRole("button", { name: "Annuler" }).click();
   await expect(page).toHaveURL(new RegExp(`/comptes/${id}$`));

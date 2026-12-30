@@ -333,6 +333,7 @@ pub(crate) static OBJECTS: [ObjectType; 8] = [
                 names: Names::new("Service", "Service", "Servicio", "Dienst", "Servizio"),
             }],
             links: &[("provider_id", "oidc_provider")],
+            properties: None,
         }],
         properties: None,
         events: ACCESS_EVENTS,

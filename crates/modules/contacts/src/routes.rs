@@ -11,10 +11,11 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{
-    Contact, ContactAccount, ContactInput, Detail, ExtendedContact, LinkInput, NewContact,
+    Contact, ContactAccount, ContactInput, Detail, ExtendedContact, LinkInput, LinkUpdate,
+    NewContact,
 };
 use crate::reach::{EMAILS, PHONES, Reach};
-use crate::{ARCHIVE, READ, WRITE, store};
+use crate::{ARCHIVE, LINKS, READ, WRITE, store};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -156,12 +157,10 @@ async fn detail(
     }
     let contact = store::get_extended(&mut tx, id).await?;
     let mut accounts = visible_accounts(&mut tx, &ctx, &[id]).await?;
-    let mut emails = EMAILS.of(&mut tx, &[id]).await?;
-    let mut phones = PHONES.of(&mut tx, &[id]).await?;
     Ok(Json(Detail {
         contact,
-        emails: emails.remove(&id).unwrap_or_default(),
-        phones: phones.remove(&id).unwrap_or_default(),
+        emails: EMAILS.of_one(&mut tx, id).await?,
+        phones: PHONES.of_one(&mut tx, id).await?,
         accounts: accounts.remove(&id).unwrap_or_default(),
     }))
 }
@@ -230,7 +229,7 @@ async fn history(
         for event in &mut events {
             event
                 .changes
-                .retain(|change| change.table_name != "contacts.links");
+                .retain(|change| change.table_name != LINKS.name);
         }
     }
     Ok(Json(events))
@@ -249,13 +248,6 @@ async fn link(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export, rename = "LinkUpdate")]
-struct LinkUpdate {
-    job_title: Option<String>,
-}
-
 async fn update_link(
     State(db): State<Db>,
     ctx: Context,
@@ -264,7 +256,7 @@ async fn update_link(
 ) -> Result<StatusCode> {
     ctx.require(crm_accounts::READ)?;
     let mut tx = db.begin(&ctx, WRITE).await?;
-    store::update_link(&mut tx, id, account_id, input.job_title).await?;
+    store::update_link(&mut tx, id, account_id, input).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

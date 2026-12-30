@@ -637,16 +637,24 @@ impl<'a> Journal<'a> {
     ) -> Result<Vec<FieldChange>> {
         let mut told = Vec::new();
         let mut links = Vec::new();
-        let properties = match &object.properties {
-            Some(properties) => {
-                let columns =
-                    (properties.columns)(&mut self.company, properties.target, row.occurred_at);
-                let mut columns: Vec<_> = columns.await?.into_keys().collect();
-                columns.sort();
-                Some((properties.target, columns))
-            }
-            None => None,
-        };
+        let mut added = Vec::new();
+        let parts = object
+            .parts
+            .iter()
+            .map(|part| (part.table, &part.properties));
+        for (table, properties) in [(object.table, &object.properties)]
+            .into_iter()
+            .chain(parts)
+        {
+            let Some(properties) = properties else {
+                continue;
+            };
+            let columns =
+                (properties.columns)(&mut self.company, properties.target, row.occurred_at);
+            let mut columns: Vec<_> = columns.await?.into_keys().collect();
+            columns.sort();
+            added.push((table, properties.target, columns));
+        }
         let mut tell = |change: &Change, key: &str, names, part, extended, all: Links| {
             if !change.differs(key) {
                 return;
@@ -675,19 +683,16 @@ impl<'a> Journal<'a> {
                     let names = Some(column.names);
                     tell(change, column.key, names, None, None, object.links);
                 }
-                if let Some((target, columns)) = &properties {
-                    for column in columns {
-                        let extended = Some((*target).to_owned());
-                        tell(change, column, None, None, extended, &[]);
-                    }
+                for (target, column) in added_to(&added, object.table) {
+                    tell(change, column, None, None, Some(target.to_owned()), &[]);
                 }
             }
             for part in object.parts {
                 if change.table_name == part.table && change.belongs_to(part.owner, row.entity_id) {
                     let mut fields = object.fields.iter();
                     let whole = fields.find(|column| column.key == part.field);
+                    let whole = whole.map(|column| column.names);
                     for column in part.columns {
-                        let whole = whole.map(|column| column.names);
                         tell(
                             change,
                             column.key,
@@ -696,6 +701,9 @@ impl<'a> Journal<'a> {
                             None,
                             part.links,
                         );
+                    }
+                    for (target, column) in added_to(&added, part.table) {
+                        tell(change, column, None, whole, Some(target.to_owned()), &[]);
                     }
                 }
             }
@@ -709,6 +717,15 @@ impl<'a> Journal<'a> {
         }
         Ok(told)
     }
+}
+
+/// The columns of the custom properties of a table, each with its target.
+fn added_to<'a>(
+    added: &'a [(&'static str, &'static str, Vec<String>)],
+    table: &str,
+) -> impl Iterator<Item = (&'static str, &'a str)> {
+    let of = added.iter().filter(move |(name, ..)| *name == table);
+    of.flat_map(|(_, target, columns)| columns.iter().map(|column| (*target, column.as_str())))
 }
 
 pub(crate) fn title(columns: &[Value]) -> Option<Title> {

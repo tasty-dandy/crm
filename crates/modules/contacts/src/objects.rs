@@ -3,10 +3,10 @@
 use crm_kernel::IN_CHARGE;
 use crm_kernel::culture::Names;
 use crm_kernel::events::names::{ARCHIVED, CREATED, RESTORED, UPDATED};
-use crm_kernel::events::{Column, ObjectType, Part};
+use crm_kernel::events::{ObjectType, Part};
 
-use crate::TABLE;
 use crate::reach::{EMAILS, PHONES};
+use crate::{CONTACT, EMAIL_TABLE, LINKS, PHONE_TABLE, TABLE};
 
 crm_kernel::declare_events! { CONTACT_EVENTS:
     CONTACT_CREATED = "contact.created", CREATED, about "account";
@@ -14,7 +14,7 @@ crm_kernel::declare_events! { CONTACT_EVENTS:
     CONTACT_ARCHIVED = "contact.archived", ARCHIVED;
     CONTACT_RESTORED = "contact.restored", RESTORED;
     ACCOUNT_ADDED = "contact.account_added", Names::new("Ajout d'un compte", "Account added", "Cuenta añadida", "Firma hinzugefügt", "Azienda aggiunta"), about "account";
-    ACCOUNT_UPDATED = "contact.account_updated", Names::new("Changement de fonction dans un compte", "Job title changed in an account", "Cargo modificado en una cuenta", "Funktion in einer Firma geändert", "Ruolo modificato in un'azienda"), about "account";
+    ACCOUNT_UPDATED = "contact.account_updated", Names::new("Modification du lien avec un compte", "Link to an account changed", "Vínculo con una cuenta modificado", "Verknüpfung mit einer Firma geändert", "Legame con un'azienda modificato"), about "account";
     ACCOUNT_REMOVED = "contact.account_removed", Names::new("Retrait d'un compte", "Account removed", "Cuenta retirada", "Firma entfernt", "Azienda rimossa"), about "account";
     EMAIL_ADDED = "contact.email_added", Names::new("Ajout d'un e-mail", "Email added", "Correo electrónico añadido", "E-Mail hinzugefügt", "E-mail aggiunta");
     EMAIL_UPDATED = "contact.email_updated", Names::new("Modification d'un e-mail", "Email changed", "Correo electrónico modificado", "E-Mail geändert", "E-mail modificata");
@@ -27,7 +27,7 @@ crm_kernel::declare_events! { CONTACT_EVENTS:
 pub static OBJECTS: [ObjectType; 3] = [
     ObjectType {
         name: "contact",
-        names: Names::new("Contact", "Contact", "Contacto", "Kontakt", "Contatto"),
+        names: CONTACT,
         table: "contacts.contacts",
         list: None,
         id: "id",
@@ -45,25 +45,11 @@ pub static OBJECTS: [ObjectType; 3] = [
                     "E-Mail-Adresse",
                     "Indirizzo e-mail",
                 ),
-                table: "contacts.emails",
+                table: EMAIL_TABLE.name,
                 owner: "contact_id",
-                columns: &[
-                    Column {
-                        key: "kind",
-                        names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
-                    },
-                    Column {
-                        key: "value",
-                        names: Names::new(
-                            "Adresse",
-                            "Address",
-                            "Dirección",
-                            "Adresse",
-                            "Indirizzo",
-                        ),
-                    },
-                ],
+                columns: EMAIL_TABLE.columns,
                 links: &[("kind", "email_type")],
+                properties: Some(EMAIL_TABLE.properties()),
             },
             Part {
                 field: "phones",
@@ -74,19 +60,11 @@ pub static OBJECTS: [ObjectType; 3] = [
                     "Telefonnummer",
                     "Telefono",
                 ),
-                table: "contacts.phones",
+                table: PHONE_TABLE.name,
                 owner: "contact_id",
-                columns: &[
-                    Column {
-                        key: "kind",
-                        names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
-                    },
-                    Column {
-                        key: "value",
-                        names: Names::new("Numéro", "Number", "Número", "Nummer", "Numero"),
-                    },
-                ],
+                columns: PHONE_TABLE.columns,
                 links: &[("kind", "phone_type")],
+                properties: Some(PHONE_TABLE.properties()),
             },
             Part {
                 field: "accounts",
@@ -97,19 +75,11 @@ pub static OBJECTS: [ObjectType; 3] = [
                     "Verknüpfung mit einer Firma",
                     "Legame con un'azienda",
                 ),
-                table: "contacts.links",
+                table: LINKS.name,
                 owner: "contact_id",
-                columns: &[
-                    Column {
-                        key: "account_id",
-                        names: Names::new("Compte", "Account", "Cuenta", "Firma", "Azienda"),
-                    },
-                    Column {
-                        key: "job_title",
-                        names: Names::new("Fonction", "Job title", "Cargo", "Funktion", "Ruolo"),
-                    },
-                ],
+                columns: LINKS.columns,
                 links: &[("account_id", "account")],
+                properties: Some(LINKS.properties()),
             },
         ],
         properties: Some(TABLE.properties()),

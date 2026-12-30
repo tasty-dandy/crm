@@ -895,6 +895,19 @@ button.choice {
   flex-basis: 260px;
 }
 
+/* Fields that the tenant added to an address, an e-mail… */
+.added {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.added-line {
+  margin-top: 2px;
+  font-size: 14px;
+}
+.added-row {
+  margin: 8px 0 8px 12px;
+}
+
 /* Signed in */
 .shell {
   display: flex;

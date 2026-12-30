@@ -269,7 +269,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
 | `GET /api/accounts/{id}/history` | Derniers changements, avec chaque ligne de la fiche avant et après, sans celles des autres fiches changées en même temps. `limit` : 100 au plus. `before` : ceux qui précèdent cet événement |
-| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse |
+| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse, `extended` les champs ajoutés par l'entreprise |
 | `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
 | `GET /api/accounts/address-types` | Les types d'adresse de l'entreprise. Au départ : `billing`, `shipping`, `other` |
 | `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter (`labels`, et `key` pour choisir sa clé), renommer (`labels`), ranger (`values`). Réservé aux administrateurs, comme les deux suivants |
@@ -288,13 +288,13 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | Appel | Effet |
 |---|---|
 | `GET /api/contacts` | Liste, avec les comptes de chacun. Filtres : `search` (nom, e-mail ou numéro), `account_id`, `assigned_user_id`, `archived`, `limit`, `offset` |
-| `POST /api/contacts` | Créer : `{ "contact": { "last_name": … }, "emails": [{ "kind": "work", "value": … }], "phones": [{ "kind": "mobile", "value": … }], "account": { "account_id": …, "job_title": … } }`. Seul `contact` est obligatoire, avec `last_name`. Dans `contact`, `assigned_user_id` est le membre responsable. `account` est son premier compte |
+| `POST /api/contacts` | Créer : `{ "contact": { "last_name": … }, "emails": [{ "kind": "work", "value": … }], "phones": [{ "kind": "mobile", "value": … }], "account": { "account_id": …, "job_title": … } }`. Seul `contact` est obligatoire, avec `last_name`. Chacun peut avoir son `extended`, et une erreur dit lequel : `emails[0].extended.team`, `account.account_id`. Dans `contact`, `assigned_user_id` est le membre responsable. `account` est son premier compte |
 | `GET`, `PUT /api/contacts/{id}`, `/archive`, `/restore`, `/history` | Comme pour les comptes |
-| `POST /api/contacts/{id}/emails`, `…/phones` | Ajouter un e-mail, un téléphone : `kind` est la clé de son type, `value` l'adresse ou le numéro |
+| `POST /api/contacts/{id}/emails`, `…/phones` | Ajouter un e-mail, un téléphone : `kind` est la clé de son type, `value` l'adresse ou le numéro, `extended` les champs ajoutés |
 | `PUT`, `DELETE /api/contacts/{id}/emails/{id}`, `…/phones/{id}` | Le modifier, le retirer |
 | `/api/contacts/email-types`, `/api/contacts/phone-types` | Les types de l'entreprise, avec les mêmes appels que `/api/accounts/address-types`. Au départ : `work`, `personal`, `other` et `mobile`, `landline`, `other` |
-| `POST /api/contacts/{id}/accounts` | Lier à un compte de plus : `account_id`, `job_title` |
-| `PUT`, `DELETE /api/contacts/{id}/accounts/{compte}` | Changer sa fonction, retirer le lien |
+| `POST /api/contacts/{id}/accounts` | Lier à un compte de plus : `account_id`, `job_title`, `extended` |
+| `PUT`, `DELETE /api/contacts/{id}/accounts/{compte}` | Changer sa fonction (`job_title`) et les champs ajoutés au lien (`extended`), retirer le lien |
 
 Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droit de voir les comptes.
 
@@ -310,6 +310,7 @@ accounts.accounts          schemas.schemas (target = "accounts")
         └── table x_sites ◀─────── schemas.fields (column_name = "x_sites")
 ```
 
+- **Les tables liées aussi** : les adresses d'un compte, les e-mails et les téléphones d'un contact, et son lien avec chaque compte reçoivent des champs comme un objet, avec le même code et les mêmes droits que leur fiche. Leur schéma porte le nom complet de la table (`accounts.addresses`, `contacts.links`…). « Rempli sur » compte leurs lignes, mais une version des réglages compte les fiches à ouvrir.
 - **Plusieurs valeurs** : une ligne par valeur, avec la fiche (`parent_id`), la place (`position`, à partir de 1) et la valeur (`value`), du même type que la colonne d'une seule valeur.
 - **Une liste de valeurs** : la fiche garde la clé de la valeur, comme `salon`, jamais son nom. Une colonne de plus (`l_` puis la clé de la propriété, ou `value_list` dans la sous-table) dit la liste : la base refuse une clé qui n'y est pas, et deux fois la même valeur dans une fiche.
 - **Un groupe** : une ligne par groupe, avec son `id`, la fiche, la place et une colonne par champ (`x_` puis sa clé). S'il ne se répète pas, la base n'accepte qu'une ligne par fiche (`one_row`).
@@ -319,7 +320,7 @@ accounts.accounts          schemas.schemas (target = "accounts")
 
 | Appel | Effet |
 |---|---|
-| `PUT /api/schemas/tables/{table}` | Obtenir le schéma d'une table, par exemple `accounts`. Créé au premier appel |
+| `PUT /api/schemas/tables/{table}` | Obtenir le schéma d'une table, par exemple `accounts` ou `accounts.addresses`. Créé au premier appel |
 | `GET /api/schemas/tables/{table}/counts` | Combien de fiches ont chaque propriété, par identifiant. Demande le droit de voir ces fiches |
 | `GET /api/schemas/used` | Les identifiants des propriétés remplies dans au moins une fiche |
 | `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
@@ -402,7 +403,7 @@ Règles à respecter :
 - **Les autres modules** : les déclarer dans `dependencies()` et appeler leurs fonctions publiques, par exemple `crm_accounts::find`, dans la même transaction.
 - **Isolation** : un module ne voit que la base de l'entreprise en cours. Ses tables n'ont pas de colonne pour l'entreprise, et il n'accède jamais à la base système.
 - **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise.
-- **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, appeler `kernel.allow_inner` dans une migration, une fois la table suivie, puis utiliser ses fonctions (`definition`, `read`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Ajouter ses sous-tables à `copied()` avec `inner_tables`. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Objets » la propose alors tout seul.
+- **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, appeler `kernel.allow_inner` dans une migration, une fois la table suivie, puis utiliser ses fonctions (`definition`, `read`, `read_all`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Ajouter ses sous-tables à `copied()` avec `inner_tables`, et vider ses textes (`free_columns`) là où ils pourraient désigner quelqu'un. Une table liée se déclare de même, avec sa colonne vers la fiche (`owner`) : `rows_at` lit alors ses lignes à une date, et son `Part` donne ses `properties`. Côté écran, `useAdded` et `AddedLines` les montrent dans sa fenêtre et sous sa ligne. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Objets » la propose alors tout seul.
 - **Un des deux standards** : chaque table de fiches est un objet ou une table liée, selon sa place dans `structure()`.
   - **Objet** (un compte, un contact) : il existe seul. Il a un nom (`title`), un responsable facultatif, `created_at`, `updated_at`, `archived_at` (`archivable`) et son propre historique.
   - **Table liée** (les adresses d'un compte) : elle est toujours dans une fiche. Sa colonne vers cette fiche est obligatoire, avec une clé étrangère, et ses changements sont dans l'historique de la fiche.

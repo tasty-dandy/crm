@@ -48,9 +48,8 @@ export default {
   noContactFound: "Aucun contact ne correspond.",
   chooseInList: "Choisissez dans la liste.",
   someoneAt: (contact: string, account: string) => `${contact} chez ${account}`,
-  changeJobTitle: "Modifier la fonction",
-  editJobTitle: (name: string) => `Modifier la fonction : ${name}`,
-  saveJobTitle: "Enregistrer la fonction",
+  changeLink: "Modifier le lien",
+  editLink: (name: string) => `Modifier le lien : ${name}`,
   removingLink: "Retirer ce lien ?",
   removingLinkHelp: (contact: string, account: string) =>
     `${contact} ne sera plus un contact de ${account}. Les deux fiches sont conservées.`,
@@ -59,6 +58,7 @@ export default {
   accountAdded: "a ajouté un compte",
   accountRemoved: "a retiré un compte",
   jobTitleChanged: "a changé la fonction",
+  linkChanged: "a modifié le lien avec un compte",
 
   reach: "Coordonnées",
   noReach: "Aucun e-mail ni téléphone",

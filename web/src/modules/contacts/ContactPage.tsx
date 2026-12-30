@@ -7,6 +7,8 @@ import { Button, Opener, usePageTitle } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Avatar, colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
+import { AddedLines } from "../records/Added.tsx";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import { rowOf } from "../records/changes.ts";
 import { History } from "../records/History.tsx";
 import { propertiesOf, readOf } from "../records/kind.ts";
@@ -21,7 +23,7 @@ import {
   useRecordState,
 } from "../records/RecordPage.tsx";
 import { describe, ownWords } from "./changes.ts";
-import { CONTACTS, fullName } from "./kind.ts";
+import { CONTACTS, fullName, LINKS } from "./kind.ts";
 import { AddLink, EditLink, type LinkShown, RemoveLink } from "./LinkDialogs.tsx";
 import { Reaches, useNames } from "./Reach.tsx";
 import { t } from "../../i18n/index.ts";
@@ -58,9 +60,19 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
       </section>
       <div className="columns">
         <div className="wide stack">
-          <Reaches contact={contact} frozen={state.frozen} locked={state.locked} />
+          <Reaches
+            contact={contact}
+            frozen={state.frozen}
+            locked={state.locked}
+            schemas={schemas}
+          />
           {can(readOf(ACCOUNTS)) && (
-            <Accounts contact={contact} frozen={state.frozen} locked={state.locked} />
+            <Accounts
+              contact={contact}
+              frozen={state.frozen}
+              locked={state.locked}
+              schemas={schemas}
+            />
           )}
           <RecordProperties kind={CONTACTS} record={contact} schemas={schemas} />
           <OwnerCard label={CONTACTS.labels.assigned_user_id} id={contact.assigned_user_id} />
@@ -84,7 +96,7 @@ function useAccountNames(contact: ContactDetail): (id: string) => string {
   const events: Event[] = useHistory(CONTACTS, contact.id).data?.pages.flat() ?? [];
   const names = new Map(contact.accounts.map(({ account_id, name }) => [account_id, name]));
   const past = events.flatMap((event) => {
-    const { before, after } = rowOf<{ account_id: string }>(event, "contacts.links");
+    const { before, after } = rowOf<{ account_id: string }>(event, LINKS);
     const id = (after ?? before)?.account_id;
     return id && !names.has(id) ? [id] : [];
   });
@@ -104,10 +116,12 @@ function Accounts({
   contact,
   frozen,
   locked,
+  schemas,
 }: {
   contact: ContactDetail;
   frozen: boolean;
   locked: boolean;
+  schemas: ExtendedSchema[];
 }) {
   const { path } = useTenant();
   const [open, setOpen] = useState<"add" | { link: LinkShown; removing: boolean } | null>(null);
@@ -133,6 +147,7 @@ function Accounts({
                 <span className="lines">
                   <Opener to={path(`comptes/${account.account_id}`)}>{account.name}</Opener>
                   <span className="muted">{account.job_title ?? t.contacts.noJobTitle}</span>
+                  <AddedLines target={LINKS} values={account.extended} schemas={schemas} />
                 </span>
               </span>
               <span className="row">
@@ -148,6 +163,7 @@ function Accounts({
                           accountId: account.account_id,
                           accountName: account.name,
                           jobTitle: account.job_title,
+                          extended: account.extended,
                         },
                         removing,
                       })
@@ -180,8 +196,8 @@ export function LinkActions({
 }) {
   return (
     <span className="actions">
-      <Button writes aria-label={t.contacts.editJobTitle(of)} locked={locked} onClick={() => open(false)}>
-        {t.contacts.changeJobTitle}
+      <Button writes aria-label={t.contacts.editLink(of)} locked={locked} onClick={() => open(false)}>
+        {t.contacts.changeLink}
       </Button>
       <Button aria-label={t.common.removeThis(of)} locked={locked} onClick={() => open(true)}>
         {t.common.remove}

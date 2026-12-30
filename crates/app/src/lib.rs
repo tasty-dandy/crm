@@ -10,7 +10,14 @@ use crm_kernel::{Db, Module, Registry, RegistryError};
 use crm_schemas::Table;
 
 /// What tenants can extend with their own properties.
-pub const TABLES: &[Table] = &[crm_accounts::TABLE, crm_contacts::TABLE];
+pub const TABLES: &[Table] = &[
+    crm_accounts::TABLE,
+    crm_accounts::ADDRESSES,
+    crm_contacts::TABLE,
+    crm_contacts::EMAIL_TABLE,
+    crm_contacts::PHONE_TABLE,
+    crm_contacts::LINKS,
+];
 
 pub fn registry() -> Result<Registry, RegistryError> {
     Registry::new(modules())

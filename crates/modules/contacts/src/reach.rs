@@ -11,21 +11,19 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::EventType;
 use crm_kernel::http::{Json, Path};
 use crm_kernel::text::{normalized_email, required};
-use crm_kernel::{
-    Context, Db, Error, Held, Removal, Result, SettingsState, TenantTx, events, history,
-};
-use crm_schemas::{ValueList, value_events};
+use crm_kernel::{Context, Db, Error, Held, Removal, Result, SettingsState, TenantTx, events};
+use crm_schemas::{Table, ValueList, value_events};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{READ, Reason, WRITE, objects, store};
+use crate::{EMAIL_TABLE, PHONE_TABLE, READ, Reason, WRITE, objects, store};
 
 /// E-mails or phones. Both work the same way.
 pub struct Channel {
-    /// Full name of its table.
-    table: &'static str,
+    table: Table,
     /// Its name in the requests.
     name: &'static str,
     /// Something was added to a contact, changed, removed from it.
@@ -37,7 +35,7 @@ pub struct Channel {
 }
 
 pub static EMAILS: Channel = Channel {
-    table: "contacts.emails",
+    table: EMAIL_TABLE,
     name: "email",
     added: objects::EMAIL_ADDED,
     updated: objects::EMAIL_UPDATED,
@@ -56,7 +54,7 @@ pub static EMAILS: Channel = Channel {
 };
 
 pub static PHONES: Channel = Channel {
-    table: "contacts.phones",
+    table: PHONE_TABLE,
     name: "phone",
     added: objects::PHONE_ADDED,
     updated: objects::PHONE_UPDATED,
@@ -81,12 +79,24 @@ pub struct Reach {
     pub value: String,
 }
 
+/// The same with the values of its custom properties.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct ExtendedReach {
+    #[serde(flatten)]
+    reach: Reach,
+    extended: Map<String, Value>,
+}
+
 #[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct ReachInput {
     kind: String,
     value: String,
+    /// Values of the custom properties, by property key.
+    #[serde(default)]
+    extended: Map<String, Value>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -106,7 +116,7 @@ impl Channel {
 
     /// The types that go away with a change of the settings.
     pub fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
-        let table = self.table;
+        let table = self.table.name;
         self.types.removals(
             Held::Part,
             |key| format!("SELECT count(DISTINCT contact_id) FROM {table} WHERE kind = {key}"),
@@ -124,7 +134,7 @@ impl Channel {
     ) -> Result<HashMap<Uuid, Vec<Reach>>> {
         let rows: Vec<Row> = sqlx::query_as(AssertSqlSafe(format!(
             "SELECT contact_id, id, kind, value FROM {} WHERE contact_id = ANY($1)",
-            self.table
+            self.table.name
         )))
         .bind(contacts)
         .fetch_all(tx.conn())
@@ -135,9 +145,23 @@ impl Channel {
         }
         let positions = self.types.positions(tx).await?;
         for reaches in result.values_mut() {
-            sort(reaches, &positions);
+            sort(reaches, &positions, |reach| reach);
         }
         Ok(result)
+    }
+
+    /// Those of a contact, with their custom properties.
+    pub async fn of_one(&self, tx: &mut TenantTx, contact_id: Uuid) -> Result<Vec<ExtendedReach>> {
+        let definition = self.table.definition(tx).await?;
+        let mut found = self.of(tx, &[contact_id]).await?;
+        let reaches = found.remove(&contact_id).unwrap_or_default();
+        let ids: Vec<Uuid> = reaches.iter().map(|reach| reach.id).collect();
+        let mut values = self.table.read_all(tx, &ids, definition.as_ref()).await?;
+        let reaches = reaches.into_iter().map(|reach| ExtendedReach {
+            extended: values.remove(&reach.id).unwrap_or_default(),
+            reach,
+        });
+        Ok(reaches.collect())
     }
 
     /// Those of a contact at a past time.
@@ -146,10 +170,14 @@ impl Channel {
         tx: &mut TenantTx,
         contact_id: Uuid,
         at: DateTime<Utc>,
-    ) -> Result<Vec<Reach>> {
-        let mut reaches: Vec<Reach> =
-            history::children_at(tx, self.table, "contact_id", contact_id, at).await?;
-        sort(&mut reaches, &self.types.positions(tx).await?);
+    ) -> Result<Vec<ExtendedReach>> {
+        let rows = self.table.rows_at(tx, contact_id, at).await?;
+        let mut reaches: Vec<_> = rows
+            .into_iter()
+            .map(|(reach, extended)| ExtendedReach { reach, extended })
+            .collect();
+        let positions = self.types.positions(tx).await?;
+        sort(&mut reaches, &positions, |extended| &extended.reach);
         Ok(reaches)
     }
 
@@ -174,21 +202,27 @@ impl Channel {
         tx: &mut TenantTx,
         contact_id: Uuid,
         input: ReachInput,
-    ) -> Result<Reach> {
+    ) -> Result<ExtendedReach> {
         let value = (self.clean)(input.value)?;
         self.types.check(tx, &input.kind, None).await?;
         self.check_new(tx, contact_id, &value, None).await?;
-        Ok(sqlx::query_as(AssertSqlSafe(format!(
+        let definition = self.table.definition(tx).await?;
+        let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+        let reach: Reach = sqlx::query_as(AssertSqlSafe(format!(
             "INSERT INTO {} (id, contact_id, kind, value) VALUES ($1, $2, $3, $4)
              RETURNING id, kind, value",
-            self.table
+            self.table.name
         )))
         .bind(Uuid::now_v7())
         .bind(contact_id)
         .bind(input.kind)
         .bind(value)
         .fetch_one(tx.conn())
-        .await?)
+        .await?;
+        self.table
+            .save(tx, reach.id, definition.as_ref(), &extended, &Map::new())
+            .await?;
+        Ok(ExtendedReach { reach, extended })
     }
 
     /// The contact is locked by now: nobody else adds the same meanwhile.
@@ -202,7 +236,7 @@ impl Channel {
         let taken: bool = sqlx::query_scalar(AssertSqlSafe(format!(
             "SELECT EXISTS (SELECT FROM {}
                  WHERE contact_id = $1 AND value = $2 AND id IS DISTINCT FROM $3)",
-            self.table
+            self.table.name
         )))
         .bind(contact_id)
         .bind(value)
@@ -217,8 +251,9 @@ impl Channel {
 }
 
 /// A type deleted since comes last.
-fn sort(reaches: &mut [Reach], positions: &HashMap<String, i32>) {
+fn sort<T>(reaches: &mut [T], positions: &HashMap<String, i32>, of: impl Fn(&T) -> &Reach) {
     reaches.sort_by_key(|reach| {
+        let reach = of(reach);
         let position = positions.get(&reach.kind).copied();
         (position.unwrap_or(i32::MAX), reach.id)
     });
@@ -232,7 +267,7 @@ async fn add(
     ctx: Context,
     Path(id): Path<Uuid>,
     Json(input): Json<ReachInput>,
-) -> Result<(StatusCode, Json<Reach>)> {
+) -> Result<(StatusCode, Json<ExtendedReach>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     store::lock(&mut tx, id).await?;
     let reach = channel.insert(&mut tx, id, input).await?;
@@ -248,12 +283,12 @@ async fn update(
     ctx: Context,
     Path((id, reach_id)): Path<(Uuid, Uuid)>,
     Json(input): Json<ReachInput>,
-) -> Result<Json<Reach>> {
+) -> Result<Json<ExtendedReach>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     store::lock(&mut tx, id).await?;
     let current: Reach = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT id, kind, value FROM {} WHERE id = $1 AND contact_id = $2",
-        channel.table
+        channel.table.name
     )))
     .bind(reach_id)
     .bind(id)
@@ -265,24 +300,32 @@ async fn update(
     types
         .check(&mut tx, &input.kind, Some(&current.kind))
         .await?;
-    if current.kind == input.kind && current.value == value {
-        return Ok(Json(current));
+    let table = &channel.table;
+    let definition = table.definition(&mut tx).await?;
+    let known = table.read(&mut tx, reach_id, definition.as_ref()).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &known)?;
+    if current.kind == input.kind && current.value == value && extended == known {
+        let reach = current;
+        return Ok(Json(ExtendedReach { reach, extended }));
     }
     channel
         .check_new(&mut tx, id, &value, Some(reach_id))
         .await?;
     let reach = sqlx::query_as(AssertSqlSafe(format!(
         "UPDATE {} SET kind = $2, value = $3 WHERE id = $1 RETURNING id, kind, value",
-        channel.table
+        table.name
     )))
     .bind(reach_id)
     .bind(input.kind)
     .bind(value)
     .fetch_one(tx.conn())
     .await?;
+    table
+        .save(&mut tx, reach_id, definition.as_ref(), &extended, &known)
+        .await?;
     events::record(&mut tx, channel.updated, id).await?;
     tx.commit().await?;
-    Ok(Json(reach))
+    Ok(Json(ExtendedReach { reach, extended }))
 }
 
 async fn remove(
@@ -294,7 +337,7 @@ async fn remove(
     let mut tx = db.begin(&ctx, WRITE).await?;
     let removed = sqlx::query(AssertSqlSafe(format!(
         "DELETE FROM {} WHERE id = $1 AND contact_id = $2",
-        channel.table
+        channel.table.name
     )))
     .bind(reach_id)
     .bind(id)

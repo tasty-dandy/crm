@@ -5,25 +5,32 @@ import { ErrorNote } from "../../ui/controls.tsx";
 import type { RecordKind } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 import { messageOf } from "../../i18n/messages.ts";
-import { columnName, named } from "../../i18n/names.ts";
+import { columnName, named, type TableName } from "../../i18n/names.ts";
 
 /** Why a record was not saved, naming the field to blame. */
 export function Refusal({
   kind,
   error,
   fields,
+  parts = {},
 }: {
   kind: RecordKind<string>;
   error: unknown;
   fields: Field[];
+  /** What was sent with the record, by its name there: its table, and its properties. */
+  parts?: Record<string, { target: TableName; fields: Field[] }>;
 }) {
   const field = error instanceof ApiError ? error.field : null;
   if (!field) return <ErrorNote error={error} />;
-  const key = /^extended\.(\w+)/.exec(field)?.[1];
-  const property = fields.find((field) => field.key === key);
   // `emails[0].value`: something in a list.
-  const column = /^\w+/.exec(field)?.[0] ?? field;
-  const label = property ? named(property.labels) : columnName(kind.name, column);
+  const [column = field] = /^\w+/.exec(field) ?? [];
+  const part = parts[column];
+  const inside = part ? field.replace(/^\w+(\[\d+\])?\./, "") : field;
+  const key = /^extended\.(\w+)/.exec(inside)?.[1];
+  const property = (part?.fields ?? fields).find((field) => field.key === key);
+  const label = property
+    ? named(property.labels)
+    : (columnName(kind.name, column) ?? (part && columnName(part.target, inside)));
   return (
     <p role="alert" className="banner alert">
       <span>

@@ -26,6 +26,8 @@ export interface Scope {
   tables: StructureTable[];
   /** Between these tables, and from one of them to itself. */
   links: StructureLink[];
+  /** What some of these links hold: drawn in the table that they start from. */
+  relations: StructureTable[];
 }
 
 /** `null` for an object that does not exist. Leaves out the lists that cannot be read. */
@@ -60,14 +62,18 @@ export function scopeOf(
     ...linked(main, "list"),
   ]);
   const shown = (key: string) => [...tables].some((table) => table.key === key);
+  const links = structure.links.filter(
+    ({ from, to }) => shown(from) && shown(to) && [from, to].some((key) => isAbout(key)),
+  );
   return {
     structure,
     schemas,
     ownLists,
     main,
     tables: [...tables],
-    links: structure.links.filter(
-      ({ from, to }) => shown(from) && shown(to) && [from, to].some((key) => isAbout(key)),
+    links,
+    relations: all.filter(
+      (table) => table.kind === "relation" && links.some(({ key }) => key === table.key),
     ),
   };
 
@@ -77,13 +83,22 @@ export function scopeOf(
   }
 }
 
-export const tableOf = (scope: Scope, key: string) => scope.tables.find((one) => one.key === key);
+export const tableOf = ({ tables, relations }: Scope, key: string) =>
+  [...tables, ...relations].find((one) => one.key === key);
+
+/** The link that a table of its own describes, e.g. between contacts and accounts. */
+export const linkOf = ({ links }: Scope, { kind, key }: StructureTable) =>
+  kind === "relation" ? links.find((link) => link.key === key) : undefined;
+
+/** What the links that start from this table hold. */
+const relationsOf = (scope: Scope, { key }: StructureTable) =>
+  scope.relations.filter((relation) => linkOf(scope, relation)!.from === key);
 
 /** What to show for one of its tables: a list that no field of the object uses is alone. */
 export function scopeFor(scope: Scope, key: string): Scope {
   if (tableOf(scope, key)) return scope;
   const list = scope.structure.tables.find((table) => table.key === key && isOwn(table));
-  return list ? { ...scope, tables: [list], links: [] } : scope;
+  return list ? { ...scope, tables: [list], links: [], relations: [] } : scope;
 }
 
 /** A field with a list, and the table it belongs to, unless it is in a group that none has. */
@@ -137,16 +152,22 @@ export const schemaOf = (scope: Scope, { target }: StructureTable) =>
 
 /** Those of the CRM, with what its relations hold, e.g. what a contact does in an account. */
 export function nativeFields(scope: Scope, table: StructureTable) {
+  const own = linkOf(scope, table);
   return [
     ...table.fields.map((field) => ({
       field,
-      link: scope.links.find((link) => link.from === table.key && link.field === field.key),
+      link:
+        own ?? scope.links.find((link) => link.from === table.key && link.field === field.key),
     })),
-    ...scope.links
-      .filter((link) => link.from === table.key && link.kind === "relation")
-      .flatMap((link) => link.fields.map((field) => ({ field, link }))),
+    ...relationsOf(scope, table).flatMap((relation) =>
+      relation.fields.map((field) => ({ field, link: linkOf(scope, relation) })),
+    ),
   ];
 }
+
+/** Those that the tenant added, in the same order. */
+export const addedFields = (scope: Scope, table: StructureTable) =>
+  [table, ...relationsOf(scope, table)].flatMap((one) => activeFields(schemaOf(scope, one)));
 
 /** A list says that its values are chosen, whatever is in it. */
 export function nativeType({ kind, target }: NativeField): string {
@@ -182,11 +203,19 @@ export function isArchived(scope: Scope, field: Field): boolean {
   return field.archived_at !== null || (group !== undefined && isArchived(scope, group));
 }
 
-/** An added field, if it is one of this table. */
-export function addedField(scope: Scope, table: StructureTable, id: string): Field | undefined {
+/** An added field, if it is drawn in this table. `table`: the one that really has it. */
+export function addedField(
+  scope: Scope,
+  table: StructureTable,
+  id: string,
+): { field: Field; table: StructureTable } | undefined {
   const field = scope.schemas.flatMap(({ fields }) => fields).find((field) => field.id === id);
   if (!field) return undefined;
-  return rootOf(scope, field).schema_id === schemaOf(scope, table)?.id ? field : undefined;
+  const schema = rootOf(scope, field).schema_id;
+  const owner = [table, ...relationsOf(scope, table)].find(
+    (one) => schemaOf(scope, one)?.id === schema,
+  );
+  return owner && { field, table: owner };
 }
 
 export function linkName(scope: Scope, { from, to }: StructureLink): string {
@@ -205,8 +234,13 @@ export const countOf = (count: number, { one, names }: StructureTable) =>
   t.objects.count(count, inText(one), inText(names));
 
 export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: DiagramLink[] } {
-  const kinds = { object: t.objects.object, part: t.objects.part, list: t.objects.list };
-  const tones = { object: "main", part: "linked", list: "list" } as const;
+  const kinds = {
+    object: t.objects.object,
+    part: t.objects.part,
+    relation: t.objects.link,
+    list: t.objects.list,
+  };
+  const tones = { object: "main", part: "linked", relation: "linked", list: "list" } as const;
   const tables = scope.tables.map(
     (table): DiagramTable => ({
       key: table.key,
@@ -220,7 +254,7 @@ export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: Diagra
           label: ownName(field.names),
           detail: nativeType(field),
         })),
-        ...activeFields(schemaOf(scope, table)).map((field) => ({
+        ...addedFields(scope, table).map((field) => ({
           key: field.id,
           label: named(field.labels),
           detail: addedType(field.type),
@@ -246,9 +280,11 @@ export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: Diagra
 /** What to highlight in the diagram, for what is in the grid. */
 export function selectionOf(scope: Scope, place: Place): Selection {
   if (place.kind === "link") return { kind: "link", link: place.link };
-  const { table } = place;
+  const own = tableOf(scope, place.table)!;
+  const link = linkOf(scope, own);
+  const table = link?.from ?? own.key;
   const id = place.kind === "field" ? place.field : place.kind === "newField" ? place.group : null;
-  if (!id) return { kind: "table", table };
-  const added = addedField(scope, tableOf(scope, table)!, id);
-  return { kind: "field", table, field: added ? rootOf(scope, added).id : id };
+  if (!id) return link ? { kind: "link", link: link.key } : { kind: "table", table };
+  const added = addedField(scope, own, id);
+  return { kind: "field", table, field: added ? rootOf(scope, added.field).id : id };
 }

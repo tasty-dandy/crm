@@ -337,6 +337,12 @@ async fn an_event_tells_all_that_is_needed(pool: PgPool) {
     let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
     let field = json!({ "key": "size", "labels": { "fr": "Effectif" }, "type": "number" });
     client.ok("POST", &fields, field).await;
+    let schema = client
+        .ok("PUT", "/schemas/tables/accounts.addresses", Value::Null)
+        .await;
+    let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
+    let field = json!({ "key": "hours", "labels": { "fr": "Horaires" }, "type": "text" });
+    client.ok("POST", &fields, field).await;
 
     let id = client.create("Old", None).await;
     let path = format!("/accounts/{id}");
@@ -347,8 +353,8 @@ async fn an_event_tells_all_that_is_needed(pool: PgPool) {
     // Nothing differs: nothing happens.
     let body = json!({ "version": 3, "account": sized });
     client.ok("PUT", &path, body).await;
-    let address =
-        json!({ "kind": "billing", "line1": "1 rue X", "city": "Paris", "country": "FR" });
+    let address = json!({ "kind": "billing", "line1": "1 rue X", "city": "Paris",
+                          "country": "FR", "extended": { "hours": "8 h" } });
     let addresses = format!("{path}/addresses");
     let address = client.ok("POST", &addresses, address).await;
     // All that follows is after the events: they must not tell it.
@@ -385,6 +391,8 @@ async fn an_event_tells_all_that_is_needed(pool: PgPool) {
     assert_eq!(sized.state["extended"], json!({ "size": 5 }));
     assert_eq!(added.changed, ["addresses"]);
     assert_eq!(added.state["addresses"][0]["city"], "Paris");
+    let hours = &added.state["addresses"][0]["extended"];
+    assert_eq!(hours, &json!({ "hours": "8 h" }));
     assert_eq!(removed.changed, ["addresses"]);
     assert_eq!(removed.state["addresses"], json!([]));
 

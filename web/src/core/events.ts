@@ -93,8 +93,9 @@ export function told(
     const field = fields.find(({ column_name }) => column_name === change.key);
     const write = (value: JsonValue) =>
       value === null ? null : field ? property(field, value) : t.journal.hidden;
+    const name = field ? named(field.labels) : t.records.deletedProperty;
     return {
-      label: field ? named(field.labels) : t.records.deletedProperty,
+      label: change.part ? `${ownName(change.part)} · ${name}` : name,
       before: write(change.before),
       after: write(change.after),
     };

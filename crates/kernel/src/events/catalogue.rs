@@ -221,10 +221,12 @@ pub struct Part {
     pub columns: &'static [Column],
     /// See [`ObjectType::links`].
     pub links: Links,
+    /// Those of each row.
+    pub properties: Option<Properties>,
 }
 
-/// Custom properties of an object, told under `extended`. Each is a column of
-/// its table.
+/// Custom properties of an object or of a [`Part`], told under `extended`. Each
+/// is a column of its table.
 #[derive(Debug)]
 pub struct Properties {
     /// Name of the table for the module that manages them, e.g. `accounts`.

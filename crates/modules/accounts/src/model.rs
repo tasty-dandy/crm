@@ -108,6 +108,15 @@ pub struct Address {
     pub country: String,
 }
 
+/// An address with the values of its custom properties.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct ExtendedAddress {
+    #[serde(flatten)]
+    pub address: Address,
+    pub extended: Map<String, Value>,
+}
+
 #[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
@@ -120,6 +129,9 @@ pub struct AddressInput {
     pub city: String,
     /// Two-letter ISO 3166 code, among those of the reference.
     pub country: String,
+    /// Values of the custom properties, by property key.
+    #[serde(default)]
+    pub extended: Map<String, Value>,
 }
 
 impl AddressInput {
@@ -131,6 +143,7 @@ impl AddressInput {
             postal_code: optional("postal_code", self.postal_code)?,
             city: required("city", self.city)?,
             country: required("country", self.country)?.to_ascii_uppercase(),
+            extended: self.extended,
         })
     }
 }

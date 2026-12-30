@@ -216,6 +216,7 @@ const SCHEMA: ObjectType = ObjectType {
             },
         ],
         links: &[("list", "list"), ("nested_schema_id", "schema")],
+        properties: None,
     }],
     properties: None,
     events: EVENTS,

@@ -53,7 +53,6 @@ const link = (key: string, from: string, to: string, field: string | null = null
   to,
   field,
   required: false,
-  fields: field ? [] : [text("job_title", "Fonction")],
 });
 const ACCOUNTS = "accounts.accounts";
 const STRUCTURE: Structure = {
@@ -64,6 +63,11 @@ const STRUCTURE: Structure = {
     table("accounts.address_types", "list", "address_type", "Types"),
     table("contacts.contacts", "object", "contact", "Contacts"),
     table("contacts.emails", "part", "contact", "E-mails"),
+    {
+      ...table("jobs", "relation", "contact", "Liens"),
+      target: "contacts.links",
+      fields: [text("job_title", "Fonction")],
+    },
   ],
   links: [
     link("parent", ACCOUNTS, ACCOUNTS, "parent_id"),
@@ -135,12 +139,39 @@ test("a list that cannot be read is left out, with its links", () => {
 test("a field of a group is found, and its group highlighted", () => {
   const account = scope("account")!;
   const accounts = tableOf(account, ACCOUNTS)!;
-  expect(addedField(account, accounts, "city")?.key).toBe("city");
+  expect(addedField(account, accounts, "city")?.field.key).toBe("city");
   expect(addedField(account, tableOf(account, "contacts.contacts")!, "city")).toBeUndefined();
   const selected = (id: string) =>
     selectionOf(account, { kind: "field", table: ACCOUNTS, field: id });
   expect(selected("city")).toEqual({ kind: "field", table: ACCOUNTS, field: "sites" });
   expect(selected("name")).toEqual({ kind: "field", table: ACCOUNTS, field: "name" });
+});
+
+test("what is added to a link is drawn in the table that it starts from", () => {
+  const origins = { key: "origins", labels: { fr: "Origines" }, tree: false, own: true, values: [], former: [] };
+  const since = field("since", "l");
+  const origin: Field = { ...field("origin", "l"), type: "list", list: "origins" };
+  const schemas = [...SCHEMAS, { ...schema("l", "contacts.links", [since, origin]), lists: [origins] }];
+  const contact = scopeOf(STRUCTURE, schemas, [origins], "contact", () => true)!;
+  const { tables, links } = diagramOf(contact);
+  expect(tables.map(({ title }) => title)).toEqual(["Contacts", "Comptes", "E-mails", "Origines"]);
+  const drawn = tables[0]!.fields.map(({ label, added }) => [label, added ?? false]);
+  expect(drawn).toEqual([
+    ["Nom", false],
+    ["Fonction", false],
+    ["since", true],
+    ["origin", true],
+  ]);
+  expect(links.find(({ key }) => key === "origin")!.from.table).toBe("contacts.contacts");
+  const found = addedField(contact, tableOf(contact, "contacts.contacts")!, "since")!;
+  expect(found.table.key).toBe("jobs");
+  // Wherever it is opened from, the same thing is highlighted.
+  const chosen = { kind: "field", table: "contacts.contacts", field: "since" };
+  for (const table of ["contacts.contacts", "jobs"]) {
+    expect(selectionOf(contact, { kind: "field", table, field: "since" })).toEqual(chosen);
+  }
+  expect(selectionOf(contact, { kind: "table", table: "jobs" })).toEqual({ kind: "link", link: "jobs" });
+  expect(listUsers(contact, "origins")[0]!.table!.key).toBe("jobs");
 });
 
 test("counts read as a sentence", async () => {

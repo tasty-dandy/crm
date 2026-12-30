@@ -1,10 +1,13 @@
 import { useState } from "react";
+import type { Field } from "../../api/types/Field.ts";
 import type { ListValueDetail } from "../../api/types/ListValueDetail.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { columnNames } from "../../i18n/names.ts";
 import { Button } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import { typeOptions } from "../schemas/typeLists.ts";
 import { type Channel, emptyRow, filledRows, type ReachRow } from "./channels.ts";
 
@@ -15,6 +18,8 @@ export function ReachInputs({
   rows,
   onChange,
   error,
+  fields,
+  schemas,
 }: {
   channel: Channel;
   types: ListValueDetail[];
@@ -22,6 +27,9 @@ export function ReachInputs({
   onChange: (rows: ReachRow[]) => void;
   /** Answer of the server, about the rows that are not empty. */
   error: unknown;
+  /** Asked for each row, once something is typed there. */
+  fields: Field[];
+  schemas: ExtendedSchema[];
 }) {
   const options = typeOptions(types);
   // The row just added, ready to be typed.
@@ -74,6 +82,18 @@ export function ReachInputs({
                 )}
               </span>
               {(kind ?? value) && <span className="error">{kind ?? value}</span>}
+              {fields.length > 0 && filled.includes(row) && (
+                <div className="added-row stack tight">
+                  <ExtendedInput
+                    fields={fields}
+                    drafts={row.extended}
+                    onChange={(extended) => set(row, { extended })}
+                    schemas={schemas}
+                    error={error}
+                    path={`${place}.extended`}
+                  />
+                </div>
+              )}
             </li>
           );
         })}

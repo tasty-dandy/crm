@@ -5,7 +5,7 @@ use crm_kernel::events::names::{ARCHIVED, CREATED, DELETED, REORDERED, RESTORED,
 use crm_kernel::events::{Column, EventType, ObjectType, Part};
 use crm_schemas::ValueEvents;
 
-use crate::{ADDRESS_TYPES, INDUSTRIES, TABLE};
+use crate::{ACCOUNT, ADDRESS_TYPES, ADDRESSES, INDUSTRIES, TABLE};
 
 crm_kernel::declare_events! { ACCOUNT_EVENTS:
     ACCOUNT_CREATED = "account.created", CREATED;
@@ -29,7 +29,7 @@ pub const INDUSTRY_EVENTS: ValueEvents = [
 pub static OBJECTS: [ObjectType; 3] = [
     ObjectType {
         name: "account",
-        names: Names::new("Compte", "Account", "Cuenta", "Firma", "Azienda"),
+        names: ACCOUNT,
         table: "accounts.accounts",
         list: None,
         id: "id",
@@ -44,47 +44,11 @@ pub static OBJECTS: [ObjectType; 3] = [
         parts: &[Part {
             field: "addresses",
             names: Names::new("Adresse", "Address", "Dirección", "Adresse", "Indirizzo"),
-            table: "accounts.addresses",
+            table: ADDRESSES.name,
             owner: "account_id",
-            columns: &[
-                Column {
-                    key: "kind",
-                    names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
-                },
-                Column {
-                    key: "line1",
-                    names: Names::new("Rue", "Street", "Calle", "Straße", "Via"),
-                },
-                Column {
-                    key: "line2",
-                    names: Names::new(
-                        "Complément",
-                        "Second line",
-                        "Complemento",
-                        "Adresszusatz",
-                        "Complemento",
-                    ),
-                },
-                Column {
-                    key: "postal_code",
-                    names: Names::new(
-                        "Code postal",
-                        "Postal code",
-                        "Código postal",
-                        "Postleitzahl",
-                        "CAP",
-                    ),
-                },
-                Column {
-                    key: "city",
-                    names: Names::new("Ville", "City", "Ciudad", "Ort", "Città"),
-                },
-                Column {
-                    key: "country",
-                    names: Names::new("Pays", "Country", "País", "Land", "Paese"),
-                },
-            ],
+            columns: ADDRESSES.columns,
             links: &[("kind", "address_type")],
+            properties: Some(ADDRESSES.properties()),
         }],
         properties: Some(TABLE.properties()),
         events: ACCOUNT_EVENTS,

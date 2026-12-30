@@ -59,16 +59,18 @@ export function withOwnLists(
     tables: [...structure.tables, ...own.map(tableOf)],
     links: [
       ...structure.links,
-      ...structure.tables.flatMap(({ key: from, target }) =>
+      ...structure.tables.flatMap(({ key, kind, target }) =>
         listFields(schemas, schemas.find((schema) => target && schema.target === target)).map(
           ({ id, list, required, root }) => ({
             key: id,
             kind: "column" as const,
-            from,
+            // What a link holds is drawn in the table that it starts from.
+            from:
+              (kind === "relation" && structure.links.find((link) => link.key === key)?.from) ||
+              key,
             to: list!,
             field: root,
             required,
-            fields: [],
           }),
         ),
       ),

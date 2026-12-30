@@ -48,9 +48,8 @@ const contacts: Texts["contacts"] = {
   noContactFound: "No matching contact.",
   chooseInList: "Choose from the list.",
   someoneAt: (contact, account) => `${contact} at ${account}`,
-  changeJobTitle: "Edit the job title",
-  editJobTitle: (name) => `Edit the job title: ${name}`,
-  saveJobTitle: "Save the job title",
+  changeLink: "Edit the link",
+  editLink: (name) => `Edit the link: ${name}`,
   removingLink: "Remove this link?",
   removingLinkHelp: (contact, account) =>
     `${contact} will no longer be a contact of ${account}. Both records are kept.`,
@@ -59,6 +58,7 @@ const contacts: Texts["contacts"] = {
   accountAdded: "added an account",
   accountRemoved: "removed an account",
   jobTitleChanged: "changed the job title",
+  linkChanged: "changed the link to an account",
 
   reach: "Contact details",
   noReach: "No email or phone",

@@ -184,7 +184,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
               <Section key={index} id={account.id} name={account.name} frozen={frozen} />
             ))}
           <RecordProperties kind={ACCOUNTS} record={account} schemas={schemas} />
-          <Addresses account={account} frozen={frozen} locked={locked} />
+          <Addresses account={account} frozen={frozen} locked={locked} schemas={schemas} />
           <OwnerCard label={labels.assigned_user_id} id={account.assigned_user_id} />
         </div>
         <div className="narrow">

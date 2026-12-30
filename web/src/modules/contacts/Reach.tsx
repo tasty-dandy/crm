@@ -1,14 +1,17 @@
 import { useState } from "react";
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
-import type { Reach } from "../../api/types/Reach.ts";
+import type { ExtendedReach } from "../../api/types/ExtendedReach.ts";
 import type { ReachInput } from "../../api/types/ReachInput.ts";
+import type { ContactSummary } from "../../api/types/ContactSummary.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { Button, Dialog, ErrorNote, Opener, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
+import { AddedLines, isAboutAdded, useAdded } from "../records/Added.tsx";
 import { useRecordChange } from "../records/queries.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import { typeOptions, useTypeNames, useTypes } from "../schemas/typeLists.ts";
 import { type Channel, CHANNELS, EMAILS, PHONES } from "./channels.ts";
 import { CONTACTS } from "./kind.ts";
@@ -24,7 +27,7 @@ export function ReachLink({ channel, value }: { channel: Channel; value: string 
 }
 
 /** E-mails, then phones, each followed by its type. */
-export function ReachLines({ emails, phones }: Pick<ContactDetail, "emails" | "phones">) {
+export function ReachLines({ emails, phones }: Pick<ContactSummary, "emails" | "phones">) {
   const names = useNames();
   const reaches = { emails, phones };
   return CHANNELS.flatMap((channel) =>
@@ -44,7 +47,7 @@ export function useNames() {
 
 interface Open {
   channel: Channel;
-  reach?: Reach;
+  reach?: ExtendedReach;
   removing?: boolean;
 }
 
@@ -53,10 +56,12 @@ export function Reaches({
   contact,
   frozen,
   locked,
+  schemas,
 }: {
   contact: ContactDetail;
   frozen: boolean;
   locked: boolean;
+  schemas: ExtendedSchema[];
 }) {
   const [open, setOpen] = useState<Open | null>(null);
   const names = useNames();
@@ -78,6 +83,7 @@ export function Reaches({
                     <strong>
                       <ReachLink channel={channel} value={reach.value} />
                     </strong>
+                    <AddedLines target={channel.table} values={reach.extended} schemas={schemas} />
                   </span>
                 </span>
                 {!frozen && (
@@ -130,7 +136,7 @@ function ReachForm({
   onClose,
 }: Open & { contactId: string; onClose: () => void }) {
   const { api } = useTenant();
-  const [draft, setDraft] = useState<ReachInput>({
+  const [draft, setDraft] = useState({
     kind: reach?.kind ?? "",
     value: reach?.value ?? "",
   });
@@ -142,6 +148,7 @@ function ReachForm({
     (input: ReachInput) => (reach ? api("PUT", `${url}/${reach.id}`, input) : api("POST", url, input)),
     onClose,
   );
+  const added = useAdded(channel.table, reach?.extended);
   const problems = {
     kind: problemOf(save.error, "kind"),
     value: problemOf(save.error, "value"),
@@ -149,10 +156,12 @@ function ReachForm({
   return (
     <Dialog title={reach ? channel.texts.edit : channel.texts.add} onClose={onClose}>
       <form
+        noValidate
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!save.isPending) save.mutate({ kind, value: draft.value });
+          if (save.isPending) return;
+          save.mutate({ kind, value: draft.value, extended: added.extended() });
         }}
       >
         <Select
@@ -170,7 +179,10 @@ function ReachForm({
           onChange={(value) => setDraft({ ...draft, value })}
           error={problems.value}
         />
-        {!problems.kind && !problems.value && <ErrorNote error={save.error} />}
+        {added.inputs(save.error)}
+        {!problems.kind && !problems.value && !isAboutAdded(save.error) && (
+          <ErrorNote error={save.error} />
+        )}
         <div className="row">
           <Button type="submit" primary busy={save.isPending}>
             {t.common.save}
@@ -187,7 +199,7 @@ function RemoveReach({
   channel,
   reach,
   onClose,
-}: Open & { contactId: string; reach: Reach; onClose: () => void }) {
+}: Open & { contactId: string; reach: ExtendedReach; onClose: () => void }) {
   const { api } = useTenant();
   const remove = useRecordChange(
     CONTACTS,
