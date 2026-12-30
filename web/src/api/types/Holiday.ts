@@ -11,7 +11,7 @@ observed: string,
  */
 name: string, 
 /**
- * In the languages that the package knows, often none.
+ * In the languages that the package knows.
  */
 names: Labels, 
 /**
