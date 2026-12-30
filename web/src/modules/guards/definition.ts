@@ -4,6 +4,8 @@ import type { GuardGroup } from "../../api/types/GuardGroup.ts";
 import type { GuardInformation } from "../../api/types/GuardInformation.ts";
 import type { GuardQuantity } from "../../api/types/GuardQuantity.ts";
 import type { GuardRecordType } from "../../api/types/GuardRecordType.ts";
+import type { GuardRelation } from "../../api/types/GuardRelation.ts";
+import type { Country } from "../../api/types/Country.ts";
 import type { Matching } from "../../api/types/Matching.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
 import { t } from "../../i18n/index.ts";
@@ -17,6 +19,17 @@ import { pathName } from "../schemas/valueTree.ts";
 export interface Known {
   types: GuardRecordType[];
   lists: ValueList[];
+  countries: Country[];
+}
+
+/** Until it is loaded. */
+export const NOTHING_KNOWN: Known = { types: [], lists: [], countries: [] };
+
+/** What conditions are on: a type of record, or what a relation leads to. */
+export interface About {
+  information: GuardInformation[];
+  /** Only a type of record has some. */
+  relations: GuardRelation[];
 }
 
 /** Groups inside groups, at most. The server has the last word. */
@@ -53,15 +66,25 @@ const newId = () => ++last;
 export const typeOf = ({ types }: Known, object: string) =>
   types.find((type) => type.object === object);
 
-export const informationOf = (known: Known, object: string, key: string) =>
-  typeOf(known, object)?.information.find((information) => information.key === key);
+export const informationOf = (about: About, key: string) =>
+  about.information.find((information) => information.key === key);
 
-const relationOf = (known: Known, object: string, key: string) =>
-  typeOf(known, object)?.relations.find((relation) => relation.key === key);
+export const relationOf = (about: About, key: string) =>
+  about.relations.find((relation) => relation.key === key);
 
-/** Type of record that a relation leads to. */
-export const targetOf = (known: Known, object: string, key: string) =>
-  relationOf(known, object, key)?.to ?? "";
+const NOTHING: About = { information: [], relations: [] };
+
+/** What a relation leads to. Relations cannot be followed any further. */
+export const targetOf = (about: About, key: string): About => ({
+  ...NOTHING,
+  information: relationOf(about, key)?.information ?? [],
+});
+
+/** For whoever does not know the type of record: the same key means the same almost everywhere. */
+export const anyOf = ({ types }: Known): About => ({
+  information: types.flatMap(({ information }) => information),
+  relations: types.flatMap(({ relations }) => relations),
+});
 
 /** Those that take no value. */
 export const isAlone = (is: GuardComparison) => ["me", "empty", "filled"].includes(is);
@@ -89,22 +112,22 @@ export function fieldDraft({ key, comparisons, kind }: GuardInformation): FieldD
   };
 }
 
-export function newField(known: Known, object: string): Draft {
-  const information = typeOf(known, object)!.information.find(({ archived }) => !archived)!;
+export function newField(about: About): Draft {
+  const information = about.information.find(({ archived }) => !archived)!;
   return { id: newId(), ...fieldDraft(information) };
 }
 
-export const newGroup = (known: Known, object: string): Draft => ({
+export const newGroup = (about: About): Draft => ({
   id: newId(),
   type: "group",
   matching: "any",
-  conditions: [newField(known, object)],
+  conditions: [newField(about)],
 });
 
-export const newRelated = (known: Known, object: string): Draft => ({
+export const newRelated = (about: About): Draft => ({
   id: newId(),
   type: "related",
-  relation: typeOf(known, object)!.relations[0]!.key,
+  relation: about.relations[0]!.key,
   quantity: "some",
   least: "2",
   matching: "all",
@@ -145,23 +168,23 @@ function conditionDraft(condition: GuardCondition): Draft {
 }
 
 /** What to send. A value that is missing or means nothing is left out: the server tells where. */
-export function groupOf(known: Known, object: string, draft: GroupDraft): GuardGroup {
+export function groupOf(about: About, draft: GroupDraft): GuardGroup {
   return {
     matching: draft.matching,
-    conditions: draft.conditions.map((condition) => conditionOf(known, object, condition)),
+    conditions: draft.conditions.map((condition) => conditionOf(about, condition)),
   };
 }
 
-function conditionOf(known: Known, object: string, draft: Draft): GuardCondition {
+function conditionOf(about: About, draft: Draft): GuardCondition {
   switch (draft.type) {
     case "field": {
       const { type, field, is, other } = draft;
       if (other !== null) return { type, field, is, other };
-      const value = valueOf(informationOf(known, object, field), draft);
+      const value = valueOf(informationOf(about, field), draft);
       return { type, field, is, ...(value !== undefined && { value }) };
     }
     case "group":
-      return { type: "group", ...groupOf(known, object, draft) };
+      return { type: "group", ...groupOf(about, draft) };
     case "related": {
       const { type, relation, quantity, least } = draft;
       const count = readNumber(least);
@@ -170,7 +193,7 @@ function conditionOf(known: Known, object: string, draft: Draft): GuardCondition
         relation,
         quantity,
         ...(quantity === "at_least" && Number.isInteger(count) && { least: count! }),
-        ...groupOf(known, targetOf(known, object, relation), draft),
+        ...groupOf(targetOf(about, relation), draft),
       };
     }
   }
@@ -212,22 +235,22 @@ function isWhole(condition: GuardCondition): boolean {
 }
 
 /** « Statut est Client et (Secteur est dans Commerce ou Effectif est supérieur à 50) ». */
-export function sentence(known: Known, object: string, group: GuardGroup): string {
+export function sentence(known: Known, about: About, group: GuardGroup): string {
   const word = group.matching === "all" ? t.guards.and : t.guards.or;
   return group.conditions
     .map((condition) => {
-      const text = phrase(known, object, condition);
+      const text = phrase(known, about, condition);
       return condition.type === "group" ? `(${text})` : text;
     })
     .join(` ${word} `);
 }
 
-export function phrase(known: Known, object: string, condition: GuardCondition): string {
+export function phrase(known: Known, about: About, condition: GuardCondition): string {
   const texts = t.guards;
   switch (condition.type) {
     case "field": {
       const { field, is, value, other } = condition;
-      const information = informationOf(known, object, field);
+      const information = informationOf(about, field);
       const name = information ? named(information.labels) : field;
       const start = `${name} ${texts.comparisons[is]}`;
       if (other !== undefined) {
@@ -243,13 +266,13 @@ export function phrase(known: Known, object: string, condition: GuardCondition):
       return `${start} ${all.join(is === "between" ? ` ${texts.and} ` : ", ")}`;
     }
     case "group":
-      return sentence(known, object, condition);
+      return sentence(known, about, condition);
     case "related": {
-      const relation = relationOf(known, object, condition.relation);
+      const relation = relationOf(about, condition.relation);
       const name = relation ? named(relation.labels) : condition.relation;
       const start = texts.has[condition.quantity](name, number(condition.least ?? 0));
       if (condition.conditions.length === 0) return start;
-      return `${start} (${sentence(known, relation?.to ?? "", condition)})`;
+      return `${start} (${sentence(known, targetOf(about, condition.relation), condition)})`;
     }
   }
 }
@@ -260,6 +283,10 @@ function valueText(known: Known, information: GuardInformation | undefined, valu
   const text = String(value);
   if (information?.kind === "date") return calendarDate(text);
   if (information?.kind === "text") return t.guards.quoted(text);
+  if (information?.kind === "country") {
+    const country = known.countries.find(({ iso2 }) => iso2 === text);
+    return country ? named(country.names) : text;
+  }
   const choice = information?.choices.find(({ key }) => key === text);
   if (choice) return named(choice.labels);
   const values = known.lists.find(({ key }) => key === information?.list)?.values ?? [];

@@ -3,4 +3,4 @@
 /**
  * Without a value, a record meets none of them but `Empty`.
  */
-export type GuardComparison = "is" | "is_not" | "contains" | "above" | "below" | "between" | "one_of" | "within" | "me" | "empty" | "filled";
+export type GuardComparison = "is" | "is_not" | "contains" | "not_contains" | "above" | "below" | "between" | "one_of" | "within" | "me" | "empty" | "filled";

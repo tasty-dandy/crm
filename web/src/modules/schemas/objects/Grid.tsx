@@ -7,6 +7,7 @@ import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { SettingsLockText } from "../../../core/SettingsLock.tsx";
 import { useTenant } from "../../../core/tenant.ts";
+import { Uses } from "../../../core/Uses.tsx";
 import { culture, t } from "../../../i18n/index.ts";
 import { problemOf } from "../../../i18n/messages.ts";
 import { capital, languageName } from "../../../i18n/words.ts";
@@ -177,6 +178,7 @@ export function Deletion({
   error,
   busy,
   onConfirm,
+  onArchive,
   onClose,
 }: {
   name: string;
@@ -186,8 +188,28 @@ export function Deletion({
   error: unknown;
   busy: boolean;
   onConfirm: () => void;
+  /** What can be done instead, when other settings rely on it. */
+  onArchive?: () => void;
   onClose: () => void;
 }) {
+  const reason = error instanceof ApiError ? error.reason : null;
+  if (reason?.reason === "setting_used") {
+    return (
+      <Dialog title={t.guards.kept(name)} onClose={onClose}>
+        <p>{t.guards.reliedOn}</p>
+        <Uses uses={reason.used_by} />
+        {onArchive && <p className="muted">{t.guards.archiveInstead}</p>}
+        <div className="row">
+          {onArchive && (
+            <Button primary busy={busy} onClick={onArchive}>
+              {t.common.archive}
+            </Button>
+          )}
+          <Button onClick={onClose}>{t.common.close}</Button>
+        </div>
+      </Dialog>
+    );
+  }
   return (
     <Dialog title={t.common.deleting(name)} onClose={onClose}>
       <p>

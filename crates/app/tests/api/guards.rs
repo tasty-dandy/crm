@@ -426,6 +426,10 @@ async fn both_evaluations_agree(pool: PgPool) {
                          "new_list": { "labels": { "fr": "Origines" } } });
     client.ok("POST", &path, origin).await;
     fill(&client, "origines", &["Salon", "Web"]).await;
+    let colors = json!({ "key": "colors", "labels": { "fr": "Couleurs" }, "type": "list",
+                         "multiple": true, "new_list": { "labels": { "fr": "Couleurs" } } });
+    client.ok("POST", &path, colors).await;
+    fill(&client, "couleurs", &["Rouge", "Bleu"]).await;
     let trade = json!({ "labels": { "fr": "Commerce" } });
     let trade = client.ok("POST", "/accounts/industries", trade).await;
     let food = json!({ "labels": { "fr": "Restauration" }, "parent_id": trade[0]["id"] });
@@ -437,11 +441,11 @@ async fn both_evaluations_agree(pool: PgPool) {
                 "website": "https://quai.example",
                 "extended": { "note": "Été à la MER", "size": 50, "since": "2024-02-29",
                               "vip": true, "tags": ["Été", "Bar"], "years": [2024, 2026],
-                              "origin": "salon" } }),
+                              "origin": "salon", "colors": ["rouge", "bleu"] } }),
         json!({ "name": "Garage des Dunes", "status": "prospect", "industry": "commerce",
                 "extended": { "note": "ete a la  mer", "size": 50.5, "since": "2024-03-01",
                               "vip": false, "tags": ["Garage"], "years": [2020],
-                              "origin": "web" } }),
+                              "origin": "web", "colors": ["bleu"] } }),
         json!({ "name": "Vide", "status": "inactive", "extended": {} }),
     ] {
         let name = account["name"].as_str().unwrap().to_owned();
@@ -507,7 +511,20 @@ async fn both_evaluations_agree(pool: PgPool) {
         ("industry", "is", json!("commerce"), &[dunes]),
         ("industry", "within", json!("commerce"), &[quai, dunes]),
         ("industry", "within", json!("restauration"), &[quai]),
+        ("industry", "is_not", json!("commerce"), &[quai]),
+        (
+            "industry",
+            "one_of",
+            json!(["commerce", "restauration"]),
+            &[quai, dunes],
+        ),
+        ("industry", "filled", nothing.clone(), &[quai, dunes]),
         ("industry", "empty", nothing.clone(), &[vide]),
+        ("extended.colors", "contains", json!("bleu"), &[quai, dunes]),
+        ("extended.colors", "contains", json!("rouge"), &[quai]),
+        ("extended.colors", "not_contains", json!("rouge"), &[dunes]),
+        ("extended.colors", "empty", nothing.clone(), &[vide]),
+        ("extended.colors", "filled", nothing.clone(), &[quai, dunes]),
         // With several values, one is enough.
         ("extended.tags", "is", json!("ete"), &[quai]),
         ("extended.tags", "is_not", json!("ete"), &[dunes]),
@@ -617,6 +634,117 @@ async fn related_records_count(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn linked_tables_are_reached_too(pool: PgPool) {
+    let client = with_sites(&pool).await;
+    let mut accounts = Vec::new();
+    for (name, addresses) in [
+        ("Aucune", vec![]),
+        ("Nantes", vec![("billing", "Nantes", "FR")]),
+        // One is in France, the other is where goods go.
+        (
+            "Deux",
+            vec![("billing", "Lyon", "FR"), ("shipping", "Gent", "BE")],
+        ),
+    ] {
+        let id = client.create(name, None).await;
+        for (kind, city, country) in addresses {
+            let address = json!({ "kind": kind, "line1": "1 rue", "city": city,
+                                  "country": country });
+            let path = format!("/accounts/{id}/addresses");
+            client.ok("POST", &path, address).await;
+        }
+        let path = format!("/accounts/{id}");
+        accounts.push((name.to_owned(), client.ok("GET", &path, Value::Null).await));
+    }
+    let france = is("country", "is", json!("FR"));
+    let shipping = is("kind", "is", json!("shipping"));
+    for (quantity, inside, met) in [
+        ("some", all(json!([])), &["Nantes", "Deux"][..]),
+        ("none", all(json!([])), &["Aucune"]),
+        ("at_least", all(json!([])), &["Deux"]),
+        ("some", all(json!([france])), &["Nantes", "Deux"]),
+        ("some", all(json!([france, shipping])), &[]),
+        ("some", any(json!([france, shipping])), &["Nantes", "Deux"]),
+        ("at_least", any(json!([france, shipping])), &["Deux"]),
+        (
+            "some",
+            all(json!([is("city", "contains", json!("GEN"))])),
+            &["Deux"],
+        ),
+    ] {
+        let definition = all(json!([related("addresses", quantity, inside)]));
+        agrees(&client, &accounts, definition, met).await;
+    }
+    // While they are typed, before any is saved.
+    let definition = all(json!([related("addresses", "some", all(json!([france])))]));
+    client
+        .ok("POST", GUARDS, guard("En France", definition))
+        .await;
+    let met = async |draft: Value| {
+        let ask = json!({ "guard": "en_france", "object": "account", "draft": draft });
+        client.ok("POST", "/sites/met", ask).await
+    };
+    let nantes = &accounts[1].1["id"];
+    assert_eq!(
+        met(json!({ "addresses": [{ "country": "FR" }] })).await,
+        true
+    );
+    assert_eq!(
+        met(json!({ "addresses": [{ "country": 3 }, "x"] })).await,
+        false
+    );
+    assert_eq!(met(json!({ "id": nantes, "addresses": [] })).await, false);
+    assert_eq!(met(json!({ "id": nantes })).await, true);
+    let nowhere = all(json!([related(
+        "addresses",
+        "some",
+        all(json!([is("country", "is", json!("ZZ"))]))
+    )]));
+    let answer = client
+        .send("POST", GUARDS, guard("Nulle part", nowhere))
+        .await;
+    assert_eq!(why(&answer).2, "unknown_list_value");
+}
+
+/// A list that takes several values from now on, or no longer, means the same.
+#[sqlx::test(migrations = false)]
+async fn a_guard_follows_the_answers_of_a_list(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let path = format!(
+        "/schemas/{}/fields",
+        schema(&client).await.as_str().unwrap()
+    );
+    let origin = json!({ "key": "origin", "labels": { "fr": "Origine" }, "type": "list",
+                         "new_list": { "labels": { "fr": "Origines" } } });
+    let origin = client.ok("POST", &path, origin).await;
+    fill(&client, "origines", &["Salon", "Web"]).await;
+    let account = json!({ "name": "Quai", "status": "customer",
+                          "extended": { "origin": "salon" } });
+    client.ok("POST", "/accounts", account).await;
+    let definition = all(json!([is("extended.origin", "is", json!("salon"))]));
+    client
+        .ok("POST", GUARDS, guard("Du salon", definition.clone()))
+        .await;
+    for multiple in [true, false] {
+        let change = json!({ "labels": { "fr": "Origine" }, "multiple": multiple,
+                             "required": false, "position": 0 });
+        let path = format!("{path}/{}", id(&origin));
+        client.ok("PUT", &path, change).await;
+        let list = client.ok("GET", "/accounts?guard=du_salon", Value::Null);
+        assert_eq!(list.await["total"], 1);
+        let guards = client.ok("GET", GUARDS, Value::Null).await;
+        assert_eq!(guards[0]["problem"], Value::Null);
+        let path = format!("{GUARDS}/{}", id(&guards[0]));
+        let same = json!({ "labels": { "fr": "Du salon" }, "definition": guards[0]["definition"] });
+        let saved = client.ok("PUT", &path, same).await;
+        let expected = if multiple { "contains" } else { "is" };
+        assert_eq!(saved["definition"]["conditions"][0]["is"], expected);
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn contacts_of_an_account(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
@@ -638,7 +766,8 @@ async fn contacts_of_an_account(pool: PgPool) {
         (&dunes, false, json!([])),
     ] {
         let contact = json!({ "contact": { "last_name": "Riou", "extended": { "main": main } },
-                              "emails": emails, "account": { "account_id": account } });
+                              "emails": emails,
+                              "account": { "account_id": account, "job_title": main.then_some("Gérante") } });
         people.push(client.ok("POST", "/contacts", contact).await);
     }
     let main = is("extended.main", "is", json!(true));
@@ -651,6 +780,10 @@ async fn contacts_of_an_account(pool: PgPool) {
     assert_eq!(met("some", all(json!([main, email]))).await, 0);
     assert_eq!(met("some", any(json!([main, email]))).await, 1);
     assert_eq!(met("none", all(json!([]))).await, 0);
+    // What they do in this account is told by the link.
+    let manager = is("link.job_title", "is", json!("gerante"));
+    assert_eq!(met("some", all(json!([manager, main]))).await, 1);
+    assert_eq!(met("some", all(json!([manager, email]))).await, 0);
     let path = format!("/contacts/{}/archive", id(&people[2]));
     client.ok("POST", &path, Value::Null).await;
     assert_eq!(met("none", all(json!([]))).await, 1);
@@ -772,7 +905,7 @@ async fn what_means_nothing_is_refused(pool: PgPool) {
         (
             all(json!([is("name", "is", Value::Null)])),
             format!("{first}.value"),
-            "unsuited_value",
+            "value_needed",
         ),
         (
             all(json!([is("name", "filled", json!("x"))])),
@@ -1089,4 +1222,10 @@ async fn guards_go_to_production_with_the_settings(pool: PgPool) {
         .ok("GET", "/accounts?guard=grand_compte", Value::Null)
         .await;
     assert_eq!(list["total"], 1);
+    // A copy made since has it.
+    let copy = norelia.copy(norelia.input("Essais")).await;
+    let essais = norelia.within(&copy);
+    assert_eq!(essais.ok("GET", GUARDS, Value::Null).await, json!([made]));
+    let list = essais.ok("GET", "/accounts?guard=grand_compte", Value::Null);
+    assert_eq!(list.await["total"], 1);
 }

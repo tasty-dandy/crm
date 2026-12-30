@@ -7,10 +7,13 @@ import { useState } from "react";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
+import { sortedByName } from "../../core/countryList.ts";
+import type { GuardOutcome } from "../../api/types/GuardOutcome.ts";
 import { Button, Dialog } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { keyOptions } from "../schemas/valueTree.ts";
 import {
+  type About,
   alike,
   canCompare,
   type Draft,
@@ -25,8 +28,8 @@ import {
   newGroup,
   newRelated,
   type RelatedDraft,
+  relationOf,
   targetOf,
-  typeOf,
 } from "./definition.ts";
 
 /** What every level needs. */
@@ -37,6 +40,8 @@ interface Context {
   readOnly: boolean;
   /** Last answer of the server, shown next to what is to blame. */
   error: unknown;
+  /** Type of record, such as « compte ». */
+  one: string;
 }
 
 interface Option {
@@ -99,58 +104,69 @@ function MatchingPick(props: {
 
 /** A group of conditions, and what can be added to it. */
 export function Group({
-  object,
+  about,
   draft,
   onChange,
   path,
+  outcome,
   level = 1,
   onRemove,
   ...context
 }: Context & {
-  object: string;
+  about: About;
   draft: GroupDraft;
   onChange: (draft: GroupDraft) => void;
   /** Where it is, in the words of the server. */
   path: string;
+  /** On the record that it is tried on. */
+  outcome?: GuardOutcome | undefined;
   level?: number;
   onRemove?: () => void;
 }) {
-  const { known, readOnly, error } = context;
-  const type = typeOf(known, object);
+  const { readOnly, error } = context;
   const texts = t.guards;
   const add = (condition: Draft) =>
     onChange({ ...draft, conditions: [...draft.conditions, condition] });
   return (
     <fieldset className="guard-group">
       <legend className="visually-hidden">{texts.group}</legend>
-      <Line onRemove={readOnly ? undefined : onRemove} name={texts.group}>
-        <MatchingPick
-          value={draft.matching}
-          onChange={(matching) => onChange({ ...draft, matching })}
-          readOnly={readOnly}
-        />
-      </Line>
+      {level === 1 && draft.conditions.length === 0 ? (
+        <p className="muted">{texts.when}</p>
+      ) : (
+        <Line
+          onRemove={readOnly ? undefined : onRemove}
+          name={texts.group}
+          met={level > 1 ? outcome?.met : undefined}
+        >
+          <MatchingPick
+            value={draft.matching}
+            onChange={(matching) => onChange({ ...draft, matching })}
+            readOnly={readOnly}
+          />
+        </Line>
+      )}
       <Problem error={error} path={path} />
       <List
         {...context}
-        object={object}
+        about={about}
         conditions={draft.conditions}
+        outcomes={outcome?.conditions}
         onChange={(conditions) => onChange({ ...draft, conditions })}
         path={path}
         level={level}
       />
-      {!readOnly && type && (
+      {!readOnly && (
         <div className="row">
-          <Button onClick={() => add(newField(known, object))}>
-            <Icon name="plus" /> {texts.addField}
+          <Button onClick={() => add(newField(about))}>
+            <Icon name="plus" /> {texts.addInside(context.one)}
           </Button>
-          {type.relations.length > 0 && (
-            <Button onClick={() => add(newRelated(known, object))}>
+          {about.relations.length > 0 && (
+            <Button onClick={() => add(newRelated(about))}>
               <Icon name="plus" /> {texts.addRelated}
             </Button>
           )}
           {level < MAX_LEVELS && (
-            <Button onClick={() => add(newGroup(known, object))}>
+            <Button onClick={() => add(newGroup(about))}>
               <Icon name="plus" /> {texts.addGroup}
             </Button>
           )}
@@ -161,15 +177,17 @@ export function Group({
 }
 
 function List({
-  object,
+  about,
   conditions,
+  outcomes,
   onChange,
   path,
   level,
   ...context
 }: Context & {
-  object: string;
+  about: About;
   conditions: Draft[];
+  outcomes?: GuardOutcome[] | undefined;
   onChange: (conditions: Draft[]) => void;
   path: string;
   level: number;
@@ -180,8 +198,9 @@ function List({
       {conditions.map((condition, index) => {
         const props = {
           ...context,
-          object,
+          about,
           path: `${path}.conditions[${index}]`,
+          outcome: outcomes?.[index],
           onRemove: () => onChange(conditions.filter((other) => other !== condition)),
         };
         const replace = (changed: FieldDraft | GroupDraft | RelatedDraft) =>
@@ -210,18 +229,33 @@ function List({
 function Line({
   children,
   name,
+  met,
   onRemove,
 }: {
   children: ReactNode;
   name: string;
+  /** By the record that it is tried on, if there is one. */
+  met?: boolean | undefined;
   onRemove: (() => void) | undefined;
 }) {
   return (
     <div className="guard-line">
+      {met !== undefined && (
+        <span className={met ? "guard-mark met" : "guard-mark"}>
+          {met ? <Icon name="check" size={16} /> : <span aria-hidden="true">✕</span>}
+          <span className="visually-hidden">{met ? t.guards.met : t.guards.notMet}</span>
+        </span>
+      )}
       {children}
       {onRemove && (
-        <button type="button" className="link" onClick={onRemove} aria-label={t.common.removeThis(name)}>
-          {t.common.remove}
+        <button
+          type="button"
+          className="guard-remove"
+          onClick={onRemove}
+          aria-label={t.common.removeThis(name)}
+          title={t.common.remove}
+        >
+          ×
         </button>
       )}
     </div>
@@ -240,20 +274,22 @@ function Problem({ error, path, parts = [] }: { error: unknown; path: string; pa
 }
 
 interface ConditionProps<Of> extends Context {
-  object: string;
+  about: About;
   draft: Of;
   onChange: (draft: Of) => void;
   path: string;
+  outcome: GuardOutcome | undefined;
   onRemove: () => void;
 }
 
 const FROM_OTHER = "other";
 
 function Field({
-  object,
+  about,
   draft,
   onChange,
   path,
+  outcome,
   onRemove,
   known,
   other,
@@ -261,16 +297,19 @@ function Field({
   error,
 }: ConditionProps<FieldDraft>) {
   const texts = t.guards;
-  const information = informationOf(known, object, draft.field);
-  const all = typeOf(known, object)?.information ?? [];
+  const information = informationOf(about, draft.field);
   // One put away stays on the guards that have it.
-  const offered = all.filter(({ archived, key }) => !archived || key === draft.field);
+  const offered = about.information.filter(({ archived, key }) => !archived || key === draft.field);
   const theirs = other && information ? alike(known, other, information) : [];
+  const comparisons = information?.comparisons ?? [];
+  // One that a list had before it could have several values, or a single one.
+  const kept = comparisons.includes(draft.is) ? [] : [draft.is];
   return (
     <>
       <Line
         onRemove={readOnly ? undefined : onRemove}
         name={information ? named(information.labels) : draft.field}
+        met={outcome?.met}
       >
         <Pick
           label={texts.information}
@@ -280,13 +319,13 @@ function Field({
             ...(information ? [] : [{ value: draft.field, label: draft.field }]),
             ...offered.map(({ key, labels }) => ({ value: key, label: named(labels) })),
           ]}
-          onChange={(key) => onChange(fieldDraft(informationOf(known, object, key)!))}
+          onChange={(key) => onChange(fieldDraft(informationOf(about, key)!))}
         />
         <Pick
           label={texts.comparison}
           value={draft.is}
           readOnly={readOnly}
-          options={(information?.comparisons ?? [draft.is]).map((is) => ({
+          options={[...kept, ...comparisons].map((is) => ({
             value: is,
             label: texts.comparisons[is],
           }))}
@@ -346,6 +385,11 @@ function optionsOf(known: Known, information: GuardInformation, current?: string
       ];
     case "choice":
       return information.choices.map(({ key, labels }) => ({ value: key, label: named(labels) }));
+    case "country":
+      return sortedByName(known.countries).map(({ iso2, names }) => ({
+        value: iso2,
+        label: named(names),
+      }));
     case "list":
     case "tree": {
       const list = known.lists.find(({ key }) => key === information.list);
@@ -450,25 +494,25 @@ function Value({
 
 /** Records that a relation leads to, and what one of them has to be. */
 function Related({
-  object,
+  about,
   draft,
   onChange,
   path,
+  outcome,
   onRemove,
   ...context
 }: ConditionProps<RelatedDraft>) {
-  const { known, readOnly, error } = context;
+  const { readOnly, error } = context;
   const texts = t.guards;
   const [next, setNext] = useState<string | null>(null);
-  const relations = typeOf(known, object)?.relations ?? [];
-  const target = targetOf(known, object, draft.relation);
-  const type = typeOf(known, target);
-  const one = type ? named(type.one).toLocaleLowerCase() : "";
+  const relation = relationOf(about, draft.relation);
+  const target = targetOf(about, draft.relation);
+  const one = relation ? named(relation.one).toLocaleLowerCase() : "";
   const change = (relation: string) => onChange({ ...draft, relation, conditions: [] });
   return (
     <fieldset className="guard-related">
       <legend>{texts.related}</legend>
-      <Line onRemove={readOnly ? undefined : onRemove} name={texts.related}>
+      <Line onRemove={readOnly ? undefined : onRemove} name={texts.related} met={outcome?.met}>
         <Pick
           label={texts.quantity}
           value={draft.quantity}
@@ -494,13 +538,18 @@ function Related({
           label={texts.relation}
           value={draft.relation}
           readOnly={readOnly}
-          options={relations.map(({ key, labels }) => ({ value: key, label: named(labels) }))}
+          options={about.relations.map(({ key, labels }) => ({ value: key, label: named(labels) }))}
           // The conditions inside are about something else.
-          onChange={(relation) =>
-            draft.conditions.length > 0 ? setNext(relation) : change(relation)
-          }
+          onChange={(key) => (draft.conditions.length > 0 ? setNext(key) : change(key))}
         />
       </Line>
+      {outcome && outcome.found !== null && (
+        <p className={outcome.met ? "muted" : "error"}>
+          {draft.conditions.length > 0
+            ? texts.foundMatching(outcome.found, outcome.matching ?? 0)
+            : texts.found(outcome.found)}
+        </p>
+      )}
       <Problem error={error} path={path} parts={["relation", "least"]} />
       {draft.conditions.length > 0 && (
         <div className="guard-line">
@@ -514,17 +563,17 @@ function Related({
       )}
       <List
         {...context}
-        object={target}
+        about={target}
         conditions={draft.conditions}
         onChange={(conditions) => onChange({ ...draft, conditions })}
         path={path}
         level={MAX_LEVELS}
       />
-      {!readOnly && type && (
+      {!readOnly && relation && (
         <div className="row">
           <Button
             onClick={() =>
-              onChange({ ...draft, conditions: [...draft.conditions, newField(known, target)] })
+              onChange({ ...draft, conditions: [...draft.conditions, newField(target)] })
             }
           >
             <Icon name="plus" /> {texts.addInside(one)}

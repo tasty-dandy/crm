@@ -23,7 +23,7 @@ export interface Returned {
 export function newGuardPath({ object, other, back, from }: RoundTrip): string {
   const query = new URLSearchParams({ pour: object, retour: back, depuis: from });
   if (other) query.set("autre", other);
-  return `guards/nouveau?${query}`;
+  return `objets/guards/nouveau?${query}`;
 }
 
 /** `null` for someone who comes from the list of guards. */

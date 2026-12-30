@@ -5,7 +5,7 @@ use chrono::{Datelike, NaiveDate};
 use serde_json::Value;
 
 use crate::Reason;
-use crate::information::{Catalogue, Information, Kind};
+use crate::information::{self, Catalogue, Information, Kind};
 use crate::model::{Comparison, Condition, Group, Quantity};
 
 const MAX_LEVELS: usize = 3;
@@ -74,7 +74,9 @@ impl Checker<'_> {
             let path = format!("{path}.conditions[{i}]");
             self.count(&path)?;
             match condition {
-                Condition::Field { .. } => self.field(object, condition, &path)?,
+                Condition::Field { .. } => {
+                    self.field(self.catalogue.all_of(object), condition, &path)?;
+                }
                 Condition::Group { conditions, .. } => {
                     self.group(object, conditions, &path, level + 1)?;
                 }
@@ -85,8 +87,8 @@ impl Checker<'_> {
                     conditions,
                     ..
                 } => {
-                    let to = match self.catalogue.relation(object, relation) {
-                        Ok(relation) => relation.to,
+                    let there = match self.catalogue.link(object, relation) {
+                        Ok(link) => &link.information,
                         Err(reason) => return refuse(format!("{path}.relation"), reason),
                     };
                     let counted = *quantity == Quantity::AtLeast;
@@ -94,20 +96,25 @@ impl Checker<'_> {
                     if least.is_some() != counted || !suited {
                         return refuse(format!("{path}.least"), Reason::UnsuitedValue);
                     }
-                    self.related(to, conditions, &path)?;
+                    self.related(there, conditions, &path)?;
                 }
             }
         }
         Ok(())
     }
 
-    /// Conditions on the record that a relation leads to: its own information.
-    fn related(&mut self, to: &str, conditions: &mut [Condition], path: &str) -> Checked<()> {
+    /// Conditions on what a relation leads to: its own information.
+    fn related(
+        &mut self,
+        there: &[Information],
+        conditions: &mut [Condition],
+        path: &str,
+    ) -> Checked<()> {
         for (i, condition) in conditions.iter_mut().enumerate() {
             let path = format!("{path}.conditions[{i}]");
             self.count(&path)?;
             match condition {
-                Condition::Field { .. } => self.field(to, condition, &path)?,
+                Condition::Field { .. } => self.field(there, condition, &path)?,
                 Condition::Group { .. } => return refuse(path, Reason::GroupInRelation),
                 Condition::Related { .. } => return refuse(path, Reason::ChainedRelations),
             }
@@ -124,7 +131,7 @@ impl Checker<'_> {
         Ok(())
     }
 
-    fn field(&self, object: &str, condition: &mut Condition, path: &str) -> Checked<()> {
+    fn field(&self, all: &[Information], condition: &mut Condition, path: &str) -> Checked<()> {
         let Condition::Field {
             field,
             is,
@@ -134,12 +141,13 @@ impl Checker<'_> {
         else {
             return Ok(());
         };
-        let information = match self.catalogue.information(object, field) {
+        let information = match information::find(all, field) {
             Ok(information) => information,
             Err(reason) => return refuse(format!("{path}.field"), reason),
         };
-        if !information.kind.comparisons().contains(is) {
-            return refuse(format!("{path}.is"), Reason::UnsuitedComparison);
+        match information.suited(*is) {
+            Some(same) => *is = same,
+            None => return refuse(format!("{path}.is"), Reason::UnsuitedComparison),
         }
         let unsuited = |what: &str| refuse(format!("{path}.{what}"), Reason::UnsuitedValue);
         if let Some(key) = other {
@@ -147,7 +155,7 @@ impl Checker<'_> {
             let Some(object) = self.other else {
                 return refuse(path, Reason::NoOtherRecord);
             };
-            let theirs = match self.catalogue.information(object, key) {
+            let theirs = match information::find(self.catalogue.all_of(object), key) {
                 Ok(theirs) => theirs,
                 Err(reason) => return refuse(path, reason),
             };
@@ -169,9 +177,8 @@ impl Checker<'_> {
         }
         match (is, value) {
             (Comparison::Me | Comparison::Empty | Comparison::Filled, None) => Ok(()),
-            (Comparison::Me | Comparison::Empty | Comparison::Filled, Some(_)) | (_, None) => {
-                unsuited("value")
-            }
+            (Comparison::Me | Comparison::Empty | Comparison::Filled, Some(_)) => unsuited("value"),
+            (_, None) => refuse(format!("{path}.value"), Reason::ValueNeeded),
             (Comparison::Between, Some(Value::Array(ends))) if ends.len() == 2 => {
                 for end in ends {
                     self.value(information, end, path)?;
@@ -216,16 +223,8 @@ impl Checker<'_> {
                 }
                 _ => false,
             },
-            (Kind::Choice, Value::String(key)) => {
-                if !choices(information).any(|known| known == key) {
-                    let key = key.clone();
-                    return refuse(path, Reason::UnknownListValue { key });
-                }
-                true
-            }
-            (Kind::List | Kind::Tree, Value::String(key)) => {
-                let list = information.list.as_deref().unwrap_or_default();
-                if !self.catalogue.has_value(list, key) {
+            (Kind::Choice | Kind::Country | Kind::List | Kind::Tree, Value::String(key)) => {
+                if !self.catalogue.has_value(information, key) {
                     let key = key.clone();
                     return refuse(path, Reason::UnknownListValue { key });
                 }

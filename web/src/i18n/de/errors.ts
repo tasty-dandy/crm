@@ -214,6 +214,7 @@ export const reasons: ReasonTexts = {
   unknown_information: ({ key }) => `Die Information „${key}“ existiert nicht.`,
   unknown_relation: ({ key }) => `Die Beziehung „${key}“ existiert nicht.`,
   unsuited_comparison: "Dieser Vergleich passt nicht zu dieser Information.",
+  value_needed: "Wählen Sie einen Wert.",
   unsuited_value: "Wert ausfüllen oder korrigieren.",
   unknown_list_value: ({ key }) => `Der Wert „${key}“ existiert nicht in dieser Liste.`,
   no_other_record: "Dieser Guard vergleicht nicht mit einem anderen Datensatz.",

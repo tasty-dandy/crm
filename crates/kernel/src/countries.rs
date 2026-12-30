@@ -1,7 +1,7 @@
 //! Countries, the cultures of each and their languages. This reference is
 //! common to all tenants and comes with the program.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::Router;
 use axum::extract::State;
@@ -98,6 +98,14 @@ async fn languages(State(db): State<Db>) -> Result<Json<Vec<SpokenLanguage>>> {
         .into_iter()
         .map(|(code, Jsonb(names))| SpokenLanguage { code, names });
     Ok(Json(languages.collect()))
+}
+
+/// ISO codes of all the countries, in two letters.
+pub async fn codes(tx: &TenantTx) -> Result<HashSet<String>> {
+    let codes: Vec<String> = sqlx::query_scalar("SELECT iso2 FROM system.countries")
+        .fetch_all(&tx.system)
+        .await?;
+    Ok(codes.into_iter().collect())
 }
 
 /// Refuses a country that is not in the reference.

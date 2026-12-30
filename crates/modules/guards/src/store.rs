@@ -9,7 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::check::{self, Refused};
-use crate::information::{Catalogue, property_key, read};
+use crate::information::{self, Catalogue, Information, property_key, read};
 use crate::model::{Condition, Group, Guard, GuardDetail, GuardInput, GuardUpdate};
 use crate::query::{Asked, Query};
 use crate::{Filter, GUARD, Reason, Subject, objects};
@@ -192,19 +192,19 @@ async fn check_labels(
 
 /// The guards that rely on a property, or on a value of a list.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, "schema.field" | "list_value") {
+    if !matches!(setting.kind, PROPERTY | "list_value") {
         return Ok(Vec::new());
     }
     let catalogue = Catalogue::load(tx).await?;
     let guards = all(tx).await?.into_iter();
     let relying = guards.filter(|guard| {
-        let relies = |object: &str, condition: &Condition| relies(&catalogue, object, condition, setting);
-        let other = guard.other.as_deref();
-        any(&catalogue, &guard.object, &guard.definition.conditions, &mut |object, condition| {
-            relies(object, condition)
-                || matches!((condition, other), (Condition::Field { other: Some(key), .. }, Some(object))
-                    if is_property(&catalogue, object, key, setting))
-        })
+        let (object, conditions) = (&guard.object, &guard.definition.conditions);
+        let search = Search {
+            catalogue: &catalogue,
+            other: guard.other.as_deref(),
+            setting,
+        };
+        search.any(object, Some(object), catalogue.all_of(object), conditions)
     });
     let usage = |guard: Guard| Usage {
         object: GUARD,
@@ -214,59 +214,71 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     Ok(relying.map(usage).collect())
 }
 
-/// Whether one of the conditions, at any depth, is such, with the type of record
-/// that it is about.
-fn any(
-    catalogue: &Catalogue,
-    object: &str,
-    conditions: &[Condition],
-    such: &mut impl FnMut(&str, &Condition) -> bool,
-) -> bool {
-    conditions.iter().any(|condition| match condition {
-        Condition::Field { .. } => such(object, condition),
-        Condition::Group { conditions, .. } => any(catalogue, object, conditions, such),
-        Condition::Related {
-            relation,
-            conditions,
-            ..
-        } => match catalogue.relation(object, relation) {
-            Ok(relation) => any(catalogue, relation.to, conditions, such),
-            Err(_) => false,
-        },
-    })
+/// Kind of a property among the settings that others use.
+const PROPERTY: &str = "schema.field";
+
+/// Looks for a setting in conditions.
+struct Search<'a> {
+    catalogue: &'a Catalogue,
+    /// Type of the other record.
+    other: Option<&'a str>,
+    setting: &'a Setting<'a>,
 }
 
-fn relies(
-    catalogue: &Catalogue,
-    object: &str,
-    condition: &Condition,
-    setting: &Setting<'_>,
-) -> bool {
-    let Condition::Field { field, value, .. } = condition else {
-        return false;
-    };
-    if setting.kind == "schema.field" {
-        return is_property(catalogue, object, field, setting);
+impl Search<'_> {
+    /// Whether one of the conditions, at any depth, relies on it. `about` is the
+    /// type of record that they are on, if it is one, and `there` what it says.
+    fn any(
+        &self,
+        object: &str,
+        about: Option<&str>,
+        there: &[Information],
+        conditions: &[Condition],
+    ) -> bool {
+        conditions.iter().any(|condition| match condition {
+            Condition::Field {
+                field,
+                value,
+                other,
+                ..
+            } => {
+                let theirs = self.other.zip(other.as_deref());
+                self.is_property(about, field)
+                    || theirs.is_some_and(|(object, key)| self.is_property(Some(object), key))
+                    || self.is_value(there, field, value.as_ref())
+            }
+            Condition::Group { conditions, .. } => self.any(object, about, there, conditions),
+            Condition::Related {
+                relation,
+                conditions,
+                ..
+            } => self.catalogue.link(object, relation).is_ok_and(|link| {
+                let target = self.catalogue.target(object, relation);
+                let about = target.map(|record| record.object.name);
+                self.any(object, about, &link.information, conditions)
+            }),
+        })
     }
-    let Ok(information) = catalogue.information(object, field) else {
-        return false;
-    };
-    information.list.as_deref() == Some(setting.within)
-        && match value {
-            Some(Value::Array(keys)) => keys.iter().any(|key| key == setting.key),
-            Some(key) => key == setting.key,
-            None => false,
-        }
-}
 
-fn is_property(catalogue: &Catalogue, object: &str, key: &str, setting: &Setting<'_>) -> bool {
-    let target = catalogue.record(object).ok().and_then(|record| {
-        let properties = record.object.properties.as_ref()?;
-        Some(properties.target)
-    });
-    setting.kind == "schema.field"
-        && target == Some(setting.within)
-        && property_key(key) == Some(setting.key)
+    fn is_property(&self, object: Option<&str>, key: &str) -> bool {
+        let record = object.and_then(|object| self.catalogue.record(object).ok());
+        let properties = record.and_then(|record| record.object.properties.as_ref());
+        self.setting.kind == PROPERTY
+            && properties.map(|p| p.target) == Some(self.setting.within)
+            && property_key(key) == Some(self.setting.key)
+    }
+
+    fn is_value(&self, there: &[Information], key: &str, value: Option<&Value>) -> bool {
+        let Ok(information) = information::find(there, key) else {
+            return false;
+        };
+        information.list.as_deref() == Some(self.setting.within)
+            && match value {
+                Some(Value::Array(keys)) => keys.iter().any(|key| key == self.setting.key),
+                Some(key) => key == self.setting.key,
+                None => false,
+            }
+    }
 }
 
 /// The guard with this key, for a type of record, and for a use that has this
@@ -340,7 +352,7 @@ pub async fn is_met(
             )
         }
         Subject::Draft(draft) => {
-            let met = query.draft(&guard).map_err(Error::conflict)?;
+            let met = query.draft(&guard, draft).map_err(Error::conflict)?;
             (format!("SELECT {met}"), query.input(other, Some(draft)))
         }
     };

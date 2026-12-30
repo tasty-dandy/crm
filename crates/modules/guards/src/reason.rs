@@ -38,6 +38,8 @@ pub enum Reason {
     },
     /// This comparison does not go with this information.
     UnsuitedComparison,
+    /// Nothing was chosen to compare with.
+    ValueNeeded,
     /// This comparison has no value, or needs one of another kind.
     UnsuitedValue,
     /// Not among those of the list.

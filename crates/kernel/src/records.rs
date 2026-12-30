@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::culture::Names;
 use crate::events::{ListKey, ObjectType, link_of};
-use crate::structure::ObjectTable;
+use crate::structure::{ObjectTable, PartLook};
 use crate::{Module, RegistryError};
 
 /// A way from each record of a type to others.
@@ -46,8 +46,9 @@ pub struct RecordType {
     pub object: &'static ObjectType,
     /// Its fields, and the permission to see it.
     pub table: &'static ObjectTable,
-    /// Its columns that hold the key of a value of a list, with this list.
-    pub lists: Vec<(&'static str, &'static str)>,
+    /// The columns of its table, and of those linked to it, that hold the key of
+    /// a value of a list: the table, the column and the list.
+    pub lists: Vec<(&'static str, &'static str, &'static str)>,
     /// Those that start from it, whichever modules tell them.
     pub relations: Vec<&'static Relation>,
 }
@@ -69,8 +70,11 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
                 records.push(RecordType {
                     object,
                     table,
-                    lists: (object.links.iter())
-                        .filter_map(|&(column, to)| Some((column, list_of(to)?)))
+                    lists: (object.parts.iter())
+                        .map(|part| (part.table, part.links))
+                        .chain([(object.table, object.links)])
+                        .flat_map(|(table, links)| links.iter().map(move |link| (table, link)))
+                        .filter_map(|(table, &(column, to))| Some((table, column, list_of(to)?)))
                         .collect(),
                     relations: Vec::new(),
                 });
@@ -102,8 +106,12 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
             if !holds {
                 return Err(refused("goes through something that its module lacks"));
             }
+            // Linked tables are reached under their own name.
+            let mut parts = records[from].table.parts.iter();
+            let part = parts
+                .any(|part| part.field == relation.key && matches!(part.look, PartLook::Table(_)));
             let known = &mut records[from].relations;
-            if known.iter().any(|other| other.key == relation.key) {
+            if part || known.iter().any(|other| other.key == relation.key) {
                 return Err(refused("is told twice"));
             }
             known.push(relation);

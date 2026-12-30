@@ -597,6 +597,12 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate(undefined)}
+          {...(!archived && {
+            onArchive: () => {
+              setDeleting(false);
+              setArchived.mutate("archive");
+            },
+          })}
           onClose={() => setDeleting(false)}
         >
           {t.objects.valueUnused}

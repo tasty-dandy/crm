@@ -5,8 +5,10 @@ import type { GuardGroup } from "../../api/types/GuardGroup.ts";
 import type { GuardOutcome } from "../../api/types/GuardOutcome.ts";
 import type { GuardRecord } from "../../api/types/GuardRecord.ts";
 import type { GuardRecordType } from "../../api/types/GuardRecordType.ts";
+import { useMemo } from "react";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
+import { useCountries } from "../../core/countries.ts";
 import { useLists } from "../schemas/queries.ts";
 
 export function useGuards() {
@@ -17,21 +19,25 @@ export function useGuards() {
   });
 }
 
-/** The types of record, with what conditions can be about, and the lists of values. */
+/** The types of record, with what conditions can be about, and their values. */
 export function useKnown() {
   const { tenant, api } = useTenant();
   const lists = useLists();
+  const countries = useCountries();
   // With the properties: it is read again when one changes.
   const types = useQuery({
     queryKey: [tenant.id, "schemas", "guards"],
     queryFn: () => api<GuardRecordType[]>("GET", "/guards/objects"),
   });
-  const failed = [types, lists].find(({ error }) => error);
-  return {
-    data: types.data && lists.data && { types: types.data, lists: lists.data },
-    error: failed?.error ?? null,
-    refetch: () => void failed?.refetch(),
-  };
+  const failed = [types, lists, countries].find(({ error }) => error);
+  const data = useMemo(
+    () =>
+      types.data && lists.data && countries.data
+        ? { types: types.data, lists: lists.data, countries: countries.data }
+        : undefined,
+    [types.data, lists.data, countries.data],
+  );
+  return { data, error: failed?.error ?? null, refetch: () => void failed?.refetch() };
 }
 
 /** Conditions that may not be saved yet. */
@@ -58,12 +64,13 @@ export function useCount(asked: Asked | null) {
 }
 
 /** Whether a record meets some conditions, one by one. */
-export function useOutcome(asked: Asked, record: string) {
+export function useOutcome(asked: Asked | null, record: string | null) {
   const { tenant, api } = useTenant();
-  const query = queryOf(asked, { record });
+  const query = asked && record && queryOf(asked, { record });
   return useQuery({
     queryKey: [tenant.id, "guards", "try", query],
     queryFn: () => api<GuardOutcome>("GET", `/guards/try?${query}`),
+    enabled: Boolean(query),
     staleTime: 0,
   });
 }

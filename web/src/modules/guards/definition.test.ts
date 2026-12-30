@@ -4,6 +4,8 @@ import type { GuardInformation } from "../../api/types/GuardInformation.ts";
 import { load } from "../../i18n/index.ts";
 import {
   alike,
+  anyOf,
+  NOTHING_KNOWN,
   draftOf,
   groupOf,
   isComplete,
@@ -48,7 +50,22 @@ const known: Known = {
         information("extended.since", "Depuis", "date"),
         information("extended.vip", "VIP", "boolean"),
       ],
-      relations: [{ key: "contacts", labels: { fr: "Contacts" }, to: "contact", many: true }],
+      relations: [
+        {
+          key: "contacts",
+          labels: { fr: "Contacts" },
+          one: { fr: "Contact" },
+          many: true,
+          information: [information("last_name", "Nom de famille", "text")],
+        },
+        {
+          key: "addresses",
+          labels: { fr: "Adresses" },
+          one: { fr: "Adresse" },
+          many: true,
+          information: [information("country", "Pays", "country")],
+        },
+      ],
     },
     {
       object: "contact",
@@ -59,6 +76,7 @@ const known: Known = {
       relations: [],
     },
   ],
+  countries: [{ iso2: "FR", iso3: "FRA", names: { fr: "France" }, cultures: [], has_holidays: true }],
   lists: [
     {
       key: "accounts.industries",
@@ -73,6 +91,8 @@ const known: Known = {
     },
   ],
 };
+
+const account = known.types[0]!;
 
 const definition: GuardGroup = {
   matching: "all",
@@ -98,30 +118,42 @@ const definition: GuardGroup = {
 };
 
 test("what is opened and not changed is the same", () => {
-  expect(JSON.stringify(groupOf(known, "account", draftOf(definition)))).toBe(
+  expect(JSON.stringify(groupOf(account, draftOf(definition)))).toBe(
     JSON.stringify(definition),
   );
   expect(isComplete(definition)).toBe(true);
 });
 
 test("conditions are told in words", async () => {
-  expect(sentence(known, "account", definition)).toBe(
-    "Statut est Client et (Secteur est dans Commerce › Restauration ou Effectif est entre 1,5 et 1\u202f000) et a au moins 3 : Contacts (Nom est rempli)",
+  expect(sentence(known, account, definition)).toBe(
+    "Statut est Client et (Secteur est dans Commerce › Restauration ou Effectif est entre 1,5 et 1\u202f000) et a au moins 3 : Contacts (Nom de famille est rempli)",
   );
   await load("en-GB", "fr-FR");
   const customer: GuardGroup = { matching: "all", conditions: [definition.conditions[0]!] };
-  expect(sentence(known, "account", customer)).toBe("Statut is Customer");
+  expect(sentence(known, account, customer)).toBe("Statut is Customer");
 });
 
-test("what the journal does not know is told by its key", () => {
-  expect(sentence({ types: [], lists: [] }, "", definition)).toContain("status est customer");
+test("a linked table is told like an object", () => {
+  const france: GuardGroup = {
+    matching: "all",
+    conditions: [{ type: "field", field: "country", is: "is", value: "FR" }],
+  };
+  const related = { type: "related", relation: "addresses", quantity: "some", ...france } as const;
+  expect(sentence(known, account, { matching: "all", conditions: [related] })).toBe(
+    "a au moins un : Adresses (Pays est France)",
+  );
+});
+
+test("the journal does not know the type of record", () => {
+  expect(sentence(known, anyOf(known), definition)).toContain("Statut est Client");
+  expect(sentence(NOTHING_KNOWN, anyOf(NOTHING_KNOWN), definition)).toContain("status est customer");
 });
 
 test("a value that is missing or means nothing is not sent", () => {
-  const start = newField(known, "account");
+  const start = newField(account);
   const size = { ...start, type: "field", field: "extended.size", other: null } as const;
   const sent = (is: "is" | "between" | "one_of", values: string[]) =>
-    groupOf(known, "account", { matching: "all", conditions: [{ ...size, is, values }] });
+    groupOf(account, { matching: "all", conditions: [{ ...size, is, values }] });
   expect(sent("is", ["12,5"]).conditions[0]).toMatchObject({ value: 12.5 });
   for (const [is, values] of [
     ["is", []],
@@ -136,8 +168,8 @@ test("a value that is missing or means nothing is not sent", () => {
 });
 
 test("a related object is enough by itself, but not a group", () => {
-  const related = newRelated(known, "account");
-  const group = groupOf(known, "account", { matching: "all", conditions: [related] });
+  const related = newRelated(account);
+  const group = groupOf(account, { matching: "all", conditions: [related] });
   expect(group.conditions[0]).toEqual({
     type: "related",
     relation: "contacts",

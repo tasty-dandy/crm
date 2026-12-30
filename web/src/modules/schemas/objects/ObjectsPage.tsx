@@ -35,7 +35,7 @@ import { TableGrid } from "./TableGrid.tsx";
 import "./objects.css";
 
 /** Loads what every page here needs. */
-function useData() {
+export function useData() {
   const structure = useStructure();
   const schemas = useSchemas();
   const lists = useLists();
@@ -60,7 +60,7 @@ function useData() {
   };
 }
 
-const objectsOf = ({ tables }: Structure) => tables.filter(({ kind }) => kind === "object");
+export const objectsOf = ({ tables }: Structure) => tables.filter(({ kind }) => kind === "object");
 
 /** The objects of the CRM, what they are made of, and what can be changed there. */
 export function ObjectsPage() {
@@ -156,8 +156,19 @@ function titleOf({ main, tables }: Scope) {
     : t.objects.diagramOf(ownName(main.one));
 }
 
-/** What can be opened. `shown`: the table in the grid. */
-function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undefined }) {
+/**
+ * What can be opened. `shown`: the table in the grid. `guards`: they are shown instead of an
+ * object.
+ */
+export function Choices({
+  scope,
+  shown,
+  guards = false,
+}: {
+  scope: Scope;
+  shown?: StructureTable | undefined;
+  guards?: boolean;
+}) {
   const { tenant, production, path } = useTenant();
   const navigate = useNavigate();
   const { structure, main } = scope;
@@ -189,12 +200,21 @@ function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undef
               <li key={key}>
                 <Link
                   to={path(pathTo(object))}
-                  aria-current={!list && object === main.object ? "true" : undefined}
+                  aria-current={!guards && !list && object === main.object ? "true" : undefined}
                 >
                   {capital(ownName(one))}
                 </Link>
               </li>
             ))}
+        </ul>
+      </nav>
+      <nav aria-label={t.guards.title} className="objects-lists">
+        <ul>
+          <li>
+            <Link to={path("objets/guards")} aria-current={guards ? "true" : undefined}>
+              {t.guards.title}
+            </Link>
+          </li>
         </ul>
       </nav>
       {lists.length > 0 && (

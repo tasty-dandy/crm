@@ -9,13 +9,15 @@
 use std::cell::{Cell, RefCell};
 
 use crm_kernel::Context;
-use crm_kernel::records::{RecordType, Way};
+use crm_kernel::records::Way;
 use serde_json::{Value, json};
 use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::Reason;
-use crate::information::{Catalogue, Information, Kind, Place, property_key, read};
+use crate::information::{
+    self, Catalogue, Information, Kind, Link, Place, Via, property_key, read,
+};
 use crate::model::{Comparison, Condition, Group, Guard, Matching, Quantity};
 
 /// The condition of a guard, for a query of a module on its own records.
@@ -41,8 +43,8 @@ pub enum Subject<'a> {
     /// A record as it is saved.
     Saved(Uuid),
     /// A record as it is being typed, in the form that the API gives: columns,
-    /// `extended` for the properties, and its linked rows by name. It has an
-    /// `id` if it exists already: its relations are those that are saved.
+    /// `extended` for the properties, and its linked rows by name.
+    /// It has an `id` if it exists already: what is not typed is as it was saved.
     Draft(&'a Value),
 }
 
@@ -51,9 +53,20 @@ pub enum Subject<'a> {
 enum Source<'a> {
     /// A row of the query, under this name.
     Row(&'a str),
-    /// The other record, whose id is in the parameter.
-    Other,
-    Draft,
+    /// The other record, whose id is in the parameter, in this table.
+    Other(&'a str),
+    /// The one being typed.
+    Draft(&'a Value),
+    /// A linked row being typed, whose JSON is in this expression.
+    Item(&'a str),
+}
+
+/// What conditions are on.
+#[derive(Clone, Copy)]
+struct About<'a> {
+    /// The type of record that relations start from.
+    object: &'a str,
+    information: &'a [Information],
 }
 
 /// Values in SQL.
@@ -62,6 +75,19 @@ enum Operand {
     One(String),
     /// A query that gives any number of them, in the column `v`, never NULL.
     Any(String),
+}
+
+/// What follows SELECT, for what a relation leads to.
+struct Related {
+    from: String,
+    distinct: bool,
+}
+
+impl Related {
+    fn count(&self) -> String {
+        let what = if self.distinct { "DISTINCT r.id" } else { "*" };
+        format!("(SELECT count({what}) {})", self.from)
+    }
 }
 
 /// Makes the SQL for one parameter.
@@ -119,8 +145,8 @@ impl<'a> Query<'a> {
         self.all(guard, Source::Row(row))
     }
 
-    pub fn draft(&self, guard: &Guard) -> Sql {
-        self.all(guard, Source::Draft)
+    pub fn draft(&self, guard: &Guard, draft: &Value) -> Sql {
+        self.all(guard, Source::Draft(draft))
     }
 
     fn all(&self, guard: &Guard, source: Source) -> Sql {
@@ -128,20 +154,27 @@ impl<'a> Query<'a> {
             matching,
             conditions,
         } = &*guard.definition;
-        self.group(&guard.object, *matching, conditions, source)
+        self.group(self.about(&guard.object), *matching, conditions, source)
+    }
+
+    fn about<'b>(&'b self, object: &'b str) -> About<'b> {
+        About {
+            object,
+            information: self.catalogue.all_of(object),
+        }
     }
 
     /// Never NULL, like all those that follow.
     fn group(
         &self,
-        object: &str,
+        about: About,
         matching: Matching,
         conditions: &[Condition],
         source: Source,
     ) -> Sql {
         let conditions = conditions.iter();
         let parts: Vec<String> = conditions
-            .map(|condition| self.condition(object, condition, source))
+            .map(|condition| self.condition(about, condition, source))
             .collect::<Result<_, _>>()?;
         Ok(match (matching, parts.is_empty()) {
             (_, true) => "true".to_owned(),
@@ -150,7 +183,7 @@ impl<'a> Query<'a> {
         })
     }
 
-    fn condition(&self, object: &str, condition: &Condition, source: Source) -> Sql {
+    fn condition(&self, about: About, condition: &Condition, source: Source) -> Sql {
         match condition {
             Condition::Field {
                 field,
@@ -158,14 +191,10 @@ impl<'a> Query<'a> {
                 value,
                 other,
             } => {
-                let information = self.catalogue.information(object, field)?;
-                let ours = self.operand(object, information, source)?;
+                let information = information::find(about.information, field)?;
+                let ours = self.operand(information, source);
                 let theirs = match other {
-                    Some(key) => {
-                        let object = self.other.ok_or(Reason::NoOtherRecord)?;
-                        let information = self.catalogue.information(object, key)?;
-                        self.operand(object, information, Source::Other)?
-                    }
+                    Some(key) => self.of_other(key)?,
                     // Those that have several values take them by themselves.
                     None if matches!(is, Comparison::Between | Comparison::OneOf) => {
                         Operand::One("NULL".to_owned())
@@ -177,37 +206,33 @@ impl<'a> Query<'a> {
             Condition::Group {
                 matching,
                 conditions,
-            } => self.group(object, *matching, conditions, source),
+            } => self.group(about, *matching, conditions, source),
             Condition::Related {
                 quantity, least, ..
             } => {
-                let Some(from) = self.related(object, condition, source, true)? else {
+                let Some(there) = self.related(about, condition, source, true)? else {
                     // Those that the person may not see do not count.
                     let none = *quantity == Quantity::None;
                     return Ok(none.to_string());
                 };
                 Ok(match quantity {
-                    Quantity::Some => format!("EXISTS (SELECT {from})"),
-                    Quantity::None => format!("NOT EXISTS (SELECT {from})"),
-                    Quantity::AtLeast => {
-                        let least = least.unwrap_or(1);
-                        format!("(SELECT count(DISTINCT r.id) {from}) >= {least}")
-                    }
+                    Quantity::Some => format!("EXISTS (SELECT {})", there.from),
+                    Quantity::None => format!("NOT EXISTS (SELECT {})", there.from),
+                    Quantity::AtLeast => format!("{} >= {}", there.count(), least.unwrap_or(1)),
                 })
             }
         }
     }
 
-    /// The related records, called `r`: what follows SELECT. Only those that
-    /// meet the conditions, or all of them. `None` if the person may not see
-    /// this type of record.
+    /// What a relation leads to. Only what meets the conditions, or all of it.
+    /// `None` if the person may not see these records.
     fn related(
         &self,
-        object: &str,
+        about: About,
         condition: &Condition,
         source: Source,
         matching_only: bool,
-    ) -> Result<Option<String>, Reason> {
+    ) -> Result<Option<Related>, Reason> {
         let Condition::Related {
             relation,
             matching,
@@ -217,106 +242,151 @@ impl<'a> Query<'a> {
         else {
             return Ok(None);
         };
-        let relation = self.catalogue.relation(object, relation)?;
-        let to = self.catalogue.record(relation.to)?;
-        // Even then, it has to mean something.
-        let met = self.group(relation.to, *matching, conditions, Source::Row("r"))?;
-        if !self.sees(to) {
+        let link = self.catalogue.link(about.object, relation)?;
+        let (from, each) = match &link.via {
+            Via::Records { table, way, .. } => {
+                (self.records(table, *way, source), Source::Row("r"))
+            }
+            Via::Rows { table, owner } => match source {
+                Source::Draft(draft) if draft[link.key].is_array() => {
+                    let input = &self.input;
+                    let items =
+                        format!("jsonb_array_elements({input} #> '{{draft,{}}}')", link.key);
+                    (
+                        format!("FROM {items} r (v) WHERE true"),
+                        Source::Item("r.v"),
+                    )
+                }
+                _ => {
+                    let id = self.column(source, "id");
+                    let from = format!("FROM {table} r WHERE r.\"{owner}\" = {id}");
+                    (from, Source::Row("r"))
+                }
+            },
+        };
+        let inside = About {
+            object: about.object,
+            information: &link.information,
+        };
+        // Even for those that are not seen, it has to mean something.
+        let met = self.group(inside, *matching, conditions, each)?;
+        if !self.sees(link) {
             return Ok(None);
         }
-        let table = to.object.table;
-        let id = self.column(source, self.catalogue.record(object)?, "id");
-        let from = match relation.way {
-            Way::Column(column) => {
-                let id = self.column(source, self.catalogue.record(object)?, column);
-                format!("FROM {table} r WHERE r.id = {id}")
-            }
-            Way::Back(column) => format!("FROM {table} r WHERE r.\"{column}\" = {id}"),
-            Way::Table { name, from, to } => format!(
-                "FROM {name} l JOIN {table} r ON r.id = l.\"{to}\" WHERE l.\"{from}\" = {id}"
-            ),
-        };
         let met = if matching_only { &met } else { "true" };
-        Ok(Some(format!("{from} AND r.archived_at IS NULL AND {met}")))
+        Ok(Some(Related {
+            from: format!("{from} AND {met}"),
+            // Two rows can link the same records.
+            distinct: matches!(link.via, Via::Records { .. }),
+        }))
     }
 
-    fn sees(&self, record: &RecordType) -> bool {
-        self.ctx.allows(read(record))
+    /// Those that a relation leads to, called `r`, and what links them, `l`.
+    fn records(&self, table: &str, way: Way, source: Source) -> String {
+        let from = match way {
+            Way::Column(column) => {
+                let id = self.column(source, column);
+                format!("FROM {table} r WHERE r.id = {id}")
+            }
+            Way::Back(column) => {
+                let id = self.column(source, "id");
+                format!("FROM {table} r WHERE r.\"{column}\" = {id}")
+            }
+            Way::Table { name, from, to } => {
+                let id = self.column(source, "id");
+                format!(
+                    "FROM {name} l JOIN {table} r ON r.id = l.\"{to}\" WHERE l.\"{from}\" = {id}"
+                )
+            }
+        };
+        format!("{from} AND r.archived_at IS NULL")
+    }
+
+    fn sees(&self, link: &Link) -> bool {
+        match link.via {
+            Via::Records { read, .. } => self.ctx.allows(read),
+            Via::Rows { .. } => true,
+        }
     }
 
     /// The id of a record, or of one that it leads to.
-    fn column(&self, source: Source, record: &RecordType, column: &str) -> String {
+    fn column(&self, source: Source, column: &str) -> String {
+        self.single(source, column, column, "uuid")
+    }
+
+    /// The only value of a column. `key` is where it is in what is being typed.
+    fn single(&self, source: Source, column: &str, key: &str, sql: &str) -> String {
+        let input = &self.input;
         match source {
             Source::Row(row) => format!("{row}.\"{column}\""),
-            Source::Other => self.of_other(record, column),
-            Source::Draft => self.typed(&format!("'{{draft,{column}}}'"), "uuid"),
+            Source::Other(table) => format!(
+                "(SELECT o.\"{column}\" FROM {table} o WHERE o.id = ({input} ->> 'other')::uuid)"
+            ),
+            Source::Draft(_) => cast(&format!("NULLIF({input} #>> '{{draft,{key}}}', '')"), sql),
+            Source::Item(item) => cast(&format!("NULLIF({item} #>> '{{{key}}}', '')"), sql),
         }
     }
 
-    fn of_other(&self, record: &RecordType, column: &str) -> String {
-        let (table, input) = (record.object.table, &self.input);
-        format!("(SELECT o.\"{column}\" FROM {table} o WHERE o.id = ({input} ->> 'other')::uuid)")
-    }
-
-    /// The text at a place of the parameter, if it is one of this type: what is
-    /// being typed never makes a query fail.
-    fn typed(&self, path: &str, sql: &str) -> String {
-        let text = format!("NULLIF({} #>> {path}, '')", self.input);
-        cast(&text, sql)
-    }
-
-    /// The values of an information of a record.
-    fn operand(
-        &self,
-        object: &str,
-        information: &Information,
-        source: Source,
-    ) -> Result<Operand, Reason> {
+    /// An information of the other record. Nothing if the person may not see it.
+    fn of_other(&self, key: &str) -> Result<Operand, Reason> {
+        let object = self.other.ok_or(Reason::NoOtherRecord)?;
+        let information = information::find(self.catalogue.all_of(object), key)?;
         let record = self.catalogue.record(object)?;
-        let sql = information.kind.sql();
-        if matches!(source, Source::Other) && !self.sees(record) {
-            return Ok(Operand::One(format!("NULL::{sql}")));
+        if !self.ctx.allows(read(record)) {
+            return Ok(Operand::One(format!("NULL::{}", information.kind.sql())));
         }
-        Ok(match (&information.place, source) {
-            (Place::Column(column), Source::Row(row)) => Operand::One(format!("{row}.{column}")),
-            (Place::Column(column), Source::Other) => {
-                Operand::One(self.of_other(record, column.trim_matches('"')))
-            }
-            (Place::Column(_), Source::Draft) => {
-                Operand::One(self.typed(&draft_path(information), sql))
-            }
-            (
-                Place::Rows {
-                    table,
-                    owner,
-                    column,
-                },
-                Source::Row(_) | Source::Other,
-            ) => {
-                let id = match source {
-                    Source::Row(row) => format!("{row}.id"),
-                    _ => format!("({} ->> 'other')::uuid", self.input),
-                };
-                Operand::Any(format!(
-                    "SELECT i.{column} AS v FROM {table} i WHERE i.{owner} = {id}"
-                ))
-            }
-            (Place::Rows { .. }, Source::Draft) => {
-                let path = draft_path(information);
-                let list = format!("{} #> {path}", self.input);
-                let value = match information.kind {
-                    Kind::Rows => "d.v".to_owned(),
-                    _ => cast("NULLIF(d.v #>> '{}', '')", sql),
-                };
-                Operand::Any(format!(
-                    "SELECT v FROM (
-                         SELECT {value} AS v FROM jsonb_array_elements(
-                             CASE jsonb_typeof({list}) WHEN 'array' THEN {list} ELSE '[]' END
-                         ) d (v)
-                     ) typed WHERE v IS NOT NULL"
-                ))
-            }
-        })
+        Ok(self.operand(information, Source::Other(record.object.table)))
+    }
+
+    /// The values of an information of a record. What is being typed never makes
+    /// a query fail: it counts if it is of the right type.
+    fn operand(&self, information: &Information, source: Source) -> Operand {
+        let sql = information.kind.sql();
+        let path = match property_key(&information.key) {
+            Some(key) => format!("extended,{key}"),
+            None => information.key.clone(),
+        };
+        match &information.place {
+            Place::Column(column) => Operand::One(self.single(source, column, &path, sql)),
+            Place::Link(column) => Operand::One(format!("l.\"{column}\"")),
+            Place::Rows {
+                table,
+                owner,
+                column,
+            } => match source {
+                // Nothing typed about a linked table: it is as it was saved.
+                Source::Draft(draft)
+                    if information.kind != Kind::Rows || draft[&information.key].is_array() =>
+                {
+                    self.typed(information, &path)
+                }
+                _ => {
+                    let id = match source {
+                        Source::Other(_) => format!("({} ->> 'other')::uuid", self.input),
+                        _ => self.column(source, "id"),
+                    };
+                    Operand::Any(format!(
+                        "SELECT i.{column} AS v FROM {table} i WHERE i.{owner} = {id}"
+                    ))
+                }
+            },
+        }
+    }
+
+    /// Several values being typed.
+    fn typed(&self, information: &Information, path: &str) -> Operand {
+        let list = format!("{} #> '{{draft,{path}}}'", self.input);
+        let value = match information.kind {
+            Kind::Rows => "d.v".to_owned(),
+            kind => cast("NULLIF(d.v #>> '{}', '')", kind.sql()),
+        };
+        Operand::Any(format!(
+            "SELECT v FROM (
+                 SELECT {value} AS v FROM jsonb_array_elements(
+                     CASE jsonb_typeof({list}) WHEN 'array' THEN {list} ELSE '[]' END
+                 ) d (v)
+             ) typed WHERE v IS NOT NULL"
+        ))
     }
 
     /// A value of the guard, or an item of it: `->> 0`.
@@ -355,7 +425,9 @@ impl<'a> Query<'a> {
         };
         match is {
             Comparison::Is => both(&|a, b| format!("{a} = {b}")),
-            Comparison::IsNot => format!(
+            // One of several values, and not a part of a text.
+            Comparison::Contains if kind != Kind::Text => both(&|a, b| format!("{a} = {b}")),
+            Comparison::IsNot | Comparison::NotContains => format!(
                 "({} AND {} AND NOT {})",
                 self.filled(ours),
                 self.filled(theirs),
@@ -418,29 +490,30 @@ impl<'a> Query<'a> {
     /// condition, then those inside, in order. All of them are JSON.
     pub fn explained(&self, guard: &Guard, row: &str) -> Result<Vec<(Asked, String)>, Reason> {
         let mut found = vec![(Asked::Met, self.row(guard, row)?)];
-        self.explain(&guard.object, &guard.definition.conditions, row, &mut found)?;
+        let about = self.about(&guard.object);
+        self.explain(about, &guard.definition.conditions, row, &mut found)?;
         Ok(found)
     }
 
     fn explain(
         &self,
-        object: &str,
+        about: About,
         conditions: &[Condition],
         row: &str,
         found: &mut Vec<(Asked, String)>,
     ) -> Result<(), Reason> {
         let source = Source::Row(row);
         for condition in conditions {
-            found.push((Asked::Met, self.condition(object, condition, source)?));
+            found.push((Asked::Met, self.condition(about, condition, source)?));
             match condition {
                 Condition::Field { .. } => {}
                 Condition::Group { conditions, .. } => {
-                    self.explain(object, conditions, row, found)?;
+                    self.explain(about, conditions, row, found)?;
                 }
                 Condition::Related { .. } => {
                     for (asked, matching) in [(Asked::Found, false), (Asked::Matching, true)] {
-                        let count = match self.related(object, condition, source, matching)? {
-                            Some(from) => format!("(SELECT count(DISTINCT r.id) {from})"),
+                        let count = match self.related(about, condition, source, matching)? {
+                            Some(there) => there.count(),
                             None => "0".to_owned(),
                         };
                         found.push((asked, count));
@@ -449,13 +522,6 @@ impl<'a> Query<'a> {
             }
         }
         Ok(())
-    }
-}
-
-fn draft_path(information: &Information) -> String {
-    match property_key(&information.key) {
-        Some(key) => format!("'{{draft,extended,{key}}}'"),
-        None => format!("'{{draft,{}}}'", information.key),
     }
 }
 

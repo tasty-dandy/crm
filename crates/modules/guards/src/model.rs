@@ -128,7 +128,9 @@ pub enum Quantity {
 pub enum Comparison {
     Is,
     IsNot,
+    /// Some text, or one value among several.
     Contains,
+    NotContains,
     Above,
     Below,
     /// Both ends included.

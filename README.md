@@ -366,7 +366,7 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 | `POST /api/guards` | Créer : `labels`, `object` (le type de fiche), `other` (le type de l'autre fiche, s'il compare), `definition`, et `key` pour choisir sa clé. Réservé aux administrateurs, comme les deux suivants |
 | `PUT /api/guards/{id}` | Modifier `labels` et `definition` |
 | `DELETE /api/guards/{id}` | Le supprimer. Refusé (`setting_used`) tant que quelque chose l'utilise |
-| `GET /api/guards/objects` | Ce sur quoi une condition peut porter : par type de fiche, ses informations avec leurs comparaisons, et ses relations |
+| `GET /api/guards/objects` | Ce sur quoi une condition peut porter : par type de fiche, ses informations avec leurs comparaisons, et ses relations, chacune avec les informations de ce qu'elle atteint |
 | `GET /api/guards/count?object=&definition=` | Combien de fiches remplissent ces conditions, enregistrées ou non : `met`, `total` |
 | `GET /api/guards/try?object=&definition=&record=` | Si une fiche les remplit, condition par condition. Pour des fiches reliées : combien il y en a (`found`) et combien les remplissent (`matching`) |
 | `GET /api/guards/records?object=&search=` | Dix fiches au plus, pour en choisir une |
@@ -386,8 +386,11 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 - **Textes** : sans tenir compte des majuscules, des accents ni des espaces en trop.
 - **Plusieurs valeurs** : une seule qui convient suffit. « N'est pas » demande qu'aucune ne soit égale.
 - **Vide** : ne remplit aucune comparaison, sauf « est vide », et ne provoque jamais d'erreur.
+- **Listes à plusieurs valeurs** : « contient », « ne contient pas » et, pour un arbre, « est dans ». Quand une liste passe d'une à plusieurs valeurs, ou l'inverse, les guards qui la nomment continuent de fonctionner.
+- **Tables liées** (adresses, e-mails, téléphones) : ce sont des relations, sous le nom de leur champ. Une relation qui passe par une table de lien donne aussi les colonnes de ce lien, sous la forme `link.<colonne>` : le rôle d'un contact dans un compte.
 - **Fiches reliées** : ni celles que la personne n'a pas le droit de voir, ni les archivées ne comptent. Une condition ne suit qu'une relation.
 - **Ce qu'un guard utilise** (propriété, valeur d'une liste) s'archive, mais ne se supprime pas.
+- **Écrans** : dans « Objets » (`objets/guards`). Changer un guard utilisé demande d'abord une confirmation, avec le nombre de fiches qui le remplissaient et qui le rempliront.
 
 ### Suivi des changements
 
@@ -469,6 +472,7 @@ Règles à respecter :
 - **Listes** : cliquer n'importe où sur une ligne ouvre ce qu'elle montre. Pas de bouton « Modifier » ni « Voir » au bout. Mettre `Opener` sur le nom et la classe `opens` sur la ligne : clavier et lecteur d'écran suivent. `RecordList` pose déjà la classe.
   - Les autres actions (Retirer, Tester…) gardent leur bouton, qui dit ce qu'il fait.
   - Une ligne qui n'ouvre rien, ou qui ouvre plusieurs choses comme un pays, ne se clique pas.
+- **Noms à charger pour le journal** : `objects` montre les changements d'un objet. Quand ses valeurs ont besoin de noms venus du serveur, comme les conditions d'un guard, les donner dans `useObjects`.
 - **Propriétés personnalisées** : `ExtendedInput` et `ExtendedValues`, dans `modules/schemas`, les affichent pour n'importe quel module.
 
 Pendant le développement, `npm run dev` dans `web/` recharge les écrans à chaque modification, avec `cargo run -- serve` à côté.

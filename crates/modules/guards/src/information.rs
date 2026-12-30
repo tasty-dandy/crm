@@ -1,13 +1,14 @@
 //! What a condition can be about: the information of each type of record, and
-//! its relations, as the modules and the tenant made them.
+//! what it leads to, as the modules and the tenant made them.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crm_kernel::culture::Labels;
-use crm_kernel::records::{RecordType, Relation};
-use crm_kernel::structure::{Choice, FieldKind, PartLook, Shown};
-use crm_kernel::{Permission, Result, TenantTx};
+use crm_kernel::events::Column;
+use crm_kernel::records::{RecordType, Way};
+use crm_kernel::structure::{Choice, FieldKind, PartLook, PartTable, Shown};
+use crm_kernel::{Permission, Result, TenantTx, countries};
 use crm_schemas::{Field, FieldType};
 use serde::Serialize;
 use ts_rs::TS;
@@ -17,6 +18,8 @@ use crate::model::Comparison;
 
 /// Before the key of a property, to keep it apart from the columns.
 const EXTENDED: &str = "extended.";
+/// The same for what a table that links two records says of their link.
+const LINK: &str = "link.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -28,6 +31,7 @@ pub enum Kind {
     Boolean,
     /// Among those of the program.
     Choice,
+    Country,
     /// A value of a list.
     List,
     /// A value of a list where values contain others.
@@ -39,23 +43,10 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub fn comparisons(self) -> &'static [Comparison] {
-        use Comparison::*;
-        match self {
-            Self::Text => &[Is, IsNot, Contains, Empty, Filled],
-            Self::Number | Self::Date => &[Is, IsNot, Above, Below, Between, Empty, Filled],
-            Self::Choice | Self::List => &[Is, IsNot, OneOf, Empty, Filled],
-            Self::Boolean => &[Is],
-            Self::Tree => &[Is, Within, Empty],
-            Self::Person => &[Me, Empty, Filled],
-            Self::Rows => &[Empty, Filled],
-        }
-    }
-
     /// Type of its values in the database.
     pub fn sql(self) -> &'static str {
         match self {
-            Self::Text | Self::Choice | Self::List | Self::Tree => "text",
+            Self::Text | Self::Choice | Self::Country | Self::List | Self::Tree => "text",
             Self::Number => "numeric",
             Self::Date => "date",
             Self::Boolean => "boolean",
@@ -84,6 +75,8 @@ pub struct Information {
 pub enum Place {
     /// A column of the records.
     Column(String),
+    /// A column of the table that links two records.
+    Link(&'static str),
     /// Several values: this column of the rows of this table that belong to the
     /// record by this other one.
     Rows {
@@ -93,12 +86,93 @@ pub enum Place {
     },
 }
 
+impl Information {
+    /// There can be several values.
+    fn several(&self) -> bool {
+        matches!(self.place, Place::Rows { .. })
+    }
+
+    pub fn comparisons(&self) -> &'static [Comparison] {
+        use Comparison::*;
+        match (self.kind, self.several()) {
+            (Kind::Text, _) => &[Is, IsNot, Contains, Empty, Filled],
+            (Kind::Number | Kind::Date, _) => &[Is, IsNot, Above, Below, Between, Empty, Filled],
+            (Kind::Choice | Kind::Country | Kind::List, false) => {
+                &[Is, IsNot, OneOf, Empty, Filled]
+            }
+            (Kind::Tree, false) => &[Is, IsNot, OneOf, Within, Empty, Filled],
+            (Kind::Tree, true) => &[Contains, NotContains, Within, Empty, Filled],
+            (Kind::Choice | Kind::Country | Kind::List, true) => {
+                &[Contains, NotContains, Empty, Filled]
+            }
+            (Kind::Boolean, _) => &[Is],
+            (Kind::Person, _) => &[Me, Empty, Filled],
+            (Kind::Rows, _) => &[Empty, Filled],
+        }
+    }
+
+    /// The comparison that means the same here, for a guard made when a list
+    /// could not have the same number of values: it goes on working.
+    pub fn suited(&self, is: Comparison) -> Option<Comparison> {
+        use Comparison::*;
+        let same = match (self.kind, self.several(), is) {
+            (Kind::List | Kind::Tree, true, Is) => Contains,
+            (Kind::List | Kind::Tree, true, IsNot) => NotContains,
+            // At least one of them is one of these.
+            (Kind::List | Kind::Tree, true, OneOf) => return Some(OneOf),
+            (Kind::List | Kind::Tree, false, Contains) => Is,
+            (Kind::List | Kind::Tree, false, NotContains) => IsNot,
+            _ => is,
+        };
+        self.comparisons().contains(&same).then_some(same)
+    }
+}
+
+pub fn find<'a>(all: &'a [Information], key: &str) -> std::result::Result<&'a Information, Reason> {
+    let mut all = all.iter();
+    all.find(|information| information.key == key)
+        .ok_or_else(|| Reason::UnknownInformation {
+            key: key.to_owned(),
+        })
+}
+
+/// What a type of record leads to: other records, or the rows of a table linked
+/// to it.
+#[derive(Clone, Debug)]
+pub struct Link {
+    pub key: &'static str,
+    pub labels: Labels,
+    /// One of what is there.
+    one: Labels,
+    pub many: bool,
+    pub via: Via,
+    /// Of what is there.
+    pub information: Vec<Information>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Via {
+    Records {
+        table: &'static str,
+        /// Needed to see them.
+        read: Permission,
+        way: Way,
+    },
+    /// Whoever sees the record sees them.
+    Rows {
+        table: &'static str,
+        owner: &'static str,
+    },
+}
+
 /// Everything that conditions can be about in the database of a tenant.
 pub struct Catalogue {
     types: Arc<[RecordType]>,
     information: HashMap<&'static str, Vec<Information>>,
-    /// The keys of the values of each list, if they were asked for.
+    links: HashMap<&'static str, Vec<Link>>,
+    /// Those below are only there if they were asked for.
     values: HashMap<String, HashSet<String>>,
+    countries: HashSet<String>,
 }
 
 impl Catalogue {
@@ -112,23 +186,33 @@ impl Catalogue {
         };
         let mut information = HashMap::new();
         for record in types.iter() {
-            let shown = record.table.fields.iter();
-            let mut found: Vec<_> = shown
-                .filter_map(|shown| native(record, shown, kind_of))
-                .collect();
+            let object = record.object;
+            let of = Native {
+                columns: object.fields,
+                links: object.links,
+                lists: &record.lists,
+                table: object.table,
+            };
+            let mut found = of.all(record.table.fields, kind_of);
             found.extend(parts(record));
-            let target = record.object.properties.as_ref().map(|p| p.target);
+            let target = object.properties.as_ref().map(|p| p.target);
             let properties = target.and_then(|target| properties.get(target));
-            found.extend(
-                (properties.into_iter().flatten())
-                    .filter_map(|field| property(record, field, kind_of)),
-            );
-            information.insert(record.object.name, found);
+            let properties = properties.into_iter().flatten();
+            found.extend(properties.filter_map(|field| property(record, field, kind_of)));
+            information.insert(object.name, found);
         }
+        let links = (types.iter())
+            .map(|record| {
+                let links = links(record, &types, &information, kind_of);
+                (record.object.name, links)
+            })
+            .collect();
         Ok(Self {
             types,
             information,
+            links,
             values: HashMap::new(),
+            countries: HashSet::new(),
         })
     }
 
@@ -136,15 +220,21 @@ impl Catalogue {
     pub async fn load_with_values(tx: &mut TenantTx) -> Result<Self> {
         let mut catalogue = Self::load(tx).await?;
         catalogue.values = crm_schemas::value_keys(tx).await?;
+        catalogue.countries = countries::codes(tx).await?;
         Ok(catalogue)
     }
 
-    pub fn has_value(&self, list: &str, key: &str) -> bool {
-        self.values.get(list).is_some_and(|keys| keys.contains(key))
-    }
-
-    pub fn types(&self) -> impl Iterator<Item = &RecordType> {
-        self.types.iter()
+    /// Whether a key is among those that an information can have.
+    pub fn has_value(&self, information: &Information, key: &str) -> bool {
+        match information.kind {
+            Kind::Choice => information.choices.iter().any(|choice| choice.key == key),
+            Kind::Country => self.countries.contains(key),
+            _ => {
+                let list = information.list.as_ref();
+                let values = list.and_then(|list| self.values.get(list));
+                values.is_some_and(|keys| keys.contains(key))
+            }
+        }
     }
 
     pub fn record(&self, object: &str) -> std::result::Result<&RecordType, Reason> {
@@ -157,68 +247,81 @@ impl Catalogue {
         self.information.get(object).map_or(&[], Vec::as_slice)
     }
 
-    pub fn information(
-        &self,
-        object: &str,
-        key: &str,
-    ) -> std::result::Result<&Information, Reason> {
-        let mut all = self.all_of(object).iter();
-        all.find(|information| information.key == key)
-            .ok_or_else(|| Reason::UnknownInformation {
-                key: key.to_owned(),
-            })
-    }
-
-    pub fn relation(
-        &self,
-        object: &str,
-        key: &str,
-    ) -> std::result::Result<&'static Relation, Reason> {
-        let relations = self.record(object)?.relations.iter();
-        let mut relations = relations.copied();
-        relations
-            .find(|relation| relation.key == key)
+    pub fn link(&self, object: &str, key: &str) -> std::result::Result<&Link, Reason> {
+        let mut links = self.links.get(object).into_iter().flatten();
+        links
+            .find(|link| link.key == key)
             .ok_or_else(|| Reason::UnknownRelation {
                 key: key.to_owned(),
             })
     }
+
+    /// The type of record that a link leads to. None for the rows of a table.
+    pub fn target<'a>(&'a self, object: &str, key: &str) -> Option<&'a RecordType> {
+        let record = self.record(object).ok()?;
+        let relation = record.relations.iter().find(|r| r.key == key)?;
+        self.record(relation.to).ok()
+    }
 }
 
-fn native(
-    record: &RecordType,
-    shown: &Shown,
-    kind_of: impl Fn(&str) -> Kind,
-) -> Option<Information> {
-    let mut columns = record.object.fields.iter();
-    let column = columns.find(|column| column.key == shown.key)?;
-    let mut lists = record.lists.iter();
-    let list = lists.find(|(key, _)| *key == shown.key).map(|(_, l)| *l);
-    let kind = match (shown.kind, list) {
-        (_, Some(list)) => kind_of(list),
-        (FieldKind::Text | FieldKind::Url, _) => Kind::Text,
-        (FieldKind::Number, _) => Kind::Number,
-        (FieldKind::Date, _) => Kind::Date,
-        (FieldKind::Boolean, _) => Kind::Boolean,
-        (FieldKind::Choice, _) => Kind::Choice,
-        (FieldKind::Object, _) if record.object.links.contains(&(shown.key, "user")) => {
-            Kind::Person
-        }
-        // Another record is reached by a relation. No record has a country, only
-        // its addresses do.
-        (FieldKind::Object | FieldKind::Value | FieldKind::Country, _) => return None,
-    };
-    Some(Information {
-        key: shown.key.to_owned(),
-        labels: column.names.into(),
-        kind,
-        list: list.map(str::to_owned),
-        choices: shown.choices,
-        archived: false,
-        place: Place::Column(format!("\"{}\"", shown.key)),
+/// What a module tells of the columns of a table.
+struct Native<'a> {
+    columns: &'static [Column],
+    links: &'static [(&'static str, &'static str)],
+    lists: &'a [(&'static str, &'static str, &'static str)],
+    table: &'static str,
+}
+
+impl Native<'_> {
+    fn all(&self, shown: &[Shown], kind_of: impl Fn(&str) -> Kind) -> Vec<Information> {
+        let shown = shown.iter();
+        shown.filter_map(|one| self.one(one, &kind_of)).collect()
+    }
+
+    fn one(&self, shown: &Shown, kind_of: impl Fn(&str) -> Kind) -> Option<Information> {
+        let mut columns = self.columns.iter();
+        let column = columns.find(|column| column.key == shown.key)?;
+        let mut lists = self.lists.iter();
+        let list = lists.find(|(table, key, _)| *table == self.table && *key == shown.key);
+        let list = list.map(|(.., list)| *list);
+        let kind = match (shown.kind, list) {
+            (_, Some(list)) => kind_of(list),
+            (FieldKind::Text | FieldKind::Url, _) => Kind::Text,
+            (FieldKind::Number, _) => Kind::Number,
+            (FieldKind::Date, _) => Kind::Date,
+            (FieldKind::Boolean, _) => Kind::Boolean,
+            (FieldKind::Choice, _) => Kind::Choice,
+            (FieldKind::Country, _) => Kind::Country,
+            (FieldKind::Object, _) if self.links.contains(&(shown.key, "user")) => Kind::Person,
+            // Another record is reached by a relation.
+            (FieldKind::Object | FieldKind::Value, _) => return None,
+        };
+        Some(Information {
+            key: shown.key.to_owned(),
+            labels: column.names.into(),
+            kind,
+            list: list.map(str::to_owned),
+            choices: shown.choices,
+            archived: false,
+            place: Place::Column(shown.key.to_owned()),
+        })
+    }
+}
+
+/// What a module tells of a table linked to these records.
+fn native_of_part<'a>(record: &'a RecordType, shown: &PartTable) -> Option<Native<'a>> {
+    let mut parts = record.object.parts.iter();
+    let part = parts.find(|part| part.field == shown.field)?;
+    Some(Native {
+        columns: part.columns,
+        links: part.links,
+        lists: &record.lists,
+        table: part.table,
     })
 }
 
-/// The linked tables: whether there is anything in them.
+/// Whether there is anything in the linked tables: all that can be asked of them
+/// where relations cannot be followed.
 fn parts(record: &RecordType) -> impl Iterator<Item = Information> {
     record.table.parts.iter().filter_map(|shown| {
         let PartLook::Table(names) = shown.look else {
@@ -242,6 +345,76 @@ fn parts(record: &RecordType) -> impl Iterator<Item = Information> {
     })
 }
 
+fn links(
+    record: &RecordType,
+    types: &[RecordType],
+    information: &HashMap<&'static str, Vec<Information>>,
+    kind_of: impl Fn(&str) -> Kind + Copy,
+) -> Vec<Link> {
+    let relations = record.relations.iter().filter_map(|relation| {
+        let to = types.iter().find(|to| to.object.name == relation.to)?;
+        let mut information = information.get(relation.to).cloned().unwrap_or_default();
+        if let Way::Table { name, .. } = relation.way {
+            information.extend(of_link(types, name, kind_of));
+        }
+        Some(Link {
+            key: relation.key,
+            labels: relation.names.into(),
+            one: to.object.names.into(),
+            many: relation.many,
+            via: Via::Records {
+                table: to.object.table,
+                read: read(to),
+                way: relation.way,
+            },
+            information,
+        })
+    });
+    let rows = record.table.parts.iter().filter_map(|shown| {
+        let PartLook::Table(names) = shown.look else {
+            return None;
+        };
+        let mut parts = record.object.parts.iter();
+        let part = parts.find(|part| part.field == shown.field)?;
+        Some(Link {
+            key: part.field,
+            labels: names.into(),
+            one: part.names.into(),
+            many: true,
+            via: Via::Rows {
+                table: part.table,
+                owner: part.owner,
+            },
+            information: native_of_part(record, shown)?.all(shown.fields, kind_of),
+        })
+    });
+    relations.chain(rows).collect()
+}
+
+/// What the table that links two records says of their link, such as a job title.
+fn of_link(
+    types: &[RecordType],
+    table: &str,
+    kind_of: impl Fn(&str) -> Kind + Copy,
+) -> Vec<Information> {
+    for record in types {
+        for shown in record.table.parts {
+            let Some(native) = native_of_part(record, shown).filter(|of| of.table == table) else {
+                continue;
+            };
+            let columns = shown.fields.iter().filter_map(|field| {
+                Some(Information {
+                    key: format!("{LINK}{}", field.key),
+                    place: Place::Link(field.key),
+                    ..native.one(field, kind_of)?
+                })
+            });
+            return columns.collect();
+        }
+    }
+    Vec::new()
+}
+
 fn property(
     record: &RecordType,
     field: &Field,
@@ -262,7 +435,7 @@ fn property(
             owner: "parent_id",
             column: "value",
         },
-        None => Place::Column(format!("\"{}\"", field.column_name.as_ref()?)),
+        None => Place::Column(field.column_name.clone()?),
     };
     Some(Information {
         key: format!("{EXTENDED}{}", field.key),
@@ -280,6 +453,11 @@ pub fn property_key(information: &str) -> Option<&str> {
     information.strip_prefix(EXTENDED)
 }
 
+/// Permission to see a type of record.
+pub fn read(record: &RecordType) -> Permission {
+    record.table.read
+}
+
 /// A type of record for the screens.
 #[derive(Serialize, TS)]
 #[ts(export, rename = "GuardRecordType")]
@@ -292,7 +470,7 @@ pub struct TypeView {
     /// Permission needed to see them.
     read: &'static str,
     information: Vec<InformationView>,
-    relations: Vec<RelationView>,
+    relations: Vec<LinkView>,
 }
 
 #[derive(Serialize, TS)]
@@ -315,38 +493,46 @@ struct ChoiceView {
     labels: Labels,
 }
 
+/// Records of another type, or the rows of a table linked to these ones.
 #[derive(Serialize, TS)]
 #[ts(export, rename = "GuardRelation")]
-struct RelationView {
+struct LinkView {
     key: &'static str,
     labels: Labels,
-    /// Type of record.
-    to: &'static str,
+    /// One of what is there.
+    one: Labels,
     many: bool,
+    /// Of what is there.
+    information: Vec<InformationView>,
 }
 
 impl Catalogue {
     pub fn view(&self) -> Vec<TypeView> {
         let view = |record: &RecordType| {
-            let information = self.all_of(record.object.name).iter();
+            let links = self.links.get(record.object.name).into_iter().flatten();
             TypeView {
                 object: record.object.name,
                 one: record.object.names.into(),
                 many: record.table.names.into(),
                 read: record.table.read.name(),
-                information: information.map(InformationView::from).collect(),
-                relations: (record.relations.iter())
-                    .map(|relation| RelationView {
-                        key: relation.key,
-                        labels: relation.names.into(),
-                        to: relation.to,
-                        many: relation.many,
+                information: views(self.all_of(record.object.name)),
+                relations: links
+                    .map(|link| LinkView {
+                        key: link.key,
+                        labels: link.labels.clone(),
+                        one: link.one.clone(),
+                        many: link.many,
+                        information: views(&link.information),
                     })
                     .collect(),
             }
         };
-        self.types().map(view).collect()
+        self.types.iter().map(view).collect()
     }
+}
+
+fn views(information: &[Information]) -> Vec<InformationView> {
+    information.iter().map(InformationView::from).collect()
 }
 
 impl From<&Information> for InformationView {
@@ -359,15 +545,10 @@ impl From<&Information> for InformationView {
             key: information.key.clone(),
             labels: information.labels.clone(),
             kind: information.kind,
-            comparisons: information.kind.comparisons(),
+            comparisons: information.comparisons(),
             list: information.list.clone(),
             choices: choices.collect(),
             archived: information.archived,
         }
     }
-}
-
-/// Permission to see a type of record.
-pub fn read(record: &RecordType) -> Permission {
-    record.table.read
 }
