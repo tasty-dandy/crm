@@ -453,11 +453,12 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 | Appel | Effet |
 |---|---|
 | `GET /api/widgets`, `GET …/{id}` | Les widgets, avec ce qui les utilise (`used_by`). Ouvert à chaque membre |
-| `POST /api/widgets`, `PUT …/{id}` | Créer, modifier : `labels`, `component`, `object`, `definition`, et `key` à la création pour choisir sa clé. Demande le droit `schemas.write`, comme toutes les écritures |
+| `POST /api/widgets`, `PUT …/{id}` | Créer, modifier : `labels`, `component`, `object`, `definition`, et `key` à la création pour choisir sa clé. `PUT …?version=` refuse (`widget_changed`) si quelqu'un l'a changé depuis. Demande le droit `schemas.write`, comme toutes les écritures |
 | `DELETE /api/widgets/{id}` | Le supprimer. Refusé (`setting_used`) tant qu'un écran l'utilise |
 | `GET /api/widgets/components` | Les composants, avec leurs emplacements et ce que chacun accepte |
 | `GET /api/widgets/objects` | Par type de fiche que la personne peut voir : ses informations et ses relations |
-| `GET /api/widgets/screens` | Les écrans que l'entreprise peut ranger, avec les widgets fournis par les modules |
+| `GET /api/widgets/preview?from=&record=&draft=` | Ce que montrerait un widget pas encore enregistré, depuis une fiche (`from` : son type), sans écran. Demande `schemas.write` |
+| `GET /api/widgets/screens` | Les écrans que l'entreprise peut ranger, avec les widgets fournis par les modules et `layout`, l'identifiant de leur rangement s'il est enregistré |
 | `GET …/screens/{screen}/layout` | Le rangement. `version` est vide si personne n'a rien rangé : les sections sont alors celles d'origine |
 | `PUT …/screens/{screen}/layout` | L'enregistrer : `version` (celle qui a été lue) et `sections`. En plus, si besoin : `removed` (les widgets fournis à ne pas montrer) et `widgets` (ceux à créer ou à modifier dans la même transaction). Refusé (`layout_changed`, `widget_changed`) si quelqu'un a changé l'un d'eux depuis |
 | `DELETE …/screens/{screen}/layout?version=` | Revenir au rangement d'origine |
@@ -478,7 +479,8 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Ce que dit un lien** : la fonction d'un contact est sur son lien avec un compte (`accounts.link.job_title`). Un widget montre celle du lien par lequel il est passé, et rien s'il n'en a pas suivi.
 - **Étapes** (`rail`) : elles viennent de guards ou des valeurs d'une liste. Cliquer sur une étape ouvre un onglet, et ne change rien.
 - **Widgets fournis** par un module (adresses, historique, contacts…) : ils se placent comme les autres. Ceux qui ne sont ni placés, ni retirés restent à la fin de la page.
-- **Personnaliser** : `personnaliser/{écran}/{fiche}` dans les écrans, avec le droit `schemas.write`. La page ne sait rien des comptes : elle sert pour tout écran de `screens()`. Rien ne change pour les autres avant « Enregistrer », sauf « Revenir à la fiche de départ », qui s'applique tout de suite.
+- **Construire** : dans « Modules » (`objets/widgets`), sous les objets du module. Un widget est rangé dans le module de son objet. On y règle son nom, sa forme, son objet et ce qu'il montre, avec un aperçu sur une vraie fiche. Un widget placé garde son objet. Un widget placé sur plusieurs fiches demande confirmation avant de changer.
+- **Personnaliser** : `personnaliser/{écran}/{fiche}` dans les écrans, avec le droit `schemas.write`. La page ne sait rien des comptes : elle sert pour tout écran de `screens()`. Rien ne change pour les autres avant « Enregistrer », sauf « Revenir à la fiche de départ », qui s'applique tout de suite. On y place les widgets, avec leur chemin, leur taille et quand ils se voient. « Nouveau widget » mène à « Modules » puis ramène à la page (`modules/widgets/roundTrip.ts`) : ce qui n'est pas enregistré est gardé dans l'onglet du navigateur.
 - **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
 - **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
 

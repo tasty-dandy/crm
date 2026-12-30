@@ -19,7 +19,7 @@ const arrange: Texts["arrange"] = {
   reset: "Volver a la ficha inicial",
   resetTitle: "¿Volver a la ficha inicial?",
   resetHelp:
-    "La ficha recupera de inmediato su disposición original, para toda la empresa. No se elimina ningún widget: quedan en «Ya configurados».",
+    "La ficha recupera de inmediato su disposición original, para toda la empresa. No se elimina ningún widget: quedan en «Añadir un widget».",
   resetDone: "La ficha ha recuperado su disposición original.",
 
   leavingLoses: "Se perderán sus cambios en la ficha.",
@@ -31,9 +31,6 @@ const arrange: Texts["arrange"] = {
   seeTheirs: "Ver su versión",
   stay: "Quedarse aquí",
   quoted: (name) => `«${name}»`,
-  everywhere: (widgets) => `¿Cambiar ${widgets} en todas partes?`,
-  alsoOn: (widget, screens) => `«${widget}» también está en: ${screens}. Allí también cambiará.`,
-  changeEverywhere: "Cambiar en todas partes",
   toFix: "Falta un ajuste o no es adecuado.",
 
   screen: "Pantalla",
@@ -80,23 +77,17 @@ const arrange: Texts["arrange"] = {
   removing: (name) => `¿Quitar «${name}»?`,
   removingHelp: (names, count) =>
     count > 1
-      ? `${names} salen de esta ficha. Quedan en «Ya configurados».`
-      : `${names} sale de esta ficha. Queda en «Ya configurados».`,
+      ? `${names} salen de esta ficha. Quedan en «Añadir un widget».`
+      : `${names} sale de esta ficha. Queda en «Añadir un widget».`,
   removeSection: "Quitar la sección",
   removeTab: "Eliminar la pestaña",
 
   addTo: (section) => `En «${section}»`,
-  alreadySet: "Ya configurados",
   noneSet: "Todavía no hay ningún widget que vaya aquí.",
-  new: "Nuevo",
   next: "Continuar",
-  notUsed: "En ninguna ficha",
-  usedOn: (screens) => `En: ${screens}`,
-  chooseForm: "Elija un widget.",
+  chooseWidget: "Elija un widget.",
   deleteWidget: "Eliminar el widget",
-  deleteHelp: "Desaparece de «Ya configurados».",
 
-  newWidget: "Nuevo widget",
   data: "Datos",
   relatedObjects: "Objetos relacionados",
   filter: "Filtrar",
@@ -110,15 +101,12 @@ const arrange: Texts["arrange"] = {
   foundInAll: (name, count) => `${name}: ${number(count)}`,
   chooseObject: "Elija un objeto.",
   singleOnly: "Esta forma muestra una sola ficha: solo están las relaciones con una sola ficha.",
-  keepsObject: (screens) => `Este widget también está en: ${screens}. Por eso conserva su objeto.`,
   changeObject: "¿Cambiar de objeto?",
   changeObjectHelp: "Habrá que elegir de nuevo lo que muestra el widget y su guard.",
   changeObjectConfirm: "Cambiar de objeto",
 
-  title: "Título",
   form: "Forma",
   what: "Qué mostrar",
-  which: "Cuáles",
   onlyIf: "Solo si",
   all: "Todos",
   met: (count, total) => `${number(count)} de ${number(total)}.`,
@@ -165,7 +153,6 @@ const arrange: Texts["arrange"] = {
   whenEmpty: "Si está vacío",
   hideIt: "Ocultarlo",
   showIt: "Mostrarlo",
-  done: "Listo",
   supplied: "Proporcionado por el CRM",
   suppliedHelp: "Se puede mover y quitar. No tiene otros ajustes.",
   notSet: "Quedan ajustes por hacer.",

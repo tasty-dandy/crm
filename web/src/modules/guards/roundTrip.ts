@@ -34,7 +34,9 @@ function queryOf({ object, other, back, from }: RoundTrip) {
 /** `null` for someone who comes from the list of guards. */
 export function roundTripOf(params: URLSearchParams): RoundTrip | null {
   const [object, back, from] = ["pour", "retour", "depuis"].map((name) => params.get(name));
-  // Only inside the tenant: a link made by someone else leads nowhere else.
-  if (!object || !back || !from || !/^[a-z0-9]/i.test(back) || back.includes(":")) return null;
+  if (!object || !back || !from || !isInside(back)) return null;
   return { object, other: params.get("autre"), back, from };
 }
+
+/** Only inside the tenant: a link made by someone else leads nowhere else. */
+export const isInside = (address: string) => /^[a-z0-9]/i.test(address) && !address.includes(":");

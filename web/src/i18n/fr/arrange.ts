@@ -19,7 +19,7 @@ export default {
   reset: "Revenir à la fiche de départ",
   resetTitle: "Revenir à la fiche de départ ?",
   resetHelp:
-    "La fiche reprend tout de suite son rangement d'origine, pour toute l'entreprise. Aucun widget n'est supprimé : ils restent dans « Déjà réglés ».",
+    "La fiche reprend tout de suite son rangement d'origine, pour toute l'entreprise. Aucun widget n'est supprimé : ils restent dans « Ajouter un widget ».",
   resetDone: "La fiche a repris son rangement d'origine.",
 
   leavingLoses: "Vos changements sur la fiche seront perdus.",
@@ -31,10 +31,6 @@ export default {
   seeTheirs: "Voir sa version",
   stay: "Rester ici",
   quoted: (name: string) => `« ${name} »`,
-  everywhere: (widgets: string) => `Changer ${widgets} partout ?`,
-  /** `screens`: every other screen that has it. */
-  alsoOn: (widget: string, screens: string) => `« ${widget} » est aussi sur : ${screens}. Il y changera aussi.`,
-  changeEverywhere: "Changer partout",
   toFix: "Un réglage manque ou ne convient pas.",
 
   screen: "Écran",
@@ -83,23 +79,17 @@ export default {
   /** `names`: what is inside, « Contacts, Effectif et Client depuis ». */
   removingHelp: (names: string, count: number) =>
     count > 1
-      ? `${names} quittent cette fiche. Ils restent dans « Déjà réglés ».`
-      : `${names} quitte cette fiche. Il reste dans « Déjà réglés ».`,
+      ? `${names} quittent cette fiche. Ils restent dans « Ajouter un widget ».`
+      : `${names} quitte cette fiche. Il reste dans « Ajouter un widget ».`,
   removeSection: "Retirer la section",
   removeTab: "Supprimer l'onglet",
 
   addTo: (section: string) => `Dans « ${section} »`,
-  alreadySet: "Déjà réglés",
   noneSet: "Aucun widget ne va ici pour l'instant.",
-  new: "Nouveau",
   next: "Continuer",
-  notUsed: "Sur aucune fiche",
-  usedOn: (screens: string) => `Sur : ${screens}`,
-  chooseForm: "Choisissez un widget.",
+  chooseWidget: "Choisissez un widget.",
   deleteWidget: "Supprimer le widget",
-  deleteHelp: "Il disparaît de « Déjà réglés ».",
 
-  newWidget: "Nouveau widget",
   data: "Données",
   relatedObjects: "Objets reliés",
   filter: "Filtrer",
@@ -114,15 +104,12 @@ export default {
   foundInAll: (name: string, count: number) => `${name} : ${number(count)}`,
   chooseObject: "Choisissez un objet.",
   singleOnly: "Cette forme montre une seule fiche : seules les relations vers une seule fiche sont là.",
-  keepsObject: (screens: string) => `Ce widget est aussi sur : ${screens}. Il garde donc son objet.`,
   changeObject: "Changer d'objet ?",
   changeObjectHelp: "Ce que le widget montre et son guard seront à choisir de nouveau.",
   changeObjectConfirm: "Changer d'objet",
 
-  title: "Titre",
   form: "Forme",
   what: "Quoi montrer",
-  which: "Lesquels",
   onlyIf: "Seulement si",
   all: "Tous",
   met: (count: number, total: number) => `${number(count)} sur ${number(total)}.`,
@@ -173,7 +160,6 @@ export default {
   whenEmpty: "S'il est vide",
   hideIt: "Le cacher",
   showIt: "Le montrer",
-  done: "Terminé",
   supplied: "Fourni par le CRM",
   suppliedHelp: "Il se déplace et se retire. Il n'a pas d'autre réglage.",
   notSet: "Il reste des réglages à faire.",
