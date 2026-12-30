@@ -209,7 +209,10 @@ async fn access_requires_a_live_token(pool: PgPool) {
     };
     assert_eq!(
         client.get("/modules").await,
-        (StatusCode::OK, json!(["schemas", "accounts", "contacts"]))
+        (
+            StatusCode::OK,
+            json!(["schemas", "guards", "accounts", "contacts"])
+        )
     );
     auth::revoke_token(&db, tenant_id, token.id).await.unwrap();
     assert_eq!(client.get("/accounts").await.0, StatusCode::UNAUTHORIZED);
@@ -266,6 +269,7 @@ async fn another_module_plugs_onto_accounts(pool: PgPool) {
     let registry = Registry::new(vec![
         Box::new(Plugin(&[])),
         Box::new(crm_accounts::Accounts),
+        Box::new(crm_guards::Guards),
         Box::new(crm_schemas::Schemas {
             tables: &[crm_accounts::TABLE],
         }),
@@ -297,6 +301,7 @@ async fn unsafe_modules_are_refused(pool: PgPool) {
         let registry = Registry::new(vec![
             Box::new(Plugin(migrations)),
             Box::new(crm_accounts::Accounts),
+            Box::new(crm_guards::Guards),
             Box::new(crm_schemas::Schemas {
                 tables: &[crm_accounts::TABLE],
             }),

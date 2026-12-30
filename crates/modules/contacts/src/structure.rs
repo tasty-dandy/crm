@@ -2,6 +2,7 @@
 
 use crm_accounts::BASE;
 use crm_kernel::culture::Names;
+use crm_kernel::records::{Relation, Way};
 use crm_kernel::structure::{ObjectTable, PartLook, PartTable, Shown, Structure, Values};
 
 use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, READ, TABLE};
@@ -14,6 +15,34 @@ const REACH: &[Shown] = &[
 
 /// The values of a list of types.
 const TYPE: &[Shown] = &[Shown::text("labels").required()];
+
+/// The two directions of the same table.
+pub const RELATIONS: &[Relation] = &[
+    Relation {
+        key: "contacts",
+        from: "account",
+        to: "contact",
+        names: TABLE.names,
+        many: true,
+        way: Way::Table {
+            name: "contacts.links",
+            from: "account_id",
+            to: "contact_id",
+        },
+    },
+    Relation {
+        key: "accounts",
+        from: "contact",
+        to: "account",
+        names: crm_accounts::TABLE.names,
+        many: true,
+        way: Way::Table {
+            name: "contacts.links",
+            from: "contact_id",
+            to: "account_id",
+        },
+    },
+];
 
 pub const STRUCTURE: Structure = Structure {
     block: BASE,

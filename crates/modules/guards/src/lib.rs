@@ -1,0 +1,90 @@
+//! Guards: « only if… », the same way everywhere.
+//!
+//! A guard is a setting of the tenant: conditions on a type of record, under a
+//! name. The other modules use it by its key, and never keep conditions of
+//! their own. This one knows none of them: it finds the types of record, their
+//! information and their relations in what each module declares.
+//!
+//! To use guards, a module:
+//! - keeps the key of a guard in its settings, after [`check`];
+//! - asks [`is_met`] about a record, saved or being typed, and [`filter`] for a
+//!   condition to put in its own queries;
+//! - tells which of its settings use a guard in [`crm_kernel::Module::uses`],
+//!   for a setting of the kind [`GUARD`].
+//!
+//! Both answers come from the same SQL, so they always agree: see `query.rs`.
+
+mod check;
+mod information;
+mod model;
+mod objects;
+mod query;
+mod reason;
+mod routes;
+mod store;
+
+use axum::Router;
+use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::uses::{Setting, Usage};
+use crm_kernel::{Db, Migration, Module, Permission, Result, SettingsTable, TenantTx};
+
+pub use query::{Filter, Subject};
+pub use reason::Reason;
+pub use store::{check, filter, is_met};
+
+/// Kind of a guard among the settings that others use.
+pub const GUARD: &str = "guard";
+
+/// To make guards, change them and remove them. All the members read them.
+pub const WRITE: Permission = Permission::new("guards.write");
+
+const TABLE: &str = "guards.guards";
+
+pub struct Guards;
+
+impl Module for Guards {
+    fn name(&self) -> &'static str {
+        "guards"
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["schemas"]
+    }
+
+    fn migrations(&self) -> &'static [Migration] {
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_guards.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_accents.sql"),
+            },
+        ]
+    }
+
+    fn permissions(&self) -> &'static [Permission] {
+        &[WRITE]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
+    }
+
+    fn settings(&self) -> &'static [SettingsTable] {
+        const { &[SettingsTable::new(TABLE)] }
+    }
+
+    fn uses<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(store::relying_on(tx, setting))
+    }
+
+    fn routes(&self) -> Router<Db> {
+        routes::routes()
+    }
+}

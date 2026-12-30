@@ -17,7 +17,7 @@ import { moment, timeOf, wholeDayOf } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { IconTile } from "../ui/tiles.tsx";
 import { eventName, lookOf, nameOr, told } from "./events.ts";
-import { Modules } from "./module.ts";
+import { Modules, useTellingModules } from "./module.ts";
 import { useTenant } from "./tenant.ts";
 
 const PAGE = 50;
@@ -329,7 +329,7 @@ function Related({ event, state }: { event: JournalEvent; state?: boolean }) {
 function Details({ id }: { id: string }) {
   const detail = useDetail(id);
   const schemas = useSchemas();
-  const modules = useContext(Modules);
+  const modules = useTellingModules();
   const event = detail.data;
   const failure = detail.error ?? schemas.error;
   if (!event || !schemas.data) {

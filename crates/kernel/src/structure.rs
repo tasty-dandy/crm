@@ -76,9 +76,18 @@ pub enum PartLook {
 /// A column of a table, and what it holds.
 #[derive(Clone, Copy, Debug)]
 pub struct Shown {
-    key: &'static str,
-    kind: FieldKind,
+    pub key: &'static str,
+    pub kind: FieldKind,
     required: bool,
+    /// For a [`FieldKind::Choice`]: what the column can have.
+    pub choices: &'static [Choice],
+}
+
+/// A value among those of the program.
+#[derive(Clone, Copy, Debug)]
+pub struct Choice {
+    pub key: &'static str,
+    pub names: Names,
 }
 
 impl Shown {
@@ -87,6 +96,14 @@ impl Shown {
             key,
             kind,
             required: false,
+            choices: &[],
+        }
+    }
+
+    pub const fn choice(key: &'static str, choices: &'static [Choice]) -> Self {
+        Self {
+            choices,
+            ..Self::new(key, FieldKind::Choice)
         }
     }
 
@@ -110,6 +127,9 @@ impl Shown {
 #[ts(export, rename = "NativeKind")]
 pub enum FieldKind {
     Text,
+    Number,
+    Boolean,
+    Date,
     /// Among those of the program.
     Choice,
     Url,
@@ -349,6 +369,7 @@ impl View {
             key,
             mut kind,
             required,
+            ..
         } in shown
         {
             let column = columns.iter().find(|c| c.key == key).ok_or(key)?;

@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::text::required;
+use crm_kernel::uses::{self, Setting};
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
 use futures_util::TryStreamExt;
 use serde::Deserialize;
@@ -156,6 +157,23 @@ pub async fn all_fields(tx: &mut TenantTx) -> Result<Vec<Field>> {
             .fetch_all(tx.conn())
             .await?,
     )
+}
+
+/// The properties of each type of record, by target, archived ones included.
+/// Those of the groups are not told.
+pub async fn fields_by_target(tx: &mut TenantTx) -> Result<HashMap<String, Vec<Field>>> {
+    let targets: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, target FROM schemas.schemas WHERE target IS NOT NULL")
+            .fetch_all(tx.conn())
+            .await?;
+    let targets: HashMap<_, _> = targets.into_iter().collect();
+    let mut fields: HashMap<String, Vec<Field>> = HashMap::new();
+    for field in all_fields(tx).await? {
+        if let Some(target) = targets.get(&field.schema_id) {
+            fields.entry(target.clone()).or_default().push(field);
+        }
+    }
+    Ok(fields)
 }
 
 /// Puts the active fields in the given order. Archived ones keep their place.
@@ -641,7 +659,7 @@ pub async fn delete_field(
     id: Uuid,
 ) -> Result<()> {
     let before = start_change(tx).await?;
-    lock(tx, tables, schema_id).await?;
+    let target = lock(tx, tables, schema_id).await?.map(|table| table.target);
     for table in tables {
         if !before.places(table, id).is_empty() {
             lock_records(tx, table).await?;
@@ -654,6 +672,14 @@ pub async fn delete_field(
             .fetch_optional(tx.conn())
             .await?
             .ok_or(Error::NotFound)?;
+    if let Some(target) = target {
+        let property = Setting {
+            kind: "schema.field",
+            within: target,
+            key: &field.key,
+        };
+        uses::check_none(tx, property).await?;
+    }
     if !used_fields(tx, tables, Some(id)).await?.is_empty() {
         return Err(Error::conflict(Reason::PropertyUsed));
     }

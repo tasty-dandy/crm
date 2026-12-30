@@ -23,6 +23,7 @@ export const contacts: ScreenModule = {
       icon: CONTACTS.icon,
       color: CONTACTS.color,
       path: (id) => `${CONTACTS.path}/${id}`,
+      list: CONTACTS.path,
     },
     email_type: { icon: "mail", color: "teal", path: () => "objets/contact/tables/contacts.email_types" },
     phone_type: { icon: "phone", color: "green", path: () => "objets/contact/tables/contacts.phone_types" },

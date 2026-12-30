@@ -30,6 +30,7 @@ export const failures: FailureTexts = {
 export const permissions: PermissionTexts = {
   "schemas.write": "personalizzare le proprietà delle schede",
   "schemas.create_modules": "creare moduli",
+  "guards.write": "creare e modificare i guard",
   "accounts.read": "vedere le aziende",
   "accounts.write": "modificare le aziende",
   "accounts.archive": "archiviare le aziende",
@@ -283,4 +284,25 @@ export const reasons: ReasonTexts = {
 
   already_linked: "Questo contatto è già collegato a questa azienda.",
   already_there: "Questo contatto ce l'ha già.",
+
+  setting_used: ({ used_by }) =>
+    `Alcune impostazioni lo usano: ${used_by.map(({ labels }) => `«${named(labels)}»`).join(", ")}. Lo archivi, o le cambi prima.`,
+  guard_key_format: "Chiave: minuscole senza accenti, cifre o trattini bassi.",
+  guard_key_taken: ({ key }) => `La chiave «${key}» è già in uso.`,
+  guard_exists: ({ name }) => `Il guard «${name}» esiste già per questo tipo di scheda.`,
+  unknown_guard: "Questo guard non esiste per questo tipo di scheda.",
+  unknown_record_type: "Questo tipo di scheda non esiste.",
+  no_condition: "Aggiunga almeno una condizione.",
+  too_many_conditions: ({ max }) => `Al massimo ${number(max)} condizioni.`,
+  too_many_group_levels: ({ max }) => `Al massimo ${number(max)} livelli di gruppi.`,
+  group_in_relation: "Le condizioni su un oggetto collegato formano un solo gruppo.",
+  chained_relations: "Una condizione segue una sola relazione.",
+  unknown_information: ({ key }) => `L'informazione «${key}» non esiste.`,
+  unknown_relation: ({ key }) => `La relazione «${key}» non esiste.`,
+  unsuited_comparison: "Questo confronto non va con questa informazione.",
+  value_needed: "Scelga un valore.",
+  unsuited_value: "Valore da compilare o correggere.",
+  unknown_list_value: ({ key }) => `Il valore «${key}» non esiste in questo elenco.`,
+  no_other_record: "Questo guard non confronta con un'altra scheda.",
+  other_record_needed: "Questo guard ha bisogno di un'altra scheda, che qui non esiste.",
 };

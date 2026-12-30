@@ -2,6 +2,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::events::Title;
+use crate::uses::Usage;
 
 /// Why the kernel, or any module, refuses something. Modules have reasons of
 /// their own besides. Screens put them into words: each one needs a text in
@@ -220,6 +221,10 @@ pub enum Reason {
     UpdateInProgress,
     /// Nobody said what becomes of settings that records have.
     UsedSettings,
+    /// Other settings rely on this one.
+    SettingUsed {
+        used_by: Vec<Usage>,
+    },
     /// Something is to have a single value, and that many records have several.
     SeveralValues {
         #[ts(type = "number")]

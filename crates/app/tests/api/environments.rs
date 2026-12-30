@@ -248,9 +248,10 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     let kept = files(&git, "norelia", "v1").await;
     let paths: Vec<_> = kept.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(
-        paths[..9],
+        paths[..10],
         [
             "crm.json",
+            "settings/guards.guards.json",
             "settings/kernel.profiles.json",
             "settings/kernel.roles.json",
             "settings/kernel.settings.json",
@@ -261,7 +262,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
             "settings/schemas.norms.json",
         ]
     );
-    assert_eq!(paths.len(), 11);
+    assert_eq!(paths.len(), 12);
     let all = kept
         .iter()
         .map(|(_, text)| text.as_str())
@@ -278,7 +279,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     // Its first administrator holds a profile that goes away.
     let mut tx = database.begin().await.unwrap();
     let admin = r#"SELECT id FROM jsonb_to_recordset($1) r (id uuid, builtin text) WHERE builtin = 'admin'"#;
-    let profiles: Value = serde_json::from_str(&kept[1].1).unwrap();
+    let profiles: Value = serde_json::from_str(&kept[2].1).unwrap();
     let admin: uuid::Uuid = sqlx::query_scalar(admin)
         .bind(profiles)
         .fetch_one(&mut *tx)
@@ -297,7 +298,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     let url = git.repository("copy").await;
     copy.ok("PUT", REPOSITORY, input(&url)).await;
     let copied = files(&git, "copy", "v1").await;
-    assert_eq!(copied[..6], kept[..6]);
+    assert_eq!(copied[..10], kept[..10]);
     let id = copy.create("Forges", None).await;
     // The columns of the properties are there.
     let change = json!({ "version": 1, "account": {

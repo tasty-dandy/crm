@@ -21,7 +21,7 @@ fn anonymous(app: &Router) -> Client {
     }
 }
 
-async fn accept(app: &Router, token: &str, name: &str) -> (u16, Value) {
+pub async fn accept(app: &Router, token: &str, name: &str) -> (u16, Value) {
     let body = json!({ "token": token, "password": PASSWORD, "name": name });
     let (status, body) = anonymous(app).send("POST", "/auth/invitation", body).await;
     (status.as_u16(), body)
@@ -36,7 +36,7 @@ fn with(app: &Router, session: &Value) -> Client {
     }
 }
 
-fn member(app: &Router, session: &Value, tenant: Uuid) -> Client {
+pub fn member(app: &Router, session: &Value, tenant: Uuid) -> Client {
     Client {
         app: app.clone(),
         token: session["token"].as_str().unwrap().to_owned(),
@@ -45,7 +45,7 @@ fn member(app: &Router, session: &Value, tenant: Uuid) -> Client {
 }
 
 /// A tenant and its first administrator.
-async fn tenant(db: &Db, app: &Router, name: &str, email: &str) -> (Uuid, Client) {
+pub async fn tenant(db: &Db, app: &Router, name: &str, email: &str) -> (Uuid, Client) {
     let id = auth::create_tenant(db, name, None, Culture::DEFAULT)
         .await
         .unwrap()
@@ -56,7 +56,7 @@ async fn tenant(db: &Db, app: &Router, name: &str, email: &str) -> (Uuid, Client
     (id, member(app, &session, id))
 }
 
-async fn invite(admin: &Client, email: &str, profile: &Value) -> String {
+pub async fn invite(admin: &Client, email: &str, profile: &Value) -> String {
     let body = json!({ "email": email, "profile_id": profile["id"] });
     let invitation = admin.ok("POST", "/users/invitations", body).await;
     invitation["token"].as_str().unwrap().to_owned()

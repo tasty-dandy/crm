@@ -57,7 +57,7 @@ import { TableGrid } from "./TableGrid.tsx";
 import "./objects.css";
 
 /** Loads what every page here needs. */
-function useData() {
+export function useData() {
   const structure = useStructure();
   const schemas = useSchemas();
   const lists = useLists();
@@ -260,20 +260,21 @@ const OPENING: Arrival = { opening: true };
 interface ChoicesProps {
   scope: Scope;
   /** The table in the grid. */
-  shown: StructureTable | undefined;
+  shown?: StructureTable | undefined;
   modules: OwnModule[];
   norms: Norm[];
-  place: Place;
+  /** `null`: the guards are shown instead of an object. */
+  place: Place | null;
 }
 
 /** What can be opened. */
-function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
+export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
   const { tenant, production, path, can } = useTenant();
   const { structure, main } = scope;
   const objects = objectsOf(structure);
   const list = shown && isOwn(shown) ? shown.key : null;
-  const norm = place.kind === "norm" ? place.norm : null;
-  const newNorm = place.kind === "newNorm";
+  const norm = place?.kind === "norm" ? place.norm : null;
+  const newNorm = place?.kind === "newNorm";
   // A copy is one of the same company.
   const { name: company } = production ?? tenant;
   return (
@@ -288,12 +289,21 @@ function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
                   <Link
                     to={path(pathTo(object))}
                     state={OPENING}
-                    aria-current={!list && !norm && !newNorm && object === main.object ? "true" : undefined}
+                    aria-current={place && !list && !norm && !newNorm && object === main.object ? "true" : undefined}
                   >
                     {capital(ownName(one))}
                   </Link>
                 </li>
               ))}
+          </ul>
+        </nav>
+        <nav aria-label={t.guards.title} className="objects-lists">
+          <ul>
+            <li>
+              <Link to={path("objets/guards")} aria-current={!place ? "true" : undefined}>
+                {t.guards.title}
+              </Link>
+            </li>
           </ul>
         </nav>
         <Made

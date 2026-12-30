@@ -6,6 +6,7 @@ import core from "./core.tsx";
 import customers from "./customers.ts";
 import environments from "./environments.ts";
 import { failures, permissionHelp, permissions, reasons } from "./errors.ts";
+import guards from "./guards.ts";
 import journal from "./journal.ts";
 import members from "./members.ts";
 import modules from "./modules.ts";
@@ -19,5 +20,5 @@ import schemas from "./schemas.ts";
 import servers from "./servers.ts";
 import teams from "./teams.ts";
 
-const texts: Texts = { accounts, common, contacts, core, customers, environments, failures, journal, members, modules, norms, objects, permissionHelp, permissions, profiles, providers, reasons, records, roles, schemas, servers, teams };
+const texts: Texts = { accounts, common, contacts, core, customers, environments, failures, guards, journal, members, modules, norms, objects, permissionHelp, permissions, profiles, providers, reasons, records, roles, schemas, servers, teams };
 export default texts;

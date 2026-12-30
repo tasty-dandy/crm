@@ -8,13 +8,16 @@ use sqlx::PgPool;
 use crate::auth::{self, Oidc};
 use crate::db::Content;
 use crate::environments::Settings;
-use crate::events::{Catalogue, Dispatcher, Listener, ObjectType};
+use crate::events::{BoxFuture, Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{
     Assignment, Context, CopiedTable, Correction, Db, Migration, Permission, Removal, SecretKey,
-    SettingsState, SettingsTable, countries, environments, events,
+    SettingsState, SettingsTable, TenantTx, countries, environments, events,
     http::Json,
-    migrate, standard,
+    migrate,
+    records::{self, RecordType, Relation},
+    standard,
     structure::{self, Block, Structure},
+    uses::{Setting, Usage},
 };
 
 /// A functional block of the system. A module owns the schema that bears its
@@ -64,6 +67,24 @@ pub trait Module: Send + Sync {
     /// a table linked to one.
     fn structure(&self) -> Option<Structure> {
         None
+    }
+
+    /// The ways between records that go through its tables, whatever the modules
+    /// of these records. The only place where they are told: whatever needs to
+    /// follow one finds it here.
+    fn relations(&self) -> &'static [Relation] {
+        &[]
+    }
+
+    /// What it has that relies on a setting of another module. That one is not
+    /// deleted meanwhile.
+    fn uses<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, crate::Result<Vec<Usage>>> {
+        let _ = (tx, setting);
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Its tables that hold settings: what a tenant tries apart, then puts in
@@ -185,6 +206,12 @@ pub enum RegistryError {
         object: &'static str,
         what: &'static str,
     },
+    #[error("relation {relation:?} of {object:?} {why}")]
+    InvalidRelation {
+        object: &'static str,
+        relation: &'static str,
+        why: &'static str,
+    },
     #[error("listener {0:?} is not named after its module, or exists twice")]
     InvalidListener(&'static str),
     #[error("listener {listener:?} wants event {event:?}, that no module declares")]
@@ -238,6 +265,7 @@ pub struct Registry {
     modules: Vec<Arc<dyn Module>>,
     catalogue: Catalogue,
     structure: structure::View,
+    records: Arc<[RecordType]>,
     listeners: Vec<Arc<dyn Listener>>,
     backups: PathBuf,
     connections: u32,
@@ -306,6 +334,7 @@ impl Registry {
         for module in &modules {
             standard::check(module.as_ref())?;
         }
+        let records = records::of(&modules)?;
         let settings = Settings::new(modules.clone());
         if let Some(table) = settings.untold() {
             return Err(RegistryError::UntoldSettings(table));
@@ -336,6 +365,7 @@ impl Registry {
             modules,
             catalogue,
             structure,
+            records,
             listeners,
             backups: std::env::temp_dir().join("crm-backups"),
             connections: 50,
@@ -410,6 +440,7 @@ impl Registry {
             self.connections,
             Content {
                 settings: Settings::new(self.modules.clone()),
+                records: self.records.clone(),
                 listeners: self.listeners.clone(),
             },
         ))

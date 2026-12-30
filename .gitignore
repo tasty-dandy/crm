@@ -31,3 +31,6 @@ node_modules
 
 # Sauvegardes faites avant chaque mise en production
 /backups
+
+# Compiled by Python
+__pycache__

@@ -28,6 +28,7 @@ pub fn registry() -> Result<Registry, RegistryError> {
 pub fn modules() -> Vec<Box<dyn Module>> {
     vec![
         Box::new(crm_schemas::Schemas { tables: TABLES }),
+        Box::new(crm_guards::Guards),
         Box::new(crm_accounts::Accounts),
         Box::new(crm_contacts::Contacts),
     ]

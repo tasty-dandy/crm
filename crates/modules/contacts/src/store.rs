@@ -2,7 +2,9 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use crm_kernel::text::optional;
-use crm_kernel::{Error, Reason as Common, Result, TenantTx, check_in_charge, events, history};
+use crm_kernel::{
+    Context, Error, Reason as Common, Result, TenantTx, check_in_charge, events, history,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -70,13 +72,19 @@ pub struct Filter {
     pub assigned_user_id: Option<Uuid>,
     /// Only those with a value that does not respect what this property asks.
     pub off_rule: Option<Uuid>,
+    /// Key of a guard that they meet, for the person who asks.
+    pub guard: Option<String>,
     pub archived: bool,
     pub limit: i64,
     pub offset: i64,
 }
 
 /// One page of contacts sorted by name, and the total number of matches.
-pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Contact>, i64)> {
+pub async fn list(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    filter: &Filter,
+) -> Result<(Vec<Contact>, i64)> {
     let only: Option<Vec<Uuid>> = match filter.off_rule {
         Some(field) => {
             let tables = [TABLE, EMAIL_TABLE, PHONE_TABLE, LINKS];
@@ -110,17 +118,25 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Contact>, i
            AND ",
         seen!(6)
     );
-    let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {MATCHES}")))
+    let guard = match &filter.guard {
+        Some(key) => crm_guards::filter(tx, ctx, key, "contact", None, "c", 7)
+            .await
+            .map_err(|error| error.on("guard"))?,
+        None => crm_guards::Filter::none(7),
+    };
+    let matches = format!("{MATCHES} AND {}", guard.sql);
+    let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {matches}")))
         .bind(&filter.search)
         .bind(filter.account_id)
         .bind(filter.archived)
         .bind(filter.assigned_user_id)
         .bind(&only)
         .bind(&owners)
+        .bind(&guard.input)
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {MATCHES} ORDER BY lower(last_name), lower(first_name), id LIMIT $7 OFFSET $8"
+        "SELECT {COLUMNS} {matches} ORDER BY lower(last_name), lower(first_name), id LIMIT $8 OFFSET $9"
     )))
     .bind(&filter.search)
     .bind(filter.account_id)
@@ -128,6 +144,7 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Contact>, i
     .bind(filter.assigned_user_id)
     .bind(&only)
     .bind(&owners)
+    .bind(&guard.input)
     .bind(filter.limit)
     .bind(filter.offset)
     .fetch_all(tx.conn())

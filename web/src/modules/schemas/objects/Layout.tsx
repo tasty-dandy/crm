@@ -17,7 +17,7 @@ import { FoldButton, useFold } from "../../../ui/Fold.tsx";
 import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
 import { newModulePath, pathTo, pathToModule } from "./place.ts";
 
-/** What can be opened, something in the middle, and the grid. */
+/** What can be opened, something in the middle, and the grid if there is one. */
 export function Layout({
   side,
   path,
@@ -27,17 +27,19 @@ export function Layout({
   side: ReactNode;
   /** Of what is in the grid. */
   path: string;
-  grid: PanelProps["children"];
+  grid?: PanelProps["children"];
   children: ReactNode;
 }) {
   const width = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
   return (
-    <div className="objects" style={{ "--grid-width": `${width.width}px` } as CSSProperties}>
+    <div className={grid ? "objects" : "objects gridless"} style={{ "--grid-width": `${width.width}px` } as CSSProperties}>
       {side}
       {children}
-      <Panel path={path} edge={<Splitter label={t.objects.gridWidth} {...width} />}>
-        {grid}
-      </Panel>
+      {grid && (
+        <Panel path={path} edge={<Splitter label={t.objects.gridWidth} {...width} />}>
+          {grid}
+        </Panel>
+      )}
     </div>
   );
 }

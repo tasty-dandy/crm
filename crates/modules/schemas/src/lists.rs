@@ -12,7 +12,7 @@
 //! that holds the key has a foreign key like the one of `accounts.addresses`:
 //! this is how a value is known to be used.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::{FromRequestParts, State};
 use axum::http::StatusCode;
@@ -23,6 +23,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Labels, Names};
 use crm_kernel::events::{Column, EventType, ListKey, ObjectType};
 use crm_kernel::http::{Json, Path};
+use crm_kernel::uses::{self, Setting};
 use crm_kernel::{
     Context, Db, Error, Held, Kept, Permission, Reason as Common, Removal, Result, SettingsState,
     TenantTx, events, quoted,
@@ -299,6 +300,27 @@ impl ValueList {
                 .await?;
         Ok(rows.into_iter().collect())
     }
+}
+
+/// Keys of the lists where values can be parts of others.
+pub async fn trees(tx: &mut TenantTx) -> Result<Vec<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT key FROM schemas.lists WHERE tree")
+            .fetch_all(tx.conn())
+            .await?,
+    )
+}
+
+/// Keys of the values of every list, archived ones included, by list.
+pub async fn value_keys(tx: &mut TenantTx) -> Result<HashMap<String, HashSet<String>>> {
+    let values: Vec<(String, String)> = sqlx::query_as("SELECT list, key FROM schemas.list_values")
+        .fetch_all(tx.conn())
+        .await?;
+    let mut keys: HashMap<String, HashSet<String>> = HashMap::new();
+    for (list, key) in values {
+        keys.entry(list).or_default().insert(key);
+    }
+    Ok(keys)
 }
 
 /// The values of a list among the settings.
@@ -922,6 +944,12 @@ async fn delete(
         return Err(Error::conflict(Reason::ValueNotEmpty));
     }
     list.check_not_last(&tree, id)?;
+    let setting = Setting {
+        kind: "list_value",
+        within: &list.key,
+        key: &value.key,
+    };
+    uses::check_none(&mut tx, setting).await?;
     sqlx::query("DELETE FROM schemas.list_values WHERE id = $1")
         .bind(id)
         .execute(tx.conn())

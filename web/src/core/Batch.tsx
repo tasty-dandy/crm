@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { NewVersion } from "../api/types/NewVersion.ts";
 import type { SettingAction } from "../api/types/SettingAction.ts";
 import type { SettingChange } from "../api/types/SettingChange.ts";
@@ -20,7 +20,7 @@ import {
 } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
 import { lookOf, told } from "./events.ts";
-import { Modules } from "./module.ts";
+import { useTellingModules } from "./module.ts";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 
@@ -69,7 +69,7 @@ export function SettingChanges<Change extends SettingChange>({
 function Line({ change, children }: { change: SettingChange; children: ReactNode }) {
   const texts = t.environments;
   const { action, object, names, title, old_title, owner, fields } = change;
-  const look = lookOf(object, useContext(Modules));
+  const look = lookOf(object, useTellingModules());
   const details: string[] = [];
   if (owner && look.owner) details.push(look.owner(owner));
   if (old_title) details.push(texts.oldName(titleText(old_title)));
