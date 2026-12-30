@@ -1,0 +1,103 @@
+/** Conditions with a name, that the settings use. */
+import type { Texts } from "../index.ts";
+import { number, plural } from "../words.ts";
+
+const guards: Texts["guards"] = {
+  title: "Guards",
+  intro: "Conditions with a name, used everywhere in the company.",
+  create: "New guard",
+  submit: "Create the guard",
+  createAndReturn: "Create and go back",
+  delete: "Delete the guard",
+  /** After a guard made on the way. `from`: the page that asked for it. */
+  comeBack: (from) => `Once created, you will go back to “${from}”, with this guard chosen.`,
+  none: "No guard yet",
+  noneHelp: "A guard says “only if…”, for example “Active customer”.",
+  toEdit: "To change the guards",
+  example: "Example: Active customer",
+  uses: (count) => (count ? plural(count, "use", "uses") : "Not used"),
+  usedBy: "Used by",
+  cannotDelete: "It is used: it cannot be deleted.",
+  changeUsed: "Change this guard everywhere?",
+  changeUsedHelp: "Everything that uses it will follow the new conditions:",
+  saved: "Changes saved.",
+  object: "About",
+  other: "Compare with another record",
+  noOther: "No",
+  otherHelp: "For conditions such as “same company number as the other record”. This guard will only be offered where that other record exists.",
+  group: "Group of conditions",
+  matching: "Conditions to meet",
+  all: "All these conditions",
+  any: "At least one of these conditions",
+  addField: "Condition on the record",
+  addRelated: "Condition on a related object",
+  addGroup: "Group",
+  information: "Information",
+  comparison: "Comparison",
+  value: "Value",
+  from: "Start",
+  to: "End",
+  choose: "Choose…",
+  comparedWith: "Compare with",
+  thisValue: "the value",
+  otherRecord: "the other record",
+  otherInformation: "Information of the other record",
+  comparisons: {
+    is: "is",
+    is_not: "is not",
+    contains: "contains",
+    above: "is above",
+    below: "is below",
+    between: "is between",
+    one_of: "is one of",
+    within: "is within",
+    me: "is me",
+    empty: "is empty",
+    filled: "is filled in",
+  },
+  ofOther: (name) => `“${name}” of the other record`,
+  quoted: (text) => `“${text}”`,
+  and: "and",
+  or: "or",
+  related: "Related object",
+  quantity: "Quantity",
+  least: "Number",
+  relation: "Relation",
+  quantities: {
+    some: "has at least one",
+    none: "has no",
+    at_least: "has at least",
+  },
+  /** `name`: what the relation leads to, such as « Contacts ». */
+  has: {
+    some: (name) => `has at least one: ${name}`,
+    none: (name) => `has none: ${name}`,
+    at_least: (name, least) => `has at least ${least}: ${name}`,
+  },
+  /** `one`: a type of record, such as « contact ». */
+  sameOne: (one) => `The same record (${one}) meets`,
+  addInside: (one) => `Condition on: ${one}`,
+  changeRelation: "Change the relation?",
+  changeRelationHelp: "The conditions of this block will be cleared: they are about another object.",
+  /** `what`: the type of record, such as « comptes ». */
+  count: (met, total, what) =>
+    `${number(met)} of ${number(total)} (${what}) meet these conditions.`,
+  seeThem: "See them",
+  incomplete: "Complete the conditions to see what meets them.",
+  noTrialWithOther: "These conditions depend on another record: they cannot be counted here.",
+  whatCounts: "Only the records that each person may see count. Archived records do not count.",
+  tryOn: (one) => `Try on: ${one}`,
+  search: (one) => `Search: ${one}`,
+  noMatch: "No record matches.",
+  met: "Met",
+  notMet: "Not met",
+  found: (count) => plural(count, "related record", "related records"),
+  foundMatching: (found, matching) =>
+    matching === 1
+      ? `${plural(found, "related record", "related records")}, of which ${number(matching)} meets the conditions`
+      : `${plural(found, "related record", "related records")}, of which ${number(matching)} meet the conditions`,
+  meeting: "Meeting",
+  seeAll: "See all",
+};
+
+export default guards;

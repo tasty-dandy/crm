@@ -1,0 +1,103 @@
+/** Conditions with a name, that the settings use. */
+import type { Texts } from "../index.ts";
+import { number, plural } from "../words.ts";
+
+const guards: Texts["guards"] = {
+  title: "Guard",
+  intro: "Condizioni con un nome, usate in tutta l'azienda.",
+  create: "Nuovo guard",
+  submit: "Crea il guard",
+  createAndReturn: "Crea e torna indietro",
+  delete: "Elimina il guard",
+  /** After a guard made on the way. `from`: the page that asked for it. */
+  comeBack: (from) => `Una volta creato, tornerà a «${from}», con questo guard scelto.`,
+  none: "Nessun guard per ora",
+  noneHelp: "Un guard dice «solo se…», per esempio «Cliente attivo».",
+  toEdit: "Per modificare i guard",
+  example: "Esempio: Cliente attivo",
+  uses: (count) => (count ? plural(count, "uso", "usi") : "Nessun uso"),
+  usedBy: "Usato da",
+  cannotDelete: "È in uso: non può essere eliminato.",
+  changeUsed: "Cambiare questo guard ovunque?",
+  changeUsedHelp: "Tutto ciò che lo usa seguirà le nuove condizioni:",
+  saved: "Modifiche salvate.",
+  object: "Riguarda",
+  other: "Confronta con un'altra scheda",
+  noOther: "No",
+  otherHelp: "Per condizioni come «stesso numero di registro dell'altra scheda». Questo guard sarà proposto solo dove esiste quest'altra scheda.",
+  group: "Gruppo di condizioni",
+  matching: "Condizioni da soddisfare",
+  all: "Tutte queste condizioni",
+  any: "Almeno una di queste condizioni",
+  addField: "Condizione sulla scheda",
+  addRelated: "Condizione su un oggetto collegato",
+  addGroup: "Gruppo",
+  information: "Informazione",
+  comparison: "Confronto",
+  value: "Valore",
+  from: "Inizio",
+  to: "Fine",
+  choose: "Scegli…",
+  comparedWith: "Confronta con",
+  thisValue: "il valore",
+  otherRecord: "l'altra scheda",
+  otherInformation: "Informazione dell'altra scheda",
+  comparisons: {
+    is: "è",
+    is_not: "non è",
+    contains: "contiene",
+    above: "è maggiore di",
+    below: "è minore di",
+    between: "è tra",
+    one_of: "è uno di",
+    within: "è in",
+    me: "sono io",
+    empty: "è vuoto",
+    filled: "è compilato",
+  },
+  ofOther: (name) => `«${name}» dell'altra scheda`,
+  quoted: (text) => `«${text}»`,
+  and: "e",
+  or: "o",
+  related: "Oggetto collegato",
+  quantity: "Quantità",
+  least: "Numero",
+  relation: "Relazione",
+  quantities: {
+    some: "ha almeno un",
+    none: "non ha nessun",
+    at_least: "ha almeno",
+  },
+  /** `name`: what the relation leads to, such as « Contacts ». */
+  has: {
+    some: (name) => `ha almeno uno: ${name}`,
+    none: (name) => `non ha nessuno: ${name}`,
+    at_least: (name, least) => `ha almeno ${least}: ${name}`,
+  },
+  /** `one`: a type of record, such as « contact ». */
+  sameOne: (one) => `La stessa scheda (${one}) soddisfa`,
+  addInside: (one) => `Condizione su: ${one}`,
+  changeRelation: "Cambiare relazione?",
+  changeRelationHelp: "Le condizioni di questo blocco saranno svuotate: riguardano un altro oggetto.",
+  /** `what`: the type of record, such as « comptes ». */
+  count: (met, total, what) =>
+    `${number(met)} su ${number(total)} (${what}) soddisfano queste condizioni.`,
+  seeThem: "Vedi",
+  incomplete: "Completi le condizioni per vedere chi le soddisfa.",
+  noTrialWithOther: "Queste condizioni dipendono da un'altra scheda: non si possono contare qui.",
+  whatCounts: "Contano solo le schede che ogni persona può vedere. Le schede archiviate non contano.",
+  tryOn: (one) => `Prova: ${one}`,
+  search: (one) => `Cerca: ${one}`,
+  noMatch: "Nessuna scheda corrisponde.",
+  met: "Soddisfatto",
+  notMet: "Non soddisfatto",
+  found: (count) => plural(count, "scheda collegata", "schede collegate"),
+  foundMatching: (found, matching) =>
+    matching === 1
+      ? `${plural(found, "scheda collegata", "schede collegate")}, di cui ${number(matching)} soddisfa le condizioni`
+      : `${plural(found, "scheda collegata", "schede collegate")}, di cui ${number(matching)} soddisfano le condizioni`,
+  meeting: "Soddisfano",
+  seeAll: "Vedi tutto",
+};
+
+export default guards;

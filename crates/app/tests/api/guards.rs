@@ -354,6 +354,59 @@ async fn add_multiple(client: &Client, key: &str, kind: &str) {
     client.ok("POST", &path, field).await;
 }
 
+/// A relation through something that its module does not have.
+struct Lost(&'static [Relation]);
+
+impl Module for Lost {
+    fn name(&self) -> &'static str {
+        "lost"
+    }
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["accounts"]
+    }
+    fn migrations(&self) -> &'static [Migration] {
+        &[]
+    }
+    fn relations(&self) -> &'static [Relation] {
+        self.0
+    }
+    fn routes(&self) -> Router<Db> {
+        Router::new()
+    }
+}
+
+#[test]
+fn the_program_does_not_start_with_a_false_relation() {
+    let relation = |key, to, way| Relation {
+        key,
+        from: "account",
+        to,
+        names: NAMES,
+        many: true,
+        way,
+    };
+    let of_another = Way::Table {
+        name: "contacts.links",
+        from: "account_id",
+        to: "contact_id",
+    };
+    for (relation, why) in [
+        (relation("x", "invoice", Way::Column("id")), "unknown"),
+        (relation("x", "account", Way::Column("name")), "lacks"),
+        (relation("x", "account", Way::Back("name")), "lacks"),
+        (relation("x", "account", of_another), "lacks"),
+        (
+            relation("parent", "account", Way::Column("parent_id")),
+            "twice",
+        ),
+    ] {
+        let mut modules = crm_app::modules();
+        modules.push(Box::new(Lost(Box::leak(Box::new([relation])))));
+        let error = Registry::new(modules).unwrap_err().to_string();
+        assert!(error.contains(why), "{error}");
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn both_evaluations_agree(pool: PgPool) {
     let client = with_sites(&pool).await;

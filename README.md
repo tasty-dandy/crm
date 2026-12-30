@@ -10,6 +10,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 |---|---|
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
+| `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
@@ -263,7 +264,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `GET /health` | État du serveur (sans jeton) |
 | `GET /api/modules` | Modules installés |
 | `GET /api/structure` | Ce que montre l'écran « Objets » : modules, tables, champs du CRM et liens, avec leur nom dans chaque langue. Les champs ajoutés par l'entreprise sont dans `/api/schemas` |
-| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry` : la clé d'un secteur (avec ses sous-secteurs), `archived`, `limit`, `offset` |
+| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry` : la clé d'un secteur (avec ses sous-secteurs), `guard`, `archived`, `limit`, `offset` |
 | `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry` : la clé de son secteur |
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
@@ -287,7 +288,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 
 | Appel | Effet |
 |---|---|
-| `GET /api/contacts` | Liste, avec les comptes de chacun. Filtres : `search` (nom, e-mail ou numéro), `account_id`, `assigned_user_id`, `archived`, `limit`, `offset` |
+| `GET /api/contacts` | Liste, avec les comptes de chacun. Filtres : `search` (nom, e-mail ou numéro), `account_id`, `assigned_user_id`, `guard`, `archived`, `limit`, `offset` |
 | `POST /api/contacts` | Créer : `{ "contact": { "last_name": … }, "emails": [{ "kind": "work", "value": … }], "phones": [{ "kind": "mobile", "value": … }], "account": { "account_id": …, "job_title": … } }`. Seul `contact` est obligatoire, avec `last_name`. Dans `contact`, `assigned_user_id` est le membre responsable. `account` est son premier compte |
 | `GET`, `PUT /api/contacts/{id}`, `/archive`, `/restore`, `/history` | Comme pour les comptes |
 | `POST /api/contacts/{id}/emails`, `…/phones` | Ajouter un e-mail, un téléphone : `kind` est la clé de son type, `value` l'adresse ou le numéro |
@@ -355,6 +356,39 @@ Un compte donne ses valeurs dans `extended` :
 - Ajouter ou supprimer une propriété, ou changer « Plusieurs », demande un court instant sans autre travail sur la table. Si elle reste occupée 3 secondes, la demande est refusée (`table_busy`), sans rien changer.
 - Si un schéma évolue, les valeurs déjà enregistrées restent acceptées tant qu'on ne les modifie pas. Une propriété devenue obligatoire est demandée à la prochaine modification de la fiche.
 
+### Guards
+
+Un guard dit « seulement si… » : des conditions sur un type de fiche, sous un nom. C'est un réglage de l'entreprise, versionné et verrouillé comme les autres. Les modules le désignent par sa clé, et n'enregistrent jamais leurs propres conditions.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/guards`, `GET …/{id}` | Les guards, avec ce qui les utilise (`used_by`) et ce qui les empêche de servir (`problem`). Ouvert à chaque membre |
+| `POST /api/guards` | Créer : `labels`, `object` (le type de fiche), `other` (le type de l'autre fiche, s'il compare), `definition`, et `key` pour choisir sa clé. Réservé aux administrateurs, comme les deux suivants |
+| `PUT /api/guards/{id}` | Modifier `labels` et `definition` |
+| `DELETE /api/guards/{id}` | Le supprimer. Refusé (`setting_used`) tant que quelque chose l'utilise |
+| `GET /api/guards/objects` | Ce sur quoi une condition peut porter : par type de fiche, ses informations avec leurs comparaisons, et ses relations |
+| `GET /api/guards/count?object=&definition=` | Combien de fiches remplissent ces conditions, enregistrées ou non : `met`, `total` |
+| `GET /api/guards/try?object=&definition=&record=` | Si une fiche les remplit, condition par condition. Pour des fiches reliées : combien il y en a (`found`) et combien les remplissent (`matching`) |
+| `GET /api/guards/records?object=&search=` | Dix fiches au plus, pour en choisir une |
+| `GET /api/accounts?guard=<clé>`, `/api/contacts?guard=<clé>` | La liste des fiches qui remplissent un guard |
+
+```json
+{ "matching": "all", "conditions": [
+  { "type": "field", "field": "status", "is": "is", "value": "customer" },
+  { "type": "group", "matching": "any", "conditions": [
+    { "type": "field", "field": "industry", "is": "within", "value": "commerce" },
+    { "type": "field", "field": "extended.headcount", "is": "above", "value": 50 } ] },
+  { "type": "related", "relation": "contacts", "quantity": "some", "matching": "all",
+    "conditions": [{ "type": "field", "field": "emails", "is": "filled" }] } ] }
+```
+
+- **Une seule évaluation** : un guard devient toujours du SQL (`crates/modules/guards/src/query.rs`), pour une fiche enregistrée, une fiche en cours de saisie ou une longue liste. Rien d'autre n'évalue un guard, ni en Rust ni dans l'écran.
+- **Textes** : sans tenir compte des majuscules, des accents ni des espaces en trop.
+- **Plusieurs valeurs** : une seule qui convient suffit. « N'est pas » demande qu'aucune ne soit égale.
+- **Vide** : ne remplit aucune comparaison, sauf « est vide », et ne provoque jamais d'erreur.
+- **Fiches reliées** : ni celles que la personne n'a pas le droit de voir, ni les archivées ne comptent. Une condition ne suit qu'une relation.
+- **Ce qu'un guard utilise** (propriété, valeur d'une liste) s'archive, mais ne se supprime pas.
+
 ### Suivi des changements
 
 La base de données écrit elle-même la trace de chaque changement, dans la même transaction :
@@ -409,6 +443,9 @@ Règles à respecter :
   - Ce qui manque est refusé, avec le nom de la table : au démarrage du programme pour ce que le module déclare, à l'ouverture de la base d'une entreprise pour ses colonnes. Les réglages, les listes de valeurs et les sous-tables des propriétés ne sont pas concernés.
 - **Écran « Objets »** : `structure()` dit sous quel module l'entreprise voit ses tables, leur nom et les champs à montrer. Tout le reste (nom des champs, liens) vient des types d'objets. Un objet ou un champ que le module n'a pas déclaré empêche le CRM de démarrer.
 - **Listes de valeurs** : elles sont toutes dans `schemas.list_values`, arbres compris. Un module n'en fait pas une table : une migration ajoute la sienne à `schemas.lists`, avec ses premières valeurs, et un objet la déclare avec `list`. La clé (`key`) d'une valeur est créée une fois pour toutes à partir de son nom : renommer ou traduire ne la change pas. La table qui utilise une valeur a une colonne fixe pour la liste et une clé étrangère sur les deux, comme `accounts.addresses` : la base refuse alors une valeur d'une autre liste. Pour une liste simple, `crm_schemas::TypeList` fait le reste.
+- **Relations** : `relations()` dit par où aller d'un type de fiche à un autre, à travers une table du module. C'est le seul endroit où elles sont déclarées. Une relation fausse empêche le CRM de démarrer.
+- **Guards** : garder la clé d'un guard dans ses réglages après `crm_guards::check`, demander `crm_guards::is_met` pour une fiche, ou `crm_guards::filter` pour une condition à mettre dans sa propre requête. Dire dans `uses()` lesquels de ses réglages utilisent un guard. Une liste d'objets accepte `?guard=`, et `list` dans les `objects` de ses écrans donne son adresse.
+- **Réglages qui en utilisent d'autres** : `uses()` les donne. Avant de supprimer un réglage, appeler `uses::check_none` ; avant d'en enregistrer un qui dépend d'un autre, `uses::lock`.
 - **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique, puis `kernel.guard_settings` pour des réglages ou `kernel.guard_records` pour des fiches. Sinon, aucune base d'entreprise ne s'ouvre. Les sous-tables des propriétés appellent seulement `kernel.add_inner` : ce qui y change est écrit dans l'historique de la fiche, avec elle.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
 - **Personnes** : pour désigner un membre, clé étrangère vers `kernel.members (user_id)`.

@@ -11,6 +11,7 @@ import {
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
+import { GuardFilter } from "../guards/GuardFilter.tsx";
 import type { RecordKind } from "./kind.ts";
 import { RecordLockNote, useRecordLock } from "./lock.tsx";
 import { useRecords } from "./queries.ts";
@@ -58,7 +59,7 @@ export function RecordList<Item extends { id: string }>({
 }: Props<Item>) {
   const { path } = useTenant();
   const [params, setParams] = useSearchParams();
-  const names = { recherche: "search", ...filters };
+  const names = { recherche: "search", guard: "guard", ...filters };
   const archived = params.has("archives");
   const page = Math.max(1, Math.trunc(Number(params.get("page"))) || 1);
   usePageTitle(archived ? texts.archived : tableName(kind.name));
@@ -144,6 +145,9 @@ export function RecordList<Item extends { id: string }>({
           onChange={(value) => set("recherche", value, true)}
         />
         {controls?.({ value, set })}
+        {value("guard") && (
+          <GuardFilter guard={value("guard")} onClear={() => set("guard", "")} />
+        )}
       </search>
       {!records.data ? (
         records.error ? (

@@ -1,5 +1,5 @@
 /** Every reason the server has to refuse something. */
-import { tableName, titleText } from "../names.ts";
+import { named, tableName, titleText } from "../names.ts";
 import { type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts } from "../words.ts";
 
 export const failures: FailureTexts = {
@@ -199,4 +199,24 @@ export const reasons: ReasonTexts = {
 
   already_linked: "Ce contact est déjà lié à ce compte.",
   already_there: "Ce contact l'a déjà.",
+
+  setting_used: ({ used_by }) =>
+    `Des réglages l'utilisent : ${used_by.map(({ labels }) => `« ${named(labels)} »`).join(", ")}. Archivez-le, ou changez-les d'abord.`,
+  guard_key_format: "Clé : des minuscules sans accent, des chiffres ou des tirets bas.",
+  guard_key_taken: ({ key }) => `La clé « ${key} » est déjà prise.`,
+  guard_exists: ({ name }) => `Le guard « ${name} » existe déjà pour ce type de fiche.`,
+  unknown_guard: "Ce guard n'existe pas pour ce type de fiche.",
+  unknown_record_type: "Ce type de fiche n'existe pas.",
+  no_condition: "Ajoutez au moins une condition.",
+  too_many_conditions: ({ max }) => `${number(max)} conditions au maximum.`,
+  too_many_group_levels: ({ max }) => `${number(max)} niveaux de groupes au maximum.`,
+  group_in_relation: "Les conditions sur un objet relié forment un seul groupe.",
+  chained_relations: "Une condition ne suit qu'une seule relation.",
+  unknown_information: ({ key }) => `L'information « ${key} » n'existe pas.`,
+  unknown_relation: ({ key }) => `La relation « ${key} » n'existe pas.`,
+  unsuited_comparison: "Cette comparaison ne va pas avec cette information.",
+  unsuited_value: "Valeur à remplir ou à corriger.",
+  unknown_list_value: ({ key }) => `La valeur « ${key} » n'existe pas dans cette liste.`,
+  no_other_record: "Ce guard ne compare pas avec une autre fiche.",
+  other_record_needed: "Ce guard a besoin d'une autre fiche, qui n'existe pas ici.",
 };

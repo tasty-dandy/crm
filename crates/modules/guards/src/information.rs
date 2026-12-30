@@ -105,9 +105,7 @@ impl Catalogue {
     pub async fn load(tx: &mut TenantTx) -> Result<Self> {
         let types = tx.records();
         let properties = crm_schemas::fields_by_target(tx).await?;
-        let trees: Vec<String> = sqlx::query_scalar("SELECT key FROM schemas.lists WHERE tree")
-            .fetch_all(tx.conn())
-            .await?;
+        let trees = crm_schemas::trees(tx).await?;
         let kind_of = |list: &str| match trees.iter().any(|tree| tree == list) {
             true => Kind::Tree,
             false => Kind::List,
@@ -137,13 +135,7 @@ impl Catalogue {
     /// The same with the values of the lists, to check new conditions.
     pub async fn load_with_values(tx: &mut TenantTx) -> Result<Self> {
         let mut catalogue = Self::load(tx).await?;
-        let values: Vec<(String, String)> =
-            sqlx::query_as("SELECT list, key FROM schemas.list_values")
-                .fetch_all(tx.conn())
-                .await?;
-        for (list, key) in values {
-            catalogue.values.entry(list).or_default().insert(key);
-        }
+        catalogue.values = crm_schemas::value_keys(tx).await?;
         Ok(catalogue)
     }
 

@@ -29,7 +29,7 @@ use crm_kernel::{
 };
 
 pub use definition::Definition;
-pub use lists::{VALUES, ValueEvents, ValueList};
+pub use lists::{VALUES, ValueEvents, ValueList, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use reason::Reason;
 pub use store::fields_by_target;

@@ -3,6 +3,7 @@ import type { AccountsReason } from "../api/types/AccountsReason.ts";
 import type { PERMISSIONS } from "../api/types/catalogue.ts";
 import type { ContactsReason } from "../api/types/ContactsReason.ts";
 import type { ErrorCode } from "../api/types/ErrorCode.ts";
+import type { GuardsReason } from "../api/types/GuardsReason.ts";
 import type { KernelReason } from "../api/types/KernelReason.ts";
 import type { SchemasReason } from "../api/types/SchemasReason.ts";
 import { culture, perCulture } from "./index.ts";
@@ -20,7 +21,7 @@ export function plural(count: number, one: string, several: string): string {
 }
 
 /** Why the server refuses something. */
-export type Reason = KernelReason | SchemasReason | AccountsReason | ContactsReason;
+export type Reason = KernelReason | SchemasReason | GuardsReason | AccountsReason | ContactsReason;
 
 type Details<Name> = Omit<Extract<Reason, { reason: Name }>, "reason">;
 

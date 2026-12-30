@@ -1,4 +1,4 @@
-import { tableName, titleText } from "../names.ts";
+import { named, tableName, titleText } from "../names.ts";
 import { type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts } from "../words.ts";
 
 export const failures: FailureTexts = {
@@ -197,4 +197,24 @@ export const reasons: ReasonTexts = {
 
   already_linked: "This contact is already linked to this account.",
   already_there: "This contact already has it.",
+
+  setting_used: ({ used_by }) =>
+    `Some settings use it: ${used_by.map(({ labels }) => `“${named(labels)}”`).join(", ")}. Archive it, or change them first.`,
+  guard_key_format: "Key: lowercase letters without accents, digits or underscores.",
+  guard_key_taken: ({ key }) => `The key “${key}” is already taken.`,
+  guard_exists: ({ name }) => `The guard “${name}” already exists for this type of record.`,
+  unknown_guard: "This guard does not exist for this type of record.",
+  unknown_record_type: "This type of record does not exist.",
+  no_condition: "Add at least one condition.",
+  too_many_conditions: ({ max }) => `${number(max)} conditions at most.`,
+  too_many_group_levels: ({ max }) => `${number(max)} levels of groups at most.`,
+  group_in_relation: "The conditions on a related object are in a single group.",
+  chained_relations: "A condition only follows one relation.",
+  unknown_information: ({ key }) => `The information “${key}” does not exist.`,
+  unknown_relation: ({ key }) => `The relation “${key}” does not exist.`,
+  unsuited_comparison: "This comparison does not go with this information.",
+  unsuited_value: "Value to fill in or correct.",
+  unknown_list_value: ({ key }) => `The value “${key}” does not exist in this list.`,
+  no_other_record: "This guard does not compare with another record.",
+  other_record_needed: "This guard needs another record, which does not exist here.",
 };

@@ -1,0 +1,53 @@
+.guard-form select,
+.guard-line input {
+  width: auto;
+  max-width: 100%;
+}
+.guard-form > .field select {
+  width: 100%;
+}
+.guard-group,
+.guard-related {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.guard-related {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+.guard-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.guard-line input {
+  flex: 0 1 220px;
+}
+.guard-line input.short {
+  flex-basis: 80px;
+}
+.guard-line > .link {
+  margin-left: auto;
+}
+.guard-reasons {
+  display: grid;
+  gap: 8px;
+}
+.guard-reasons li {
+  display: flex;
+  gap: 8px;
+}
+.guard-reasons .met > .icon {
+  color: var(--green);
+}
+.guard-reasons .not-met > [aria-hidden] {
+  width: 18px;
+  text-align: center;
+  color: var(--muted);
+}
+.guard-related > legend {
+  margin: 0 0 0 -8px;
+  padding: 0 8px;
+}

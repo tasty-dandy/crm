@@ -1,0 +1,103 @@
+/** Conditions with a name, that the settings use. */
+import type { Texts } from "../index.ts";
+import { number, plural } from "../words.ts";
+
+const guards: Texts["guards"] = {
+  title: "Guards",
+  intro: "Bedingungen mit einem Namen, die im ganzen Unternehmen verwendet werden.",
+  create: "Neuer Guard",
+  submit: "Guard erstellen",
+  createAndReturn: "Erstellen und zurück",
+  delete: "Guard löschen",
+  /** After a guard made on the way. `from`: the page that asked for it. */
+  comeBack: (from) => `Nach dem Erstellen kehren Sie zu „${from}“ zurück, und dieser Guard ist ausgewählt.`,
+  none: "Noch kein Guard",
+  noneHelp: "Ein Guard sagt „nur wenn …“, zum Beispiel „Aktiver Kunde“.",
+  toEdit: "Um die Guards zu ändern",
+  example: "Beispiel: Aktiver Kunde",
+  uses: (count) => (count ? plural(count, "Verwendung", "Verwendungen") : "Nicht verwendet"),
+  usedBy: "Verwendet von",
+  cannotDelete: "Er wird verwendet und kann nicht gelöscht werden.",
+  changeUsed: "Diesen Guard überall ändern?",
+  changeUsedHelp: "Alles, was ihn verwendet, folgt den neuen Bedingungen:",
+  saved: "Änderungen gespeichert.",
+  object: "Betrifft",
+  other: "Mit einem anderen Datensatz vergleichen",
+  noOther: "Nein",
+  otherHelp: "Für Bedingungen wie „gleiche Registernummer wie der andere Datensatz“. Dieser Guard wird nur dort angeboten, wo es diesen anderen Datensatz gibt.",
+  group: "Gruppe von Bedingungen",
+  matching: "Zu erfüllende Bedingungen",
+  all: "Alle diese Bedingungen",
+  any: "Mindestens eine dieser Bedingungen",
+  addField: "Bedingung zum Datensatz",
+  addRelated: "Bedingung zu einem verknüpften Objekt",
+  addGroup: "Gruppe",
+  information: "Information",
+  comparison: "Vergleich",
+  value: "Wert",
+  from: "Anfang",
+  to: "Ende",
+  choose: "Auswählen …",
+  comparedWith: "Vergleichen mit",
+  thisValue: "dem Wert",
+  otherRecord: "dem anderen Datensatz",
+  otherInformation: "Information des anderen Datensatzes",
+  comparisons: {
+    is: "ist",
+    is_not: "ist nicht",
+    contains: "enthält",
+    above: "ist größer als",
+    below: "ist kleiner als",
+    between: "ist zwischen",
+    one_of: "ist eines von",
+    within: "ist in",
+    me: "bin ich",
+    empty: "ist leer",
+    filled: "ist ausgefüllt",
+  },
+  ofOther: (name) => `„${name}“ des anderen Datensatzes`,
+  quoted: (text) => `„${text}“`,
+  and: "und",
+  or: "oder",
+  related: "Verknüpftes Objekt",
+  quantity: "Menge",
+  least: "Anzahl",
+  relation: "Beziehung",
+  quantities: {
+    some: "hat mindestens ein",
+    none: "hat kein",
+    at_least: "hat mindestens",
+  },
+  /** `name`: what the relation leads to, such as « Contacts ». */
+  has: {
+    some: (name) => `hat mindestens eins: ${name}`,
+    none: (name) => `hat keins: ${name}`,
+    at_least: (name, least) => `hat mindestens ${least}: ${name}`,
+  },
+  /** `one`: a type of record, such as « contact ». */
+  sameOne: (one) => `Derselbe Datensatz (${one}) erfüllt`,
+  addInside: (one) => `Bedingung zu: ${one}`,
+  changeRelation: "Beziehung ändern?",
+  changeRelationHelp: "Die Bedingungen dieses Blocks werden geleert: Sie betreffen ein anderes Objekt.",
+  /** `what`: the type of record, such as « comptes ». */
+  count: (met, total, what) =>
+    `${number(met)} von ${number(total)} (${what}) erfüllen diese Bedingungen.`,
+  seeThem: "Anzeigen",
+  incomplete: "Vervollständigen Sie die Bedingungen, um zu sehen, wer sie erfüllt.",
+  noTrialWithOther: "Diese Bedingungen hängen von einem anderen Datensatz ab und können hier nicht gezählt werden.",
+  whatCounts: "Es zählen nur die Datensätze, die jede Person sehen darf. Archivierte Datensätze zählen nicht.",
+  tryOn: (one) => `Ausprobieren: ${one}`,
+  search: (one) => `Suchen: ${one}`,
+  noMatch: "Kein Datensatz gefunden.",
+  met: "Erfüllt",
+  notMet: "Nicht erfüllt",
+  found: (count) => plural(count, "verknüpfter Datensatz", "verknüpfte Datensätze"),
+  foundMatching: (found, matching) =>
+    matching === 1
+      ? `${plural(found, "verknüpfter Datensatz", "verknüpfte Datensätze")}, davon erfüllt ${number(matching)} die Bedingungen`
+      : `${plural(found, "verknüpfter Datensatz", "verknüpfte Datensätze")}, davon erfüllen ${number(matching)} die Bedingungen`,
+  meeting: "Erfüllen",
+  seeAll: "Alle anzeigen",
+};
+
+export default guards;
