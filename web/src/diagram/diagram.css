@@ -174,7 +174,7 @@
 .dg-legend {
   flex-wrap: wrap;
   gap: 2px 12px;
-  max-width: calc(100% - 240px);
+  max-width: calc(100% - 280px);
   padding: 6px 10px;
   font-size: 12px;
 }

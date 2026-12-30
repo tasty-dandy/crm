@@ -77,7 +77,13 @@
   padding-top: 20px;
   border-top: 1px solid var(--line);
 }
+.objects-diagram > .banner {
+  position: absolute;
+  z-index: 2;
+  inset: 12px 12px auto;
+}
 .objects-diagram {
+  position: relative;
   min-width: 0;
   --dg-ink: var(--ink);
   --dg-muted: var(--muted);
