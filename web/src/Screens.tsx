@@ -17,6 +17,7 @@ import { NewProvider, ProviderPage } from "./core/ProviderForm.tsx";
 import { Providers } from "./core/Providers.tsx";
 import { Relay } from "./core/relay.tsx";
 import { NewProfile, ProfilePage, Profiles } from "./core/Profiles.tsx";
+import { NewTeam, TeamPage, Teams } from "./core/Teams.tsx";
 import { NewRole, RolePage, Roles } from "./core/Roles.tsx";
 import { Settings } from "./core/Settings.tsx";
 import { SignUp } from "./core/SignUp.tsx";
@@ -43,6 +44,9 @@ const tenantPages = {
         { path: "roles", element: <Roles /> },
         { path: "roles/nouveau", element: <NewRole /> },
         { path: "roles/:id", element: <RolePage /> },
+        { path: "equipes", element: <Teams /> },
+        { path: "equipes/nouveau", element: <NewTeam /> },
+        { path: "equipes/:id", element: <TeamPage /> },
         { path: "connexion", element: <Providers /> },
         { path: "connexion/nouveau", element: <NewProvider /> },
         { path: "connexion/:id", element: <ProviderPage /> },

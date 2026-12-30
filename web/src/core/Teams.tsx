@@ -1,0 +1,239 @@
+import { type ReactNode, useState } from "react";
+import { Navigate, useParams } from "react-router";
+import type { Member } from "../api/types/Member.ts";
+import type { MemberProfile } from "../api/types/MemberProfile.ts";
+import type { Team } from "../api/types/Team.ts";
+import type { TeamInput } from "../api/types/TeamInput.ts";
+import { useAction } from "../api/useAction.ts";
+import { t } from "../i18n/index.ts";
+import { problemOf } from "../i18n/messages.ts";
+import {
+  Button,
+  Dialog,
+  ErrorNote,
+  LinkButton,
+  LoadFailure,
+  Loading,
+  Opener,
+  TextInput,
+  usePageTitle,
+  useUnsavedChanges,
+} from "../ui/controls.tsx";
+import { list } from "../ui/format.ts";
+import { Icon } from "../ui/Icon.tsx";
+import { useMembers, useProfiles, useRefresh, useTeams } from "./queries.ts";
+import { SettingsLockNote, useSettingsLock } from "./SettingsLock.tsx";
+import { useTenant } from "./tenant.ts";
+
+interface Data {
+  teams: Team[];
+  profiles: MemberProfile[];
+  members: Member[];
+}
+
+/** Those of the company. A profile puts people in one. */
+export function Teams() {
+  return <WithTeams>{(data) => <List {...data} />}</WithTeams>;
+}
+
+export function NewTeam() {
+  return <WithTeams>{() => <Form />}</WithTeams>;
+}
+
+export function TeamPage() {
+  const { id } = useParams();
+  const { path } = useTenant();
+  return (
+    <WithTeams>
+      {({ teams, profiles }) => {
+        const team = teams.find((one) => one.id === id);
+        // Someone may have deleted it.
+        if (!team) return <Navigate to={path("reglages/equipes")} replace />;
+        return <Form key={team.id} team={team} profiles={profilesOf(team, profiles)} />;
+      }}
+    </WithTeams>
+  );
+}
+
+function WithTeams({ children }: { children: (data: Data) => ReactNode }) {
+  usePageTitle(t.teams.title);
+  const { tenant } = useTenant();
+  // The frame of the settings says whom they are for.
+  return tenant.is_admin ? <Loaded>{children}</Loaded> : null;
+}
+
+function Loaded({ children }: { children: (data: Data) => ReactNode }) {
+  const teams = useTeams();
+  const profiles = useProfiles();
+  const members = useMembers();
+  if (teams.data && profiles.data && members.data) {
+    return children({ teams: teams.data, profiles: profiles.data, members: members.data });
+  }
+  const failed = [teams, profiles, members].filter(({ error }) => error);
+  if (!failed.length) return <Loading />;
+  return (
+    <LoadFailure
+      error={failed[0]!.error}
+      retry={() => {
+        for (const query of failed) void query.refetch();
+      }}
+    />
+  );
+}
+
+const profilesOf = (team: Team, profiles: MemberProfile[]) =>
+  profiles.filter((profile) => profile.team_id === team.id);
+
+function List({ teams, profiles, members }: Data) {
+  const texts = t.teams;
+  const { tenant, path } = useTenant();
+  const locked = useSettingsLock();
+  const details = (team: Team) => {
+    const given = profilesOf(team, profiles);
+    if (!given.length) return texts.noProfile;
+    const ids = given.map(({ id }) => id);
+    const people = members.filter((one) => one.active && ids.includes(one.profile_id)).length;
+    return `${list(given.map(({ name }) => name))} · ${t.roles.people(people)}`;
+  };
+  return (
+    <>
+      <SettingsLockNote />
+      <p className="muted">{texts.intro(tenant.name)}</p>
+      {teams.length > 0 && (
+        <ul className="stack tight">
+          {teams.map((team) => (
+            <li key={team.id} className="card row apart opens">
+              <span className="identity">
+                <span className="lines grow">
+                  <strong>
+                    <Opener locked={locked} to={path(`reglages/equipes/${team.id}`)}>
+                      {team.name}
+                    </Opener>
+                  </strong>
+                  <span className="muted">{details(team)}</span>
+                </span>
+              </span>
+              <Icon name="right" />
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="row">
+        <LinkButton primary writes locked={locked} to={path("reglages/equipes/nouveau")}>
+          <Icon name="plus" /> {texts.create}
+        </LinkButton>
+      </div>
+    </>
+  );
+}
+
+function Form({ team, profiles = [] }: { team?: Team; profiles?: MemberProfile[] }) {
+  const texts = t.teams;
+  const { api, path } = useTenant();
+  const refresh = useRefresh();
+  // What it was when the form opened.
+  const [before] = useState(team?.name ?? "");
+  const [name, setName] = useState(before);
+  const [deleting, setDeleting] = useState(false);
+  const unsaved = useUnsavedChanges(name !== before);
+  const locked = useSettingsLock();
+  const back = () => unsaved.leave(path("reglages/equipes"), { replace: true });
+  const save = useAction({
+    mutationFn: (body: TeamInput) =>
+      team ? api<Team>("PUT", `/teams/${team.id}`, body) : api<Team>("POST", "/teams", body),
+    onSuccess: () => {
+      unsaved.release();
+      return refresh();
+    },
+    onError: refresh,
+    onDone: back,
+  });
+  const problem = problemOf(save.error, "name");
+  return (
+    <section className="card stack edit">
+      <h2>{team ? t.common.editing(team.name) : texts.create}</h2>
+      <SettingsLockNote />
+      <form
+        className="stack tight"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!locked && !save.isPending) save.mutate({ name });
+        }}
+      >
+        <TextInput
+          label={t.common.name}
+          help={texts.nameHelp}
+          required
+          autoComplete="off"
+          placeholder={texts.example}
+          value={name}
+          onChange={setName}
+          error={problem}
+        />
+        {!problem && <ErrorNote error={save.error} />}
+        <div className="row apart">
+          <div className="row">
+            <Button type="submit" primary locked={locked} busy={save.isPending}>
+              {team ? t.common.save : texts.submit}
+            </Button>
+            <LinkButton to={path("reglages/equipes")}>{t.common.cancel}</LinkButton>
+          </div>
+          {team && (
+            <Button locked={locked} onClick={() => setDeleting(true)}>
+              {texts.askDeletion}
+            </Button>
+          )}
+        </div>
+      </form>
+      {deleting && team && (
+        <Deletion
+          team={team}
+          profiles={profiles}
+          onClose={() => setDeleting(false)}
+          onDeleted={unsaved.release}
+          onDone={back}
+        />
+      )}
+      {unsaved.dialog}
+    </section>
+  );
+}
+
+function Deletion({
+  team,
+  profiles,
+  onClose,
+  onDeleted,
+  onDone,
+}: {
+  team: Team;
+  profiles: MemberProfile[];
+  onClose: () => void;
+  onDeleted: () => void;
+  onDone: () => void;
+}) {
+  const texts = t.teams;
+  const { api } = useTenant();
+  const refresh = useRefresh();
+  const remove = useAction({
+    mutationFn: () => api<void>("DELETE", `/teams/${team.id}`),
+    onSuccess: () => {
+      onDeleted();
+      return refresh();
+    },
+    onError: refresh,
+    onDone,
+  });
+  return (
+    <Dialog title={t.common.deleting(team.name)} onClose={onClose}>
+      <p>{profiles.length ? texts.leaves(profiles.length) : texts.unused}</p>
+      <ErrorNote error={remove.error} />
+      <div className="row">
+        <Button onClick={onClose}>{t.common.cancel}</Button>
+        <Button primary busy={remove.isPending} onClick={() => remove.mutate()}>
+          {texts.delete}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}

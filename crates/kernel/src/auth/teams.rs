@@ -1,0 +1,134 @@
+//! Teams of a tenant. People are in one through their profile.
+
+use axum::Router;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::{get, put};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use super::{Context, Permission, objects};
+use crate::http::{Json, Path};
+use crate::text::required;
+use crate::{Db, Error, Reason, Result, TenantTx, events};
+
+pub fn routes() -> Router<Db> {
+    Router::new()
+        .route("/teams", get(list_teams).post(create_team))
+        .route("/teams/{id}", put(update_team).delete(delete_team))
+}
+
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
+struct Team {
+    id: Uuid,
+    name: String,
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+#[serde(deny_unknown_fields)]
+struct TeamInput {
+    name: String,
+}
+
+async fn list_teams(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Team>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let teams = sqlx::query_as("SELECT id, name FROM kernel.teams ORDER BY lower(name), id")
+        .fetch_all(tx.conn())
+        .await?;
+    Ok(Json(teams))
+}
+
+async fn create_team(
+    State(db): State<Db>,
+    ctx: Context,
+    Json(input): Json<TeamInput>,
+) -> Result<(StatusCode, Json<Team>)> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let name = required("name", input.name)?;
+    let team: Team =
+        sqlx::query_as("INSERT INTO kernel.teams (id, name) VALUES ($1, $2) RETURNING id, name")
+            .bind(Uuid::now_v7())
+            .bind(name)
+            .fetch_one(tx.conn())
+            .await
+            .map_err(name_taken)?;
+    events::record(&mut tx, objects::TEAM_CREATED, team.id).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(team)))
+}
+
+async fn update_team(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<TeamInput>,
+) -> Result<Json<Team>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let name = required("name", input.name)?;
+    let team: Team =
+        sqlx::query_as("UPDATE kernel.teams SET name = $2 WHERE id = $1 RETURNING id, name")
+            .bind(id)
+            .bind(name)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(name_taken)?
+            .ok_or(Error::NotFound)?;
+    events::record(&mut tx, objects::TEAM_UPDATED, id).await?;
+    tx.commit().await?;
+    Ok(Json(team))
+}
+
+/// Deletes a team. The profiles that were in it are in none.
+async fn delete_team(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    // Before the profiles: nobody can choose it any more.
+    let own: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM kernel.teams WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(tx.conn())
+            .await?;
+    own.ok_or(Error::NotFound)?;
+    let profiles: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE kernel.profiles SET team_id = NULL WHERE team_id = $1 RETURNING id",
+    )
+    .bind(id)
+    .fetch_all(tx.conn())
+    .await?;
+    events::record_all(&mut tx, objects::PROFILE_UPDATED, &profiles).await?;
+    sqlx::query("DELETE FROM kernel.teams WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    events::record(&mut tx, objects::TEAM_DELETED, id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Waits for the end of its deletion, if someone is deleting it.
+pub async fn check_team(tx: &mut TenantTx, id: Uuid, field: &'static str) -> Result<()> {
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM kernel.teams WHERE id = $1 FOR KEY SHARE")
+            .bind(id)
+            .fetch_optional(tx.conn())
+            .await?;
+    match found {
+        Some(_) => Ok(()),
+        None => Err(Error::invalid(Reason::UnknownTeam).on(field)),
+    }
+}
+
+fn name_taken(error: sqlx::Error) -> Error {
+    match error.as_database_error() {
+        Some(database) if database.is_unique_violation() => {
+            Error::conflict(Reason::TeamNameTaken).on("name")
+        }
+        _ => error.into(),
+    }
+}

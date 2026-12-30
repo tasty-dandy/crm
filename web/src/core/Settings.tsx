@@ -25,6 +25,7 @@ export function Settings() {
           <NavLink to={path("reglages/membres")}>{t.members.title}</NavLink>
           <NavLink to={path("reglages/profils")}>{t.profiles.title}</NavLink>
           <NavLink to={path("reglages/roles")}>{t.roles.title}</NavLink>
+          <NavLink to={path("reglages/equipes")}>{t.teams.title}</NavLink>
           {/* A copy is entered with the services of its production. */}
           {!production && <NavLink to={path("reglages/connexion")}>{t.providers.title}</NavLink>}
           <NavLink to={path(ENVIRONMENTS_PAGE)}>{t.environments.title}</NavLink>

@@ -504,6 +504,58 @@ async fn a_role_is_deleted_for_another_one(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_profile_puts_people_in_a_team(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let role = admin.get("/roles").await.1[1]["id"].clone();
+    let north = admin
+        .ok("POST", "/teams", json!({ "name": " North " }))
+        .await;
+    assert_eq!(north["name"], "North");
+    let (status, refused) = admin
+        .send("POST", "/teams", json!({ "name": "North" }))
+        .await;
+    assert_eq!(status, 409);
+    assert_eq!(refused["error"]["reason"], "team_name_taken");
+    assert_eq!(refused["error"]["field"], "name");
+
+    let input = |team: Value| json!({ "name": "Sales", "role_id": role, "team_id": team });
+    let nowhere = input(json!(Uuid::now_v7()));
+    let (status, refused) = admin.send("POST", "/profiles", nowhere).await;
+    assert_eq!(status, 422);
+    assert_eq!(refused["error"]["reason"], "unknown_team");
+    assert_eq!(refused["error"]["field"], "team_id");
+    let sales = admin
+        .ok("POST", "/profiles", input(north["id"].clone()))
+        .await;
+    assert_eq!(sales["team_id"], north["id"]);
+    let profile = format!("/profiles/{}", sales["id"].as_str().unwrap());
+    let alone = admin.ok("PUT", &profile, input(Value::Null)).await;
+    assert_eq!(alone["team_id"], Value::Null);
+    admin.ok("PUT", &profile, input(north["id"].clone())).await;
+
+    let token = invite(&admin, "bob@example.com", &sales).await;
+    let bob = member(&app, &accept(&app, &token, "Bob").await.1, tenant_id);
+    let team = format!("/teams/{}", north["id"].as_str().unwrap());
+    let south = json!({ "name": "South" });
+    assert_eq!(bob.get("/teams").await.1, json!([north]));
+    assert_eq!(bob.status("POST", "/teams", south.clone()).await, 403);
+    assert_eq!(bob.status("PUT", &team, south.clone()).await, 403);
+    assert_eq!(bob.status("DELETE", &team, Value::Null).await, 403);
+    assert_eq!(admin.ok("PUT", &team, south.clone()).await["name"], "South");
+
+    // Its profiles stay, in no team.
+    assert_eq!(admin.status("DELETE", &team, Value::Null).await, 204);
+    assert_eq!(admin.status("DELETE", &team, Value::Null).await, 404);
+    assert_eq!(admin.status("PUT", &team, south).await, 404);
+    let profiles = admin.get("/profiles").await.1;
+    assert_eq!(profiles[2]["id"], sales["id"]);
+    assert_eq!(profiles[2]["team_id"], Value::Null);
+    assert_eq!(admin.get("/teams").await.1, json!([]));
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_profile_gives_its_role_at_once(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);

@@ -161,6 +161,12 @@ crate::declare_events! { PROFILE_EVENTS:
     PROFILE_DELETED = "profile.deleted", DELETED;
 }
 
+crate::declare_events! { TEAM_EVENTS:
+    TEAM_CREATED = "team.created", CREATED;
+    TEAM_UPDATED = "team.updated", UPDATED;
+    TEAM_DELETED = "team.deleted", DELETED;
+}
+
 crate::declare_events! { INVITATION_EVENTS:
     INVITATION_CREATED = "invitation.created", CREATED;
     INVITATION_UPDATED = "invitation.updated", UPDATED;
@@ -215,6 +221,10 @@ const ROLE: Column = Column {
 const PROFILE: Column = Column {
     key: "profile_id",
     names: Names::new("Profil", "Profile", "Perfil", "Profil", "Profilo"),
+};
+const TEAM: Column = Column {
+    key: "team_id",
+    names: Names::new("Équipe", "Team", "Equipo", "Team", "Team"),
 };
 const PERMISSIONS: Column = Column {
     key: "permissions",
@@ -271,7 +281,7 @@ const REVOKED_AT: Column = Column {
 
 /// The first ones are in the database of each tenant, the others in the system
 /// one.
-pub(crate) static OBJECTS: [ObjectType; 9] = [
+pub(crate) static OBJECTS: [ObjectType; 10] = [
     ObjectType {
         name: "user",
         names: Names::new("Membre", "Member", "Miembro", "Mitglied", "Membro"),
@@ -328,12 +338,26 @@ pub(crate) static OBJECTS: [ObjectType; 9] = [
         list: None,
         id: "id",
         title: &["name"],
-        links: &[("role_id", "role")],
-        fields: &[NAME, ROLE],
+        links: &[("role_id", "role"), ("team_id", "team")],
+        fields: &[NAME, ROLE, TEAM],
         archivable: false,
         parts: &[],
         properties: None,
         events: PROFILE_EVENTS,
+    },
+    ObjectType {
+        name: "team",
+        names: Names::new("Équipe", "Team", "Equipo", "Team", "Team"),
+        table: "kernel.teams",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[],
+        fields: &[NAME],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: TEAM_EVENTS,
     },
     ObjectType {
         name: "tenant",

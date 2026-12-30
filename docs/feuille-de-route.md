@@ -38,7 +38,8 @@ EspoCRM relie des utilisateurs, des équipes et des rôles. Dolibarr utilise des
 | `users` | La personne : nom, e-mail (unique), mot de passe chiffré |
 | `accesses` | Les entreprises où elle peut entrer |
 | `members` | Son profil dans une entreprise, dans la base de celle-ci |
-| `profiles` | Ce qu'un membre reçoit en une fois : un rôle, et d'autres facettes plus tard |
+| `profiles` | Ce qu'un membre reçoit en une fois : un rôle, une équipe s'il en a une, et d'autres facettes plus tard |
+| `teams` | Les équipes de l'entreprise |
 | `roles` | Les droits déclarés par les modules, par exemple : voir, modifier, archiver les sociétés |
 | `invitations` | Les accès proposés, pas encore acceptés |
 | `oidc_providers` | Les services de connexion externes déclarés par l'entreprise |
@@ -49,7 +50,7 @@ Un comptable externe, par exemple, suit ainsi plusieurs entreprises avec un seul
 
 - Connexion par e-mail et mot de passe, ou avec un service externe (OpenID Connect). Chaque entreprise déclare les siens, et ils n'ouvrent que cette entreprise.
 - La personne et ses connexions sont communes à toutes les entreprises. Ces tables appartiennent donc au noyau, dans la base système.
-- Les équipes, et le niveau « mon équipe », viendront quand le besoin apparaîtra.
+- Une personne est dans l'équipe de son profil. Le niveau de droits « mon équipe » viendra quand le besoin apparaîtra.
 - Les jetons d'API restent, pour les connexions entre logiciels.
 
 ## 3. Accounts, Contacts, Leads, Opportunités

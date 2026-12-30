@@ -5,6 +5,7 @@ import type { MemberProfile } from "../api/types/MemberProfile.ts";
 import type { PendingInvitation } from "../api/types/PendingInvitation.ts";
 import type { ProfileInput } from "../api/types/ProfileInput.ts";
 import type { Role } from "../api/types/Role.ts";
+import type { Team } from "../api/types/Team.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
@@ -22,18 +23,26 @@ import {
   useUnsavedChanges,
 } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { useInvitations, useMembers, useProfiles, useRefresh, useRoles } from "./queries.ts";
+import {
+  useInvitations,
+  useMembers,
+  useProfiles,
+  useRefresh,
+  useRoles,
+  useTeams,
+} from "./queries.ts";
 import { SettingsLockNote, useSettingsLock } from "./SettingsLock.tsx";
 import { profileName, roleName, useTenant } from "./tenant.ts";
 
 interface Data {
   profiles: MemberProfile[];
   roles: Role[];
+  teams: Team[];
   members: Member[];
   invitations: PendingInvitation[];
 }
 
-/** What members get in one go: a role, for now. */
+/** What members get in one go: a role, and maybe a team. */
 export function Profiles() {
   return <WithProfiles>{(data) => <List {...data} />}</WithProfiles>;
 }
@@ -41,10 +50,15 @@ export function Profiles() {
 export function NewProfile() {
   return (
     <WithProfiles>
-      {({ roles }) => (
+      {({ roles, teams }) => (
         <Form
           roles={roles}
-          initial={{ name: "", role_id: roles.find((role) => role.is_default)?.id ?? "" }}
+          teams={teams}
+          initial={{
+            name: "",
+            role_id: roles.find((role) => role.is_default)?.id ?? "",
+            team_id: null,
+          }}
         />
       )}
     </WithProfiles>
@@ -64,7 +78,8 @@ export function ProfilePage() {
           <Form
             key={profile.id}
             roles={data.roles}
-            initial={{ name: profile.name, role_id: profile.role_id }}
+            teams={data.teams}
+            initial={{ name: profile.name, role_id: profile.role_id, team_id: profile.team_id }}
             existing={{ profile, data }}
           />
         );
@@ -83,17 +98,19 @@ function WithProfiles({ children }: { children: (data: Data) => ReactNode }) {
 function Loaded({ children }: { children: (data: Data) => ReactNode }) {
   const profiles = useProfiles();
   const roles = useRoles();
+  const teams = useTeams();
   const members = useMembers();
   const invitations = useInvitations();
-  if (profiles.data && roles.data && members.data && invitations.data) {
+  if (profiles.data && roles.data && teams.data && members.data && invitations.data) {
     return children({
       profiles: profiles.data,
       roles: roles.data,
+      teams: teams.data,
       members: members.data,
       invitations: invitations.data,
     });
   }
-  const failed = [profiles, roles, members, invitations].filter(({ error }) => error);
+  const failed = [profiles, roles, teams, members, invitations].filter(({ error }) => error);
   if (!failed.length) return <Loading />;
   return (
     <LoadFailure
@@ -108,7 +125,7 @@ function Loaded({ children }: { children: (data: Data) => ReactNode }) {
 const peopleWith = (profile: MemberProfile, members: Member[]) =>
   members.filter((member) => member.active && member.profile_id === profile.id).length;
 
-function List({ profiles, roles, members }: Data) {
+function List({ profiles, roles, teams, members }: Data) {
   const texts = t.profiles;
   const { tenant, path } = useTenant();
   const locked = useSettingsLock();
@@ -116,7 +133,13 @@ function List({ profiles, roles, members }: Data) {
     if (profile.builtin === "admin") return t.members.administratorHelp;
     if (profile.builtin === "default") return t.members.memberHelp;
     const role = roles.find(({ id }) => id === profile.role_id);
-    return role && texts.role + t.common.colon + roleName(role);
+    const team = teams.find(({ id }) => id === profile.team_id);
+    return [
+      role && texts.role + t.common.colon + roleName(role),
+      team && texts.team + t.common.colon + team.name,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   };
   return (
     <>
@@ -160,10 +183,12 @@ function List({ profiles, roles, members }: Data) {
 
 function Form({
   roles,
+  teams,
   initial,
   existing,
 }: {
   roles: Role[];
+  teams: Team[];
   initial: ProfileInput;
   existing?: { profile: MemberProfile; data: Data };
 }) {
@@ -175,7 +200,9 @@ function Form({
   const [draft, setDraft] = useState(initial);
   const [deleting, setDeleting] = useState(false);
   const unsaved = useUnsavedChanges(
-    draft.name !== before.name || draft.role_id !== before.role_id,
+    draft.name !== before.name ||
+      draft.role_id !== before.role_id ||
+      draft.team_id !== before.team_id,
   );
   const locked = useSettingsLock();
   const profile = existing?.profile;
@@ -221,8 +248,19 @@ function Form({
           onChange={(role_id) => setDraft({ ...draft, role_id })}
           options={roles.map((role) => ({ value: role.id, label: roleName(role) }))}
         />
+        <Select
+          label={texts.team}
+          help={texts.teamHelp}
+          error={problemOf(save.error, "team_id")}
+          value={draft.team_id ?? ""}
+          onChange={(team_id) => setDraft({ ...draft, team_id: team_id || null })}
+          options={[
+            { value: "", label: texts.noTeam },
+            ...teams.map((team) => ({ value: team.id, label: team.name })),
+          ]}
+        />
         {people > 0 && <p className="muted">{texts.appliesTo(people)}</p>}
-        {!problem && <ErrorNote error={save.error} />}
+        {!problem && !problemOf(save.error, "team_id") && <ErrorNote error={save.error} />}
         <div className="row apart">
           <div className="row">
             <Button type="submit" primary locked={locked} busy={save.isPending}>
