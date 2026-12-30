@@ -64,9 +64,9 @@ pub struct PartTable {
 pub enum PartLook {
     /// A table of its own, with the name of several of its rows.
     Table(Names),
-    /// A link: this column leads to another object, and there can be any number
-    /// on each side.
-    Relation(&'static str),
+    /// A link: the column `to` leads to another object, and there can be any
+    /// number on each side.
+    Relation { to: &'static str, names: Names },
 }
 
 /// A column of a table, and what it holds.
@@ -132,6 +132,8 @@ enum TableKind {
     Object,
     /// The standard of what is always inside a record.
     Part,
+    /// The same, shown as a link between two objects: see [`LinkKind::Relation`].
+    Relation,
     /// Values, that follow no standard.
     List,
 }
@@ -176,7 +178,7 @@ enum LinkKind {
     Column,
     /// Each row belongs to one of the other table.
     Part,
-    /// Any number on both sides.
+    /// Any number on both sides. The table with the same key has what it holds.
     Relation,
 }
 
@@ -191,8 +193,6 @@ struct LinkView {
     /// Column of the first one. None for a relation.
     field: Option<&'static str>,
     required: bool,
-    /// What a relation itself holds.
-    fields: Vec<FieldView>,
 }
 
 fn key_of(object: &ObjectType) -> &'static str {
@@ -268,9 +268,16 @@ impl View {
         for described in table.parts {
             let part = object.parts.iter().find(|p| p.field == described.field);
             let part = part.ok_or(shown(described.field))?;
+            let whole = TableView {
+                key: part.table,
+                kind: TableKind::Part,
+                one: part.names,
+                target: part.properties.as_ref().map(|p| p.target),
+                ..one.clone()
+            };
             let names = match described.look {
                 PartLook::Table(names) => names,
-                PartLook::Relation(column) => {
+                PartLook::Relation { to: column, names } => {
                     let other = link_of(part.links, column).and_then(|name| catalogue.object(name));
                     let fields =
                         self.fields(key, described.fields, part.columns, part.links, catalogue);
@@ -281,7 +288,12 @@ impl View {
                         to: key_of(other.ok_or(shown(column))?),
                         field: None,
                         required: false,
+                    });
+                    self.tables.push(TableView {
+                        kind: TableKind::Relation,
+                        names,
                         fields: fields.map_err(shown)?,
+                        ..whole
                     });
                     continue;
                 }
@@ -293,7 +305,6 @@ impl View {
                 to: key,
                 field: Some(part.owner),
                 required: true,
-                fields: Vec::new(),
             });
             let mut fields = vec![FieldView {
                 key: part.owner,
@@ -311,13 +322,9 @@ impl View {
             );
             fields.extend(own.map_err(shown)?);
             self.tables.push(TableView {
-                key: part.table,
-                kind: TableKind::Part,
                 names,
-                one: part.names,
-                target: None,
                 fields,
-                ..one.clone()
+                ..whole
             });
         }
         Ok(())
@@ -356,7 +363,6 @@ impl View {
                     to: key_of(object),
                     field: Some(key),
                     required,
-                    fields: Vec::new(),
                 });
             }
             fields.push(FieldView {

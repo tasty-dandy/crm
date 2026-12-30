@@ -45,8 +45,8 @@ async fn a_person_works_with_several_accounts(pool: PgPool) {
 
     let detail = client.ok("GET", &path, Value::Null).await;
     let expected = json!([
-        { "account_id": second, "name": "acier", "job_title": null },
-        { "account_id": first, "name": "Zinc", "job_title": "Gérante" },
+        { "account_id": second, "name": "acier", "job_title": null, "extended": {} },
+        { "account_id": first, "name": "Zinc", "job_title": "Gérante", "extended": {} },
     ]);
     assert_eq!(detail["accounts"], expected);
     let page = client
@@ -287,8 +287,8 @@ async fn a_person_has_several_emails_and_phones(pool: PgPool) {
     let phones = [("mobile", "06"), ("mobile", "07"), ("other", "03")];
     assert_eq!(reaches(&detail["phones"]), phones);
     let page = client.ok("GET", "/contacts", Value::Null).await;
-    assert_eq!(page["items"][0]["emails"], detail["emails"]);
-    assert_eq!(page["items"][0]["phones"], detail["phones"]);
+    assert_eq!(page["items"][0]["emails"][0]["value"], "a@b.c");
+    assert_eq!(reaches(&page["items"][0]["phones"]), phones);
 
     let one = |channel: &str| {
         let id = detail[channel][0]["id"].as_str().unwrap();

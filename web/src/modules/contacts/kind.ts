@@ -23,6 +23,9 @@ export const CONTACTS: RecordKind<ContactField> = {
   },
 };
 
+/** Table of the links with accounts, and name of their fields in the schemas. */
+export const LINKS = "contacts.links";
+
 /** What someone does in an account. */
 export const jobTitleLabel = () => columnNames("contacts", ["job_title"]).job_title;
 

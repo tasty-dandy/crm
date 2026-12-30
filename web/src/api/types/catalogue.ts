@@ -89,6 +89,59 @@ export const TABLES = {
       "it": "Aziende"
     }
   },
+  "accounts.addresses": {
+    "columns": {
+      "city": {
+        "de": "Ort",
+        "en": "City",
+        "es": "Ciudad",
+        "fr": "Ville",
+        "it": "Città"
+      },
+      "country": {
+        "de": "Land",
+        "en": "Country",
+        "es": "País",
+        "fr": "Pays",
+        "it": "Paese"
+      },
+      "kind": {
+        "de": "Art",
+        "en": "Type",
+        "es": "Tipo",
+        "fr": "Type",
+        "it": "Tipo"
+      },
+      "line1": {
+        "de": "Straße",
+        "en": "Street",
+        "es": "Calle",
+        "fr": "Rue",
+        "it": "Via"
+      },
+      "line2": {
+        "de": "Adresszusatz",
+        "en": "Second line",
+        "es": "Complemento",
+        "fr": "Complément",
+        "it": "Complemento"
+      },
+      "postal_code": {
+        "de": "Postleitzahl",
+        "en": "Postal code",
+        "es": "Código postal",
+        "fr": "Code postal",
+        "it": "CAP"
+      }
+    },
+    "names": {
+      "de": "Adressen",
+      "en": "Addresses",
+      "es": "Direcciones",
+      "fr": "Adresses",
+      "it": "Indirizzi"
+    }
+  },
   "contacts": {
     "columns": {
       "accounts": {
@@ -147,6 +200,81 @@ export const TABLES = {
       "es": "Contactos",
       "fr": "Contacts",
       "it": "Contatti"
+    }
+  },
+  "contacts.emails": {
+    "columns": {
+      "kind": {
+        "de": "Art",
+        "en": "Type",
+        "es": "Tipo",
+        "fr": "Type",
+        "it": "Tipo"
+      },
+      "value": {
+        "de": "Adresse",
+        "en": "Address",
+        "es": "Dirección",
+        "fr": "Adresse",
+        "it": "Indirizzo"
+      }
+    },
+    "names": {
+      "de": "E-Mails",
+      "en": "Emails",
+      "es": "Correos electrónicos",
+      "fr": "E-mails",
+      "it": "E-mail"
+    }
+  },
+  "contacts.links": {
+    "columns": {
+      "account_id": {
+        "de": "Firma",
+        "en": "Account",
+        "es": "Cuenta",
+        "fr": "Compte",
+        "it": "Azienda"
+      },
+      "job_title": {
+        "de": "Funktion",
+        "en": "Job title",
+        "es": "Cargo",
+        "fr": "Fonction",
+        "it": "Ruolo"
+      }
+    },
+    "names": {
+      "de": "Verknüpfungen mit einer Firma",
+      "en": "Links to an account",
+      "es": "Vínculos con una cuenta",
+      "fr": "Liens avec un compte",
+      "it": "Legami con un'azienda"
+    }
+  },
+  "contacts.phones": {
+    "columns": {
+      "kind": {
+        "de": "Art",
+        "en": "Type",
+        "es": "Tipo",
+        "fr": "Type",
+        "it": "Tipo"
+      },
+      "value": {
+        "de": "Nummer",
+        "en": "Number",
+        "es": "Número",
+        "fr": "Numéro",
+        "it": "Numero"
+      }
+    },
+    "names": {
+      "de": "Telefonnummern",
+      "en": "Phones",
+      "es": "Teléfonos",
+      "fr": "Téléphones",
+      "it": "Telefoni"
     }
   }
 };

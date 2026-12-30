@@ -40,6 +40,9 @@ export const ACCOUNTS: RecordKind<AccountField> = {
   },
 };
 
+/** Table of the addresses, and name of their fields in the schemas. */
+export const ADDRESSES = "accounts.addresses";
+
 /** What addresses are used for. */
 export const ADDRESS_TYPES: TypeListKind = {
   record: ACCOUNTS.name,

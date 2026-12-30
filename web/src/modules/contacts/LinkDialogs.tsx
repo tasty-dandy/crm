@@ -6,8 +6,10 @@ import { useTenant } from "../../core/tenant.ts";
 import { Button, Dialog, ErrorNote, TextInput } from "../../ui/controls.tsx";
 import { useIndustryNames } from "../accounts/industries.ts";
 import { ACCOUNTS } from "../accounts/kind.ts";
+import { isAboutAdded, useAdded } from "../records/Added.tsx";
 import { type Choice, Picker } from "../records/Picker.tsx";
-import { CONTACTS, fullName, jobTitleLabel } from "./kind.ts";
+import type { Values } from "../schemas/values.ts";
+import { CONTACTS, fullName, jobTitleLabel, LINKS } from "./kind.ts";
 import { useLinks } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -41,10 +43,12 @@ export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) 
   const [jobTitle, setJobTitle] = useState("");
   const [missing, setMissing] = useState(false);
   const { add } = useLinks(onClose);
+  const added = useAdded(LINKS);
   const error = missing && !choice ? t.contacts.chooseInList : problemOf(add.error, "account_id");
   return (
     <Dialog title={"account" in known ? t.contacts.addContact : t.contacts.addAccount} onClose={onClose}>
       <form
+        noValidate
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
@@ -55,6 +59,7 @@ export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) 
             contactId: "account" in known ? choice.id : known.contactId,
             account_id: "account" in known ? known.account.id : choice.id,
             job_title: jobTitle || null,
+            extended: added.extended(),
           });
         }}
       >
@@ -89,7 +94,8 @@ export function AddLink({ onClose, ...known }: Known & { onClose: () => void }) 
           onChange={setJobTitle}
           error={problemOf(add.error, "job_title")}
         />
-        {!error && <ErrorNote error={add.error} />}
+        {added.inputs(add.error)}
+        {!error && !isAboutAdded(add.error) && <ErrorNote error={add.error} />}
         <div className="row">
           <Button type="submit" primary busy={add.isPending}>
             {t.common.add}
@@ -107,14 +113,17 @@ export interface LinkShown {
   accountId: string;
   accountName: string;
   jobTitle: string | null;
+  extended: Values;
 }
 
 export function EditLink({ link, onClose }: { link: LinkShown; onClose: () => void }) {
   const [jobTitle, setJobTitle] = useState(link.jobTitle ?? "");
   const { update } = useLinks(onClose);
+  const added = useAdded(LINKS, link.extended);
   return (
     <Dialog title={t.contacts.someoneAt(link.contactName, link.accountName)} onClose={onClose}>
       <form
+        noValidate
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
@@ -123,6 +132,7 @@ export function EditLink({ link, onClose }: { link: LinkShown; onClose: () => vo
             contactId: link.contactId,
             account_id: link.accountId,
             job_title: jobTitle || null,
+            extended: added.extended(),
           });
         }}
       >
@@ -133,10 +143,11 @@ export function EditLink({ link, onClose }: { link: LinkShown; onClose: () => vo
           onChange={setJobTitle}
           error={problemOf(update.error, "job_title")}
         />
-        <ErrorNote error={update.error} />
+        {added.inputs(update.error)}
+        {!isAboutAdded(update.error) && <ErrorNote error={update.error} />}
         <div className="row">
           <Button type="submit" primary busy={update.isPending}>
-            {t.contacts.saveJobTitle}
+            {t.common.save}
           </Button>
           <Button onClick={onClose}>{t.common.cancel}</Button>
         </div>

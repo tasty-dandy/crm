@@ -48,9 +48,8 @@ const contacts: Texts["contacts"] = {
   noContactFound: "Kein passender Kontakt.",
   chooseInList: "Wählen Sie aus der Liste.",
   someoneAt: (contact, account) => `${contact} bei ${account}`,
-  changeJobTitle: "Funktion bearbeiten",
-  editJobTitle: (name) => `Funktion bearbeiten: ${name}`,
-  saveJobTitle: "Funktion speichern",
+  changeLink: "Verknüpfung bearbeiten",
+  editLink: (name) => `Verknüpfung bearbeiten: ${name}`,
   removingLink: "Diese Verknüpfung entfernen?",
   removingLinkHelp: (contact, account) =>
     `${contact} ist dann kein Kontakt von ${account} mehr. Beide Einträge bleiben erhalten.`,
@@ -59,6 +58,7 @@ const contacts: Texts["contacts"] = {
   accountAdded: "hat eine Firma hinzugefügt",
   accountRemoved: "hat eine Firma entfernt",
   jobTitleChanged: "hat die Funktion geändert",
+  linkChanged: "hat die Verknüpfung mit einer Firma geändert",
 
   reach: "Kontaktdaten",
   noReach: "Keine E-Mail und keine Telefonnummer",

@@ -7,8 +7,10 @@ use crm_kernel::{
 use serde_json::Map;
 use uuid::Uuid;
 
-use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
-use crate::{ADDRESS_TYPES, INDUSTRIES, Reason, Status, TABLE, objects};
+use crate::model::{
+    Account, AccountInput, Address, AddressInput, ExtendedAccount, ExtendedAddress,
+};
+use crate::{ADDRESS_TYPES, ADDRESSES, INDUSTRIES, Reason, Status, TABLE, objects};
 
 /// Columns of an [`Account`]. Never `*`: tenants add columns to the table.
 const COLUMNS: &str = "id, name, status, registration_number, vat_number, website, industry,
@@ -215,11 +217,15 @@ pub async fn get_at(
     tx: &mut TenantTx,
     id: Uuid,
     at: DateTime<Utc>,
-) -> Result<(ExtendedAccount, Vec<Address>)> {
+) -> Result<(ExtendedAccount, Vec<ExtendedAddress>)> {
     let account = history::row_at(tx, TABLE.name, id, at)
         .await?
         .ok_or(Error::NotFound)?;
-    let addresses = history::children_at(tx, "accounts.addresses", "account_id", id, at).await?;
+    let addresses = ADDRESSES.rows_at(tx, id, at).await?;
+    let addresses = addresses
+        .into_iter()
+        .map(|(address, extended)| ExtendedAddress { address, extended })
+        .collect();
     let extended = TABLE.read_at(tx, id, at).await?;
     Ok((ExtendedAccount { account, extended }, addresses))
 }
@@ -256,24 +262,34 @@ async fn check_parent(tx: &mut TenantTx, id: Uuid, parent_id: Option<Uuid>) -> R
 
 const ADDRESS_COLUMNS: &str = "id, kind, line1, line2, postal_code, city, country";
 
-pub async fn addresses(tx: &mut TenantTx, account_id: Uuid) -> Result<Vec<Address>> {
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+pub async fn addresses(tx: &mut TenantTx, account_id: Uuid) -> Result<Vec<ExtendedAddress>> {
+    let definition = ADDRESSES.definition(tx).await?;
+    let addresses: Vec<Address> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ADDRESS_COLUMNS} FROM accounts.addresses WHERE account_id = $1 ORDER BY id"
     )))
     .bind(account_id)
     .fetch_all(tx.conn())
-    .await?)
+    .await?;
+    let ids: Vec<Uuid> = addresses.iter().map(|address| address.id).collect();
+    let mut values = ADDRESSES.read_all(tx, &ids, definition.as_ref()).await?;
+    let addresses = addresses.into_iter().map(|address| ExtendedAddress {
+        extended: values.remove(&address.id).unwrap_or_default(),
+        address,
+    });
+    Ok(addresses.collect())
 }
 
 pub async fn add_address(
     tx: &mut TenantTx,
     account_id: Uuid,
     input: AddressInput,
-) -> Result<Address> {
+) -> Result<ExtendedAddress> {
     let input = input.validated()?;
     get(tx, account_id).await?;
     ADDRESS_TYPES.check(tx, &input.kind, None).await?;
     countries::check(tx, "country", &input.country).await?;
+    let definition = ADDRESSES.definition(tx).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.addresses
              (id, account_id, kind, line1, line2, postal_code, city, country)
@@ -289,8 +305,11 @@ pub async fn add_address(
     .bind(input.country)
     .fetch_one(tx.conn())
     .await?;
+    ADDRESSES
+        .save(tx, address.id, definition.as_ref(), &extended, &Map::new())
+        .await?;
     events::record(tx, objects::ADDRESS_ADDED, account_id).await?;
-    Ok(address)
+    Ok(ExtendedAddress { address, extended })
 }
 
 pub async fn update_address(
@@ -298,9 +317,9 @@ pub async fn update_address(
     account_id: Uuid,
     id: Uuid,
     input: AddressInput,
-) -> Result<Address> {
+) -> Result<ExtendedAddress> {
     let input = input.validated()?;
-    let current: String = sqlx::query_scalar(
+    let kind: String = sqlx::query_scalar(
         "SELECT kind FROM accounts.addresses WHERE id = $1 AND account_id = $2 FOR UPDATE",
     )
     .bind(id)
@@ -308,8 +327,11 @@ pub async fn update_address(
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)?;
-    ADDRESS_TYPES.check(tx, &input.kind, Some(&current)).await?;
+    ADDRESS_TYPES.check(tx, &input.kind, Some(&kind)).await?;
     countries::check(tx, "country", &input.country).await?;
+    let definition = ADDRESSES.definition(tx).await?;
+    let current = ADDRESSES.read(tx, id, definition.as_ref()).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.addresses
          SET kind = $3, line1 = $4, line2 = $5, postal_code = $6, city = $7, country = $8
@@ -326,8 +348,11 @@ pub async fn update_address(
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)?;
+    ADDRESSES
+        .save(tx, id, definition.as_ref(), &extended, &current)
+        .await?;
     events::record(tx, objects::ADDRESS_UPDATED, account_id).await?;
-    Ok(address)
+    Ok(ExtendedAddress { address, extended })
 }
 
 pub async fn remove_address(tx: &mut TenantTx, account_id: Uuid, id: Uuid) -> Result<()> {

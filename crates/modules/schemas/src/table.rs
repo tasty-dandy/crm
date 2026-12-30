@@ -6,10 +6,12 @@ use std::collections::HashMap;
 
 use crate::{store, structure};
 
-/// A type of record that tenants can extend with their own properties.
+/// A type of record that tenants can extend with their own properties: an
+/// object, or a table linked to one.
 #[derive(Debug)]
 pub struct Table {
-    /// Name of the type of record in the schemas, e.g. `accounts`.
+    /// Name of the type of record in the schemas, e.g. `accounts`. For a linked
+    /// table, its full name: those of another module can have the same one.
     pub target: &'static str,
     pub names: Names,
     /// What every record already has: a property cannot bear the same name.
@@ -21,6 +23,9 @@ pub struct Table {
     pub name: &'static str,
     /// Needed to see the records.
     pub read: Permission,
+    /// For a linked table: its column that leads to the object that has the
+    /// row, with the name of this object.
+    pub owner: Option<Column>,
 }
 
 /// A table for the values of a property, that belong to the records.

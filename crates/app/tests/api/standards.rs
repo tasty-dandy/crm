@@ -42,6 +42,7 @@ const OBJECT: ObjectType = ObjectType {
         owner: "site_id",
         columns: &[],
         links: &[],
+        properties: None,
     }],
     properties: None,
     events: EVENTS,

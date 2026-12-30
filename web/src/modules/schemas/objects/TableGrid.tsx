@@ -2,11 +2,19 @@ import type { Names } from "../../../api/types/Names.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
-import type { Property } from "../../../property-grid/index.ts";
+import type { Group, Property } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
-import { activeFields } from "../values.ts";
 import { Grid, useFieldLock } from "./Grid.tsx";
-import { addedType, isMany, nativeFields, schemaOf, type Scope, tableOf } from "./model.ts";
+import {
+  addedFields,
+  addedType,
+  isMany,
+  nativeFields,
+  schemaOf,
+  type Scope,
+  tableOf,
+} from "./model.ts";
+import type { Place } from "./place.ts";
 import { useObject } from "./scope.ts";
 
 /** « accounts » rather than « accounts.accounts ». */
@@ -23,8 +31,6 @@ export function TableGrid({ table }: { table: StructureTable }) {
   const extendable = table.target !== null;
   const fieldLock = useFieldLock();
   const lock = extendable && fieldLock;
-  const schema = schemaOf(scope, table);
-  const archived = schema?.fields.filter((field) => field.archived_at) ?? [];
   const owner = scope.structure.tables.find(
     ({ kind, object }) => kind === "object" && object === table.object,
   );
@@ -74,23 +80,7 @@ export function TableGrid({ table }: { table: StructureTable }) {
             onOpen: (link) => open({ kind: "link", link }),
           },
         },
-        ...(archived.length > 0
-          ? [
-              {
-                key: "archived",
-                label: t.objects.archivedFields,
-                rows: {
-                  items: archived.map((field) => ({
-                    key: field.id,
-                    label: named(field.labels),
-                    detail: addedType(field.type),
-                  })),
-                  empty: "",
-                  onOpen: (field: string) => open({ kind: "field", table: table.key, field }),
-                },
-              },
-            ]
-          : []),
+        ...archivedGroup(scope, table, open),
       ]}
       properties={properties}
       values={{
@@ -101,21 +91,51 @@ export function TableGrid({ table }: { table: StructureTable }) {
         // The server refuses a table whose changes are not kept.
         history: true,
         native: nativeFields(scope, table).length,
-        added: activeFields(schema).length,
+        added: addedFields(scope, table).length,
       }}
       footer={
-        extendable && (
-          <Button
-            writes
-            primary
-            locked={Boolean(lock)}
-            onClick={() => open({ kind: "newField", table: table.key, group: null })}
-          >
-            {t.objects.addField}
-          </Button>
-        )
+        extendable && <AddFieldButton table={table} locked={Boolean(lock)} />
       }
     />
+  );
+}
+
+/** The archived fields of a table, if there are any. */
+export function archivedGroup(
+  scope: Scope,
+  table: StructureTable,
+  open: (place: Place) => void,
+): Group[] {
+  const archived = schemaOf(scope, table)?.fields.filter((field) => field.archived_at) ?? [];
+  if (archived.length === 0) return [];
+  return [
+    {
+      key: "archived",
+      label: t.objects.archivedFields,
+      rows: {
+        items: archived.map((field) => ({
+          key: field.id,
+          label: named(field.labels),
+          detail: addedType(field.type),
+        })),
+        empty: "",
+        onOpen: (field: string) => open({ kind: "field", table: table.key, field }),
+      },
+    },
+  ];
+}
+
+export function AddFieldButton({ table, locked }: { table: StructureTable; locked: boolean }) {
+  const { open } = useObject();
+  return (
+    <Button
+      writes
+      primary
+      locked={locked}
+      onClick={() => open({ kind: "newField", table: table.key, group: null })}
+    >
+      {t.objects.addField}
+    </Button>
   );
 }
 

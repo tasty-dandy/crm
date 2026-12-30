@@ -430,7 +430,10 @@ async fn check_labels(
     labels: &Labels,
     except: Option<Uuid>,
 ) -> Result<()> {
-    let columns = table.map_or(&[][..], |table| table.columns);
+    let columns: Vec<_> = table
+        .into_iter()
+        .flat_map(|table| table.columns.iter().chain(&table.owner))
+        .collect();
     let taken: Option<(String, String)> = sqlx::query_as(
         "SELECT language, theirs.value
          FROM jsonb_array_elements($1) c, jsonb_each_text(c -> 'names') theirs (language, value)

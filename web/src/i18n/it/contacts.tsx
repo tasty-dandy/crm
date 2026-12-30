@@ -48,9 +48,8 @@ const contacts: Texts["contacts"] = {
   noContactFound: "Nessun contatto corrispondente.",
   chooseInList: "Scelga dall'elenco.",
   someoneAt: (contact, account) => `${contact} presso ${account}`,
-  changeJobTitle: "Modifica il ruolo",
-  editJobTitle: (name) => `Modifica il ruolo: ${name}`,
-  saveJobTitle: "Salva il ruolo",
+  changeLink: "Modifica il collegamento",
+  editLink: (name) => `Modifica il collegamento: ${name}`,
   removingLink: "Rimuovere questo collegamento?",
   removingLinkHelp: (contact, account) =>
     `${contact} non sarà più un contatto di ${account}. Entrambe le schede vengono conservate.`,
@@ -59,6 +58,7 @@ const contacts: Texts["contacts"] = {
   accountAdded: "ha aggiunto un'azienda",
   accountRemoved: "ha rimosso un'azienda",
   jobTitleChanged: "ha cambiato il ruolo",
+  linkChanged: "ha modificato il collegamento con un'azienda",
 
   reach: "Recapiti",
   noReach: "Nessuna e-mail e nessun telefono",

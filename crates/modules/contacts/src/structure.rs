@@ -4,7 +4,7 @@ use crm_accounts::BASE;
 use crm_kernel::culture::Names;
 use crm_kernel::structure::{ObjectTable, PartLook, PartTable, Shown, Structure, Values};
 
-use crate::{READ, TABLE};
+use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, READ, TABLE};
 
 /// E-mails and phones are alike.
 const REACH: &[Shown] = &[
@@ -32,29 +32,20 @@ pub const STRUCTURE: Structure = Structure {
                 PartTable {
                     field: "emails",
                     fields: REACH,
-                    look: PartLook::Table(Names::new(
-                        "E-mails",
-                        "Emails",
-                        "Correos electrónicos",
-                        "E-Mails",
-                        "E-mail",
-                    )),
+                    look: PartLook::Table(EMAIL_TABLE.names),
                 },
                 PartTable {
                     field: "phones",
                     fields: REACH,
-                    look: PartLook::Table(Names::new(
-                        "Téléphones",
-                        "Phones",
-                        "Teléfonos",
-                        "Telefonnummern",
-                        "Telefoni",
-                    )),
+                    look: PartLook::Table(PHONE_TABLE.names),
                 },
                 PartTable {
                     field: "accounts",
                     fields: &[Shown::text("job_title")],
-                    look: PartLook::Relation("account_id"),
+                    look: PartLook::Relation {
+                        to: "account_id",
+                        names: LINKS.names,
+                    },
                 },
             ],
         },

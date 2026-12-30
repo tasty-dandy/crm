@@ -1,5 +1,8 @@
 import type { ReachInput } from "../../api/types/ReachInput.ts";
 import { t } from "../../i18n/index.ts";
+import type { Field } from "../../api/types/Field.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
+import { type DraftObject, valuesOf } from "../schemas/values.ts";
 import type { TypeListKind } from "../schemas/typeLists.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
@@ -9,6 +12,8 @@ import { CONTACTS } from "./kind.ts";
 export interface Channel {
   /** Its name in a contact, and in its address on the server. */
   name: "emails" | "phones";
+  /** Its table. */
+  table: "contacts.emails" | "contacts.phones";
   /** Start of the name of its events. */
   event: string;
   types: TypeListKind;
@@ -21,6 +26,7 @@ export interface Channel {
 
 export const EMAILS: Channel = {
   name: "emails",
+  table: "contacts.emails",
   event: "contact.email",
   types: { record: CONTACTS.name, path: "email-types" },
   icon: "mail",
@@ -34,6 +40,7 @@ export const EMAILS: Channel = {
 
 export const PHONES: Channel = {
   name: "phones",
+  table: "contacts.phones",
   event: "contact.phone",
   types: { record: CONTACTS.name, path: "phone-types" },
   icon: "phone",
@@ -47,16 +54,31 @@ export const PHONES: Channel = {
 export const CHANNELS = [EMAILS, PHONES];
 
 /** An e-mail or a phone being typed. */
-export interface ReachRow extends ReachInput {
+export interface ReachRow extends Omit<ReachInput, "extended"> {
+  extended: DraftObject;
   /** Tells the rows apart, on this page only. */
   id: number;
 }
 
 let lastId = 0;
-export const emptyRow = (kind: string): ReachRow => ({ id: ++lastId, kind, value: "" });
+export const emptyRow = (kind: string): ReachRow => ({
+  id: ++lastId,
+  kind,
+  value: "",
+  extended: {},
+});
 
 /** Without the rows left empty. */
 export const filledRows = (rows: ReachRow[]) => rows.filter(({ value }) => value.trim());
 
-export const reachesOf = (rows: ReachRow[]): ReachInput[] =>
-  filledRows(rows).map(({ kind, value }) => ({ kind, value }));
+/** `fields`: those asked under each row. */
+export const reachesOf = (
+  rows: ReachRow[],
+  fields: Field[],
+  schemas: ExtendedSchema[],
+): ReachInput[] =>
+  filledRows(rows).map(({ kind, value, extended }) => ({
+    kind,
+    value,
+    extended: valuesOf(fields, extended, schemas),
+  }));

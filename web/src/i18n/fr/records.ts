@@ -5,6 +5,8 @@ export default {
   record: "La fiche",
   information: "Informations",
   propertiesOf: (tenant: string) => `Propriétés de ${tenant}`,
+  /** At the end of an address, of an e-mail… */
+  fieldsOf: (tenant: string) => `Champs de ${tenant}`,
   noProperties: "Aucune pour l'instant.",
   seeProperties: "Voir les propriétés",
   saveRecord: "Enregistrer la fiche",

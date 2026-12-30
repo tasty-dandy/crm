@@ -6,7 +6,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
 import { type Values, valueText } from "../schemas/values.ts";
-import type { AnyRecord, RecordKind, Words } from "./kind.ts";
+import { type AnyRecord, fieldsOf, type RecordKind, type Words } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 
@@ -144,11 +144,27 @@ export function changedFields<Key extends string>(
 
 /** The row of a table an event is about, as it became or as it was. */
 export function rowOf<Row>(event: Event, table: string): { before?: Row; after?: Row } {
-  const change = event.changes.find((change) => change.table_name === table);
+  const [first, ...others] = event.changes.filter((change) => change.table_name === table);
+  // Its own columns, then its properties: only what comes out of it is told.
+  const last = others.findLast((change) => change.row_id === first?.row_id) ?? first;
   return {
-    before: (change?.before ?? undefined) as Row | undefined,
-    after: (change?.after ?? undefined) as Row | undefined,
+    before: (first?.before ?? undefined) as Row | undefined,
+    after: (last?.after ?? undefined) as Row | undefined,
   };
+}
+
+/** What changed in the properties of a row linked to the record, one line each. */
+export function addedChanges(
+  event: Event,
+  table: string,
+  words: Pick<Words<never>, "schemas">,
+): string[] {
+  const { before, after } = rowOf<Values>(event, table);
+  if (!before || !after) return [];
+  const { schemas } = words;
+  return columnDifferences(before, after, { schemas, fields: fieldsOf(table, schemas) }).map(
+    ({ label, text }) => `${label}${t.common.colon}${text}`,
+  );
 }
 
 /** An event all types of record have, in plain words. */

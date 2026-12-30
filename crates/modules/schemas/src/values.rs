@@ -1,10 +1,13 @@
 //! The values of the custom properties: see `structure` for where they are.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use crm_kernel::{Error, Result, TenantTx, history};
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
-use sqlx::{AssertSqlSafe, Row};
 use uuid::Uuid;
 
 use crate::structure::{Holder, Storage, type_of};
@@ -32,28 +35,44 @@ impl Table {
         id: Uuid,
         definition: Option<&Definition>,
     ) -> Result<Map<String, Value>> {
+        let mut all = self.read_all(tx, &[id], definition).await?;
+        match (definition, all.remove(&id)) {
+            (_, Some(values)) => Ok(values),
+            (Some(_), None) if named(definition).next().is_some() => Err(Error::NotFound),
+            _ => Ok(Map::new()),
+        }
+    }
+
+    /// The same for several records, by id.
+    pub async fn read_all(
+        &self,
+        tx: &mut TenantTx,
+        ids: &[Uuid],
+        definition: Option<&Definition>,
+    ) -> Result<HashMap<Uuid, Map<String, Value>>> {
         let columns: Vec<String> = named(definition)
             .map(|(field, name)| match Storage::of(field) {
                 Storage::Column => format!("t.\"{name}\" AS \"{}\"", field.key),
                 _ => format!("i.data -> '{name}' AS \"{}\"", field.key),
             })
             .collect();
-        if columns.is_empty() {
-            return Ok(Map::new());
+        if columns.is_empty() || ids.is_empty() {
+            return Ok(HashMap::new());
         }
-        let row = sqlx::query(AssertSqlSafe(format!(
-            "SELECT to_jsonb(r) FROM (
-                 SELECT {} FROM {name} t, (SELECT {name}_inner($1) AS data) i WHERE t.id = $1) r",
+        let rows: Vec<(Uuid, Json<Map<String, Value>>)> = sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT t.id, (SELECT to_jsonb(r) FROM (SELECT {}) r)
+             FROM {name} t, LATERAL (SELECT {name}_inner(t.id) AS data) i WHERE t.id = ANY ($1)",
             columns.join(", "),
             name = self.name
         )))
-        .bind(id)
-        .fetch_optional(tx.conn())
-        .await?
-        .ok_or(Error::NotFound)?;
-        let Json(mut values): Json<Map<String, Value>> = row.try_get(0)?;
-        values.retain(|_, value| !value.is_null());
-        Ok(values)
+        .bind(ids)
+        .fetch_all(tx.conn())
+        .await?;
+        let filled = |(id, Json(mut values)): (Uuid, Json<Map<String, Value>>)| {
+            values.retain(|_, value| !value.is_null());
+            (id, values)
+        };
+        Ok(rows.into_iter().map(filled).collect())
     }
 
     /// The same at a past time, with the properties of that time.
@@ -65,12 +84,29 @@ impl Table {
     ) -> Result<Map<String, Value>> {
         let keys = store::active_columns_at(tx, self.target, at).await?;
         let row: Option<Map<String, Value>> = history::row_at(tx, self.name, id, at).await?;
-        let mut row = row.unwrap_or_default();
-        Ok(keys
-            .into_iter()
-            .filter_map(|(column, key)| Some((key, row.remove(&column)?)))
-            .filter(|(_, value)| !value.is_null())
-            .collect())
+        Ok(row.map_or_else(Map::new, |row| told_at(&row, &keys)))
+    }
+
+    /// The rows of a linked table that a record had at a past time, sorted by
+    /// id, each with its values.
+    pub async fn rows_at<T: DeserializeOwned>(
+        &self,
+        tx: &mut TenantTx,
+        record: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<Vec<(T, Map<String, Value>)>> {
+        let Some(owner) = &self.owner else {
+            return Err(Error::Internal(format!("{} has no owner", self.name)));
+        };
+        let keys = store::active_columns_at(tx, self.target, at).await?;
+        let rows: Vec<Map<String, Value>> =
+            history::children_at(tx, self.name, owner.key, record, at).await?;
+        rows.into_iter()
+            .map(|row| {
+                let values = told_at(&row, &keys);
+                Ok((serde_json::from_value(row.into())?, values))
+            })
+            .collect()
     }
 
     /// Writes the values that differ from the current ones, and only those.
@@ -136,6 +172,14 @@ impl Table {
             })?;
         Ok(())
     }
+}
+
+/// The values in a past row, by property key. `keys` are those of the columns.
+fn told_at(row: &Map<String, Value>, keys: &HashMap<String, String>) -> Map<String, Value> {
+    let values = keys
+        .iter()
+        .filter_map(|(column, key)| Some((key.clone(), row.get(column)?.clone())));
+    values.filter(|(_, value)| !value.is_null()).collect()
 }
 
 /// The active properties, with the name of their column or of their table.

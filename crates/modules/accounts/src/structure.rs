@@ -5,7 +5,7 @@ use crm_kernel::structure::{
     Block, FieldKind, ObjectTable, PartLook, PartTable, Shown, Structure, Values,
 };
 
-use crate::{READ, TABLE};
+use crate::{ADDRESSES, READ, TABLE};
 
 /// What every tenant starts with. For people, the contacts are a part of it.
 pub const BASE: Block = Block {
@@ -47,13 +47,7 @@ pub const STRUCTURE: Structure = Structure {
                     Shown::text("city").required(),
                     Shown::new("country", FieldKind::Country).required(),
                 ],
-                look: PartLook::Table(Names::new(
-                    "Adresses",
-                    "Addresses",
-                    "Direcciones",
-                    "Adressen",
-                    "Indirizzi",
-                )),
+                look: PartLook::Table(ADDRESSES.names),
             }],
         },
         ObjectTable {

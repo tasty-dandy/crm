@@ -1,10 +1,10 @@
 import type { Event } from "../../api/types/Event.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { Reach } from "../../api/types/Reach.ts";
-import { arrow, describeCommon, type Line, rowOf } from "../records/changes.ts";
+import { addedChanges, arrow, describeCommon, type Line, rowOf } from "../records/changes.ts";
 import type { Words } from "../records/kind.ts";
 import { CHANNELS } from "./channels.ts";
-import { type ContactField, CONTACTS, jobTitleLabel } from "./kind.ts";
+import { type ContactField, CONTACTS, jobTitleLabel, LINKS } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 
 interface Link {
@@ -34,14 +34,17 @@ export function describe(
   const channel = CHANNELS.find(({ event: name }) => event.kind.startsWith(`${name}_`));
   if (channel) {
     const { icon, color, texts, name } = channel;
-    const { before, after } = rowOf<Reach>(event, `contacts.${name}`);
+    const { before, after } = rowOf<Reach>(event, channel.table);
     const what = event.kind.slice(channel.event.length + 1) as "added" | "updated" | "removed";
     const told = [before, after].flatMap((row) =>
       row ? [`${row.value}, ${names[name](row.kind)}`] : [],
     );
-    return { icon, color, verb: texts[what], details: told.length > 0 ? [told.join(" → ")] : [] };
+    // The same twice when only its properties changed.
+    const details = told.length > 0 ? [[...new Set(told)].join(" → ")] : [];
+    details.push(...addedChanges(event, channel.table, words));
+    return { icon, color, verb: texts[what], details };
   }
-  const { before, after } = rowOf<Link>(event, "contacts.links");
+  const { before, after } = rowOf<Link>(event, LINKS);
   const row = after ?? before;
   const line = (verb: string, details: string[]): Line => ({
     icon: "building",
@@ -58,10 +61,11 @@ export function describe(
     case "contact.account_removed":
       return line(t.contacts.accountRemoved, linked);
     case "contact.account_updated": {
-      const change = arrow(before?.job_title ?? null, after?.job_title ?? null);
-      return line(t.contacts.jobTitleChanged, [
-        `${account}, ${jobTitleLabel()}${t.common.colon}${change}`,
-      ]);
+      const added = addedChanges(event, LINKS, words);
+      const [old, current] = [before?.job_title ?? null, after?.job_title ?? null];
+      const change = `${jobTitleLabel()}${t.common.colon}${arrow(old, current)}`;
+      if (added.length === 0) return line(t.contacts.jobTitleChanged, [`${account}, ${change}`]);
+      return line(t.contacts.linkChanged, [account, ...(old === current ? [] : [change]), ...added]);
     }
   }
   return describeCommon(CONTACTS, event, words);

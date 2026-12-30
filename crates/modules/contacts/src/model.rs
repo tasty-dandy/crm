@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::reach::{Reach, ReachInput};
+use crate::reach::{ExtendedReach, ReachInput};
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
@@ -54,6 +54,8 @@ pub struct ContactAccount {
     pub name: String,
     /// What the person does there.
     pub job_title: Option<String>,
+    /// Values of the custom properties of the link.
+    pub extended: Map<String, Value>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -62,8 +64,8 @@ pub struct Detail {
     #[serde(flatten)]
     pub contact: ExtendedContact,
     /// In the order of their types, like the phones.
-    pub emails: Vec<Reach>,
-    pub phones: Vec<Reach>,
+    pub emails: Vec<ExtendedReach>,
+    pub phones: Vec<ExtendedReach>,
     /// Empty for people who may not see accounts.
     pub accounts: Vec<ContactAccount>,
 }
@@ -105,4 +107,17 @@ impl ContactInput {
 pub struct LinkInput {
     pub account_id: Uuid,
     pub job_title: Option<String>,
+    /// Values of the custom properties, by property key.
+    #[serde(default)]
+    pub extended: Map<String, Value>,
+}
+
+/// What can be changed in the link with an account.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct LinkUpdate {
+    pub job_title: Option<String>,
+    #[serde(default)]
+    pub extended: Map<String, Value>,
 }

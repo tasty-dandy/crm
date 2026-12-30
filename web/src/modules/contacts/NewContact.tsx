@@ -19,7 +19,7 @@ import {
 import { IconTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { useAccount } from "../accounts/queries.ts";
-import { propertiesOf, readOf } from "../records/kind.ts";
+import { fieldsOf, readOf } from "../records/kind.ts";
 import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
 import { useOwnerOptions } from "../records/owner.tsx";
 import type { Choice } from "../records/Picker.tsx";
@@ -40,7 +40,7 @@ import {
   reachesOf,
 } from "./channels.ts";
 import { ReachInputs } from "./ReachInputs.tsx";
-import { CONTACTS, jobTitleLabel, NAMES } from "./kind.ts";
+import { CONTACTS, jobTitleLabel, LINKS, NAMES } from "./kind.ts";
 import { AccountPicker } from "./LinkDialogs.tsx";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -124,13 +124,19 @@ function Form({
   const [account, setAccount] = useState(from);
   const [jobTitle, setJobTitle] = useState("");
   const [extended, setExtended] = useState<DraftObject>({});
-  const required = activeOnly(propertiesOf(CONTACTS, schemas)).filter((field) => field.required);
+  // The others are filled afterwards, on its page.
+  const requiredOf = (target: string) =>
+    activeOnly(fieldsOf(target, schemas)).filter((field) => field.required);
+  const required = requiredOf(CONTACTS.name);
+  const ofLink = requiredOf(LINKS);
+  const [link, setLink] = useState<DraftObject>({});
   const unsaved = useUnsavedChanges(
     Object.values(draft).some(Boolean) ||
       Object.values(reaches).some((rows) => filledRows(rows).length > 0) ||
       account?.id !== from?.id ||
       jobTitle !== "" ||
-      Object.keys(extended).length > 0,
+      Object.keys(extended).length > 0 ||
+      Object.keys(link).length > 0,
   );
   const create = useRecordChange(
     CONTACTS,
@@ -144,6 +150,7 @@ function Form({
   return (
     <form
       ref={form}
+      noValidate
       className="card form stack"
       onSubmit={(event) => {
         event.preventDefault();
@@ -155,9 +162,13 @@ function Form({
             assigned_user_id: owner || null,
             extended: valuesOf(required, extended, schemas),
           },
-          emails: reachesOf(reaches.emails),
-          phones: reachesOf(reaches.phones),
-          account: account && { account_id: account.id, job_title: jobTitle || null },
+          emails: reachesOf(reaches.emails, requiredOf(EMAILS.table), schemas),
+          phones: reachesOf(reaches.phones, requiredOf(PHONES.table), schemas),
+          account: account && {
+            account_id: account.id,
+            job_title: jobTitle || null,
+            extended: valuesOf(ofLink, link, schemas),
+          },
         });
       }}
     >
@@ -189,6 +200,8 @@ function Form({
           rows={reaches[channel.name]}
           onChange={(rows) => setReaches({ ...reaches, [channel.name]: rows })}
           error={create.error}
+          fields={requiredOf(channel.table)}
+          schemas={schemas}
         />
       ))}
       {can(readOf(ACCOUNTS)) && (
@@ -197,18 +210,28 @@ function Form({
           optional
           value={account}
           onChange={setAccount}
-          error={problemOf(create.error, "account_id")}
+          error={problemOf(create.error, "account.account_id")}
         />
       )}
       {account && (
-        <TextInput
-          label={jobTitleLabel()}
-          optional
-          help={t.contacts.roleAt(account.name)}
-          value={jobTitle}
-          onChange={setJobTitle}
-          error={problemOf(create.error, "job_title")}
-        />
+        <>
+          <TextInput
+            label={jobTitleLabel()}
+            optional
+            help={t.contacts.roleAt(account.name)}
+            value={jobTitle}
+            onChange={setJobTitle}
+            error={problemOf(create.error, "account.job_title")}
+          />
+          <ExtendedInput
+            fields={ofLink}
+            drafts={link}
+            onChange={setLink}
+            schemas={schemas}
+            error={create.error}
+            path="account.extended"
+          />
+        </>
       )}
       <ExtendedInput
         fields={required}
@@ -219,7 +242,16 @@ function Form({
         path="extended"
         help={t.contacts.askedForEach(tenant.name)}
       />
-      <Refusal kind={CONTACTS} error={create.error} fields={required} />
+      <Refusal
+        kind={CONTACTS}
+        error={create.error}
+        fields={required}
+        parts={{
+          emails: { target: EMAILS.table, fields: requiredOf(EMAILS.table) },
+          phones: { target: PHONES.table, fields: requiredOf(PHONES.table) },
+          account: { target: LINKS, fields: ofLink },
+        }}
+      />
       <div className="row">
         <Button type="submit" primary locked={locked} busy={create.isPending}>
           {t.contacts.create}

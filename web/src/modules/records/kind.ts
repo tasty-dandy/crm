@@ -61,10 +61,14 @@ export function keysOf<Key extends string>(kind: RecordKind<Key>): readonly Key[
   return kind.fields;
 }
 
-/** Every property of a type of record, archived ones included. */
-export function propertiesOf(kind: RecordKind<string>, schemas: ExtendedSchema[]): Field[] {
-  return schemas.find((schema) => schema.target === kind.name && !schema.archived_at)?.fields ?? [];
+/** Every property of a table, archived ones included. */
+export function fieldsOf(target: string, schemas: ExtendedSchema[]): Field[] {
+  return schemas.find((schema) => schema.target === target && !schema.archived_at)?.fields ?? [];
 }
+
+/** The same for a type of record. */
+export const propertiesOf = (kind: RecordKind<string>, schemas: ExtendedSchema[]) =>
+  fieldsOf(kind.name, schemas);
 
 export const readOf = (kind: RecordKind<string>) => `${kind.name}.read`;
 export const writeOf = (kind: RecordKind<string>) => `${kind.name}.write`;

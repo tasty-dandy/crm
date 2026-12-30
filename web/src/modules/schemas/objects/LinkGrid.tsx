@@ -3,14 +3,27 @@ import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
-import { Grid } from "./Grid.tsx";
-import { inText, isMany, linkedField, linkName, nativeType, tableOf } from "./model.ts";
+import { Grid, useFieldLock } from "./Grid.tsx";
+import {
+  addedFields,
+  addedType,
+  inText,
+  isMany,
+  linkedField,
+  linkName,
+  nativeType,
+  tableOf,
+} from "./model.ts";
 import { useObject } from "./scope.ts";
-import { blockName } from "./TableGrid.tsx";
+import { AddFieldButton, archivedGroup, blockName } from "./TableGrid.tsx";
 
-/** How two tables are linked. Decided by the CRM: there is nothing to change. */
+/** How two tables are linked, which the CRM decides, and the fields added to this link. */
 export function LinkGrid({ link }: { link: StructureLink }) {
-  const { scope, open } = useObject();
+  const { scope, arrival, open } = useObject();
+  const fieldLock = useFieldLock();
+  const relation = scope.relations.find(({ key }) => key === link.key);
+  const extendable = Boolean(relation?.target);
+  const lock = extendable && fieldLock;
   const from = tableOf(scope, link.from)!;
   const to = tableOf(scope, link.to)!;
   const added = linkedField(scope, link);
@@ -60,24 +73,34 @@ export function LinkGrid({ link }: { link: StructureLink }) {
       subject={link.key}
       kind={t.objects.link}
       title={linkName(scope, link)}
+      lock={lock}
+      done={arrival.notice}
       groups={[
         { key: "general", label: t.objects.general },
         { key: "rules", label: t.objects.rules },
-        ...(link.fields.length > 0
+        ...(relation
           ? [
               {
                 key: "fields",
                 label: t.objects.fields,
                 rows: {
-                  items: link.fields.map((own) => ({
-                    key: own.key,
-                    label: ownName(own.names),
-                    detail: nativeType(own),
-                  })),
+                  items: [
+                    ...relation.fields.map((own) => ({
+                      key: own.key,
+                      label: ownName(own.names),
+                      detail: nativeType(own),
+                    })),
+                    ...addedFields(scope, relation).map((own) => ({
+                      key: own.id,
+                      label: named(own.labels),
+                      detail: addedType(own.type),
+                    })),
+                  ],
                   empty: "",
-                  onOpen: (key: string) => open({ kind: "field", table: from.key, field: key }),
+                  onOpen: (key: string) => open({ kind: "field", table: relation.key, field: key }),
                 },
               },
+              ...archivedGroup(scope, relation, open),
             ]
           : []),
         ...(isList ? [{ key: "removal", label: t.objects.removal }] : []),
@@ -98,9 +121,12 @@ export function LinkGrid({ link }: { link: StructureLink }) {
         unused: t.objects.isDeleted,
       }}
       footer={
-        <Button onClick={() => open({ kind: "table", table: to.key })}>
-          {t.objects.open(ownName(to.names))}
-        </Button>
+        <>
+          {relation && extendable && <AddFieldButton table={relation} locked={Boolean(lock)} />}
+          <Button onClick={() => open({ kind: "table", table: to.key })}>
+            {t.objects.open(ownName(to.names))}
+          </Button>
+        </>
       }
     />
   );

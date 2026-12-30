@@ -38,6 +38,7 @@ import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
 import {
   addedField,
   diagramOf,
+  linkOf,
   listUsers,
   nativeFields,
   objectOf,
@@ -384,6 +385,7 @@ function Details({ place, used, onShown }: DetailsProps) {
   const table = tableOf(scope, place.table)!;
   switch (place.kind) {
     case "table":
+      if (table.kind === "relation") return <LinkGrid link={linkOf(scope, table)!} />;
       return table.kind === "list" ? (
         <Values table={table} place={place} onShown={onShown} />
       ) : (
@@ -392,14 +394,15 @@ function Details({ place, used, onShown }: DetailsProps) {
     case "field": {
       const native = nativeFields(scope, table).find(({ field }) => field.key === place.field);
       if (native) return <NativeFieldGrid table={table} {...native} />;
-      const field = addedField(scope, table, place.field);
-      if (!field) return <UnknownPage />;
-      return <AddedFieldGrid table={table} field={field} used={used.includes(field.id)} />;
+      const added = addedField(scope, table, place.field);
+      if (!added) return <UnknownPage />;
+      return <AddedFieldGrid {...added} used={used.includes(place.field)} />;
     }
     case "newField": {
-      const group = place.group ? addedField(scope, table, place.group) : undefined;
+      const added = place.group ? addedField(scope, table, place.group) : undefined;
+      const group = added?.field;
       if (!table.target || (place.group && !group?.nested_schema_id)) return <UnknownPage />;
-      return <NewFieldGrid table={table} group={group} />;
+      return <NewFieldGrid table={added?.table ?? table} group={group} />;
     }
     case "value":
     case "newValue":
@@ -452,8 +455,7 @@ export function OldProperties() {
   }
   for (const table of objects) {
     const scope = scopeOf(structure, schemas, [], table.object, () => true)!;
-    const field = addedField(scope, table, id);
-    if (field) {
+    if (addedField(scope, table, id)) {
       const place: Place = { kind: "field", table: table.key, field: id };
       return <Navigate to={path(pathTo(table.object, place))} replace />;
     }

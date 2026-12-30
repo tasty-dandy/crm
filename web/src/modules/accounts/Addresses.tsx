@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
-import type { Address } from "../../api/types/Address.ts";
+import type { ExtendedAddress } from "../../api/types/ExtendedAddress.ts";
 import type { AddressInput } from "../../api/types/AddressInput.ts";
 import { useCountries, useCountryName } from "../../core/countries.ts";
 import { countryOptions } from "../../core/countryList.ts";
@@ -9,7 +9,9 @@ import { Button, Dialog, ErrorNote, Opener, Select, TextInput } from "../../ui/c
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { typeOptions, useTypeNames, useTypes } from "../schemas/typeLists.ts";
-import { ADDRESS_TYPES } from "./kind.ts";
+import { AddedLines, isAboutAdded, useAdded } from "../records/Added.tsx";
+import type { ExtendedSchema } from "../schemas/schema.ts";
+import { ADDRESS_TYPES, ADDRESSES } from "./kind.ts";
 import { useAccountChange } from "./queries.ts";
 import { reference, t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -20,10 +22,11 @@ interface Props {
   /** Past or archived: nothing can be done. */
   frozen: boolean;
   locked: boolean;
+  schemas: ExtendedSchema[];
 }
 
-export function Addresses({ account, frozen, locked }: Props) {
-  const [open, setOpen] = useState<{ address?: Address; removing?: boolean } | null>(null);
+export function Addresses({ account, frozen, locked, schemas }: Props) {
+  const [open, setOpen] = useState<{ address?: ExtendedAddress; removing?: boolean } | null>(null);
   const typeName = useTypeNames(ADDRESS_TYPES);
   const countryName = useCountryName();
   const close = () => setOpen(null);
@@ -61,6 +64,7 @@ export function Addresses({ account, frozen, locked }: Props) {
                     {address.postal_code} {address.city}
                   </span>
                   {address.country !== homeCountry() && <span>{countryName(address.country)}</span>}
+                  <AddedLines target={ADDRESSES} values={address.extended} schemas={schemas} />
                 </span>
               </span>
               {!frozen && (
@@ -99,7 +103,7 @@ function AddressForm({
   onClose,
 }: {
   accountId: string;
-  address: Address | undefined;
+  address: ExtendedAddress | undefined;
   onClose: () => void;
 }) {
   const { api } = useTenant();
@@ -120,6 +124,7 @@ function AddressForm({
         : api("POST", `/accounts/${accountId}/addresses`, input),
     onClose,
   );
+  const added = useAdded(ADDRESSES, address?.extended);
   const text = (key: "line1" | "line2" | "postal_code" | "city", label: string, optional = false) => (
     <TextInput
       label={label}
@@ -133,6 +138,7 @@ function AddressForm({
   return (
     <Dialog title={address ? t.accounts.editAddress : t.accounts.addAddress} onClose={onClose}>
       <form
+        noValidate
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
@@ -144,6 +150,7 @@ function AddressForm({
             postal_code: draft.postal_code || null,
             city: draft.city,
             country: draft.country,
+            extended: added.extended(),
           });
         }}
       >
@@ -165,7 +172,8 @@ function AddressForm({
           options={countries}
           error={problemOf(save.error, "country")}
         />
-        <ErrorNote error={save.error} />
+        {added.inputs(save.error)}
+        {!isAboutAdded(save.error) && <ErrorNote error={save.error} />}
         <div className="row">
           <Button type="submit" primary busy={save.isPending}>
             {t.accounts.saveAddress}
@@ -183,7 +191,7 @@ function RemoveAddress({
   onClose,
 }: {
   accountId: string;
-  address: Address;
+  address: ExtendedAddress;
   onClose: () => void;
 }) {
   const { api } = useTenant();

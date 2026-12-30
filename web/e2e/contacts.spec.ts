@@ -57,9 +57,9 @@ test("a contact is created from an account, then linked to another one", async (
   await expect(page.getByText("a ajouté un compte")).toBeVisible();
   await expect(page.getByText("Hôtel des Dunes, Conseillère")).toBeVisible();
 
-  await page.getByRole("button", { name: "Modifier la fonction : Hôtel des Dunes" }).click();
+  await page.getByRole("button", { name: "Modifier le lien : Hôtel des Dunes" }).click();
   await dialog.getByLabel("Fonction").fill("Associée");
-  await dialog.getByRole("button", { name: "Enregistrer la fonction" }).click();
+  await dialog.getByRole("button", { name: "Enregistrer" }).click();
   await expect(
     page.getByText("Hôtel des Dunes, Fonction : Conseillère → Associée"),
   ).toBeVisible();

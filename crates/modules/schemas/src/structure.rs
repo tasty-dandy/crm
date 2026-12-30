@@ -93,13 +93,16 @@ impl Properties {
     /// if none can.
     pub fn several(&self, table: &Table, id: Uuid) -> Option<String> {
         let places = self.places(table, id).into_iter();
-        distinct(places.map(|place| {
-            place.records(&format!(
-                "EXISTS (SELECT FROM {} other WHERE other.parent_id = t0.parent_id
+        distinct(
+            table,
+            places.map(|place| {
+                place.records(&format!(
+                    "EXISTS (SELECT FROM {} other WHERE other.parent_id = t0.parent_id
                                                 AND other.position <> t0.position)",
-                place.table()
-            ))
-        }))
+                    place.table()
+                ))
+            }),
+        )
     }
 
     /// Where the values of a list are, for all the properties that have it.
@@ -113,18 +116,27 @@ impl Properties {
 
     fn filled(&self, table: &Table, id: Uuid) -> Option<String> {
         let places = self.places(table, id).into_iter();
-        distinct(places.map(|place| place.records(&place.filled("t0"))))
+        distinct(
+            table,
+            places.map(|place| place.records(&place.filled("t0"))),
+        )
     }
 }
 
-/// How many records these queries find together.
-fn distinct(records: impl Iterator<Item = String>) -> Option<String> {
+/// How many records these queries find together. The rows of a linked table are
+/// a part of a record: people open this one.
+fn distinct(table: &Table, records: impl Iterator<Item = String>) -> Option<String> {
     let records: Vec<_> = records.collect();
-    (!records.is_empty()).then(|| {
-        format!(
-            "SELECT count(DISTINCT id) FROM ({}) records (id)",
-            records.join(" UNION ALL ")
-        )
+    if records.is_empty() {
+        return None;
+    }
+    let found = records.join(" UNION ALL ");
+    Some(match &table.owner {
+        Some(owner) => format!(
+            "SELECT count(DISTINCT r.{}) FROM {} r WHERE r.id IN ({found})",
+            owner.key, table.name
+        ),
+        None => format!("SELECT count(DISTINCT id) FROM ({found}) records (id)"),
     })
 }
 
@@ -715,11 +727,12 @@ fn values_gone(
     let lists: BTreeSet<&str> = lists.collect();
     let mut removals = Vec::new();
     for list in lists {
-        let places = |properties: &Properties| -> Vec<Place> {
-            let tables = tables.iter();
-            tables
-                .flat_map(|table| properties.chosen(table, list))
-                .collect()
+        let places = |properties: &Properties| -> Vec<(&Table, Place)> {
+            let of = |table| {
+                let places = properties.chosen(table, list).into_iter();
+                places.map(move |place| (table, place))
+            };
+            tables.iter().flat_map(of).collect()
         };
         let (from, to) = (places(old), places(new));
         if from.is_empty() {
@@ -732,13 +745,13 @@ fn values_gone(
             let Some(mut removal) = Removal::new(&row, Held::Value) else {
                 continue;
             };
-            for place in &from {
+            for (table, place) in &from {
                 let records = place.records(&place.has("t0", &key));
-                removal = removal.used(format!(
-                    "SELECT count(DISTINCT id) FROM ({records}) records (id)"
-                ));
+                if let Some(count) = distinct(table, std::iter::once(records)) {
+                    removal = removal.used(count);
+                }
             }
-            for place in &to {
+            for (_, place) in &to {
                 removal = removal.erase(place.erase(&key));
             }
             removals.push(match kept {

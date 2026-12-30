@@ -111,6 +111,23 @@ test("events are told in plain words", () => {
   expect([authorOf(reaction), originOf(reaction)]).toEqual(["Le système", "Zoé"]);
 });
 
+test("the properties of an address are told with it", () => {
+  const hours = { ...size, id: "h", key: "hours", labels: { fr: "Horaires" }, type: "text" as const, column_name: "x_hours" };
+  const schema = { id: "s", target: "accounts.addresses", name: "", fields: [hours], lists: [], created_at: "", archived_at: null };
+  const own = { ...words, schemas: [schema] };
+  const row = { table_name: "accounts.addresses", row_id: "a" };
+  const address = { kind: "billing", city: "Nantes" };
+  // Its own columns are saved first, then its properties.
+  const changes = [
+    { ...row, before: { ...address, x_hours: "8 h" }, after: { ...address, city: "Brest", x_hours: "8 h" } },
+    { ...row, before: { ...address, city: "Brest", x_hours: "8 h" }, after: { ...address, city: "Brest", x_hours: "7 h" } },
+  ];
+  expect(describe(event("account.address_updated", changes), own, names).details).toEqual([
+    "type billing, Brest",
+    "Horaires : 8 h → 7 h",
+  ]);
+});
+
 test("the properties of the time are still told", () => {
   // Deleted since, it has no name any more.
   const old = { before: { x_note: "a" }, after: { x_note: null } };

@@ -2,9 +2,9 @@ import type { Address } from "../../api/types/Address.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { Status } from "../../api/types/Status.ts";
-import { changedFields, describeCommon, type Line, rowOf } from "../records/changes.ts";
+import { addedChanges, changedFields, describeCommon, type Line, rowOf } from "../records/changes.ts";
 import type { Words } from "../records/kind.ts";
-import { type AccountField, ACCOUNTS } from "./kind.ts";
+import { type AccountField, ACCOUNTS, ADDRESSES } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 
 /** Names of what is only known by its id. */
@@ -27,9 +27,10 @@ export function ownWords({ member, industry }: Pick<Names, "member" | "industry"
 /** An event of the history of an account, in plain words. */
 export function describe(event: Event, words: Words<AccountField>, names: Names): Line {
   const address = (verb: string): Line => {
-    const { before, after } = rowOf<Address>(event, "accounts.addresses");
+    const { before, after } = rowOf<Address>(event, ADDRESSES);
     const row = after ?? before;
     const details = row ? [`${names.addressType(row.kind)}, ${row.city}`] : [];
+    details.push(...addedChanges(event, ADDRESSES, words));
     return { icon: "pin", color: "pink", verb, details };
   };
   switch (event.kind) {

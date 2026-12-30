@@ -5,6 +5,7 @@ const records: Texts["records"] = {
   record: "The record",
   information: "Information",
   propertiesOf: (tenant) => `${tenant} properties`,
+  fieldsOf: (tenant) => `${tenant} fields`,
   noProperties: "None yet.",
   seeProperties: "See the properties",
   saveRecord: "Save the record",

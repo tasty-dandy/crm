@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{Account, AccountInput, Address, AddressInput, ExtendedAccount};
+use crate::model::{Account, AccountInput, AddressInput, ExtendedAccount, ExtendedAddress};
 use crate::{ADDRESS_TYPES, ARCHIVE, INDUSTRIES, READ, Status, WRITE, store};
 
 pub fn routes() -> Router<Db> {
@@ -94,7 +94,7 @@ async fn create(
 struct Detail {
     #[serde(flatten)]
     account: ExtendedAccount,
-    addresses: Vec<Address>,
+    addresses: Vec<ExtendedAddress>,
 }
 
 #[derive(Deserialize)]
@@ -188,7 +188,7 @@ async fn add_address(
     ctx: Context,
     Path(id): Path<Uuid>,
     Json(input): Json<AddressInput>,
-) -> Result<(StatusCode, Json<Address>)> {
+) -> Result<(StatusCode, Json<ExtendedAddress>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     let address = store::add_address(&mut tx, id, input).await?;
     tx.commit().await?;
@@ -200,7 +200,7 @@ async fn update_address(
     ctx: Context,
     Path((id, address_id)): Path<(Uuid, Uuid)>,
     Json(input): Json<AddressInput>,
-) -> Result<Json<Address>> {
+) -> Result<Json<ExtendedAddress>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     let address = store::update_address(&mut tx, id, address_id, input).await?;
     tx.commit().await?;

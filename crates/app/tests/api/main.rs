@@ -24,6 +24,7 @@ mod industries;
 mod inner_tables;
 mod journal;
 mod layouts;
+mod linked_fields;
 mod lists;
 mod oidc;
 mod schemas;
