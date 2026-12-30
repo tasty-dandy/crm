@@ -17,7 +17,7 @@ test("an administrator looks after the members of the company", async ({
   await expect(page.getByText("Ceux qui travaillent dans Norélia")).toBeVisible();
   await expect(row(page, "Claire Morvan")).toContainText("Administrateur");
   await expect(row(page, "Claire Morvan")).toContainText("Vous");
-  await expect(page.getByRole("button", { name: "Modifier Claire Morvan" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Claire Morvan" })).toHaveCount(0);
 
   const invite = async (address: string) => {
     await page.getByRole("button", { name: "Inviter une personne" }).click();
@@ -62,14 +62,14 @@ test("an administrator looks after the members of the company", async ({
 
   // Another role applies at once.
   await page.reload();
-  await page.getByRole("button", { name: "Modifier Paul Renaud" }).click();
+  await page.getByRole("button", { name: "Paul Renaud" }).click();
   await page.getByRole("radio", { name: /^Administrateur/ }).check();
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(row(page, "Paul Renaud")).toContainText(`${email} · Administrateur`);
   await paul.reload();
   await expect(paul.getByRole("link", { name: "Membres" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Modifier Paul Renaud" }).click();
+  await page.getByRole("button", { name: "Paul Renaud" }).click();
   await page.getByRole("button", { name: "Couper l'accès…" }).click();
   const dialog = page.getByRole("dialog", { name: "Couper l'accès de Paul Renaud ?" });
   const successor = dialog.getByLabel("Ses 2 comptes seront suivis par");
@@ -91,7 +91,7 @@ test("an administrator looks after the members of the company", async ({
   await page.goto(`/${company.slug}/reglages/membres`);
   await page.getByRole("button", { name: "Rendre l'accès à Paul Renaud" }).click();
   await expect(removed).toHaveCount(0);
-  await page.getByRole("button", { name: "Modifier Paul Renaud" }).click();
+  await page.getByRole("button", { name: "Paul Renaud" }).click();
   await expect(page.getByRole("radio", { name: /^Administrateur/ })).toBeChecked();
   await page.getByRole("button", { name: "Couper l'accès…" }).click();
   await expect(dialog).toContainText("vous pourrez lui rendre l'accès");

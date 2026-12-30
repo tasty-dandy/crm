@@ -1,7 +1,7 @@
-import { Link } from "react-router";
 import type { Account } from "../../api/types/Account.ts";
 import { useMembers } from "../../core/queries.ts";
 import { useTenant } from "../../core/tenant.ts";
+import { Opener } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { Avatar, colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { RecordList } from "../records/RecordList.tsx";
@@ -76,7 +76,7 @@ export function AccountList() {
               <span className="identity">
                 <LetterTile name={account.name} color={colorOf(account.industry ?? account.name)} />
                 <span className="lines">
-                  <Link to={path(`comptes/${account.id}`)}>{account.name}</Link>
+                  <Opener to={path(`comptes/${account.id}`)}>{account.name}</Opener>
                   {account.industry && (
                     <span className="muted">{industryName(account.industry)}</span>
                   )}

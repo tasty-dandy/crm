@@ -22,8 +22,6 @@ const servers: Texts["servers"] = {
   noSpaceHelp: "Tell how much disk space the CRM may use: the free space will then be shown.",
   count: (count) => plural(count, "database", "databases"),
   none: "No database",
-  see: "See the databases",
-  seeOf: (name) => `See the databases of ${name}`,
   system: "Shared database of the CRM",
   unknownSize: "Size unknown",
   name: "Connection name",

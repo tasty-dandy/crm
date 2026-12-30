@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import type { ContactSummary } from "../../api/types/ContactSummary.ts";
 import { useTenant } from "../../core/tenant.ts";
-import { Button } from "../../ui/controls.tsx";
+import { Button, Opener } from "../../ui/controls.tsx";
 import { Avatar } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { useAccount } from "../accounts/queries.ts";
@@ -33,7 +33,7 @@ export function ContactList() {
             <th scope="row">
               <span className="identity">
                 <Avatar name={fullName(contact)} size="medium" />
-                <Link to={path(`contacts/${contact.id}`)}>{fullName(contact)}</Link>
+                <Opener to={path(`contacts/${contact.id}`)}>{fullName(contact)}</Opener>
               </span>
             </th>
             {withAccounts && (

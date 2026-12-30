@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import type { CustomerAccount } from "../api/types/CustomerAccount.ts";
 import { t } from "../i18n/index.ts";
-import { LinkButton, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
+import { LinkButton, LoadFailure, Loading, Opener, usePageTitle } from "../ui/controls.tsx";
 import { moment, size } from "../ui/format.ts";
+import { Icon } from "../ui/Icon.tsx";
 import { IconTile } from "../ui/tiles.tsx";
 import { CUSTOMERS_PAGE, customersQuery } from "./customers.ts";
 import { Gauge } from "./Servers.tsx";
@@ -31,7 +32,7 @@ export function Customers() {
       ) : (
         <ul className="stack tight">
           {customers.data.map((customer) => (
-            <li key={customer.id} className="card server">
+            <li key={customer.id} className="card server opens">
               <Summary customer={customer} />
             </li>
           ))}
@@ -49,7 +50,9 @@ function Summary({ customer }: { customer: CustomerAccount }) {
   return (
     <>
       <div className="lines">
-        <h2>{customer.name}</h2>
+        <h2>
+          <Opener to={page}>{customer.name}</Opener>
+        </h2>
         <span className="muted">{customer.creator}</span>
         <span className="muted">{moment(customer.created_at)}</span>
       </div>
@@ -82,26 +85,21 @@ function Summary({ customer }: { customer: CustomerAccount }) {
           <span className="chip prospect">{t.customers.without}</span>
         </span>
       )}
-      {resources ? (
-        <span className="lines">
-          {level && (
-            <span className={`chip ${LEVEL_CHIPS[level]}`}>{t.customers.levels[level]}</span>
-          )}
-          {lacking ? (
+      <span className="row">
+        {level && <span className={`chip ${LEVEL_CHIPS[level]}`}>{t.customers.levels[level]}</span>}
+        {!resources ? (
+          <LinkButton primary to={page}>
+            {t.customers.allocate}
+          </LinkButton>
+        ) : (
+          lacking && (
             <LinkButton primary to={page} aria-label={t.customers.addSpaceTo(customer.name)}>
               {t.customers.addSpace}
             </LinkButton>
-          ) : (
-            <LinkButton to={page} aria-label={t.common.editThis(customer.name)}>
-              {t.common.edit}
-            </LinkButton>
-          )}
-        </span>
-      ) : (
-        <LinkButton primary to={page}>
-          {t.customers.allocate}
-        </LinkButton>
-      )}
+          )
+        )}
+        <Icon name="right" />
+      </span>
     </>
   );
 }

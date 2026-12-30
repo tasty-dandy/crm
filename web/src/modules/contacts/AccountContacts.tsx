@@ -3,7 +3,8 @@ import { Link } from "react-router";
 import type { ContactPage } from "../../api/types/ContactPage.ts";
 import type { SectionProps } from "../../core/module.ts";
 import { useTenant } from "../../core/tenant.ts";
-import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Button, LoadFailure, Loading, Opener } from "../../ui/controls.tsx";
+import { Icon } from "../../ui/Icon.tsx";
 import { Avatar } from "../../ui/tiles.tsx";
 import { readOf } from "../records/kind.ts";
 import { usePause, useRecordLock } from "../records/lock.tsx";
@@ -57,35 +58,38 @@ function Contacts({ id, name, frozen }: SectionProps) {
             const jobTitle =
               contact.accounts.find(({ account_id }) => account_id === id)?.job_title ?? null;
             return (
-              <li key={contact.id} className="row apart">
+              <li key={contact.id} className="row apart opens">
                 <span className="identity">
                   <Avatar name={contactName} size="medium" />
                   <span className="lines">
-                    <Link to={path(`contacts/${contact.id}`)}>{contactName}</Link>
+                    <Opener to={path(`contacts/${contact.id}`)}>{contactName}</Opener>
                     <span className="muted">{jobTitle ?? t.contacts.noJobTitle}</span>
                     <span className="lines reach">
                       <ReachLines {...contact} />
                     </span>
                   </span>
                 </span>
-                {!frozen && (
-                  <LinkActions
-                    of={contactName}
-                    locked={locked}
-                    open={(removing) =>
-                      setOpen({
-                        link: {
-                          contactId: contact.id,
-                          contactName,
-                          accountId: id,
-                          accountName: name,
-                          jobTitle,
-                        },
-                        removing,
-                      })
-                    }
-                  />
-                )}
+                <span className="row">
+                  {!frozen && (
+                    <LinkActions
+                      of={contactName}
+                      locked={locked}
+                      open={(removing) =>
+                        setOpen({
+                          link: {
+                            contactId: contact.id,
+                            contactName,
+                            accountId: id,
+                            accountName: name,
+                            jobTitle,
+                          },
+                          removing,
+                        })
+                      }
+                    />
+                  )}
+                  <Icon name="right" />
+                </span>
               </li>
             );
           })}

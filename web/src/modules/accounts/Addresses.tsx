@@ -5,7 +5,8 @@ import type { AddressInput } from "../../api/types/AddressInput.ts";
 import { useCountries, useCountryName } from "../../core/countries.ts";
 import { countryOptions } from "../../core/countryList.ts";
 import { useTenant } from "../../core/tenant.ts";
-import { Button, Dialog, ErrorNote, Select, TextInput } from "../../ui/controls.tsx";
+import { Button, Dialog, ErrorNote, Opener, Select, TextInput } from "../../ui/controls.tsx";
+import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { typeOptions, useTypeNames, useTypes } from "../schemas/typeLists.ts";
 import { ADDRESS_TYPES } from "./kind.ts";
@@ -41,12 +42,20 @@ export function Addresses({ account, frozen, locked }: Props) {
       ) : (
         <ul className="stack tight">
           {account.addresses.map((address) => (
-            <li key={address.id} className="row apart">
+            <li key={address.id} className="row apart opens">
               <span className="identity">
                 <IconTile icon="pin" color="pink" />
                 <span className="lines">
                   <span className="muted">{typeName(address.kind)}</span>
-                  <strong>{address.line1}</strong>
+                  <strong>
+                    {frozen ? (
+                      address.line1
+                    ) : (
+                      <Opener writes locked={locked} onOpen={() => setOpen({ address })}>
+                        {address.line1}
+                      </Opener>
+                    )}
+                  </strong>
                   {address.line2 && <span>{address.line2}</span>}
                   <span>
                     {address.postal_code} {address.city}
@@ -57,20 +66,13 @@ export function Addresses({ account, frozen, locked }: Props) {
               {!frozen && (
                 <span className="actions">
                   <Button
-                    writes
-                    aria-label={t.accounts.editThisAddress(address.line1)}
-                    locked={locked}
-                    onClick={() => setOpen({ address })}
-                  >
-                    {t.common.edit}
-                  </Button>
-                  <Button
                     aria-label={t.accounts.removeThisAddress(address.line1)}
                     locked={locked}
                     onClick={() => setOpen({ address, removing: true })}
                   >
                     {t.common.remove}
                   </Button>
+                  <Icon name="right" />
                 </span>
               )}
             </li>

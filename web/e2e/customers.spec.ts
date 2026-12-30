@@ -79,14 +79,14 @@ test("giving resources to a customer account", async ({ page, browser }) => {
   await expect(norelia).toContainText("0 entreprise sur 3");
   await expect(norelia).toContainText(/0\sko sur 150\sGo/);
 
-  await page.getByRole("link", { name: "Modifier Groupe Norélia" }).click();
+  await page.getByRole("link", { name: "Groupe Norélia" }).click();
   await page.getByLabel("Espace pour toutes, en Go").fill("50");
   await expect(page.getByRole("status")).toBeEmpty();
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(norelia).toContainText(/sur 50\sGo/);
 
   // Copies have their own number, space and servers.
-  await page.getByRole("link", { name: "Modifier Groupe Norélia" }).click();
+  await page.getByRole("link", { name: "Groupe Norélia" }).click();
   await page.getByLabel("Autoriser les copies").check();
   const save = page.getByRole("button", { name: "Enregistrer" });
   await expect(save).toHaveAttribute("aria-disabled", "true");
@@ -104,7 +104,7 @@ test("giving resources to a customer account", async ({ page, browser }) => {
   // The server is kept for it.
   await page.getByRole("link", { name: "Serveurs de bases" }).click();
   await expect(page.getByText(/60\sGo attribués à des comptes clients/)).toBeVisible();
-  await page.getByRole("link", { name: "Voir les bases de Serveur Nantes" }).click();
+  await page.getByRole("link", { name: "Serveur Nantes" }).click();
   await expect(page.getByRole("button", { name: "Retirer" })).toHaveAttribute(
     "aria-disabled",
     "true",
@@ -128,7 +128,7 @@ test("giving resources to a customer account", async ({ page, browser }) => {
 
   // No more than what she was given.
   await page.goto(CUSTOMERS);
-  await page.getByRole("link", { name: "Modifier Groupe Norélia" }).click();
+  await page.getByRole("link", { name: "Groupe Norélia" }).click();
   await page.getByLabel("Nombre d'entreprises").fill("1");
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(norelia).toContainText("1 entreprise sur 1");

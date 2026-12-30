@@ -16,7 +16,7 @@ test("an administrator chooses what each role allows", async ({
   await expect(page.getByText("Ce que chacun peut faire dans Norélia")).toBeVisible();
   await expect(row(page, "Administrateur")).toContainText("1 personne");
   await expect(row(page, "Toujours là")).toHaveCount(2);
-  await expect(page.getByRole("link", { name: /^Modifier/ })).toHaveCount(0);
+  await expect(row(page, "Toujours là").getByRole("link")).toHaveCount(0);
 
   // From what a member may do, the permissions that go together stay together.
   await page.getByRole("link", { name: "Créer un rôle" }).click();
@@ -65,7 +65,7 @@ test("an administrator chooses what each role allows", async ({
 
   await page.reload();
   await expect(row(page, "Commercial")).toContainText("1 personne");
-  await page.getByRole("link", { name: "Modifier Commercial" }).click();
+  await page.getByRole("link", { name: "Commercial" }).click();
   await expect(page.getByText("à la personne qui a ce rôle")).toBeVisible();
   await read.uncheck();
   await page.getByRole("button", { name: "Enregistrer" }).click();
@@ -78,7 +78,7 @@ test("an administrator chooses what each role allows", async ({
   await expect(paul.getByText("Ces réglages sont réservés aux administrateurs")).toBeVisible();
 
   // Without the role, he becomes a member.
-  await page.getByRole("link", { name: "Modifier Commercial" }).click();
+  await page.getByRole("link", { name: "Commercial" }).click();
   await page.getByRole("button", { name: "Supprimer le rôle…" }).click();
   const dialog = page.getByRole("dialog", { name: "Commercial" });
   const successor = dialog.getByLabel("La personne qui a ce rôle passera à");
@@ -94,7 +94,7 @@ test("an administrator chooses what each role allows", async ({
   await claire.api("POST", "/roles", { name: "Lecture", permissions: ["accounts.read"] });
   await page.reload();
   await expect(row(page, "Lecture")).toContainText("Comptes : voir.");
-  await page.getByRole("link", { name: "Modifier Lecture" }).click();
+  await page.getByRole("link", { name: "Lecture" }).click();
   await page.getByRole("button", { name: "Supprimer le rôle…" }).click();
   const unused = page.getByRole("dialog", { name: "Lecture" });
   await expect(unused).toContainText("Personne n'a ce rôle.");
