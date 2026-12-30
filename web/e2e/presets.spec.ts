@@ -1,4 +1,6 @@
 import type { Page } from "@playwright/test";
+import type { PresetObject } from "../src/api/types/PresetObject.ts";
+import type { TableName } from "../src/i18n/names.ts";
 import { expect, test } from "./company.ts";
 
 const row = (page: Page, text: string) => page.getByRole("listitem").filter({ hasText: text });
@@ -110,4 +112,95 @@ test("a new account and a new contact show what their presets fill", async ({ pa
   await page.getByRole("button", { name: "Créer le contact" }).click();
   await expect(page.getByRole("heading", { name: "Accueil" })).toBeVisible();
   await expect(page.getByText("01 02 03 04 05")).toBeVisible();
+});
+
+test("each phone of a new contact has its own preset", async ({ page, company }) => {
+  const claire = await company.admin();
+  const profiles = await claire.api<{ id: string }[]>("GET", "/profiles");
+  const given = [];
+  for (const [name, value] of [["Siège", "01 02 03 04 05"], ["Usine", "02 40 00 00 00"]]) {
+    const input = { target: "contacts.phones", labels: { fr: name }, fields: { value } };
+    const made = await claire.api("POST", "/presets", input);
+    given.push({ preset_id: made.id, is_default: name === "Siège" });
+  }
+  await claire.api("PUT", `/presets/profiles/${profiles[0]!.id}`, given);
+
+  await claire.open(page, "contacts/nouveau");
+  await page.getByLabel("Nom", { exact: true }).fill("Riou");
+  await expect(page.getByLabel("Preset · E-mail")).toHaveCount(0);
+  const phone = page.getByLabel("Téléphone", { exact: true });
+  const preset = page.getByLabel("Preset · Téléphone", { exact: true });
+  await expect(preset.getByRole("option")).toHaveText(["Aucun preset", "Siège", "Usine"]);
+  await expect(phone).toHaveValue("01 02 03 04 05");
+  await preset.selectOption("Usine");
+  await expect(phone).toHaveValue("02 40 00 00 00");
+  // The other row is on its own, and what is typed there stays.
+  await page.getByRole("button", { name: "Ajouter un téléphone" }).click();
+  const second = page.getByLabel("Téléphone 2", { exact: true });
+  await expect(second).toHaveValue("01 02 03 04 05");
+  await second.fill("06 11 22 33 44");
+  await page.getByLabel("Preset · Téléphone 2").selectOption("Usine");
+  await expect(second).toHaveValue("06 11 22 33 44");
+  await page.getByRole("button", { name: "Créer le contact" }).click();
+  await expect(page.getByRole("heading", { name: "Riou" })).toBeVisible();
+  await expect(page.getByText("02 40 00 00 00")).toBeVisible();
+  await expect(page.getByText("06 11 22 33 44")).toBeVisible();
+});
+
+/**
+ * How to open the form that creates one of each object, whatever the module it
+ * comes from. `page`: its address, or the record that it belongs to. A new object
+ * does not compile until it is here.
+ */
+const FORMS: Record<TableName, { page: string; button?: string }> = {
+  accounts: { page: "comptes/nouveau" },
+  "accounts.addresses": { page: "account", button: "Ajouter une adresse" },
+  contacts: { page: "contacts/nouveau" },
+  "contacts.emails": { page: "contact", button: "Ajouter un e-mail" },
+  "contacts.phones": { page: "contact", button: "Ajouter un téléphone" },
+  "contacts.links": { page: "contact", button: "Ajouter un compte" },
+};
+
+test("every object lets people choose among its presets", async ({ page, company }) => {
+  const claire = await company.admin();
+  const profiles = await claire.api<{ id: string }[]>("GET", "/profiles");
+  const account = await claire.account("Aciéries Durand");
+  const contact = await claire.api("POST", "/contacts", { contact: { last_name: "Riou" } });
+  const pages: Record<string, string> = {
+    account: `comptes/${account.id}`,
+    contact: `contacts/${contact.id}`,
+  };
+  const objects = await claire.api<PresetObject[]>("GET", "/presets/objects");
+  expect(objects.map(({ target }) => target).toSorted()).toEqual(Object.keys(FORMS).toSorted());
+  const given = [];
+  for (const { target, fields } of objects) {
+    const text = fields.find(({ kind }) => kind === "text")!;
+    for (const name of ["Premier", "Second"]) {
+      const input = { target, labels: { fr: name }, fields: { [text.key]: name } };
+      const { id } = await claire.api("POST", "/presets", input);
+      given.push({ preset_id: id, is_default: name === "Premier" });
+    }
+  }
+  await claire.api("PUT", `/presets/profiles/${profiles[0]!.id}`, given);
+
+  for (const [target, form] of Object.entries(FORMS)) {
+    await test.step(target, async () => {
+      await claire.open(page, pages[form.page] ?? form.page);
+      if (form.button) await page.getByRole("button", { name: form.button }).click();
+      const inside = form.button ? page.getByRole("dialog") : page.locator("form");
+      const preset = inside.getByLabel("Preset", { exact: true });
+      await expect(preset.getByRole("option")).toHaveText(["Aucun preset", "Premier", "Second"]);
+      const filled = (value: string) =>
+        expect
+          .poll(() =>
+            inside
+              .locator("input")
+              .evaluateAll((all) => all.map((input) => (input as HTMLInputElement).value)),
+          )
+          .toContain(value);
+      await filled("Premier");
+      await preset.selectOption("Second");
+      await filled("Second");
+    });
+  }
 });

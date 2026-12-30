@@ -16,6 +16,37 @@ export const presetsFor = (presets: AvailablePreset[] | undefined, target: strin
 export const defaultOf = (presets: AvailablePreset[]) =>
   presets.find((preset) => preset.is_default) ?? null;
 
+/** The preset that a form starts with. Nothing if there is no choice. */
+export function PresetChoice({
+  presets,
+  chosen,
+  onChoose,
+  label = t.presets.one,
+  help,
+}: {
+  presets: AvailablePreset[];
+  chosen: AvailablePreset | null;
+  onChoose: (preset: AvailablePreset | null) => void;
+  label?: string;
+  help?: string;
+}) {
+  // The only one there is, already applied: nothing to choose.
+  const obvious = presets.length === 1 && presets[0]!.is_default;
+  if (presets.length === 0 || obvious) return null;
+  return (
+    <Select
+      label={label}
+      help={help}
+      value={chosen?.id ?? ""}
+      onChange={(id) => onChoose(presets.find((one) => one.id === id) ?? null)}
+      options={[
+        { value: "", label: t.presets.without },
+        ...presets.map(({ id, labels }) => ({ value: id, label: named(labels) })),
+      ]}
+    />
+  );
+}
+
 /** Reads them before the form opens. If they cannot be read, it still opens. */
 export function WithPresets({
   target,
@@ -62,16 +93,12 @@ export function useStart<Key extends string>({
   });
   const { preset, now, filled } = state;
   const typed = typedIn(now, startOf(preset));
-  const choose = (id: string) => {
-    const next = offered.find((one) => one.id === id) ?? null;
+  const choose = (next: AvailablePreset | null) =>
     setState({
       preset: next,
       now: restarted(now, startOf(preset), startOf(next)),
       filled: new Set([...filledBy(next), ...typed]),
     });
-  };
-  // The only one there is, already applied: nothing to choose.
-  const obvious = offered.length === 1 && offered[0]!.is_default;
   return {
     draft: now.fields,
     set: (change: Partial<Record<Key, string>>) =>
@@ -85,16 +112,13 @@ export function useStart<Key extends string>({
     properties,
     /** Whether something would be lost. */
     typed: typed.length > 0,
-    choice: offered.length > 0 && !obvious && (
-      <Select
+    choice: (
+      <PresetChoice
+        presets={offered}
+        chosen={preset}
+        onChoose={choose}
         label={label}
         help={t.presets.chooseHelp}
-        value={preset?.id ?? ""}
-        onChange={choose}
-        options={[
-          { value: "", label: t.presets.without },
-          ...offered.map(({ id, labels }) => ({ value: id, label: named(labels) })),
-        ]}
       />
     ),
   };

@@ -28,8 +28,7 @@ import { useRecordChange } from "../records/queries.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { useIndustryNames } from "../accounts/industries.ts";
 import { useAvailable } from "../presets/queries.ts";
-import { startWith } from "../presets/start.ts";
-import { defaultOf, presetsFor, useStart } from "../presets/useStart.tsx";
+import { presetsFor, useStart } from "../presets/useStart.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { activeOnly, valuesOf } from "../schemas/values.ts";
@@ -38,10 +37,11 @@ import {
   type Channel,
   CHANNELS,
   EMAILS,
-  emptyRow,
-  filledRows,
+  isTyped,
+  newRow,
   PHONES,
   reachesOf,
+  type RowKind,
 } from "./channels.ts";
 import { ReachInputs } from "./ReachInputs.tsx";
 import { CONTACTS, jobTitleLabel, LINKS, NAMES } from "./kind.ts";
@@ -129,28 +129,20 @@ function Form({
   const { draft, asked } = start;
   const [owner, setOwner] = useState(user.id);
   const owners = useOwnerOptions(CONTACTS, user.id);
-  // Each row starts with the preset by default. The others are for its own form.
-  const [rowStart] = useState(() => {
-    const startOf = ({ name, table }: Channel) => {
-      const usual = {
-        fields: { kind: typeOptions(types[name])[0]?.value ?? "", value: "" },
-        extended: {},
-      };
-      const preset = defaultOf(presetsFor(presets, table));
-      const { fields, extended } = startWith(usual, preset, fieldsOf(table, schemas), schemas);
-      return { ...fields, extended };
-    };
-    return { emails: startOf(EMAILS), phones: startOf(PHONES) };
+  // Like the other fields, their rows start the same while someone types.
+  const [rowKinds] = useState(() => {
+    const kindOf = ({ name, table }: Channel): RowKind => ({
+      type: typeOptions(types[name])[0]?.value ?? "",
+      presets: presetsFor(presets, table),
+      properties: activeOnly(fieldsOf(table, schemas)),
+      schemas,
+    });
+    return { emails: kindOf(EMAILS), phones: kindOf(PHONES) };
   });
   const [reaches, setReaches] = useState(() => ({
-    emails: [emptyRow(rowStart.emails)],
-    phones: [emptyRow(rowStart.phones)],
+    emails: [newRow(rowKinds.emails)],
+    phones: [newRow(rowKinds.phones)],
   }));
-  // The others are filled afterwards, on its page.
-  const askedIn = ({ name, table }: Channel) =>
-    activeOnly(fieldsOf(table, schemas)).filter(
-      ({ key, required }) => required || key in rowStart[name].extended,
-    );
   const [account, setAccount] = useState(from);
   const link = useStart({
     target: LINKS,
@@ -162,9 +154,7 @@ function Form({
   const unsaved = useUnsavedChanges(
     start.typed ||
       link.typed ||
-      CHANNELS.some(({ name }) =>
-        filledRows(reaches[name]).some(({ value }) => value !== rowStart[name].value),
-      ) ||
+      CHANNELS.some(({ name }) => reaches[name].some((row) => isTyped(rowKinds[name], row))) ||
       account?.id !== from?.id,
   );
   const create = useRecordChange(
@@ -191,8 +181,8 @@ function Form({
             assigned_user_id: owner || null,
             extended: valuesOf(asked, start.extended, schemas),
           },
-          emails: reachesOf(reaches.emails, askedIn(EMAILS), schemas),
-          phones: reachesOf(reaches.phones, askedIn(PHONES), schemas),
+          emails: reachesOf(reaches.emails, rowKinds.emails),
+          phones: reachesOf(reaches.phones, rowKinds.phones),
           account: account && {
             account_id: account.id,
             job_title: link.draft.job_title || null,
@@ -230,9 +220,7 @@ function Form({
           rows={reaches[channel.name]}
           onChange={(rows) => setReaches({ ...reaches, [channel.name]: rows })}
           error={create.error}
-          create={() => emptyRow(rowStart[channel.name])}
-          fields={askedIn(channel)}
-          schemas={schemas}
+          of={rowKinds[channel.name]}
         />
       ))}
       {can(readOf(ACCOUNTS)) && (
@@ -279,8 +267,8 @@ function Form({
         error={create.error}
         fields={asked}
         parts={{
-          emails: { target: EMAILS.table, fields: askedIn(EMAILS) },
-          phones: { target: PHONES.table, fields: askedIn(PHONES) },
+          emails: { target: EMAILS.table, fields: rowKinds.emails.properties },
+          phones: { target: PHONES.table, fields: rowKinds.phones.properties },
           account: { target: LINKS, fields: link.asked },
         }}
       />

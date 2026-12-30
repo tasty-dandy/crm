@@ -564,6 +564,7 @@ Règles à respecter :
 - **Place à l'écran** : `FoldButton` cache une colonne avec un chevron, `Splitter` règle la largeur d'un panneau. Le navigateur s'en souvient.
 - **Noms à charger pour le journal** : `objects` montre les changements d'un objet. Quand ses valeurs ont besoin de noms venus du serveur, comme les conditions d'un guard, les donner dans `useObjects`.
 - **Écran rangé par l'entreprise** : `<Screen screen="…" record={id} />` montre son rangement. `supplied` donne le composant de chaque widget déclaré dans `supplied()`, par sa clé.
+- **Presets** : une table déclarée dans `TABLES` en a d'office, sans rien ajouter côté serveur. Son formulaire de création doit partir de `useStart` et montrer son `choice` au-dessus des champs ; pour des lignes répétées, `PresetChoice` dans chaque ligne. Le sélecteur apparaît dès qu'il y a un choix à faire. Ajouter ce formulaire à `FORMS` dans `web/e2e/presets.spec.ts` : un objet qui n'y est pas ne compile pas, et le test vérifie que son sélecteur marche.
 - **Propriétés personnalisées** : `ExtendedInput` et `ExtendedValues`, dans `modules/schemas`, les affichent pour n'importe quel module.
 
 Pendant le développement, `npm run dev` dans `web/` recharge les écrans à chaque modification, avec `cargo run -- serve` à côté.
