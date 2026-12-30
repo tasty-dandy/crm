@@ -401,7 +401,7 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 - **Vide** : ne remplit aucune comparaison, sauf « est vide », et ne provoque jamais d'erreur.
 - **L'une ou l'autre** : `one_of` compare avec plusieurs valeurs à la fois, pour un texte ou une liste. Une seule qui convient suffit.
 - **Listes à plusieurs valeurs** : « contient », « ne contient pas », « contient au moins une de » et, pour un arbre, « est dans ». Quand une liste passe d'une à plusieurs valeurs, ou l'inverse, les guards qui la nomment continuent de fonctionner.
-- **Tables liées** (adresses, e-mails, téléphones) : ce sont des relations, sous le nom de leur champ. Une relation qui passe par une table de lien donne aussi les colonnes de ce lien, sous la forme `link.<colonne>` : le rôle d'un contact dans un compte.
+- **Tables liées** (adresses, e-mails, téléphones) : ce sont des relations, sous le nom de leur champ. Une relation qui passe par une table de lien donne aussi les colonnes de ce lien, sous la forme `link.<colonne>` : le rôle d'un contact dans un compte. Les champs que l'entreprise ajoute à ces tables et à ces liens servent aussi : `extended.<clé>` et `link.extended.<clé>`.
 - **Fiches reliées** : ni celles que la personne n'a pas le droit de voir, ni les archivées ne comptent. Une condition ne suit qu'une relation.
 - **Ce qu'un guard utilise** (propriété, valeur d'une liste) s'archive, mais ne se supprime pas.
 - **Écrans** : dans « Objets » (`objets/guards`). Changer un guard utilisé demande d'abord une confirmation, avec le nombre de fiches qui le remplissaient et qui le rempliront.

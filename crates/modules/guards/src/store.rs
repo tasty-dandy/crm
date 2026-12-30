@@ -9,7 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::check::{self, Refused};
-use crate::information::{self, Catalogue, Information, property_key, read};
+use crate::information::{self, Catalogue, Information, read};
 use crate::model::{Condition, Group, Guard, GuardDetail, GuardInput, GuardUpdate};
 use crate::query::{Asked, Query};
 use crate::{Filter, GUARD, Reason, Subject, objects};
@@ -204,7 +204,7 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
             other: guard.other.as_deref(),
             setting,
         };
-        search.any(object, Some(object), catalogue.all_of(object), conditions)
+        search.any(object, catalogue.all_of(object), conditions)
     });
     let usage = |guard: Guard| Usage {
         object: GUARD,
@@ -226,15 +226,9 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    /// Whether one of the conditions, at any depth, relies on it. `about` is the
-    /// type of record that they are on, if it is one, and `there` what it says.
-    fn any(
-        &self,
-        object: &str,
-        about: Option<&str>,
-        there: &[Information],
-        conditions: &[Condition],
-    ) -> bool {
+    /// Whether one of the conditions, at any depth, relies on it. `there` is what
+    /// they can be about.
+    fn any(&self, object: &str, there: &[Information], conditions: &[Condition]) -> bool {
         conditions.iter().any(|condition| match condition {
             Condition::Field {
                 field,
@@ -243,29 +237,29 @@ impl Search<'_> {
                 ..
             } => {
                 let theirs = self.other.zip(other.as_deref());
-                self.is_property(about, field)
-                    || theirs.is_some_and(|(object, key)| self.is_property(Some(object), key))
+                self.is_property(there, field)
+                    || theirs.is_some_and(|(object, key)| {
+                        self.is_property(self.catalogue.all_of(object), key)
+                    })
                     || self.is_value(there, field, value.as_ref())
             }
-            Condition::Group { conditions, .. } => self.any(object, about, there, conditions),
+            Condition::Group { conditions, .. } => self.any(object, there, conditions),
             Condition::Related {
                 relation,
                 conditions,
                 ..
-            } => self.catalogue.link(object, relation).is_ok_and(|link| {
-                let target = self.catalogue.target(object, relation);
-                let about = target.map(|record| record.object.name);
-                self.any(object, about, &link.information, conditions)
-            }),
+            } => (self.catalogue.link(object, relation))
+                .is_ok_and(|link| self.any(object, &link.information, conditions)),
         })
     }
 
-    fn is_property(&self, object: Option<&str>, key: &str) -> bool {
-        let record = object.and_then(|object| self.catalogue.record(object).ok());
-        let properties = record.and_then(|record| record.object.properties.as_ref());
+    fn is_property(&self, there: &[Information], key: &str) -> bool {
+        let found = information::find(there, key).ok();
+        let property = found.and_then(|information| information.property.as_ref());
         self.setting.kind == PROPERTY
-            && properties.map(|p| p.target) == Some(self.setting.within)
-            && property_key(key) == Some(self.setting.key)
+            && property.is_some_and(|property| {
+                property.target == self.setting.within && property.key == self.setting.key
+            })
     }
 
     fn is_value(&self, there: &[Information], key: &str, value: Option<&Value>) -> bool {

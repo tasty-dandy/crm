@@ -300,7 +300,15 @@ async fn met(State(db): State<Db>, ctx: Context, Json(asked): Json<Asked>) -> Re
 }
 
 fn registry() -> Registry {
-    const TABLES: &[Table] = &[crm_accounts::TABLE, crm_contacts::TABLE, TABLE];
+    const TABLES: &[Table] = &[
+        crm_accounts::TABLE,
+        crm_accounts::ADDRESSES,
+        crm_contacts::TABLE,
+        crm_contacts::EMAIL_TABLE,
+        crm_contacts::PHONE_TABLE,
+        crm_contacts::LINKS,
+        TABLE,
+    ];
     Registry::new(vec![
         Box::new(crm_schemas::Schemas { tables: TABLES }),
         Box::new(crm_guards::Guards),
@@ -753,6 +761,260 @@ async fn linked_tables_are_reached_too(pool: PgPool) {
         .send("POST", GUARDS, guard("Nulle part", nowhere))
         .await;
     assert_eq!(why(&answer).2, "unknown_list_value");
+}
+
+/// Adds a property, and gives its address.
+async fn field_of(client: &Client, target: &str, field: Value) -> String {
+    let path = format!("/schemas/tables/{target}");
+    let schema = client.ok("PUT", &path, Value::Null).await;
+    let path = format!("/schemas/{}/fields", id(&schema));
+    let made = client.ok("POST", &path, field).await;
+    format!("{path}/{}", id(&made))
+}
+
+/// What the company adds to the linked tables counts like the rest.
+#[sqlx::test(migrations = false)]
+async fn properties_of_linked_tables_count(pool: PgPool) {
+    let client = with_sites(&pool).await;
+    let hours = json!({ "key": "hours", "labels": { "fr": "Horaires" }, "type": "text",
+                        "multiple": false });
+    let hours = field_of(&client, "accounts.addresses", hours).await;
+    let days = json!({ "key": "days", "labels": { "fr": "Jours" }, "type": "list",
+                       "multiple": true, "new_list": { "labels": { "fr": "Jours" } } });
+    let days = field_of(&client, "accounts.addresses", days).await;
+    fill(&client, "jours", &["Lundi", "Mardi", "Fermé"]).await;
+    let mut accounts = Vec::new();
+    for (name, addresses) in [
+        ("Aucune", vec![]),
+        ("Rien", vec![json!({})]),
+        (
+            "Une",
+            vec![json!({ "hours": "Été", "days": ["lundi", "mardi"] })],
+        ),
+        // One has the hours, the other the day.
+        (
+            "Deux",
+            vec![json!({ "hours": "ete" }), json!({ "days": ["lundi"] })],
+        ),
+    ] {
+        let id = client.create(name, None).await;
+        for extended in addresses {
+            let address = json!({ "kind": "billing", "line1": "1 rue", "city": "Brest",
+                                  "country": "FR", "extended": extended });
+            let path = format!("/accounts/{id}/addresses");
+            client.ok("POST", &path, address).await;
+        }
+        let path = format!("/accounts/{id}");
+        accounts.push((name.to_owned(), client.ok("GET", &path, Value::Null).await));
+    }
+    let summer = is("extended.hours", "is", json!("ETE"));
+    let monday = is("extended.days", "contains", json!("lundi"));
+    for (quantity, inside, met) in [
+        ("some", all(json!([summer])), &["Une", "Deux"][..]),
+        ("some", all(json!([monday])), &["Une", "Deux"]),
+        ("some", all(json!([summer, monday])), &["Une"]),
+        ("at_least", any(json!([summer, monday])), &["Deux"]),
+        ("none", any(json!([summer, monday])), &["Aucune", "Rien"]),
+        (
+            "some",
+            all(json!([is("extended.days", "empty", Value::Null)])),
+            &["Rien", "Deux"],
+        ),
+        (
+            "some",
+            all(json!([is("extended.days", "one_of", json!(["mardi"]))])),
+            &["Une"],
+        ),
+        (
+            "some",
+            all(json!([is("extended.days", "not_contains", json!("mardi"))])),
+            &["Deux"],
+        ),
+    ] {
+        let definition = all(json!([related("addresses", quantity, inside)]));
+        agrees(&client, &accounts, definition, met).await;
+    }
+
+    // They are kept, as well as the value, while a guard relies on them.
+    let open = is("extended.days", "one_of", json!(["lundi", "ferme"]));
+    let definition = all(json!([related(
+        "addresses",
+        "some",
+        all(json!([summer, open]))
+    )]));
+    let saved = client.ok("POST", GUARDS, guard("Ouvert", definition)).await;
+    let values = client
+        .ok("GET", "/schemas/lists/jours/values", Value::Null)
+        .await;
+    let mut values = values.as_array().unwrap().iter();
+    let closed = values.find(|value| value["key"] == "ferme").unwrap();
+    let closed = format!("/schemas/lists/jours/values/{}", id(closed));
+    for path in [&hours, &days, &closed] {
+        let answer = client.send("DELETE", path, Value::Null).await;
+        assert_eq!(why(&answer), (409, "-", "setting_used"), "{path}");
+        assert_eq!(answer.1["error"]["used_by"][0]["id"], saved["id"]);
+        client
+            .ok("POST", &format!("{path}/archive"), Value::Null)
+            .await;
+    }
+    let list = client
+        .ok("GET", "/accounts?guard=ouvert", Value::Null)
+        .await;
+    assert_eq!(list["total"], 1);
+    let guards = client.ok("GET", GUARDS, Value::Null).await;
+    assert_eq!(guards[0]["problem"], Value::Null);
+}
+
+/// The link between a contact and an account has its own properties.
+#[sqlx::test(migrations = false)]
+async fn properties_of_a_link_count(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let influence = json!({ "key": "influence", "labels": { "fr": "Influence" }, "type": "number",
+                            "multiple": false });
+    let influence = field_of(&client, "contacts.links", influence).await;
+    let roles = json!({ "key": "roles", "labels": { "fr": "Rôles" }, "type": "text",
+                        "multiple": true });
+    let roles = field_of(&client, "contacts.links", roles).await;
+    // A contact can have the same one: it says something else.
+    let own = json!({ "key": "influence", "labels": { "fr": "Influence" }, "type": "number",
+                      "multiple": false });
+    let own = field_of(&client, "contacts", own).await;
+    let quai = client.create("Quai", None).await;
+    let dunes = client.create("Dunes", None).await;
+    let contact = json!({
+        "contact": { "last_name": "Riou", "extended": { "influence": 1 } },
+        "account": { "account_id": quai, "extended": { "influence": 9, "roles": ["Achat", "Paie"] } },
+    });
+    let contact = client.ok("POST", "/contacts", contact).await;
+    let link = json!({ "account_id": dunes, "extended": { "influence": 2 } });
+    let path = format!("/contacts/{}/accounts", id(&contact));
+    client.ok("POST", &path, link).await;
+
+    let strong = is("link.extended.influence", "above", json!(5));
+    let buys = is("link.extended.roles", "is", json!("achat"));
+    for (inside, met) in [
+        (all(json!([strong])), 1),
+        (all(json!([strong, buys])), 1),
+        (
+            all(json!([is("link.extended.roles", "empty", Value::Null)])),
+            1,
+        ),
+        (
+            all(json!([is(
+                "link.extended.influence",
+                "filled",
+                Value::Null
+            )])),
+            2,
+        ),
+        (all(json!([is("extended.influence", "above", json!(5))])), 0),
+    ] {
+        let definition = all(json!([related("contacts", "some", inside)]));
+        let counted = count(&client, "account", &definition).await;
+        assert_eq!(counted["met"], met, "{definition}");
+    }
+    // From the contact, this account and no other.
+    let at_quai = is("name", "is", json!("quai"));
+    let at_dunes = is("name", "is", json!("dunes"));
+    for (account, met) in [(at_quai, 1), (at_dunes, 0)] {
+        let inside = all(json!([account, strong]));
+        let definition = all(json!([related("accounts", "some", inside)]));
+        assert_eq!(count(&client, "contact", &definition).await["met"], met);
+    }
+
+    let inside = all(json!([strong, buys]));
+    let definition = all(json!([related("contacts", "some", inside)]));
+    client
+        .ok("POST", GUARDS, guard("Décideur", definition))
+        .await;
+    for path in [&influence, &roles] {
+        let answer = client.send("DELETE", path, Value::Null).await;
+        assert_eq!(why(&answer), (409, "-", "setting_used"), "{path}");
+    }
+    // The one of the contacts is not the one of the link: only its values keep it.
+    let answer = client.send("DELETE", &own, Value::Null).await;
+    assert_eq!(why(&answer), (409, "-", "property_used"));
+}
+
+/// The settings can come from elsewhere: what a guard names may be gone. It is
+/// told, and nothing goes on as if the condition was met, or was not there.
+#[sqlx::test(migrations = false)]
+async fn what_is_gone_is_told(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    client.create("Quai", None).await;
+    let customer = all(json!([is("status", "filled", Value::Null)]));
+    client.ok("POST", GUARDS, guard("Actif", customer)).await;
+    let tenant = inside(&pool, "Tenant").await;
+    for (condition, reason) in [
+        (
+            is("extended.gone", "filled", Value::Null),
+            "unknown_information",
+        ),
+        (
+            related(
+                "addresses",
+                "some",
+                all(json!([is("extended.gone", "filled", Value::Null)])),
+            ),
+            "unknown_information",
+        ),
+        (related("gone", "none", all(json!([]))), "unknown_relation"),
+    ] {
+        let mut change = tenant.begin().await.unwrap();
+        sqlx::raw_sql(
+            "SELECT set_config('app.operation_id', gen_random_uuid()::text, true),
+                    set_config('app.actor', 'migration', true)",
+        )
+        .execute(&mut *change)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE guards.guards SET definition = $1")
+            .bind(all(json!([condition])))
+            .execute(&mut *change)
+            .await
+            .unwrap();
+        change.commit().await.unwrap();
+        let guards = client.ok("GET", GUARDS, Value::Null).await;
+        assert_eq!(guards[0]["problem"]["reason"], reason);
+        let list = client.get("/accounts?guard=actif").await;
+        assert_eq!(why(&list), (409, "guard", reason));
+    }
+}
+
+/// Settings that are locked can still be tried.
+#[sqlx::test(migrations = false)]
+async fn a_locked_guard_is_tried(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let quai = client.create("Quai", None).await;
+    let named = all(json!([is("name", "is", json!("quai"))]));
+    let saved = client
+        .ok("POST", GUARDS, guard("Quai", named.clone()))
+        .await;
+    let tenant = inside(&pool, "Tenant").await;
+    sqlx::query("UPDATE kernel.settings_lock SET locked = true")
+        .execute(&tenant)
+        .await
+        .unwrap();
+    let path = format!("{GUARDS}/{}", id(&saved));
+    let change = json!({ "labels": saved["labels"], "definition": named });
+    for (method, path, body) in [
+        ("POST", GUARDS, guard("Autre", named.clone())),
+        ("PUT", &path, change),
+        ("DELETE", &path, Value::Null),
+    ] {
+        let answer = client.send(method, path, body).await;
+        assert_eq!(why(&answer), (409, "-", "settings_locked"), "{method}");
+    }
+    assert_eq!(count(&client, "account", &named).await["met"], 1);
+    assert_eq!(try_on(&client, &named, &quai).await["met"], true);
+    let list = client.ok("GET", "/accounts?guard=quai", Value::Null).await;
+    assert_eq!(list["total"], 1);
 }
 
 /// A list that takes several values from now on, or no longer, means the same.

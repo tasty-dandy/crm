@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crm_kernel::culture::Labels;
-use crm_kernel::events::Column;
+use crm_kernel::events::{Column, Part, Properties};
 use crm_kernel::records::{RecordType, Way};
 use crm_kernel::structure::{Choice, FieldKind, PartLook, PartTable, Shown};
 use crm_kernel::{Permission, Result, TenantTx, countries};
@@ -67,7 +67,19 @@ pub struct Information {
     pub choices: &'static [Choice],
     /// A property put away: still there for the guards that have it.
     pub archived: bool,
+    /// The property that it is, if the tenant added it.
+    pub property: Option<Property>,
+    /// The table that links two records tells it: it is about their link.
+    pub of_link: bool,
     pub place: Place,
+}
+
+/// What the settings of the tenant call a property.
+#[derive(Clone, Debug)]
+pub struct Property {
+    /// Of the type of record that has it.
+    pub target: &'static str,
+    pub key: String,
 }
 
 /// Where it is, in SQL.
@@ -75,8 +87,6 @@ pub struct Information {
 pub enum Place {
     /// A column of the records.
     Column(String),
-    /// A column of the table that links two records.
-    Link(&'static str),
     /// Several values: this column of the rows of this table that belong to the
     /// record by this other one.
     Rows {
@@ -178,9 +188,10 @@ impl Catalogue {
         let types = tx.records();
         let properties = crm_schemas::fields_by_target(tx).await?;
         let trees = crm_schemas::trees(tx).await?;
-        let kind_of = |list: &str| match trees.iter().any(|tree| tree == list) {
-            true => Kind::Tree,
-            false => Kind::List,
+        let kind_of = |list: &str| kind_of(&trees, list);
+        let added = Added {
+            fields: &properties,
+            trees: &trees,
         };
         let mut information = HashMap::new();
         for record in types.iter() {
@@ -193,15 +204,12 @@ impl Catalogue {
             };
             let mut found = of.all(record.table.fields, kind_of);
             found.extend(parts(record));
-            let target = object.properties.as_ref().map(|p| p.target);
-            let properties = target.and_then(|target| properties.get(target));
-            let properties = properties.into_iter().flatten();
-            found.extend(properties.filter_map(|field| property(record, field, kind_of)));
+            found.extend(added.of(object.table, object.properties.as_ref()));
             information.insert(object.name, found);
         }
         let links = (types.iter())
             .map(|record| {
-                let links = links(record, &types, &information, kind_of);
+                let links = links(record, &types, &information, &added);
                 (record.object.name, links)
             })
             .collect();
@@ -253,12 +261,67 @@ impl Catalogue {
                 key: key.to_owned(),
             })
     }
+}
 
-    /// The type of record that a link leads to. None for the rows of a table.
-    pub fn target<'a>(&'a self, object: &str, key: &str) -> Option<&'a RecordType> {
-        let record = self.record(object).ok()?;
-        let relation = record.relations.iter().find(|r| r.key == key)?;
-        self.record(relation.to).ok()
+fn kind_of(trees: &[String], list: &str) -> Kind {
+    match trees.iter().any(|tree| tree == list) {
+        true => Kind::Tree,
+        false => Kind::List,
+    }
+}
+
+/// What the tenant added.
+struct Added<'a> {
+    /// By target.
+    fields: &'a HashMap<String, Vec<Field>>,
+    /// The lists where values contain others.
+    trees: &'a [String],
+}
+
+impl Added<'_> {
+    /// To the rows of a table: records, or what is linked to them.
+    fn of(&self, table: &str, properties: Option<&Properties>) -> Vec<Information> {
+        let Some(target) = properties.map(|properties| properties.target) else {
+            return Vec::new();
+        };
+        let fields = self.fields.get(target).into_iter().flatten();
+        fields
+            .filter_map(|field| self.one(table, target, field))
+            .collect()
+    }
+
+    fn one(&self, table: &str, target: &'static str, field: &Field) -> Option<Information> {
+        let kind = match field.field_type {
+            FieldType::Text => Kind::Text,
+            FieldType::Number => Kind::Number,
+            FieldType::Boolean => Kind::Boolean,
+            FieldType::Date => Kind::Date,
+            FieldType::List => kind_of(self.trees, field.list.as_deref()?),
+            // Several values that go together: no single one to compare.
+            FieldType::Object => return None,
+        };
+        let place = match field.values_table(table) {
+            Some(table) => Place::Rows {
+                table,
+                owner: "parent_id",
+                column: "value",
+            },
+            None => Place::Column(field.column_name.clone()?),
+        };
+        Some(Information {
+            key: format!("{EXTENDED}{}", field.key),
+            labels: field.labels.clone(),
+            kind,
+            list: field.list.clone(),
+            choices: &[],
+            archived: field.archived_at.is_some(),
+            property: Some(Property {
+                target,
+                key: field.key.clone(),
+            }),
+            of_link: false,
+            place,
+        })
     }
 }
 
@@ -301,21 +364,24 @@ impl Native<'_> {
             list: list.map(str::to_owned),
             choices: shown.choices,
             archived: false,
+            property: None,
+            of_link: false,
             place: Place::Column(shown.key.to_owned()),
         })
     }
 }
 
-/// What a module tells of a table linked to these records.
-fn native_of_part<'a>(record: &'a RecordType, shown: &PartTable) -> Option<Native<'a>> {
-    let mut parts = record.object.parts.iter();
-    let part = parts.find(|part| part.field == shown.field)?;
-    Some(Native {
+/// What the rows of a table linked to these records say.
+fn of_part(record: &RecordType, part: &Part, shown: &PartTable, added: &Added) -> Vec<Information> {
+    let native = Native {
         columns: part.columns,
         links: part.links,
         lists: &record.lists,
         table: part.table,
-    })
+    };
+    let mut found = native.all(shown.fields, |list| kind_of(added.trees, list));
+    found.extend(added.of(part.table, part.properties.as_ref()));
+    found
 }
 
 /// Whether there is anything in the linked tables: all that can be asked of them
@@ -334,6 +400,8 @@ fn parts(record: &RecordType) -> impl Iterator<Item = Information> {
             list: None,
             choices: &[],
             archived: false,
+            property: None,
+            of_link: false,
             place: Place::Rows {
                 table: part.table.to_owned(),
                 owner: part.owner,
@@ -347,13 +415,13 @@ fn links(
     record: &RecordType,
     types: &[RecordType],
     information: &HashMap<&'static str, Vec<Information>>,
-    kind_of: impl Fn(&str) -> Kind + Copy,
+    added: &Added,
 ) -> Vec<Link> {
     let relations = record.relations.iter().filter_map(|relation| {
         let to = types.iter().find(|to| to.object.name == relation.to)?;
         let mut information = information.get(relation.to).cloned().unwrap_or_default();
         if let Way::Table { name, .. } = relation.way {
-            information.extend(of_link(types, name, kind_of));
+            information.extend(of_link(types, name, added));
         }
         Some(Link {
             key: relation.key,
@@ -383,72 +451,33 @@ fn links(
                 table: part.table,
                 owner: part.owner,
             },
-            information: native_of_part(record, shown)?.all(shown.fields, kind_of),
+            information: of_part(record, part, shown, added),
         })
     });
     relations.chain(rows).collect()
 }
 
 /// What the table that links two records says of their link, such as a job title.
-fn of_link(
-    types: &[RecordType],
-    table: &str,
-    kind_of: impl Fn(&str) -> Kind + Copy,
-) -> Vec<Information> {
+fn of_link(types: &[RecordType], table: &str, added: &Added) -> Vec<Information> {
     for record in types {
-        for shown in record.table.parts {
-            let Some(native) = native_of_part(record, shown).filter(|of| of.table == table) else {
-                continue;
-            };
-            let columns = shown.fields.iter().filter_map(|field| {
-                Some(Information {
-                    key: format!("{LINK}{}", field.key),
-                    place: Place::Link(field.key),
-                    ..native.one(field, kind_of)?
-                })
-            });
-            return columns.collect();
-        }
+        let mut parts = record.object.parts.iter();
+        let Some(part) = parts.find(|part| part.table == table) else {
+            continue;
+        };
+        let mut shown = record.table.parts.iter();
+        let Some(shown) = shown.find(|shown| shown.field == part.field) else {
+            continue;
+        };
+        let found = of_part(record, part, shown, added).into_iter();
+        return found
+            .map(|information| Information {
+                key: format!("{LINK}{}", information.key),
+                of_link: true,
+                ..information
+            })
+            .collect();
     }
     Vec::new()
-}
-
-fn property(
-    record: &RecordType,
-    field: &Field,
-    kind_of: impl Fn(&str) -> Kind,
-) -> Option<Information> {
-    let kind = match field.field_type {
-        FieldType::Text => Kind::Text,
-        FieldType::Number => Kind::Number,
-        FieldType::Boolean => Kind::Boolean,
-        FieldType::Date => Kind::Date,
-        FieldType::List => kind_of(field.list.as_deref()?),
-        // Several values that go together: no single one to compare.
-        FieldType::Object => return None,
-    };
-    let place = match field.values_table(record.object.table) {
-        Some(table) => Place::Rows {
-            table,
-            owner: "parent_id",
-            column: "value",
-        },
-        None => Place::Column(field.column_name.clone()?),
-    };
-    Some(Information {
-        key: format!("{EXTENDED}{}", field.key),
-        labels: field.labels.clone(),
-        kind,
-        list: field.list.clone(),
-        choices: &[],
-        archived: field.archived_at.is_some(),
-        place,
-    })
-}
-
-/// The key of a property, for an information that is one.
-pub fn property_key(information: &str) -> Option<&str> {
-    information.strip_prefix(EXTENDED)
 }
 
 /// Permission to see a type of record.

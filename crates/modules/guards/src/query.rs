@@ -15,9 +15,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::Reason;
-use crate::information::{
-    self, Catalogue, Information, Kind, Link, Place, Via, property_key, read,
-};
+use crate::information::{self, Catalogue, Information, Kind, Link, Place, Via, read};
 use crate::model::{Comparison, Condition, Group, Guard, Matching, Quantity};
 
 /// The condition of a guard, for a query of a module on its own records.
@@ -348,13 +346,17 @@ impl<'a> Query<'a> {
     /// a query fail: it counts if it is of the right type.
     fn operand(&self, information: &Information, source: Source) -> Operand {
         let sql = information.kind.sql();
-        let path = match property_key(&information.key) {
-            Some(key) => format!("extended,{key}"),
+        let path = match &information.property {
+            Some(property) => format!("extended,{}", property.key),
             None => information.key.clone(),
+        };
+        // Even while a record is typed, its links are those that are saved.
+        let source = match information.of_link {
+            true => Source::Row("l"),
+            false => source,
         };
         match &information.place {
             Place::Column(column) => Operand::One(self.single(source, column, &path, sql)),
-            Place::Link(column) => Operand::One(format!("l.\"{column}\"")),
             Place::Rows {
                 table,
                 owner,
@@ -364,8 +366,9 @@ impl<'a> Query<'a> {
                 Source::Draft(draft)
                     if information.kind != Kind::Rows || draft[&information.key].is_array() =>
                 {
-                    self.typed(information, &path)
+                    self.typed(information, &format!("{} -> 'draft'", self.input), &path)
                 }
+                Source::Item(item) => self.typed(information, item, &path),
                 _ => {
                     let id = match source {
                         Source::Other(_) => format!("({} ->> 'other')::uuid", self.input),
@@ -379,9 +382,9 @@ impl<'a> Query<'a> {
         }
     }
 
-    /// Several values being typed.
-    fn typed(&self, information: &Information, path: &str) -> Operand {
-        let list = format!("{} #> '{{draft,{path}}}'", self.input);
+    /// Several values being typed, in the JSON of this expression.
+    fn typed(&self, information: &Information, typed: &str, path: &str) -> Operand {
+        let list = format!("({typed}) #> '{{{path}}}'");
         let value = match information.kind {
             Kind::Rows => "d.v".to_owned(),
             kind => cast("NULLIF(d.v #>> '{}', '')", kind.sql()),
