@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { ExtendedSchema } from "../schema.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
@@ -11,6 +20,8 @@ import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import { capital } from "../../../i18n/words.ts";
 import { LoadFailure, Loading, Select, usePageTitle } from "../../../ui/controls.tsx";
+import { FoldButton, useFold } from "../../../ui/Fold.tsx";
+import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
 import { useLists, useSchemas, useUsedFields } from "../queries.ts";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
@@ -87,8 +98,12 @@ interface Props {
 function ObjectPage({ object, structure, schemas, lists, used }: Props) {
   const { tenant, path } = useTenant();
   const navigate = useNavigate();
+  const grid = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
   const { "*": rest = "" } = useParams();
-  const { state, pathname } = useLocation();
+  const { state, pathname, key } = useLocation();
+  // What was opened last from the list, even once something else is chosen in the diagram.
+  const [opening, setOpening] = useState(key);
+  if ((state as Arrival | null)?.opening && opening !== key) setOpening(key);
   const whole = useMemo(
     () => scopeOf(structure, schemas, lists, object, (permission) => isAllowed(tenant, permission)),
     [structure, schemas, lists, object, tenant],
@@ -107,6 +122,8 @@ function ObjectPage({ object, structure, schemas, lists, used }: Props) {
       zoomIn: t.objects.zoomIn,
       zoomOut: t.objects.zoomOut,
       zoom: t.objects.zoom,
+      fit: t.objects.fit,
+      focus: t.objects.focus,
     }),
     [scope],
   );
@@ -132,19 +149,25 @@ function ObjectPage({ object, structure, schemas, lists, used }: Props) {
   }
   return (
     <CurrentObject value={context}>
-      <div className="objects">
+      <div className="objects" style={{ "--grid-width": `${grid.width}px` } as CSSProperties}>
         <Choices scope={whole} shown={tableOf(scope, shown)} />
         <div className="objects-diagram">
           <Diagram
             {...diagram}
             selected={selectionOf(scope, place)}
             onSelect={open}
+            opening={opening}
             legend={<Legend />}
             texts={texts}
             locale={culture}
           />
         </div>
-        <Panel path={pathname} place={place} used={used} />
+        <Panel
+          path={pathname}
+          place={place}
+          used={used}
+          edge={<Splitter label={t.objects.gridWidth} {...grid} />}
+        />
       </div>
     </CurrentObject>
   );
@@ -157,10 +180,14 @@ function titleOf({ main, tables }: Scope) {
     : t.objects.diagramOf(ownName(main.one));
 }
 
+const CHOICES = "objects-choices";
+const OPENING: Arrival = { opening: true };
+
 /** What can be opened. `shown`: the table in the grid. */
 function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undefined }) {
   const { tenant, production, path } = useTenant();
   const navigate = useNavigate();
+  const fold = useFold("crm.objects.choices");
   const { structure, main } = scope;
   const objects = objectsOf(structure);
   const list = shown && isOwn(shown) ? shown.key : null;
@@ -170,52 +197,62 @@ function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undef
   // A copy is one of the same company.
   const listsTitle = t.objects.ownLists((production ?? tenant).name);
   return (
-    <div className="objects-choices stack">
-      <h1>{t.objects.title}</h1>
-      <Select
-        label={t.objects.module}
-        value={main.block}
-        options={structure.blocks.map(({ key, names }) => ({ value: key, label: ownName(names) }))}
-        onChange={(block) => {
-          const first = objects.find((table) => table.block === block);
-          if (first) void navigate(path(pathTo(first.object)));
-        }}
-      />
-      <nav aria-label={t.objects.itsObjects}>
-        <h2>{t.objects.itsObjects}</h2>
-        <ul>
-          {objects
-            .filter(({ block }) => block === main.block)
-            .map(({ key, object, one }) => (
-              <li key={key}>
-                <Link
-                  to={path(pathTo(object))}
-                  aria-current={!list && object === main.object ? "true" : undefined}
-                >
-                  {capital(ownName(one))}
-                </Link>
-              </li>
-            ))}
-        </ul>
-      </nav>
-      {lists.length > 0 && (
-        <nav aria-label={listsTitle} className="objects-lists">
-          <h2>{listsTitle}</h2>
+    <div className="objects-side">
+      <div id={CHOICES} hidden={fold.folded} className="objects-choices stack">
+        <h1>{t.objects.title}</h1>
+        <Select
+          label={t.objects.module}
+          value={main.block}
+          options={structure.blocks.map(({ key, names }) => ({ value: key, label: ownName(names) }))}
+          onChange={(block) => {
+            const first = objects.find((table) => table.block === block);
+            if (first) void navigate(path(pathTo(first.object)));
+          }}
+        />
+        <nav aria-label={t.objects.itsObjects}>
+          <h2>{t.objects.itsObjects}</h2>
           <ul>
-            {lists.map(({ key, name }) => (
-              <li key={key}>
-                <Link
-                  to={path(pathTo(objectOf(scope, key), { kind: "table", table: key }))}
-                  aria-current={key === list ? "true" : undefined}
-                >
-                  {name}
-                  {listUsers(scope, key).length === 0 && <small>{t.objects.noUser}</small>}
-                </Link>
-              </li>
-            ))}
+            {objects
+              .filter(({ block }) => block === main.block)
+              .map(({ key, object, one }) => (
+                <li key={key}>
+                  <Link
+                    to={path(pathTo(object))}
+                    state={OPENING}
+                    aria-current={!list && object === main.object ? "true" : undefined}
+                  >
+                    {capital(ownName(one))}
+                  </Link>
+                </li>
+              ))}
           </ul>
         </nav>
-      )}
+        {lists.length > 0 && (
+          <nav aria-label={listsTitle} className="objects-lists">
+            <h2>{listsTitle}</h2>
+            <ul>
+              {lists.map(({ key, name }) => (
+                <li key={key}>
+                  <Link
+                    to={path(pathTo(objectOf(scope, key), { kind: "table", table: key }))}
+                    state={OPENING}
+                    aria-current={key === list ? "true" : undefined}
+                  >
+                    {name}
+                    {listUsers(scope, key).length === 0 && <small>{t.objects.noUser}</small>}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
+      </div>
+      <FoldButton
+        {...fold}
+        controls={CHOICES}
+        hide={t.objects.hideChoices}
+        show={t.objects.showChoices}
+      />
     </div>
   );
 }
@@ -232,11 +269,21 @@ function Legend() {
   );
 }
 
+interface PanelProps {
+  path: string;
+  place: Place;
+  used: string[];
+  edge: ReactNode;
+}
+
+const GRID = "objects-grid";
+
 /** Where the grid is. On a phone it is below the diagram: goes to it. */
-function Panel({ path, place, used }: { path: string; place: Place; used: string[] }) {
+function Panel({ path, place, used, edge }: PanelProps) {
   const panel = useRef<HTMLDivElement>(null);
   const inside = useRef(false);
   const shown = useRef(path);
+  const fold = useFold("crm.objects.gridHidden");
   // The button pressed is gone with the previous grid: the focus is not lost.
   const takeFocus = useCallback(() => {
     if (inside.current && document.activeElement === document.body) {
@@ -249,20 +296,32 @@ function Panel({ path, place, used }: { path: string; place: Place; used: string
     if (matchMedia("(max-width: 800px)").matches) panel.current?.scrollIntoView();
   }, [path]);
   return (
-    // Only watches where the focus is.
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
-    <div
-      ref={panel}
-      className="objects-grid"
-      onFocus={() => {
-        inside.current = true;
-      }}
-      onBlur={({ relatedTarget, currentTarget }) => {
-        if (relatedTarget && !currentTarget.contains(relatedTarget)) inside.current = false;
-      }}
-    >
-      {/* Nothing typed for something is kept for something else. */}
-      <Details key={path} place={place} used={used} onShown={takeFocus} />
+    <div className="objects-panel">
+      <FoldButton
+        {...fold}
+        side="right"
+        controls={GRID}
+        hide={t.objects.hideGrid}
+        show={t.objects.showGrid}
+      />
+      {/* Only watches where the focus is. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
+      <div
+        ref={panel}
+        id={GRID}
+        hidden={fold.folded}
+        className="objects-grid"
+        onFocus={() => {
+          inside.current = true;
+        }}
+        onBlur={({ relatedTarget, currentTarget }) => {
+          if (relatedTarget && !currentTarget.contains(relatedTarget)) inside.current = false;
+        }}
+      >
+        {edge}
+        {/* Nothing typed for something is kept for something else. */}
+        <Details key={path} place={place} used={used} onShown={takeFocus} />
+      </div>
     </div>
   );
 }

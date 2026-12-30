@@ -433,6 +433,7 @@ Règles à respecter :
 - **Listes** : cliquer n'importe où sur une ligne ouvre ce qu'elle montre. Pas de bouton « Modifier » ni « Voir » au bout. Mettre `Opener` sur le nom et la classe `opens` sur la ligne : clavier et lecteur d'écran suivent. `RecordList` pose déjà la classe.
   - Les autres actions (Retirer, Tester…) gardent leur bouton, qui dit ce qu'il fait.
   - Une ligne qui n'ouvre rien, ou qui ouvre plusieurs choses comme un pays, ne se clique pas.
+- **Place à l'écran** : `FoldButton` cache une colonne avec un chevron, `Splitter` règle la largeur d'un panneau. Le navigateur s'en souvient.
 - **Propriétés personnalisées** : `ExtendedInput` et `ExtendedValues`, dans `modules/schemas`, les affichent pour n'importe quel module.
 
 Pendant le développement, `npm run dev` dans `web/` recharge les écrans à chaque modification, avec `cargo run -- serve` à côté.

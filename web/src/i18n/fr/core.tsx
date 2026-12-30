@@ -89,6 +89,8 @@ export default {
   giveUp: "Abandonner",
 
   mainMenu: "Menu principal",
+  hideMenu: "Masquer le menu",
+  showMenu: "Afficher le menu",
   changeTenant: (tenant: string) => `${tenant}, changer d'entreprise`,
   settings: "Réglages",
   language: "Langue",

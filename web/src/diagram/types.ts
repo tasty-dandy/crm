@@ -31,7 +31,7 @@ export interface DiagramLink {
   /** Without a field, from the table itself. */
   from: { table: string; field?: string };
   to: string;
-  /** Next to each end, e.g. "plusieurs" and "1". */
+  /** Next to each end, e.g. "n" and "1". */
   ends: [string, string];
 }
 
@@ -52,6 +52,10 @@ export interface DiagramTexts {
   zoomOut: string;
   /** Of the button that shows this zoom. */
   zoom: (percent: string) => string;
+  /** Of the button that shows all the tables. */
+  fit: string;
+  /** Of the button that goes to what is chosen. */
+  focus: string;
 }
 
 export interface DiagramProps {
@@ -59,6 +63,8 @@ export interface DiagramProps {
   links: DiagramLink[];
   selected: Selection | null;
   onSelect: (selection: Selection) => void;
+  /** Another value shows all of it again, in the middle. */
+  opening?: string;
   /** In a corner. */
   legend?: ReactNode;
   texts: DiagramTexts;

@@ -86,6 +86,8 @@ const core: Texts["core"] = {
   giveUp: "Abandonar",
 
   mainMenu: "Menú principal",
+  hideMenu: "Ocultar el menú",
+  showMenu: "Mostrar el menú",
   changeTenant: (tenant) => `${tenant}, cambiar de empresa`,
   settings: "Ajustes",
   language: "Idioma",

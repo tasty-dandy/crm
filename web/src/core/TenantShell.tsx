@@ -8,6 +8,7 @@ import { EntryBlocked, LoadFailure, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
+import { MainMenu } from "./MainMenu.tsx";
 import { type MenuItem, Modules, type ScreenModule } from "./module.ts";
 import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
 import { accessQuery, profileQuery, signInPageQuery, useRefresh } from "./queries.ts";
@@ -116,7 +117,7 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
   const { tenant, user, production, path } = useTenant();
   return (
     <div className="shell">
-      <nav aria-label={t.core.mainMenu}>
+      <MainMenu label={t.core.mainMenu}>
         <GeneralLink
           page="/?choix"
           className="tenant"
@@ -147,7 +148,7 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
             <SignOutButton />
           </span>
         </div>
-      </nav>
+      </MainMenu>
       <main>
         <CopyBand />
         <AfterUpdate />

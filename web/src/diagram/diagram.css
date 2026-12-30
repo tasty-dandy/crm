@@ -30,6 +30,13 @@
   background: none;
   pointer-events: none;
 }
+/* The tables of a group are moved by one of them: nothing covers them. */
+.dg .react-flow__nodesselection {
+  display: none;
+}
+.dg .react-flow__pane.selection {
+  cursor: default;
+}
 .dg-table {
   height: 100%;
   border: 1px solid var(--line);
@@ -93,6 +100,15 @@
   background: var(--accent-soft);
   box-shadow: inset 3px 0 var(--accent);
 }
+/* Both ends of the link chosen. */
+.dg .dg-table .dg-tied {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: var(--accent);
+}
+.dg .dg-tied > .dg-detail {
+  color: inherit;
+}
 .dg-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -121,6 +137,9 @@
 .dg .react-flow__edge.selected .react-flow__edge-path {
   stroke: var(--accent);
   stroke-width: 3;
+}
+.dg .react-flow__edge.selected:focus-visible .react-flow__edge-path {
+  stroke: var(--accent);
 }
 .dg .react-flow__edge:focus-visible {
   outline: none;
@@ -155,7 +174,7 @@
 .dg-legend {
   flex-wrap: wrap;
   gap: 2px 12px;
-  max-width: calc(100% - 160px);
+  max-width: calc(100% - 240px);
   padding: 6px 10px;
   font-size: 12px;
 }
@@ -199,6 +218,15 @@
   font-weight: 700;
   cursor: pointer;
 }
-.dg-zoom button:hover {
+.dg-zoom svg {
+  display: block;
+  margin: auto;
+}
+.dg-zoom button:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.5;
+}
+.dg-zoom button:hover:enabled {
   background: var(--accent-soft);
 }

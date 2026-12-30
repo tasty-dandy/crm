@@ -14,6 +14,13 @@ export default {
   zoomIn: "Agrandir",
   zoomOut: "Réduire",
   zoom: (percent: string) => `${percent}, revenir à la taille normale`,
+  fit: "Tout voir",
+  focus: "Centrer sur la sélection",
+  gridWidth: "Largeur de la grille",
+  hideGrid: "Masquer la grille",
+  showGrid: "Afficher la grille",
+  hideChoices: "Masquer la liste des objets",
+  showChoices: "Afficher la liste des objets",
   choose: "Choisir",
 
   table: "Table",
