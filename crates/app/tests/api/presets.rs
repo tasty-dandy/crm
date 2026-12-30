@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::batches::{CLOSE, add_field, lines, norelia, open, schema};
-use crate::common::{Client, app, client, db};
+use crate::common::{Client, app, client, db, inside};
 use crate::guards::{id, why};
 use crate::updates::{ended, update_of};
 use crate::users::{accept, invite, member, tenant};
@@ -13,7 +13,15 @@ const PRESETS: &str = "/presets";
 const AVAILABLE: &str = "/presets/available";
 
 fn preset(target: &str, name: &str, fields: Value) -> Value {
-    json!({ "target": target, "labels": { "fr": name }, "fields": fields })
+    json!({ "target": target, "labels": { "fr": name }, "fields": constants(fields) })
+}
+
+/// Fields that are always filled with these values.
+fn constants(values: Value) -> Value {
+    let values = values.as_object().unwrap().iter();
+    values
+        .map(|(key, value)| (key.clone(), json!({ "mode": "constant", "value": value })))
+        .collect()
 }
 
 fn in_france() -> Value {
@@ -86,20 +94,20 @@ async fn a_preset_fills_what_the_modules_and_the_tenant_have(pool: PgPool) {
     let mut input = preset(
         "accounts",
         "Client",
-        json!({ "status": "customer", "website": " ", "vat_number": " FR1 " }),
+        json!({ "status": "customer", "vat_number": " FR1 " }),
     );
-    input["extended"] = json!({ "headcount": 12 });
+    input["extended"] = constants(json!({ "headcount": 12 }));
     let made = make(&client, input.clone()).await;
     assert_eq!(
         made["fields"],
-        json!({ "status": "customer", "vat_number": "FR1" })
+        constants(json!({ "status": "customer", "vat_number": "FR1" }))
     );
-    assert_eq!(made["extended"], json!({ "headcount": 12 }));
+    assert_eq!(made["extended"], constants(json!({ "headcount": 12 })));
     assert_eq!(made["profiles"], json!([]));
 
     let with = |name: &str, fields: Value, extended: Value| {
         let mut input = preset("accounts", name, fields);
-        input["extended"] = extended;
+        input["extended"] = constants(extended);
         input
     };
     for (input, expected) in [
@@ -108,12 +116,12 @@ async fn a_preset_fills_what_the_modules_and_the_tenant_have(pool: PgPool) {
             (409, "labels.fr", "preset_exists"),
         ),
         (
-            with("A", json!({}), json!({})),
-            (422, "fields", "empty_preset"),
+            with("A", json!({ "website": " " }), json!({})),
+            (422, "fields.website", "required"),
         ),
         (
-            with("A", json!({ "status": "" }), json!({ "headcount": "" })),
-            (422, "fields", "empty_preset"),
+            with("A", json!({}), json!({ "headcount": "" })),
+            (422, "extended.headcount", "required"),
         ),
         (
             with("A", json!({ "status": "gone" }), json!({})),
@@ -152,6 +160,20 @@ async fn a_preset_fills_what_the_modules_and_the_tenant_have(pool: PgPool) {
         assert_eq!(why(&answer), expected, "{input}");
     }
 
+    // How it is filled is always told.
+    for fill in [
+        json!("customer"),
+        json!({ "mode": "magic", "value": 1 }),
+        json!({ "mode": "constant" }),
+    ] {
+        let mut input = preset("accounts", "A", json!({}));
+        input["fields"] = json!({ "status": fill });
+        assert_eq!(client.status("POST", PRESETS, input).await, 422);
+    }
+    // It is made first, then filled.
+    let empty = make(&client, preset("accounts", "Vide", json!({}))).await;
+    assert_eq!(empty["fields"], json!({}));
+
     // The same name, for another object.
     make(
         &client,
@@ -159,7 +181,7 @@ async fn a_preset_fills_what_the_modules_and_the_tenant_have(pool: PgPool) {
     )
     .await;
     let path = format!("{PRESETS}/{}", id(&made));
-    let update = json!({ "labels": { "fr": "Bon client" }, "fields": { "status": "customer" } });
+    let update = json!({ "labels": { "fr": "Bon client" }, "fields": constants(json!({ "status": "customer" })) });
     let changed = client.ok("PUT", &path, update).await;
     assert_eq!(changed["labels"]["fr"], "Bon client");
     assert_eq!(changed["extended"], json!({}));
@@ -241,7 +263,7 @@ async fn what_a_preset_fills_is_archived_and_not_deleted(pool: PgPool) {
         "Commerce",
         json!({ "industry": "commerce", "status": "customer" }),
     );
-    input["extended"] = json!({ "headcount": 5 });
+    input["extended"] = constants(json!({ "headcount": 5 }));
     let made = make(&admin, input.clone()).await;
     let profiles = admin.ok("GET", "/profiles", Value::Null).await;
     give(&admin, &profiles[0], &[(&made, true)]).await;
@@ -266,17 +288,20 @@ async fn what_a_preset_fills_is_archived_and_not_deleted(pool: PgPool) {
     // The rest still changes, and they come back.
     let path = format!("{PRESETS}/{}", id(&made));
     let update = json!({ "labels": { "fr": "Commerce" },
-                         "fields": { "industry": "commerce", "status": "prospect" } });
+                         "fields": constants(json!({ "industry": "commerce", "status": "prospect" })) });
     let changed = admin.ok("PUT", &path, update).await;
-    assert_eq!(changed["fields"]["industry"], "commerce");
-    assert_eq!(changed["extended"], json!({ "headcount": 5 }));
+    assert_eq!(changed["fields"]["industry"]["value"], "commerce");
+    assert_eq!(changed["extended"], constants(json!({ "headcount": 5 })));
     for path in [&size, &trade] {
         admin
             .ok("POST", &format!("{path}/restore"), Value::Null)
             .await;
     }
     let offered = admin.ok("GET", AVAILABLE, Value::Null).await;
-    assert_eq!(offered[0]["fields"], changed["fields"]);
+    assert_eq!(
+        offered[0]["fields"],
+        json!({ "industry": "commerce", "status": "prospect" })
+    );
     assert_eq!(offered[0]["extended"], json!({ "headcount": 5 }));
 }
 
@@ -326,4 +351,24 @@ async fn presets_go_to_production_with_the_settings(pool: PgPool) {
     give(&recette, &profiles[0], &both).await;
     apply("L'autre", &["changed Profil -", "changed Profil -"]).await;
     assert_eq!(offered(claire).await, ["France", "Espagne*"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_first_presets_become_constants(pool: PgPool) {
+    let db = db(&pool).await;
+    let client = client(&db, &app(&db), "Tenant").await;
+    let made = make(&client, in_france()).await;
+    let mut tx = inside(&pool, "Tenant").await.begin().await.unwrap();
+    for sql in [
+        "SELECT set_config('app.operation_id', gen_random_uuid()::text, true),
+                set_config('app.actor', 'migration', true)",
+        "UPDATE presets.presets SET fields = '{\"country\": \"FR\"}'",
+        include_str!("../../../modules/presets/migrations/0002_fill_modes.sql"),
+    ] {
+        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let now = client.ok("GET", PRESETS, Value::Null).await;
+    assert_eq!(now[0]["fields"], made["fields"]);
+    assert_eq!(now[0]["extended"], json!({}));
 }

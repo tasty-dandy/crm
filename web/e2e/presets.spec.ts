@@ -1,7 +1,12 @@
 import type { Page } from "@playwright/test";
 import type { PresetObject } from "../src/api/types/PresetObject.ts";
 import type { TableName } from "../src/i18n/names.ts";
-import { expect, test } from "./company.ts";
+import { addProperty, expect, test } from "./company.ts";
+
+const constants = (values: Record<string, string>) =>
+  Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, { mode: "constant", value }]),
+  );
 
 const row = (page: Page, text: string) => page.getByRole("listitem").filter({ hasText: text });
 
@@ -17,14 +22,27 @@ test("a preset starts the new addresses in France", async ({ page, company }) =>
   await page.getByLabel("Nom du preset").fill("Espagne");
   await page.getByLabel("S'applique à").selectOption("Adresse");
   await page.getByRole("button", { name: "Créer le preset" }).click();
-  await expect(page.getByText("Remplissez au moins une valeur.")).toBeVisible();
-  await page.getByLabel("Pays").selectOption("Espagne");
-  await page.getByRole("button", { name: "Créer le preset" }).click();
+  // Then its fields, one by one.
+  await expect(page.getByText("Aucun champ pour l'instant.")).toBeVisible();
+  const others = page.getByLabel("Ajouter un champ");
+  await others.selectOption("Ville");
+  await others.selectOption("Pays");
+  await expect(others.getByRole("option", { name: "Pays" })).toHaveCount(0);
+  const country = page.getByRole("group", { name: "Pays" });
+  await expect(country.getByLabel("Remplissage").getByRole("option")).toHaveText(["Constante"]);
+  await country.getByLabel("Valeur").selectOption("Espagne");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  // One without a value is refused, where it is.
+  const city = page.getByRole("group", { name: "Ville" });
+  await expect(city.getByLabel("Valeur")).toHaveAttribute("aria-invalid", "true");
+  await city.getByRole("button", { name: "Retirer" }).click();
+  await expect(others.getByRole("option", { name: "Ville" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(row(page, "Pays : Espagne")).toContainText("Aucun profil");
   await claire.api("POST", "/presets", {
     target: "accounts.addresses",
     labels: { fr: "Madrid" },
-    fields: { country: "ES", city: "Madrid" },
+    fields: constants({ country: "ES", city: "Madrid" }),
   });
 
   // Given by the profile of Claire, which is otherwise fixed.
@@ -93,7 +111,8 @@ test("a new account and a new contact show what their presets fill", async ({ pa
   ] as const;
   const given = [];
   for (const [target, fields] of presets) {
-    const made = await claire.api("POST", "/presets", { target, labels: { fr: "Groupe" }, fields });
+    const input = { target, labels: { fr: "Groupe" }, fields: constants(fields) };
+    const made = await claire.api("POST", "/presets", input);
     given.push({ preset_id: made.id, is_default: true });
   }
   await claire.api("PUT", `/presets/profiles/${profiles[0]!.id}`, given);
@@ -118,8 +137,9 @@ test("each phone of a new contact has its own preset", async ({ page, company })
   const claire = await company.admin();
   const profiles = await claire.api<{ id: string }[]>("GET", "/profiles");
   const given = [];
-  for (const [name, value] of [["Siège", "01 02 03 04 05"], ["Usine", "02 40 00 00 00"]]) {
-    const input = { target: "contacts.phones", labels: { fr: name }, fields: { value } };
+  const numbers = { Siège: "01 02 03 04 05", Usine: "02 40 00 00 00" };
+  for (const [name, value] of Object.entries(numbers)) {
+    const input = { target: "contacts.phones", labels: { fr: name }, fields: constants({ value }) };
     const made = await claire.api("POST", "/presets", input);
     given.push({ preset_id: made.id, is_default: name === "Siège" });
   }
@@ -176,7 +196,7 @@ test("every object lets people choose among its presets", async ({ page, company
   for (const { target, fields } of objects) {
     const text = fields.find(({ kind }) => kind === "text")!;
     for (const name of ["Premier", "Second"]) {
-      const input = { target, labels: { fr: name }, fields: { [text.key]: name } };
+      const input = { target, labels: { fr: name }, fields: constants({ [text.key]: name }) };
       const { id } = await claire.api("POST", "/presets", input);
       given.push({ preset_id: id, is_default: name === "Premier" });
     }
@@ -203,4 +223,23 @@ test("every object lets people choose among its presets", async ({ page, company
       await filled("Second");
     });
   }
+});
+
+test("a preset fills the fields that the company added", async ({ page, company }) => {
+  const claire = await company.admin();
+  const field = { type: "text", multiple: false, required: false };
+  await addProperty(claire, { ...field, key: "region", labels: { fr: "Région" } });
+  const input = { target: "accounts", labels: { fr: "Ouest" } };
+  const { id } = await claire.api("POST", "/presets", input);
+  await claire.open(page, `objets/presets/${id}`);
+  const others = page.getByLabel("Ajouter un champ");
+  const region = page.getByRole("group", { name: "Région" });
+  await others.selectOption("Région");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(region.getByLabel("Valeur")).toHaveAttribute("aria-invalid", "true");
+  await region.getByLabel("Valeur").fill("Bretagne");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(row(page, "Région : Bretagne")).toHaveCount(1);
+  await page.getByRole("link", { name: "Ouest" }).click();
+  await expect(region.getByLabel("Valeur")).toHaveValue("Bretagne");
 });

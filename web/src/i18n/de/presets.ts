@@ -15,8 +15,15 @@ const presets: Texts["presets"] = {
   toEdit: "Um die Presets zu ändern",
   object: "Gilt für",
   objectFixed: "Ändert sich nicht mehr, sobald das Preset erstellt ist.",
-  values: "Startwerte",
-  valuesHelp: "Füllen Sie nur aus, was das Preset vorgeben soll.",
+  objectHelp: "Die auszufüllenden Felder wählen Sie danach.",
+  fields: "Vorausgefüllte Felder",
+  fieldsHelp: "Fügen Sie ein Feld hinzu und legen Sie fest, wie es ausgefüllt wird.",
+  noFields: "Noch kein Feld.",
+  addField: "Feld hinzufügen",
+  /** How a field is filled. */
+  mode: "Ausfüllen mit",
+  modes: { constant: "Konstante" },
+  value: "Wert",
   profiles: (count) => (count ? plural(count, "Profil", "Profile") : "Kein Profil"),
   deletion: (count) =>
     count === 0

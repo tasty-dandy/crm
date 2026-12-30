@@ -15,8 +15,15 @@ const presets: Texts["presets"] = {
   toEdit: "Para modificar los presets",
   object: "Se aplica a",
   objectFixed: "Ya no cambia una vez creado el preset.",
-  values: "Valores iniciales",
-  valuesHelp: "Rellene solo lo que el preset debe dar.",
+  objectHelp: "Después elegirá los campos que rellenar.",
+  fields: "Campos rellenados",
+  fieldsHelp: "Añada un campo e indique cómo rellenarlo.",
+  noFields: "Todavía no hay ningún campo.",
+  addField: "Añadir un campo",
+  /** How a field is filled. */
+  mode: "Modo de relleno",
+  modes: { constant: "Constante" },
+  value: "Valor",
   profiles: (count) => (count ? plural(count, "perfil", "perfiles") : "Ningún perfil"),
   deletion: (count) =>
     count === 0
