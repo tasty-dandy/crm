@@ -65,7 +65,7 @@ test("choosing the tree of industries of the company", async ({ page, company })
   await expect(page.getByText("Aucun compte ne correspond")).toBeVisible();
 
   // Archived with what is below it, but kept by the account.
-  await page.getByRole("link", { name: "Objets" }).click();
+  await page.getByRole("link", { name: "Modules" }).click();
   await list.click();
   await expect(values.filter({ hasText: "Bar" })).toContainText("1 compte");
   await grid.getByRole("button", { name: "Bâtiment" }).click();

@@ -44,7 +44,7 @@ test("choosing the types of address of the company", async ({ page, company }) =
   await expect(page.getByText("Siège social, Nantes")).toBeVisible();
 
   // Used: it is archived, and the address keeps it.
-  await page.getByRole("link", { name: "Objets" }).click();
+  await page.getByRole("link", { name: "Modules" }).click();
   await list.click();
   await expect(values.first()).toContainText("1 adresse");
   await grid.getByRole("button", { name: "Siège social" }).click();

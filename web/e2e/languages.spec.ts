@@ -15,7 +15,7 @@ test("the company opens languages, and everyone chooses theirs", async ({ page, 
   await expect(languages.getByText("Réglages enregistrés.")).toBeVisible();
 
   // Names are asked in each language, the others being optional.
-  await page.getByRole("link", { name: "Objets" }).click();
+  await page.getByRole("link", { name: "Modules" }).click();
   await page.getByRole("button", { name: "Types d'adresse, Liste de valeurs" }).click();
   await page.getByRole("button", { name: "Ajouter une valeur" }).click();
   await nameIt(page, "Siège social", "Head office");
@@ -44,7 +44,7 @@ test("the company opens languages, and everyone chooses theirs", async ({ page, 
   await expect(page.getByText("« Salon » est ajoutée.")).toBeVisible();
 
   await page.getByLabel("Langue", { exact: true }).selectOption("English (United Kingdom)");
-  await expect(page.getByRole("heading", { name: "Objects", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Modules", exact: true })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en-GB");
   await expect(page.locator(".pg").getByRole("button", { name: "Trade fair" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Source List" })).toBeVisible();
@@ -131,7 +131,7 @@ test("changing the language of the company", async ({ page, company }) => {
   await languages.getByRole("button", { name: "Enregistrer" }).click();
   // The French of the browser is not open any more. Names given only in French stay.
   await expect(page.locator("html")).toHaveAttribute("lang", "it-IT");
-  await page.getByRole("link", { name: "Oggetti" }).click();
+  await page.getByRole("link", { name: "Moduli" }).click();
   await page.getByRole("button", { name: "Tipi di indirizzo, Elenco di valori" }).click();
   await expect(page.getByRole("button", { name: "Entrepôt" })).toBeVisible();
   // Those of a new company already have a name in every language.
