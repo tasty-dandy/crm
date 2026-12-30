@@ -9,7 +9,11 @@ import {
   countOf,
   diagramOf,
   linkName,
+  listsLeftBy,
+  listUsers,
   nativeFields,
+  objectOf,
+  scopeFor,
   scopeOf,
   selectionOf,
   tableOf,
@@ -101,7 +105,7 @@ const SCHEMAS = [
   schema("n", null, [field("city", "n")]),
 ];
 const scope = (object: string, can: (permission: string) => boolean = () => true) =>
-  scopeOf(STRUCTURE, SCHEMAS, object, can);
+  scopeOf(STRUCTURE, SCHEMAS, [], object, can);
 
 test("an object comes with what is linked to it", () => {
   const { tables, links } = diagramOf(scope("account")!);
@@ -169,20 +173,70 @@ test("the list of an added field is in the diagram, linked to it", () => {
     { ...nested!, lists, fields: [chosen("deep", "n", "accounts.address_types", true)] },
   ];
   // Whoever sees the records can read the lists that the tenant made.
-  const account = scopeOf(STRUCTURE, schemas, "account", () => false)!;
+  const account = scopeOf(STRUCTURE, schemas, lists, "account", () => false)!;
   const { tables, links } = diagramOf(account);
   expect(tables.map(({ title }) => title)).toEqual(["Comptes", "Contacts", "Adresses", "Origines"]);
   const [link] = links.filter(({ key }) => key === "origin");
   expect(link!.ends).toEqual(["plusieurs", "1"]);
   expect(linkName(account, account.links.find(({ key }) => key === "origin")!)).toContain("Origines");
   // From a group: its field in the table leads to the list.
-  const all = scopeOf(STRUCTURE, schemas, "account", () => true)!;
+  const all = scopeOf(STRUCTURE, schemas, lists, "account", () => true)!;
   expect(all.links.find(({ key }) => key === "deep")).toMatchObject({
     from: ACCOUNTS,
     to: "accounts.address_types",
     field: "sites",
   });
-  expect(scopeOf(STRUCTURE, schemas, "contact", () => true)!.tables).not.toContainEqual(
+  expect(scopeOf(STRUCTURE, schemas, lists, "contact", () => true)!.tables).not.toContainEqual(
     expect.objectContaining({ key: "origins" }),
   );
+});
+
+test("a list of the tenant is found whatever uses it", () => {
+  const list = (key: string, own = true) => ({
+    key,
+    labels: { fr: key },
+    tree: false,
+    own,
+    values: [],
+    former: [],
+  });
+  const lists = ["alone", "old", "deep", "theirs"].map((key) => list(key));
+  const chosen = (id: string, schema_id: string, of: string, archived = false): Field => ({
+    ...field(id, schema_id),
+    type: "list",
+    list: of,
+    archived_at: archived ? "2026-12-30T00:00:00Z" : null,
+  });
+  const [own, nested] = SCHEMAS;
+  const schemas = [
+    { ...own!, lists, fields: [...own!.fields, chosen("a", "s", "old", true)] },
+    { ...nested!, lists, fields: [chosen("b", "n", "deep")] },
+    { ...schema("c", "contacts", [chosen("d", "c", "theirs"), chosen("e", "c", "old")]), lists },
+  ];
+  const account = scopeOf(STRUCTURE, schemas, [...lists, list("x.crm", false)], "account", () => true)!;
+  expect(account.ownLists).toHaveLength(4);
+  const users = (key: string) =>
+    listUsers(account, key).map(({ field, table }) => [field.id, table?.object]);
+  expect(users("alone")).toEqual([]);
+  expect(users("old")).toEqual([
+    ["a", "account"],
+    ["e", "contact"],
+  ]);
+  expect(users("deep")).toEqual([["b", "account"]]);
+
+  // Where each one opens: only what shows it can.
+  const homes = lists.map(({ key }) => objectOf(account, key));
+  expect(homes).toEqual(["account", "contact", "account", "contact"]);
+  const { tables, links } = diagramOf(scopeFor(account, "alone"));
+  expect(tables.map(({ title, column }) => [title, column])).toEqual([["alone", "left"]]);
+  expect(links).toEqual([]);
+  expect(scopeFor(account, "deep")).toBe(account);
+  expect(scopeFor(account, "unknown")).toBe(account);
+
+  // What the deletion of a field leaves without any.
+  const left = (id: string) => {
+    const fields = schemas.flatMap((one) => one.fields);
+    return listsLeftBy(account, fields.find((one) => one.id === id)!).map(({ key }) => key);
+  };
+  expect([left("a"), left("d"), left("sites"), left("size")]).toEqual([[], ["theirs"], ["deep"], []]);
 });

@@ -5,7 +5,10 @@ const objects: Texts["objects"] = {
   title: "Objects",
   module: "Module",
   itsObjects: "Its objects",
+  /** Those that the tenant made. */
+  ownLists: (tenant) => `Lists of ${tenant}`,
   diagramOf: (object) => `Diagram of the object ${object}`,
+  diagramOfList: (list) => `Diagram of the list ${list}`,
   tableHelp: "Up and down arrows to go through its fields.",
   linkHelp: "Enter to see the link.",
   zoomIn: "Zoom in",
@@ -62,6 +65,8 @@ const objects: Texts["objects"] = {
   nowhere: "No record",
   unused: "Not used",
   usedBy: "Used by",
+  noUser: "No field",
+  archivedUser: (user) => `${user} (archived)`,
   tree: "Hierarchy",
   partOf: "Part of",
   noParent: "First level",
@@ -124,6 +129,22 @@ const objects: Texts["objects"] = {
   topHelp: "“First level” puts it in no other.",
   atEnd: "At the end",
   addInCopy: "Add the value in a test environment, then apply it in production.",
+  changeInCopy:
+    "The settings of the production are locked. Change the list in a test environment, then apply it in production.",
+  renameListHelp: "The records do not change.",
+  listNameTaken: (name) => `“${name}” already exists: choose another name.`,
+  listStays: (fields) =>
+    fields === 1
+      ? "The list stays as long as this field exists, even archived."
+      : "The list stays as long as these fields exist, even archived.",
+  deleteList: "Delete the list",
+  listUnused: (values) => {
+    const lost = values === 1 ? " Its value will be deleted too." : ` Its ${values} values will be deleted too.`;
+    return `No field uses this list.${values > 0 ? lost : ""}`;
+  },
+  listDeleted: (name) => `The list “${name}” is deleted.`,
+  /** After its last field is deleted. */
+  listKept: (name, tenant) => `Its list “${name}” stays in “Lists of ${tenant}”.`,
   saved: "Changes saved.",
 };
 export default objects;

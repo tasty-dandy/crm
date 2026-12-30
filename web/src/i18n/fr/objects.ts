@@ -5,7 +5,10 @@ export default {
   title: "Objets",
   module: "Module",
   itsObjects: "Ses objets",
+  /** Those that the tenant made. */
+  ownLists: (tenant: string) => `Listes de ${tenant}`,
   diagramOf: (object: string) => `Diagramme de l'objet ${object}`,
+  diagramOfList: (list: string) => `Diagramme de la liste ${list}`,
   tableHelp: "Flèches haut et bas pour parcourir ses champs.",
   linkHelp: "Entrée pour voir la liaison.",
   zoomIn: "Agrandir",
@@ -62,6 +65,8 @@ export default {
   nowhere: "Aucune fiche",
   unused: "Inutilisée",
   usedBy: "Utilisée par",
+  noUser: "Aucun champ",
+  archivedUser: (user: string) => `${user} (archivé)`,
   tree: "Hiérarchie",
   partOf: "Fait partie de",
   noParent: "Premier niveau",
@@ -124,5 +129,21 @@ export default {
   topHelp: "« Premier niveau » ne la met dans aucune autre.",
   atEnd: "À la fin",
   addInCopy: "Ajoutez la valeur dans un environnement de test, puis appliquez-la en production.",
+  changeInCopy:
+    "Les réglages de la production sont verrouillés. Changez la liste dans un environnement de test, puis appliquez-la en production.",
+  renameListHelp: "Les fiches ne changent pas.",
+  listNameTaken: (name: string) => `« ${name} » existe déjà : choisissez un autre nom.`,
+  listStays: (fields: number): string =>
+    fields === 1
+      ? "La liste reste tant que ce champ existe, même archivé."
+      : "La liste reste tant que ces champs existent, même archivés.",
+  deleteList: "Supprimer la liste",
+  listUnused: (values: number) => {
+    const lost = values === 1 ? " Sa valeur sera supprimée aussi." : ` Ses ${values} valeurs seront supprimées aussi.`;
+    return `Aucun champ n'utilise cette liste.${values > 0 ? lost : ""}`;
+  },
+  listDeleted: (name: string) => `La liste « ${name} » est supprimée.`,
+  /** After its last field is deleted. */
+  listKept: (name: string, tenant: string) => `Sa liste « ${name} » reste dans « Listes de ${tenant} ».`,
   saved: "Modifications enregistrées.",
 };

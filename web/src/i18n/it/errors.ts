@@ -180,6 +180,7 @@ export const reasons: ReasonTexts = {
 
   list_mismatch: "Scelga un elenco di valori.",
   list_exists: ({ name }) => `L'elenco «${name}» esiste già: lo scelga, o cambi il nome.`,
+  list_used: "Un campo usa questo elenco: non si può eliminare.",
   duplicate_value: "Questo valore è già scelto.",
   unknown_value: "Questo valore non esiste.",
   value_archived: "Questo valore è archiviato, o inserito in uno archiviato.",

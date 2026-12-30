@@ -28,7 +28,16 @@ import {
   translations,
   useFieldLock,
 } from "./Grid.tsx";
-import { addedType, countOf, groupOf, linkName, nativeType, schemaOf, tableOf } from "./model.ts";
+import {
+  addedType,
+  countOf,
+  groupOf,
+  linkName,
+  listsLeftBy,
+  nativeType,
+  schemaOf,
+  tableOf,
+} from "./model.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { pathTo, type Place } from "./place.ts";
 import { useFieldCounts } from "./queries.ts";
@@ -126,7 +135,7 @@ export function AddedFieldGrid({
   /** At least one record has a value for it. */
   used: boolean;
 }) {
-  const { tenant, api, can } = useTenant();
+  const { tenant, production, api, can } = useTenant();
   const { scope, arrival, open } = useObject();
   const { schemas } = scope;
   const lock = useFieldLock();
@@ -192,7 +201,12 @@ export function AddedFieldGrid({
     await api("DELETE", url);
     // Before the fields are read again: this one is not there any more.
     leaving.release();
-    goTo(pathTo(object, home), { notice: t.objects.fieldDeleted(named(field.labels)) });
+    const left = listsLeftBy(scope, field).map(({ labels }) =>
+      t.objects.listKept(named(labels), (production ?? tenant).name),
+    );
+    goTo(pathTo(object, home), {
+      notice: [t.objects.fieldDeleted(named(field.labels)), ...left].join(" "),
+    });
   });
 
   const properties: Property[] = [
@@ -208,7 +222,7 @@ export function AddedFieldGrid({
             type: "text",
             readOnly: true,
             // Not everybody can read those of the CRM.
-            ...(tableOf(scope, list.key) && {
+            ...((list.own || tableOf(scope, list.key)) && {
               onOpen: () => open({ kind: "table", table: list.key }),
             }),
           } as const,

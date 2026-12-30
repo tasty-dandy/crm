@@ -5,7 +5,10 @@ const objects: Texts["objects"] = {
   title: "Objekte",
   module: "Modul",
   itsObjects: "Seine Objekte",
+  /** Those that the tenant made. */
+  ownLists: (tenant) => `Listen von ${tenant}`,
   diagramOf: (object) => `Diagramm des Objekts ${object}`,
+  diagramOfList: (list) => `Diagramm der Liste ${list}`,
   tableHelp: "Pfeiltasten nach oben und unten, um die Felder zu durchlaufen.",
   linkHelp: "Eingabetaste, um die Verknüpfung zu sehen.",
   zoomIn: "Vergrößern",
@@ -62,6 +65,8 @@ const objects: Texts["objects"] = {
   nowhere: "Kein Eintrag",
   unused: "Nicht verwendet",
   usedBy: "Verwendet von",
+  noUser: "Kein Feld",
+  archivedUser: (user) => `${user} (archiviert)`,
   tree: "Hierarchie",
   partOf: "Gehört zu",
   noParent: "Erste Ebene",
@@ -126,6 +131,22 @@ const objects: Texts["objects"] = {
   topHelp: "„Erste Ebene“ ordnet ihn keinem anderen zu.",
   atEnd: "Am Ende",
   addInCopy: "Fügen Sie den Wert in einer Testumgebung hinzu und übernehmen Sie ihn dann in die Produktion.",
+  changeInCopy:
+    "Die Einstellungen der Produktion sind gesperrt. Ändern Sie die Liste in einer Testumgebung und übernehmen Sie sie dann in die Produktion.",
+  renameListHelp: "Die Einträge ändern sich nicht.",
+  listNameTaken: (name) => `„${name}“ gibt es bereits: Wählen Sie einen anderen Namen.`,
+  listStays: (fields) =>
+    fields === 1
+      ? "Die Liste bleibt, solange es dieses Feld gibt, auch archiviert."
+      : "Die Liste bleibt, solange es diese Felder gibt, auch archiviert.",
+  deleteList: "Liste löschen",
+  listUnused: (values) => {
+    const lost = values === 1 ? " Ihr Wert wird ebenfalls gelöscht." : ` Ihre ${values} Werte werden ebenfalls gelöscht.`;
+    return `Kein Feld verwendet diese Liste.${values > 0 ? lost : ""}`;
+  },
+  listDeleted: (name) => `Die Liste „${name}“ wurde gelöscht.`,
+  /** After its last field is deleted. */
+  listKept: (name, tenant) => `Seine Liste „${name}“ bleibt unter „Listen von ${tenant}“.`,
   saved: "Änderungen gespeichert.",
 };
 export default objects;

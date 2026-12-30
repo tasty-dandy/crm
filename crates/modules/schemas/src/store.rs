@@ -321,10 +321,17 @@ async fn new_column(tx: &mut TenantTx, key: &str) -> Result<String> {
 /// each one looks at all the properties. Two additions could also form a loop
 /// together.
 async fn start_change(tx: &mut TenantTx) -> Result<Properties> {
+    lock_structure(tx).await?;
+    properties(tx).await
+}
+
+/// Until the end of the transaction, nobody else changes the properties, nor
+/// makes, renames or deletes a list.
+pub async fn lock_structure(tx: &mut TenantTx) -> Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('schemas.structure', 0))")
         .execute(tx.conn())
         .await?;
-    properties(tx).await
+    Ok(())
 }
 
 async fn properties(tx: &mut TenantTx) -> Result<Properties> {

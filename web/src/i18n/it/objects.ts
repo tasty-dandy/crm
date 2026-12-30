@@ -5,7 +5,10 @@ const objects: Texts["objects"] = {
   title: "Oggetti",
   module: "Modulo",
   itsObjects: "I suoi oggetti",
+  /** Those that the tenant made. */
+  ownLists: (tenant) => `Elenchi di ${tenant}`,
   diagramOf: (object) => `Diagramma dell'oggetto ${object}`,
+  diagramOfList: (list) => `Diagramma dell'elenco ${list}`,
   tableHelp: "Frecce su e giù per scorrere i suoi campi.",
   linkHelp: "Invio per vedere il collegamento.",
   zoomIn: "Ingrandisci",
@@ -62,6 +65,8 @@ const objects: Texts["objects"] = {
   nowhere: "Nessuna scheda",
   unused: "Non usato",
   usedBy: "Usato da",
+  noUser: "Nessun campo",
+  archivedUser: (user) => `${user} (archiviato)`,
   tree: "Gerarchia",
   partOf: "Fa parte di",
   noParent: "Primo livello",
@@ -124,6 +129,22 @@ const objects: Texts["objects"] = {
   topHelp: "«Primo livello» non lo inserisce in nessun altro.",
   atEnd: "Alla fine",
   addInCopy: "Aggiunga il valore in un ambiente di prova, poi lo applichi in produzione.",
+  changeInCopy:
+    "Le impostazioni della produzione sono bloccate. Modifichi l'elenco in un ambiente di prova, poi lo applichi in produzione.",
+  renameListHelp: "Le schede non cambiano.",
+  listNameTaken: (name) => `«${name}» esiste già: scelga un altro nome.`,
+  listStays: (fields) =>
+    fields === 1
+      ? "L'elenco resta finché esiste questo campo, anche archiviato."
+      : "L'elenco resta finché esistono questi campi, anche archiviati.",
+  deleteList: "Elimina l'elenco",
+  listUnused: (values) => {
+    const lost = values === 1 ? " Anche il suo valore sarà eliminato." : ` Anche i suoi ${values} valori saranno eliminati.`;
+    return `Nessun campo usa questo elenco.${values > 0 ? lost : ""}`;
+  },
+  listDeleted: (name) => `L'elenco «${name}» è stato eliminato.`,
+  /** After its last field is deleted. */
+  listKept: (name, tenant) => `Il suo elenco «${name}» resta in «Elenchi di ${tenant}».`,
   saved: "Modifiche salvate.",
 };
 export default objects;

@@ -183,6 +183,7 @@ export const reasons: ReasonTexts = {
 
   list_mismatch: "Wählen Sie eine Werteliste.",
   list_exists: ({ name }) => `Die Liste „${name}“ gibt es bereits: Wählen Sie sie aus oder ändern Sie den Namen.`,
+  list_used: "Ein Feld verwendet diese Liste: Sie kann nicht gelöscht werden.",
   duplicate_value: "Dieser Wert ist bereits ausgewählt.",
   unknown_value: "Diesen Wert gibt es nicht.",
   value_archived: "Dieser Wert ist archiviert oder gehört zu einem archivierten.",

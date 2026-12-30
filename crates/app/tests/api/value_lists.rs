@@ -158,7 +158,11 @@ async fn those_who_change_properties_change_their_lists(pool: PgPool) {
     let value = json!({ "labels": { "fr": "Salon" } });
     reader.ok("GET", "/schemas/lists", Value::Null).await;
     assert_eq!(reader.status("POST", ORIGINS, value.clone()).await, 403);
+    assert_eq!(reader.status("PUT", ORIGIN_LIST, value.clone()).await, 403);
+    let refused = reader.status("DELETE", ORIGIN_LIST, Value::Null).await;
+    assert_eq!(refused, 403);
     editor.ok("POST", ORIGINS, value.clone()).await;
+    editor.ok("PUT", ORIGIN_LIST, value.clone()).await;
     let types = "/accounts/address-types";
     assert_eq!(editor.status("POST", types, value).await, 403);
 }
@@ -374,4 +378,275 @@ async fn a_former_version_still_makes_copies(pool: PgPool) {
     assert_eq!(copy["version"], first["version"]);
     let essais = norelia.within(&copy);
     create(&essais, "ACME", json!({ "size": "a", "headcount": 1 })).await;
+}
+
+const ORIGIN_LIST: &str = "/schemas/lists/origines";
+
+#[sqlx::test(migrations = false)]
+async fn a_list_gets_another_name(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let ada = client(&db, &app, "One").await;
+    let two = client(&db, &app, "Two").await;
+    origin(&ada, false).await;
+    fill(&ada, "origines", &["Salon"]).await;
+    let acme = create(&ada, "ACME", json!({ "origin": "salon" })).await;
+    let fields = format!("/schemas/{}/fields", schema(&ada).await.as_str().unwrap());
+    let other = json!({ "key": "loss", "labels": { "fr": "Motif" }, "type": "list",
+                        "new_list": { "labels": { "fr": "Motifs de perte" } } });
+    ada.ok("POST", &fields, other).await;
+
+    let names = json!({ "labels": { "fr": "Origines des clients", "en": "Customer origins" } });
+    ada.ok("PUT", ORIGIN_LIST, names.clone()).await;
+    let renamed = list(&ada, "origines").await;
+    assert_eq!(renamed["labels"], names["labels"]);
+    let read = ada.ok("GET", &acme, Value::Null).await;
+    assert_eq!(
+        (&read["extended"]["origin"], &read["version"]),
+        (&json!("salon"), &json!(1))
+    );
+    let events = ada.ok("GET", "/events", Value::Null).await.to_string();
+    assert!(events.contains("list.renamed"), "{events}");
+
+    let named = |labels: Value| json!({ "labels": labels });
+    for (labels, expected) in [
+        (
+            json!({ "fr": "motifs de perte" }),
+            (409, "labels.fr", "list_exists"),
+        ),
+        // One of the CRM.
+        (
+            json!({ "fr": "Origines", "en": "Address types" }),
+            (409, "labels.en", "list_exists"),
+        ),
+        (json!({ "en": "Origins" }), (422, "labels.fr", "required")),
+    ] {
+        let answer = ada.send("PUT", ORIGIN_LIST, named(labels)).await;
+        assert_eq!(why(&answer), expected);
+    }
+    assert_eq!(list(&ada, "origines").await["labels"], names["labels"]);
+    // Its own name, written otherwise.
+    ada.ok("PUT", ORIGIN_LIST, named(json!({ "fr": "ORIGINES" })))
+        .await;
+
+    // Neither those of the CRM, nor those of the others.
+    for (who, key) in [(&ada, "accounts.address_types"), (&two, "origines")] {
+        let path = format!("/schemas/lists/{key}");
+        let body = named(json!({ "fr": "Autre" }));
+        assert_eq!(who.status("PUT", &path, body).await, 404);
+        assert_eq!(who.status("DELETE", &path, Value::Null).await, 404);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_list_that_no_property_has_is_deleted(pool: PgPool) {
+    let db = db(&pool).await;
+    let ada = client(&db, &app(&db), "Tenant").await;
+    let (field, _) = origin(&ada, false).await;
+    fill(&ada, "origines", &["Salon", "Presse"]).await;
+    let refused = async || {
+        let answer = ada.send("DELETE", ORIGIN_LIST, Value::Null).await;
+        assert_eq!(why(&answer), (409, "-", "list_used"));
+    };
+    refused().await;
+    ada.ok("POST", &format!("{field}/archive"), Value::Null)
+        .await;
+    refused().await;
+    ada.ok("DELETE", &field, Value::Null).await;
+
+    // In a group.
+    let accounts = schema(&ada).await;
+    let sites = add_field(&ada, &accounts, "sites", "Sites", "object").await;
+    let path = format!("/schemas/{}", accounts.as_str().unwrap());
+    let detail = ada.ok("GET", &path, Value::Null).await;
+    let nested = detail["fields"][0]["nested_schema_id"].as_str().unwrap();
+    let inner = json!({ "key": "origin", "labels": { "fr": "Origine" }, "type": "list",
+                        "list": "origines" });
+    ada.ok("POST", &format!("/schemas/{nested}/fields"), inner)
+        .await;
+    refused().await;
+    let sites = format!("{path}/fields/{}", sites.as_str().unwrap());
+    ada.ok("DELETE", &sites, Value::Null).await;
+    assert_eq!(list(&ada, "origines").await["values"][1]["key"], "presse");
+
+    assert_eq!(
+        ada.status("DELETE", ORIGIN_LIST, Value::Null).await,
+        204,
+        "nothing has it any more"
+    );
+    let lists = ada.ok("GET", "/schemas/lists", Value::Null).await;
+    assert!(!lists.to_string().contains("origines"), "{lists}");
+    assert_eq!(ada.status("DELETE", ORIGIN_LIST, Value::Null).await, 404);
+    assert_eq!(ada.status("GET", ORIGINS, Value::Null).await, 404);
+    let tenant = inside(&pool, "Tenant").await;
+    let told: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT kind, count(*) FROM kernel.events WHERE kind LIKE 'list%.deleted'
+         GROUP BY kind ORDER BY kind",
+    )
+    .fetch_all(&tenant)
+    .await
+    .unwrap();
+    let expected = [("list.deleted", 1), ("list_value.deleted", 2)];
+    assert_eq!(told, expected.map(|(kind, count)| (kind.to_owned(), count)));
+    // The history still has its name.
+    let events = ada.ok("GET", "/events", Value::Null).await.to_string();
+    assert!(events.contains("Origines"), "{events}");
+
+    // The name can be used again.
+    origin(&ada, false).await;
+    assert_eq!(list(&ada, "origines").await["values"], json!([]));
+}
+
+/// Whoever comes first, a property never has a list that is gone.
+#[sqlx::test(migrations = false)]
+async fn a_list_is_not_deleted_while_a_property_takes_it(pool: PgPool) {
+    let db = db(&pool).await;
+    let ada = client(&db, &app(&db), "Tenant").await;
+    let fields = format!("/schemas/{}/fields", schema(&ada).await.as_str().unwrap());
+    for _ in 0..8 {
+        let (field, _) = origin(&ada, false).await;
+        ada.ok("DELETE", &field, Value::Null).await;
+        let again = json!({ "key": "again", "labels": { "fr": "Encore" }, "type": "list",
+                            "list": "origines" });
+        let (deleted, added) = tokio::join!(
+            ada.send("DELETE", ORIGIN_LIST, Value::Null),
+            ada.send("POST", &fields, again),
+        );
+        if deleted.0 == StatusCode::NO_CONTENT {
+            assert_eq!(why(&added), (422, "list", "list_mismatch"));
+            continue;
+        }
+        assert_eq!(why(&deleted), (409, "-", "list_used"));
+        assert_eq!(added.0, StatusCode::CREATED, "{}", added.1);
+        let field = format!("{fields}/{}", added.1["id"].as_str().unwrap());
+        ada.ok("DELETE", &field, Value::Null).await;
+        ada.ok("DELETE", ORIGIN_LIST, Value::Null).await;
+    }
+}
+
+/// Renamed, deleted and made again in a copy, while the production uses it.
+#[sqlx::test(migrations = false)]
+async fn a_list_deleted_in_a_copy_is_asked_about(pool: PgPool) {
+    let db = db(&pool).await;
+    let norelia = norelia(&db).await;
+    let claire = &norelia.client;
+    let (_, field) = origin(claire, false).await;
+    fill(claire, "origines", &["Salon", "Presse"]).await;
+    // Another one, that nothing has.
+    let fields = format!("/schemas/{}/fields", schema_id(&field));
+    let unused = json!({ "key": "loss", "labels": { "fr": "Motif" }, "type": "list",
+                         "new_list": { "labels": { "fr": "Motifs" } } });
+    let unused = claire.ok("POST", &fields, unused).await["id"].clone();
+    let unused = format!("{fields}/{}", unused.as_str().unwrap());
+    claire.ok("DELETE", &unused, Value::Null).await;
+    let copy = norelia.copy(norelia.input("Recette")).await;
+    let recette = norelia.within(&copy);
+    let base = copy["version"]["number"].as_i64().unwrap();
+    let acme = create(claire, "ACME", json!({ "origin": "salon" })).await;
+    let names = json!({ "labels": { "fr": "Origines des clients" } });
+    for who in [claire, &recette] {
+        for (method, body) in [("PUT", names.clone()), ("DELETE", Value::Null)] {
+            let answer = who.send(method, "/schemas/lists/motifs", body).await;
+            assert_eq!(why(&answer), (409, "-", "settings_locked"));
+        }
+    }
+    let told = async || {
+        let mut told = lines(&recette.ok("GET", BATCH, Value::Null).await);
+        told.sort();
+        told
+    };
+    let update = update_of(&copy);
+    let apply = async |version: i64, choices: Value| {
+        let input = json!({ "version": version, "choices": choices });
+        claire.ok("POST", &update, input).await;
+        let shown = ended(claire).await;
+        assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
+    };
+
+    open(&recette).await;
+    recette.ok("PUT", ORIGIN_LIST, names.clone()).await;
+    let expected = ["changed Liste de valeurs Origines des clients (Origines)"];
+    assert_eq!(told().await, expected);
+    recette.ok("POST", CLOSE, json!({ "name": "Nom" })).await;
+    apply(base + 1, json!({})).await;
+    assert_eq!(list(claire, "origines").await["labels"], names["labels"]);
+
+    let path = format!(
+        "/schemas/{}/fields/{}",
+        schema_id(&field),
+        field["id"].as_str().unwrap()
+    );
+    let delete = async || {
+        recette.ok("DELETE", &path, Value::Null).await;
+        recette.ok("DELETE", ORIGIN_LIST, Value::Null).await;
+        let expected = [
+            "removed Liste de valeurs Origines des clients",
+            "removed Propriété Origine",
+            "removed Valeur d'une liste Presse",
+            "removed Valeur d'une liste Salon",
+        ];
+        assert_eq!(told().await, expected);
+    };
+    // Given up: it is there again, with its values.
+    open(&recette).await;
+    delete().await;
+    recette.ok("DELETE", BATCH, Value::Null).await;
+    let back = list(&recette, "origines").await;
+    assert_eq!(back["labels"], names["labels"]);
+    assert_eq!(back["values"].as_array().unwrap().len(), 2);
+
+    open(&recette).await;
+    delete().await;
+    recette.ok("POST", CLOSE, json!({ "name": "Moins" })).await;
+    let shown = claire.ok("GET", &update, Value::Null).await;
+    let asked = used(&shown);
+    let names_of: Vec<_> = asked.iter().map(|one| (one.0.as_str(), one.1)).collect();
+    assert_eq!(names_of, [("Origine", 1), ("Salon", 1)]);
+    let input = json!({ "version": base + 2, "choices": {} });
+    let answer = claire.send("POST", &update, input).await;
+    assert_eq!(reason(&answer), (409, "used_settings"));
+    let choices = json!({ asked[0].2.as_str().unwrap(): "keep",
+                          asked[1].2.as_str().unwrap(): "keep" });
+    apply(base + 2, choices).await;
+    // Both have it, with what the records need, put aside.
+    for who in [claire, &recette] {
+        let kept = list(who, "origines").await;
+        assert_eq!(kept["labels"], names["labels"]);
+        let values = kept["values"].as_array().unwrap();
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0]["key"], "salon");
+        assert_ne!(values[0]["archived_at"], Value::Null);
+    }
+    let production = inside(&pool, "Norélia").await;
+    let held = "SELECT x_origin FROM accounts.accounts WHERE x_origin IS NOT NULL";
+    let held: String = sqlx::query_scalar(held)
+        .fetch_one(&production)
+        .await
+        .unwrap();
+    assert_eq!(held, "salon");
+
+    // Deleted again, and another takes its name: this time it is erased.
+    open(&recette).await;
+    recette.ok("DELETE", &path, Value::Null).await;
+    recette.ok("DELETE", ORIGIN_LIST, Value::Null).await;
+    let again = json!({ "key": "source", "labels": { "fr": "Source" }, "type": "list",
+                        "new_list": { "labels": { "fr": "Origines" } } });
+    recette.ok("POST", &fields, again).await;
+    fill(&recette, "origines", &["Salon"]).await;
+    recette.ok("POST", CLOSE, json!({ "name": "Encore" })).await;
+    let shown = claire.ok("GET", &update, Value::Null).await;
+    let asked = used(&shown);
+    assert_eq!((asked.len(), asked[0].0.as_str()), (1, "Origine"));
+    let choices = json!({ asked[0].2.as_str().unwrap(): "erase" });
+    apply(base + 4, choices).await;
+    assert_eq!(
+        list(claire, "origines").await["labels"],
+        json!({ "fr": "Origines" })
+    );
+    let read = claire.ok("GET", &acme, Value::Null).await;
+    assert_eq!(read["extended"], json!({}));
+}
+
+fn schema_id(field: &Value) -> &str {
+    field["schema_id"].as_str().unwrap()
 }

@@ -200,6 +200,27 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Adresse du site" })).toBeVisible();
 
+  // While a host is being checked, its spinner stays small, beside the text.
+  const settings = "**/api/auth/site/settings";
+  await page.route(settings, (route) =>
+    route.fulfill({
+      json: {
+        host: null,
+        waiting_host: "crm.test",
+        obstacle: "checking",
+        reserved_names: [],
+        validate_emails: false,
+      },
+    }),
+  );
+  await page.reload();
+  await expect(page.getByText("Vérification des adresses en .crm.test…")).toBeVisible();
+  const size = await page
+    .locator(".banner .spinner")
+    .evaluate(({ offsetWidth, offsetHeight }: HTMLElement) => [offsetWidth, offsetHeight]);
+  expect(size).toEqual([22, 22]);
+  await page.unroute(settings);
+
   // The countries, common to all companies too.
   await page.getByRole("link", { name: "Pays" }).click();
   await expect(page).toHaveURL(`${GENERAL}/administration/pays`);

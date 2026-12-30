@@ -104,6 +104,14 @@ pub struct ListInput {
     pub tree: bool,
 }
 
+/// What may change once a list exists.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "ValueListUpdate")]
+pub struct ListUpdate {
+    pub labels: Labels,
+}
+
 /// Lowercase letters, digits and underscores.
 pub fn is_key(key: &str) -> bool {
     (1..=63).contains(&key.len())

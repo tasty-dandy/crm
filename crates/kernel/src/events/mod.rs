@@ -86,11 +86,7 @@ pub async fn record_about(
 }
 
 /// The same event for many objects changed at once.
-pub(crate) async fn record_all(
-    tx: &mut TenantTx,
-    event: EventType,
-    objects: &[Uuid],
-) -> Result<()> {
+pub async fn record_all(tx: &mut TenantTx, event: EventType, objects: &[Uuid]) -> Result<()> {
     if objects.is_empty() {
         return Ok(());
     }

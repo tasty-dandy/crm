@@ -48,14 +48,15 @@ function tableOf({ key, labels, tree }: ValueList): StructureTable {
   };
 }
 
-/** The structure with the lists that the added fields use, and what leads to them. */
-export function withOwnLists(structure: Structure, schemas: ExtendedSchema[]): Structure {
-  const own = new Map(
-    schemas.flatMap(({ lists }) => lists.filter((list) => list.own).map((list) => [list.key, list])),
-  );
+/** The structure with these lists, and what leads from the added fields to every list. */
+export function withOwnLists(
+  structure: Structure,
+  schemas: ExtendedSchema[],
+  own: ValueList[],
+): Structure {
   return {
     ...structure,
-    tables: [...structure.tables, ...[...own.values()].map(tableOf)],
+    tables: [...structure.tables, ...own.map(tableOf)],
     links: [
       ...structure.links,
       ...structure.tables.flatMap(({ key: from, target }) =>

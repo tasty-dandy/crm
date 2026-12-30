@@ -24,6 +24,8 @@ crm_kernel::declare_events! { EVENTS:
 
 crm_kernel::declare_events! { LIST_EVENTS:
     LIST_CREATED = "list.created", CREATED;
+    LIST_RENAMED = "list.renamed", RENAMED;
+    LIST_DELETED = "list.deleted", DELETED;
 }
 
 /// Of the values of the lists that the tenant made.

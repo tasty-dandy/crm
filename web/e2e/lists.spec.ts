@@ -183,3 +183,134 @@ test("without the right to change the fields, their lists are only read", async 
   await expect(page.getByText("Lecture seule.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Ajouter une valeur" })).toBeDisabled();
 });
+
+test("the lists of the company are found, renamed and deleted", async ({ page, company }) => {
+  const admin = await company.admin();
+  await admin.api("PUT", "/tenant/cultures", { cultures: ["fr-FR", "en-GB"], culture: "fr-FR" });
+  const list = (name: string) => ({ labels: { fr: name }, tree: false });
+  const loss = { key: "loss", labels: { fr: "Motif de perte" }, type: "list" };
+  const { id } = await addProperty(admin, { ...loss, new_list: list("Motifs de perte") });
+  const origin = { key: "origin", labels: { fr: "Origine" }, type: "list" };
+  await addProperty(admin, { ...origin, new_list: list("Origines du contact") });
+  for (const name of ["Prix", "Délai", "Concurrent"]) {
+    await admin.api("POST", "/schemas/lists/motifs_de_perte/values", { labels: { fr: name } });
+  }
+  const grid = page.locator(".pg");
+  const title = (name: string) => page.getByRole("heading", { name, exact: true });
+  const label = page.getByLabel("Nom", { exact: true });
+  const lists = page.getByRole("navigation", { name: "Listes de Norélia" });
+  const save = grid.getByRole("button", { name: "Enregistrer" });
+  const remove = grid.getByRole("button", { name: "Supprimer" });
+
+  // Used, even by an archived field: it stays.
+  await admin.open(page, "objets");
+  await expect(lists.getByRole("link")).toHaveText(["Motifs de perte", "Origines du contact"]);
+  await lists.getByRole("link", { name: "Motifs de perte" }).click();
+  await expect(title("Motifs de perte")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Diagramme de l'objet Compte" })).toBeVisible();
+  const stays = grid.getByText("La liste reste tant que ce champ existe, même archivé.");
+  await expect(stays).toBeVisible();
+  await expect(remove).toHaveCount(0);
+  const fields = `/schemas/${(await admin.api("PUT", "/schemas/tables/accounts")).id}/fields`;
+  await admin.api("POST", `${fields}/${id}/archive`);
+  await page.reload();
+  await grid.getByRole("button", { name: "Comptes, Motif de perte (archivé)" }).click();
+  await expect(title("Motif de perte")).toBeVisible();
+
+  // Its last field goes: the list is still on the left, alone in the diagram.
+  await remove.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Supprimer le champ" }).click();
+  await expect(title("Comptes")).toBeVisible();
+  await expect(
+    grid.getByText("Sa liste « Motifs de perte » reste dans « Listes de Norélia »."),
+  ).toBeVisible();
+  await lists.getByRole("link", { name: "Motifs de perte Aucun champ" }).click();
+  await expect(title("Motifs de perte")).toBeVisible();
+  const alone = page.getByRole("region", { name: "Diagramme de la liste Motifs de perte" });
+  await expect(alone.getByRole("button", { name: "Motifs de perte, Liste de valeurs" })).toBeVisible();
+  await expect(alone.getByRole("button", { name: "Comptes, Objet" })).toHaveCount(0);
+  await expect(grid.getByText("Aucun champ", { exact: true })).toBeVisible();
+
+  // Another name, in both languages.
+  await label.fill("origines du contact");
+  await save.click();
+  await expect(
+    grid.getByText("« Origines du contact » existe déjà : choisissez un autre nom."),
+  ).toBeVisible();
+  await expect(label).toHaveAttribute("aria-invalid", "true");
+  await label.fill("Raisons de perte");
+  await page.getByLabel("Anglais").fill("Loss reasons");
+  await save.click();
+  await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
+  await expect(title("Raisons de perte")).toBeVisible();
+  await expect(lists.getByRole("link", { name: "Raisons de perte" })).toBeVisible();
+  await expect(grid.getByText("motifs_de_perte", { exact: true })).toBeVisible();
+
+  // Its values open by their address too.
+  await grid.getByRole("button", { name: "Prix" }).click();
+  await expect(title("Prix")).toBeVisible();
+  await page.reload();
+  await grid.getByRole("button", { name: "Raisons de perte" }).click();
+  await expect(title("Raisons de perte")).toBeVisible();
+
+  // A field takes it meanwhile.
+  const dialog = page.getByRole("dialog");
+  await remove.click();
+  await expect(dialog).toContainText("Ses 3 valeurs seront supprimées aussi.");
+  const late = { ...loss, key: "late", list: "motifs_de_perte" };
+  const again = await addProperty(admin, late);
+  await dialog.getByRole("button", { name: "Supprimer la liste" }).click();
+  await expect(
+    dialog.getByText("Un champ utilise cette liste : elle ne peut pas être supprimée."),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Annuler" }).click();
+  await expect(stays).toBeVisible();
+  await expect(remove).toHaveCount(0);
+  await admin.api("DELETE", `${fields}/${again.id}`);
+
+  await page.reload();
+  await remove.click();
+  await dialog.getByRole("button", { name: "Supprimer la liste" }).click();
+  await expect(title("Comptes")).toBeVisible();
+  await expect(grid.getByText("La liste « Raisons de perte » est supprimée.")).toBeVisible();
+  await expect(lists.getByRole("link")).toHaveText(["Origines du contact"]);
+});
+
+test("a list opens in the object that uses it", async ({ page, company }) => {
+  const admin = await company.admin();
+  const { id } = await admin.api("PUT", "/schemas/tables/contacts");
+  await admin.api("POST", `/schemas/${id}/fields`, {
+    key: "mood",
+    labels: { fr: "Humeur" },
+    type: "list",
+    new_list: { labels: { fr: "Humeurs" } },
+  });
+  await admin.open(page, "objets");
+  await page.getByRole("link", { name: "Humeurs" }).click();
+  await expect(page).toHaveURL(/objets\/contact\/tables\/humeurs$/);
+  await expect(page.getByRole("heading", { name: "Humeurs", exact: true })).toBeVisible();
+  // Its former address, from another object.
+  await page.goto(`/${company.slug}/objets/account/tables/humeurs`);
+  await expect(page).toHaveURL(/objets\/contact\/tables\/humeurs$/);
+  await page.getByRole("button", { name: "Contacts, Humeur" }).click();
+  await expect(page.getByRole("heading", { name: "Contacts → Humeurs" })).toBeVisible();
+});
+
+test("settings locked: a list of the company is only read", async ({ page, company }) => {
+  const admin = await company.admin();
+  const origins = { labels: { fr: "Origines" }, tree: false };
+  const field = { key: "origin", labels: { fr: "Origine" }, type: "list", new_list: origins };
+  await addProperty(admin, field);
+  await page.route("**/api/auth/access/*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), settings_locked: true } });
+  });
+  await admin.open(page, "objets/account/tables/origines");
+  const grid = page.locator(".pg");
+  await expect(
+    grid.getByText("Changez la liste dans un environnement de test, puis appliquez-la en production."),
+  ).toBeVisible();
+  await expect(grid.getByRole("textbox")).toHaveCount(0);
+  await expect(grid.getByRole("button", { name: "Enregistrer" })).toHaveCount(0);
+  await expect(grid.getByRole("link", { name: "Voir les environnements" })).toBeVisible();
+});

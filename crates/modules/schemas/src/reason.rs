@@ -29,6 +29,8 @@ pub enum Reason {
     ListExists {
         name: String,
     },
+    /// A property has it, maybe archived or in a group.
+    ListUsed,
     NestedOnlyInGroups,
     UnknownSchema,
     SchemaInItself,

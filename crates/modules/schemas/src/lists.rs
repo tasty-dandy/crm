@@ -34,8 +34,8 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{ListInput, is_key};
-use crate::{Reason, WRITE, objects};
+use crate::model::{ListInput, ListUpdate, is_key};
+use crate::{Reason, WRITE, objects, store};
 
 /// Full name of the table of the values.
 pub const VALUES: &str = "schemas.list_values";
@@ -410,10 +410,12 @@ impl Asked {
     async fn write(&self, db: &Db, ctx: &Context) -> Result<(TenantTx, Tree)> {
         let needed = self.module.map_or(WRITE, |_| Permission::Admin);
         let mut tx = self.begin(db, ctx, needed).await?;
+        // It may have been deleted while this was waiting.
         let tree = sqlx::query_scalar("SELECT tree FROM schemas.lists WHERE key = $1 FOR UPDATE")
             .bind(&self.key)
-            .fetch_one(tx.conn())
-            .await?;
+            .fetch_optional(tx.conn())
+            .await?
+            .ok_or(Error::NotFound)?;
         let values = values(&mut tx, &self.key).await?;
         Ok((tx, Tree { tree, values }))
     }
@@ -455,10 +457,11 @@ fn routes() -> Router<Db> {
         .route("/{id}/restore", post(restore))
 }
 
-/// For all the lists, and for the values of those of the tenant.
+/// For all the lists, and to change those of the tenant.
 pub fn own_routes() -> Router<Db> {
     Router::new()
         .route("/", get(all))
+        .route("/{list}", put(rename).delete(remove))
         .nest("/{list}/values", routes())
 }
 
@@ -655,24 +658,40 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ListView>>> 
     Ok(Json(lists.collect()))
 }
 
-/// Makes a list for a property. Returns its key.
-pub async fn create(tx: &mut TenantTx, input: ListInput) -> Result<String> {
-    let language = culture::reference(tx).await?.language();
-    let labels = input.labels.validated("new_list.labels", language)?;
+/// Two lists never have the same name, in the same language. `path` is where
+/// these ones were given.
+async fn check_list_labels(
+    tx: &mut TenantTx,
+    labels: &Labels,
+    except: Option<&str>,
+    path: &str,
+) -> Result<()> {
     let taken: Option<(String, String)> = sqlx::query_as(
         "SELECT language, theirs.value
          FROM schemas.lists, jsonb_each_text(labels) theirs (language, value)
          JOIN jsonb_each_text($1) ours (language, value) USING (language)
-         WHERE schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
+         WHERE key IS DISTINCT FROM $2
+             AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
          LIMIT 1",
     )
-    .bind(Jsonb(&labels))
+    .bind(Jsonb(labels))
+    .bind(except)
     .fetch_optional(tx.conn())
     .await?;
-    if let Some((language, name)) = taken {
-        let error = Error::conflict(Reason::ListExists { name });
-        return Err(error.on(format!("new_list.labels.{language}")));
+    match taken {
+        None => Ok(()),
+        Some((language, name)) => {
+            let error = Error::conflict(Reason::ListExists { name });
+            Err(error.on(format!("{path}.{language}")))
+        }
     }
+}
+
+/// Makes a list for a property. Returns its key.
+pub async fn create(tx: &mut TenantTx, input: ListInput) -> Result<String> {
+    let language = culture::reference(tx).await?.language();
+    let labels = input.labels.validated("new_list.labels", language)?;
+    check_list_labels(tx, &labels, None, "new_list.labels").await?;
     let id = Uuid::now_v7();
     let key = sqlx::query_scalar(
         "INSERT INTO schemas.lists (id, key, labels, tree)
@@ -686,6 +705,73 @@ pub async fn create(tx: &mut TenantTx, input: ListInput) -> Result<String> {
     .await?;
     events::record(tx, objects::LIST_CREATED, id).await?;
     Ok(key)
+}
+
+/// Changes the names of a list of the tenant. Its key stays, and so do the
+/// records.
+async fn rename(
+    State(db): State<Db>,
+    ctx: Context,
+    list: Asked,
+    Json(input): Json<ListUpdate>,
+) -> Result<StatusCode> {
+    let mut tx = list.begin(&db, &ctx, WRITE).await?;
+    let language = culture::reference(&mut tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    // Lists are also made with the properties.
+    store::lock_structure(&mut tx).await?;
+    let (id, Jsonb(before)): (Uuid, Jsonb<Labels>) =
+        sqlx::query_as("SELECT id, labels FROM schemas.lists WHERE key = $1 FOR UPDATE")
+            .bind(&list.key)
+            .fetch_optional(tx.conn())
+            .await?
+            .ok_or(Error::NotFound)?;
+    // One named before the CRM had the same list can still be translated.
+    let changed = labels.changed_from(&before);
+    check_list_labels(&mut tx, &changed, Some(&list.key), "labels").await?;
+    sqlx::query("UPDATE schemas.lists SET labels = $2 WHERE id = $1")
+        .bind(id)
+        .bind(Jsonb(labels))
+        .execute(tx.conn())
+        .await?;
+    events::record(&mut tx, objects::LIST_RENAMED, id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes a list of the tenant with its values, unless a property has it,
+/// archived or in a group.
+async fn remove(State(db): State<Db>, ctx: Context, list: Asked) -> Result<StatusCode> {
+    let mut tx = list.begin(&db, &ctx, WRITE).await?;
+    // Nobody makes a property with it meanwhile.
+    store::lock_structure(&mut tx).await?;
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM schemas.lists WHERE key = $1 FOR UPDATE")
+        .bind(&list.key)
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or(Error::NotFound)?;
+    let used: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM schemas.fields WHERE list = $1)")
+            .bind(&list.key)
+            .fetch_one(tx.conn())
+            .await?;
+    if used {
+        return Err(Error::conflict(Reason::ListUsed));
+    }
+    let values: Vec<Uuid> =
+        sqlx::query_scalar("DELETE FROM schemas.list_values WHERE list = $1 RETURNING id")
+            .bind(&list.key)
+            .fetch_all(tx.conn())
+            .await?;
+    sqlx::query("DELETE FROM schemas.lists WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    let deleted = objects::VALUE_EVENTS[What::Deleted as usize];
+    events::record_all(&mut tx, deleted, &values).await?;
+    events::record(&mut tx, objects::LIST_DELETED, id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list(

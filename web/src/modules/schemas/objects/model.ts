@@ -6,6 +6,7 @@ import type { ExtendedSchema } from "../schema.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
+import type { ValueList } from "../../../api/types/ValueList.ts";
 import type { DiagramLink, DiagramTable, Selection } from "../../../diagram/index.ts";
 import { culture, languageOf, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
@@ -17,6 +18,8 @@ import type { Place } from "./place.ts";
 export interface Scope {
   structure: Structure;
   schemas: ExtendedSchema[];
+  /** All those that the tenant made, whatever uses them. */
+  ownLists: ValueList[];
   /** That of the object. */
   main: StructureTable;
   /** Those of the diagram, in its order. */
@@ -29,10 +32,12 @@ export interface Scope {
 export function scopeOf(
   known: Structure,
   schemas: ExtendedSchema[],
+  lists: ValueList[],
   object: string,
   can: (permission: string) => boolean,
 ): Scope | null {
-  const structure = withOwnLists(known, schemas);
+  const ownLists = lists.filter(({ own }) => own);
+  const structure = withOwnLists(known, schemas, ownLists);
   const all = structure.tables.filter(
     (table) => table.kind !== "list" || isOwn(table) || can(table.read),
   );
@@ -58,6 +63,7 @@ export function scopeOf(
   return {
     structure,
     schemas,
+    ownLists,
     main,
     tables: [...tables],
     links: structure.links.filter(
@@ -72,6 +78,59 @@ export function scopeOf(
 }
 
 export const tableOf = (scope: Scope, key: string) => scope.tables.find((one) => one.key === key);
+
+/** What to show for one of its tables: a list that no field of the object uses is alone. */
+export function scopeFor(scope: Scope, key: string): Scope {
+  if (tableOf(scope, key)) return scope;
+  const list = scope.structure.tables.find((table) => table.key === key && isOwn(table));
+  return list ? { ...scope, tables: [list], links: [] } : scope;
+}
+
+/** A field with a list, and the table it belongs to, unless it is in a group that none has. */
+export interface ListUser {
+  field: Field;
+  table: StructureTable | undefined;
+}
+
+/** All of them for a list, even archived or in a group. */
+export function listUsers(scope: Scope, list: string): ListUser[] {
+  const fields = scope.schemas.flatMap((schema) => schema.fields);
+  return fields
+    .filter((field) => field.list === list)
+    .map((field) => ({
+      field,
+      table: scope.structure.tables.find(
+        (table) => schemaOf(scope, table)?.id === rootOf(scope, field).schema_id,
+      ),
+    }));
+}
+
+/** The object where to see a list of the tenant: this one, unless only another uses it. */
+export function objectOf(scope: Scope, list: string): string {
+  if (tableOf(scope, list)) return scope.main.object;
+  const { links, tables } = scope.structure;
+  const link = links.find(({ to }) => to === list);
+  const user = link
+    ? tables.find(({ key }) => key === link.from)
+    : listUsers(scope, list).find(({ table }) => table)?.table;
+  return (user ?? scope.main).object;
+}
+
+/** The lists of the tenant that no field uses any more once this one is deleted. */
+export function listsLeftBy(scope: Scope, deleted: Field): ValueList[] {
+  let left = scope.schemas.flatMap(({ fields }) => fields);
+  const drop = (field: Field) => {
+    left = left.filter((one) => one.id !== field.id);
+    const nested = field.nested_schema_id;
+    // A group used elsewhere stays.
+    if (!nested || left.some((one) => one.nested_schema_id === nested)) return;
+    for (const inner of left.filter((one) => one.schema_id === nested)) drop(inner);
+  };
+  drop(deleted);
+  return scope.ownLists.filter(
+    ({ key }) => listUsers(scope, key).length > 0 && !left.some(({ list }) => list === key),
+  );
+}
 
 export const schemaOf = (scope: Scope, { target }: StructureTable) =>
   scope.schemas.find((schema) => target !== null && schema.target === target);
@@ -117,6 +176,12 @@ export function rootOf(scope: Scope, field: Field): Field {
   return group ? rootOf(scope, group) : field;
 }
 
+/** Whether the forms leave it out, itself or with a group that it is in. */
+export function isArchived(scope: Scope, field: Field): boolean {
+  const group = groupOf(scope, field);
+  return field.archived_at !== null || (group !== undefined && isArchived(scope, group));
+}
+
 /** An added field, if it is one of this table. */
 export function addedField(scope: Scope, table: StructureTable, id: string): Field | undefined {
   const field = scope.schemas.flatMap(({ fields }) => fields).find((field) => field.id === id);
@@ -148,7 +213,7 @@ export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: Diagra
       title: ownName(table.names),
       tone: tones[table.kind],
       label: `${ownName(table.names)}, ${kinds[table.kind]}`,
-      column: table.kind === "object" ? "left" : "right",
+      column: table.kind === "object" || scope.tables.length === 1 ? "left" : "right",
       fields: [
         ...nativeFields(scope, table).map(({ field }) => ({
           key: field.key,

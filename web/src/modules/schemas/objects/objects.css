@@ -55,6 +55,15 @@
   color: var(--blue);
   font-weight: 600;
 }
+.objects-choices li small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+.objects-lists {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
 .objects-diagram {
   min-width: 0;
   --dg-ink: var(--ink);
@@ -101,12 +110,17 @@
     grid-column: 1 / -1;
     flex-flow: row wrap;
     align-items: end;
+    max-height: 40vh;
     padding: 14px;
     border: 0;
     border-bottom: 1px solid var(--line);
   }
   .objects-choices ul {
-    flex-direction: row;
+    flex-flow: row wrap;
+  }
+  .objects-lists {
+    flex-basis: 100%;
+    padding-top: 12px;
   }
 }
 @media (max-width: 800px) {
@@ -115,6 +129,9 @@
   }
   .objects {
     display: block;
+  }
+  .objects-choices {
+    max-height: none;
   }
   .objects-diagram {
     height: 380px;

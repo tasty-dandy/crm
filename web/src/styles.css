@@ -526,7 +526,7 @@ legend {
   padding: 14px 20px;
   border-radius: 20px;
 }
-.banner > span,
+.banner > span:not(.spinner),
 .banner > div {
   flex: 1 1 240px;
 }
