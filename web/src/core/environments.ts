@@ -6,6 +6,9 @@ import { t } from "../i18n/index.ts";
 export const ENVIRONMENTS_PAGE = "reglages/environnements";
 export const REPOSITORY_PAGE = `${ENVIRONMENTS_PAGE}/depot`;
 
+/** Where someone who is not an administrator ends changing the settings of a copy. */
+export const CHANGES_PAGE = "changements";
+
 export const pageOf = ({ id }: { id: string }) => `${ENVIRONMENTS_PAGE}/${id}`;
 
 /** The production bears the name of the tenant: here, what matters is what it is. */

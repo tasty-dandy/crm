@@ -15,6 +15,8 @@ use uuid::Uuid;
 use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
+use crate::module::is_reserved;
+use crate::structure::Block;
 use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, migrate};
 
 /// An unused connection is closed after this time.
@@ -167,6 +169,20 @@ impl Db {
     /// Those of the installed modules.
     pub(crate) fn settings(&self) -> &Settings {
         &self.0.content.settings
+    }
+
+    /// The modules of the program, as people know them.
+    pub fn blocks(&self) -> Vec<Block> {
+        self.settings().blocks()
+    }
+
+    /// Whether the program keeps this name for itself: no module of a tenant can
+    /// have it.
+    pub fn is_reserved(&self, name: &str) -> bool {
+        let modules = self.settings().modules();
+        is_reserved(name)
+            || modules.iter().any(|module| module.name() == name)
+            || self.blocks().iter().any(|block| block.key == name)
     }
 
     /// When to look for events to handle.

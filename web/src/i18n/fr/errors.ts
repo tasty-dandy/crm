@@ -3,6 +3,7 @@ import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText } from "../names.ts";
 import {
+  enumeration,
   type FailureTexts,
   number,
   type PermissionTexts,
@@ -29,6 +30,7 @@ export const failures: FailureTexts = {
 
 export const permissions: PermissionTexts = {
   "schemas.write": "personnaliser les propriétés des fiches",
+  "schemas.create_modules": "créer des modules",
   "accounts.read": "voir les comptes",
   "accounts.write": "modifier les comptes",
   "accounts.archive": "archiver les comptes",
@@ -38,6 +40,12 @@ export const permissions: PermissionTexts = {
   admin: "administrer l'entreprise",
   member: "être membre de l'entreprise",
   manage_site: "administrer le CRM",
+};
+
+/** What else comes with some of them. */
+export const permissionHelp: Partial<PermissionTexts> = {
+  "schemas.create_modules":
+    "Il peut aussi ouvrir et fermer un lot dans un environnement de test. Appliquer en production reste à l'administrateur.",
 };
 
 /** What is wrong in a regular expression. */
@@ -159,6 +167,7 @@ export const reasons: ReasonTexts = {
   repository_rejects: "Le dépôt git refuse ce que le CRM envoie. Vérifiez que la branche « crm » n'y est pas protégée.",
   repository_key_needed: "L'adresse a changé : entrez la clé d'accès de ce dépôt.",
   settings_locked: "Les réglages sont verrouillés ici. Ils se modifient dans une copie.",
+  only_in_copy: "Cela se change dans un environnement de test, puis s'applique en production.",
   records_locked: "Les réglages de cette copie sont en cours de modification. Les comptes et les contacts attendent.",
   records_paused: "Un changement de réglages est en cours. La saisie revient dans un instant : ce que vous avez tapé reste ici.",
   no_open_batch: "Les réglages de cette copie ne sont plus en cours de modification.",
@@ -222,6 +231,34 @@ export const reasons: ReasonTexts = {
   value_in_itself: "Une valeur ne peut pas être placée dans elle-même.",
   too_many_levels: ({ max }) => `La hiérarchie a ${max} niveaux au plus.`,
   last_value: "Il faut garder au moins une valeur.",
+
+  module_key_taken: ({ key, name }) =>
+    `La clé « ${key} » est déjà celle du module « ${named(name)} ». Changez le nom en anglais.`,
+  module_key_reserved: ({ key }) =>
+    `La clé « ${key} » est réservée au CRM. Changez le nom en anglais.`,
+  module_exists: ({ name }) => `Un module s'appelle déjà « ${name} » : choisissez un autre nom.`,
+  unknown_module: ({ key }) => `Le module « ${key} » n'existe plus.`,
+  module_circle: ({ path }) => {
+    const names = path.map(named);
+    const [from, to] = [names[0], names.at(-1)];
+    const between = names.slice(1, -1).map((name) => `« ${name} »`);
+    if (names.length < 2) return "Un module ne peut pas avoir besoin de lui-même.";
+    if (between.length === 0) {
+      return `« ${from} » a déjà besoin de « ${to} ». Deux modules ne peuvent pas avoir besoin l'un de l'autre.`;
+    }
+    const through = enumeration(between);
+    return `« ${from} » a déjà besoin de « ${to} », à travers ${through}. Deux modules ne peuvent pas avoir besoin l'un de l'autre.`;
+  },
+  module_in_use: ({ by, uses }) => {
+    const things = enumeration(
+      uses.map((use) =>
+        "field" in use ? `le champ « ${named(use.field)} »` : `la table « ${named(use.table)} »`,
+      ),
+    );
+    return `« ${named(by)} » utilise encore ce module : ${things}. Retirez-les d'abord.`;
+  },
+  needed_module_missing: ({ name, needed }) =>
+    `« ${named(name)} » a besoin d'un module qui manque, de clé « ${needed} ». Ajoutez-le aussi, ou décochez-le dans l'environnement de test.`,
 
   rule_mismatch: "Cette règle ne va pas avec ce type de champ.",
   limits_reversed: "Le maximum est plus petit que le minimum : aucune valeur ne serait acceptée.",

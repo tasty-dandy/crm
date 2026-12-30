@@ -9,7 +9,9 @@ use ts_rs::TS;
 
 use super::settings::{Settings, SettingsState, SettingsTable};
 use crate::culture::Names;
-use crate::events::{Column, FieldChange, ObjectType, Part, Title, link_of, title};
+use crate::events::{
+    Column, FieldChange, Linked, Links, Named, ObjectType, Part, Title, block_titles, title,
+};
 use crate::{Error, Result};
 
 /// Column telling the place of a row among others.
@@ -89,9 +91,8 @@ impl Kind {
         }
     }
 
-    fn link(self, column: &str) -> Option<&'static str> {
-        let links = self.part.map_or(self.object.links, |part| part.links);
-        link_of(links, column)
+    fn links(self) -> Links {
+        self.part.map_or(self.object.links, |part| part.links)
     }
 
     fn title(self, row: &Value) -> Option<Title> {
@@ -121,7 +122,12 @@ pub fn describe(
     after: &SettingsState,
 ) -> Result<Vec<Change>> {
     let objects: Vec<_> = settings.objects().collect();
-    let titles = (titles(&objects, before), titles(&objects, after));
+    let blocks = settings.blocks();
+    let titles = [before, after].map(|state| {
+        let mut titles = titles(&objects, state);
+        titles.extend(block_titles(&blocks));
+        titles
+    });
     let mut changes = Vec::new();
     // Told by what belongs to them, which comes after.
     let mut told_by_parts = Vec::new();
@@ -227,7 +233,7 @@ fn only_moved(was: &Value, is: &Value) -> bool {
         .all(|(key, value)| key == POSITION || was.get(key) == Some(value))
 }
 
-type Titles = HashMap<(&'static str, String), Title>;
+type Titles = HashMap<Named, Title>;
 
 /// Names of all the objects, that others lead to by their id or their key.
 fn titles(objects: &[&'static ObjectType], state: &SettingsState) -> Titles {
@@ -253,7 +259,7 @@ fn fields(
     kind: Kind,
     was: Option<&Value>,
     is: Option<&Value>,
-    (old, new): &(Titles, Titles),
+    [old, new]: &[Titles; 2],
 ) -> Vec<FieldChange> {
     let mut fields = Vec::new();
     for column in kind.columns() {
@@ -263,8 +269,7 @@ fn fields(
             continue;
         }
         let title = |titles: &Titles, value: &Value| {
-            let object = kind.link(column.key)?;
-            titles.get(&(object, value.as_str()?.to_owned())).cloned()
+            Linked::of(kind.links(), column.key, value).title(titles)
         };
         fields.push(FieldChange {
             part: None,

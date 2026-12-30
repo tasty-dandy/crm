@@ -14,7 +14,7 @@ use crate::{
     SettingsState, SettingsTable, countries, environments, events,
     http::Json,
     migrate, standard,
-    structure::{self, Structure},
+    structure::{self, Block, Structure},
 };
 
 /// A functional block of the system. A module owns the schema that bears its
@@ -35,6 +35,13 @@ pub trait Module: Send + Sync {
 
     /// Permissions that roles can grant, named `<module>.<action>`.
     fn permissions(&self) -> &'static [Permission] {
+        &[]
+    }
+
+    /// Those of its permissions that also let someone start and end changing the
+    /// settings of a copy. Nothing more: neither putting them in production, nor
+    /// changing what the other permissions protect.
+    fn batches(&self) -> &'static [Permission] {
         &[]
     }
 
@@ -103,6 +110,13 @@ pub trait Module: Send + Sync {
         Vec::new()
     }
 
+    /// Refuses settings that cannot be used as they are, before they are put
+    /// anywhere. `blocks` are the modules of the program, as people know them.
+    fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> crate::Result<()> {
+        let _ = (settings, blocks);
+        Ok(())
+    }
+
     /// Which of its records go into a copy of a tenant with these settings, and
     /// what is masked there. Nothing else leaves: a table of records that is not
     /// here is empty in the copy.
@@ -117,6 +131,12 @@ pub trait Module: Send + Sync {
     }
 
     fn routes(&self) -> Router<Db>;
+}
+
+/// Whether a module could not have this name: it is one of PostgreSQL, or one
+/// that the kernel uses.
+pub(crate) fn is_reserved(name: &str) -> bool {
+    RESERVED.contains(&name) || name.starts_with("pg_") || name == "information_schema"
 }
 
 /// Paths used by the kernel under `/api`, and database schemas not available
@@ -235,7 +255,7 @@ impl Registry {
             let name = module.name();
             let well_formed =
                 !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
-            if !well_formed || RESERVED.contains(&name) || name.starts_with("pg_") {
+            if !well_formed || is_reserved(name) {
                 return Err(RegistryError::InvalidName(name));
             }
             for permission in module.permissions() {
@@ -276,7 +296,7 @@ impl Registry {
         }
         let objects = auth::OBJECTS.iter().chain(&environments::OBJECTS);
         let objects = objects.chain(modules.iter().flat_map(|m| m.objects()));
-        let catalogue = Catalogue::new(objects.collect());
+        let catalogue = Catalogue::new(objects.collect(), Settings::new(modules.clone()).blocks());
         check_events(&catalogue)?;
         let told = modules
             .iter()

@@ -12,7 +12,7 @@ use crate::common::{Client, as_tenant, db, inside};
 use crate::copies::{Company, ENVIRONMENTS, named, reason};
 use crate::updates::{change, durand, ended, prepared, update_of, used};
 
-const BACKUPS: &str = "/environments/backups";
+pub const BACKUPS: &str = "/environments/backups";
 
 fn path_of(backup: &Value) -> String {
     format!("{BACKUPS}/{}", backup["id"].as_str().unwrap())
@@ -24,7 +24,7 @@ fn folder(norelia: &Company) -> PathBuf {
 }
 
 /// Puts the version of the copy in production, without keeping anything.
-async fn put(claire: &Client, copy: &Value, version: i64) {
+pub async fn put(claire: &Client, copy: &Value, version: i64) {
     let update = update_of(copy);
     let shown = claire.ok("GET", &update, Value::Null).await;
     let choices: serde_json::Map<_, _> = used(&shown)
@@ -37,15 +37,15 @@ async fn put(claire: &Client, copy: &Value, version: i64) {
     assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
 }
 
-async fn go_back(claire: &Client, backup: &Value) -> Value {
+pub async fn go_back(claire: &Client, backup: &Value) -> Value {
     claire.ok("POST", &path_of(backup), Value::Null).await;
     let shown = ended(claire).await;
     assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
     shown
 }
 
-async fn join(norelia: &Company, name: &str, profile: &Value) -> Client {
-    let claire = &norelia.client;
+/// Someone invited where Claire is.
+pub async fn join(claire: &Client, name: &str, profile: &Value) -> Client {
     let email = format!("{name}@example.com");
     let invited = json!({ "email": email, "profile_id": profile });
     let invited = claire.ok("POST", "/users/invitations", invited).await;
@@ -62,6 +62,13 @@ async fn join(norelia: &Company, name: &str, profile: &Value) -> Client {
         tenant: claire.tenant.clone(),
         ..nobody
     }
+}
+
+/// The same, with a profile of its own for this role.
+pub async fn join_as(claire: &Client, name: &str, role: &Value) -> Client {
+    let profile = json!({ "name": name, "role_id": role });
+    let profile = claire.ok("POST", "/profiles", profile).await;
+    join(claire, name, &profile["id"]).await
 }
 
 async fn names(client: &Client) -> Vec<String> {
@@ -124,7 +131,7 @@ async fn a_production_goes_back_and_forth(pool: PgPool) {
     let profiles = claire.ok("GET", "/profiles", Value::Null).await;
     assert_eq!(profiles[1]["builtin"], "default");
     let default = profiles[1]["id"].clone();
-    let gaelle = join(&norelia, "gaelle", &default).await;
+    let gaelle = join(claire, "gaelle", &default).await;
     assert_eq!(gaelle.status("GET", BACKUPS, Value::Null).await, 403);
     change(&recette).await;
     put(claire, &copy, base + 1).await;
@@ -132,7 +139,7 @@ async fn a_production_goes_back_and_forth(pool: PgPool) {
 
     // Work goes on, then someone regrets it.
     claire.create("Forges", None).await;
-    let paul = join(&norelia, "paul", &default).await;
+    let paul = join(claire, "paul", &default).await;
     paul.create("Verrier", None).await;
     let members = claire.ok("GET", "/users", Value::Null).await;
     let id_of = |name: &str| {

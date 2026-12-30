@@ -9,6 +9,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::culture::Names;
+use crate::structure::Block;
 use crate::{Result, TenantTx};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -260,17 +261,25 @@ impl ObjectType {
     }
 }
 
-/// Every type of object of the installed modules.
+/// Every type of object of the installed modules, and these modules as people
+/// know them.
 #[derive(Clone, Debug, Default)]
-pub struct Catalogue(Vec<&'static ObjectType>);
+pub struct Catalogue {
+    objects: Vec<&'static ObjectType>,
+    blocks: Vec<Block>,
+}
 
 impl Catalogue {
-    pub(crate) fn new(objects: Vec<&'static ObjectType>) -> Self {
-        Self(objects)
+    pub(crate) fn new(objects: Vec<&'static ObjectType>, blocks: Vec<Block>) -> Self {
+        Self { objects, blocks }
+    }
+
+    pub(crate) fn blocks(&self) -> &[Block] {
+        &self.blocks
     }
 
     pub(crate) fn objects(&self) -> impl Iterator<Item = &'static ObjectType> {
-        self.0.iter().copied()
+        self.objects.iter().copied()
     }
 
     /// Those whose events something can react to.

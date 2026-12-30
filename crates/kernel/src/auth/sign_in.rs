@@ -259,6 +259,9 @@ struct TenantAccess {
     membership: Membership,
     /// The settings are only changed in a copy, then applied here.
     settings_locked: bool,
+    /// The person may start and end changing them in a copy, administrator or
+    /// not.
+    changes_settings: bool,
     /// The settings are being changed: the records wait until it is over.
     records_locked: bool,
     /// A version of the settings is being applied: the records wait a moment.
@@ -332,9 +335,14 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
             .bind(tenant_id)
             .fetch_one(db.system())
             .await?;
+    let changes_settings = environments::may_change(db, |permission| {
+        let given = &membership.permissions;
+        membership.is_admin || given.iter().any(|name| name == permission.name())
+    });
     Ok(TenantAccess {
         country: country.unwrap_or_else(|| membership.culture.country().to_owned()),
         tenant,
+        changes_settings,
         membership,
         settings_locked: locks.settings,
         records_locked: locks.records,

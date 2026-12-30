@@ -5,9 +5,11 @@ use crm_kernel::events::names::{
     ARCHIVED, CREATED, DELETED, RENAMED, REORDERED, RESTORED, UPDATED,
 };
 use crm_kernel::events::{Column, EventType, ListKey, ObjectType, Part};
+use crm_kernel::structure;
 
 use crate::layouts::LAYOUTS;
 use crate::lists::{LISTS, OWN_FIELDS, VALUES, ValueEvents};
+use crate::modules::MODULES;
 use crate::norms::NORMS;
 
 crm_kernel::declare_events! { EVENTS:
@@ -40,7 +42,57 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 5] = [SCHEMA, LIST, VALUE, NORM, LAYOUT];
+pub static OBJECTS: [ObjectType; 6] = [MODULE, SCHEMA, LIST, VALUE, NORM, LAYOUT];
+
+crm_kernel::declare_events! { MODULE_EVENTS:
+    MODULE_CREATED = "module.created", CREATED;
+    MODULE_UPDATED = "module.updated", UPDATED;
+}
+
+/// One that the tenant made.
+const MODULE: ObjectType = ObjectType {
+    name: structure::MODULE,
+    names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
+    table: MODULES,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[("needs", structure::MODULE)],
+    fields: &[
+        Column {
+            key: "key",
+            names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+        },
+        Column {
+            key: "labels",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+        Column {
+            key: "descriptions",
+            names: Names::new(
+                "Description",
+                "Description",
+                "Descripción",
+                "Beschreibung",
+                "Descrizione",
+            ),
+        },
+        Column {
+            key: "needs",
+            names: Names::new(
+                "A besoin de",
+                "Needs",
+                "Necesita",
+                "Benötigt",
+                "Ha bisogno di",
+            ),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: MODULE_EVENTS,
+};
 
 crm_kernel::declare_events! { LAYOUT_EVENTS:
     LAYOUT_CHANGED = "layout.changed", UPDATED;

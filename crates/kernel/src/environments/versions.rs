@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, Duration, SubsecRound, Utc};
 use serde::Serialize;
+use serde_json::Value;
 use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -19,6 +20,9 @@ use crate::{Context, Db, Error, Permission, Reason, Result, auth, events};
 
 /// Holds one file for each table of settings.
 const SETTINGS: &str = "settings/";
+/// Holds a folder for each module that the tenant made, with the same files for
+/// what belongs to it.
+const MODULES: &str = "modules/";
 /// Tells the form of the tables that a version was made with.
 const REQUIREMENTS: &str = "crm.json";
 
@@ -250,9 +254,7 @@ pub async fn record(
         created_at = created_at.max(last.created_at + Duration::seconds(1));
     }
     let mut files = Files::from([(REQUIREMENTS.to_owned(), pretty(&settings.requirements())?)]);
-    for (table, rows) in state {
-        files.insert(format!("{SETTINGS}{table}.json"), pretty(rows)?);
-    }
+    files.extend(files_of(settings, state)?);
     let path = format!(
         "supabase/migrations/{}_v{number}.sql",
         created_at.format("%Y%m%d%H%M%S")
@@ -295,14 +297,52 @@ pub async fn record(
     Ok(id)
 }
 
+/// The files that describe settings: one for each table, and one more for each
+/// module of the tenant that has rows there.
+fn files_of(settings: &Settings, state: &SettingsState) -> Result<Files> {
+    let mut files = Files::new();
+    for (name, rows) in state {
+        let table = settings.tables().find(|table| table.name() == name);
+        let column = table.and_then(|table| table.module);
+        let mut others = Vec::new();
+        let mut by_module: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
+        for row in rows {
+            match column.and_then(|column| row[column].as_str()) {
+                Some(module) => by_module.entry(module).or_default().push(row),
+                None => others.push(row),
+            }
+        }
+        for (module, rows) in by_module {
+            files.insert(format!("{MODULES}{module}/{name}.json"), pretty(&rows)?);
+        }
+        if column.is_none() || !others.is_empty() {
+            files.insert(format!("{SETTINGS}{name}.json"), pretty(&others)?);
+        }
+    }
+    Ok(files)
+}
+
+/// Name of the table that a file describes, whole or for one module.
+fn table_of(path: &str) -> Option<&str> {
+    let name = path.strip_prefix(SETTINGS).or_else(|| {
+        let (_, name) = path.strip_prefix(MODULES)?.split_once('/')?;
+        Some(name)
+    });
+    name?.strip_suffix(".json")
+}
+
 /// The settings that the files of a version describe, in the form of today.
 fn state_of(settings: &Settings, files: &Files) -> Result<SettingsState> {
     let mut state = SettingsState::new();
     for (path, content) in files {
-        let table = path.strip_prefix(SETTINGS);
-        if let Some(table) = table.and_then(|path| path.strip_suffix(".json")) {
-            state.insert(table.to_owned(), serde_json::from_str(content)?);
+        if let Some(table) = table_of(path) {
+            let rows: Vec<Value> = serde_json::from_str(content)?;
+            state.entry(table.to_owned()).or_default().extend(rows);
         }
+    }
+    // As the database gives them, whichever files they come from.
+    for rows in state.values_mut() {
+        rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     }
     Ok(settings.upgraded(state))
 }

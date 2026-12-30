@@ -67,6 +67,9 @@ export default {
   workGoesOn: "Votre équipe peut continuer à travailler.",
   changeSettings: "Modifier les réglages",
   changeSettingsHelp: "Pendant ce temps, les comptes et les contacts de cette copie ne peuvent pas être modifiés. La production n'est pas touchée.",
+  /** For whoever changes them without being an administrator. */
+  ofCopy: "Réglages de cet environnement",
+  thenAdministrator: "Un administrateur applique ensuite les changements en production.",
   changing: "Réglages en cours de modification",
   changingHelp: "Changez vos réglages depuis le menu : chaque changement s'ajoute ici. Les comptes et les contacts de cette copie attendent.",
   changingBand: "Ses réglages sont en cours de modification : les comptes et les contacts attendent.",

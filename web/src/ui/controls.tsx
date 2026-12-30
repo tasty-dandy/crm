@@ -271,22 +271,35 @@ export function Checkbox({
   checked,
   onChange,
   disabled,
+  help,
 }: {
   label: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  help?: string | undefined;
 }) {
-  return (
+  const id = useId();
+  const box = (
     <label className="checkbox">
       <input
         type="checkbox"
         checked={checked}
         disabled={disabled}
+        aria-describedby={help && id}
         onChange={(event) => onChange(event.target.checked)}
       />
       {label}
     </label>
+  );
+  if (!help) return box;
+  return (
+    <div>
+      {box}
+      <p id={id} className="checkbox-help muted">
+        {help}
+      </p>
+    </div>
   );
 }
 

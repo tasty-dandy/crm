@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTenant } from "../../core/tenant.ts";
 import type { Norm } from "../../api/types/Norm.ts";
+import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -44,6 +45,15 @@ const normsOf = (tenant: string, api: ReturnType<typeof useTenant>["api"]) => ({
 export function useNorms() {
   const { tenant, api } = useTenant();
   return useQuery(normsOf(tenant.id, api));
+}
+
+/** The modules that the tenant made. */
+export function useOwnModules() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "modules"],
+    queryFn: () => api<OwnModule[]>("GET", "/schemas/modules"),
+  });
 }
 
 /** Ids of the properties filled in at least one record. */

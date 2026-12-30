@@ -44,6 +44,10 @@ export type PermissionTexts = Record<
 /** With its full stop: people often leave it out. */
 export const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
+/** « un, deux et trois ». */
+export const enumeration = (parts: string[]) =>
+  new Intl.ListFormat(culture, { type: "conjunction" }).format(parts);
+
 export const capital = (text: string) => text.charAt(0).toLocaleUpperCase(culture) + text.slice(1);
 
 /** « Français (France) », each in its own language. */

@@ -28,5 +28,11 @@ export const listKeyFor = (label: string, taken: string[]) => free(plain(label) 
 /** The same for a norm. */
 export const normKeyFor = (label: string, taken: string[]) => free(plain(label) || "norm", taken);
 
+/** The same for a module. Never made up to be free: the one shown is the one it gets. */
+export function moduleKeyFor(label: string): string {
+  const name = plain(label) || "module";
+  return (/^[a-z]/.test(name) ? name : `m_${name}`).slice(0, 50).replace(/_+$/, "");
+}
+
 /** The same for a value of a list, that the records will have. */
 export const valueKeyFor = (label: string, taken: string[]) => free(plain(label) || "value", taken);
