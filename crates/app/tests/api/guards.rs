@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::backups::join_as;
 use crate::batches::{CLOSE, add_field, lines, norelia, open, schema};
 use crate::common::{Client, app, client, db, db_of, fill, inside};
 use crate::updates::{ended, update_of};
@@ -571,7 +572,7 @@ async fn both_evaluations_agree(pool: PgPool) {
         let definition = all(json!([is(field, comparison, value)]));
         agrees(&client, &accounts, definition, met).await;
     }
-    // Each condition tells whether the case matters. Accents and spaces still do not.
+    // Each condition tells whether the case matters. By itself, it leaves the accents out.
     for (field, comparison, value, met) in [
         ("name", "is", "Brasserie  dù Quai", &[quai][..]),
         ("name", "is", "brasserie du quai", &[]),
@@ -589,7 +590,35 @@ async fn both_evaluations_agree(pool: PgPool) {
     let mut either = is("name", "one_of", json!(["Vide", "garage des dunes"]));
     either["case_sensitive"] = json!(true);
     agrees(&client, &accounts, all(json!([either])), &[vide]).await;
-    // It is only kept where it means something.
+    // And whether the accents matter, with or without the case. Spaces never do.
+    for (field, comparison, value, cased, met) in [
+        ("name", "is", "BRASSERIE  du quai", false, &[quai][..]),
+        ("name", "is", "Brasserie dù Quai", false, &[]),
+        ("extended.note", "is", "ÉTÉ à  la mer", false, &[quai]),
+        // The accent apart from its letter is the same text.
+        (
+            "extended.note",
+            "is",
+            "E\u{301}te\u{301} a\u{300} la mer",
+            false,
+            &[quai],
+        ),
+        ("extended.note", "is", "ete a la mer", false, &[dunes]),
+        ("extended.note", "is_not", "ete a la mer", false, &[quai]),
+        ("extended.note", "contains", "é", false, &[quai]),
+        ("extended.note", "contains", "et", false, &[dunes]),
+        ("extended.tags", "is", "été", false, &[quai]),
+        ("extended.tags", "is", "Ete", false, &[]),
+        ("extended.note", "is", "Été à la MER", true, &[quai]),
+        ("extended.note", "is", "Été à la mer", true, &[]),
+        ("extended.note", "is", "Ete a la MER", true, &[]),
+    ] {
+        let mut condition = is(field, comparison, json!(value));
+        condition["accent_sensitive"] = json!(true);
+        condition["case_sensitive"] = json!(cased);
+        agrees(&client, &accounts, all(json!([condition])), met).await;
+    }
+    // They are only kept where they mean something.
     for (field, comparison, value, kept) in [
         ("name", "is", json!("Vide"), json!(true)),
         ("name", "filled", nothing.clone(), nothing.clone()),
@@ -597,9 +626,12 @@ async fn both_evaluations_agree(pool: PgPool) {
     ] {
         let mut condition = is(field, comparison, value);
         condition["case_sensitive"] = json!(true);
+        condition["accent_sensitive"] = json!(true);
         let input = guard("Essai", all(json!([condition])));
         let saved = client.ok("POST", GUARDS, input).await;
-        assert_eq!(saved["definition"]["conditions"][0]["case_sensitive"], kept);
+        let saved_condition = &saved["definition"]["conditions"][0];
+        assert_eq!(saved_condition["case_sensitive"], kept);
+        assert_eq!(saved_condition["accent_sensitive"], kept);
         let path = format!("{GUARDS}/{}", id(&saved));
         client.ok("DELETE", &path, Value::Null).await;
     }
@@ -1162,14 +1194,26 @@ async fn nothing_tells_of_records_that_one_may_not_see(pool: PgPool) {
     assert_eq!(count(&bob, "account", &mine).await["met"], 1);
     assert_eq!(count(&ada, "account", &mine).await["met"], 0);
 
-    // Everyone reads the guards, administrators change them.
+    // Everyone reads the guards. Changing them takes a permission of its own.
     let guards = bob.ok("GET", GUARDS, Value::Null).await;
     assert_eq!(guards[0]["key"], "avec_contact");
     let path = format!("{GUARDS}/{}", id(&guards[0]));
     assert_eq!(bob.status("DELETE", &path, Value::Null).await, 403);
     let update = json!({ "labels": guards[0]["labels"], "definition": mine });
     assert_eq!(bob.status("PUT", &path, update).await, 403);
-    assert_eq!(bob.status("POST", GUARDS, guard("x", mine)).await, 403);
+    let refused = guard("x", mine.clone());
+    assert_eq!(bob.status("POST", GUARDS, refused).await, 403);
+    let role = json!({ "name": "Guards", "permissions": ["accounts.read", "guards.write"] });
+    let role = ada.ok("POST", "/roles", role).await;
+    let eve = join_as(&ada, "eve", &role["id"]).await;
+    let made = eve
+        .ok("POST", GUARDS, guard("Les miens", mine.clone()))
+        .await;
+    let made_path = format!("{GUARDS}/{}", id(&made));
+    let renamed = json!({ "labels": { "fr": "À moi" }, "definition": mine });
+    let renamed = eve.ok("PUT", &made_path, renamed).await;
+    assert_eq!(renamed["labels"]["fr"], "À moi");
+    assert_eq!(eve.status("DELETE", &made_path, Value::Null).await, 204);
     let found = "/guards/records?object=account&search=QU%C3%A0";
     let found = bob.ok("GET", found, Value::Null).await;
     assert_eq!(found, json!([{ "id": quai["id"], "name": "Quai" }]));

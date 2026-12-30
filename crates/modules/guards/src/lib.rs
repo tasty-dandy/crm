@@ -26,7 +26,7 @@ mod store;
 use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::uses::{Setting, Usage};
-use crm_kernel::{Db, Migration, Module, Result, SettingsTable, TenantTx};
+use crm_kernel::{Db, Migration, Module, Permission, Result, SettingsTable, TenantTx};
 
 pub use query::{Filter, Subject};
 pub use reason::Reason;
@@ -34,6 +34,9 @@ pub use store::{check, filter, is_met};
 
 /// Kind of a guard among the settings that others use.
 pub const GUARD: &str = "guard";
+
+/// To make guards, change them and remove them. All the members read them.
+pub const WRITE: Permission = Permission::new("guards.write");
 
 const TABLE: &str = "guards.guards";
 
@@ -49,10 +52,20 @@ impl Module for Guards {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_guards.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_guards.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_accents.sql"),
+            },
+        ]
+    }
+
+    fn permissions(&self) -> &'static [Permission] {
+        &[WRITE]
     }
 
     fn objects(&self) -> &'static [ObjectType] {

@@ -20,7 +20,7 @@ import {
   fieldDraft,
   type GroupDraft,
   comparisonText,
-  hasCase,
+  comparesTexts,
   informationOf,
   isAlone,
   type Known,
@@ -370,13 +370,21 @@ function Field({
             />
           )
         )}
-        {hasCase(information, draft.is) && (
-          <Checkbox
-            label={texts.caseSensitive}
-            checked={draft.caseSensitive}
-            disabled={readOnly}
-            onChange={(caseSensitive) => onChange({ ...draft, caseSensitive })}
-          />
+        {comparesTexts(information, draft.is) && (
+          <>
+            <Checkbox
+              label={texts.caseSensitive}
+              checked={draft.caseSensitive}
+              disabled={readOnly}
+              onChange={(caseSensitive) => onChange({ ...draft, caseSensitive })}
+            />
+            <Checkbox
+              label={texts.accentSensitive}
+              checked={draft.accentSensitive}
+              disabled={readOnly}
+              onChange={(accentSensitive) => onChange({ ...draft, accentSensitive })}
+            />
+          </>
         )}
       </Line>
       <Problem error={error} path={path} parts={["field", "is", "value", "other"]} />

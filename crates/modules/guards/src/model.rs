@@ -97,6 +97,10 @@ pub enum Condition {
         #[serde(default, skip_serializing_if = "is_false")]
         #[ts(optional, as = "Option<bool>")]
         case_sensitive: bool,
+        /// Whether « Société » and « Societe » are different texts.
+        #[serde(default, skip_serializing_if = "is_false")]
+        #[ts(optional, as = "Option<bool>")]
+        accent_sensitive: bool,
     },
     Group {
         matching: Matching,

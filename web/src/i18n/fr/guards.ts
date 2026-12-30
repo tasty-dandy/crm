@@ -53,7 +53,12 @@ export default {
   },
   containsOneOf: "contient au moins une de",
   caseSensitive: "Respecter les majuscules",
-  caseKept: "en respectant les majuscules",
+  accentSensitive: "Respecter les accents",
+  exactly: {
+    case: "en respectant les majuscules",
+    accents: "en respectant les accents",
+    both: "en respectant les majuscules et les accents",
+  },
   ofOther: (name: string) => `« ${name} » de l'autre fiche`,
   quoted: (text: string) => `« ${text} »`,
   and: "et",

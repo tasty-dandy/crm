@@ -7,6 +7,7 @@ use crm_kernel::{Context, Db, Error, Permission, Reason, Result};
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::WRITE;
 use crate::information::{Catalogue, TypeView};
 use crate::model::{Group, GuardDetail, GuardInput, GuardUpdate};
 use crate::store::{self, Count, Outcome, Record};
@@ -53,7 +54,7 @@ async fn create(
     ctx: Context,
     Json(input): Json<GuardInput>,
 ) -> Result<(StatusCode, Json<GuardDetail>)> {
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
     let guard = store::create(&mut tx, input).await?;
     let detail = one(store::details(&mut tx, vec![guard]).await?)?;
     tx.commit().await?;
@@ -66,7 +67,7 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(input): Json<GuardUpdate>,
 ) -> Result<Json<GuardDetail>> {
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
     let guard = store::update(&mut tx, id, input).await?;
     let detail = one(store::details(&mut tx, vec![guard]).await?)?;
     tx.commit().await?;
@@ -74,7 +75,7 @@ async fn update(
 }
 
 async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
     store::delete(&mut tx, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

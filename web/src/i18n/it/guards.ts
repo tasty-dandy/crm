@@ -54,7 +54,12 @@ const guards: Texts["guards"] = {
   },
   containsOneOf: "contiene almeno uno di",
   caseSensitive: "Distingui le maiuscole",
-  caseKept: "distinguendo le maiuscole",
+  accentSensitive: "Distingui gli accenti",
+  exactly: {
+    case: "distinguendo le maiuscole",
+    accents: "distinguendo gli accenti",
+    both: "distinguendo le maiuscole e gli accenti",
+  },
   ofOther: (name) => `«${name}» dell'altra scheda`,
   quoted: (text) => `«${text}»`,
   and: "e",

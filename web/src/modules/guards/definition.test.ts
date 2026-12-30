@@ -160,6 +160,25 @@ test("whether capital letters matter is kept, only between texts", () => {
   expect(filled).toEqual({ type: "field", field: "last_name", is: "filled" });
 });
 
+test("capital letters and accents are asked for separately", () => {
+  const people = targetOf(account, "contacts");
+  const said = (asked: { case_sensitive?: boolean; accent_sensitive?: boolean }) => {
+    const group: GuardGroup = {
+      matching: "all",
+      conditions: [{ type: "field", field: "last_name", is: "is", value: "Rioù", ...asked }],
+    };
+    expect(groupOf(people, draftOf(group))).toEqual(group);
+    return sentence(known, people, group);
+  };
+  expect(said({})).toBe("Nom de famille est « Rioù »");
+  expect(said({ accent_sensitive: true })).toBe(
+    "Nom de famille est « Rioù » (en respectant les accents)",
+  );
+  expect(said({ case_sensitive: true, accent_sensitive: true })).toBe(
+    "Nom de famille est « Rioù » (en respectant les majuscules et les accents)",
+  );
+});
+
 test("the journal does not know the type of record", () => {
   expect(sentence(known, anyOf(known), definition)).toContain("Statut est Client");
   expect(sentence(NOTHING_KNOWN, anyOf(NOTHING_KNOWN), definition)).toContain("status est customer");
@@ -167,7 +186,7 @@ test("the journal does not know the type of record", () => {
 
 test("a value that is missing or means nothing is not sent", () => {
   const start = newField(account);
-  const size = { ...start, type: "field", field: "extended.size", other: null, caseSensitive: false } as const;
+  const size = { ...start, type: "field", field: "extended.size", other: null, caseSensitive: false, accentSensitive: false } as const;
   const sent = (is: "is" | "between" | "one_of", values: string[]) =>
     groupOf(account, { matching: "all", conditions: [{ ...size, is, values }] });
   expect(sent("is", ["12,5"]).conditions[0]).toMatchObject({ value: 12.5 });

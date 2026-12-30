@@ -189,6 +189,7 @@ impl<'a> Query<'a> {
                 value,
                 other,
                 case_sensitive,
+                accent_sensitive,
             } => {
                 let information = information::find(about.information, field)?;
                 let ours = self.operand(information, source);
@@ -200,10 +201,12 @@ impl<'a> Query<'a> {
                     }
                     None => Operand::One(self.value(information.kind, value.as_ref(), "")),
                 };
-                // Accents and spaces never matter, as for the names of the properties.
-                let text = match case_sensitive {
-                    true => "guards.cased_text",
-                    false => "schemas.plain_label",
+                // Extra spaces never matter, as for the names of the properties.
+                let text = match (case_sensitive, accent_sensitive) {
+                    (false, false) => "schemas.plain_label",
+                    (true, false) => "guards.cased_text",
+                    (false, true) => "guards.accented_text",
+                    (true, true) => "guards.exact_text",
                 };
                 Ok(self.compare(information, *is, text, &ours, &theirs, value.as_ref()))
             }

@@ -21,7 +21,11 @@ other?: string,
 /**
  * Whether « Quai » and « quai » are different texts.
  */
-case_sensitive?: boolean, } | { "type": "group", matching: Matching, conditions: Array<GuardCondition>, } | { "type": "related", relation: string, quantity: GuardQuantity, 
+case_sensitive?: boolean, 
+/**
+ * Whether « Société » and « Societe » are different texts.
+ */
+accent_sensitive?: boolean, } | { "type": "group", matching: Matching, conditions: Array<GuardCondition>, } | { "type": "related", relation: string, quantity: GuardQuantity, 
 /**
  * For « at least ».
  */

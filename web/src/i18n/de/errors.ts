@@ -30,6 +30,7 @@ export const failures: FailureTexts = {
 export const permissions: PermissionTexts = {
   "schemas.write": "Eigenschaften der Datensätze anpassen",
   "schemas.create_modules": "Module anlegen",
+  "guards.write": "Guards anlegen und ändern",
   "accounts.read": "Firmen ansehen",
   "accounts.write": "Firmen bearbeiten",
   "accounts.archive": "Firmen archivieren",

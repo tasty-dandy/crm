@@ -54,7 +54,12 @@ const guards: Texts["guards"] = {
   },
   containsOneOf: "contiene al menos uno de",
   caseSensitive: "Distinguir mayúsculas",
-  caseKept: "distinguiendo mayúsculas",
+  accentSensitive: "Distinguir acentos",
+  exactly: {
+    case: "distinguiendo mayúsculas",
+    accents: "distinguiendo acentos",
+    both: "distinguiendo mayúsculas y acentos",
+  },
   ofOther: (name) => `«${name}» de la otra ficha`,
   quoted: (text) => `«${text}»`,
   and: "y",

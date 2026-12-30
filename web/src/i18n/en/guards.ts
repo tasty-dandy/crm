@@ -54,7 +54,12 @@ const guards: Texts["guards"] = {
   },
   containsOneOf: "contains at least one of",
   caseSensitive: "Match case",
-  caseKept: "matching case",
+  accentSensitive: "Match accents",
+  exactly: {
+    case: "matching case",
+    accents: "matching accents",
+    both: "matching case and accents",
+  },
   ofOther: (name) => `“${name}” of the other record`,
   quoted: (text) => `“${text}”`,
   and: "and",

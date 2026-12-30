@@ -138,6 +138,31 @@ test("a condition tells whether capital letters matter", async ({ page, company 
   await expect(value).toHaveCount(3);
   await cased.uncheck();
   await expect(page.getByText("1 sur 1")).toBeVisible();
+  // Accents are asked for apart.
+  await value.nth(1).fill("brassérie du quai");
+  await expect(page.getByText("1 sur 1")).toBeVisible();
+  await page.getByLabel("Respecter les accents").check();
+  await expect(page.getByText("0 sur 1")).toBeVisible();
+});
+
+test("a role lets someone make guards", async ({ page, browser, baseURL, company }) => {
+  const claire = await company.admin();
+  await claire.account("Brasserie du Quai");
+  const hugo = await company.member(claire, "Hugo Lenoir", ["accounts.read", "guards.write"]);
+  const lea = await company.member(claire, "Léa Martin", ["accounts.read"]);
+  const context = await browser.newContext(baseURL ? { baseURL } : {});
+  const reader = await context.newPage();
+  await lea.open(reader, "objets/guards");
+  await expect(reader.getByText("Lecture seule").first()).toBeVisible();
+  await expect(reader.getByRole("link", { name: "Nouveau guard" })).toHaveCount(0);
+  await context.close();
+  await hugo.open(page, "objets/guards/nouveau");
+  await nameIt(page, "Quai");
+  await add(page, "Condition sur : compte");
+  await page.getByLabel("Information", { exact: true }).selectOption("Nom");
+  await page.getByLabel("Comparaison").selectOption("est rempli");
+  await add(page, "Créer le guard");
+  await expect(page).toHaveURL(/guards\/[0-9a-f-]{36}$/);
 });
 
 test("what a guard relies on is archived, not deleted", async ({ page, company }) => {

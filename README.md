@@ -146,6 +146,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 - Chaque entreprise a deux rôles d'office. « Administrateur » permet tout. « Membre » (`is_default`) permet de lire, créer, modifier et archiver les fiches de tous les modules, sans toucher aux réglages. Aucun des deux ne se modifie ni ne se supprime.
 - Un droit peut en demander un autre (`Permission::needing`) : modifier ou archiver demande de voir. Le serveur ajoute le droit manquant.
 - « Créer des modules » (`schemas.create_modules`) demande celui sur les propriétés. Aucun rôle ne l'a au départ, sauf l'administrateur. Il permet aussi d'ouvrir et de fermer un lot dans une copie où la personne a accès. Appliquer en production, créer ou supprimer une copie, abandonner des changements, revenir à une sauvegarde et régler git restent à l'administrateur.
+- « Créer et modifier les guards » (`guards.write`) ne demande aucun autre droit. Aucun rôle ne l'a au départ, sauf l'administrateur. Tous les membres lisent les guards.
 - Couper un accès garde le nom de la personne dans l'historique. Chaque fiche qui change de responsable y a une ligne. Rendre l'accès ne rend pas ces fiches.
 - Un changement de profil, de rôle ou un retrait d'accès prend effet immédiatement.
 - Après 10 mots de passe faux en 15 minutes, l'adresse e-mail est bloquée jusqu'à la fin de ce délai.
@@ -386,7 +387,7 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 | Appel | Effet |
 |---|---|
 | `GET /api/guards`, `GET …/{id}` | Les guards, avec ce qui les utilise (`used_by`) et ce qui les empêche de servir (`problem`). Ouvert à chaque membre |
-| `POST /api/guards` | Créer : `labels`, `object` (le type de fiche), `other` (le type de l'autre fiche, s'il compare), `definition`, et `key` pour choisir sa clé. Réservé aux administrateurs, comme les deux suivants |
+| `POST /api/guards` | Créer : `labels`, `object` (le type de fiche), `other` (le type de l'autre fiche, s'il compare), `definition`, et `key` pour choisir sa clé. Demande le droit `guards.write`, comme les deux suivants |
 | `PUT /api/guards/{id}` | Modifier `labels` et `definition` |
 | `DELETE /api/guards/{id}` | Le supprimer. Refusé (`setting_used`) tant que quelque chose l'utilise |
 | `GET /api/guards/objects` | Ce sur quoi une condition peut porter : par type de fiche, ses informations avec leurs comparaisons, et ses relations, chacune avec les informations de ce qu'elle atteint |
@@ -406,7 +407,7 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 ```
 
 - **Une seule évaluation** : un guard devient toujours du SQL (`crates/modules/guards/src/query.rs`), pour une fiche enregistrée, une fiche en cours de saisie ou une longue liste. Rien d'autre n'évalue un guard, ni en Rust ni dans l'écran.
-- **Textes** : sans tenir compte des accents ni des espaces en trop. Les majuscules ne comptent que si la condition le demande : `"case_sensitive": true`.
+- **Textes** : sans tenir compte des majuscules, des accents ni des espaces en trop. Chaque condition peut demander que les majuscules comptent (`"case_sensitive": true`), que les accents comptent (`"accent_sensitive": true`), ou les deux.
 - **Plusieurs valeurs** : une seule qui convient suffit. « N'est pas » demande qu'aucune ne soit égale.
 - **Vide** : ne remplit aucune comparaison, sauf « est vide », et ne provoque jamais d'erreur.
 - **L'une ou l'autre** : `one_of` compare avec plusieurs valeurs à la fois, pour un texte ou une liste. Une seule qui convient suffit.

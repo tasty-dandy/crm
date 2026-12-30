@@ -53,6 +53,8 @@ export interface FieldDraft {
   other: string | null;
   /** Whether « Quai » and « quai » are different texts. */
   caseSensitive: boolean;
+  /** Whether « Société » and « Societe » are different texts. */
+  accentSensitive: boolean;
 }
 
 export type RelatedDraft = {
@@ -100,8 +102,8 @@ export const comparisonText = (information: GuardInformation | undefined, is: Gu
     ? t.guards.containsOneOf
     : t.guards.comparisons[is];
 
-/** Those of two texts, where capital letters can matter. */
-export const hasCase = (information: GuardInformation | undefined, is: GuardComparison) =>
+/** Those of two texts, where capital letters and accents can matter. */
+export const comparesTexts = (information: GuardInformation | undefined, is: GuardComparison) =>
   information?.kind === "text" && !isAlone(is);
 
 /** The information of the other record that this one can be compared with. */
@@ -122,6 +124,7 @@ export function fieldDraft({ key, comparisons, kind }: GuardInformation): FieldD
     values: kind === "boolean" ? ["true"] : [],
     other: null,
     caseSensitive: false,
+    accentSensitive: false,
   };
 }
 
@@ -165,6 +168,7 @@ function conditionDraft(condition: GuardCondition): Draft {
         values: values.map((one) => (typeof one === "number" ? typedNumber(one) : String(one))),
         other: condition.other ?? null,
         caseSensitive: condition.case_sensitive ?? false,
+        accentSensitive: condition.accent_sensitive ?? false,
       };
     }
     case "group":
@@ -194,10 +198,13 @@ function conditionOf(about: About, draft: Draft): GuardCondition {
     case "field": {
       const { type, field, is, other } = draft;
       const information = informationOf(about, field);
-      const cased = draft.caseSensitive && hasCase(information, is) && { case_sensitive: true };
-      if (other !== null) return { type, field, is, other, ...cased };
+      const matching = comparesTexts(information, is) && {
+        ...(draft.caseSensitive && { case_sensitive: true }),
+        ...(draft.accentSensitive && { accent_sensitive: true }),
+      };
+      if (other !== null) return { type, field, is, other, ...matching };
       const value = valueOf(information, draft);
-      return { type, field, is, ...(value !== undefined && { value }), ...cased };
+      return { type, field, is, ...(value !== undefined && { value }), ...matching };
     }
     case "group":
       return { type: "group", ...groupOf(about, draft) };
@@ -268,9 +275,10 @@ export function phrase(known: Known, about: About, condition: GuardCondition): s
   const texts = t.guards;
   switch (condition.type) {
     case "field": {
-      if (condition.case_sensitive) {
-        const { case_sensitive: _, ...plain } = condition;
-        return `${phrase(known, about, plain)} (${texts.caseKept})`;
+      const { case_sensitive: cased, accent_sensitive: accented, ...plain } = condition;
+      if (cased || accented) {
+        const kept = texts.exactly[cased && accented ? "both" : cased ? "case" : "accents"];
+        return `${phrase(known, about, plain)} (${kept})`;
       }
       const { field, is, value, other } = condition;
       const information = informationOf(about, field);

@@ -74,8 +74,8 @@ interface Loaded {
 
 /** Why the guards can only be read, by this person or for now. */
 function useGuardLock(): ReactNode {
-  const { tenant } = useTenant();
-  if (!tenant.is_admin) {
+  const { tenant, can } = useTenant();
+  if (!can("guards.write")) {
     return (
       <>
         <strong>{t.common.readOnly}</strong> {t.common.askAccess(t.guards.toEdit, tenant.name)}
@@ -120,7 +120,7 @@ export function GuardList() {
 function List({ guards, known, side }: Loaded) {
   const { pathname } = useLocation();
   const texts = t.guards;
-  const { tenant, path } = useTenant();
+  const { tenant, path, can } = useTenant();
   const locked = Boolean(useGuardLock());
   const create = (
     <LinkButton primary writes locked={locked} to={path(`${GUARDS}/nouveau`)}>
@@ -130,7 +130,7 @@ function List({ guards, known, side }: Loaded) {
   return (
     <Layout side={side} path={pathname}>
     <div className="guards-center stack">
-      {tenant.is_admin ? (
+      {can("guards.write") ? (
         <SettingsLockNote />
       ) : (
         <LockNote title={t.common.readOnly}>

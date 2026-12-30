@@ -54,7 +54,12 @@ const guards: Texts["guards"] = {
   },
   containsOneOf: "enthält mindestens eines von",
   caseSensitive: "Groß-/Kleinschreibung beachten",
-  caseKept: "mit Groß-/Kleinschreibung",
+  accentSensitive: "Akzente beachten",
+  exactly: {
+    case: "mit Groß-/Kleinschreibung",
+    accents: "mit Akzenten",
+    both: "mit Groß-/Kleinschreibung und Akzenten",
+  },
   ofOther: (name) => `„${name}“ des anderen Datensatzes`,
   quoted: (text) => `„${text}“`,
   and: "und",
