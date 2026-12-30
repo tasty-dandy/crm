@@ -33,7 +33,7 @@ test("choosing the tree of industries of the company", async ({ page, company })
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Quitter sans enregistrer" }).click();
   await grid.getByRole("button", { name: "Commerce" }).click();
-  await page.getByLabel("Place").selectOption("En premier");
+  await page.getByLabel("Place", { exact: true }).selectOption("En premier");
   await save.click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
   await list.click();
@@ -45,8 +45,8 @@ test("choosing the tree of industries of the company", async ({ page, company })
   await label.fill("Hôtels et restaurants");
   await parent.selectOption("Premier niveau");
   // At the end of its new siblings, unless told otherwise.
-  await expect(page.getByLabel("Place").locator("option:checked")).toHaveText("Après Bâtiment");
-  await page.getByLabel("Place").selectOption("Après Commerce");
+  await expect(page.getByLabel("Place", { exact: true }).locator("option:checked")).toHaveText("Après Bâtiment");
+  await page.getByLabel("Place", { exact: true }).selectOption("Après Commerce");
   await save.click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
   await list.click();

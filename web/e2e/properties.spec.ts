@@ -34,12 +34,12 @@ test("adding fields, and filling them", async ({ page, company }) => {
   await nameIt(page, "Origine", "Origin");
   await type.selectOption("Date");
   // Placed before the other one.
-  await page.getByLabel("Place").selectOption("En premier");
+  await page.getByLabel("Place", { exact: true }).selectOption("En premier");
   await create.click();
   await expect(page.getByText("Le champ « Origine » est créé.")).toBeVisible();
   await expect(rows.nth(9)).toContainText("Origine");
   await expect(rows.nth(10)).toContainText("Effectif");
-  await page.getByLabel("Place").selectOption("Après Effectif");
+  await page.getByLabel("Place", { exact: true }).selectOption("Après Effectif");
   await save.click();
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
   await expect(rows.nth(10)).toContainText("Origine");
