@@ -328,7 +328,7 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
           else {
             // What was on the former type of record means nothing any more.
             if (name === "object") setObject(String(value));
-            if (name === "other") setOther(String(value) || null);
+            if (name === "other") setOther(value ? String(value) : null);
             setDraft(EMPTY);
           }
         }}
