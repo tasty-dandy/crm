@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::batches::{locks, settings};
+use crate::batches::{BATCH, CLOSE, locks, norelia, open, settings};
 use crate::common::{Client, as_tenant, db, inside};
 use crate::copies::{Company, ENVIRONMENTS, named, reason};
 use crate::updates::{change, durand, ended, prepared, update_of, used};
@@ -288,4 +288,39 @@ async fn a_return_that_fails_changes_nothing(pool: PgPool) {
 
     go_back(claire, &backup).await;
     assert_eq!(names(claire).await, Vec::<String>::new());
+}
+
+/// The profiles are those of the backup: whoever administers through one that
+/// gave less then still can.
+#[sqlx::test(migrations = false)]
+async fn going_back_leaves_an_administrator(pool: PgPool) {
+    let db = db(&pool).await;
+    let norelia = norelia(&db).await;
+    let claire = &norelia.client;
+    let roles = claire.ok("GET", "/roles", Value::Null).await;
+    let input = |role: &Value| json!({ "name": "Direction", "role_id": role["id"] });
+    let profile = claire.ok("POST", "/profiles", input(&roles[1])).await;
+    let copy = norelia.copy(norelia.input("Recette")).await;
+    let base = copy["version"]["number"].as_i64().unwrap();
+    let recette = norelia.within(&copy);
+    open(&recette).await;
+    let path = format!("/profiles/{}", profile["id"].as_str().unwrap());
+    recette.ok("PUT", &path, input(&roles[0])).await;
+    recette.ok("GET", BATCH, Value::Null).await;
+    recette
+        .ok("POST", CLOSE, json!({ "name": "Direction" }))
+        .await;
+    put(claire, &copy, base + 1).await;
+
+    let own = async || claire.ok("GET", "/users", Value::Null).await[0].clone();
+    let member = format!("/users/{}", own().await["id"].as_str().unwrap());
+    let given = json!({ "profile_id": profile["id"] });
+    claire.ok("PUT", &member, given).await;
+    let made = claire.ok("GET", BACKUPS, Value::Null).await;
+    go_back(claire, &made[0]).await;
+
+    let profiles = claire.ok("GET", "/profiles", Value::Null).await;
+    assert_eq!(profiles[2]["role_id"], roles[1]["id"]);
+    assert_eq!(profiles[0]["builtin"], "admin");
+    assert_eq!(own().await["profile_id"], profiles[0]["id"]);
 }
