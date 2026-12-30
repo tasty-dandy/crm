@@ -1,10 +1,10 @@
 import { useQueries } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import type { Event } from "../../api/types/Event.ts";
 import { useTenant } from "../../core/tenant.ts";
-import { Button, usePageTitle } from "../../ui/controls.tsx";
+import { Button, Opener, usePageTitle } from "../../ui/controls.tsx";
+import { Icon } from "../../ui/Icon.tsx";
 import { Avatar, colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { rowOf } from "../records/changes.ts";
@@ -124,32 +124,35 @@ function Accounts({
       ) : (
         <ul className="stack tight">
           {contact.accounts.map((account) => (
-            <li key={account.account_id} className="row apart">
+            <li key={account.account_id} className="row apart opens">
               <span className="identity">
                 <LetterTile name={account.name} color={colorOf(account.name)} />
                 <span className="lines">
-                  <Link to={path(`comptes/${account.account_id}`)}>{account.name}</Link>
+                  <Opener to={path(`comptes/${account.account_id}`)}>{account.name}</Opener>
                   <span className="muted">{account.job_title ?? t.contacts.noJobTitle}</span>
                 </span>
               </span>
-              {!frozen && (
-                <LinkActions
-                  of={account.name}
-                  locked={locked}
-                  open={(removing) =>
-                    setOpen({
-                      link: {
-                        contactId: contact.id,
-                        contactName: fullName(contact),
-                        accountId: account.account_id,
-                        accountName: account.name,
-                        jobTitle: account.job_title,
-                      },
-                      removing,
-                    })
-                  }
-                />
-              )}
+              <span className="row">
+                {!frozen && (
+                  <LinkActions
+                    of={account.name}
+                    locked={locked}
+                    open={(removing) =>
+                      setOpen({
+                        link: {
+                          contactId: contact.id,
+                          contactName: fullName(contact),
+                          accountId: account.account_id,
+                          accountName: account.name,
+                          jobTitle: account.job_title,
+                        },
+                        removing,
+                      })
+                    }
+                  />
+                )}
+                <Icon name="right" />
+              </span>
             </li>
           ))}
         </ul>
@@ -175,7 +178,7 @@ export function LinkActions({
   return (
     <span className="actions">
       <Button writes aria-label={t.contacts.editJobTitle(of)} locked={locked} onClick={() => open(false)}>
-        {t.common.edit}
+        {t.contacts.changeJobTitle}
       </Button>
       <Button aria-label={t.common.removeThis(of)} locked={locked} onClick={() => open(true)}>
         {t.common.remove}

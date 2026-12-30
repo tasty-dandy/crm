@@ -5,7 +5,8 @@ import type { ReachInput } from "../../api/types/ReachInput.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
-import { Button, Dialog, ErrorNote, Select, TextInput } from "../../ui/controls.tsx";
+import { Button, Dialog, ErrorNote, Opener, Select, TextInput } from "../../ui/controls.tsx";
+import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { typeOptions, useTypeNames, useTypes } from "../schemas/typeLists.ts";
@@ -69,7 +70,7 @@ export function Reaches({
         <ul className="stack tight">
           {CHANNELS.flatMap((channel) =>
             contact[channel.name].map((reach) => (
-              <li key={reach.id} className="row apart">
+              <li key={reach.id} className="row apart opens">
                 <span className="identity">
                   <IconTile icon={channel.icon} color={channel.color} />
                   <span className="lines">
@@ -82,20 +83,21 @@ export function Reaches({
                 {!frozen && (
                   <span className="actions">
                     <Button
-                      writes
-                      aria-label={t.common.editThis(reach.value)}
-                      locked={locked}
-                      onClick={() => setOpen({ channel, reach })}
-                    >
-                      {t.common.edit}
-                    </Button>
-                    <Button
                       aria-label={t.common.removeThis(reach.value)}
                       locked={locked}
                       onClick={() => setOpen({ channel, reach, removing: true })}
                     >
                       {t.common.remove}
                     </Button>
+                    {/* Its name already writes or calls. */}
+                    <Opener
+                      writes
+                      aria-label={t.common.editThis(reach.value)}
+                      locked={locked}
+                      onOpen={() => setOpen({ channel, reach })}
+                    >
+                      <Icon name="right" />
+                    </Opener>
                   </span>
                 )}
               </li>

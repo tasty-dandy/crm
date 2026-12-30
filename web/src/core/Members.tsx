@@ -16,6 +16,7 @@ import {
   ErrorNote,
   LoadFailure,
   Loading,
+  Opener,
   Radios,
   Select,
   TextInput,
@@ -83,17 +84,16 @@ function People({
       <p className="muted">{texts.intro(tenant.name)}</p>
       <ul className="stack tight">
         {active.map((member) => (
-          <li key={member.id} className="card row apart">
-            <Identity member={member} details={`${member.email} · ${roleOf(member)}`} />
+          <li key={member.id} className="card row apart opens">
+            <Identity
+              member={member}
+              details={`${member.email} · ${roleOf(member)}`}
+              onOpen={member.id === user.id ? undefined : () => setChanging(member)}
+            />
             {member.id === user.id ? (
               <span className="muted">{texts.you}</span>
             ) : (
-              <Button
-                aria-label={t.common.editThis(member.name)}
-                onClick={() => setChanging(member)}
-              >
-                {t.common.edit}
-              </Button>
+              <Icon name="right" />
             )}
           </li>
         ))}
@@ -155,12 +155,22 @@ function People({
   );
 }
 
-function Identity({ member, details }: { member: Member; details: string }) {
+function Identity({
+  member,
+  details,
+  onOpen,
+}: {
+  member: Member;
+  details: string;
+  onOpen?: (() => void) | undefined;
+}) {
   return (
     <span className="identity row">
       <Avatar name={member.name} size="medium" />
       <span className="lines grow">
-        <strong>{member.name}</strong>
+        <strong>
+          {onOpen ? <Opener onOpen={onOpen}>{member.name}</Opener> : member.name}
+        </strong>
         <span className="muted">{details}</span>
       </span>
     </span>

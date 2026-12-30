@@ -219,7 +219,7 @@ function EventRow({ event }: { event: JournalEvent }) {
   const name = eventName(event);
   return (
     <li>
-      <div className="event">
+      <div className="event opens">
         <time dateTime={event.occurred_at}>{timeOf(event.occurred_at)}</time>
         <IconTile icon={look.icon} color={look.color} />
         <div className="lines">
@@ -239,7 +239,7 @@ function EventRow({ event }: { event: JournalEvent }) {
         </div>
         <button
           type="button"
-          className="button square"
+          className="button square opener"
           aria-label={t.journal.open(name)}
           aria-expanded={open}
           aria-controls={details}

@@ -30,7 +30,11 @@ test("connecting a server of databases", async ({ page }) => {
   await expect(servers.first()).toContainText("Espace à régler");
 
   // The server of the CRM only needs its room.
-  await page.getByRole("link", { name: "Modifier CRM" }).click();
+  // Anywhere on its line opens it.
+  const box = (await servers.first().boundingBox())!;
+  await servers.first().click({ position: { x: box.width / 3, y: box.height - 6 } });
+  await expect(page.getByRole("heading", { name: "CRM", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Modifier" }).click();
   await expect(page.getByLabel("Adresse du serveur")).toHaveCount(0);
   await page.getByLabel("Espace disque pour le CRM, en Go").fill("beaucoup");
   await page.getByRole("button", { name: "Enregistrer" }).click();
@@ -75,7 +79,7 @@ test("connecting a server of databases", async ({ page }) => {
   await expect(servers.last()).toContainText("Joignable");
 
   // Its password is not shown again, nor needed for another name.
-  await page.getByRole("link", { name: "Voir les bases de Serveur Nantes" }).click();
+  await page.getByRole("link", { name: "Serveur Nantes" }).click();
   await expect(page.getByRole("heading", { name: "Aucune base" })).toBeVisible();
   await page.getByRole("link", { name: "Modifier" }).click();
   await expect(page.getByLabel("Mot de passe", { exact: true })).toHaveValue("");

@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
 import type { DatabaseServer } from "../api/types/DatabaseServer.ts";
 import { t } from "../i18n/index.ts";
-import { LinkButton, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
+import { LinkButton, LoadFailure, Loading, Opener, usePageTitle } from "../ui/controls.tsx";
 import { moment, size } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { IconTile } from "../ui/tiles.tsx";
@@ -28,7 +27,7 @@ export function Servers() {
       {servers.data ? (
         <ul className="stack tight">
           {servers.data.map((server) => (
-            <li key={server.id} className="card server">
+            <li key={server.id} className="card server opens">
               <Summary server={server} />
             </li>
           ))}
@@ -43,11 +42,12 @@ export function Servers() {
 }
 
 function Summary({ server }: { server: DatabaseServer }) {
-  const page = `${SERVERS_PAGE}/${server.id}`;
   return (
     <>
       <div className="lines">
-        <h2>{server.name}</h2>
+        <h2>
+          <Opener to={`${SERVERS_PAGE}/${server.id}`}>{server.name}</Opener>
+        </h2>
         <span className="muted">{server.host ?? t.servers.main}</span>
       </div>
       <div className="stack tight">
@@ -62,16 +62,9 @@ function Summary({ server }: { server: DatabaseServer }) {
           )}
         </span>
       </div>
-      <div className="lines">
+      <div className="row">
         <Reachable server={server} />
-        {server.space_gb === null ? (
-          <Link to={`${page}/modifier`} aria-label={t.common.editThis(server.name)}>
-            {t.common.edit}
-          </Link>
-        ) : null}
-        <Link to={page} aria-label={t.servers.seeOf(server.name)}>
-          {t.servers.see}
-        </Link>
+        <Icon name="right" />
       </div>
     </>
   );
