@@ -12,16 +12,18 @@ import {
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { GuardFilter } from "../guards/GuardFilter.tsx";
-import type { RecordKind } from "./kind.ts";
+import { type RecordKind, titleOf } from "./kind.ts";
 import { RecordLockNote, useRecordLock } from "./lock.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { OFF_RULE } from "../schemas/offRule.ts";
 import { useRecords } from "./queries.ts";
 import { SearchBox } from "./SearchBox.tsx";
 import { t } from "../../i18n/index.ts";
-import { named, tableName } from "../../i18n/names.ts";
+import { named } from "../../i18n/names.ts";
 
 const PAGE = 25;
+/** In the address. */
+const SORT = "tri";
 
 interface Props<Item> {
   kind: RecordKind<string>;
@@ -35,6 +37,10 @@ interface Props<Item> {
   columns: string[];
   /** The cells of a line, the first one being its heading, with what it opens. */
   row: (item: Item) => ReactNode;
+  /** The ways to sort them: a column, after a « - » for the last ones first. The first is the usual one. */
+  sorts?: { value: string; label: string }[];
+  /** There can be more columns than the page has room for. */
+  wide?: boolean;
   texts: {
     search: string;
     create: string;
@@ -57,6 +63,8 @@ export function RecordList<Item extends { id: string }>({
   controls,
   columns,
   row,
+  sorts = [],
+  wide = false,
   texts,
 }: Props<Item>) {
   const { path } = useTenant();
@@ -64,13 +72,19 @@ export function RecordList<Item extends { id: string }>({
   const names = { recherche: "search", [OFF_RULE]: "off_rule", guard: "guard", ...filters };
   const archived = params.has("archives");
   const page = Math.max(1, Math.trunc(Number(params.get("page"))) || 1);
-  usePageTitle(archived ? texts.archived : tableName(kind.name));
+  usePageTitle(archived ? texts.archived : titleOf(kind));
 
   const query = new URLSearchParams({ limit: `${PAGE}`, offset: `${(page - 1) * PAGE}` });
   const value = (name: string) => params.get(name) ?? "";
   const asked = Object.entries(names).filter(([name]) => value(name));
   for (const [name, server] of asked) query.set(server, value(name));
   if (archived) query.set("archived", "true");
+  const [usual] = sorts;
+  const sort = sorts.find((one) => one.value === value(SORT)) ?? usual;
+  if (sort && sort !== usual) {
+    query.set("sort", sort.value.replace(/^-/, ""));
+    if (sort.value.startsWith("-")) query.set("descending", "true");
+  }
   const records = useRecords<{ items: Item[]; total: number }>(kind, query.toString());
   const locked = useRecordLock(kind);
 
@@ -96,7 +110,7 @@ export function RecordList<Item extends { id: string }>({
     <div className="row apart">
       <div className="page-title">
         <IconTile icon={kind.icon} color={kind.color} size="large" />
-        <h1>{archived ? texts.archived : tableName(kind.name)}</h1>
+        <h1>{archived ? texts.archived : titleOf(kind)}</h1>
       </div>
       {!archived && (
         <LinkButton writes primary to={path(`${kind.path}/nouveau`)} locked={locked}>
@@ -147,6 +161,19 @@ export function RecordList<Item extends { id: string }>({
           onChange={(value) => set("recherche", value, true)}
         />
         {controls?.({ value, set })}
+        {sort && (
+          <select
+            aria-label={t.records.sort}
+            value={sort.value}
+            onChange={({ target }) => set(SORT, target.value === usual!.value ? "" : target.value)}
+          >
+            {sorts.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
         {value(OFF_RULE) && (
           <OffRule field={value(OFF_RULE)} onClear={() => set(OFF_RULE, "")} />
         )}
@@ -169,7 +196,11 @@ export function RecordList<Item extends { id: string }>({
           </Button>
         </div>
       ) : (
-        <div className={`card table-card ${records.isPlaceholderData ? "stale" : ""}`}>
+        <div
+          className={`card table-card${wide ? " scroll" : ""}${records.isPlaceholderData ? " stale" : ""}`}
+          // Goes through its columns with the arrows of the keyboard.
+          {...(wide && { role: "region", "aria-label": titleOf(kind), tabIndex: 0 })}
+        >
           <table>
             <thead>
               <tr>

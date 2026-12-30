@@ -83,7 +83,7 @@ const known: Known = {
       key: "accounts.industries",
       labels: { fr: "Secteurs" },
       tree: true,
-      own: false,
+      own: false, module: null,
       former: [],
       values: [
         { id: "1", key: "trade", labels: { fr: "Commerce" }, parent_id: null, position: 0, archived_at: null },

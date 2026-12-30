@@ -36,3 +36,16 @@ export function wayBetween<Module extends Needing>(
 /** Those that need this one. */
 export const neededBy = <Module extends Needing>(modules: Module[], key: string) =>
   modules.filter(({ needs }) => needs.includes(key));
+
+/** The program itself, for the modules of the tenants. */
+const BASE = "base";
+
+/** The lists that the fields of a module can have: its own, and those of the modules that it needs. */
+export function listsFor<List extends { module: string | null }>(
+  lists: List[],
+  modules: Needing[],
+  module: string,
+): List[] {
+  const needs = modules.find(({ key }) => key === module)?.needs ?? [];
+  return lists.filter((list) => [module, ...needs].includes(list.module ?? BASE));
+}

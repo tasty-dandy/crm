@@ -122,7 +122,7 @@ export function LinkGrid({ link }: { link: StructureLink }) {
       }}
       footer={
         <>
-          {relation && extendable && <AddFieldButton table={relation} locked={Boolean(lock)} />}
+          {relation && extendable && <AddFieldButton table={relation} />}
           <Button onClick={() => open({ kind: "table", table: to.key })}>
             {t.objects.open(ownName(to.names))}
           </Button>

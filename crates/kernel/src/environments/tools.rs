@@ -276,6 +276,7 @@ fn transformation(table: &CopiedTable) -> Value {
 fn transformer(mask: &Mask) -> Value {
     let (name, parameters) = match mask {
         Mask::Empty(column) => ("SetNull", json!({ "column": column })),
+        Mask::Text(column) => ("RandomSentence", json!({ "column": column })),
         Mask::Person {
             first_name,
             last_name,

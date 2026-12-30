@@ -37,8 +37,9 @@ async fn objects(
     ctx: Context,
 ) -> Result<Json<Vec<TargetView>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let tables = &crm_schemas::tables(&mut tx, tables).await?;
     let properties = crm_schemas::fields_by_target(&mut tx).await?;
-    let records = tx.records();
+    let records = tx.records().await?;
     let view = |target| {
         let sources = source::all(&records, tables, &properties, &target);
         TargetView::new(target, sources)
@@ -65,6 +66,7 @@ async fn available(
     Query(NewRow { target, parent }): Query<NewRow>,
 ) -> Result<Json<Vec<AvailablePreset>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let tables = &crm_schemas::tables(&mut tx, tables).await?;
     Ok(Json(
         store::available(&mut tx, &ctx, tables, target.as_deref(), parent).await?,
     ))
@@ -77,6 +79,7 @@ async fn create(
     Json(input): Json<PresetInput>,
 ) -> Result<(StatusCode, Json<PresetDetail>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    let tables = &crm_schemas::tables(&mut tx, tables).await?;
     let id = store::create(&mut tx, tables, input).await?;
     let detail = store::get(&mut tx, id).await?;
     tx.commit().await?;
@@ -91,6 +94,7 @@ async fn update(
     Json(input): Json<PresetUpdate>,
 ) -> Result<Json<PresetDetail>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    let tables = &crm_schemas::tables(&mut tx, tables).await?;
     store::update(&mut tx, tables, id, input).await?;
     let detail = store::get(&mut tx, id).await?;
     tx.commit().await?;

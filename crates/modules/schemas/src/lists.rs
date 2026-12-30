@@ -159,6 +159,9 @@ pub struct ListView {
     tree: bool,
     /// The tenant made it.
     own: bool,
+    /// Key of the module of the tenant that it was made in. The others are those
+    /// of the base module.
+    module: Option<String>,
     /// Those of a same parent are in order.
     values: Vec<ListValue>,
     /// Those deleted since, for the history.
@@ -652,8 +655,10 @@ async fn check_labels(
 /// and the history those of the values that are gone.
 async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ListView>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    let lists: Vec<(String, Jsonb<Labels>, bool, bool)> = sqlx::query_as(
-        "SELECT key, labels, tree, module IS NULL FROM schemas.lists ORDER BY module, key",
+    type Declared = (String, Jsonb<Labels>, bool, bool, Option<String>);
+    let lists: Vec<Declared> = sqlx::query_as(
+        "SELECT key, labels, tree, module IS NULL, own_module
+         FROM schemas.lists ORDER BY module, key",
     )
     .fetch_all(tx.conn())
     .await?;
@@ -689,13 +694,14 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ListView>>> 
     }
     let lists = lists
         .into_iter()
-        .map(|(key, Jsonb(labels), tree, own)| ListView {
+        .map(|(key, Jsonb(labels), tree, own, module)| ListView {
             values: values.remove(&key).unwrap_or_default(),
             former: former.remove(&key).unwrap_or_default(),
             key,
             labels,
             tree,
             own,
+            module,
         });
     Ok(Json(lists.collect()))
 }
@@ -729,8 +735,9 @@ async fn check_list_labels(
     }
 }
 
-/// Makes a list for a property. Returns its key.
-pub async fn create(tx: &mut TenantTx, input: ListInput) -> Result<String> {
+/// Makes a list for a property, in the module of the tenant that has it if there
+/// is one. Returns its key.
+pub async fn create(tx: &mut TenantTx, input: ListInput, module: Option<&str>) -> Result<String> {
     let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("new_list.labels", language)?;
     check_list_labels(tx, &labels, None, "new_list.labels").await?;
@@ -750,14 +757,15 @@ pub async fn create(tx: &mut TenantTx, input: ListInput) -> Result<String> {
     }
     let id = Uuid::now_v7();
     let key = sqlx::query_scalar(
-        "INSERT INTO schemas.lists (id, key, labels, tree)
-         VALUES ($1, COALESCE($2, schemas.new_list_key($3)), $4, $5) RETURNING key",
+        "INSERT INTO schemas.lists (id, key, labels, tree, own_module)
+         VALUES ($1, COALESCE($2, schemas.new_list_key($3)), $4, $5, $6) RETURNING key",
     )
     .bind(id)
     .bind(&input.key)
     .bind(labels.get(language))
     .bind(Jsonb(&labels))
     .bind(input.tree)
+    .bind(module)
     .fetch_one(tx.conn())
     .await?;
     events::record(tx, objects::LIST_CREATED, id).await?;

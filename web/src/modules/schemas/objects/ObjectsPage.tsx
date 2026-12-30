@@ -17,7 +17,6 @@ import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { Diagram, type Selection } from "../../../diagram/index.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
-import { capital } from "../../../i18n/words.ts";
 import {
   Button,
   Dialog,
@@ -28,10 +27,11 @@ import {
 } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
-import { useLists, useNorms, useOwnModules, useSchemas, useUsedFields } from "../queries.ts";
+import { ownTableName } from "../keys.ts";
+import { useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
-import { Layout, objectsOf, Side } from "./Layout.tsx";
+import { ItsObjects, Layout, objectsOf, Side } from "./Layout.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
 import { ModulePage, NewModulePage } from "./ModulePages.tsx";
 import { NewNormGrid, NormGrid } from "./NormGrid.tsx";
@@ -50,6 +50,7 @@ import {
   tableOf,
 } from "./model.ts";
 import { isOwn } from "./ownLists.ts";
+import { ObjectGrid } from "./ObjectGrid.tsx";
 import { NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
 import { useArrange, useLayouts, useStructure, useValues } from "./queries.ts";
 import { type Arrival, CurrentObject, useObject } from "./scope.ts";
@@ -203,7 +204,7 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
           />
         }
         path={pathname}
-        grid={(onShown) => <Details place={place} norms={norms} used={used} onShown={onShown} />}
+        grid={(onShown) => <Details modules={modules} place={place} norms={norms} used={used} onShown={onShown} />}
       >
         <div className="objects-diagram">
           <ErrorNote error={arrange.error} />
@@ -272,32 +273,21 @@ interface ChoicesProps {
 export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
   const { tenant, production, path, can } = useTenant();
   const { structure, main } = scope;
-  const objects = objectsOf(structure);
   const list = shown && isOwn(shown) ? shown.key : null;
+  /** Its lists: those that nothing says the module of are with the objects of the CRM. */
+  const ownModule = modules.some(({ key }) => key === main.block) ? main.block : null;
   const norm = place?.kind === "norm" ? place.norm : null;
   const newNorm = place?.kind === "newNorm";
   // A copy is one of the same company.
   const { name: company } = production ?? tenant;
   return (
     <Side structure={structure} modules={modules} module={main.block}>
-        <nav aria-label={t.objects.itsObjects}>
-          <h2>{t.objects.itsObjects}</h2>
-          <ul>
-            {objects
-              .filter(({ block }) => block === main.block)
-              .map(({ key, object, one }) => (
-                <li key={key}>
-                  <Link
-                    to={path(pathTo(object))}
-                    state={OPENING}
-                    aria-current={place && !list && !norm && !newNorm && object === main.object ? "true" : undefined}
-                  >
-                    {capital(ownName(one))}
-                  </Link>
-                </li>
-              ))}
-          </ul>
-        </nav>
+        <ItsObjects
+          structure={structure}
+          modules={modules}
+          module={main.block}
+          current={place && !list && !norm && !newNorm ? main.object : null}
+        />
         <ItsWidgets structure={structure} module={main.block} />
         <nav aria-label={`${t.guards.title}, ${t.presets.title}`} className="objects-lists">
           <ul>
@@ -311,7 +301,7 @@ export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
         </nav>
         <Made
           title={t.objects.ownLists(company)}
-          items={scope.ownLists.map(({ key, labels }) => ({
+          items={scope.ownLists.filter(({ module }) => module === ownModule).map(({ key, labels }) => ({
             key,
             name: named(labels),
             to: pathTo(objectOf(scope, key), { kind: "table", table: key }),
@@ -402,6 +392,7 @@ function Legend() {
 }
 
 interface DetailsProps {
+  modules: OwnModule[];
   place: Place;
   norms: Norm[];
   used: string[];
@@ -409,7 +400,7 @@ interface DetailsProps {
   onShown: () => void;
 }
 
-function Details({ place, norms, used, onShown }: DetailsProps) {
+function Details({ modules, place, norms, used, onShown }: DetailsProps) {
   const { scope } = useObject();
   useLayoutEffect(onShown, [onShown]);
   if (place.kind === "link") {
@@ -426,7 +417,7 @@ function Details({ place, norms, used, onShown }: DetailsProps) {
       return table.kind === "list" ? (
         <Values table={table} place={place} onShown={onShown} />
       ) : (
-        <TableGrid table={table} />
+        <OwnOr table={table} modules={modules} />
       );
     case "field": {
       const native = nativeFields(scope, table).find(({ field }) => field.key === place.field);
@@ -445,6 +436,17 @@ function Details({ place, norms, used, onShown }: DetailsProps) {
     case "newValue":
       return table.kind === "list" ? <Values table={table} place={place} onShown={onShown} /> : <UnknownPage />;
   }
+}
+
+/** An object can be named again when the tenant made it. */
+function OwnOr({ table, modules }: { table: StructureTable; modules: OwnModule[] }) {
+  const object = useOwnObjects().data?.find((one) => ownTableName(one) === table.key);
+  const module = modules.find(({ key }) => key === object?.module);
+  return object && module ? (
+    <ObjectGrid table={table} object={object} module={module} />
+  ) : (
+    <TableGrid table={table} />
+  );
 }
 
 /** A list, or one of its values. */

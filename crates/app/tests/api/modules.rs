@@ -10,14 +10,14 @@ use crate::common::{Client, as_tenant, db, inside};
 use crate::copies::{Company, ENVIRONMENTS, reason};
 use crate::updates::update_of;
 
-const MODULES: &str = "/schemas/modules";
+pub const MODULES: &str = "/schemas/modules";
 
-fn module(key: &str, name: &str, needs: &[&str]) -> Value {
+pub fn module(key: &str, name: &str, needs: &[&str]) -> Value {
     json!({ "key": key, "labels": { "fr": name }, "descriptions": {}, "needs": needs })
 }
 
 /// The same, once it exists.
-fn change(name: &str, needs: &[&str]) -> Value {
+pub fn change(name: &str, needs: &[&str]) -> Value {
     json!({ "labels": { "fr": name }, "descriptions": {}, "needs": needs })
 }
 
@@ -26,12 +26,12 @@ fn path(key: &str) -> String {
 }
 
 /// Code, field and reason of a refusal.
-fn why(answer: &(StatusCode, Value)) -> (u16, String, String) {
+pub fn why(answer: &(StatusCode, Value)) -> (u16, String, String) {
     let text = |name: &str| answer.1["error"][name].as_str().unwrap_or("-").to_owned();
     (answer.0.as_u16(), text("field"), text("reason"))
 }
 
-fn refusal(status: u16, field: &str, reason: &str) -> (u16, String, String) {
+pub fn refusal(status: u16, field: &str, reason: &str) -> (u16, String, String) {
     (status, field.to_owned(), reason.to_owned())
 }
 
@@ -43,7 +43,7 @@ async fn keys(client: &Client) -> Vec<String> {
 }
 
 /// Hugo, with a role that has these permissions there.
-async fn hugo(claire: &Client, permissions: Value) -> (Client, Value) {
+pub async fn hugo(claire: &Client, permissions: Value) -> (Client, Value) {
     let role = json!({ "name": "Métier", "permissions": permissions });
     let role = claire.ok("POST", "/roles", role).await;
     (join_as(claire, "hugo", &role["id"]).await, role)
@@ -308,7 +308,7 @@ async fn names_keys_and_needs_are_checked(pool: PgPool) {
 }
 
 /// The files of the last version, by path.
-async fn files(pool: &PgPool, norelia: &Company) -> Value {
+pub async fn files(pool: &PgPool, norelia: &Company) -> Value {
     let mut tx = as_tenant(pool, norelia.id).await;
     let files = "SELECT files FROM system.settings_version_files f
                  JOIN system.settings_versions v ON v.id = f.version_id

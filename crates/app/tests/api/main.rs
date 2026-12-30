@@ -29,6 +29,7 @@ mod linked_fields;
 mod lists;
 mod modules;
 mod norms;
+mod objects;
 mod oidc;
 mod presets;
 mod schemas;

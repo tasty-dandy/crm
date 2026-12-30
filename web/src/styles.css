@@ -1137,6 +1137,12 @@ table .button {
   min-width: 180px;
   overflow-wrap: anywhere;
 }
+/* As many columns as fields: long texts are cut short of a page. */
+.table-card.scroll td {
+  min-width: 120px;
+  max-width: 320px;
+  overflow-wrap: anywhere;
+}
 thead th {
   color: var(--muted);
   font-weight: 500;
@@ -1513,6 +1519,20 @@ dialog::backdrop {
   }
   .table-card tr > th {
     flex: 1 1 100%;
+  }
+  /* Without their column, some values need its name. */
+  .table-card.scroll td {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .table-card td[data-label]:empty {
+    display: none;
+  }
+  .table-card td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 13px;
   }
 }
 @media (max-width: 800px) {

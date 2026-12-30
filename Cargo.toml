@@ -15,6 +15,7 @@ crm-accounts = { path = "crates/modules/accounts" }
 crm-contacts = { path = "crates/modules/contacts" }
 crm-guards = { path = "crates/modules/guards" }
 crm-presets = { path = "crates/modules/presets" }
+crm-records = { path = "crates/modules/records" }
 crm-schemas = { path = "crates/modules/schemas" }
 crm-widgets = { path = "crates/modules/widgets" }
 anyhow = "1"

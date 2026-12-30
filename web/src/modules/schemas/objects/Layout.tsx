@@ -6,16 +6,19 @@ import {
   useEffect,
   useRef,
 } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
+import { capital } from "../../../i18n/words.ts";
 import { Select } from "../../../ui/controls.tsx";
 import { FoldButton, useFold } from "../../../ui/Fold.tsx";
+import { Icon } from "../../../ui/Icon.tsx";
 import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
-import { newModulePath, pathTo, pathToModule } from "./place.ts";
+import { NEW_OBJECT, newModulePath, pathTo, pathToModule, pathToNewObject } from "./place.ts";
+import type { Arrival } from "./scope.ts";
 import "./objects.css";
 
 /** What can be opened, something in the middle, and the grid if there is one. */
@@ -101,6 +104,56 @@ export function Side({
         show={t.objects.showChoices}
       />
     </div>
+  );
+}
+
+const OPENING: Arrival = { opening: true };
+
+/** The objects of a module, and what makes another one in those of the tenant. */
+export function ItsObjects({
+  structure,
+  modules,
+  module,
+  current,
+}: {
+  structure: Structure;
+  modules: OwnModule[];
+  module: string | null;
+  /** The one on the screen: the name of an object, or `NEW_OBJECT`. */
+  current: string | null;
+}) {
+  const { can, path } = useTenant();
+  const objects = objectsOf(structure).filter(({ block }) => block === module);
+  const own = module !== null && modules.some(({ key }) => key === module);
+  return (
+    <nav aria-label={t.objects.itsObjects}>
+      <h2>{t.objects.itsObjects}</h2>
+      {objects.length === 0 && <p className="muted">{t.modules.noObjectYet}</p>}
+      <ul>
+        {objects.map(({ key, object, one }) => (
+          <li key={key}>
+            <Link
+              to={path(pathTo(object))}
+              state={OPENING}
+              aria-current={object === current ? "true" : undefined}
+            >
+              {capital(ownName(one))}
+            </Link>
+          </li>
+        ))}
+        {own && can("schemas.create_modules") && (
+          <li>
+            <Link
+              className="objects-add"
+              to={path(pathToNewObject(module))}
+              aria-current={current === NEW_OBJECT ? "true" : undefined}
+            >
+              <Icon name="plus" size={16} /> {t.modules.newObject}
+            </Link>
+          </li>
+        )}
+      </ul>
+    </nav>
   );
 }
 

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTenant } from "../../core/tenant.ts";
 import type { Norm } from "../../api/types/Norm.ts";
+import type { OwnObject } from "../../api/types/OwnObject.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
@@ -53,6 +54,15 @@ export function useOwnModules() {
   return useQuery({
     queryKey: [tenant.id, "schemas", "modules"],
     queryFn: () => api<OwnModule[]>("GET", "/schemas/modules"),
+  });
+}
+
+/** The objects that the tenant made in its modules. */
+export function useOwnObjects() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "objects"],
+    queryFn: () => api<OwnObject[]>("GET", "/schemas/objects"),
   });
 }
 

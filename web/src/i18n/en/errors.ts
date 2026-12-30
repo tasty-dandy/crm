@@ -1,4 +1,5 @@
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
+import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText } from "../names.ts";
 import {
@@ -73,7 +74,10 @@ export const reasons: ReasonTexts = {
   list_changed: "The list changed in the meantime. Start again.",
   chain_too_long: ({ max }) => `Too many reactions in a row: ${number(max)} at most.`,
   missing_permission: ({ permission }) =>
-    `You do not have this permission: ${permissions[permission as keyof PermissionTexts] ?? permission}.`,
+    // Those about the objects of a company have no name here.
+    permission in permissions
+      ? `You do not have this permission: ${permissions[permission as keyof PermissionTexts]}.`
+      : failures.forbidden,
   invalid_tenant: "This company does not exist.",
   missing_tenant: "The company concerned must be given.",
   other_tenant_token: "This access is for another company.",
@@ -171,7 +175,7 @@ export const reasons: ReasonTexts = {
   repository_key_needed: "The address changed: enter the access key of this repository.",
   settings_locked: "Settings are locked here. They are changed in a copy.",
   only_in_copy: "This is changed in a test environment, then applied in production.",
-  records_locked: "The settings of this copy are being changed. Accounts and contacts are on hold.",
+  records_locked: "The settings of this copy are being changed. The records are on hold.",
   records_paused: "The settings are being updated. Entry will be back in a moment: what you typed stays here.",
   no_open_batch: "The settings of this copy are no longer being changed.",
   copy_behind: ({ version }) => `This copy does not have the latest settings (version ${version}). Take them first, from the page of the copy.`,
@@ -197,7 +201,10 @@ export const reasons: ReasonTexts = {
   key_format: "Key: a letter, then letters without accents, digits or underscores.",
   key_taken: ({ key }) => `The key “${key}” is already taken.`,
   column_exists: ({ name, table }) =>
-    `The field “${name}” already exists in the ${tableName(table)} table.`,
+    // Not the table of an object that the company made.
+    table in TABLES
+      ? `The field “${name}” already exists in the ${tableName(table)} table.`
+      : `The field “${name}” already exists.`,
   property_exists: ({ name, archived }) =>
     `The property “${name}” already exists.${archived ? " It is archived: restore it." : ""}`,
   property_used: "Some records use this property: archive it instead.",
@@ -260,6 +267,15 @@ export const reasons: ReasonTexts = {
     );
     return `“${named(by)}” still uses this module: ${things}. Remove that first.`;
   },
+  object_key_taken: ({ key, name }) =>
+    `The key “${key}” is already that of the object “${named(name)}”. Change the name in English.`,
+  object_key_reserved: ({ key }) =>
+    `The key “${key}” is reserved for the CRM. Change the name in English.`,
+  object_exists: ({ name }) => `An object is already called “${name}”: choose another name.`,
+  list_out_of_reach: ({ name, module }) =>
+    module === "base"
+      ? `The field “${named(name)}” uses a list of the base module: tick it in “Needs”.`
+      : `The field “${named(name)}” uses a list of another module, with the key “${module}”: tick it in “Needs”.`,
   needed_module_missing: ({ name, needed }) =>
     `“${named(name)}” needs a module that is missing, with the key “${needed}”. Add it too, or untick it in the test environment.`,
 

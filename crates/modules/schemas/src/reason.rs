@@ -110,6 +110,25 @@ pub enum Reason {
         by: Labels,
         uses: Vec<ModuleUse>,
     },
+    /// Another object of the module has this key.
+    ObjectKeyTaken {
+        key: String,
+        name: Labels,
+    },
+    /// Something else has a name made this way, or could.
+    ObjectKeyReserved {
+        key: String,
+    },
+    /// Another object of the module has this name.
+    ObjectExists {
+        name: String,
+    },
+    /// A field has a list of a module that its own does not need.
+    ListOutOfReach {
+        name: Labels,
+        /// Key of the module of the list.
+        module: String,
+    },
     /// The settings have a module without another that it needs.
     NeededModuleMissing {
         name: Labels,

@@ -5,13 +5,13 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Extension, Router};
 use crm_kernel::http::{Json, Path, Query};
-use crm_kernel::{Context, Db, Error, Permission, Result};
+use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
-use crate::{Table, WRITE, layouts, lists, modules, norms, store};
+use crate::{Table, WRITE, layouts, lists, modules, norms, own, own_routes, store};
 
 type Tables = Extension<&'static [Table]>;
 
@@ -25,6 +25,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .nest("/lists", lists::own_routes())
         .nest("/norms", norms::routes())
         .nest("/modules", modules::routes())
+        .merge(own_routes::routes())
         .nest("/layouts", layouts::routes())
         .route("/{id}", get(detail).put(rename))
         .route("/{id}/archive", post(archive))
@@ -40,8 +41,10 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .layer(Extension(tables))
 }
 
-fn find(tables: &'static [Table], target: &str) -> Result<&'static Table> {
-    let table = tables.iter().find(|table| table.target == target);
+/// The table with this name, among those of the program and of the tenant.
+async fn find(tx: &mut TenantTx, tables: &'static [Table], target: &str) -> Result<&'static Table> {
+    let tables = own::tables(tx, tables).await?;
+    let table = tables.into_iter().find(|table| table.target == target);
     table.ok_or(Error::NotFound)
 }
 
@@ -52,8 +55,8 @@ async fn ensure(
     ctx: Context,
     Path(target): Path<String>,
 ) -> Result<Json<Schema>> {
-    let table = find(tables, &target)?;
     let mut tx = db.begin(&ctx, WRITE).await?;
+    let table = find(&mut tx, tables, &target).await?;
     let schema = store::ensure(&mut tx, table).await?;
     tx.commit().await?;
     Ok(Json(schema))
@@ -67,8 +70,9 @@ async fn counts(
     ctx: Context,
     Path(target): Path<String>,
 ) -> Result<Json<HashMap<Uuid, i64>>> {
-    let table = find(tables, &target)?;
-    let mut tx = db.begin(&ctx, table.read).await?;
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let table = find(&mut tx, tables, &target).await?;
+    ctx.require(table.read)?;
     Ok(Json(store::counts(&mut tx, table).await?))
 }
 
@@ -88,10 +92,10 @@ async fn off_rule(
     ctx: Context,
     Path((target, field)): Path<(String, Uuid)>,
 ) -> Result<Json<OffRule>> {
-    let table = find(tables, &target)?;
-    let mut tx = db.begin(&ctx, table.read).await?;
-    let table = std::slice::from_ref(table);
-    let (found, partial) = store::off_rule(&mut tx, table, field, false).await?;
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let table = find(&mut tx, tables, &target).await?;
+    ctx.require(table.read)?;
+    let (found, partial) = store::off_rule(&mut tx, &[table], field, false).await?;
     let count = found.len();
     Ok(Json(OffRule { count, partial }))
 }
@@ -104,7 +108,8 @@ async fn used_fields(
     ctx: Context,
 ) -> Result<Json<Vec<Uuid>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    Ok(Json(store::used_fields(&mut tx, tables, None).await?))
+    let tables = own::tables(&mut tx, tables).await?;
+    Ok(Json(store::used_fields(&mut tx, &tables, None).await?))
 }
 
 #[derive(Deserialize)]
@@ -197,7 +202,8 @@ async fn add_field(
     Json(input): Json<FieldInput>,
 ) -> Result<(StatusCode, Json<Field>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let field = store::add_field(&mut tx, tables, id, input).await?;
+    let tables = own::tables(&mut tx, tables).await?;
+    let field = store::add_field(&mut tx, &tables, id, input).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(field)))
 }
@@ -209,7 +215,8 @@ async fn delete_field(
     Path((id, field_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    store::delete_field(&mut tx, tables, id, field_id).await?;
+    let tables = own::tables(&mut tx, tables).await?;
+    store::delete_field(&mut tx, &tables, id, field_id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -222,7 +229,8 @@ async fn update_field(
     Json(input): Json<FieldUpdate>,
 ) -> Result<Json<Field>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let field = store::update_field(&mut tx, tables, id, field_id, input).await?;
+    let tables = own::tables(&mut tx, tables).await?;
+    let field = store::update_field(&mut tx, &tables, id, field_id, input).await?;
     tx.commit().await?;
     Ok(Json(field))
 }

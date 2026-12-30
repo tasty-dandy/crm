@@ -1,6 +1,6 @@
 //! What the settings of a tenant are, and how to go from some to others.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -10,6 +10,10 @@ use super::profiles::{self, PROFILES, ROLES, TEAMS};
 use crate::events::ObjectType;
 use crate::structure::{Block, Structure};
 use crate::{Module, Permission, Result, TenantTx, auth, migrate};
+
+/// Among all the settings, the ids of the rows of a table that belong to a module
+/// of the tenant, each with the key of this one.
+pub type InModules = fn(&SettingsState) -> HashMap<String, String>;
 
 /// A table of settings, in the database of each tenant.
 #[derive(Clone, Copy, Debug)]
@@ -21,9 +25,10 @@ pub struct SettingsTable {
     rows: Option<&'static str>,
     /// For the values of lists: no module may have added any.
     pub(super) lists: bool,
-    /// The column with the key of the module that a row belongs to, if tenants
-    /// make modules with it.
-    pub(super) module: Option<&'static str>,
+    /// Tells the module that its rows belong to, if tenants make modules with it.
+    pub(super) module: Option<InModules>,
+    /// Every row belongs to one.
+    pub(super) only_modules: bool,
 }
 
 impl SettingsTable {
@@ -35,14 +40,23 @@ impl SettingsTable {
             rows: None,
             lists: false,
             module: None,
+            only_modules: false,
         }
     }
 
-    /// `column` has the key of the module of the tenant that a row belongs to,
-    /// or nothing. All that makes a module is in a folder of its own in the git
-    /// repository: it could be taken elsewhere one day.
-    pub const fn in_modules(mut self, column: &'static str) -> Self {
-        self.module = Some(column);
+    /// Every row belongs to a module of the tenant, that `module` tells. All that
+    /// makes a module is in a folder of its own in the git repository: it
+    /// could be taken elsewhere one day.
+    pub const fn in_modules(self, module: InModules) -> Self {
+        Self {
+            only_modules: true,
+            ..self.also_in_modules(module)
+        }
+    }
+
+    /// The same for some rows only: `module` leaves out the others.
+    pub const fn also_in_modules(mut self, module: InModules) -> Self {
+        self.module = Some(module);
         self
     }
 
@@ -62,6 +76,7 @@ impl SettingsTable {
             rows: None,
             lists: true,
             module: None,
+            only_modules: false,
         }
     }
 
@@ -82,6 +97,7 @@ const KERNEL: [SettingsTable; 4] = [
         rows: None,
         lists: false,
         module: None,
+        only_modules: false,
     },
     SettingsTable::new(ROLES),
     SettingsTable::new(TEAMS),

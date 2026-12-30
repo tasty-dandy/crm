@@ -16,6 +16,7 @@ pub mod http;
 mod migrate;
 mod module;
 mod outside;
+mod own;
 mod reason;
 pub mod records;
 pub mod screens;
@@ -36,6 +37,7 @@ pub use environments::{
 pub use error::{Error, Result};
 pub use migrate::Migration;
 pub use module::{Module, Registry, RegistryError};
+pub use own::{OwnObject, PREFIX as OWN_PREFIX};
 pub use reason::Reason;
 pub use secrets::{InvalidSecretKey, SecretKey};
 pub use upgrades::{TenantUpgrade, tenant_upgrades, upgrade_tenants};

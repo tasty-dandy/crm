@@ -8,7 +8,7 @@ import {
 import type { Event } from "../../api/types/Event.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
-import type { AnyRecord, RecordKind } from "./kind.ts";
+import { type AnyRecord, apiOf, type RecordKind } from "./kind.ts";
 
 type Kind = RecordKind<string>;
 
@@ -20,7 +20,7 @@ export function useRecords<Page>(kind: Kind, query: string, enabled = true) {
   const { tenant, api } = useTenant();
   return useQuery({
     queryKey: [tenant.id, kind.name, "list", query],
-    queryFn: () => api<Page>("GET", `/${kind.name}?${query}`),
+    queryFn: () => api<Page>("GET", `${apiOf(kind)}?${query}`),
     placeholderData: keepPreviousData,
     enabled,
   });
@@ -37,7 +37,7 @@ export function recordQuery<Detail>(
   const query = at ? `?${new URLSearchParams({ at })}` : "";
   return queryOptions({
     queryKey: [tenant.id, kind.name, id, "at", at],
-    queryFn: () => api<Detail>("GET", `/${kind.name}/${id}${query}`),
+    queryFn: () => api<Detail>("GET", `${apiOf(kind)}/${id}${query}`),
   });
 }
 
@@ -59,7 +59,7 @@ export function useHistory(kind: Kind, id: string) {
     queryFn: ({ pageParam }) => {
       const query = new URLSearchParams({ limit: String(HISTORY_PAGE) });
       if (pageParam !== null) query.set("before", String(pageParam));
-      return api<Event[]>("GET", `/${kind.name}/${id}/history?${query}`);
+      return api<Event[]>("GET", `${apiOf(kind)}/${id}/history?${query}`);
     },
     initialPageParam: null as number | null,
     getNextPageParam: (page) => (page.length === HISTORY_PAGE ? page.at(-1)!.id : null),
@@ -100,7 +100,7 @@ export function useSave<Input>(
   return useRecordChange(
     kind,
     ({ version, input }: { version: number; input: Input }) =>
-      api("PUT", `/${kind.name}/${id}`, { version, [kind.one]: input }),
+      api("PUT", `${apiOf(kind)}/${id}`, { version, [kind.made?.body ?? kind.one]: input }),
     onDone,
     onSaved,
   );
@@ -109,6 +109,6 @@ export function useSave<Input>(
 export function useArchive(kind: Kind, id: string) {
   const { api } = useTenant();
   return useRecordChange(kind, (archived: boolean) =>
-    api("POST", `/${kind.name}/${id}/${archived ? "archive" : "restore"}`),
+    api("POST", `${apiOf(kind)}/${id}/${archived ? "archive" : "restore"}`),
   );
 }

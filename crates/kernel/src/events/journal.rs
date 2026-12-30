@@ -246,7 +246,7 @@ pub(super) async fn detail(
         }
     }
     let operation_id = row.operation_id;
-    let changes = match known.catalogue.object(&row.object_type) {
+    let changes = match journal.catalogue.object(&row.object_type) {
         Some(object) => journal.fields(object, &row, &changes).await?,
         None => Vec::new(),
     };
@@ -359,7 +359,8 @@ pub(super) async fn example(
 ) -> Result<Json<Option<EventExample>>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     // The others are never given to anything.
-    if !known.catalogue.event_names().contains(&event.as_str()) {
+    let catalogue = known.catalogue.of(&mut tx).await?;
+    if !catalogue.event_names().contains(&event.as_str()) {
         return Err(Error::NotFound);
     }
     let last: Option<i64> =
@@ -370,7 +371,7 @@ pub(super) async fn example(
     let Some(last) = last else {
         return Ok(Json(None));
     };
-    let last = occurrence::read(&mut tx, &known.catalogue, last).await?;
+    let last = occurrence::read(&mut tx, &catalogue, last).await?;
     Ok(Json(Some(EventExample {
         id: last.id,
         occurred_at: last.occurred_at,
@@ -443,18 +444,20 @@ fn select(
     query
 }
 
-struct Journal<'a> {
+struct Journal {
     company: TenantTx,
     system: SystemTx,
-    catalogue: &'a Catalogue,
+    /// With the types of record of the tenant.
+    catalogue: Catalogue,
 }
 
-impl<'a> Journal<'a> {
-    async fn open(db: &Db, ctx: &Context, catalogue: &'a Catalogue) -> Result<Self> {
+impl Journal {
+    async fn open(db: &Db, ctx: &Context, catalogue: &Catalogue) -> Result<Self> {
+        let mut company = db.begin(ctx, Permission::Admin).await?;
         Ok(Self {
-            company: db.begin(ctx, Permission::Admin).await?,
+            catalogue: catalogue.of(&mut company).await?,
+            company,
             system: db.begin_system(ctx, Permission::Admin).await?,
-            catalogue,
         })
     }
 

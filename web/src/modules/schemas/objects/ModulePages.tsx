@@ -1,12 +1,17 @@
 import { type ReactNode, useLayoutEffect } from "react";
-import { useLocation, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
+import { useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { t } from "../../../i18n/index.ts";
+import { ownName } from "../../../i18n/names.ts";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
-import { Layout, Side } from "./Layout.tsx";
+import { LinkButton } from "../../../ui/controls.tsx";
+import { ItsObjects, Layout, objectsOf, Side } from "./Layout.tsx";
 import { ModuleGrid, NewModuleGrid } from "./ModuleGrid.tsx";
+import { NewObjectGrid } from "./ObjectGrid.tsx";
+import { NEW_OBJECT, pathTo, pathToNewObject } from "./place.ts";
 
 interface Props {
   structure: Structure;
@@ -14,24 +19,24 @@ interface Props {
   modules: OwnModule[];
 }
 
-/** A module that the tenant made. It has nothing in it yet. */
+/** A module that the tenant made, or an object to make in it. */
 export function ModulePage(props: Props) {
-  const { "*": key } = useParams();
+  const [key, what, ...more] = useParams()["*"]!.split("/");
   const module = props.modules.find((one) => one.key === key);
-  if (!module) return <UnknownPage />;
+  if (!module || more.length > 0 || (what && what !== NEW_OBJECT)) return <UnknownPage />;
   return (
-    <Empty {...props} module={module.key}>
-      <ModuleGrid {...props} module={module} />
-    </Empty>
+    <InModule {...props} module={module.key} making={what === NEW_OBJECT}>
+      {what ? <NewObjectGrid module={module} /> : <ModuleGrid {...props} module={module} />}
+    </InModule>
   );
 }
 
 export function NewModulePage(props: Props) {
   if (useParams()["*"]) return <UnknownPage />;
   return (
-    <Empty {...props} module={null}>
+    <InModule {...props} module={null}>
       <NewModuleGrid {...props} />
-    </Empty>
+    </InModule>
   );
 }
 
@@ -40,21 +45,31 @@ function Shown({ onShown, children }: { onShown: () => void; children: ReactNode
   return children;
 }
 
-function Empty({
+function InModule({
   structure,
   modules,
   module,
+  making = false,
   children,
-}: Props & { module: string | null; children: ReactNode }) {
+}: Props & {
+  module: string | null;
+  /** An object is being made. */
+  making?: boolean;
+  children: ReactNode;
+}) {
   const { pathname } = useLocation();
+  const { can, path } = useTenant();
+  const objects = objectsOf(structure).filter(({ block }) => block === module);
   return (
     <Layout
       side={
         <Side structure={structure} modules={modules} module={module}>
-          <nav aria-label={t.objects.itsObjects}>
-            <h2>{t.objects.itsObjects}</h2>
-            <p className="muted">{t.modules.noObjectYet}</p>
-          </nav>
+          <ItsObjects
+            structure={structure}
+            modules={modules}
+            module={module}
+            current={making ? NEW_OBJECT : null}
+          />
           {module !== null && <ItsWidgets structure={structure} module={module} />}
         </Side>
       }
@@ -62,10 +77,25 @@ function Empty({
       grid={(onShown) => <Shown onShown={onShown}>{children}</Shown>}
     >
       <div className="objects-diagram objects-empty">
-        <p>
-          <strong>{t.modules.empty}</strong>
-        </p>
-        <p className="muted">{t.modules.emptyHelp}</p>
+        {objects.length > 0 ? (
+          <ul className="objects-made">
+            {objects.map(({ key, object, names }) => (
+              <li key={key}>
+                <Link to={path(pathTo(object))}>{ownName(names)}</Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            <p>
+              <strong>{t.modules.empty}</strong>
+            </p>
+            <p className="muted">{t.modules.emptyHelp}</p>
+          </>
+        )}
+        {module && !making && can("schemas.create_modules") && (
+          <LinkButton to={path(pathToNewObject(module))}>{t.modules.addObject}</LinkButton>
+        )}
       </div>
     </Layout>
   );

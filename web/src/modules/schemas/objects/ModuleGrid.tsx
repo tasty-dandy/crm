@@ -48,7 +48,7 @@ interface Props {
 }
 
 /** Why modules cannot be changed here, if they cannot, and what to do about it. */
-function useModuleLock(): { why: ReactNode; action: ReactNode } | null {
+export function useModuleLock(): { why: ReactNode; action: ReactNode } | null {
   const { tenant, production, can } = useTenant();
   if (!can("schemas.create_modules")) {
     return {
@@ -116,7 +116,11 @@ function needable({ structure, modules }: Props, module?: OwnModule): Needable[]
       return {
         key,
         name: named(labels),
-        detail: t.modules.noObjectYet,
+        detail:
+          objectsOf(structure)
+            .filter(({ block }) => block === key)
+            .map((table) => ownName(table.names))
+            .join(", ") || t.modules.noObjectYet,
         to: pathToModule(key),
         refused: way
           ? t.reasons.module_circle({ path: way.map((one) => one.labels) })

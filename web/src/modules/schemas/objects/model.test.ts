@@ -153,7 +153,7 @@ test("a field of a group is found, and its group highlighted", () => {
 });
 
 test("what is added to a link is drawn in the table that it starts from", () => {
-  const origins = { key: "origins", labels: { fr: "Origines" }, tree: false, own: true, values: [], former: [] };
+  const origins = { key: "origins", labels: { fr: "Origines" }, tree: false, own: true, module: null, values: [], former: [] };
   const since = field("since", "l");
   const origin: Field = { ...field("origin", "l"), type: "list", list: "origins" };
   const schemas = [...SCHEMAS, { ...schema("l", "contacts.links", [since, origin]), lists: [origins] }];
@@ -192,7 +192,7 @@ test("the list of an added field is in the diagram, linked to it", () => {
     key: "origins",
     labels: { fr: "Origines" },
     tree: false,
-    own: true,
+    own: true, module: null,
     values: [],
     former: [],
   };
@@ -202,7 +202,7 @@ test("the list of an added field is in the diagram, linked to it", () => {
     list,
     multiple,
   });
-  const lists = [origins, { ...origins, key: "accounts.address_types", own: false }];
+  const lists = [origins, { ...origins, key: "accounts.address_types", own: false, module: null }];
   const [own, nested] = SCHEMAS;
   const schemas = [
     { ...own!, lists, fields: [...own!.fields, chosen("origin", "s", "origins", false)] },
@@ -232,7 +232,7 @@ test("a list of the tenant is found whatever uses it", () => {
     key,
     labels: { fr: key },
     tree: false,
-    own,
+    own, module: null,
     values: [],
     former: [],
   });

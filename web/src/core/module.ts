@@ -23,7 +23,14 @@ export interface ScreenModule {
   useObjects?: () => Record<string, ObjectLook>;
   /** The widgets that it supplies to the screens of other blocks, by key on the server. */
   supplied?: Record<string, ComponentType<SuppliedProps>>;
+  /** What depends on the tenant, such as the objects that it made: it replaces what is above. */
+  useTenantPart?: () => TenantPart;
 }
+
+type TenantPart = Partial<Pick<ScreenModule, "menu" | "successor" | "objects" | "supplied">> & {
+  /** Not known yet. */
+  waiting?: boolean;
+};
 
 export interface ObjectLook {
   icon: IconName;
@@ -39,6 +46,8 @@ export interface ObjectLook {
 }
 
 export interface SuppliedProps {
+  /** The type of record shown, by its name on the server. */
+  object: string;
   /** The record shown. */
   id: string;
   name: string;
@@ -55,7 +64,13 @@ export interface MenuItem {
   permission?: string;
 }
 
-export const Modules = createContext<ScreenModule[]>([]);
+export const Modules = createContext<(ScreenModule & { waiting?: boolean })[]>([]);
+
+/** The modules, with what depends on the tenant. */
+export function useModules(modules: ScreenModule[]) {
+  // They never change while the program runs, so neither do the hooks.
+  return modules.map((module) => ({ ...module, ...module.useTenantPart?.() }));
+}
 
 /** The modules, to tell the values of any object. */
 export function useTellingModules(): ScreenModule[] {

@@ -68,7 +68,14 @@ impl Module for Widgets {
     }
 
     fn settings(&self) -> &'static [SettingsTable] {
-        const { &[SettingsTable::new(WIDGETS), SettingsTable::new(LAYOUTS)] }
+        const {
+            &[
+                SettingsTable::new(WIDGETS)
+                    .also_in_modules(|all| crm_schemas::rows_in_modules(all, WIDGETS, "object")),
+                SettingsTable::new(LAYOUTS)
+                    .also_in_modules(|all| crm_schemas::rows_in_modules(all, LAYOUTS, "screen")),
+            ]
+        }
     }
 
     fn uses<'a>(
