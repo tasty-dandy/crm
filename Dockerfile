@@ -12,7 +12,17 @@ COPY Cargo.toml Cargo.lock ./
 COPY .cargo .cargo
 COPY crates crates
 COPY --from=web /src/web/dist web/dist
-RUN cargo build --release --locked --bin crm
+# `quick`, bien plus rapide à compiler, pour l'image que dev se construit.
+ARG CARGO_PROFILE=release
+# Ces deux caches restent sur la machine qui construit : les dépendances n'y sont
+# compilées qu'une fois. cargo se fie aux dates, et un fichier revenu à un ancien
+# contenu garde ici son ancienne date : sans `touch`, le programme d'avant
+# resterait. Le programme est sorti du cache, qui n'est pas dans l'image.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target,sharing=locked \
+    find crates web/dist -type f -exec touch {} + \
+    && cargo build --profile $CARGO_PROFILE --locked --bin crm \
+    && cp target/$CARGO_PROFILE/crm /usr/local/bin/crm
 
 FROM debian:trixie-slim AS tools
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
@@ -33,7 +43,7 @@ ENV PATH=/usr/lib/postgresql/16/bin:/usr/lib/postgresql/17/bin:$PATH
 RUN pg_restore --version | grep --fixed-strings ' 16.' \
     && /usr/lib/postgresql/17/bin/pg_restore --version | grep --fixed-strings ' 17.'
 COPY --from=tools /usr/local/bin/supabase /usr/local/bin/greenmask /usr/local/bin/
-COPY --from=server /src/target/release/crm /usr/local/bin/crm
+COPY --from=server /usr/local/bin/crm /usr/local/bin/crm
 # Un volume neuf monté ici garde ce propriétaire.
 RUN install -d -o nobody -g nogroup -m 700 /var/lib/crm/backups
 USER nobody

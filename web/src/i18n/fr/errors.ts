@@ -345,5 +345,6 @@ export const reasons: ReasonTexts = {
   preset_exists: ({ name }) => `Le preset « ${name} » existe déjà pour cet objet.`,
   unknown_preset_object: "Cet objet ne peut pas avoir de preset.",
   unknown_preset: "Ce preset n'existe plus. Rechargez la page.",
+  unsuited_preset_source: "Cette source ne convient pas à ce champ.",
   several_default_presets: "Un seul preset par défaut pour chaque objet.",
 };

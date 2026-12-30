@@ -4,6 +4,7 @@ import type { Field } from "../../api/types/Field.ts";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { PresetDetail } from "../../api/types/PresetDetail.ts";
 import type { PresetField } from "../../api/types/PresetField.ts";
+import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { PresetInput } from "../../api/types/PresetInput.ts";
 import type { PresetObject } from "../../api/types/PresetObject.ts";
 import type { PresetUpdate } from "../../api/types/PresetUpdate.ts";
@@ -39,13 +40,13 @@ import { scopeOf } from "../schemas/objects/model.ts";
 import { Choices, useData } from "../schemas/objects/ObjectsPage.tsx";
 import { type DraftObject, draftsOf, valuesOf } from "../schemas/values.ts";
 import {
-  constants,
-  constantsIn,
   type Fillable,
   linesOf,
-  MODES,
   optionsOf,
+  partsOf,
   propertiesIn,
+  sourceName,
+  sourcesFor,
 } from "./fields.ts";
 import { useFillable, usePresetChange, usePresets } from "./queries.ts";
 import { propertyKey } from "./start.ts";
@@ -201,6 +202,8 @@ interface Draft {
   target: string;
   /** What it fills, in the order shown: `country`, `extended.headcount`. */
   filled: string[];
+  /** Where those that are copied come from. The others are constants. */
+  sources: Record<string, string>;
   fields: Record<string, string>;
   extended: DraftObject;
 }
@@ -224,8 +227,8 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
   const { objects, schemas } = fillable;
   const [draft, setDraft] = useState<Draft>(() => {
     const target = preset?.target ?? objects[0]!.target;
-    const fields = constantsIn(preset?.fields ?? {});
-    const extended = constantsIn(preset?.extended ?? {});
+    const { fields = {}, extended = {} } = preset ?? {};
+    const [own, added] = [partsOf(fields), partsOf(extended)];
     const columns = objects.find((one) => one.target === target)!.fields;
     const properties = propertiesIn(target, fillable).filter(({ key }) => key in extended);
     return {
@@ -235,10 +238,16 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
         ...columns.map(({ key }) => key).filter((key) => key in fields),
         ...properties.map(({ key }) => propertyKey(key)),
       ],
+      sources: {
+        ...own.sources,
+        ...Object.fromEntries(
+          Object.entries(added.sources).map(([key, source]) => [propertyKey(key), source]),
+        ),
+      },
       fields: Object.fromEntries(
-        Object.entries(fields).map(([key, value]) => [key, typedText(value!)]),
+        Object.entries(own.constants).map(([key, value]) => [key, typedText(value!)]),
       ),
-      extended: draftsOf(properties, extended, schemas),
+      extended: draftsOf(properties, added.constants, schemas),
     };
   });
   const [before] = useState(draft);
@@ -259,19 +268,24 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
         };
         return api<PresetDetail>("POST", "/presets", input);
       }
+      const fill = (key: string, value: JsonValue): PresetFill => {
+        const source = draft.sources[key];
+        return source ? { mode: "copy", source } : { mode: "constant", value };
+      };
       const columns = object.fields.filter(({ key }) => has(key));
       const added = properties.filter(({ key }) => has(propertyKey(key)));
       const typed = valuesOf(added, draft.extended, schemas);
       const update: PresetUpdate = {
         labels: draft.labels,
-        fields: constants(
-          Object.fromEntries(
-            columns.map((field) => [field.key, valueFor(field, draft.fields[field.key] ?? "")]),
-          ),
+        fields: Object.fromEntries(
+          columns.map((field) => [
+            field.key,
+            fill(field.key, valueFor(field, draft.fields[field.key] ?? "")),
+          ]),
         ),
         // The server tells which ones have no value.
-        extended: constants(
-          Object.fromEntries(added.map(({ key }) => [key, typed[key] ?? null])),
+        extended: Object.fromEntries(
+          added.map(({ key }) => [key, fill(propertyKey(key), typed[key] ?? null)]),
         ),
       };
       return api<PresetDetail>("PUT", `/presets/${preset.id}`, update);
@@ -285,7 +299,6 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
   );
   const form = useFocusOnRefusal(save.error);
   const { error } = save;
-  const pathOf = (key: string) => (key.startsWith("extended.") ? key : `fields.${key}`);
   const shownBelow =
     isAboutNames(error, tenant) || draft.filled.some((key) => problemOf(error, pathOf(key)));
   const submit = (event: FormEvent) => {
@@ -359,6 +372,9 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
   );
 }
 
+/** In the words of the server. */
+const pathOf = (key: string) => (key.startsWith("extended.") ? key : `fields.${key}`);
+
 /** Those that it fills, each with the way to, and the others to add. */
 function Fields({
   draft,
@@ -378,16 +394,29 @@ function Fields({
   error: unknown;
 }) {
   const texts = t.presets;
-  const { filled, fields, extended } = draft;
+  const { filled, sources, fields, extended } = draft;
   const all = [
     ...object.fields.map((column) => ({
       key: column.key,
       name: ownName(column.names),
+      from: sourcesFor(
+        object,
+        { kind: column.kind, list: column.list, multiple: false },
+        sources[column.key],
+      ),
       value: <ColumnValue {...{ column, fields, fillable, error, onChange }} />,
     })),
     ...properties.map((property) => ({
       key: propertyKey(property.key),
       name: named(property.labels),
+      from:
+        property.type === "object"
+          ? []
+          : sourcesFor(
+              object,
+              { kind: property.type, list: property.list, multiple: property.multiple },
+              sources[propertyKey(property.key)],
+            ),
       value: (
         <ExtendedInput
           // Its name is above.
@@ -412,6 +441,8 @@ function Fields({
       {filled.map((key) => {
         const field = all.find((one) => one.key === key);
         if (!field) return null;
+        const { [key]: source, ...others } = sources;
+        const modes: PresetFill["mode"][] = field.from.length ? ["constant", "copy"] : ["constant"];
         return (
           <fieldset key={key} className="preset-field" aria-label={field.name}>
             <div className="row apart">
@@ -426,11 +457,27 @@ function Fields({
             <div className="preset-fill">
               <Select
                 label={texts.mode}
-                value={MODES[0]!}
-                onChange={() => {}}
-                options={MODES.map((mode) => ({ value: mode, label: texts.modes[mode] }))}
+                value={source ? "copy" : "constant"}
+                onChange={(mode) =>
+                  onChange({
+                    sources: mode === "copy" ? { ...sources, [key]: field.from[0]!.key } : others,
+                  })
+                }
+                options={modes.map((mode) => ({ value: mode, label: texts.modes[mode] }))}
               />
-              {field.value}
+              {source ? (
+                <Select
+                  label={texts.source}
+                  value={source}
+                  onChange={(source) =>
+                    onChange({ sources: { ...sources, [key]: source } })
+                  }
+                  options={field.from.map((one) => ({ value: one.key, label: sourceName(one) }))}
+                  error={problemOf(error, pathOf(key))}
+                />
+              ) : (
+                field.value
+              )}
             </div>
           </fieldset>
         );

@@ -12,6 +12,8 @@ use serde::Serialize;
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::source::Source;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, rename = "PresetFieldKind")]
@@ -173,6 +175,8 @@ pub struct TargetView {
     one: Names,
     names: Names,
     fields: Vec<FieldView>,
+    /// What can be copied there.
+    sources: Vec<Source>,
 }
 
 #[derive(Serialize, TS)]
@@ -193,8 +197,9 @@ struct ChoiceView {
     names: Names,
 }
 
-impl From<Target> for TargetView {
-    fn from(Target { table, one, fields }: Target) -> Self {
+impl TargetView {
+    pub fn new(target: Target, sources: Vec<Source>) -> Self {
+        let Target { table, one, fields } = target;
         let choice = |&Choice { key, names }: &Choice| ChoiceView { key, names };
         let field = |field: Fillable| FieldView {
             key: field.key,
@@ -208,6 +213,7 @@ impl From<Target> for TargetView {
             one,
             names: table.names,
             fields: fields.into_iter().map(field).collect(),
+            sources,
         }
     }
 }

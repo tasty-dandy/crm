@@ -434,12 +434,13 @@ Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact
 | `POST /api/presets` | Créer : `target` (le nom de la table dans les schémas, comme `accounts.addresses`), `labels`, `fields` et `extended`. Ces deux-là peuvent être vides : on crée le preset, puis on ajoute ses champs. Demande le droit `presets.write`, comme les deux suivants |
 | `PUT /api/presets/{id}` | Modifier `labels`, `fields` et `extended`. L'objet ne change jamais |
 | `DELETE /api/presets/{id}` | Le supprimer. Les profils qui l'avaient ne l'ont plus |
-| `GET /api/presets/objects` | Ce qu'un preset peut remplir, par objet : les colonnes. Les champs de l'entreprise s'y ajoutent, lus dans les schémas |
+| `GET /api/presets/objects` | Ce qu'un preset peut remplir, par objet : les colonnes (`fields`) et ce qui peut y être copié (`sources`). Les champs de l'entreprise s'y ajoutent, lus dans les schémas |
 | `PUT /api/presets/profiles/{id}` | Les presets d'un profil : `[{ "preset_id": …, "is_default": true }]`. Remplace les précédents. Réservé aux administrateurs |
-| `GET /api/presets/available` | Ceux que la personne peut choisir, d'après son profil. Aucun pour un jeton d'API |
+| `GET /api/presets/available` | Ceux que la personne peut choisir, d'après son profil. `?target=accounts.addresses&parent={id}` : ceux de cet objet, avec ce qu'ils copient de la fiche à laquelle la nouvelle ligne appartiendra. Aucun pour un jeton d'API |
 
 - **Un preset remplit un formulaire, il n'impose rien.** Les modules ne connaissent pas les presets : ils vérifient ce qu'ils reçoivent comme d'habitude, et l'API n'en applique aucun.
-- **Chaque champ dit comment il se remplit** : `{ "country": { "mode": "constant", "value": "FR" } }`. Seul `constant` existe. Un mode de plus s'ajoute à `Fill` (`crates/modules/presets/src/model.rs`) et à `MODES` côté écran. `available` donne toujours des valeurs déjà calculées : les formulaires ne connaissent pas les modes.
+- **Chaque champ dit comment il se remplit** : `{ "country": { "mode": "constant", "value": "FR" } }`. Deux modes : `constant`, et `copy`, qui reprend une source : `{ "mode": "copy", "source": "company.country" }`. La source est lue à l'ouverture du formulaire : si le pays de référence change, le preset suit. Une source convient à un champ de même type (et de même liste). `available` donne toujours des valeurs déjà calculées : les formulaires ne connaissent pas les modes.
+- **Les sources** (`crates/modules/presets/src/source.rs`) : l'entreprise (`company.country`, `company.name`), la personne connectée (`user.name`, `user.email`, `user.team` : l'équipe de son profil), la fiche parente (`parent.fields.name`, `parent.extended.brand`) et celle au-dessus (`parent.parent.fields.name`, le groupe du compte). La fiche parente est l'`object` de la `Table`, celle au-dessus une `Relation` du module vers une seule fiche (`Way::Column`) : un nouvel objet n'a rien à ajouter, sauf donner `parent` à `WithPresets` dans son formulaire. Une fiche que la personne ne voit pas ne donne rien, ni une fiche parente créée en même temps.
 - **Ce qui se remplit** vient de ce que chaque module déclare de ses tables (`crates/modules/presets/src/fillable.rs`). Ni une personne, ni une autre fiche, ni un champ de type objet.
 - **Changer de preset garde ce qui est saisi** : seuls les champs restés à leur valeur de départ changent (`web/src/modules/presets/start.ts`). Un preset ne s'applique jamais à ce qui existe déjà.
 - **Ce qu'un preset utilise** (champ ajouté, valeur d'une liste) s'archive, mais ne se supprime pas. Une valeur archivée n'est plus proposée, et revient si on la restaure.
@@ -579,9 +580,13 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 | Réglages | `deploy/komodo/dev.toml` | `deploy/komodo/uat.toml` |
 | Port sur le serveur | 8530 | 8540 |
 
-Un push sur une de ces branches suffit : GitHub construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer. Les bases se mettent à jour toutes seules.
+Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seules.
+
+- **dev** : GitHub prévient Komodo, et le serveur construit l'image lui-même (`docker-compose.build.yml`), sans passer par GitHub Actions. La première fois prend quelques minutes, puis seul ce qui a changé est recompilé (profil `quick` de `Cargo.toml`). Si elle ne se construit pas, la version en place continue de tourner. Le code est livré sans attendre la CI : un test rouge se corrige après.
+- **uat** : GitHub Actions construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer.
 
 - **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change.
+- **Webhook de dev** : dans GitHub, Settings › Webhooks. Adresse `https://<Komodo>/listener/github/stack/crm-dev/deploy`, type `application/json`, secret : la valeur de la variable Komodo `CRM_WEBHOOK_SECRET`, événement « push » seulement.
 - **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le faire dès la mise en ligne : le premier visiteur devient l'administrateur.
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
 - **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.

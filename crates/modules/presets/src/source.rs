@@ -1,0 +1,335 @@
+//! Where a preset can copy a value from: the tenant, the person signed in, the record that a new row
+//! belongs to (its parent), and the one that this record belongs to in turn. All
+//! comes from what the modules declare: the owner of a linked table, then the
+//! relations that lead to a single record.
+//!
+//! A value is read when a form opens, and not when the preset is saved: the forms
+//! follow what the source has become.
+
+use std::collections::HashMap;
+
+use crm_kernel::culture::{Labels, Names};
+use crm_kernel::records::{RecordType, Way};
+use crm_kernel::{Context, Result, TenantTx, auth};
+use crm_schemas::{Field, FieldType, Table};
+use serde::Serialize;
+use serde_json::{Map, Value};
+use sqlx::AssertSqlSafe;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::fillable::{self, Fillable, Kind, Target};
+
+const COMPANY: Names = Names::new("Entreprise", "Company", "Empresa", "Unternehmen", "Azienda");
+const COUNTRY: Names = Names::new(
+    "Pays de référence",
+    "Reference country",
+    "País de referencia",
+    "Referenzland",
+    "Paese di riferimento",
+);
+const NAME: Names = Names::new("Nom", "Name", "Nombre", "Name", "Nome");
+const PERSON: Names = Names::new(
+    "Personne connectée",
+    "Signed-in person",
+    "Persona conectada",
+    "Angemeldete Person",
+    "Persona connessa",
+);
+const EMAIL: Names = Names::new("E-mail", "Email", "Correo electrónico", "E-Mail", "E-mail");
+const TEAM: Names = Names::new("Équipe", "Team", "Equipo", "Team", "Team");
+
+/// The custom properties of the tenant, by target.
+pub type Properties = HashMap<String, Vec<Field>>;
+
+/// What a field can hold.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct Slot {
+    pub kind: Kind,
+    /// Key of the list of its values.
+    pub list: Option<String>,
+    pub multiple: bool,
+}
+
+impl Slot {
+    /// `None` for a group: no single value to copy.
+    pub fn of_property(field: &Field) -> Option<Self> {
+        let kind = match field.field_type {
+            FieldType::Text => Kind::Text,
+            FieldType::Number => Kind::Number,
+            FieldType::Boolean => Kind::Boolean,
+            FieldType::Date => Kind::Date,
+            FieldType::List => Kind::List,
+            FieldType::Object => return None,
+        };
+        Some(Self {
+            kind,
+            list: field.list.clone(),
+            multiple: field.multiple,
+        })
+    }
+
+    pub fn of_column(field: &Fillable) -> Self {
+        Self::one(field.kind, field.list)
+    }
+
+    fn one(kind: Kind, list: Option<&str>) -> Self {
+        Self {
+            kind,
+            list: list.map(str::to_owned),
+            multiple: false,
+        }
+    }
+
+    /// Whether it can have what the other holds. The choices of the program only
+    /// mean something where they are.
+    pub fn takes(&self, other: &Self) -> bool {
+        self == other && self.kind != Kind::Choice
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum At {
+    CompanyCountry,
+    CompanyName,
+    PersonName,
+    PersonEmail,
+    PersonTeam,
+    /// In the parent, or in the record that this column of the parent leads to.
+    Record {
+        via: Option<&'static str>,
+        table: &'static Table,
+        custom: bool,
+    },
+}
+
+/// Something to copy into the rows of a table.
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(export, rename = "PresetSource")]
+pub struct Source {
+    /// `company.country`, `user.email`, `parent.fields.city`, `parent.extended.region`,
+    /// `parent.parent.fields.name`. Never changes: the presets keep it.
+    pub key: String,
+    /// Where it is, from the nearest: « Compte », then « Groupe ».
+    from: Vec<Labels>,
+    labels: Labels,
+    #[serde(flatten)]
+    pub slot: Slot,
+    /// No longer offered.
+    pub archived: bool,
+    #[serde(skip)]
+    at: At,
+    /// Its key where it is.
+    #[serde(skip)]
+    field: String,
+}
+
+impl Source {
+    /// Whether it is this custom property.
+    pub fn is_property(&self, target: &str, key: &str) -> bool {
+        matches!(self.at, At::Record { table, custom: true, .. } if table.target == target)
+            && self.field == key
+    }
+}
+
+fn fixed(key: &str, from: Names, labels: Names, kind: Kind, at: At) -> Source {
+    Source {
+        key: key.to_owned(),
+        from: vec![from.into()],
+        labels: labels.into(),
+        slot: Slot::one(kind, None),
+        archived: false,
+        at,
+        field: String::new(),
+    }
+}
+
+/// All that can be copied into the rows of this table.
+pub fn all(
+    records: &[RecordType],
+    tables: &'static [Table],
+    properties: &Properties,
+    target: &Target,
+) -> Vec<Source> {
+    let mut found = vec![
+        fixed(
+            "company.country",
+            COMPANY,
+            COUNTRY,
+            Kind::Country,
+            At::CompanyCountry,
+        ),
+        fixed("company.name", COMPANY, NAME, Kind::Text, At::CompanyName),
+        fixed("user.name", PERSON, NAME, Kind::Text, At::PersonName),
+        fixed("user.email", PERSON, EMAIL, Kind::Text, At::PersonEmail),
+        fixed("user.team", PERSON, TEAM, Kind::Text, At::PersonTeam),
+    ];
+    // A record that belongs to none has no parent.
+    if target.table.name == target.table.object {
+        return found;
+    }
+    let of_table = |table: &str| records.iter().find(|record| record.object.table == table);
+    let Some(parent) = of_table(target.table.object) else {
+        return found;
+    };
+    let mut add = |record: &RecordType, via: Option<(&str, &'static str)>, from: Vec<Labels>| {
+        let mut tables_of = tables.iter();
+        let Some(table) = tables_of.find(|table| table.name == record.object.table) else {
+            return;
+        };
+        let start = match via {
+            Some((relation, _)) => format!("parent.{relation}"),
+            None => "parent".to_owned(),
+        };
+        let at = |custom| At::Record {
+            via: via.map(|(_, column)| column),
+            table,
+            custom,
+        };
+        let columns = fillable::find(records, tables, table.target);
+        for field in columns.into_iter().flat_map(|target| target.fields) {
+            found.push(Source {
+                key: format!("{start}.fields.{}", field.key),
+                from: from.clone(),
+                labels: field.names.into(),
+                slot: Slot::of_column(&field),
+                archived: false,
+                at: at(false),
+                field: field.key.to_owned(),
+            });
+        }
+        for field in properties.get(table.target).into_iter().flatten() {
+            if let Some(slot) = Slot::of_property(field) {
+                found.push(Source {
+                    key: format!("{start}.extended.{}", field.key),
+                    from: from.clone(),
+                    labels: field.labels.clone(),
+                    slot,
+                    archived: field.archived_at.is_some(),
+                    at: at(true),
+                    field: field.key.clone(),
+                });
+            }
+        }
+    };
+    let one: Labels = parent.object.names.into();
+    add(parent, None, vec![one.clone()]);
+    for relation in parent.relations.iter().filter(|relation| !relation.many) {
+        let Way::Column(column) = relation.way else {
+            continue;
+        };
+        if let Some(record) = records.iter().find(|r| r.object.name == relation.to) {
+            let from = vec![one.clone(), relation.names.into()];
+            add(record, Some((relation.key, column)), from);
+        }
+    }
+    found
+}
+
+struct Row {
+    columns: Value,
+    extended: Map<String, Value>,
+}
+
+/// What the sources have now, for a new row of this parent. One that the person
+/// cannot see has nothing.
+pub struct Reader<'a> {
+    ctx: &'a Context,
+    company: auth::Identity,
+    /// `None` for an access token.
+    person: Option<auth::Person>,
+    parent: Option<Uuid>,
+    /// Those already read, by the column of the parent that leads there.
+    rows: HashMap<Option<&'static str>, Option<Row>>,
+}
+
+impl<'a> Reader<'a> {
+    pub async fn new(tx: &mut TenantTx, ctx: &'a Context, parent: Option<Uuid>) -> Result<Self> {
+        Ok(Self {
+            ctx,
+            company: auth::identity(tx).await?,
+            person: auth::person(tx, ctx).await?,
+            parent,
+            rows: HashMap::new(),
+        })
+    }
+
+    /// `parent`: the table of the parent.
+    pub async fn get(
+        &mut self,
+        tx: &mut TenantTx,
+        parent: &'static Table,
+        source: &Source,
+    ) -> Result<Option<Value>> {
+        let person = self.person.as_ref();
+        let text = |text: &String| Value::from(text.as_str());
+        let (via, table, custom) = match source.at {
+            At::CompanyCountry => return Ok(Some(self.company.country.as_str().into())),
+            At::CompanyName => return Ok(Some(self.company.name.as_str().into())),
+            At::PersonName => return Ok(person.map(|person| text(&person.name))),
+            At::PersonEmail => return Ok(person.map(|person| text(&person.email))),
+            At::PersonTeam => return Ok(person.and_then(|person| person.team.as_ref()).map(text)),
+            At::Record { via, table, custom } => (via, table, custom),
+        };
+        if !self.rows.contains_key(&None) {
+            let row = self.read(tx, parent, self.parent).await?;
+            self.rows.insert(None, row);
+        }
+        if let Some(column) = via
+            && !self.rows.contains_key(&via)
+        {
+            let row = self.rows[&None].as_ref();
+            let next = row.and_then(|row| row.columns[column].as_str()?.parse().ok());
+            let row = self.read(tx, table, next).await?;
+            self.rows.insert(via, row);
+        }
+        let value = self.rows[&via].as_ref().and_then(|row| match custom {
+            true => row.extended.get(&source.field),
+            false => row.columns.get(&source.field),
+        });
+        Ok(value.filter(|value| !value.is_null()).cloned())
+    }
+
+    async fn read(
+        &self,
+        tx: &mut TenantTx,
+        table: &'static Table,
+        id: Option<Uuid>,
+    ) -> Result<Option<Row>> {
+        let records = tx.records();
+        let record = records.iter().find(|r| r.object.table == table.name);
+        let record = record.filter(|record| self.ctx.allows(record.table.read));
+        let (Some(id), Some(record)) = (id, record) else {
+            return Ok(None);
+        };
+        let limit = record.in_charge.and_then(|charge| {
+            let owners = tx.owners_seen(charge.read)?;
+            Some((charge.column, owners))
+        });
+        let (column, owners) = limit.unzip();
+        let column = column.unwrap_or("id");
+        // The names come from the modules.
+        let columns: Option<Value> = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT to_jsonb(r) FROM {} r
+             WHERE id = $1 AND ($2::uuid[] IS NULL OR \"{column}\" = ANY ($2))",
+            table.name
+        )))
+        .bind(id)
+        .bind(owners)
+        .fetch_optional(tx.conn())
+        .await?;
+        Ok(match columns {
+            Some(columns) => Some(Row {
+                columns,
+                extended: extended(tx, table, id).await?,
+            }),
+            None => None,
+        })
+    }
+}
+
+async fn extended(tx: &mut TenantTx, table: &Table, id: Uuid) -> Result<Map<String, Value>> {
+    let definition = table.definition(tx).await?;
+    let mut all = table.read_all(tx, &[id], definition.as_ref()).await?;
+    Ok(all.remove(&id).unwrap_or_default())
+}
