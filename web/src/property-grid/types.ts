@@ -6,6 +6,8 @@ export type Value = string | number | boolean | null;
 export interface Choice {
   value: string;
   label: string;
+  /** Title of the part of a drop-down list that it is in. Those of a same part follow each other. */
+  group?: string;
 }
 
 /** What an input of the screen's own needs, to be tied to its label and its error. */
@@ -25,6 +27,8 @@ interface Described {
   /** Key of the group it is shown in. */
   group: string;
   help?: string;
+  /** What is found about the value, told as soon as it changes. */
+  status?: { tone: "success" | "error"; text: string } | undefined;
 }
 
 interface Entered extends Described {
@@ -35,7 +39,9 @@ interface Entered extends Described {
 }
 
 export type Property =
-  | (Entered & { type: "text" | "number" | "date" | "boolean" })
+  | (Entered & { type: "number" | "date" | "boolean" })
+  /** `code`: every sign counts. */
+  | (Entered & { type: "text"; multiline?: boolean; code?: boolean })
   /** A drop-down list, or all the choices side by side when there are few. */
   | (Entered & { type: "choice" | "segmented"; choices: Choice[] })
   | (Described & { type: "custom"; render: (control: Control) => ReactNode });

@@ -35,12 +35,12 @@ import {
 } from "./Grid.tsx";
 import {
   countOf,
-  isArchived,
   linkedField,
   listUsers,
-  type ListUser,
+  type FieldUser,
   type Scope,
   tableOf,
+  userName,
 } from "./model.ts";
 import { keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
@@ -121,12 +121,12 @@ function useValueGroups({ table, values }: ListProps): Group[] {
 }
 
 /** Locked for good in the production: a copy is where to change a list. */
-function useElsewhere() {
+export function useElsewhere() {
   const { tenant, production } = useTenant();
   return tenant.settings_locked && !production && tenant.is_admin;
 }
 
-function EnvironmentsButton() {
+export function EnvironmentsButton() {
   const { path } = useTenant();
   return (
     <LinkButton primary to={path(ENVIRONMENTS_PAGE)}>
@@ -135,7 +135,7 @@ function EnvironmentsButton() {
   );
 }
 
-const READ_ONLY = { readOnly: true, type: "text", group: "general" } as const;
+export const READ_ONLY = { readOnly: true, type: "text", group: "general" } as const;
 
 /** A list of values, and what is in it. */
 export function ListGrid(props: ListProps) {
@@ -244,7 +244,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
   });
 
   /** Its link if the diagram shows it, or else the field itself. */
-  function openUser({ field, table: from }: ListUser) {
+  function openUser({ field, table: from }: FieldUser) {
     if (scope.links.some(({ key }) => key === field.id)) open({ kind: "link", link: field.id });
     else if (from) {
       const place = { kind: "field", table: from.key, field: field.id } as const;
@@ -345,13 +345,6 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
       {leaving.dialog}
     </>
   );
-}
-
-/** « Comptes, Origine du contact », or the group of fields when no table has it. */
-function userName(scope: Scope, { field, table }: ListUser): string {
-  const group = scope.schemas.find(({ id }) => id === field.schema_id)!;
-  const name = `${table ? ownName(table.names) : group.name}, ${named(field.labels)}`;
-  return isArchived(scope, field) ? t.objects.archivedUser(name) : name;
 }
 
 interface Draft {

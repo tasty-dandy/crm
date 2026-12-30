@@ -8,6 +8,7 @@ use crm_kernel::events::{Column, EventType, ListKey, ObjectType, Part};
 
 use crate::layouts::LAYOUTS;
 use crate::lists::{LISTS, OWN_FIELDS, VALUES, ValueEvents};
+use crate::norms::NORMS;
 
 crm_kernel::declare_events! { EVENTS:
     SCHEMA_CREATED = "schema.created", CREATED;
@@ -39,7 +40,7 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 4] = [SCHEMA, LIST, VALUE, LAYOUT];
+pub static OBJECTS: [ObjectType; 5] = [SCHEMA, LIST, VALUE, NORM, LAYOUT];
 
 crm_kernel::declare_events! { LAYOUT_EVENTS:
     LAYOUT_CHANGED = "layout.changed", UPDATED;
@@ -80,6 +81,56 @@ const LAYOUT: ObjectType = ObjectType {
     parts: &[],
     properties: None,
     events: LAYOUT_EVENTS,
+};
+
+crm_kernel::declare_events! { NORM_EVENTS:
+    NORM_CREATED = "norm.created", CREATED;
+    NORM_UPDATED = "norm.updated", UPDATED;
+    NORM_DELETED = "norm.deleted", DELETED;
+}
+
+const NORM_NAMES: Names = Names::new("Norme", "Format", "Norma", "Norm", "Norma");
+
+const NORM: ObjectType = ObjectType {
+    name: "norm",
+    names: NORM_NAMES,
+    table: NORMS,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "key",
+            names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+        },
+        Column {
+            key: "labels",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+        Column {
+            key: "pattern",
+            names: Names::new("Regex", "Regex", "Regex", "Regex", "Regex"),
+        },
+        Column {
+            key: "example",
+            names: Names::new(
+                "Exemple juste",
+                "Correct example",
+                "Ejemplo correcto",
+                "Richtiges Beispiel",
+                "Esempio corretto",
+            ),
+        },
+        Column {
+            key: "messages",
+            names: Names::new("Message", "Message", "Mensaje", "Meldung", "Messaggio"),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: NORM_EVENTS,
 };
 
 const LIST: ObjectType = ObjectType {
@@ -233,6 +284,18 @@ const SCHEMA: ObjectType = ObjectType {
                 ),
             },
             Column {
+                key: "norm",
+                names: NORM_NAMES,
+            },
+            Column {
+                key: "minimum",
+                names: Names::new("Minimum", "Minimum", "Mínimo", "Minimum", "Minimo"),
+            },
+            Column {
+                key: "maximum",
+                names: Names::new("Maximum", "Maximum", "Máximo", "Maximum", "Massimo"),
+            },
+            Column {
                 key: "nested_schema_id",
                 names: Names::new(
                     "Groupe de champs",
@@ -257,7 +320,11 @@ const SCHEMA: ObjectType = ObjectType {
                 ),
             },
         ],
-        links: &[("list", "list"), ("nested_schema_id", "schema")],
+        links: &[
+            ("list", "list"),
+            ("norm", "norm"),
+            ("nested_schema_id", "schema"),
+        ],
         properties: None,
     }],
     properties: None,

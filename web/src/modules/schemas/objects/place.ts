@@ -8,7 +8,10 @@ export type Place =
   | { kind: "value"; table: string; value: string }
   /** `parent`: the value that it is a part of. */
   | { kind: "newValue"; table: string; parent: string | null }
-  | { kind: "link"; link: string };
+  | { kind: "link"; link: string }
+  /** `norm`: its key. It belongs to no table: any object can show it. */
+  | { kind: "norm"; norm: string }
+  | { kind: "newNorm" };
 
 /** Address of an object, or of a part of it, inside the tenant. */
 export function pathTo(object: string, place?: Place): string {
@@ -18,6 +21,8 @@ export function pathTo(object: string, place?: Place): string {
 
 function partsOf(place: Place): string[] {
   if (place.kind === "link") return ["liaisons", place.link];
+  if (place.kind === "norm") return ["normes", place.norm];
+  if (place.kind === "newNorm") return ["nouvelle-norme"];
   const table = ["tables", place.table];
   switch (place.kind) {
     case "table":
@@ -39,6 +44,8 @@ export function placeOf(rest: string, main: string): Place | null {
   if (parts.length === 0) return { kind: "table", table: main };
   const [what, key, ...after] = parts;
   if (what === "liaisons" && key && after.length === 0) return { kind: "link", link: key };
+  if (what === "normes" && key && after.length === 0) return { kind: "norm", norm: key };
+  if (what === "nouvelle-norme" && !key) return { kind: "newNorm" };
   if (what !== "tables" || !key) return null;
   const [next, id, last, ...more] = after;
   if (more.length > 0) return null;

@@ -1,17 +1,21 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::text::required;
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
+use futures_util::TryStreamExt;
 use serde::Deserialize;
+use serde_json::Value;
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::model::{Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput};
+use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
-use crate::{Definition, Reason, Table, lists, objects};
+use crate::{Definition, Reason, Table, lists, norms, objects};
 
 /// The schema extending a type of record, if the tenant defined one.
 pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Definition>> {
@@ -114,6 +118,10 @@ async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Definition>> {
         .fetch_all(tx.conn())
         .await?;
         definition.set_values(values);
+    }
+    let norms = definition.norms();
+    if !norms.is_empty() {
+        definition.set_norms(norms::find(tx, &norms).await?);
     }
     Ok(Some(definition))
 }
@@ -265,6 +273,7 @@ pub async fn add_field(
     } else if let Some(list) = &input.list {
         check_list(tx, list).await?;
     }
+    norms::check(tx, input.norm.as_deref()).await?;
     let column_name = match table {
         Some(_) => Some(new_column(tx, &input.key).await?),
         None => None,
@@ -272,8 +281,8 @@ pub async fn add_field(
     let field: Field = sqlx::query_as(
         "INSERT INTO schemas.fields
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
-              column_name, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, COALESCE($10,
+              column_name, norm, minimum, maximum, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
          ON CONFLICT (schema_id, key) DO NOTHING RETURNING *",
@@ -289,6 +298,9 @@ pub async fn add_field(
     .bind(input.nested_schema_id)
     .bind(input.position)
     .bind(&column_name)
+    .bind(&input.norm)
+    .bind(&input.minimum)
+    .bind(&input.maximum)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -562,6 +574,65 @@ pub async fn counts(tx: &mut TenantTx, table: &Table) -> Result<HashMap<Uuid, i6
     Ok(places.into_iter().map(|(id, _)| id).zip(numbers).collect())
 }
 
+/// Given to the norms to look at the values of all the records.
+const MAX_TIME: Duration = Duration::from_secs(2);
+/// Beyond, the other requests have their turn.
+const TURN: Duration = Duration::from_millis(10);
+
+/// The objects with a value that does not respect what this field asks, in one
+/// of these tables: they had it before. None if the field asks nothing, or is
+/// elsewhere. Also tells if there may be others, for want of time.
+pub async fn off_rule(
+    tx: &mut TenantTx,
+    tables: &[Table],
+    field: Uuid,
+    archived: bool,
+) -> Result<(HashSet<Uuid>, bool)> {
+    let mut found = HashSet::new();
+    for table in tables {
+        table.hold(tx).await?;
+    }
+    let properties = properties(tx).await?;
+    let mut fields = properties.fields.iter();
+    let Some(field) = fields.find(|other| other.id == field) else {
+        return Ok((found, false));
+    };
+    let norms = match &field.norm {
+        Some(norm) => norms::find(tx, std::slice::from_ref(norm)).await?,
+        None => Vec::new(),
+    };
+    let Some(rule) = Rule::of(field, norms.first()) else {
+        return Ok((found, false));
+    };
+    let mut budget = Budget::new(MAX_TIME);
+    let mut turn = Instant::now();
+    for table in tables {
+        let Some(query) = properties.values(table, field.id) else {
+            continue;
+        };
+        // Names only come from the code, or are in [a-z0-9_].
+        let mut values = sqlx::query_as::<_, (Uuid, Value)>(AssertSqlSafe(query))
+            .bind(archived)
+            .fetch(tx.conn());
+        while let Some((id, value)) = values.try_next().await? {
+            if found.contains(&id) {
+                continue;
+            }
+            if budget.is_spent() {
+                return Ok((found, true));
+            }
+            if rule.check(&value, When::Before, &mut budget).is_err() {
+                found.insert(id);
+            }
+            if turn.elapsed() > TURN {
+                tokio::task::yield_now().await;
+                turn = Instant::now();
+            }
+        }
+    }
+    Ok((found, false))
+}
+
 /// Deletes a field that no record uses, with the structure made for it.
 pub async fn delete_field(
     tx: &mut TenantTx,
@@ -629,22 +700,30 @@ pub async fn update_field(
     let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", language)?;
     let properties = start_change(tx).await?;
-    let Json(before): Json<Labels> =
-        sqlx::query_scalar("SELECT labels FROM schemas.fields WHERE id = $1 AND schema_id = $2")
-            .bind(id)
-            .bind(schema_id)
-            .fetch_optional(tx.conn())
-            .await?
-            .ok_or(Error::NotFound)?;
+    let mut fields = properties.fields.iter();
+    let before = fields
+        .find(|field| field.id == id && field.schema_id == schema_id)
+        .ok_or(Error::NotFound)?;
+    let (norm, mut minimum, mut maximum) = (input.norm, input.minimum, input.maximum);
+    if norm.is_some() && before.field_type != FieldType::Text {
+        return Err(Error::invalid(Reason::RuleMismatch).on("norm"));
+    }
+    norms::check(tx, norm.as_deref()).await?;
+    rules::clean_limits(before.field_type, &mut minimum, &mut maximum)?;
+    // A day to come when it was set may be over: the rest can still be changed.
+    if (&minimum, &maximum) != (&before.minimum, &before.maximum) {
+        rules::check_order(&minimum, &maximum)?;
+    }
     // One named before the table had the same column can still be changed.
-    let changed = labels.changed_from(&before);
+    let changed = labels.changed_from(&before.labels);
     if changed != Labels::default() {
         let table = lock(tx, tables, schema_id).await?;
         check_labels(tx, table, schema_id, &changed, Some(id)).await?;
     }
     let field: Field = sqlx::query_as(
         "UPDATE schemas.fields
-         SET labels = $2, required = $3, position = $4, multiple = $5
+         SET labels = $2, required = $3, position = $4, multiple = $5,
+             norm = $6, minimum = $7, maximum = $8
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -652,6 +731,9 @@ pub async fn update_field(
     .bind(input.required)
     .bind(input.position)
     .bind(input.multiple)
+    .bind(norm)
+    .bind(minimum)
+    .bind(maximum)
     .fetch_one(tx.conn())
     .await?;
     if !input.multiple {

@@ -1,5 +1,8 @@
+use crm_kernel::culture::Labels;
 use serde::Serialize;
 use ts_rs::TS;
+
+use crate::rules::PatternProblem;
 
 /// Why this module refuses something, besides [`crm_kernel::Reason`].
 #[derive(Clone, Debug, Serialize, TS)]
@@ -70,4 +73,40 @@ pub enum Reason {
     },
     /// There must always be one to choose in this list.
     LastValue,
+
+    /// Only a text has a norm, only a number or a date has limits.
+    RuleMismatch,
+    /// The minimum is after the maximum.
+    LimitsReversed,
+    UnknownNorm,
+    /// Another norm has this name.
+    NormExists {
+        name: String,
+    },
+    /// A property has it, maybe archived or in a group.
+    NormUsed,
+    PatternSyntax {
+        problem: PatternProblem,
+    },
+    /// It would take too much memory.
+    PatternTooBig,
+    /// The example does not respect its own norm.
+    ExampleRefused,
+
+    /// What the tenant wants people to be told, in its languages.
+    OffNorm {
+        messages: Labels,
+        example: String,
+    },
+    /// Too much time was needed to check all the values.
+    NormTooSlow,
+    NumberOutOfRange {
+        min: Option<f64>,
+        max: Option<f64>,
+    },
+    /// As in the property: `today` for the day when it is typed.
+    DateOutOfRange {
+        min: Option<String>,
+        max: Option<String>,
+    },
 }

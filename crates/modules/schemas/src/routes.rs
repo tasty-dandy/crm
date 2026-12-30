@@ -11,7 +11,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
-use crate::{Table, WRITE, layouts, lists, store};
+use crate::{Table, WRITE, layouts, lists, norms, store};
 
 type Tables = Extension<&'static [Table]>;
 
@@ -20,8 +20,10 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .route("/", get(list).post(create))
         .route("/tables/{target}", put(ensure))
         .route("/tables/{target}/counts", get(counts))
+        .route("/tables/{target}/off_rule/{field}", get(off_rule))
         .route("/used", get(used_fields))
         .nest("/lists", lists::own_routes())
+        .nest("/norms", norms::routes())
         .nest("/layouts", layouts::routes())
         .route("/{id}", get(detail).put(rename))
         .route("/{id}/archive", post(archive))
@@ -67,6 +69,30 @@ async fn counts(
     let table = find(tables, &target)?;
     let mut tx = db.begin(&ctx, table.read).await?;
     Ok(Json(store::counts(&mut tx, table).await?))
+}
+
+/// The objects that do not respect what a field asks, among those not archived:
+/// they had their value before.
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct OffRule {
+    count: usize,
+    /// There may be more: looking at all of them took too long.
+    partial: bool,
+}
+
+async fn off_rule(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((target, field)): Path<(String, Uuid)>,
+) -> Result<Json<OffRule>> {
+    let table = find(tables, &target)?;
+    let mut tx = db.begin(&ctx, table.read).await?;
+    let table = std::slice::from_ref(table);
+    let (found, partial) = store::off_rule(&mut tx, table, field, false).await?;
+    let count = found.len();
+    Ok(Json(OffRule { count, partial }))
 }
 
 /// Ids of the fields that have a value in at least one record. The others can

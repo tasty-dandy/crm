@@ -1,5 +1,14 @@
-import { tableName, titleText } from "../names.ts";
-import { type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts } from "../words.ts";
+import type { PatternProblem } from "../../api/types/PatternProblem.ts";
+import { calendarDate } from "../../ui/format.ts";
+import { named, tableName, titleText } from "../names.ts";
+import {
+  type FailureTexts,
+  number,
+  type PermissionTexts,
+  plural,
+  type ReasonTexts,
+  sentence,
+} from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "The server is not answering. Check your connection, then try again.",
@@ -29,6 +38,20 @@ export const permissions: PermissionTexts = {
   member: "be a member of the company",
   manage_site: "administer the CRM",
 };
+
+const patternProblems: Record<PatternProblem, string> = {
+  class_unclosed: "a bracket “[” is not closed.",
+  group_unclosed: "a parenthesis “(” is not closed.",
+  group_unopened: "a parenthesis “)” is not opened.",
+  repetition: "a repetition between braces “{ }” is not correct.",
+  nothing_to_repeat: "“*”, “+”, “?” or “{” follows nothing to repeat.",
+  range: "between brackets, a range is reversed, such as “9-0”.",
+  escape: "a “\\” is followed by an unknown sign.",
+  unsupported: "it uses a notation that the CRM does not accept, such as “(?=” or “\\1”.",
+  other: "the CRM does not understand it.",
+};
+
+const day = (date: string) => (date === "today" ? "today" : calendarDate(date));
 
 export const reasons: ReasonTexts = {
   required: "Please fill this in.",
@@ -194,6 +217,29 @@ export const reasons: ReasonTexts = {
   value_in_itself: "A value cannot be placed in itself.",
   too_many_levels: ({ max }) => `The hierarchy has ${max} levels at most.`,
   last_value: "At least one value must remain.",
+
+  rule_mismatch: "This rule does not suit this type of field.",
+  limits_reversed: "The maximum is lower than the minimum: no value would be accepted.",
+  unknown_norm: "This format does not exist.",
+  norm_exists: ({ name }) => `The format “${name}” already exists: choose it, or change the name.`,
+  norm_used: "A field uses this format: it cannot be deleted.",
+  pattern_syntax: ({ problem }) => `The rule is not written correctly: ${patternProblems[problem]}`,
+  pattern_too_big: "This rule is too heavy to check. Write it in a simpler way.",
+  example_refused: "The example does not respect the rule.",
+  off_norm: ({ messages, example }) => `${sentence(named(messages))} Example: ${example}`,
+  norm_too_slow: "This record has too many values to check at once. Save them in several steps.",
+  number_out_of_range: ({ min, max }) =>
+    min === null
+      ? `At most ${number(max!)}.`
+      : max === null
+        ? `At least ${number(min)}.`
+        : `Between ${number(min)} and ${number(max)}.`,
+  date_out_of_range: ({ min, max }) =>
+    min === null
+      ? `Not after ${day(max!)}.`
+      : max === null
+        ? `Not before ${day(min)}.`
+        : `Between ${day(min)} and ${day(max)}.`,
 
   already_linked: "This contact is already linked to this account.",
   already_there: "This contact already has it.",

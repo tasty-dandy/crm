@@ -26,6 +26,7 @@ mod journal;
 mod layouts;
 mod linked_fields;
 mod lists;
+mod norms;
 mod oidc;
 mod schemas;
 mod servers;

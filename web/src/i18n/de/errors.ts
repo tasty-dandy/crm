@@ -1,5 +1,14 @@
-import { tableName, titleText } from "../names.ts";
-import { type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts } from "../words.ts";
+import type { PatternProblem } from "../../api/types/PatternProblem.ts";
+import { calendarDate } from "../../ui/format.ts";
+import { named, tableName, titleText } from "../names.ts";
+import {
+  type FailureTexts,
+  number,
+  type PermissionTexts,
+  plural,
+  type ReasonTexts,
+  sentence,
+} from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Der Server antwortet nicht. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
@@ -29,6 +38,20 @@ export const permissions: PermissionTexts = {
   member: "Mitglied des Unternehmens sein",
   manage_site: "das CRM verwalten",
 };
+
+const patternProblems: Record<PatternProblem, string> = {
+  class_unclosed: "Eine Klammer „[“ ist nicht geschlossen.",
+  group_unclosed: "Eine Klammer „(“ ist nicht geschlossen.",
+  group_unopened: "Eine Klammer „)“ ist nicht geöffnet.",
+  repetition: "Eine Wiederholung in geschweiften Klammern „{ }“ stimmt nicht.",
+  nothing_to_repeat: "Vor „*“, „+“, „?“ oder „{“ steht nichts, was wiederholt werden kann.",
+  range: "In eckigen Klammern ist ein Bereich verkehrt herum, wie „9-0“.",
+  escape: "Auf „\\“ folgt ein unbekanntes Zeichen.",
+  unsupported: "Sie verwendet eine Schreibweise, die das CRM nicht annimmt, wie „(?=“ oder „\\1“.",
+  other: "Das CRM versteht sie nicht.",
+};
+
+const day = (date: string) => (date === "today" ? "heute" : `dem ${calendarDate(date)}`);
 
 export const reasons: ReasonTexts = {
   required: "Bitte ausfüllen.",
@@ -195,6 +218,29 @@ export const reasons: ReasonTexts = {
   value_in_itself: "Ein Wert kann nicht zu sich selbst gehören.",
   too_many_levels: ({ max }) => `Die Hierarchie hat höchstens ${max} Ebenen.`,
   last_value: "Mindestens ein Wert muss bleiben.",
+
+  rule_mismatch: "Diese Regel passt nicht zu diesem Feldtyp.",
+  limits_reversed: "Das Maximum ist kleiner als das Minimum: Kein Wert würde angenommen.",
+  unknown_norm: "Diese Norm gibt es nicht.",
+  norm_exists: ({ name }) => `Die Norm „${name}“ gibt es bereits: Wählen Sie sie aus oder ändern Sie den Namen.`,
+  norm_used: "Ein Feld verwendet diese Norm: Sie kann nicht gelöscht werden.",
+  pattern_syntax: ({ problem }) => `Die Regel ist falsch geschrieben: ${patternProblems[problem]}`,
+  pattern_too_big: "Diese Regel ist zu aufwendig zu prüfen. Schreiben Sie sie einfacher.",
+  example_refused: "Das Beispiel entspricht nicht der Regel.",
+  off_norm: ({ messages, example }) => `${sentence(named(messages))} Beispiel: ${example}`,
+  norm_too_slow: "Dieser Eintrag hat zu viele Werte, um sie auf einmal zu prüfen. Speichern Sie sie in mehreren Schritten.",
+  number_out_of_range: ({ min, max }) =>
+    min === null
+      ? `Höchstens ${number(max!)}.`
+      : max === null
+        ? `Mindestens ${number(min)}.`
+        : `Zwischen ${number(min)} und ${number(max)}.`,
+  date_out_of_range: ({ min, max }) =>
+    min === null
+      ? `Nicht nach ${day(max!)}.`
+      : max === null
+        ? `Nicht vor ${day(min)}.`
+        : `Zwischen ${day(min)} und ${day(max)}.`,
 
   already_linked: "Dieser Kontakt ist bereits mit dieser Firma verknüpft.",
   already_there: "Dieser Kontakt hat sie bereits.",

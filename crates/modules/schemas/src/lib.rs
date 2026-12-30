@@ -9,15 +9,18 @@
 //! See `accounts` for an example.
 //!
 //! The lists of values that tenants change are here too, those of the modules
-//! and those they make for their properties: see [`ValueList`].
+//! and those they make for their properties: see [`ValueList`]. So are the norms
+//! that the values of a property have to respect: see `rules`.
 
 mod definition;
 mod layouts;
 mod lists;
 mod model;
+mod norms;
 mod objects;
 mod reason;
 mod routes;
+mod rules;
 mod store;
 mod structure;
 mod table;
@@ -34,6 +37,7 @@ pub use definition::Definition;
 pub use lists::{VALUES, ValueEvents, ValueList};
 pub use model::{Field, FieldType, Schema};
 pub use reason::Reason;
+pub use store::off_rule;
 pub use table::{Inner, Table};
 pub use values::validate;
 
@@ -45,10 +49,11 @@ pub struct Schemas {
     pub tables: &'static [Table],
 }
 
-const SETTINGS: [SettingsTable; 4] = [
+const SETTINGS: [SettingsTable; 5] = [
     SettingsTable::new("schemas.schemas"),
     // The others come with the modules.
     SettingsTable::new(lists::LISTS).only_rows("module IS NULL"),
+    SettingsTable::new(norms::NORMS).only_rows("module IS NULL"),
     SettingsTable::new("schemas.fields"),
     SettingsTable::of_lists(VALUES),
 ];
@@ -87,6 +92,10 @@ impl Module for Schemas {
             Migration {
                 version: 7,
                 sql: include_str!("../migrations/0007_unlocked_layouts.sql"),
+            },
+            Migration {
+                version: 8,
+                sql: include_str!("../migrations/0008_norms.sql"),
             },
         ]
     }

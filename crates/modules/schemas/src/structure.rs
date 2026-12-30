@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::lists::VALUES;
 use crate::model::{Field, FieldType, Schema};
 use crate::table::Inner;
-use crate::{Table, lists};
+use crate::{Table, lists, norms};
 
 const SCHEMAS: &str = "schemas.schemas";
 const FIELDS: &str = "schemas.fields";
@@ -103,6 +103,29 @@ impl Properties {
                 ))
             }),
         )
+    }
+
+    /// The values of a property, each with the id of the object that has it. $1
+    /// tells whether they are the archived objects.
+    pub fn values(&self, table: &Table, id: Uuid) -> Option<String> {
+        let places = self.places(table, id).into_iter();
+        let values: Vec<_> = places
+            .map(|place| {
+                let column = place.column.as_deref().unwrap_or("value");
+                let value = format!("to_jsonb(t0.\"{column}\")");
+                place.select(&format!(", {value} AS value"), &place.filled("t0"))
+            })
+            .collect();
+        let owner = table.owner.as_ref().map_or("id", |owner| owner.key);
+        (!values.is_empty()).then(|| {
+            format!(
+                "SELECT o.id, v.value FROM ({}) v (id, value) JOIN {} r ON r.id = v.id
+                 JOIN {} o ON o.id = r.{owner} WHERE (o.archived_at IS NOT NULL) = $1",
+                values.join(" UNION ALL "),
+                table.name,
+                table.object
+            )
+        })
     }
 
     /// Where the values of a list are, for all the properties that have it.
@@ -287,9 +310,14 @@ impl Place {
 
     /// Ids of the records that have such a row, called `t0`.
     fn records(&self, condition: &str) -> String {
+        self.select("", condition)
+    }
+
+    /// The same with other columns.
+    fn select(&self, columns: &str, condition: &str) -> String {
         let Some((first, others)) = self.holder.inner.split_first() else {
             let record = self.holder.record;
-            return format!("SELECT t0.id FROM {record} t0 WHERE {condition}");
+            return format!("SELECT t0.id{columns} FROM {record} t0 WHERE {condition}");
         };
         let mut from = format!("{first} t0");
         for (i, table) in others.iter().enumerate() {
@@ -300,7 +328,7 @@ impl Place {
             );
         }
         let last = others.len();
-        format!("SELECT t{last}.parent_id FROM {from} WHERE {condition}")
+        format!("SELECT t{last}.parent_id{columns} FROM {from} WHERE {condition}")
     }
 
     /// The condition for a row, under this name, to have this value of a list.
@@ -763,8 +791,8 @@ fn values_gone(
     removals
 }
 
-/// Gives the settings of a former version the form that the migration 0005
-/// gave to the tables.
+/// Gives the settings of a former version the form that the migrations 0005 and
+/// 0008 gave to the tables.
 pub fn upgrade(state: &mut SettingsState) {
     for row in state.get_mut(FIELDS).into_iter().flatten() {
         let Some(field) = row.as_object_mut() else {
@@ -775,6 +803,9 @@ pub fn upgrade(state: &mut SettingsState) {
             if field["type"] == "choice" {
                 field.insert("type".to_owned(), "text".into());
             }
+        }
+        for column in ["norm", "minimum", "maximum"] {
+            field.entry(column).or_insert(Value::Null);
         }
     }
 }
@@ -826,6 +857,7 @@ fn kept(before: &SettingsState, after: &SettingsState, id: Uuid) -> Option<Vec<K
     }
     let mut kept = vec![Kept::archived(FIELDS, field.clone())];
     kept.extend(lists::kept(&field["list"], before, after));
+    kept.extend(norms::kept(&field["norm"], before, after));
     let mut left = vec![(field["schema_id"].clone(), false)];
     left.push((field["nested_schema_id"].clone(), true));
     let mut seen = Vec::new();
@@ -847,6 +879,7 @@ fn kept(before: &SettingsState, after: &SettingsState, id: Uuid) -> Option<Vec<K
             for inner in fields.iter().filter(|field| field["schema_id"] == id) {
                 kept.push(Kept::as_it_was(FIELDS, inner.clone()));
                 kept.extend(lists::kept(&inner["list"], before, after));
+                kept.extend(norms::kept(&inner["norm"], before, after));
                 left.push((inner["nested_schema_id"].clone(), true));
             }
         }

@@ -132,6 +132,23 @@
 .pg .pg-segments[aria-invalid] {
   border: 2px solid var(--error);
 }
+.pg .pg-code {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+.pg textarea.pg-input {
+  resize: vertical;
+}
+.pg-status {
+  display: block;
+  font-weight: 600;
+}
+.pg-status:not(:empty) {
+  margin-top: 4px;
+}
+.pg-status-success {
+  color: var(--success-ink);
+}
 .pg-help,
 .pg-error {
   font-size: 13px;
@@ -140,7 +157,8 @@
 .pg .pg-error {
   margin-top: 4px;
 }
-.pg-error {
+.pg-error,
+.pg-status-error {
   color: var(--error);
 }
 .pg .pg-link {

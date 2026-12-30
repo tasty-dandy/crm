@@ -24,7 +24,7 @@ type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice"> & {
   /** Why nothing can be changed. */
   lock?: ReactNode;
   /** What to know about the subject. */
-  warning?: string | undefined;
+  warning?: ReactNode;
   /** What was just done. */
   done?: string | null | undefined;
 };

@@ -41,6 +41,8 @@ struct ListQuery {
     /// Only those who work with this account.
     account_id: Option<Uuid>,
     assigned_user_id: Option<Uuid>,
+    /// Only those with a value that does not respect what this property asks.
+    off_rule: Option<Uuid>,
     /// `true` lists archived contacts instead of active ones.
     #[serde(default)]
     archived: bool,
@@ -87,6 +89,7 @@ async fn list(
         search: search.filter(|s| !s.is_empty()),
         account_id: query.account_id,
         assigned_user_id: query.assigned_user_id,
+        off_rule: query.off_rule,
         archived: query.archived,
         limit,
         offset: query.offset,

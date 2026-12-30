@@ -34,7 +34,7 @@ const size: Field = {
   multiple: false,
   required: false,
   list: null,
-  nested_schema_id: null,
+  nested_schema_id: null, norm: null, minimum: null, maximum: null,
   position: 0,
   archived_at: null,
   column_name: "x_size",
@@ -113,7 +113,7 @@ test("events are told in plain words", () => {
 
 test("the properties of an address are told with it", () => {
   const hours = { ...size, id: "h", key: "hours", labels: { fr: "Horaires" }, type: "text" as const, column_name: "x_hours" };
-  const schema = { id: "s", target: "accounts.addresses", name: "", fields: [hours], lists: [], created_at: "", archived_at: null };
+  const schema = { id: "s", target: "accounts.addresses", name: "", fields: [hours], lists: [], norms: [], created_at: "", archived_at: null };
   const own = { ...words, schemas: [schema] };
   const row = { table_name: "accounts.addresses", row_id: "a" };
   const address = { kind: "billing", city: "Nantes" };

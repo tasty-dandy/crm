@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 import type { Field } from "../../../api/types/Field.ts";
 import type { FieldInput } from "../../../api/types/FieldInput.ts";
 import type { FieldType } from "../../../api/types/FieldType.ts";
+import type { FieldUpdate } from "../../../api/types/FieldUpdate.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { NativeField } from "../../../api/types/NativeField.ts";
 import type { Schema } from "../../../api/types/Schema.ts";
@@ -14,7 +16,7 @@ import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { keyFor, listKeyFor } from "../keys.ts";
-import { useLists, useSchemaChange } from "../queries.ts";
+import { useLists, useNorms, useSchemaChange } from "../queries.ts";
 import { typeOptions } from "../types.ts";
 import { activeOnly, listOf, nestedFields } from "../values.ts";
 import {
@@ -45,7 +47,19 @@ import { englishName, keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { pathTo, type Place } from "./place.ts";
 import { useFieldCounts } from "./queries.ts";
+import { useOffRules } from "./offRules.tsx";
+import {
+  changedRules,
+  NEW_NORM,
+  NO_RULES,
+  ruleProperties,
+  type Rules,
+  rulesOf,
+  rulesToSend,
+  ruleValues,
+} from "./rules.ts";
 import { type Arrival, useObject } from "./scope.ts";
+import { useTry } from "./useTry.ts";
 
 /** A field of the CRM: there is nothing to change. */
 export function NativeFieldGrid({
@@ -102,7 +116,7 @@ export function NativeFieldGrid({
 }
 
 /** What can be changed in a field that exists. */
-interface Draft {
+interface Draft extends Rules {
   labels: Labels;
   required: boolean;
   multiple: boolean;
@@ -151,14 +165,17 @@ export function AddedFieldGrid({
   const counts = useFieldCounts(table.target, can(table.read)).data;
   const count = counts?.[field.id];
   const list = listOf(field, schemas);
+  const norms = useNorms().data ?? [];
+  const offRules = useOffRules([{ field, table }]);
 
   const saved: Draft = {
     labels: field.labels,
     required: field.required,
     multiple: field.multiple,
     after: placeAmong(siblings, field.id),
+    ...rulesOf(field),
   };
-  const [typed, setTyped] = useState<Draft | null>(null);
+  const [typed, setTyped] = useState(useReturned<Draft>());
   const [done, setDone] = useState(arrival.notice ?? null);
   const [deleting, setDeleting] = useState(false);
   const draft = typed ?? saved;
@@ -168,16 +185,26 @@ export function AddedFieldGrid({
     setDone(null);
   }
 
+  const tried = useTry(draft.norm && !frozen ? { norm: draft.norm } : null);
   const url = `/schemas/${field.schema_id}/fields/${field.id}`;
   const save = useSchemaChange(
-    async ({ labels, required, multiple, after }: Draft) => {
+    async ({ labels, required, multiple, after, ...rules }: Draft) => {
+      const input: FieldUpdate = {
+        labels,
+        required,
+        multiple,
+        ...rulesToSend(rules),
+        position: field.position,
+      };
       if (
         labels !== saved.labels ||
         required !== saved.required ||
-        multiple !== saved.multiple
+        multiple !== saved.multiple ||
+        rules.norm !== saved.norm ||
+        rules.minimum !== saved.minimum ||
+        rules.maximum !== saved.maximum
       ) {
-        const { position } = field;
-        await api("PUT", url, { labels, required, multiple, position });
+        await api("PUT", url, input);
       }
       if (after !== saved.after) {
         const fields = reordered(siblings, field.id, after);
@@ -275,6 +302,15 @@ export function AddedFieldGrid({
             help: field.type === "object" ? t.schemas.repeatable : t.schemas.several,
           } as const,
         ]),
+    ...ruleProperties({
+      type: field.type,
+      rules: draft,
+      readOnly: frozen,
+      norms,
+      name: (production ?? tenant).name,
+      onOpen: (norm) => open({ kind: "norm", norm }),
+    }),
+    ...tried.properties,
     { key: "count", label: t.objects.filledOn, group: "usage", type: "text", readOnly: true },
   ];
   const nested = nestedFields(field, schemas);
@@ -296,14 +332,24 @@ export function AddedFieldGrid({
       : []),
     ...translations(tenant),
     { key: "entry", label: t.objects.entry },
+    ...tried.groups,
     ...(old.length > 0
       ? [{ key: "old", label: t.objects.archivedFields, rows: rowsFor(old) }]
       : []),
     { key: "usage", label: t.objects.usage },
   ];
   const onChange = (key: string, value: Value) => {
+    if (tried.onChange(key, value)) return;
+    if (key === "norm" && value === NEW_NORM) {
+      leaving.release();
+      const place: Place = { kind: "field", table: table.key, field: field.id };
+      goTo(pathTo(object, { kind: "newNorm" }), { typing: { place, draft, changed: typed !== null } });
+      return;
+    }
     const labels = renamed(draft.labels, key, value);
+    const rules = changedRules(field.type, draft, key, value);
     if (labels) change({ labels });
+    else if (rules) change(rules);
     else if (key === "required") change({ required: value === true });
     else if (key === "multiple") change({ multiple: value === true || value === SEVERAL });
     else if (key === "after") change({ after: String(value) });
@@ -320,7 +366,7 @@ export function AddedFieldGrid({
         kind={t.objects.addedBy(tenant.name)}
         title={named(field.labels)}
         lock={lock}
-        warning={archived ? t.objects.fieldArchived : undefined}
+        warning={archived ? t.objects.fieldArchived : offRules}
         done={done}
         groups={groups}
         properties={properties}
@@ -331,6 +377,8 @@ export function AddedFieldGrid({
           home: group ? named(group.labels) : ownName(table.names),
           after: draft.after,
           required: draft.required,
+          ...ruleValues(draft),
+          ...tried.values,
           multiple: list ? answersOf(draft.multiple) : draft.multiple,
           list: list ? named(list.labels) : null,
           count:
@@ -424,6 +472,18 @@ const NEW_LIST = "+";
 const LIST_LABELS = "new_list.labels.";
 const LIST_KEY = "new_list.key";
 
+interface NewDraft extends Rules {
+  labels: Labels;
+  type: FieldType;
+  multiple: boolean;
+  required: boolean;
+  /** Key of a list, or `NEW_LIST`. Empty until someone chooses. */
+  list: string;
+  listLabels: Labels;
+  tree: boolean;
+  after: string;
+}
+
 /** A field to add to a table, or to a group of fields. */
 export function NewFieldGrid({
   table,
@@ -432,8 +492,8 @@ export function NewFieldGrid({
   table: StructureTable;
   group: Field | undefined;
 }) {
-  const { tenant, api } = useTenant();
-  const { scope } = useObject();
+  const { tenant, production, api } = useTenant();
+  const { scope, arrival } = useObject();
   const lock = useFieldLock();
   const locked = Boolean(lock);
   const schema = group
@@ -441,33 +501,32 @@ export function NewFieldGrid({
     : schemaOf(scope, table);
   const siblings = activeOnly(schema?.fields ?? []);
   const last = placeAmong(siblings);
-  const [draft, setDraft] = useState(() => ({
-    labels: {} as Labels,
-    type: "text" as FieldType,
+  const [typed, setTyped] = useState(useReturned<NewDraft>());
+  const draft = typed ?? {
+    labels: {},
+    type: "text",
     multiple: false,
     required: false,
-    /** Key of a list, or `NEW_LIST`. Empty until someone chooses. */
     list: "",
-    listLabels: {} as Labels,
+    listLabels: {},
     tree: false,
     after: last,
-  }));
-  const [changed, setChanged] = useState(false);
-  const change = (changes: Partial<typeof draft>) => {
-    setDraft({ ...draft, ...changes });
-    setChanged(true);
+    ...NO_RULES,
   };
+  const change = (changes: Partial<NewDraft>) => setTyped({ ...draft, ...changes });
+  const norms = useNorms().data ?? [];
+  const tried = useTry(draft.norm && !locked ? { norm: draft.norm } : null);
   const isList = draft.type === "list";
   const newList = isList && draft.list === NEW_LIST;
   const lists = useLists().data;
-  const leaving = useUnsavedChanges(changed);
+  const leaving = useUnsavedChanges(typed !== null);
   const goTo = useArrivals(leaving.leave);
   const reference = languagesOf(tenant)[0];
   const key = keyOf(draft.labels, schema?.fields.map((field) => field.key) ?? [], keyFor);
   const listKey = keyOf(draft.listLabels, lists?.map((list) => list.key) ?? [], listKeyFor);
   const { object } = scope.main;
   const add = useSchemaChange(
-    async (entered: typeof draft) => {
+    async (entered: NewDraft) => {
       // First the names, before anything is made.
       const input: FieldInput = {
         key,
@@ -483,6 +542,7 @@ export function NewFieldGrid({
               tree: entered.tree,
             }
           : null,
+        ...rulesToSend(entered),
         nested_schema_id: null,
         position: null,
       };
@@ -552,6 +612,15 @@ export function NewFieldGrid({
             help: draft.type === "object" ? t.schemas.repeatable : t.schemas.several,
           } as const,
         ]),
+    ...ruleProperties({
+      type: draft.type,
+      rules: draft,
+      readOnly: locked,
+      norms,
+      name: (production ?? tenant).name,
+      onOpen: () => {},
+    }),
+    ...tried.properties,
   ];
   function listProperties(): Property[] {
     const common = { group: "general", required: true, readOnly: locked } as const;
@@ -596,10 +665,12 @@ export function NewFieldGrid({
         kind={group ? named(group.labels) : ownName(table.names)}
         title={t.objects.newField}
         lock={lock}
+        done={arrival.notice}
         groups={[
           { key: "general", label: t.objects.general },
           ...newTranslations(tenant),
           { key: "entry", label: t.objects.entry },
+          ...tried.groups,
         ]}
         properties={properties}
         values={{
@@ -608,6 +679,8 @@ export function NewFieldGrid({
           type: draft.type,
           after: draft.after,
           required: draft.required,
+          ...ruleValues(draft),
+          ...tried.values,
           multiple: isList ? answersOf(draft.multiple) : draft.multiple,
           list: draft.list || null,
           ...nameValues(draft.listLabels, LIST_LABELS),
@@ -615,10 +688,21 @@ export function NewFieldGrid({
           tree: draft.tree,
         }}
         onChange={(property, value) => {
+          if (tried.onChange(property, value)) return;
+          if (property === "norm" && value === NEW_NORM) {
+            leaving.release();
+            const place: Place = { kind: "newField", table: table.key, group: group?.id ?? null };
+            goTo(pathTo(object, { kind: "newNorm" }), { typing: { place, draft, changed: typed !== null } });
+            return;
+          }
           const labels = renamed(draft.labels, property, value);
+          const rules = changedRules(draft.type, draft, property, value);
           const listLabels = renamed(draft.listLabels, property, value, LIST_LABELS);
           if (labels) change({ labels });
           else if (listLabels) change({ listLabels });
+          else if (rules) change(rules);
+          // What is asked of a text means nothing for a date.
+          else if (property === "type") change({ type: value as FieldType, ...NO_RULES });
           else if (property === "multiple") change({ multiple: value === true || value === SEVERAL });
           else change({ [property]: value });
         }}
@@ -656,4 +740,20 @@ export function CancelButton({ to }: { to: Place }) {
 export function useArrivals(leave: ReturnType<typeof useUnsavedChanges>["leave"]) {
   const { path } = useTenant();
   return (to: string, arrival: Arrival) => leave(path(to), { state: arrival });
+}
+
+/** What was typed in this field before a norm was made for it. */
+function useReturned<Draft>(): Draft | null {
+  const { arrival } = useObject();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [draft] = useState((arrival.typing?.draft ?? null) as Draft | null);
+  useEffect(() => {
+    if (!draft) return;
+    // Given once: it does not come back with the page, after it is saved.
+    const { typing: _, ...rest } = arrival;
+    void navigate(pathname, { replace: true, state: rest });
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, []);
+  return draft;
 }

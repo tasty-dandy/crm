@@ -40,7 +40,7 @@ test("a link and an e-mail are told with their properties", () => {
     multiple: false,
     required: false,
     list: null,
-    nested_schema_id: null,
+    nested_schema_id: null, norm: null, minimum: null, maximum: null,
     position: 0,
     archived_at: null,
   });
@@ -49,7 +49,7 @@ test("a link and an e-mail are told with their properties", () => {
     target,
     name: id,
     fields,
-    lists: [],
+    lists: [], norms: [],
     created_at: "",
     archived_at: null,
   });

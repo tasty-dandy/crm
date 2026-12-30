@@ -13,10 +13,12 @@ import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import type { RecordKind } from "./kind.ts";
 import { RecordLockNote, useRecordLock } from "./lock.tsx";
+import { useSchemas } from "../schemas/queries.ts";
+import { OFF_RULE } from "../schemas/offRule.ts";
 import { useRecords } from "./queries.ts";
 import { SearchBox } from "./SearchBox.tsx";
 import { t } from "../../i18n/index.ts";
-import { tableName } from "../../i18n/names.ts";
+import { named, tableName } from "../../i18n/names.ts";
 
 const PAGE = 25;
 
@@ -58,7 +60,7 @@ export function RecordList<Item extends { id: string }>({
 }: Props<Item>) {
   const { path } = useTenant();
   const [params, setParams] = useSearchParams();
-  const names = { recherche: "search", ...filters };
+  const names = { recherche: "search", [OFF_RULE]: "off_rule", ...filters };
   const archived = params.has("archives");
   const page = Math.max(1, Math.trunc(Number(params.get("page"))) || 1);
   usePageTitle(archived ? texts.archived : tableName(kind.name));
@@ -144,6 +146,9 @@ export function RecordList<Item extends { id: string }>({
           onChange={(value) => set("recherche", value, true)}
         />
         {controls?.({ value, set })}
+        {value(OFF_RULE) && (
+          <OffRule field={value(OFF_RULE)} onClear={() => set(OFF_RULE, "")} />
+        )}
       </search>
       {!records.data ? (
         records.error ? (
@@ -195,5 +200,17 @@ export function RecordList<Item extends { id: string }>({
         {otherList}
       </div>
     </div>
+  );
+}
+
+/** Only those that do not respect what this field asks are shown. */
+function OffRule({ field, onClear }: { field: string; onClear: () => void }) {
+  const fields = useSchemas().data?.flatMap((schema) => schema.fields);
+  const name = fields?.find(({ id }) => id === field)?.labels;
+  return (
+    <span className="row">
+      <strong>{t.norms.listed(name ? named(name) : "…")}</strong>
+      <Button onClick={onClear}>{t.norms.seeAll}</Button>
+    </span>
   );
 }

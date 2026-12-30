@@ -2,10 +2,10 @@ import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText } from "./values.ts";
+import { type Draft, type DraftObject, draftOne, listOf, nestedFields, normOf, valueText } from "./values.ts";
 import { keyOptions } from "./valueTree.ts";
 import { t } from "../../i18n/index.ts";
-import { problemOf } from "../../i18n/messages.ts";
+import { problemOf, textOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
 
 interface Common {
@@ -202,7 +202,7 @@ function Simple({ field, label, draft, onChange, path, help, schemas, error }: P
   const value = typeof draft === "string" ? draft : "";
   const labeled = {
     label,
-    help,
+    help: [help, expected(field, schemas)].filter(Boolean).join(" ") || undefined,
     optional: !field.required && !field.multiple,
     error: problemOf(error, path),
   };
@@ -248,4 +248,23 @@ function Simple({ field, label, draft, onChange, path, help, schemas, error }: P
         </Labeled>
       );
   }
+}
+
+/** What the field asks of its values, before anything is refused. */
+function expected(field: Field, schemas: ExtendedSchema[]): string | null {
+  const norm = normOf(field, schemas);
+  if (norm) return t.norms.exampleIs(norm.example);
+  const { type, minimum, maximum } = field;
+  if (minimum === null && maximum === null) return null;
+  return type === "number"
+    ? textOf({
+        reason: "number_out_of_range",
+        min: minimum as number | null,
+        max: maximum as number | null,
+      })
+    : textOf({
+        reason: "date_out_of_range",
+        min: minimum as string | null,
+        max: maximum as string | null,
+      });
 }

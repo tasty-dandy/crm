@@ -14,7 +14,7 @@ function field(key: string, type: Field["type"], more: Partial<Field> = {}): Fie
     multiple: false,
     required: false,
     list: null,
-    nested_schema_id: null,
+    nested_schema_id: null, norm: null, minimum: null, maximum: null,
     position: 0,
     archived_at: null,
     column_name: null,
@@ -28,7 +28,7 @@ const site: ExtendedSchema = {
   name: "Site",
   created_at: "",
   archived_at: null,
-  lists: [],
+  lists: [], norms: [],
   fields: [
     field("city", "text"),
     field("surface", "number"),

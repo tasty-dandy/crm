@@ -12,6 +12,7 @@ import {
   listsLeftBy,
   listUsers,
   nativeFields,
+  normUsers,
   objectOf,
   scopeFor,
   scopeOf,
@@ -88,6 +89,9 @@ const field = (id: string, schema_id: string, nested: string | null = null): Fie
   required: false,
   list: null,
   nested_schema_id: nested,
+  norm: null,
+  minimum: null,
+  maximum: null,
   position: 0,
   archived_at: null,
 });
@@ -96,6 +100,7 @@ const schema = (id: string, target: string | null, fields: Field[]): ExtendedSch
   target,
   fields,
   lists: [],
+  norms: [],
   name: id,
   created_at: "",
   archived_at: null,
@@ -270,4 +275,15 @@ test("a list of the tenant is found whatever uses it", () => {
     return listsLeftBy(account, fields.find((one) => one.id === id)!).map(({ key }) => key);
   };
   expect([left("a"), left("d"), left("sites"), left("size")]).toEqual([[], ["theirs"], ["deep"], []]);
+});
+
+test("a norm belongs to no table, and tells the fields that have it", () => {
+  const [own, ...others] = SCHEMAS;
+  const [first, ...rest] = own!.fields;
+  const schemas = [{ ...own!, fields: [{ ...first!, norm: "agency" }, ...rest] }, ...others];
+  const account = scopeOf(STRUCTURE, schemas, [], "account", () => true)!;
+  const users = normUsers(account, "agency");
+  expect(users.map(({ field, table }) => [field.id, table?.key])).toEqual([[first!.id, ACCOUNTS]]);
+  expect(normUsers(account, "other")).toEqual([]);
+  expect(selectionOf(account, { kind: "norm", norm: "agency" })).toBeNull();
 });

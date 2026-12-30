@@ -13,6 +13,7 @@ import type { ExtendedSchema } from "../schema.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { TablePlace } from "../../../api/types/TablePlace.ts";
+import type { Norm } from "../../../api/types/Norm.ts";
 import type { ValueList } from "../../../api/types/ValueList.ts";
 import { isAllowed, useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
@@ -31,16 +32,18 @@ import {
 } from "../../../ui/controls.tsx";
 import { FoldButton, useFold } from "../../../ui/Fold.tsx";
 import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
-import { useLists, useSchemas, useUsedFields } from "../queries.ts";
+import { useLists, useNorms, useSchemas, useUsedFields } from "../queries.ts";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
+import { NewNormGrid, NormGrid } from "./NormGrid.tsx";
 import {
   addedField,
   diagramOf,
   linkOf,
   listUsers,
   nativeFields,
+  normUsers,
   objectOf,
   type Scope,
   scopeFor,
@@ -61,20 +64,22 @@ function useData() {
   const structure = useStructure();
   const schemas = useSchemas();
   const lists = useLists();
+  const norms = useNorms();
   const used = useUsedFields();
   const layouts = useLayouts();
-  if (structure.data && schemas.data && lists.data && used.data && layouts.data) {
+  if (structure.data && schemas.data && lists.data && norms.data && used.data && layouts.data) {
     return {
       data: {
         structure: structure.data,
         schemas: schemas.data,
         lists: lists.data,
+        norms: norms.data.filter(({ module }) => !module),
         used: used.data,
         layouts: layouts.data,
       },
     };
   }
-  const failed = [structure, schemas, lists, used, layouts].find((query) => query.error);
+  const failed = [structure, schemas, lists, norms, used, layouts].find((query) => query.error);
   return {
     waiting: failed ? (
       <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
@@ -104,12 +109,14 @@ interface Props {
   structure: Structure;
   schemas: ExtendedSchema[];
   lists: ValueList[];
+  /** Those that the tenant made. */
+  norms: Norm[];
   used: string[];
   /** Where the tables were moved to, by object. */
   layouts: Record<string, Record<string, TablePlace>>;
 }
 
-function ObjectPage({ object, structure, schemas, lists, used, layouts }: Props) {
+function ObjectPage({ object, structure, schemas, lists, norms, used, layouts }: Props) {
   const { tenant, path, can } = useTenant();
   const navigate = useNavigate();
   const grid = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
@@ -129,7 +136,7 @@ function ObjectPage({ object, structure, schemas, lists, used, layouts }: Props)
   );
   // Only what the address names: without anything, the table of the object.
   const asked = placeOf(rest, "");
-  const shown = asked && asked.kind !== "link" ? asked.table : "";
+  const shown = asked && "table" in asked ? asked.table : "";
   const scope = useMemo(() => whole && scopeFor(whole, shown), [whole, shown]);
   const diagram = useMemo(() => scope && diagramOf(scope), [scope]);
   const texts = useMemo(
@@ -171,14 +178,26 @@ function ObjectPage({ object, structure, schemas, lists, used, layouts }: Props)
   const shared = kept && allowed && !touch;
 
   function exists(place: Place): boolean {
-    return place.kind === "link"
-      ? scope!.links.some(({ key }) => key === place.link)
-      : tableOf(scope!, place.table) !== undefined;
+    switch (place.kind) {
+      case "link":
+        return scope!.links.some(({ key }) => key === place.link);
+      case "norm":
+        return norms.some(({ key }) => key === place.norm);
+      case "newNorm":
+        return true;
+      default:
+        return tableOf(scope!, place.table) !== undefined;
+    }
   }
   return (
     <CurrentObject value={context}>
       <div className="objects" style={{ "--grid-width": `${grid.width}px` } as CSSProperties}>
-        <Choices scope={whole} shown={tableOf(scope, shown)} />
+        <Choices
+          scope={whole}
+          shown={tableOf(scope, shown)}
+          norms={norms}
+          norm={place.kind === "norm" ? place.norm : null}
+        />
         <div className="objects-diagram">
           <ErrorNote error={arrange.error} />
           {unkept === object && kept && !shared && (
@@ -204,6 +223,7 @@ function ObjectPage({ object, structure, schemas, lists, used, layouts }: Props)
         <Panel
           path={pathname}
           place={place}
+          norms={norms}
           used={used}
           edge={<Splitter label={t.objects.gridWidth} {...grid} />}
         />
@@ -239,19 +259,25 @@ function titleOf({ main, tables }: Scope) {
 const CHOICES = "objects-choices";
 const OPENING: Arrival = { opening: true };
 
-/** What can be opened. `shown`: the table in the grid. */
-function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undefined }) {
+interface ChoicesProps {
+  scope: Scope;
+  /** The table in the grid. */
+  shown: StructureTable | undefined;
+  norms: Norm[];
+  /** Key of the norm in the grid. */
+  norm: string | null;
+}
+
+/** What can be opened. */
+function Choices({ scope, shown, norms, norm }: ChoicesProps) {
   const { tenant, production, path } = useTenant();
   const navigate = useNavigate();
   const fold = useFold("crm.objects.choices");
   const { structure, main } = scope;
   const objects = objectsOf(structure);
   const list = shown && isOwn(shown) ? shown.key : null;
-  const lists = scope.ownLists
-    .map(({ key, labels }) => ({ key, name: named(labels) }))
-    .toSorted((a, b) => a.name.localeCompare(b.name, culture));
   // A copy is one of the same company.
-  const listsTitle = t.objects.ownLists((production ?? tenant).name);
+  const { name: company } = production ?? tenant;
   return (
     <div className="objects-side">
       <div id={CHOICES} hidden={fold.folded} className="objects-choices stack">
@@ -275,7 +301,7 @@ function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undef
                   <Link
                     to={path(pathTo(object))}
                     state={OPENING}
-                    aria-current={!list && object === main.object ? "true" : undefined}
+                    aria-current={!list && !norm && object === main.object ? "true" : undefined}
                   >
                     {capital(ownName(one))}
                   </Link>
@@ -283,25 +309,26 @@ function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undef
               ))}
           </ul>
         </nav>
-        {lists.length > 0 && (
-          <nav aria-label={listsTitle} className="objects-lists">
-            <h2>{listsTitle}</h2>
-            <ul>
-              {lists.map(({ key, name }) => (
-                <li key={key}>
-                  <Link
-                    to={path(pathTo(objectOf(scope, key), { kind: "table", table: key }))}
-                    state={OPENING}
-                    aria-current={key === list ? "true" : undefined}
-                  >
-                    {name}
-                    {listUsers(scope, key).length === 0 && <small>{t.objects.noUser}</small>}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
+        <Made
+          title={t.objects.ownLists(company)}
+          items={scope.ownLists.map(({ key, labels }) => ({
+            key,
+            name: named(labels),
+            to: pathTo(objectOf(scope, key), { kind: "table", table: key }),
+            used: listUsers(scope, key).length > 0,
+          }))}
+          current={list}
+        />
+        <Made
+          title={t.norms.own(company)}
+          items={norms.map(({ key, labels }) => ({
+            key,
+            name: named(labels),
+            to: pathTo(main.object, { kind: "norm", norm: key }),
+            used: normUsers(scope, key).length > 0,
+          }))}
+          current={norm}
+        />
       </div>
       <FoldButton
         {...fold}
@@ -310,6 +337,40 @@ function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undef
         show={t.objects.showChoices}
       />
     </div>
+  );
+}
+
+interface MadeProps {
+  title: string;
+  items: { key: string; name: string; to: string; used: boolean }[];
+  /** Key of the one in the grid. */
+  current: string | null;
+}
+
+/** What the tenant made for its fields. */
+function Made({ title, items, current }: MadeProps) {
+  const { path } = useTenant();
+  if (items.length === 0) return null;
+  return (
+    <nav aria-label={title} className="objects-lists">
+      <h2>{title}</h2>
+      <ul>
+        {items
+          .toSorted((a, b) => a.name.localeCompare(b.name, culture))
+          .map(({ key, name, to, used }) => (
+            <li key={key}>
+              <Link
+                to={path(to)}
+                state={OPENING}
+                aria-current={key === current ? "true" : undefined}
+              >
+                {name}
+                {!used && <small>{t.objects.noUser}</small>}
+              </Link>
+            </li>
+          ))}
+      </ul>
+    </nav>
   );
 }
 
@@ -328,6 +389,7 @@ function Legend() {
 interface PanelProps {
   path: string;
   place: Place;
+  norms: Norm[];
   used: string[];
   edge: ReactNode;
 }
@@ -335,7 +397,7 @@ interface PanelProps {
 const GRID = "objects-grid";
 
 /** Where the grid is. On a phone it is below the diagram: goes to it. */
-function Panel({ path, place, used, edge }: PanelProps) {
+function Panel({ path, place, norms, used, edge }: PanelProps) {
   const panel = useRef<HTMLDivElement>(null);
   const inside = useRef(false);
   const shown = useRef(path);
@@ -376,7 +438,7 @@ function Panel({ path, place, used, edge }: PanelProps) {
       >
         {edge}
         {/* Nothing typed for something is kept for something else. */}
-        <Details key={path} place={place} used={used} onShown={takeFocus} />
+        <Details key={path} place={place} norms={norms} used={used} onShown={takeFocus} />
       </div>
     </div>
   );
@@ -384,17 +446,22 @@ function Panel({ path, place, used, edge }: PanelProps) {
 
 interface DetailsProps {
   place: Place;
+  norms: Norm[];
   used: string[];
   /** Once it is there, and not only loading. */
   onShown: () => void;
 }
 
-function Details({ place, used, onShown }: DetailsProps) {
+function Details({ place, norms, used, onShown }: DetailsProps) {
   const { scope } = useObject();
   useLayoutEffect(onShown, [onShown]);
   if (place.kind === "link") {
     return <LinkGrid link={scope.links.find(({ key }) => key === place.link)!} />;
   }
+  if (place.kind === "norm") {
+    return <NormGrid norm={norms.find(({ key }) => key === place.norm)!} />;
+  }
+  if (place.kind === "newNorm") return <NewNormGrid />;
   const table = tableOf(scope, place.table)!;
   switch (place.kind) {
     case "table":

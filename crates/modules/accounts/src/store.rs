@@ -46,6 +46,8 @@ pub struct Filter {
     pub assigned_user_id: Option<Uuid>,
     /// With those below it.
     pub industry: Option<String>,
+    /// Only those with a value that does not respect what this property asks.
+    pub off_rule: Option<Uuid>,
     pub archived: bool,
     pub limit: i64,
     pub offset: i64,
@@ -53,6 +55,14 @@ pub struct Filter {
 
 /// One page of accounts sorted by name, and the total number of matches.
 pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Account>, i64)> {
+    let only: Option<Vec<Uuid>> = match filter.off_rule {
+        Some(field) => {
+            let tables = [TABLE, ADDRESSES];
+            let (found, _) = crm_schemas::off_rule(tx, &tables, field, filter.archived).await?;
+            Some(found.into_iter().collect())
+        }
+        None => None,
+    };
     const MATCHES: &str = "FROM accounts.accounts
          WHERE ($1::text IS NULL OR strpos(lower(name), lower($1)) > 0
                 OR strpos(lower(registration_number), lower($1)) > 0)
@@ -66,23 +76,26 @@ pub async fn list(tx: &mut TenantTx, filter: &Filter) -> Result<(Vec<Account>, i
                     UNION
                     SELECT i.id, i.key
                     FROM schemas.list_values i JOIN below b ON i.parent_id = b.id
-                ) SELECT key FROM below))";
+                ) SELECT key FROM below))
+           AND ($6::uuid[] IS NULL OR id = ANY ($6))";
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {MATCHES}")))
         .bind(&filter.search)
         .bind(filter.status)
         .bind(filter.archived)
         .bind(filter.assigned_user_id)
         .bind(&filter.industry)
+        .bind(&only)
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {MATCHES} ORDER BY lower(name), id LIMIT $6 OFFSET $7"
+        "SELECT {COLUMNS} {MATCHES} ORDER BY lower(name), id LIMIT $7 OFFSET $8"
     )))
     .bind(&filter.search)
     .bind(filter.status)
     .bind(filter.archived)
     .bind(filter.assigned_user_id)
     .bind(&filter.industry)
+    .bind(&only)
     .bind(filter.limit)
     .bind(filter.offset)
     .fetch_all(tx.conn())

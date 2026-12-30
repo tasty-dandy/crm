@@ -21,6 +21,9 @@ pub struct Table {
     /// single value is a column of it, so queries name the columns they read.
     /// The others have a table of their own, in the same schema.
     pub name: &'static str,
+    /// The table of the object that the records are, or belong to: `name`, but
+    /// for a linked table.
+    pub object: &'static str,
     /// Needed to see the records.
     pub read: Permission,
     /// For a linked table: its column that leads to the object that has the
