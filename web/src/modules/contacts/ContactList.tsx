@@ -24,6 +24,7 @@ export function ContactList() {
       controls={({ value, set }) => (
         <>
           <OwnerFilter
+            kind={CONTACTS}
             label={CONTACTS.labels.assigned_user_id}
             value={value("responsable")}
             onChange={(id) => set("responsable", id)}

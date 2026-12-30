@@ -14,7 +14,7 @@ use crate::model::{
     NewContact,
 };
 use crate::reach::{EMAILS, PHONES};
-use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, Reason, TABLE, objects};
+use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, READ, Reason, TABLE, objects};
 
 /// Columns of a [`Contact`]. Never `*`: tenants add columns to the table.
 const COLUMNS: &str = "id, first_name, last_name, assigned_user_id, version, created_at,
@@ -23,11 +23,28 @@ const COLUMNS: &str = "id, first_name, last_name, assigned_user_id, version, cre
 /// Type of the other object given with some events.
 const ACCOUNT: &str = "account";
 
+/// The contacts that the person sees. `$n` are those of `TenantTx::owners_seen`.
+macro_rules! seen {
+    ($n:literal) => {
+        concat!(
+            "($",
+            $n,
+            "::uuid[] IS NULL OR assigned_user_id = ANY ($",
+            $n,
+            "))"
+        )
+    };
+}
+
+/// Not found too if the person does not see it.
 pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Contact> {
+    let owners = tx.owners_seen(READ);
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM contacts.contacts WHERE id = $1"
+        "SELECT {COLUMNS} FROM contacts.contacts WHERE id = $1 AND {}",
+        seen!(2)
     )))
     .bind(id)
+    .bind(owners)
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)
@@ -35,10 +52,16 @@ pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Contact> {
 
 /// Makes the other changes of a contact wait until the end of the transaction.
 pub async fn lock(tx: &mut TenantTx, id: Uuid) -> Result<()> {
-    let found = sqlx::query("SELECT FROM contacts.contacts WHERE id = $1 FOR UPDATE")
-        .bind(id)
-        .fetch_optional(tx.conn())
-        .await?;
+    let owners = tx.owners_seen(READ);
+    let found = sqlx::query(concat!(
+        "SELECT FROM contacts.contacts WHERE id = $1 AND ",
+        seen!(2),
+        " FOR UPDATE"
+    ))
+    .bind(id)
+    .bind(owners)
+    .fetch_optional(tx.conn())
+    .await?;
     found.map(|_| ()).ok_or(Error::NotFound)
 }
 
@@ -70,7 +93,15 @@ pub async fn list(
         }
         None => None,
     };
-    const MATCHES: &str = r"FROM contacts.contacts c
+    // Who works with an account that the person does not see is not told.
+    if let Some(account) = filter.account_id
+        && crm_accounts::find(tx, account).await?.is_none()
+    {
+        return Ok((Vec::new(), 0));
+    }
+    let owners = tx.owners_seen(READ);
+    const MATCHES: &str = concat!(
+        r"FROM contacts.contacts c
          WHERE ($1::text IS NULL
                 OR strpos(lower(concat_ws(' ', first_name, last_name, first_name)), lower($1)) > 0
                 OR EXISTS (SELECT FROM contacts.emails e
@@ -83,12 +114,15 @@ pub async fn list(
                 SELECT FROM contacts.links l WHERE l.contact_id = c.id AND l.account_id = $2))
            AND (archived_at IS NOT NULL) = $3
            AND ($4::uuid IS NULL OR assigned_user_id = $4)
-           AND ($5::uuid[] IS NULL OR id = ANY ($5))";
+           AND ($5::uuid[] IS NULL OR id = ANY ($5))
+           AND ",
+        seen!(6)
+    );
     let guard = match &filter.guard {
-        Some(key) => crm_guards::filter(tx, ctx, key, "contact", None, "c", 6)
+        Some(key) => crm_guards::filter(tx, ctx, key, "contact", None, "c", 7)
             .await
             .map_err(|error| error.on("guard"))?,
-        None => crm_guards::Filter::none(6),
+        None => crm_guards::Filter::none(7),
     };
     let matches = format!("{MATCHES} AND {}", guard.sql);
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {matches}")))
@@ -97,17 +131,19 @@ pub async fn list(
         .bind(filter.archived)
         .bind(filter.assigned_user_id)
         .bind(&only)
+        .bind(&owners)
         .bind(&guard.input)
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {matches} ORDER BY lower(last_name), lower(first_name), id LIMIT $7 OFFSET $8"
+        "SELECT {COLUMNS} {matches} ORDER BY lower(last_name), lower(first_name), id LIMIT $8 OFFSET $9"
     )))
     .bind(&filter.search)
     .bind(filter.account_id)
     .bind(filter.archived)
     .bind(filter.assigned_user_id)
     .bind(&only)
+    .bind(&owners)
     .bind(&guard.input)
     .bind(filter.limit)
     .bind(filter.offset)
@@ -124,7 +160,7 @@ struct Link {
     job_title: Option<String>,
 }
 
-/// Accounts of some contacts, sorted by name.
+/// Accounts of some contacts, sorted by name. Only those that the person sees.
 pub async fn accounts(
     tx: &mut TenantTx,
     contacts: &[Uuid],
@@ -176,7 +212,7 @@ async fn named(
 pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContact> {
     let input = new.contact.validated()?;
     let id = Uuid::now_v7();
-    check_in_charge(tx, input.assigned_user_id, None).await?;
+    check_in_charge(tx, READ, input.assigned_user_id, None).await?;
     let definition = TABLE.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
     let contact: Contact = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -222,7 +258,7 @@ pub async fn update(
     if before.version != version {
         return Err(conflict());
     }
-    check_in_charge(tx, input.assigned_user_id, before.assigned_user_id).await?;
+    check_in_charge(tx, READ, input.assigned_user_id, before.assigned_user_id).await?;
     let definition = TABLE.definition(tx).await?;
     let current = TABLE.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
@@ -256,13 +292,17 @@ pub async fn update(
 
 /// Archives or restores a contact. Does nothing if already in that state.
 pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<Contact> {
+    let owners = tx.owners_seen(READ);
     let changed: Option<Contact> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE contacts.contacts
          SET archived_at = CASE WHEN $2 THEN now() END, version = version + 1, updated_at = now()
-         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2 RETURNING {COLUMNS}"
+         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2 AND {}
+         RETURNING {COLUMNS}",
+        seen!(3)
     )))
     .bind(id)
     .bind(archived)
+    .bind(owners)
     .fetch_optional(tx.conn())
     .await?;
     let Some(contact) = changed else {
@@ -284,8 +324,10 @@ pub async fn get_extended(tx: &mut TenantTx, id: Uuid) -> Result<ExtendedContact
     Ok(ExtendedContact { contact, extended })
 }
 
-/// The whole record as it was at a past time. Accounts bear their current name.
+/// The whole record as it was at a past time, for those who see it now. Accounts
+/// bear their current name.
 pub async fn get_at(tx: &mut TenantTx, id: Uuid, at: DateTime<Utc>) -> Result<Detail> {
+    get(tx, id).await?;
     let contact = history::row_at(tx, "contacts.contacts", id, at)
         .await?
         .ok_or(Error::NotFound)?;
@@ -335,6 +377,13 @@ async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()
         .await
 }
 
+/// A link is seen by those who see both ends.
+async fn check_link(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()> {
+    get(tx, id).await?;
+    let seen = crm_accounts::find(tx, account_id).await?;
+    seen.map(|_| ()).ok_or(Error::NotFound)
+}
+
 /// Changes the link of someone with an account. Does nothing if already so.
 pub async fn update_link(
     tx: &mut TenantTx,
@@ -343,6 +392,7 @@ pub async fn update_link(
     input: LinkUpdate,
 ) -> Result<()> {
     let job_title = optional("job_title", input.job_title)?;
+    check_link(tx, id, account_id).await?;
     let (link_id, before): (Uuid, Option<String>) = sqlx::query_as(
         "SELECT id, job_title FROM contacts.links WHERE contact_id = $1 AND account_id = $2 FOR UPDATE",
     )
@@ -369,6 +419,7 @@ pub async fn update_link(
 }
 
 pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()> {
+    check_link(tx, id, account_id).await?;
     let removed =
         sqlx::query("DELETE FROM contacts.links WHERE contact_id = $1 AND account_id = $2")
             .bind(id)

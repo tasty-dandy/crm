@@ -443,13 +443,15 @@ async fn a_role_is_deleted_for_another_one(pool: PgPool) {
     let app = app(&db);
     let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let grants = admin.ok("GET", "/permissions", Value::Null).await;
-    let archive = json!({ "name": "accounts.archive", "needs": "accounts.read" });
+    let archive = json!({ "name": "accounts.archive", "needs": "accounts.read", "scoped": false });
     assert!(grants.as_array().unwrap().contains(&archive));
+    let read = json!({ "name": "accounts.read", "needs": null, "scoped": true });
+    assert!(grants.as_array().unwrap().contains(&read));
     assert!(
         grants
             .as_array()
             .unwrap()
-            .contains(&json!({ "name": "schemas.write", "needs": null }))
+            .contains(&json!({ "name": "schemas.write", "needs": null, "scoped": false }))
     );
 
     // What needs to see the records comes with it.
@@ -831,4 +833,244 @@ async fn screens_know_what_the_person_may_do(pool: PgPool) {
         admins.push((access["name"].clone(), access["is_admin"].clone()));
     }
     assert_eq!(json!(admins), json!([["Other", true], ["Tenant", false]]));
+}
+
+/// Names of the records of a page, whose total must be right.
+async fn names(client: &Client, path: &str, key: &str) -> Vec<String> {
+    let page = client.ok("GET", path, Value::Null).await;
+    let items = page["items"].as_array().unwrap();
+    assert_eq!(page["total"], items.len());
+    let names = items.iter().map(|item| item[key].as_str().unwrap());
+    names.map(str::to_owned).collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_role_limits_the_records_seen(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let all = ["read", "write", "archive"];
+    let permissions: Vec<String> = ["accounts", "contacts"]
+        .iter()
+        .flat_map(|module| all.map(|action| format!("{module}.{action}")))
+        .collect();
+    let role =
+        |scopes: Value| json!({ "name": "Sales", "permissions": permissions, "scopes": scopes });
+
+    // Only what has someone in charge can be limited.
+    let refused = role(json!({ "schemas.write": "own" }));
+    let (status, refused) = admin.send("POST", "/roles", refused).await;
+    assert_eq!(status, 422);
+    assert_eq!(refused["error"]["field"], "scopes");
+    let wrong = role(json!({ "accounts.read": "all" }));
+    assert_eq!(admin.status("POST", "/roles", wrong).await, 422);
+    // It says nothing without the permission itself.
+    let useless = json!({ "name": "x", "permissions": [], "scopes": { "accounts.read": "own" } });
+    let useless = admin.ok("POST", "/roles", useless).await;
+    assert_eq!(useless["scopes"], json!({}));
+
+    let team = json!({ "accounts.read": "team", "contacts.read": "team" });
+    let sales = admin.ok("POST", "/roles", role(team.clone())).await;
+    assert_eq!(sales["scopes"], team);
+    let mut profiles = Vec::new();
+    for name in ["North", "South"] {
+        let team = admin.ok("POST", "/teams", json!({ "name": name })).await;
+        let input = json!({ "name": name, "role_id": sales["id"], "team_id": team["id"] });
+        profiles.push(admin.ok("POST", "/profiles", input).await);
+    }
+    let mut people = Vec::new();
+    for (name, profile) in [("Bob", 0), ("Eve", 0), ("Zoe", 1)] {
+        let token = invite(&admin, &format!("{name}@example.com"), &profiles[profile]).await;
+        let session = accept(&app, &token, name).await.1;
+        let id = session["user"]["id"].clone();
+        people.push((member(&app, &session, tenant_id), id));
+    }
+    let [(bob, bobs), (eve, eves), (zoe, zoes)] = &people[..] else {
+        unreachable!()
+    };
+
+    let input = |name: &str, owner: &Value, parent: &Value| {
+        json!({ "name": name, "status": "prospect", "assigned_user_id": owner,
+                "parent_id": parent })
+    };
+    let id = |record: &Value| record["id"].as_str().unwrap().to_owned();
+    let account = async |client: &Client, name: &str, owner: &Value, parent: &Value| {
+        id(&client
+            .ok("POST", "/accounts", input(name, owner, parent))
+            .await)
+    };
+    let nobody = Value::Null;
+    let of_nobody = account(&admin, "Nobody's", &nobody, &nobody).await;
+    let of_bob = account(bob, "Bob's", bobs, &nobody).await;
+    account(eve, "Eve's", eves, &nobody).await;
+    let of_zoe = account(zoe, "Zoe's", zoes, &nobody).await;
+
+    // Lists and their totals.
+    let seen = async |client: &Client| names(client, "/accounts", "name").await;
+    assert_eq!(seen(bob).await, ["Bob's", "Eve's"]);
+    assert_eq!(seen(eve).await, ["Bob's", "Eve's"]);
+    assert_eq!(seen(zoe).await, ["Zoe's"]);
+    assert_eq!(seen(&admin).await.len(), 4);
+    let of_hers = format!("/accounts?assigned_user_id={}", zoes.as_str().unwrap());
+    assert!(names(bob, &of_hers, "name").await.is_empty());
+
+    // What is not seen does not exist, whatever is asked.
+    let address = json!({ "kind": "billing", "line1": "1 rue", "city": "Lyon",
+                          "postal_code": "69001", "country": "FR" });
+    let detail = zoe
+        .ok(
+            "POST",
+            &format!("/accounts/{of_zoe}/addresses"),
+            address.clone(),
+        )
+        .await;
+    let inner = format!("/addresses/{}", detail["id"].as_str().unwrap());
+    let update = json!({ "version": 1, "account": input("Mine", bobs, &nobody) });
+    for hidden in [&of_zoe, &of_nobody] {
+        let past = "?at=2999-01-01T00:00:00Z";
+        for (method, path, body) in [
+            ("GET", "", Value::Null),
+            ("GET", past, Value::Null),
+            ("GET", "/history", Value::Null),
+            ("PUT", "", update.clone()),
+            ("POST", "/archive", Value::Null),
+            ("POST", "/restore", Value::Null),
+            ("POST", "/addresses", address.clone()),
+            ("PUT", &inner, address.clone()),
+            ("DELETE", &inner, Value::Null),
+        ] {
+            let path = format!("/accounts/{hidden}{path}");
+            assert_eq!(
+                bob.status(method, &path, body).await,
+                404,
+                "{method} {path}"
+            );
+        }
+    }
+
+    // Whoever saves a record still sees it.
+    for owner in [zoes, &nobody] {
+        let refused = input("Lost", owner, &nobody);
+        let (status, refused) = bob.send("POST", "/accounts", refused).await;
+        assert_eq!(status, 422);
+        assert_eq!(refused["error"]["reason"], "owner_out_of_sight");
+        assert_eq!(refused["error"]["field"], "assigned_user_id");
+    }
+    let path = format!("/accounts/{of_bob}");
+    let change = |version: i64, owner: &Value, parent: &Value| json!({ "version": version, "account": input("Bob's", owner, parent) });
+    assert_eq!(
+        bob.status("PUT", &path, change(1, zoes, &nobody)).await,
+        422
+    );
+    bob.ok("PUT", &path, change(1, eves, &nobody)).await;
+
+    // A group that is not seen can stay, not be chosen.
+    let hidden = json!(of_zoe);
+    let refused = bob.send("PUT", &path, change(2, eves, &hidden)).await.1;
+    assert_eq!(refused["error"]["reason"], "unknown_account");
+    admin.ok("PUT", &path, change(2, eves, &hidden)).await;
+    bob.ok("PUT", &path, change(3, bobs, &hidden)).await;
+
+    // Contacts, and the accounts behind them.
+    let contact = |owner: &Value, account: &str| {
+        json!({ "contact": { "last_name": "Diallo", "assigned_user_id": owner },
+                "phones": [{ "kind": "mobile", "value": "+33612345678" }],
+                "account": { "account_id": account } })
+    };
+    let refused = bob
+        .send("POST", "/contacts", contact(bobs, &of_zoe))
+        .await
+        .1;
+    assert_eq!(refused["error"]["reason"], "unknown_account");
+    let of_team = id(&admin.ok("POST", "/contacts", contact(bobs, &of_zoe)).await);
+    let other = id(&admin.ok("POST", "/contacts", contact(zoes, &of_bob)).await);
+    let contacts = async |query: &str| names(bob, &format!("/contacts{query}"), "last_name").await;
+    assert_eq!(contacts("").await.len(), 1);
+    assert!(contacts(&format!("?account_id={of_zoe}")).await.is_empty());
+    assert!(contacts(&format!("?account_id={of_bob}")).await.is_empty());
+    let path = format!("/contacts/{of_team}");
+    let shown = bob.ok("GET", &path, Value::Null).await;
+    assert_eq!(shown["accounts"], json!([]));
+    let past = bob
+        .ok(
+            "GET",
+            &format!("{path}?at=2999-01-01T00:00:00Z"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(past["accounts"], json!([]));
+    let links = async |client: &Client| {
+        let history = client
+            .ok("GET", &format!("{path}/history"), Value::Null)
+            .await;
+        history.to_string().matches("\"contacts.links\"").count()
+    };
+    assert_eq!((links(&admin).await, links(bob).await), (1, 0));
+    let link = format!("{path}/accounts/{of_zoe}");
+    assert_eq!(
+        bob.status("PUT", &link, json!({ "job_title": "x" })).await,
+        404
+    );
+    assert_eq!(bob.status("DELETE", &link, Value::Null).await, 404);
+
+    let hers = zoe
+        .ok("GET", &format!("/contacts/{other}"), Value::Null)
+        .await;
+    let phone = format!("/phones/{}", hers["phones"][0]["id"].as_str().unwrap());
+    let reach = json!({ "kind": "mobile", "value": "+33698765432" });
+    let update = json!({ "version": 1, "contact": { "last_name": "x", "assigned_user_id": bobs } });
+    for (method, inner, body) in [
+        ("GET", "", Value::Null),
+        ("GET", "/history", Value::Null),
+        ("GET", "?at=2999-01-01T00:00:00Z", Value::Null),
+        ("PUT", "", update),
+        ("POST", "/archive", Value::Null),
+        ("POST", "/phones", reach.clone()),
+        ("PUT", &phone, reach),
+        ("DELETE", &phone, Value::Null),
+        ("POST", "/accounts", json!({ "account_id": of_bob })),
+        (
+            "PUT",
+            &format!("/accounts/{of_bob}"),
+            json!({ "job_title": "x" }),
+        ),
+        ("DELETE", &format!("/accounts/{of_bob}"), Value::Null),
+    ] {
+        let path = format!("/contacts/{other}{inner}");
+        assert_eq!(
+            bob.status(method, &path, body).await,
+            404,
+            "{method} {path}"
+        );
+    }
+
+    // Changes apply at once: their own records, then no team, then all.
+    let path = format!("/roles/{}", id(&sales));
+    let own = role(json!({ "accounts.read": "own" }));
+    admin.ok("PUT", &path, own).await;
+    assert_eq!(seen(bob).await, ["Bob's"]);
+    assert_eq!(names(bob, "/contacts", "last_name").await.len(), 2);
+    admin.ok("PUT", &path, role(team)).await;
+    let access = bob
+        .ok("GET", &format!("/auth/access/{tenant_id}"), Value::Null)
+        .await;
+    let owners = access["owners_seen"]["accounts.read"].as_array().unwrap();
+    assert_eq!(owners.len(), 2);
+    // Bob takes over, then has no team: only his own are left.
+    let gone = format!("/users/{}", eves.as_str().unwrap());
+    admin
+        .ok(
+            "DELETE",
+            &format!("{gone}?successor={}", bobs.as_str().unwrap()),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(seen(bob).await, ["Bob's", "Eve's"]);
+    let alone = json!({ "name": "North", "role_id": sales["id"], "team_id": null });
+    admin
+        .ok("PUT", &format!("/profiles/{}", id(&profiles[0])), alone)
+        .await;
+    assert_eq!(seen(bob).await, ["Bob's", "Eve's"]);
+    admin.ok("PUT", &path, role(json!({}))).await;
+    assert_eq!(seen(bob).await.len(), 4);
 }

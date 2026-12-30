@@ -7,8 +7,10 @@ use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::Response;
+use sqlx::types::Json;
 use uuid::Uuid;
 
+use super::sight::{Scopes, Sight};
 use super::sign_in::check_session_tenant;
 use super::space::check_entry;
 use super::{hash_secret, objects};
@@ -69,6 +71,7 @@ pub struct Context {
     /// Recorded in the history of every change.
     pub(crate) actor: String,
     access: Access,
+    pub(crate) sight: Sight,
 }
 
 #[derive(Clone, Debug)]
@@ -84,6 +87,7 @@ impl Context {
             tenant_id,
             actor: actor.into(),
             access: Access::Everything,
+            sight: Sight::default(),
         }
     }
 
@@ -203,8 +207,8 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
 
     let mut tx = begin_reading(db, tenant_id).await?;
     // Read at each request: a change of profile or a removal applies at once.
-    let (is_admin, permissions): (bool, Vec<String>) = sqlx::query_as(
-        "SELECT r.is_admin, r.permissions
+    let (is_admin, permissions, Json(scopes)): (bool, Vec<String>, Json<Scopes>) = sqlx::query_as(
+        "SELECT r.is_admin, r.permissions, r.scopes
          FROM kernel.members m JOIN kernel.profiles p ON p.id = m.profile_id
               JOIN kernel.roles r ON r.id = p.role_id
          WHERE m.user_id = $1 AND m.active",
@@ -213,7 +217,13 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(no_access)?;
+    let sight = if is_admin {
+        Sight::default()
+    } else {
+        Sight::read(&mut tx, user_id, scopes).await?
+    };
     Ok(Context {
+        sight,
         tenant_id,
         actor: format!("user:{user_id}"),
         access: if is_admin {

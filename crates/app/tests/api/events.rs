@@ -183,6 +183,7 @@ impl Module for Probe {
             table: "probe.notes",
             column: "assigned_user_id",
             changed: NOTE_ADDED,
+            read: Permission::Admin,
         }]
     }
     fn listeners(&self) -> Vec<Arc<dyn Listener>> {

@@ -32,7 +32,12 @@ space: TenantSpace | null,
 /**
  * Its ISO2 code: the one chosen, or that of the culture of reference.
  */
-country: string, id: string, name: string, slug: string, 
+country: string, 
+/**
+ * The people whose records are seen, by permission. Those of everyone for
+ * one that is missing.
+ */
+owners_seen: { [key in string]: Array<string> }, id: string, name: string, slug: string, 
 /**
  * The one that it is a copy of, if it is one.
  */

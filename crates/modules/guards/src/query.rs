@@ -306,7 +306,9 @@ impl<'a> Query<'a> {
                 )
             }
         };
-        format!("{from} AND r.archived_at IS NULL")
+        let seen = self.catalogue.seen(table, "r");
+        let seen = seen.map_or_else(String::new, |seen| format!(" AND {seen}"));
+        format!("{from} AND r.archived_at IS NULL{seen}")
     }
 
     fn sees(&self, link: &Link) -> bool {

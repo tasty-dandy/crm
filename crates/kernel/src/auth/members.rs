@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::access::{grant, has_access, withdraw};
 use super::profiles::{self, check_profile};
+use super::sight::Scopes;
 use super::{Context, Permission, hash_secret, new_secret, objects, teams, tenant};
 use crate::assignment::{self, Assigned, Assignment};
 use crate::db::SystemTx;
@@ -416,6 +417,10 @@ struct Role {
     /// The one that every tenant has for its other members.
     is_default: bool,
     permissions: Vec<String>,
+    /// Which records it lets see, by permission. All of them for those that are
+    /// missing.
+    #[sqlx(json)]
+    scopes: Scopes,
 }
 
 #[derive(Deserialize)]
@@ -423,10 +428,16 @@ struct Role {
 struct RoleInput {
     name: String,
     permissions: Vec<String>,
+    #[serde(default)]
+    scopes: Scopes,
 }
 
 impl RoleInput {
-    fn validated(mut self, known: &[Permission]) -> Result<Self> {
+    fn validated(
+        mut self,
+        known: &[Permission],
+        assignments: &[&'static Assignment],
+    ) -> Result<Self> {
         self.name = required("name", self.name)?;
         let mut needed = Vec::new();
         for name in &self.permissions {
@@ -441,6 +452,14 @@ impl RoleInput {
         self.permissions.extend(needed);
         self.permissions.sort();
         self.permissions.dedup();
+        for name in self.scopes.keys() {
+            if !is_scoped(name, assignments) {
+                let name = name.clone();
+                return Err(Error::invalid(Reason::UnknownPermission { name }).on("scopes"));
+            }
+        }
+        let given = &self.permissions;
+        self.scopes.retain(|name, _| given.contains(name));
         Ok(self)
     }
 }
@@ -448,7 +467,7 @@ impl RoleInput {
 async fn list_roles(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Role>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let roles = sqlx::query_as(
-        "SELECT id, name, is_admin, is_default, permissions FROM kernel.roles
+        "SELECT id, name, is_admin, is_default, permissions, scopes FROM kernel.roles
          ORDER BY is_admin DESC, is_default DESC, lower(name), id",
     )
     .fetch_all(tx.conn())
@@ -460,17 +479,19 @@ async fn create_role(
     State(db): State<Db>,
     ctx: Context,
     Extension(known): Permissions,
+    Extension(assignments): Assignments,
     Json(input): Json<RoleInput>,
 ) -> Result<(StatusCode, Json<Role>)> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
-    let input = input.validated(&known)?;
+    let input = input.validated(&known, &assignments)?;
     let role: Role = sqlx::query_as(
-        "INSERT INTO kernel.roles (id, name, permissions) VALUES ($1, $2, $3)
-         RETURNING id, name, is_admin, is_default, permissions",
+        "INSERT INTO kernel.roles (id, name, permissions, scopes) VALUES ($1, $2, $3, $4)
+         RETURNING id, name, is_admin, is_default, permissions, scopes",
     )
     .bind(Uuid::now_v7())
     .bind(input.name)
     .bind(input.permissions)
+    .bind(sqlx::types::Json(input.scopes))
     .fetch_one(tx.conn())
     .await
     .map_err(name_taken)?;
@@ -483,19 +504,21 @@ async fn update_role(
     State(db): State<Db>,
     ctx: Context,
     Extension(known): Permissions,
+    Extension(assignments): Assignments,
     Path(id): Path<Uuid>,
     Json(input): Json<RoleInput>,
 ) -> Result<Json<Role>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
-    let input = input.validated(&known)?;
+    let input = input.validated(&known, &assignments)?;
     let role: Role = sqlx::query_as(
-        "UPDATE kernel.roles SET name = $2, permissions = $3 WHERE id = $1 AND NOT is_admin
+        "UPDATE kernel.roles SET name = $2, permissions = $3, scopes = $4 WHERE id = $1 AND NOT is_admin
                AND NOT is_default
-         RETURNING id, name, is_admin, is_default, permissions",
+         RETURNING id, name, is_admin, is_default, permissions, scopes",
     )
     .bind(id)
     .bind(input.name)
     .bind(input.permissions)
+    .bind(sqlx::types::Json(input.scopes))
     .fetch_optional(tx.conn())
     .await
     .map_err(name_taken)?
@@ -575,12 +598,23 @@ struct Grant {
     name: &'static str,
     /// Another one that it goes with, added to the roles that lack it.
     needs: Option<&'static str>,
+    /// Roles can limit it to the records of a team, or of the person.
+    scoped: bool,
 }
 
-async fn list_permissions(Extension(known): Permissions) -> Json<Vec<Grant>> {
+/// Whether the records it lets see have someone in charge.
+fn is_scoped(permission: &str, assignments: &[&'static Assignment]) -> bool {
+    assignments.iter().any(|one| one.read.name() == permission)
+}
+
+async fn list_permissions(
+    Extension(known): Permissions,
+    Extension(assignments): Assignments,
+) -> Json<Vec<Grant>> {
     let grants = known.iter().map(|permission| Grant {
         name: permission.name(),
         needs: permission.needs(),
+        scoped: is_scoped(permission.name(), &assignments),
     });
     Json(grants.collect())
 }

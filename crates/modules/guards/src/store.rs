@@ -300,8 +300,36 @@ pub async fn check(tx: &mut TenantTx, key: &str, object: &str, other: Option<&st
     Ok(())
 }
 
+/// Whether the person sees this record: one that they do not see does not exist
+/// for them. Not about their permission to see this type of record.
+async fn sees(tx: &mut TenantTx, catalogue: &Catalogue, object: &str, id: Uuid) -> Result<bool> {
+    let record = catalogue.record(object).map_err(Error::conflict)?;
+    let table = record.object.table;
+    let Some(seen) = catalogue.seen(table, "t") else {
+        return Ok(true);
+    };
+    let sql = format!("SELECT EXISTS (SELECT FROM {table} t WHERE t.id = $1 AND {seen})");
+    let found = sqlx::query_scalar(AssertSqlSafe(sql)).bind(id);
+    Ok(found.fetch_one(tx.conn()).await?)
+}
+
+/// The other record that a guard compares with, if the person sees it. It has no
+/// value otherwise.
+async fn other_seen(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    guard: &Guard,
+    other: Option<Uuid>,
+) -> Result<Option<Uuid>> {
+    match (&guard.other, other) {
+        (Some(object), Some(id)) if !sees(tx, catalogue, object, id).await? => Ok(None),
+        _ => Ok(other),
+    }
+}
+
 /// The condition of a guard for the rows called `row` in a query of a module,
-/// whose input is bound to the parameter number `parameter`.
+/// whose input is bound to the parameter number `parameter`. The query still has to
+/// keep to the records that the person sees: `TenantTx::owners_seen`.
 pub async fn filter(
     tx: &mut TenantTx,
     ctx: &Context,
@@ -313,6 +341,7 @@ pub async fn filter(
 ) -> Result<Filter> {
     let guard = suited(tx, key, object, |_| other.is_some()).await?;
     let catalogue = Catalogue::load(tx).await?;
+    let other = other_seen(tx, &catalogue, &guard, other).await?;
     let query = Query::new(&catalogue, ctx, guard.other.as_deref(), parameter);
     Ok(Filter {
         sql: query.row(&guard, row).map_err(Error::conflict)?,
@@ -331,7 +360,17 @@ pub async fn is_met(
 ) -> Result<bool> {
     let guard = suited(tx, key, object, |_| other.is_some()).await?;
     let catalogue = Catalogue::load(tx).await?;
+    let other = other_seen(tx, &catalogue, &guard, other).await?;
     let query = Query::new(&catalogue, ctx, guard.other.as_deref(), 1);
+    let id = match subject {
+        Subject::Saved(id) => Some(id),
+        Subject::Draft(draft) => draft["id"].as_str().and_then(|id| id.parse().ok()),
+    };
+    if let Some(id) = id
+        && !sees(tx, &catalogue, object, id).await?
+    {
+        return Err(Error::NotFound);
+    }
     let (sql, input) = match subject {
         Subject::Saved(id) => {
             let table = catalogue
@@ -374,12 +413,14 @@ pub async fn count(
 ) -> Result<Count> {
     let record = catalogue.record(&guard.object).map_err(Error::invalid)?;
     ctx.require(read(record))?;
+    let other = other_seen(tx, catalogue, guard, other).await?;
     let query = Query::new(catalogue, ctx, guard.other.as_deref(), 1);
     let met = query.row(guard, "t").map_err(Error::invalid)?;
     let table = record.object.table;
+    let seen = catalogue.seen(table, "t").unwrap_or("true".to_owned());
     Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT count(*) FILTER (WHERE {met}) AS met, count(*) AS total
-         FROM {table} t WHERE t.archived_at IS NULL"
+         FROM {table} t WHERE t.archived_at IS NULL AND {seen}"
     )))
     .bind(query.input(other, None))
     .fetch_one(tx.conn())
@@ -411,6 +452,7 @@ pub async fn try_on(
 ) -> Result<Outcome> {
     let record = catalogue.record(&guard.object).map_err(Error::invalid)?;
     ctx.require(read(record))?;
+    let other = other_seen(tx, catalogue, guard, other).await?;
     let query = Query::new(catalogue, ctx, guard.other.as_deref(), 1);
     let asked = query.explained(guard, "t").map_err(Error::invalid)?;
     let answers = asked.iter().map(|(asked, sql)| match asked {
@@ -419,8 +461,9 @@ pub async fn try_on(
     });
     let answers = answers.collect::<Vec<_>>().join(", ");
     let table = record.object.table;
+    let seen = catalogue.seen(table, "t").unwrap_or("true".to_owned());
     let answers: Vec<i64> = sqlx::query_scalar(AssertSqlSafe(format!(
-        "SELECT ARRAY[{answers}] FROM {table} t WHERE t.id = $2"
+        "SELECT ARRAY[{answers}] FROM {table} t WHERE t.id = $2 AND {seen}"
     )))
     .bind(query.input(other, None))
     .bind(record_id)
@@ -475,15 +518,16 @@ pub async fn records(
     object: &str,
     search: &str,
 ) -> Result<Vec<Record>> {
-    let types = tx.records();
-    let record = types.iter().find(|record| record.object.name == object);
-    let record = record.ok_or_else(|| Error::invalid(Reason::UnknownRecordType).on("object"))?;
+    let catalogue = Catalogue::load(tx).await?;
+    let record = catalogue.record(object);
+    let record = record.map_err(|reason| Error::invalid(reason).on("object"))?;
     ctx.require(read(record))?;
     let name = format!("concat_ws(' ', {})", record.object.title.join(", "));
     let table = record.object.table;
+    let seen = catalogue.seen(table, "t").unwrap_or("true".to_owned());
     Ok(sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT id, {name} AS name FROM {table}
-         WHERE archived_at IS NULL
+        "SELECT id, {name} AS name FROM {table} t
+         WHERE archived_at IS NULL AND {seen}
            AND strpos(schemas.plain_label({name}), schemas.plain_label($1)) > 0
          ORDER BY lower({name}), id LIMIT 10"
     )))

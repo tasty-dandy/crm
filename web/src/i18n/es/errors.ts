@@ -84,6 +84,8 @@ export const reasons: ReasonTexts = {
   unknown_profile: "Este perfil no existe.",
   unknown_team: "Este equipo no existe.",
   unknown_member: "Esta persona no es miembro de la empresa.",
+  owner_out_of_sight:
+    "Ya no vería esta ficha. Elíjase a usted, o a alguien cuyas fichas vea.",
   unknown_permission: ({ name }) => `El permiso «${name}» no existe.`,
   role_name_taken: "Ya hay un rol con este nombre.",
   profile_name_taken: "Ya hay un perfil con este nombre.",

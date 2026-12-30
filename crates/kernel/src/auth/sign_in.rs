@@ -1,5 +1,6 @@
 //! Signing in and out, accepting an invitation, managing one's own account.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Router;
@@ -19,6 +20,7 @@ use super::members::lock_invitations;
 use super::new_tenant::{UnfinishedTenant, unfinished};
 use super::oidc::Oidc;
 use super::profiles::BuiltinProfile;
+use super::sight::{Scopes, Sight};
 use super::sign_up::Customer;
 use super::space::{self, TenantSpace};
 use super::{
@@ -270,6 +272,9 @@ struct TenantAccess {
     space: Option<TenantSpace>,
     /// Its ISO2 code: the one chosen, or that of the culture of reference.
     country: String,
+    /// The people whose records are seen, by permission. Those of everyone for
+    /// one that is missing.
+    owners_seen: HashMap<String, Vec<Uuid>>,
 }
 
 #[derive(Serialize, sqlx::FromRow, TS)]
@@ -280,6 +285,9 @@ struct Membership {
     /// Everything is allowed.
     is_admin: bool,
     permissions: Vec<String>,
+    #[serde(skip)]
+    #[sqlx(json)]
+    scopes: Scopes,
     /// Those opened by the tenant.
     cultures: Vec<Culture>,
     /// Its reference: the names it gives always exist in that language.
@@ -303,9 +311,9 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     let user = &signed_in.user;
     let context = Context::unrestricted(tenant_id, format!("user:{}", user.id));
     let mut tx = db.begin(&context, Permission::Member).await?;
-    let membership: Membership = sqlx::query_as(
+    let mut membership: Membership = sqlx::query_as(
         "SELECT p.name AS profile_name, p.builtin AS profile_builtin, r.is_admin, r.permissions,
-                s.cultures, s.culture, m.culture AS own_culture
+                r.scopes, s.cultures, s.culture, m.culture AS own_culture
          FROM kernel.settings s, kernel.members m
               JOIN kernel.profiles p ON p.id = m.profile_id
               JOIN kernel.roles r ON r.id = p.role_id
@@ -315,6 +323,12 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(no_access)?;
+    let scopes = std::mem::take(&mut membership.scopes);
+    let sight = if membership.is_admin {
+        Sight::default()
+    } else {
+        Sight::read(&mut tx, user.id, scopes).await?
+    };
     // The database may have been out of reach when the person changed name.
     sqlx::query("UPDATE kernel.members SET name = $2 WHERE user_id = $1 AND name <> $2")
         .bind(user.id)
@@ -342,6 +356,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     Ok(TenantAccess {
         country: country.unwrap_or_else(|| membership.culture.country().to_owned()),
         tenant,
+        owners_seen: sight.into_owners(),
         changes_settings,
         membership,
         settings_locked: locks.settings,

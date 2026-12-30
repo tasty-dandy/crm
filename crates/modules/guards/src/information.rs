@@ -12,6 +12,7 @@ use crm_kernel::{Permission, Result, TenantTx, countries};
 use crm_schemas::{Field, FieldType};
 use serde::Serialize;
 use ts_rs::TS;
+use uuid::Uuid;
 
 use crate::Reason;
 use crate::model::Comparison;
@@ -178,6 +179,9 @@ pub struct Catalogue {
     types: Arc<[RecordType]>,
     information: HashMap<&'static str, Vec<Information>>,
     links: HashMap<&'static str, Vec<Link>>,
+    /// The tables whose records the person does not all see: the column of the
+    /// one in charge, and those whose records are seen.
+    owners: HashMap<&'static str, (&'static str, Vec<Uuid>)>,
     /// Those below are only there if they were asked for.
     values: HashMap<String, HashSet<String>>,
     countries: HashSet<String>,
@@ -213,10 +217,17 @@ impl Catalogue {
                 (record.object.name, links)
             })
             .collect();
+        let owners = types.iter().filter_map(|record| {
+            let assignment = record.in_charge?;
+            let owners = tx.owners_seen(assignment.read)?;
+            Some((record.object.table, (assignment.column, owners)))
+        });
+        let owners = owners.collect();
         Ok(Self {
             types,
             information,
             links,
+            owners,
             values: HashMap::new(),
             countries: HashSet::new(),
         })
@@ -247,6 +258,17 @@ impl Catalogue {
         let mut types = self.types.iter();
         let found = types.find(|record| record.object.name == object);
         found.ok_or(Reason::UnknownRecordType)
+    }
+
+    /// The condition for a row of a table of records, under this name, to be seen
+    /// by the person. `None` if they see them all.
+    pub fn seen(&self, table: &str, row: &str) -> Option<String> {
+        let (column, owners) = self.owners.get(table)?;
+        let owners: Vec<_> = owners.iter().map(|id| format!("'{id}'")).collect();
+        let owners = owners.join(", ");
+        Some(format!(
+            "COALESCE({row}.\"{column}\" = ANY (ARRAY[{owners}]::uuid[]), false)"
+        ))
     }
 
     pub fn all_of(&self, object: &str) -> &[Information] {

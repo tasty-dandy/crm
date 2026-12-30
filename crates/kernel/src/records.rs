@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::assignment::Assignment;
 use crate::culture::Names;
 use crate::events::{ListKey, ObjectType, link_of};
 use crate::structure::{ObjectTable, PartLook};
@@ -49,6 +50,9 @@ pub struct RecordType {
     /// The columns of its table, and of those linked to it, that hold the key of
     /// a value of a list: the table, the column and the list.
     pub lists: Vec<(&'static str, &'static str, &'static str)>,
+    /// Who is in charge of each one, which can limit who sees it: see
+    /// [`TenantTx::owners_seen`](crate::TenantTx::owners_seen).
+    pub in_charge: Option<&'static Assignment>,
     /// Those that start from it, whichever modules tell them.
     pub relations: Vec<&'static Relation>,
 }
@@ -76,6 +80,8 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
                         .flat_map(|(table, links)| links.iter().map(move |link| (table, link)))
                         .filter_map(|(table, &(column, to))| Some((table, column, list_of(to)?)))
                         .collect(),
+                    in_charge: (module.assignments().iter())
+                        .find(|assignment| assignment.table == object.table),
                     relations: Vec::new(),
                 });
             }

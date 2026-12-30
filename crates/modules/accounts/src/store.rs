@@ -10,18 +10,35 @@ use uuid::Uuid;
 use crate::model::{
     Account, AccountInput, Address, AddressInput, ExtendedAccount, ExtendedAddress,
 };
-use crate::{ADDRESS_TYPES, ADDRESSES, INDUSTRIES, Reason, Status, TABLE, objects};
+use crate::{ADDRESS_TYPES, ADDRESSES, INDUSTRIES, READ, Reason, Status, TABLE, objects};
 
 /// Columns of an [`Account`]. Never `*`: tenants add columns to the table.
 const COLUMNS: &str = "id, name, status, registration_number, vat_number, website, industry,
     parent_id, assigned_user_id, version, created_at, updated_at, archived_at";
 
-/// Reads an account of the current tenant, archived or not.
+/// The accounts that the person sees. `$n` are those of `TenantTx::owners_seen`.
+macro_rules! seen {
+    ($n:literal) => {
+        concat!(
+            "($",
+            $n,
+            "::uuid[] IS NULL OR assigned_user_id = ANY ($",
+            $n,
+            "))"
+        )
+    };
+}
+
+/// Reads an account of the current tenant, archived or not. `None` too if the
+/// person does not see it.
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Account>> {
+    let owners = tx.owners_seen(READ);
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM accounts.accounts WHERE id = $1"
+        "SELECT {COLUMNS} FROM accounts.accounts WHERE id = $1 AND {}",
+        seen!(2)
     )))
     .bind(id)
+    .bind(owners)
     .fetch_optional(tx.conn())
     .await?)
 }
@@ -30,13 +47,17 @@ pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Account> {
     find(tx, id).await?.ok_or(Error::NotFound)
 }
 
-/// Names of accounts of the current tenant, archived or not.
+/// Names of the accounts that the person sees among these, archived or not.
 pub async fn names(tx: &mut TenantTx, ids: &[Uuid]) -> Result<HashMap<Uuid, String>> {
-    let rows: Vec<(Uuid, String)> =
-        sqlx::query_as("SELECT id, name FROM accounts.accounts WHERE id = ANY($1)")
-            .bind(ids)
-            .fetch_all(tx.conn())
-            .await?;
+    let owners = tx.owners_seen(READ);
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(concat!(
+        "SELECT id, name FROM accounts.accounts WHERE id = ANY($1) AND ",
+        seen!(2)
+    ))
+    .bind(ids)
+    .bind(owners)
+    .fetch_all(tx.conn())
+    .await?;
     Ok(rows.into_iter().collect())
 }
 
@@ -69,7 +90,9 @@ pub async fn list(
         }
         None => None,
     };
-    const MATCHES: &str = "FROM accounts.accounts
+    let owners = tx.owners_seen(READ);
+    const MATCHES: &str = concat!(
+        "FROM accounts.accounts
          WHERE ($1::text IS NULL OR strpos(lower(name), lower($1)) > 0
                 OR strpos(lower(registration_number), lower($1)) > 0)
            AND ($2::text IS NULL OR status = $2)
@@ -83,12 +106,15 @@ pub async fn list(
                     SELECT i.id, i.key
                     FROM schemas.list_values i JOIN below b ON i.parent_id = b.id
                 ) SELECT key FROM below))
-           AND ($6::uuid[] IS NULL OR id = ANY ($6))";
+           AND ($6::uuid[] IS NULL OR id = ANY ($6))
+           AND ",
+        seen!(7)
+    );
     let guard = match &filter.guard {
-        Some(key) => crm_guards::filter(tx, ctx, key, "account", None, "accounts", 7)
+        Some(key) => crm_guards::filter(tx, ctx, key, "account", None, "accounts", 8)
             .await
             .map_err(|error| error.on("guard"))?,
-        None => crm_guards::Filter::none(7),
+        None => crm_guards::Filter::none(8),
     };
     let matches = format!("{MATCHES} AND {}", guard.sql);
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {matches}")))
@@ -98,11 +124,12 @@ pub async fn list(
         .bind(filter.assigned_user_id)
         .bind(&filter.industry)
         .bind(&only)
+        .bind(&owners)
         .bind(&guard.input)
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {matches} ORDER BY lower(name), id LIMIT $8 OFFSET $9"
+        "SELECT {COLUMNS} {matches} ORDER BY lower(name), id LIMIT $9 OFFSET $10"
     )))
     .bind(&filter.search)
     .bind(filter.status)
@@ -110,6 +137,7 @@ pub async fn list(
     .bind(filter.assigned_user_id)
     .bind(&filter.industry)
     .bind(&only)
+    .bind(&owners)
     .bind(&guard.input)
     .bind(filter.limit)
     .bind(filter.offset)
@@ -121,8 +149,8 @@ pub async fn list(
 pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAccount> {
     let input = input.validated()?;
     let id = Uuid::now_v7();
-    check_parent(tx, id, input.parent_id).await?;
-    check_in_charge(tx, input.assigned_user_id, None).await?;
+    check_parent(tx, id, input.parent_id, None).await?;
+    check_in_charge(tx, READ, input.assigned_user_id, None).await?;
     if let Some(industry) = &input.industry {
         INDUSTRIES.check(tx, industry, None).await?;
     }
@@ -166,8 +194,8 @@ pub async fn update(
     if before.version != version {
         return Err(conflict());
     }
-    check_parent(tx, id, input.parent_id).await?;
-    check_in_charge(tx, input.assigned_user_id, before.assigned_user_id).await?;
+    check_parent(tx, id, input.parent_id, before.parent_id).await?;
+    check_in_charge(tx, READ, input.assigned_user_id, before.assigned_user_id).await?;
     if let Some(industry) = &input.industry {
         INDUSTRIES
             .check(tx, industry, before.industry.as_deref())
@@ -212,13 +240,17 @@ pub async fn update(
 
 /// Archives or restores an account. Does nothing if already in that state.
 pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<Account> {
+    let owners = tx.owners_seen(READ);
     let changed: Option<Account> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.accounts
          SET archived_at = CASE WHEN $2 THEN now() END, version = version + 1, updated_at = now()
-         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2 RETURNING {COLUMNS}"
+         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2 AND {}
+         RETURNING {COLUMNS}",
+        seen!(3)
     )))
     .bind(id)
     .bind(archived)
+    .bind(owners)
     .fetch_optional(tx.conn())
     .await?;
     let Some(account) = changed else {
@@ -240,12 +272,13 @@ pub async fn get_extended(tx: &mut TenantTx, id: Uuid) -> Result<ExtendedAccount
     Ok(ExtendedAccount { account, extended })
 }
 
-/// The whole record as it was at a past time.
+/// The whole record as it was at a past time, for those who see it now.
 pub async fn get_at(
     tx: &mut TenantTx,
     id: Uuid,
     at: DateTime<Utc>,
 ) -> Result<(ExtendedAccount, Vec<ExtendedAddress>)> {
+    get(tx, id).await?;
     let account = history::row_at(tx, TABLE.name, id, at)
         .await?
         .ok_or(Error::NotFound)?;
@@ -259,11 +292,19 @@ pub async fn get_at(
 }
 
 /// The parent must exist and not be the account itself or one of its
-/// descendants.
-async fn check_parent(tx: &mut TenantTx, id: Uuid, parent_id: Option<Uuid>) -> Result<()> {
+/// descendants. It can stay one that the person does not see, but not become so.
+async fn check_parent(
+    tx: &mut TenantTx,
+    id: Uuid,
+    parent_id: Option<Uuid>,
+    current: Option<Uuid>,
+) -> Result<()> {
     let Some(parent_id) = parent_id else {
         return Ok(());
     };
+    if current != Some(parent_id) && find(tx, parent_id).await?.is_none() {
+        return Err(Error::invalid(Reason::UnknownAccount).on("parent_id"));
+    }
     // Two simultaneous changes could each be valid and form a loop together,
     // so group changes run one at a time within a tenant.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('accounts.parent', 0))")
@@ -279,9 +320,6 @@ async fn check_parent(tx: &mut TenantTx, id: Uuid, parent_id: Option<Uuid>) -> R
     .bind(parent_id)
     .fetch_all(tx.conn())
     .await?;
-    if ancestors.is_empty() {
-        return Err(Error::invalid(Reason::UnknownAccount).on("parent_id"));
-    }
     if ancestors.contains(&id) {
         return Err(Error::invalid(Reason::GroupInItself).on("parent_id"));
     }
@@ -347,6 +385,7 @@ pub async fn update_address(
     input: AddressInput,
 ) -> Result<ExtendedAddress> {
     let input = input.validated()?;
+    get(tx, account_id).await?;
     let kind: String = sqlx::query_scalar(
         "SELECT kind FROM accounts.addresses WHERE id = $1 AND account_id = $2 FOR UPDATE",
     )
@@ -384,6 +423,7 @@ pub async fn update_address(
 }
 
 pub async fn remove_address(tx: &mut TenantTx, account_id: Uuid, id: Uuid) -> Result<()> {
+    get(tx, account_id).await?;
     let removed = sqlx::query("DELETE FROM accounts.addresses WHERE id = $1 AND account_id = $2")
         .bind(id)
         .bind(account_id)

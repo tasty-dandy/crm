@@ -230,6 +230,16 @@ const PERMISSIONS: Column = Column {
     key: "permissions",
     names: Names::new("Droits", "Permissions", "Permisos", "Rechte", "Permessi"),
 };
+const SCOPES: Column = Column {
+    key: "scopes",
+    names: Names::new(
+        "Fiches vues",
+        "Records seen",
+        "Fichas visibles",
+        "Sichtbare Einträge",
+        "Schede visibili",
+    ),
+};
 const EMAIL: Column = Column {
     key: "email",
     names: Names::new("E-mail", "Email", "Correo electrónico", "E-Mail", "E-mail"),
@@ -325,7 +335,7 @@ pub(crate) static OBJECTS: [ObjectType; 10] = [
         id: "id",
         title: &["name"],
         links: &[],
-        fields: &[NAME, PERMISSIONS],
+        fields: &[NAME, PERMISSIONS, SCOPES],
         archivable: false,
         parts: &[],
         properties: None,

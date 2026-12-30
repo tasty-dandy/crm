@@ -176,6 +176,7 @@ impl Module for Sites {
                 table: "sites.sites",
                 column: IN_CHARGE.key,
                 changed: CREATED,
+                read: READ,
             }]
         }
     }
@@ -1217,6 +1218,112 @@ async fn nothing_tells_of_records_that_one_may_not_see(pool: PgPool) {
     let found = "/guards/records?object=account&search=QU%C3%A0";
     let found = bob.ok("GET", found, Value::Null).await;
     assert_eq!(found, json!([{ "id": quai["id"], "name": "Quai" }]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_role_limits_what_guards_tell(pool: PgPool) {
+    let registry = registry();
+    let db = db_of(&pool, &registry).await;
+    let app = registry.router(db.clone(), Oidc::disabled());
+    let (tenant_id, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let role = json!({ "name": "Ventes", "permissions": ["accounts.read", "contacts.read"],
+                       "scopes": { "accounts.read": "own", "contacts.read": "own" } });
+    let role = ada.ok("POST", "/roles", role).await;
+    let profile = json!({ "name": "Ventes", "role_id": role["id"] });
+    let profile = ada.ok("POST", "/profiles", profile).await;
+    let token = invite(&ada, "bob@example.com", &profile).await;
+    let session = accept(&app, &token, "Bob").await.1;
+    let bob = member(&app, &session, tenant_id);
+    let bobs = &session["user"]["id"];
+    let account = async |name: &str, owner: &Value, parent: &Value| {
+        let account = json!({ "name": name, "status": "customer", "registration_number": "9",
+                              "assigned_user_id": owner, "parent_id": parent });
+        ada.ok("POST", "/accounts", account).await
+    };
+    let hidden = account("Quai caché", &Value::Null, &Value::Null).await;
+    let below = account("Quai", bobs, &hidden["id"]).await;
+    let other = account("Quai Sud", bobs, &Value::Null).await;
+    for (name, owner, account) in [("Riou", &Value::Null, &below), ("Morvan", bobs, &other)] {
+        let contact = json!({ "contact": { "last_name": name, "assigned_user_id": owner },
+                              "account": { "account_id": account["id"] } });
+        ada.ok("POST", "/contacts", contact).await;
+    }
+
+    // Totals, and the records to choose from.
+    let everything = all(json!([]));
+    let told = async |client: &Client, definition: &Value| {
+        let told = count(client, "account", definition).await;
+        [&told["met"], &told["total"]].map(|n| n.as_i64().unwrap())
+    };
+    let customers = all(json!([is("status", "is", json!("customer"))]));
+    assert_eq!(told(&ada, &customers).await, [3, 3]);
+    assert_eq!(told(&bob, &customers).await, [2, 2]);
+    let found = async |client: &Client| {
+        let path = "/guards/records?object=account&search=quai";
+        let found = client.ok("GET", path, Value::Null).await;
+        found.as_array().unwrap().len()
+    };
+    assert_eq!((found(&ada).await, found(&bob).await), (3, 2));
+
+    // Related records: several, or a single one.
+    let contacts = all(json!([related("contacts", "some", everything.clone())]));
+    assert_eq!(told(&ada, &contacts).await, [2, 3]);
+    assert_eq!(told(&bob, &contacts).await, [1, 2]);
+    let grouped = all(json!([related("parent", "some", everything)]));
+    assert_eq!(told(&ada, &grouped).await, [1, 3]);
+    assert_eq!(told(&bob, &grouped).await, [0, 2]);
+
+    // Trying it.
+    let tried = async |client: &Client, record: &Value| {
+        let tried = try_on(client, &contacts, id(record)).await;
+        tried["conditions"][0]["found"].clone()
+    };
+    assert_eq!(
+        (tried(&ada, &below).await, tried(&bob, &below).await),
+        (json!(1), json!(0))
+    );
+    let definition = percent(&contacts.to_string());
+    let path = format!(
+        "{GUARDS}/try?object=account&definition={definition}&record={}",
+        id(&hidden)
+    );
+    assert_eq!(bob.get(&path).await.0, 404);
+
+    // A list, and what modules ask: saved, typed, and compared with another.
+    ada.ok("POST", GUARDS, guard("Avec contact", contacts.clone()))
+        .await;
+    ada.ok("POST", GUARDS, guard("Avec groupe", grouped)).await;
+    for (key, all, his) in [("avec_contact", 2, 1), ("avec_groupe", 1, 0)] {
+        let list = format!("/accounts?guard={key}");
+        assert_eq!(ada.ok("GET", &list, Value::Null).await["total"], all);
+        assert_eq!(bob.ok("GET", &list, Value::Null).await["total"], his);
+    }
+    let ask = json!({ "guard": "avec_groupe", "object": "account", "draft": below });
+    assert_eq!(ada.ok("POST", "/sites/met", ask.clone()).await, true);
+    assert_eq!(bob.ok("POST", "/sites/met", ask).await, false);
+    for asked in [json!({ "id": hidden["id"] }), json!({ "draft": hidden })] {
+        let mut ask = json!({ "guard": "avec_contact", "object": "account" });
+        ask.as_object_mut()
+            .unwrap()
+            .extend(asked.as_object().unwrap().clone());
+        assert_eq!(ada.ok("POST", "/sites/met", ask.clone()).await, false);
+        assert_eq!(bob.status("POST", "/sites/met", ask).await, 404);
+    }
+    let field = "registration_number";
+    let same = json!({ "type": "field", "field": field, "is": "is", "other": field });
+    let mut input = guard("Même", all(json!([same])));
+    input["other"] = json!("account");
+    ada.ok("POST", GUARDS, input).await;
+    let same = async |client: &Client, other: &Value| {
+        let ask = json!({ "guard": "meme", "object": "account", "id": below["id"],
+                          "other": other["id"] });
+        client.ok("POST", "/sites/met", ask).await
+    };
+    assert_eq!(
+        (same(&ada, &hidden).await, same(&bob, &hidden).await),
+        (json!(true), json!(false))
+    );
+    assert_eq!(same(&bob, &other).await, true);
 }
 
 #[sqlx::test(migrations = false)]

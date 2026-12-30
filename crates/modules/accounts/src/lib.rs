@@ -287,6 +287,7 @@ impl Module for Accounts {
             table: TABLE.name,
             column: IN_CHARGE.key,
             changed: objects::ACCOUNT_UPDATED,
+            read: READ,
         }]
     }
 

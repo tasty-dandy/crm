@@ -13,6 +13,12 @@ const roles: Texts["roles"] = {
   read: "see",
   write: "create and edit",
   archive: "archive",
+  /** Which records a role lets see: after the name of a type, its choices, and in one line. */
+  seen: "records seen",
+  scopes: { all: "All", team: "Those of the team", own: "Their own" },
+  limits: { team: "records of the team", own: "their own records" },
+  scopeHelp:
+    "“Those of the team”: the records whose owner is in the same team. The team comes from the profile. Without a team, people only see their own records. A record without an owner is only seen by those who see them all.",
   everything: "everything",
   nothing: "Allows nothing yet.",
   always: "Always there",

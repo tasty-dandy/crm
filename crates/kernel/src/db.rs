@@ -12,6 +12,7 @@ use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use crate::auth::Sight;
 use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
@@ -274,6 +275,7 @@ impl Db {
             tx,
             _seat: seat,
             tenant_id: ctx.tenant_id,
+            sight: ctx.sight.clone(),
             system: self.0.system.clone(),
             looks: self.0.looks.clone(),
             db: self.clone(),
@@ -593,6 +595,7 @@ pub struct TenantTx {
     /// After the transaction, for its connection to be given back first.
     _seat: Option<Seat>,
     tenant_id: Uuid,
+    sight: Sight,
     /// For the reference data that the kernel checks on behalf of modules.
     pub(crate) system: PgPool,
     looks: Arc<Looks>,
@@ -616,6 +619,14 @@ impl TenantTx {
 
     pub(crate) fn settings(&self) -> Settings {
         self.db.settings().clone()
+    }
+
+    /// The people whose records are seen with this permission, or `None` for all
+    /// the records, those of nobody included. Every query that finds records
+    /// that have someone in charge must respect it:
+    /// `($1::uuid[] IS NULL OR assigned_user_id = ANY ($1))`.
+    pub fn owners_seen(&self, permission: Permission) -> Option<Vec<Uuid>> {
+        self.sight.owners(permission).map(<[Uuid]>::to_vec)
     }
 
     pub async fn commit(self) -> Result<()> {
