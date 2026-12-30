@@ -247,7 +247,7 @@ test("a preset fills the fields that the company added", async ({ page, company 
   await expect(region.getByLabel("Valeur")).toHaveValue("Bretagne");
 });
 
-test("a preset copies the country of the company", async ({ page, company }) => {
+test("a preset copies from the company and from the person signed in", async ({ page, company }) => {
   const claire = await company.admin();
   const { id: account } = await claire.account("Aciéries Durand");
   const profiles = await claire.api<{ id: string }[]>("GET", "/profiles");
@@ -262,10 +262,12 @@ test("a preset copies the country of the company", async ({ page, company }) => 
   const kind = page.getByRole("group", { name: "Type" });
   await expect(kind.getByLabel("Remplissage").getByRole("option")).toHaveCount(1);
   await kind.getByRole("button", { name: "Retirer" }).click();
+  await others.selectOption("Rue");
   await others.selectOption("Ville");
   await others.selectOption("Pays");
   for (const [field, source] of [
     ["Ville", "Entreprise › Nom"],
+    ["Rue", "Personne connectée › Nom"],
     ["Pays", "Entreprise › Pays de référence"],
   ] as const) {
     const group = page.getByRole("group", { name: field });
@@ -286,6 +288,7 @@ test("a preset copies the country of the company", async ({ page, company }) => 
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Pays")).toHaveValue("BE");
   await expect(dialog.getByLabel("Ville")).toHaveValue("Norélia");
+  await expect(dialog.getByRole("textbox", { name: "Adresse" })).toHaveValue("Claire Morvan");
 });
 
 test("a new address copies from its account and from the group above", async ({ page, company }) => {

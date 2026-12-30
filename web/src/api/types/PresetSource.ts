@@ -7,7 +7,7 @@ import type { PresetFieldKind } from "./PresetFieldKind";
  */
 export type PresetSource = { 
 /**
- * `company.country`, `parent.fields.city`, `parent.extended.region`,
+ * `company.country`, `user.email`, `parent.fields.city`, `parent.extended.region`,
  * `parent.parent.fields.name`. Never changes: the presets keep it.
  */
 key: string, 

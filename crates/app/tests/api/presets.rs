@@ -473,7 +473,14 @@ async fn a_new_row_copies_from_the_records_above(pool: PgPool) {
     ] {
         assert!(of_address.iter().any(|one| one == key), "{key}");
     }
-    assert_eq!(sources("accounts"), ["company.country", "company.name"]);
+    let everywhere = [
+        "company.country",
+        "company.name",
+        "user.name",
+        "user.email",
+        "user.team",
+    ];
+    assert_eq!(sources("accounts"), everywhere);
     let of_email = sources("contacts.emails");
     assert!(of_email.contains(&"parent.fields.last_name".to_owned()));
     assert!(!of_email.iter().any(|key| key.starts_with("parent.parent")));
@@ -561,4 +568,58 @@ async fn a_new_row_copies_from_the_records_above(pool: PgPool) {
     let own = admin.ok("POST", "/accounts", own).await["id"].clone();
     let seen = json!({ "line1": "À Bob", "country": "FR" });
     assert_eq!(copied(&bob, &own).await, seen);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_preset_copies_from_whoever_opens_the_form(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let schema = schema(&admin).await;
+    add_field(&admin, &schema, "seller", "Vendeur", "text").await;
+    let copy = |source: &str| json!({ "mode": "copy", "source": source });
+    let input = |fields: Value, extended: Value| {
+        json!({ "target": "accounts", "labels": { "fr": "Moi" },
+                "fields": fields, "extended": extended })
+    };
+    // A text is no country.
+    let wrong = json!({ "target": "accounts.addresses", "labels": { "fr": "Moi" },
+                        "fields": { "country": copy("user.name") } });
+    let answer = admin.send("POST", PRESETS, wrong).await;
+    let expected = (422, "fields.country", "unsuited_preset_source");
+    assert_eq!(why(&answer), expected);
+
+    let fields = json!({ "name": copy("user.team"), "registration_number": copy("user.name") });
+    let preset = make(
+        &admin,
+        input(fields, json!({ "seller": copy("user.email") })),
+    )
+    .await;
+    let team = json!({ "name": "Nord" });
+    let team = admin.ok("POST", "/teams", team).await;
+    let role = json!({ "name": "Sales", "permissions": ["accounts.read", "accounts.write"] });
+    let role = admin.ok("POST", "/roles", role).await;
+    let profile = json!({ "name": "Nord", "role_id": role["id"], "team_id": team["id"] });
+    let profile = admin.ok("POST", "/profiles", profile).await;
+    let profiles = admin.ok("GET", "/profiles", Value::Null).await;
+    let first = profiles.as_array().unwrap().iter();
+    let own = first.clone().find(|one| one["builtin"] == "admin").unwrap();
+    for profile in [own, &profile] {
+        give(&admin, profile, &[(&preset, true)]).await;
+    }
+    let token = invite(&admin, "bob@example.com", &profile).await;
+    let session = accept(&app, &token, "Bob").await.1;
+    let bob = member(&app, &session, tenant_id);
+
+    let now = async |client: &Client| {
+        let all = client.ok("GET", AVAILABLE, Value::Null).await;
+        (all[0]["fields"].clone(), all[0]["extended"].clone())
+    };
+    let of_bob = json!({ "name": "Nord", "registration_number": "Bob" });
+    let seller = |email: &str| json!({ "seller": email });
+    assert_eq!(now(&bob).await, (of_bob, seller("bob@example.com")));
+    // The same preset for someone else, who has no team.
+    let (fields, extended) = now(&admin).await;
+    assert_eq!(extended, seller("ada@example.com"));
+    assert!(fields["name"].is_null() && fields["registration_number"].is_string());
 }

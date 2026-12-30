@@ -9,7 +9,7 @@
 //! what they receive as usual. What can be filled comes from what each module
 //! declares of its tables: see `fillable.rs`. How each field is filled is told by its
 //! [`model::Fill`]: a constant, or a copy of a
-//! source: the tenant, or the records that a new row belongs to (`source.rs`).
+//! source: the tenant, the person signed in, or the records that a new row belongs to (`source.rs`).
 
 mod fillable;
 mod model;

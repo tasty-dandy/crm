@@ -1,4 +1,4 @@
-//! Where a preset can copy a value from: the tenant, the record that a new row
+//! Where a preset can copy a value from: the tenant, the person signed in, the record that a new row
 //! belongs to (its parent), and the one that this record belongs to in turn. All
 //! comes from what the modules declare: the owner of a linked table, then the
 //! relations that lead to a single record.
@@ -29,6 +29,15 @@ const COUNTRY: Names = Names::new(
     "Paese di riferimento",
 );
 const NAME: Names = Names::new("Nom", "Name", "Nombre", "Name", "Nome");
+const PERSON: Names = Names::new(
+    "Personne connectée",
+    "Signed-in person",
+    "Persona conectada",
+    "Angemeldete Person",
+    "Persona connessa",
+);
+const EMAIL: Names = Names::new("E-mail", "Email", "Correo electrónico", "E-Mail", "E-mail");
+const TEAM: Names = Names::new("Équipe", "Team", "Equipo", "Team", "Team");
 
 /// The custom properties of the tenant, by target.
 pub type Properties = HashMap<String, Vec<Field>>;
@@ -83,6 +92,9 @@ impl Slot {
 enum At {
     CompanyCountry,
     CompanyName,
+    PersonName,
+    PersonEmail,
+    PersonTeam,
     /// In the parent, or in the record that this column of the parent leads to.
     Record {
         via: Option<&'static str>,
@@ -95,7 +107,7 @@ enum At {
 #[derive(Clone, Debug, Serialize, TS)]
 #[ts(export, rename = "PresetSource")]
 pub struct Source {
-    /// `company.country`, `parent.fields.city`, `parent.extended.region`,
+    /// `company.country`, `user.email`, `parent.fields.city`, `parent.extended.region`,
     /// `parent.parent.fields.name`. Never changes: the presets keep it.
     pub key: String,
     /// Where it is, from the nearest: « Compte », then « Groupe ».
@@ -120,10 +132,10 @@ impl Source {
     }
 }
 
-fn of_company(key: &str, labels: Names, kind: Kind, at: At) -> Source {
+fn fixed(key: &str, from: Names, labels: Names, kind: Kind, at: At) -> Source {
     Source {
-        key: format!("company.{key}"),
-        from: vec![COMPANY.into()],
+        key: key.to_owned(),
+        from: vec![from.into()],
         labels: labels.into(),
         slot: Slot::one(kind, None),
         archived: false,
@@ -140,8 +152,17 @@ pub fn all(
     target: &Target,
 ) -> Vec<Source> {
     let mut found = vec![
-        of_company("country", COUNTRY, Kind::Country, At::CompanyCountry),
-        of_company("name", NAME, Kind::Text, At::CompanyName),
+        fixed(
+            "company.country",
+            COMPANY,
+            COUNTRY,
+            Kind::Country,
+            At::CompanyCountry,
+        ),
+        fixed("company.name", COMPANY, NAME, Kind::Text, At::CompanyName),
+        fixed("user.name", PERSON, NAME, Kind::Text, At::PersonName),
+        fixed("user.email", PERSON, EMAIL, Kind::Text, At::PersonEmail),
+        fixed("user.team", PERSON, TEAM, Kind::Text, At::PersonTeam),
     ];
     // A record that belongs to none has no parent.
     if target.table.name == target.table.object {
@@ -215,6 +236,8 @@ struct Row {
 pub struct Reader<'a> {
     ctx: &'a Context,
     company: auth::Identity,
+    /// `None` for an access token.
+    person: Option<auth::Person>,
     parent: Option<Uuid>,
     /// Those already read, by the column of the parent that leads there.
     rows: HashMap<Option<&'static str>, Option<Row>>,
@@ -225,6 +248,7 @@ impl<'a> Reader<'a> {
         Ok(Self {
             ctx,
             company: auth::identity(tx).await?,
+            person: auth::person(tx, ctx).await?,
             parent,
             rows: HashMap::new(),
         })
@@ -237,9 +261,14 @@ impl<'a> Reader<'a> {
         parent: &'static Table,
         source: &Source,
     ) -> Result<Option<Value>> {
+        let person = self.person.as_ref();
+        let text = |text: &String| Value::from(text.as_str());
         let (via, table, custom) = match source.at {
             At::CompanyCountry => return Ok(Some(self.company.country.as_str().into())),
             At::CompanyName => return Ok(Some(self.company.name.as_str().into())),
+            At::PersonName => return Ok(person.map(|person| text(&person.name))),
+            At::PersonEmail => return Ok(person.map(|person| text(&person.email))),
+            At::PersonTeam => return Ok(person.and_then(|person| person.team.as_ref()).map(text)),
             At::Record { via, table, custom } => (via, table, custom),
         };
         if !self.rows.contains_key(&None) {
