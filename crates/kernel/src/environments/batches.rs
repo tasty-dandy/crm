@@ -68,11 +68,45 @@ async fn find(tx: &mut SystemTx, copy: Uuid) -> Result<Option<Open>> {
     .await?)
 }
 
-/// The production of the copy that is asked for. Only that one has batches.
-async fn production(db: &Db, ctx: &Context) -> Result<Context> {
-    ctx.require(Permission::Admin)?;
+/// The same person or program, with every right in both.
+struct Sides {
+    copy: Context,
+    /// Only that one has batches.
+    production: Context,
+}
+
+/// Refused to those who may not change the settings of a copy in batches. What
+/// they get here is for that only: nothing else asks for these sides.
+async fn sides(db: &Db, ctx: &Context) -> Result<Sides> {
+    if !may_change(db, |permission| ctx.allows(permission)) {
+        ctx.require(Permission::Admin)?;
+    }
     let production = copies::production_of(db, ctx.tenant_id).await?;
-    Ok(ctx.of(production.ok_or(Error::NotFound)?))
+    Ok(Sides {
+        copy: ctx.of(ctx.tenant_id),
+        production: ctx.of(production.ok_or(Error::NotFound)?),
+    })
+}
+
+/// Whether someone may start and end changing the settings of a copy.
+pub(crate) fn may_change(db: &Db, allowed: impl Fn(Permission) -> bool) -> bool {
+    let mut batches = db.settings().batches();
+    allowed(Permission::Admin) || batches.any(allowed)
+}
+
+/// For what a tenant only ever changes in a copy, even before it has any: the
+/// other settings can be changed in its production until then.
+pub async fn check_batch(tx: &mut TenantTx) -> Result<()> {
+    // Whoever ends the batch waits for this change.
+    let (locked, open): (bool, bool) =
+        sqlx::query_as("SELECT locked, batch IS NOT NULL FROM kernel.settings_lock FOR SHARE")
+            .fetch_one(tx.conn())
+            .await?;
+    match (open, locked) {
+        (true, _) => Ok(()),
+        (false, true) => Err(Error::conflict(Reason::SettingsLocked)),
+        (false, false) => Err(Error::conflict(Reason::OnlyInCopy)),
+    }
 }
 
 /// Both transactions of a change to a batch, one at a time for a production.
@@ -101,6 +135,7 @@ pub(super) async fn whole<T: Send + 'static>(
 #[derive(Serialize, TS)]
 #[ts(export)]
 pub(super) struct SettingsChanges {
+    opening: Opening,
     /// Name of what the changes are compared with.
     since: versions::View,
     changes: Vec<Change>,
@@ -111,29 +146,35 @@ pub(super) async fn show(
     State(db): State<Db>,
     ctx: Context,
 ) -> Result<Json<Option<SettingsChanges>>> {
-    let production = production(&db, &ctx).await?;
+    let Sides { copy, production } = sides(&db, &ctx).await?;
     let mut tx = db.begin_system(&production, Permission::Admin).await?;
-    let Some(batch) = find(&mut tx, ctx.tenant_id).await? else {
+    let Some(batch) = find(&mut tx, copy.tenant_id).await? else {
         return Ok(Json(None));
     };
+    let opening = opened(&mut tx).await?.remove(&copy.tenant_id);
+    let opening = opening.ok_or(Error::NotFound)?;
     let before = versions::state(&mut tx, db.settings(), batch.base_id).await?;
     let since = versions::all(&mut tx).await?.remove(&batch.base_id);
     let since = since.ok_or(Error::NotFound)?;
     drop(tx);
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let mut tx = db.begin(&copy, Permission::Admin).await?;
     let after = db.settings().read(&mut tx).await?;
     let changes = changes::describe(db.settings(), &before, &after)?;
-    Ok(Json(Some(SettingsChanges { since, changes })))
+    Ok(Json(Some(SettingsChanges {
+        opening,
+        since,
+        changes,
+    })))
 }
 
 /// Starts changing the settings, or goes on.
 pub(super) async fn open(State(db): State<Db>, ctx: Context) -> Result<StatusCode> {
-    let production = production(&db, &ctx).await?;
+    let Sides { copy, production } = sides(&db, &ctx).await?;
     whole(async move {
-        let (mut company, mut system) = both(&db, &ctx, &production).await?;
-        let id = match find(&mut system, ctx.tenant_id).await? {
+        let (mut company, mut system) = both(&db, &copy, &production).await?;
+        let id = match find(&mut system, copy.tenant_id).await? {
             Some(batch) => batch.id,
-            None => create(&mut system, ctx.tenant_id).await?,
+            None => create(&mut system, copy.tenant_id).await?,
         };
         system.commit().await?;
         sqlx::query("UPDATE kernel.settings_lock SET locked = false, batch = $1")
@@ -236,10 +277,10 @@ pub(super) async fn close(
     ctx: Context,
     Json(input): Json<BatchEnd>,
 ) -> Result<Json<NewVersion>> {
-    let production = production(&db, &ctx).await?;
+    let Sides { copy, production } = sides(&db, &ctx).await?;
     let name = required("name", input.name)?;
     whole(async move {
-        let (mut company, mut system) = both(&db, &ctx, &production).await?;
+        let (mut company, mut system) = both(&db, &copy, &production).await?;
         let (batch, before, after) = end(&db, &mut company, &mut system).await?;
         let (last, base) = versions::last_and(&mut system, batch.base_id).await?;
         if last != base {
@@ -258,7 +299,7 @@ pub(super) async fn close(
         finish(&mut system, &batch, version).await?;
         events::record_system(&mut system, objects::BATCH_CLOSED, batch.id).await?;
         if let Some(version) = version {
-            versions::give(&mut system, ctx.tenant_id, version).await?;
+            versions::give(&mut system, copy.tenant_id, version).await?;
         }
         company.commit().await?;
         system.commit().await?;
@@ -271,13 +312,15 @@ pub(super) async fn close(
     .await
 }
 
-/// Puts the settings back as they were when the changes started.
+/// Puts the settings back as they were when the changes started. Only an
+/// administrator throws changes away: they may be those of someone else.
 pub(super) async fn give_up(State(db): State<Db>, ctx: Context) -> Result<StatusCode> {
-    let production = production(&db, &ctx).await?;
+    let Sides { copy, production } = sides(&db, &ctx).await?;
     whole(async move {
-        let (mut company, mut system) = both(&db, &ctx, &production).await?;
+        let (mut company, mut system) = both(&db, &copy, &production).await?;
         let (batch, before, after) = end(&db, &mut company, &mut system).await?;
         if before != after {
+            ctx.require(Permission::Admin)?;
             let (_, base) = versions::last_and(&mut system, batch.base_id).await?;
             // Not a file for Supabase: this leads to no version.
             let back = db.settings().migration(base, Some(&after), &before, &[]);

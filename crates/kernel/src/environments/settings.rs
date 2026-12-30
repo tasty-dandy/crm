@@ -8,7 +8,8 @@ use sqlx::AssertSqlSafe;
 
 use super::profiles::{self, PROFILES, ROLES, TEAMS};
 use crate::events::ObjectType;
-use crate::{Module, Result, TenantTx, auth, migrate};
+use crate::structure::{Block, Structure};
+use crate::{Module, Permission, Result, TenantTx, auth, migrate};
 
 /// A table of settings, in the database of each tenant.
 #[derive(Clone, Copy, Debug)]
@@ -20,6 +21,9 @@ pub struct SettingsTable {
     rows: Option<&'static str>,
     /// For the values of lists: no module may have added any.
     pub(super) lists: bool,
+    /// The column with the key of the module that a row belongs to, if tenants
+    /// make modules with it.
+    pub(super) module: Option<&'static str>,
 }
 
 impl SettingsTable {
@@ -30,7 +34,16 @@ impl SettingsTable {
             only: None,
             rows: None,
             lists: false,
+            module: None,
         }
+    }
+
+    /// `column` has the key of the module of the tenant that a row belongs to,
+    /// or nothing. All that makes a module is in a folder of its own in the git
+    /// repository: it could be taken elsewhere one day.
+    pub const fn in_modules(mut self, column: &'static str) -> Self {
+        self.module = Some(column);
+        self
     }
 
     /// Leaves out the rows that the program itself put there: the condition,
@@ -48,6 +61,7 @@ impl SettingsTable {
             only: None,
             rows: None,
             lists: true,
+            module: None,
         }
     }
 
@@ -67,6 +81,7 @@ const KERNEL: [SettingsTable; 4] = [
         only: Some(&["culture", "cultures"]),
         rows: None,
         lists: false,
+        module: None,
     },
     SettingsTable::new(ROLES),
     SettingsTable::new(TEAMS),
@@ -88,6 +103,31 @@ impl Settings {
 
     pub fn modules(&self) -> &[Arc<dyn Module>] {
         &self.0
+    }
+
+    /// The modules of the program, as people know them.
+    pub fn blocks(&self) -> Vec<Block> {
+        let mut blocks: Vec<Block> = Vec::new();
+        for Structure { block, .. } in self.0.iter().filter_map(|module| module.structure()) {
+            if !blocks.iter().any(|known| known.key == block.key) {
+                blocks.push(block);
+            }
+        }
+        blocks
+    }
+
+    /// Those that let someone start and end changing the settings of a copy,
+    /// besides administrators.
+    pub fn batches(&self) -> impl Iterator<Item = Permission> {
+        let given = self.0.iter().flat_map(|module| module.batches());
+        given.copied()
+    }
+
+    /// Refuses settings that cannot be used as they are.
+    pub fn check(&self, state: &SettingsState) -> Result<()> {
+        let blocks = self.blocks();
+        let mut modules = self.0.iter();
+        modules.try_for_each(|module| module.check_settings(state, &blocks))
     }
 
     /// Each table comes after those it refers to.

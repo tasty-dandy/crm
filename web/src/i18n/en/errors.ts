@@ -2,6 +2,7 @@ import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText } from "../names.ts";
 import {
+  enumeration,
   type FailureTexts,
   number,
   type PermissionTexts,
@@ -28,6 +29,7 @@ export const failures: FailureTexts = {
 
 export const permissions: PermissionTexts = {
   "schemas.write": "customise the properties of records",
+  "schemas.create_modules": "create modules",
   "accounts.read": "see accounts",
   "accounts.write": "edit accounts",
   "accounts.archive": "archive accounts",
@@ -37,6 +39,12 @@ export const permissions: PermissionTexts = {
   admin: "administer the company",
   member: "be a member of the company",
   manage_site: "administer the CRM",
+};
+
+/** What else comes with some of them. */
+export const permissionHelp: Partial<PermissionTexts> = {
+  "schemas.create_modules":
+    "This role can also open and close a batch in a test environment. Applying in production is still up to the administrator.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -158,6 +166,7 @@ export const reasons: ReasonTexts = {
   repository_rejects: "The git repository refuses what the CRM sends. Check that the “crm” branch is not protected there.",
   repository_key_needed: "The address changed: enter the access key of this repository.",
   settings_locked: "Settings are locked here. They are changed in a copy.",
+  only_in_copy: "This is changed in a test environment, then applied in production.",
   records_locked: "The settings of this copy are being changed. Accounts and contacts are on hold.",
   records_paused: "The settings are being updated. Entry will be back in a moment: what you typed stays here.",
   no_open_batch: "The settings of this copy are no longer being changed.",
@@ -221,6 +230,34 @@ export const reasons: ReasonTexts = {
   value_in_itself: "A value cannot be placed in itself.",
   too_many_levels: ({ max }) => `The hierarchy has ${max} levels at most.`,
   last_value: "At least one value must remain.",
+
+  module_key_taken: ({ key, name }) =>
+    `The key “${key}” is already that of the module “${named(name)}”. Change the name in English.`,
+  module_key_reserved: ({ key }) =>
+    `The key “${key}” is reserved for the CRM. Change the name in English.`,
+  module_exists: ({ name }) => `A module is already called “${name}”: choose another name.`,
+  unknown_module: ({ key }) => `The module “${key}” no longer exists.`,
+  module_circle: ({ path }) => {
+    const names = path.map(named);
+    const [from, to] = [names[0], names.at(-1)];
+    const between = names.slice(1, -1).map((name) => `“${name}”`);
+    if (names.length < 2) return "A module cannot need itself.";
+    if (between.length === 0) {
+      return `“${from}” already needs “${to}”. Two modules cannot need each other.`;
+    }
+    const through = enumeration(between);
+    return `“${from}” already needs “${to}”, through ${through}. Two modules cannot need each other.`;
+  },
+  module_in_use: ({ by, uses }) => {
+    const things = enumeration(
+      uses.map((use) =>
+        "field" in use ? `the field “${named(use.field)}”` : `the table “${named(use.table)}”`,
+      ),
+    );
+    return `“${named(by)}” still uses this module: ${things}. Remove that first.`;
+  },
+  needed_module_missing: ({ name, needed }) =>
+    `“${named(name)}” needs a module that is missing, with the key “${needed}”. Add it too, or untick it in the test environment.`,
 
   rule_mismatch: "This rule does not suit this type of field.",
   limits_reversed: "The maximum is lower than the minimum: no value would be accepted.",

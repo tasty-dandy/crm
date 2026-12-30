@@ -104,3 +104,22 @@ test("an administrator chooses what each role allows", async ({
   await unused.getByRole("button", { name: "Supprimer le rôle" }).click();
   await expect(row(page, "Lecture")).toHaveCount(0);
 });
+
+test("the right to make modules tells all that it gives", async ({ page, company }) => {
+  const admin = await company.admin();
+  await admin.open(page, "reglages/roles/nouveau");
+  const right = page.getByRole("checkbox", { name: "Créer des modules", exact: true });
+  await expect(right).not.toBeChecked();
+  await expect(right).toHaveAccessibleDescription(
+    /ouvrir et fermer un lot dans un environnement de test/,
+  );
+  await page.getByLabel("Nom", { exact: true }).fill("Référent métier");
+  await right.check();
+  const fields = page.getByRole("checkbox", {
+    name: "Personnaliser les propriétés des fiches",
+    exact: true,
+  });
+  await expect(fields).toBeChecked();
+  await fields.uncheck();
+  await expect(right).not.toBeChecked();
+});

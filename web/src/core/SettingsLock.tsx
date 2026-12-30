@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { t } from "../i18n/index.ts";
 import { LockNote } from "../ui/controls.tsx";
-import { ENVIRONMENTS_PAGE, pageOf } from "./environments.ts";
+import { CHANGES_PAGE, ENVIRONMENTS_PAGE, pageOf } from "./environments.ts";
 import { useTenant } from "./tenant.ts";
 
 /** Whether the settings kept in versions cannot be changed here, whatever the rights. */
@@ -27,14 +27,23 @@ export function SettingsLockText() {
   );
 }
 
+/** Where the settings of this copy are changed, for those who may. */
+function useChangesPage(): string | null {
+  const { tenant, production } = useTenant();
+  if (!production || !tenant.changes_settings) return null;
+  return tenant.is_admin ? pageOf(tenant) : CHANGES_PAGE;
+}
+
 function WhereToChange() {
   const { tenant, path, production } = useTenant();
+  const changes = useChangesPage();
+  const page = changes ?? (!production && tenant.is_admin ? ENVIRONMENTS_PAGE : null);
   const texts = t.environments;
   return (
     <>
       {production ? texts.lockedInCopy : texts.lockedInProduction}{" "}
-      {tenant.is_admin && (
-        <Link to={path(production ? pageOf(tenant) : ENVIRONMENTS_PAGE)}>
+      {page && (
+        <Link to={path(page)}>
           {production ? texts.changeSettings : texts.seeEnvironments}
         </Link>
       )}
@@ -45,6 +54,7 @@ function WhereToChange() {
 /** Told on every page of a copy: nobody takes it for the place where people work. */
 export function CopyBand() {
   const { tenant, production, path } = useTenant();
+  const changes = useChangesPage();
   const texts = t.environments;
   if (!production) return null;
   const changing = tenant.records_locked;
@@ -54,9 +64,7 @@ export function CopyBand() {
         <strong>{texts.copyBand(tenant.name, production.name)}</strong>{" "}
         {changing ? texts.changingBand : texts.copyBandHelp}
       </span>
-      {changing && tenant.is_admin && (
-        <Link to={path(pageOf(tenant))}>{texts.seeChanges}</Link>
-      )}
+      {changing && changes && <Link to={path(changes)}>{texts.seeChanges}</Link>}
     </p>
   );
 }

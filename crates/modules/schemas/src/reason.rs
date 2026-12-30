@@ -4,6 +4,15 @@ use ts_rs::TS;
 
 use crate::rules::PatternProblem;
 
+/// What a module has that leads to another one.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ModuleUse {
+    Field(Labels),
+    Table(Labels),
+}
+
 /// Why this module refuses something, besides [`crm_kernel::Reason`].
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(tag = "reason", rename_all = "snake_case")]
@@ -73,6 +82,39 @@ pub enum Reason {
     },
     /// There must always be one to choose in this list.
     LastValue,
+
+    /// Another module of the tenant has this key.
+    ModuleKeyTaken {
+        key: String,
+        name: Labels,
+    },
+    /// The program keeps it for itself.
+    ModuleKeyReserved {
+        key: String,
+    },
+    /// Another module has this name.
+    ModuleExists {
+        name: String,
+    },
+    UnknownModule {
+        key: String,
+    },
+    /// Modules cannot need one another, even through others. Their names, from
+    /// the one that was asked for to the one that was to need it.
+    ModuleCircle {
+        path: Vec<Labels>,
+    },
+    /// It has fields or tables that lead to a module that it would no longer
+    /// need.
+    ModuleInUse {
+        by: Labels,
+        uses: Vec<ModuleUse>,
+    },
+    /// The settings have a module without another that it needs.
+    NeededModuleMissing {
+        name: Labels,
+        needed: String,
+    },
 
     /// Only a text has a norm, only a number or a date has limits.
     RuleMismatch,

@@ -123,7 +123,7 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
         isBehind(one, all) ? (
           <CatchUp copy={one} all={all} />
         ) : (
-          <Batch copy={one} />
+          <Batch />
         )
       ) : production ? (
         <p className="muted">{texts.fromProduction}</p>

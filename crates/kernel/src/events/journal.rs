@@ -4,14 +4,14 @@
 //! Only what the catalogue declares is told of a change. For the rest, the name
 //! of the table and the action: a secret never goes out.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::Extension;
 use axum::extract::State;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgConnection, Postgres, QueryBuilder};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -23,6 +23,7 @@ use super::occurrence;
 use crate::culture::Names;
 use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
+use crate::structure::{Block, MODULE};
 use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx};
 
 const MAX_PAGE: i64 = 100;
@@ -442,9 +443,6 @@ fn select(
     query
 }
 
-/// What the objects are to be named by: a type, and an id or a key.
-type Named = (&'static str, String);
-
 struct Journal<'a> {
     company: TenantTx,
     system: SystemTx,
@@ -703,8 +701,7 @@ impl<'a> Journal<'a> {
                 value.unwrap_or(Value::Null)
             };
             let (before, after) = (value(&change.before), value(&change.after));
-            let named = |value: &Value| Some((link_of(all, key)?, value.as_str()?.to_owned()));
-            links.push((named(&before), named(&after)));
+            links.push([&before, &after].map(|value| Linked::of(all, key, value)));
             told.push(FieldChange {
                 part,
                 key: key.to_owned(),
@@ -747,12 +744,12 @@ impl<'a> Journal<'a> {
                 }
             }
         }
-        let asked = links.iter().flat_map(|(before, after)| [before, after]);
-        let titles = self.titles(asked.flatten().cloned().collect()).await?;
-        for (field, (before, after)) in told.iter_mut().zip(links) {
-            let title = |named: Option<Named>| named.and_then(|named| titles.get(&named).cloned());
-            field.before_title = title(before);
-            field.after_title = title(after);
+        let asked = links.iter().flatten().flat_map(Linked::all).collect();
+        let mut titles = self.titles(asked).await?;
+        titles.extend(block_titles(self.catalogue.blocks()));
+        for (field, [before, after]) in told.iter_mut().zip(links) {
+            field.before_title = before.title(&titles);
+            field.after_title = after.title(&titles);
         }
         Ok(told)
     }
@@ -765,6 +762,91 @@ fn added_to<'a>(
 ) -> impl Iterator<Item = (&'static str, &'a str)> {
     let of = added.iter().filter(move |(name, ..)| *name == table);
     of.flat_map(|(_, target, columns)| columns.iter().map(|column| (*target, column.as_str())))
+}
+
+/// Objects that a value leads to, by their type, and their id or their key.
+pub(crate) type Named = (&'static str, String);
+
+/// What the value of a column leads to.
+pub(crate) enum Linked {
+    Nothing,
+    One(Named),
+    /// The value is an array.
+    Several(Vec<Named>),
+}
+
+impl Linked {
+    pub fn of(links: Links, column: &str, value: &Value) -> Self {
+        let Some(object) = link_of(links, column) else {
+            return Self::Nothing;
+        };
+        let named = |value: &Value| Some((object, value.as_str()?.to_owned()));
+        match value {
+            Value::Array(values) => Self::Several(values.iter().filter_map(named).collect()),
+            value => named(value).map_or(Self::Nothing, Self::One),
+        }
+    }
+
+    fn all(&self) -> Vec<Named> {
+        match self {
+            Self::Nothing => Vec::new(),
+            Self::One(one) => vec![one.clone()],
+            Self::Several(all) => all.clone(),
+        }
+    }
+
+    /// Several objects have one title, with all their names.
+    pub fn title(&self, titles: &HashMap<Named, Title>) -> Option<Title> {
+        match self {
+            Self::Nothing => None,
+            Self::One(one) => titles.get(one).cloned(),
+            Self::Several(all) => {
+                let title = |one: &Named| {
+                    let known = titles.get(one).cloned();
+                    known.unwrap_or_else(|| Title::Text(one.1.clone()))
+                };
+                joined(&all.iter().map(title).collect::<Vec<_>>())
+            }
+        }
+    }
+}
+
+/// In each language that one of them has.
+fn joined(titles: &[Title]) -> Option<Title> {
+    let languages: BTreeSet<&String> = titles
+        .iter()
+        .filter_map(|title| match title {
+            Title::Text(_) => None,
+            Title::Labels(names) => Some(names.keys()),
+        })
+        .flatten()
+        .collect();
+    let all = |language: Option<&String>| {
+        let names = titles.iter().filter_map(|title| match title {
+            Title::Text(text) => Some(text.as_str()),
+            Title::Labels(names) => {
+                let own = language.and_then(|language| names.get(language));
+                own.or_else(|| names.values().next()).map(String::as_str)
+            }
+        });
+        names.collect::<Vec<_>>().join(", ")
+    };
+    match (titles.is_empty(), languages.is_empty()) {
+        (true, _) => None,
+        (_, true) => Some(Title::Text(all(None))),
+        _ => {
+            let names = languages.into_iter().map(|of| (of.clone(), all(Some(of))));
+            Some(Title::Labels(names.collect()))
+        }
+    }
+}
+
+/// The modules of the program, that those of the tenants lead to.
+pub(crate) fn block_titles(blocks: &[Block]) -> impl Iterator<Item = (Named, Title)> {
+    blocks.iter().filter_map(|block| {
+        let title = title(&[json!(block.names)])?;
+        Some(((MODULE, block.key.to_owned()), title))
+    })
 }
 
 pub(crate) fn title(columns: &[Value]) -> Option<Title> {

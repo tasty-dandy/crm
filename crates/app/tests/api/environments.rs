@@ -261,7 +261,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
             "settings/schemas.norms.json",
         ]
     );
-    assert_eq!(paths.len(), 10);
+    assert_eq!(paths.len(), 11);
     let all = kept
         .iter()
         .map(|(_, text)| text.as_str())

@@ -33,7 +33,7 @@ pub use dispatch::{Dispatcher, Listener, Running};
 pub(crate) use failures::routes;
 pub use history::{Change, Event, history};
 pub use journal::Title;
-pub(crate) use journal::{FieldChange, title};
+pub(crate) use journal::{FieldChange, Linked, Named, block_titles, title};
 pub(crate) use looks::Looks;
 pub use occurrence::{Occurrence, Related};
 pub use reminders::{cancel_reminder, remind};

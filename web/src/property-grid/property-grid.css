@@ -166,6 +166,44 @@
   color: var(--accent);
   font-weight: 600;
 }
+/* The box, then all that is about it. */
+.pg-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 12px 8px 16px;
+  border-top: 1px solid var(--line);
+}
+.pg .pg-check input {
+  flex: none;
+  width: 18px;
+  min-height: 0;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+.pg-check input[aria-disabled] {
+  opacity: 0.5;
+}
+.pg-check input[aria-disabled],
+.pg-check input[aria-disabled] + div label {
+  cursor: not-allowed;
+}
+.pg-check input[aria-disabled] + div label {
+  color: var(--muted);
+}
+.pg-check > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pg-check .pg-detail {
+  font-size: 13px;
+}
+.pg .pg-about {
+  margin: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+}
 .pg-segments {
   display: flex;
   border: 1px solid var(--border);

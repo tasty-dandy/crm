@@ -44,6 +44,11 @@ export type Property =
   | (Entered & { type: "text"; multiline?: boolean; code?: boolean })
   /** A drop-down list, or all the choices side by side when there are few. */
   | (Entered & { type: "choice" | "segmented"; choices: Choice[] })
+  /**
+   * A box to tick, on a line of its own. `detail`: what the name stands for. When it is
+   * `disabled`, `help` tells why.
+   */
+  | (Described & { type: "check"; detail?: string; disabled?: boolean })
   | (Described & { type: "custom"; render: (control: Control) => ReactNode });
 
 /** Something to open, such as a value of a list. */
@@ -60,6 +65,8 @@ export interface Row {
 export interface Group {
   key: string;
   label: string;
+  /** What all of it is for. */
+  help?: string;
   rows?: {
     items: Row[];
     /** Shown when there are none. */
