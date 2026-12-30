@@ -67,6 +67,19 @@ test("what can happen leads to what happened", async ({ page, company }) => {
   await expect(page.getByText("Aucun objet ni évènement ne porte ce nom.")).toBeVisible();
   await page.getByLabel("Objet ou évènement").fill("creation");
   await expect(account.getByRole("listitem")).toHaveCount(1);
+
+  // A click anywhere on the line shows what the event holds.
+  await account.getByText("account.created", { exact: true }).click({ force: true });
+  const line = account.getByRole("listitem");
+  await expect(line.getByRole("row", { name: "Statut state.status" })).toBeVisible();
+  await expect(line.locator("pre")).toContainText('"name": "Brasserie Kerven"');
+  await expect(line.getByRole("link", { name: "Voir dans le journal" })).toBeVisible();
+  await line.getByRole("button", { name: "Voir le détail : Création" }).click();
+  await expect(line.locator("pre")).toHaveCount(0);
+  await page.getByLabel("Objet ou évènement").fill("account.archived");
+  await account.getByText("account.archived", { exact: true }).click({ force: true });
+  await expect(line).toContainText("aucun exemple à montrer");
+  await page.getByLabel("Objet ou évènement").fill("creation");
   await account.getByRole("link", { name: "1 ces 30 jours" }).click();
   await expect(page.getByLabel("Période")).toHaveValue("30");
   await expect(page.getByRole("link", { name: "Brasserie Kerven" })).toBeVisible();

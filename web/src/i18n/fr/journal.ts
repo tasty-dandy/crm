@@ -43,6 +43,12 @@ export default {
   never: "Aucun",
   noMatch: "Aucun objet ni évènement ne porte ce nom.",
   gives: (fields: string) => `Chaque évènement donne : ${fields}.`,
+  content: "Ce que l'évènement contient",
+  contentKey: "Nom dans les données",
+  contents: { id: "Identifiant de l'évènement", name: "Nom de l'évènement", object_id: "Identifiant de l'objet", occurred_at: "Date", actor: "Auteur", changed: "Champs changés", related: "Objets liés" },
+  example: "Dernier exemple",
+  noExample: "Cet évènement n'est jamais arrivé : aucun exemple à montrer.",
+  inJournal: "Voir dans le journal",
   ownProperties: "propriétés personnalisées",
   hidden: "modifié",
 };

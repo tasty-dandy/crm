@@ -43,6 +43,12 @@ const journal: Texts["journal"] = {
   never: "None",
   noMatch: "No object or event has this name.",
   gives: (fields) => `Each event gives: ${fields}.`,
+  content: "What the event holds",
+  contentKey: "Name in the data",
+  contents: { id: "Id of the event", name: "Name of the event", object_id: "Id of the object", occurred_at: "Date", actor: "Author", changed: "Changed fields", related: "Related objects" },
+  example: "Last example",
+  noExample: "This event never happened: there is no example to show.",
+  inJournal: "See it in the journal",
   ownProperties: "custom properties",
   hidden: "changed",
 };

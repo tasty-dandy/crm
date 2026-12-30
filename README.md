@@ -381,6 +381,7 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 | `GET /api/events/authors` | Les auteurs à proposer dans le filtre |
 | `GET /api/events/counts` | Combien de fois chaque évènement est arrivé en 30 jours |
 | `GET /api/events/catalogue` | Les types d'objets, leurs champs et leurs évènements, avec leur nom dans chaque langue |
+| `GET /api/events/catalogue/{évènement}` | Le dernier exemple d'un évènement, avec tout ce que reçoit un `Listener`. `null` s'il n'est jamais arrivé |
 | `GET /api/events/failures` | Les évènements mis de côté après trop d'échecs |
 | `POST /api/events/failures/{id}/retry` | En retraiter un, puis ceux du même objet qui attendaient derrière |
 
