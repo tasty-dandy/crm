@@ -268,7 +268,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | Appel | Effet |
 |---|---|
 | `GET /api/reference/countries` | Pays et leurs cultures, sans jeton : `iso2`, `iso3`, `names`, `cultures` (`tag`, `language`, `lcid`), `has_holidays` |
-| `GET /api/reference/countries/{iso2}/holidays?year=2027` | Jours fériés, sans jeton, de 2020 à 2050 : `date`, `observed` (jour chômé, parfois reporté), `name`, `names`, `free`, `regions`. `unpublished` : fêtes dont la date officielle n'est pas encore connue |
+| `GET /api/reference/countries/{iso2}/holidays?year=2027` | Jours fériés, sans jeton, de 2020 à 2050 : `date`, `observed` (jour chômé, parfois reporté), `name`, `names`, `free`, `optional` (l'employeur peut ne pas le donner), `regions`, `exceptions` (ce que certaines régions font autrement). `unpublished` : fêtes dont la date officielle n'est pas encore connue |
 | `GET /api/reference/languages` | Langues, sans jeton : `code`, `names` |
 
 ## API

@@ -1,12 +1,14 @@
-import { perCulture, t } from "../i18n/index.ts";
+import { culture, languageOf, perCulture, t } from "../i18n/index.ts";
 import { capital } from "../i18n/words.ts";
 
 const time = perCulture((of) => new Intl.DateTimeFormat(of, { hour: "2-digit", minute: "2-digit" }));
 const day = perCulture((of) => new Intl.DateTimeFormat(of, { day: "numeric", month: "long" }));
 const dayAndYear = perCulture((of) => new Intl.DateTimeFormat(of, { dateStyle: "long" }));
-const weekDay = perCulture(
-  (of) => new Intl.DateTimeFormat(of, { weekday: "short", day: "numeric", month: "long" }),
+const weekdayAndDay = perCulture(
+  (of) => new Intl.DateTimeFormat(of, { weekday: "long", day: "numeric", month: "long" }),
 );
+const monthNames = perCulture((of) => new Intl.DateTimeFormat(of, { month: "long" }));
+const letters = perCulture((of) => new Intl.DateTimeFormat(of, { weekday: "narrow" }));
 const wholeDay = perCulture((of) => new Intl.DateTimeFormat(of, { dateStyle: "full" }));
 const monthAndYear = perCulture(
   (of) => new Intl.DateTimeFormat(of, { month: "long", year: "numeric" }),
@@ -39,6 +41,10 @@ export function dayOf(iso: string, now = new Date()): string {
   const date = new Date(iso);
   return (date.getFullYear() === now.getFullYear() ? day() : dayAndYear()).format(date);
 }
+
+/** « lundi 1er juin »: French only says so of the first day, and Intl does not. */
+const ordinal = (text: string) =>
+  languageOf(culture) === "fr" ? text.replace(/ 1 (?=\p{L})/u, " 1er ") : text;
 
 /** « Lundi 28 décembre 2026 ». */
 export function wholeDayOf(iso: string): string {
@@ -74,9 +80,34 @@ export function monthOf(date: string): string {
   return monthAndYear().format(localDay(date));
 }
 
-/** « mer. 14 juillet », when the year is known. */
-export function weekDate(date: string): string {
-  return weekDay().format(localDay(date));
+/** « Lundi 28 décembre 2026 », for a calendar date. */
+export function wholeDate(date: string): string {
+  return capital(ordinal(wholeDay().format(localDay(date))));
+}
+
+/** « mercredi 14 juillet », when the year is known. */
+export function weekdayAndDate(date: string): string {
+  return ordinal(weekdayAndDay().format(localDay(date)));
+}
+
+/** « Avril ». `month`: from 1. */
+export function monthName(month: number): string {
+  return capital(monthNames().format(new Date(2026, month - 1)));
+}
+
+type WeekInfo = { firstDay: number };
+/** Where weeks start: 1 for Monday to 7 for Sunday. Some browsers do not tell. */
+export const firstWeekday = perCulture((of) => {
+  const locale = new Intl.Locale(of) as { getWeekInfo?: () => WeekInfo; weekInfo?: WeekInfo };
+  return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1;
+});
+
+/** « L », « M »… from the first day of the week. */
+export function weekdayLetters(): string[] {
+  // 1 June 2026 is a Monday.
+  return Array.from({ length: 7 }, (_, index) =>
+    letters().format(new Date(2026, 5, firstWeekday() + index)),
+  );
 }
 
 function localDay(date: string): Date {

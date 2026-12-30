@@ -182,10 +182,27 @@ const core: Texts["core"] = {
   holidaysOf: (country) => `Giorni festivi: ${country}`,
   previousYear: "Anno precedente",
   nextYear: "Anno successivo",
-  holidayDate: "Data",
-  holiday: "Festa",
-  dayOff: "Giorno non lavorativo",
-  onlyRegions: (regions) => `Solo: ${regions}`,
+  previousMonth: "Mese precedente",
+  nextMonth: "Mese successivo",
+  daysOff: (count) => plural(count, "giorno festivo", "giorni festivi"),
+  kindCount: (kind, count) => `${kind}: ${count}`,
+  regionalHolidays: (count) => `+ ${plural(count, "altro in alcune regioni", "altri in alcune regioni")}`,
+  holidayKinds: { mandatory: "Obbligatorio", optional: "Facoltativo", worked: "Lavorativo" },
+  holidayKindHelp: {
+    mandatory: "Giorno non lavorativo per tutti.",
+    optional: "Il datore di lavoro può scegliere di non concederlo.",
+    worked: "Festa senza giorno libero.",
+  },
+  ordinaryDay: "Giorno ordinario",
+  noHoliday: "Nessuna festa in questo giorno.",
+  onlyRegions: (regions, count) =>
+    `Solo ${count === 1 ? "nella regione" : "nelle regioni"} ${regions}.`,
+  kindInRegions: (kind, regions, count) =>
+    `${kind} ${count === 1 ? "nella regione" : "nelle regioni"} ${regions}.`,
+  insteadOf: (date) => `Per la festa di ${date}.`,
+  offInstead: (date) => `Non lavorativo ${date} al suo posto.`,
+  offInRegions: (date, regions, count) =>
+    `Non lavorativo ${date} ${count === 1 ? "nella regione" : "nelle regioni"} ${regions}.`,
   unpublishedHolidays: (names) => `Date ufficiali non ancora pubblicate: ${names}.`,
 
   failedReactions: "Reazioni non riuscite",

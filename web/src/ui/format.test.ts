@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { elapsed, monthOf, moment, size } from "./format.ts";
+import { elapsed, firstWeekday, monthName, monthOf, moment, size, weekdayLetters, wholeDate } from "./format.ts";
 
 test("recent times are told from today", () => {
   const now = new Date(2026, 0, 1, 12, 0);
@@ -31,4 +31,12 @@ test("the time since a date is told in its largest unit", () => {
   expect(since("2026-03-10")).toBe("0 jour");
   expect(elapsed("2026-03-11", now)).toBeNull();
   expect(monthOf("2023-03-10")).toBe("mars 2023");
+});
+
+test("a calendar has the words and the weeks of the culture", () => {
+  expect(wholeDate("2026-04-06")).toBe("Lundi 6 avril 2026");
+  expect(wholeDate("2026-06-01")).toBe("Lundi 1er juin 2026");
+  expect(monthName(12)).toBe("Décembre");
+  expect(firstWeekday()).toBe(1);
+  expect(weekdayLetters().join("")).toBe("LMMJVSD");
 });
