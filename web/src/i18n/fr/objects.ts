@@ -19,6 +19,8 @@ export default {
   tidy: "Remettre les tables en place",
   tidyHelp: (tenant: string) => `Les tables reprennent leur place de départ, pour tous les membres de ${tenant}.`,
   tidyConfirm: "Remettre en place",
+  unkept: "Ces positions ne seront pas gardées.",
+  unkeptTouch: "Sur un écran tactile, elles ne valent que pour cette visite.",
   tables: (count: number) => plural(count, "table", "tables"),
   gridWidth: "Largeur de la grille",
   hideGrid: "Masquer la grille",

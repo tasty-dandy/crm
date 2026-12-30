@@ -19,6 +19,8 @@ const objects: Texts["objects"] = {
   tidy: "Put the tables back",
   tidyHelp: (tenant) => `The tables go back to where they were at first, for all the members of ${tenant}.`,
   tidyConfirm: "Put back",
+  unkept: "These positions will not be kept.",
+  unkeptTouch: "On a touch screen, they only last for this visit.",
   tables: (count) => plural(count, "table", "tables"),
   gridWidth: "Width of the grid",
   hideGrid: "Hide the grid",

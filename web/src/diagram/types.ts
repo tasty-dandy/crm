@@ -70,7 +70,7 @@ export interface DiagramProps {
   onSelect: (selection: Selection) => void;
   /** Where tables were moved to, by key. The others have the place that the diagram gives them. */
   places?: Places;
-  /** Where some tables were just moved to. Without it, only this diagram knows it. */
+  /** Where some tables were just moved to. Only this diagram knows it until `places` has it. */
   onMove?: (places: Places) => void;
   /** Asks to forget `places`. Without it, only what was moved here is. */
   onTidy?: () => void;
