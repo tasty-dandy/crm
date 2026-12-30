@@ -3,18 +3,31 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import type { ExtendedSchema } from "../schema.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
+import type { ValueList } from "../../../api/types/ValueList.ts";
 import { isAllowed, useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { Diagram, type Selection } from "../../../diagram/index.ts";
 import { culture, t } from "../../../i18n/index.ts";
-import { ownName } from "../../../i18n/names.ts";
+import { named, ownName } from "../../../i18n/names.ts";
 import { capital } from "../../../i18n/words.ts";
 import { LoadFailure, Loading, Select, usePageTitle } from "../../../ui/controls.tsx";
-import { useSchemas, useUsedFields } from "../queries.ts";
+import { useLists, useSchemas, useUsedFields } from "../queries.ts";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
-import { addedField, diagramOf, nativeFields, scopeOf, selectionOf, tableOf } from "./model.ts";
+import {
+  addedField,
+  diagramOf,
+  listUsers,
+  nativeFields,
+  objectOf,
+  type Scope,
+  scopeFor,
+  scopeOf,
+  selectionOf,
+  tableOf,
+} from "./model.ts";
+import { isOwn } from "./ownLists.ts";
 import { pathTo, type Place, placeOf } from "./place.ts";
 import { useStructure, useValues } from "./queries.ts";
 import { type Arrival, CurrentObject, useObject } from "./scope.ts";
@@ -25,11 +38,19 @@ import "./objects.css";
 function useData() {
   const structure = useStructure();
   const schemas = useSchemas();
+  const lists = useLists();
   const used = useUsedFields();
-  if (structure.data && schemas.data && used.data) {
-    return { data: { structure: structure.data, schemas: schemas.data, used: used.data } };
+  if (structure.data && schemas.data && lists.data && used.data) {
+    return {
+      data: {
+        structure: structure.data,
+        schemas: schemas.data,
+        lists: lists.data,
+        used: used.data,
+      },
+    };
   }
-  const failed = [structure, schemas, used].find((query) => query.error);
+  const failed = [structure, schemas, lists, used].find((query) => query.error);
   return {
     waiting: failed ? (
       <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
@@ -58,22 +79,27 @@ interface Props {
   object: string;
   structure: Structure;
   schemas: ExtendedSchema[];
+  lists: ValueList[];
   used: string[];
 }
 
-function ObjectPage({ object, structure, schemas, used }: Props) {
+function ObjectPage({ object, structure, schemas, lists, used }: Props) {
   const { tenant, path } = useTenant();
   const navigate = useNavigate();
   const { "*": rest = "" } = useParams();
   const { state, pathname } = useLocation();
-  const scope = useMemo(
-    () => scopeOf(structure, schemas, object, (permission) => isAllowed(tenant, permission)),
-    [structure, schemas, object, tenant],
+  const whole = useMemo(
+    () => scopeOf(structure, schemas, lists, object, (permission) => isAllowed(tenant, permission)),
+    [structure, schemas, lists, object, tenant],
   );
+  // Only what the address names: without anything, the table of the object.
+  const asked = placeOf(rest, "");
+  const shown = asked && asked.kind !== "link" ? asked.table : "";
+  const scope = useMemo(() => whole && scopeFor(whole, shown), [whole, shown]);
   const diagram = useMemo(() => scope && diagramOf(scope), [scope]);
   const texts = useMemo(
     () => ({
-      title: scope ? t.objects.diagramOf(ownName(scope.main.one)) : "",
+      title: scope ? titleOf(scope) : "",
       tableHelp: t.objects.tableHelp,
       linkHelp: t.objects.linkHelp,
       link: t.objects.link,
@@ -92,8 +118,11 @@ function ObjectPage({ object, structure, schemas, used }: Props) {
     () => scope && { scope, open, arrival: (state ?? {}) as Arrival },
     [scope, open, state],
   );
-  const place = scope && placeOf(rest, scope.main.key);
-  if (!scope || !diagram || !context || !place || !exists(place)) return <UnknownPage />;
+  const place = whole && placeOf(rest, whole.main.key);
+  if (!whole || !scope || !diagram || !context || !place || !exists(place)) return <UnknownPage />;
+  // The address of a list may be that of another object, which used it before.
+  const home = scope !== whole ? objectOf(whole, shown) : object;
+  if (home !== object) return <Navigate to={path(pathTo(home, place))} state={state} replace />;
 
   function exists(place: Place): boolean {
     return place.kind === "link"
@@ -103,7 +132,7 @@ function ObjectPage({ object, structure, schemas, used }: Props) {
   return (
     <CurrentObject value={context}>
       <div className="objects">
-        <Choices structure={structure} main={scope.main} />
+        <Choices scope={whole} shown={tableOf(scope, shown)} />
         <div className="objects-diagram">
           <Diagram
             {...diagram}
@@ -120,10 +149,25 @@ function ObjectPage({ object, structure, schemas, used }: Props) {
   );
 }
 
-function Choices({ structure, main }: { structure: Structure; main: StructureTable }) {
-  const { path } = useTenant();
+function titleOf({ main, tables }: Scope) {
+  const [first] = tables;
+  return first!.kind === "list"
+    ? t.objects.diagramOfList(ownName(first!.names))
+    : t.objects.diagramOf(ownName(main.one));
+}
+
+/** What can be opened. `shown`: the table in the grid. */
+function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undefined }) {
+  const { tenant, production, path } = useTenant();
   const navigate = useNavigate();
+  const { structure, main } = scope;
   const objects = objectsOf(structure);
+  const list = shown && isOwn(shown) ? shown.key : null;
+  const lists = scope.ownLists
+    .map(({ key, labels }) => ({ key, name: named(labels) }))
+    .toSorted((a, b) => a.name.localeCompare(b.name, culture));
+  // A copy is one of the same company.
+  const listsTitle = t.objects.ownLists((production ?? tenant).name);
   return (
     <div className="objects-choices stack">
       <h1>{t.objects.title}</h1>
@@ -145,7 +189,7 @@ function Choices({ structure, main }: { structure: Structure; main: StructureTab
               <li key={key}>
                 <Link
                   to={path(pathTo(object))}
-                  aria-current={object === main.object ? "true" : undefined}
+                  aria-current={!list && object === main.object ? "true" : undefined}
                 >
                   {capital(ownName(one))}
                 </Link>
@@ -153,6 +197,24 @@ function Choices({ structure, main }: { structure: Structure; main: StructureTab
             ))}
         </ul>
       </nav>
+      {lists.length > 0 && (
+        <nav aria-label={listsTitle} className="objects-lists">
+          <h2>{listsTitle}</h2>
+          <ul>
+            {lists.map(({ key, name }) => (
+              <li key={key}>
+                <Link
+                  to={path(pathTo(objectOf(scope, key), { kind: "table", table: key }))}
+                  aria-current={key === list ? "true" : undefined}
+                >
+                  {name}
+                  {listUsers(scope, key).length === 0 && <small>{t.objects.noUser}</small>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
     </div>
   );
 }
@@ -287,7 +349,7 @@ export function OldProperties() {
     return <Navigate to={path(pathTo(table.object))} replace />;
   }
   for (const table of objects) {
-    const scope = scopeOf(structure, schemas, table.object, () => true)!;
+    const scope = scopeOf(structure, schemas, [], table.object, () => true)!;
     const field = addedField(scope, table, id);
     if (field) {
       const place: Place = { kind: "field", table: table.key, field: id };
