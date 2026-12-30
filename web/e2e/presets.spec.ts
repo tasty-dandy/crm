@@ -283,6 +283,7 @@ test("a preset copies from the company and from the person signed in", async ({ 
   await page.getByRole("link", { name: "Réglages" }).click();
   await page.getByLabel("Pays de référence").selectOption("Belgique");
   await page.getByRole("button", { name: "Enregistrer" }).first().click();
+  await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
   await claire.open(page, `comptes/${account}`);
   await page.getByRole("button", { name: "Ajouter une adresse" }).click();
   const dialog = page.getByRole("dialog");
