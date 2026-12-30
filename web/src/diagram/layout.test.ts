@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { framed, heightOf, positionsOf, sidesOf, WIDTH } from "./layout.ts";
+import { anchored, framed, GRID, heightOf, positionsOf, sidesOf, WIDTH } from "./layout.ts";
 import type { DiagramLink, DiagramTable } from "./types.ts";
 
 const table = (key: string, column: "left" | "right", fields = 2): DiagramTable => ({
@@ -36,6 +36,11 @@ test("tables of a column never overlap", () => {
   expect(positions.get("contacts")!.y).toBeGreaterThan(heightOf(TABLES[0]!));
   expect(positions.get("types")!.y).toBeGreaterThan(heightOf(TABLES[1]!));
   expect(positions.get("types")!.x).toBe(positions.get("addresses")!.x);
+});
+
+test("every table is on an anchor", () => {
+  for (const { x, y } of positionsOf(TABLES).values()) expect([x % GRID, y % GRID]).toEqual([0, 0]);
+  expect(anchored({ x: 49, y: -31 })).toEqual({ x: 40, y: -40 });
 });
 
 test("the tables are seen in the middle", () => {

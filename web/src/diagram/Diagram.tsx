@@ -36,6 +36,8 @@ import {
   type Side,
   sidesOf,
   WIDTH,
+  anchored,
+  GRID,
 } from "./layout.ts";
 import type { DiagramLink, DiagramProps, DiagramTable, Selection } from "./types.ts";
 import "@xyflow/react/dist/base.css";
@@ -50,6 +52,8 @@ const BESIDE = 32;
 const AROUND = { top: "16px", right: "24px", bottom: "64px", left: "24px" } as const;
 /** In pixels. Below, the hand only shook during a click. */
 const MOVED = 4;
+/** Size of an anchor. They are drawn in the middle of the squares unless moved back by half of one. */
+const DOT = 2;
 
 const POSITIONS: Record<Side, Position> = {
   left: Position.Left,
@@ -114,15 +118,22 @@ function Canvas({
   }
   const isKept = tables.some(({ key }) => places?.[key]);
   const arranged = isKept || moved.size > 0;
+  /** Where the tables are before anyone moves them here. */
+  const start = useMemo(() => {
+    const positions = [...positionsOf(tables)];
+    return new Map(
+      // Those kept before there were anchors go to the nearest one.
+      positions.map(([key, position]) => [key, places?.[key] ? anchored(places[key]) : position]),
+    );
+  }, [tables, places]);
   const boxes = useMemo(() => {
-    const positions = positionsOf(tables);
     return new Map(
       tables.map((table) => {
         const { key } = table;
-        return [key, { ...(moved.get(key) ?? places?.[key] ?? positions.get(key)!), height: heightOf(table) }];
+        return [key, { ...(moved.get(key) ?? start.get(key)!), height: heightOf(table) }];
       }),
     );
-  }, [tables, places, moved]);
+  }, [tables, start, moved]);
 
   const selectedLink = selected?.kind === "link" ? selected.link : null;
   const selectedTable = selected && selected.kind !== "link" ? selected.table : null;
@@ -271,7 +282,10 @@ function Canvas({
             const chosen = new Set(together);
             for (const change of changes) {
               if (change.type === "position" && change.position) {
-                now.set(change.id, change.position);
+                const { x, y } = start.get(change.id)!;
+                const back = change.position.x === x && change.position.y === y;
+                if (back) now.delete(change.id);
+                else now.set(change.id, change.position);
               } else if (change.type === "select") {
                 if (change.selected) chosen.add(change.id);
                 else chosen.delete(change.id);
@@ -281,10 +295,13 @@ function Canvas({
             setGroup(chosen);
           }}
           onNodeDragStop={(_event, _node, dragged) => {
-            const places = dragged.map(({ id, position: { x, y } }) => {
-              return [id, { x: Math.round(x), y: Math.round(y) }] as const;
+            const places = dragged.map(({ id, position }) => [id, anchored(position)] as const);
+            // Not when they came back to where they were.
+            const away = places.some(([id, { x, y }]) => {
+              const before = start.get(id)!;
+              return x !== before.x || y !== before.y;
             });
-            onMove?.(Object.fromEntries(places));
+            if (away) onMove?.(Object.fromEntries(places));
           }}
           onSelectionStart={() => {
             lasso.current = true;
@@ -305,6 +322,8 @@ function Canvas({
           nodesConnectable={false}
           nodesFocusable={false}
           nodeDragThreshold={MOVED}
+          snapToGrid
+          snapGrid={[GRID, GRID]}
           deleteKeyCode={null}
           // On the background, the main button draws a lasso and the others move the whole.
           selectionOnDrag
@@ -320,7 +339,7 @@ function Canvas({
           attributionPosition="top-right"
           ariaLabelConfig={{ "edge.a11yDescription.default": texts.linkHelp }}
         >
-          <Background gap={20} />
+          <Background gap={GRID} size={DOT} offset={(DOT - GRID) / 2} />
           {legend && (
             <Panel position="bottom-left" className="dg-panel dg-legend">
               {legend}
