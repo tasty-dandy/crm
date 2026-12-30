@@ -19,7 +19,7 @@ const arrange: Texts["arrange"] = {
   reset: "Zurück zur ursprünglichen Seite",
   resetTitle: "Zur ursprünglichen Seite zurückkehren?",
   resetHelp:
-    "Die Seite bekommt sofort ihre ursprüngliche Anordnung zurück, für das ganze Unternehmen. Kein Widget wird gelöscht: Sie bleiben unter „Bereits eingerichtet“.",
+    "Die Seite bekommt sofort ihre ursprüngliche Anordnung zurück, für das ganze Unternehmen. Kein Widget wird gelöscht: Sie bleiben unter „Widget hinzufügen“.",
   resetDone: "Die Seite hat wieder ihre ursprüngliche Anordnung.",
 
   leavingLoses: "Ihre Änderungen an der Seite gehen verloren.",
@@ -31,9 +31,6 @@ const arrange: Texts["arrange"] = {
   seeTheirs: "Diese Version ansehen",
   stay: "Hier bleiben",
   quoted: (name) => `„${name}“`,
-  everywhere: (widgets) => `${widgets} überall ändern?`,
-  alsoOn: (widget, screens) => `„${widget}“ ist auch auf: ${screens}. Es ändert sich auch dort.`,
-  changeEverywhere: "Überall ändern",
   toFix: "Eine Einstellung fehlt oder passt nicht.",
 
   screen: "Bildschirm",
@@ -81,23 +78,17 @@ const arrange: Texts["arrange"] = {
   removing: (name) => `„${name}“ entfernen?`,
   removingHelp: (names, count) =>
     count > 1
-      ? `${names} verschwinden von dieser Seite. Sie bleiben unter „Bereits eingerichtet“.`
-      : `${names} verschwindet von dieser Seite. Es bleibt unter „Bereits eingerichtet“.`,
+      ? `${names} verschwinden von dieser Seite. Sie bleiben unter „Widget hinzufügen“.`
+      : `${names} verschwindet von dieser Seite. Es bleibt unter „Widget hinzufügen“.`,
   removeSection: "Abschnitt entfernen",
   removeTab: "Reiter löschen",
 
   addTo: (section) => `In „${section}“`,
-  alreadySet: "Bereits eingerichtet",
   noneSet: "Noch kein Widget passt hierher.",
-  new: "Neu",
   next: "Weiter",
-  notUsed: "Auf keiner Seite",
-  usedOn: (screens) => `Auf: ${screens}`,
-  chooseForm: "Wählen Sie ein Widget.",
+  chooseWidget: "Wählen Sie ein Widget.",
   deleteWidget: "Widget löschen",
-  deleteHelp: "Es verschwindet aus „Bereits eingerichtet“.",
 
-  newWidget: "Neues Widget",
   data: "Daten",
   relatedObjects: "Verknüpfte Objekte",
   filter: "Filtern",
@@ -112,15 +103,12 @@ const arrange: Texts["arrange"] = {
   chooseObject: "Wählen Sie ein Objekt.",
   singleOnly:
     "Diese Form zeigt einen einzigen Eintrag: Nur Beziehungen zu einem einzigen Eintrag sind hier.",
-  keepsObject: (screens) => `Dieses Widget ist auch auf: ${screens}. Es behält deshalb sein Objekt.`,
   changeObject: "Objekt wechseln?",
   changeObjectHelp: "Was das Widget zeigt und sein Guard müssen neu gewählt werden.",
   changeObjectConfirm: "Objekt wechseln",
 
-  title: "Titel",
   form: "Form",
   what: "Was gezeigt wird",
-  which: "Welche",
   onlyIf: "Nur wenn",
   all: "Alle",
   met: (count, total) => `${number(count)} von ${number(total)}.`,
@@ -164,7 +152,6 @@ const arrange: Texts["arrange"] = {
   whenEmpty: "Wenn es leer ist",
   hideIt: "Ausblenden",
   showIt: "Anzeigen",
-  done: "Fertig",
   supplied: "Vom CRM bereitgestellt",
   suppliedHelp: "Es lässt sich verschieben und entfernen. Weitere Einstellungen hat es nicht.",
   notSet: "Es fehlen noch Einstellungen.",

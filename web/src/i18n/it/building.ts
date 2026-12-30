@@ -1,0 +1,41 @@
+/** Building widgets in « Modules », apart from the pages they go on. */
+import type { Texts } from "../index.ts";
+import { number } from "../words.ts";
+
+const building: Texts["building"] = {
+  itsWidgets: "I suoi widget",
+  none: "Nessun widget.",
+  noneHelp: "Ne crei uno, poi lo metta su una scheda.",
+  create: "Nuovo widget",
+  toEdit: "Per creare widget",
+  intro:
+    "Un widget mostra dati su una scheda. Scelga la sua forma, il suo oggetto, poi ciò che mostra.",
+  chooseForm: "Scelga una forma.",
+  previous: "Indietro",
+  objectHelp: "Non sceglie ancora la scheda: lo stesso widget potrà servire su più schede.",
+  reachable: (page) => `Ci sono solo gli oggetti collegati, per: ${page}.`,
+  addedBy: (tenant) => `Widget aggiunto da ${tenant}`,
+  keepsObject: "È su una scheda: mantiene il suo oggetto.",
+  previewWith: "Anteprima con",
+  noPreview: "L'anteprima richiede il diritto di creare widget.",
+  placed: "Dove si trova",
+  nowhere: "Non è su nessuna scheda.",
+  submit: "Creare il widget",
+  created: "Il widget è stato creato. Lo metta su una scheda con «Personalizzare la scheda».",
+  createAndReturn: "Creare e tornare alla scheda",
+  saveAndReturn: "Salvare e tornare alla scheda",
+  comeBack: (from) => `Una volta creato, questo widget sarà aggiunto in «${from}».`,
+  saved: "Modifiche salvate.",
+  everywhere: (name) => `Cambiare «${name}» ovunque?`,
+  allChange: (count) => `È su ${number(count)} schede. Cambieranno tutte:`,
+  changeAll: (count) =>
+    count === 2 ? "Cambiare le due schede" : `Cambiare le ${number(count)} schede`,
+  changedBy: (name) => `${name ?? "Qualcuno"} ha appena cambiato questo widget`,
+  placedOn: "Queste schede lo mostrano:",
+  removeFirst: "Lo tolga prima da queste schede.",
+  add: "Aggiungere alla scheda",
+  added: (name, section) => `«${name}» è stato aggiunto in «${section}».`,
+  change: "Cambiare ciò che mostra, in «Moduli»",
+};
+
+export default building;

@@ -11,7 +11,6 @@ import { named } from "../../../i18n/names.ts";
 import type { Choice, Property, Row } from "../../../property-grid/index.ts";
 import { Button, Dialog } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
-import { GuardChoice } from "../../guards/GuardChoice.tsx";
 import {
   Grid,
   nameProperties,
@@ -20,7 +19,8 @@ import {
   translations,
 } from "../../schemas/objects/Grid.tsx";
 import { nameOf } from "./Canvas.tsx";
-import { type GuardPlace, withGuard } from "./draft.ts";
+import { guardProperty } from "../guardProperty.tsx";
+import { withGuard } from "./draft.ts";
 import { type Editor, sorted, useEditor } from "./editor.ts";
 import {
   arrange,
@@ -145,64 +145,22 @@ export function moveInto(editor: Editor, key: string, value: unknown) {
   editor.move(key, container, count);
 }
 
-/** The guard of a tab, or of where a widget is placed. */
-export function guardProperty(
-  editor: Editor,
-  key: string,
-  options: {
-    place: GuardPlace;
-    /** Key and group of the property. */
-    property: string;
-    group: string;
-    label: string;
-    object: string;
-    value: string | undefined;
-    none: string;
-    status?: string | undefined;
-  },
-): Property {
-  const { data, draft } = editor;
-  const { place, property, group, label, object, value, none, status } = options;
-  const from = nameOf(find(draft.sections, key)!.element, editor);
-  return {
-    key: property,
-    label,
-    group,
-    type: "custom",
-    status: status ? { tone: "success", text: status } : undefined,
-    render: (control) => (
-      <GuardChoice
-        control={control}
-        value={value}
-        guards={data.guards}
-        none={none}
-        trip={{ object, back: editor.back, from }}
-        onChange={(guard) =>
-          editor.setDraft(withGuard(draft, data.widgets, key, place, guard))
-        }
-        onLeave={(path) => editor.toGuard(path, key, place)}
-      />
-    ),
-  };
-}
-
 export const whenGroup = () => ({ key: "when", label: t.arrange.whenShown });
 
 /** Only a screen about a record has something to check. */
 export function whenProperty(editor: Editor, key: string, value: string | undefined): Property[] {
-  const { object } = editor.data.screen;
+  const { data, draft, back } = editor;
+  const { object } = data.screen;
   if (object === null) return [];
-  return [
-    guardProperty(editor, key, {
-      place: { type: "element" },
-      property: "guard",
-      group: "when",
-      label: t.arrange.ifRecord,
-      object,
-      value,
-      none: t.arrange.always,
-    }),
-  ];
+  const source = {
+    guards: data.guards,
+    back,
+    from: nameOf(find(draft.sections, key)!.element, editor),
+    onChange: (guard: string | null) => editor.setDraft(withGuard(draft, key, guard)),
+    onLeave: (path: string) => editor.toGuard(path, key),
+  };
+  const { ifRecord: label, always: none } = t.arrange;
+  return [guardProperty(source, { property: "guard", group: "when", label, object, value, none })];
 }
 
 export function SectionGrid({ section, found }: { section: Section; found: Found }) {

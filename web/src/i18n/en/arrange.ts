@@ -19,7 +19,7 @@ const arrange: Texts["arrange"] = {
   reset: "Back to the original page",
   resetTitle: "Go back to the original page?",
   resetHelp:
-    "The page goes back to its original layout at once, for the whole company. No widget is deleted: they stay in “Already set up”.",
+    "The page goes back to its original layout at once, for the whole company. No widget is deleted: they stay in “Add a widget”.",
   resetDone: "The page is back to its original layout.",
 
   leavingLoses: "Your changes to the page will be lost.",
@@ -31,9 +31,6 @@ const arrange: Texts["arrange"] = {
   seeTheirs: "See their version",
   stay: "Stay here",
   quoted: (name) => `“${name}”`,
-  everywhere: (widgets) => `Change ${widgets} everywhere?`,
-  alsoOn: (widget, screens) => `“${widget}” is also on: ${screens}. It will change there too.`,
-  changeEverywhere: "Change everywhere",
   toFix: "A setting is missing or does not suit.",
 
   screen: "Screen",
@@ -80,23 +77,17 @@ const arrange: Texts["arrange"] = {
   removing: (name) => `Remove “${name}”?`,
   removingHelp: (names, count) =>
     count > 1
-      ? `${names} leave this page. They stay in “Already set up”.`
-      : `${names} leaves this page. It stays in “Already set up”.`,
+      ? `${names} leave this page. They stay in “Add a widget”.`
+      : `${names} leaves this page. It stays in “Add a widget”.`,
   removeSection: "Remove the section",
   removeTab: "Delete the tab",
 
   addTo: (section) => `In “${section}”`,
-  alreadySet: "Already set up",
   noneSet: "No widget goes here yet.",
-  new: "New",
   next: "Continue",
-  notUsed: "On no page",
-  usedOn: (screens) => `On: ${screens}`,
-  chooseForm: "Choose a widget.",
+  chooseWidget: "Choose a widget.",
   deleteWidget: "Delete the widget",
-  deleteHelp: "It goes away from “Already set up”.",
 
-  newWidget: "New widget",
   data: "Data",
   relatedObjects: "Related objects",
   filter: "Filter",
@@ -110,15 +101,12 @@ const arrange: Texts["arrange"] = {
   foundInAll: (name, count) => `${name}: ${number(count)}`,
   chooseObject: "Choose an object.",
   singleOnly: "This form shows a single record: only relations to a single record are here.",
-  keepsObject: (screens) => `This widget is also on: ${screens}. So it keeps its object.`,
   changeObject: "Change the object?",
   changeObjectHelp: "What the widget shows and its guard will have to be chosen again.",
   changeObjectConfirm: "Change the object",
 
-  title: "Title",
   form: "Form",
   what: "What to show",
-  which: "Which ones",
   onlyIf: "Only if",
   all: "All",
   met: (count, total) => `${number(count)} of ${number(total)}.`,
@@ -162,7 +150,6 @@ const arrange: Texts["arrange"] = {
   whenEmpty: "When it is empty",
   hideIt: "Hide it",
   showIt: "Show it",
-  done: "Done",
   supplied: "Supplied by the CRM",
   suppliedHelp: "It can be moved and removed. It has no other setting.",
   notSet: "Some settings are still missing.",

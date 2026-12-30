@@ -4,25 +4,23 @@ import type { Language } from "../../../api/types/Language.ts";
 import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { culture } from "../../../i18n/index.ts";
-import { named } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { type Node, rootOf, type Way } from "../tree/paths.ts";
-import type { Draft, GuardPlace, WidgetState } from "./draft.ts";
+import type { Draft } from "./draft.ts";
 import type { Arrangement } from "./queries.ts";
 import type { Container, Direction } from "./sections.ts";
 import type { Shown } from "../queries.ts";
 
-/** What the grid is about: an element, or one of the steps that add a widget. */
+/** What the grid is about: an element, the widgets that can be added, or a path. */
 export type Panel =
   /** `key`: `null` for the whole screen. */
   | { type: "element"; key: string | null }
   | { type: "form"; container: string; choice: Choice | null }
-  | { type: "data"; container: string; choice: Exclude<Choice, { supplied: string }>; way: Way | null }
-  /** Of a widget that is already there. */
+  /** Of a widget that is there, before it is changed. */
   | { type: "path"; key: string; way: Way };
 
-/** A new widget of some form, one that already exists, or one that a module supplies. */
-export type Choice = { component: string } | { widget: string } | { supplied: string };
+/** One that is set in « Modules », or one that a module supplies. */
+export type Choice = { widget: string } | { supplied: string };
 
 /** What the grids need to know, and to do. */
 export interface Editor {
@@ -45,14 +43,15 @@ export interface Editor {
   /** Asks first when something would leave with it. */
   remove: (key: string) => void;
   /** Goes to the page of a guard, which leads back to this place. */
-  toGuard: (path: string, key: string, place: GuardPlace) => void;
+  toGuard: (path: string, key: string) => void;
+  /** The same for a new widget, which is then placed in this section. */
+  toNewWidget: (container: string, name: string) => void;
+  /** The same for the settings of a widget. */
+  toWidget: (id: string) => void;
   /** Where a guard made on the way leads back. */
   back: string;
   /** What is wrong with the element that is shown, by path on the server. */
   errors: Record<string, string>;
-  /** What is missing is told once someone asked for the rest. */
-  told: boolean;
-  tell: () => void;
 }
 
 export const EditorContext = createContext<Editor | null>(null);
@@ -63,7 +62,7 @@ export const ownLanguage = (tenant: TenantAccess) => languagesOf(tenant)[0];
 export const byName = (a: string, b: string) => a.localeCompare(b, culture);
 
 /** Where paths start: the record of the screen, or every type of record. */
-export function rootsOf({ screen, objects }: Arrangement): Node[] {
+export function rootsOf({ screen, objects }: Pick<Arrangement, "screen" | "objects">): Node[] {
   if (screen.object !== null) {
     const root = rootOf(objects, screen.object, false);
     return root ? [root] : [];
@@ -84,16 +83,10 @@ export const startOf = ({ screen }: Arrangement, { from, path }: Way) => ({
   ...(screen.object === null && { from }),
 });
 
-/** Names of the other screens that have a widget. */
-export function elsewhere({ widgets, layout }: Arrangement, key: string): string[] {
-  const uses = widgets.find((widget) => widget.key === key)?.used_by ?? [];
-  return uses.filter(({ id }) => id !== layout.id).map(({ labels }) => named(labels));
-}
-
-export const objectOf = ({ objects }: Arrangement, { object }: Pick<WidgetState, "object">) =>
+export const objectOf = ({ objects }: Pick<Arrangement, "objects">, { object }: { object: string }) =>
   objects.find((one) => one.object === object);
 
-export const componentOf = ({ components }: Arrangement, key: string) =>
+export const componentOf = ({ components }: Pick<Arrangement, "components">, key: string) =>
   components.find((one) => one.key === key)!;
 
 /** Each problem next to the closest property. The others are told apart. */

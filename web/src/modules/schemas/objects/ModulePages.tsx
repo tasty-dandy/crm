@@ -4,6 +4,7 @@ import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { t } from "../../../i18n/index.ts";
+import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
 import { Layout, Side } from "./Layout.tsx";
 import { ModuleGrid, NewModuleGrid } from "./ModuleGrid.tsx";
 
@@ -54,6 +55,7 @@ function Empty({
             <h2>{t.objects.itsObjects}</h2>
             <p className="muted">{t.modules.noObjectYet}</p>
           </nav>
+          {module !== null && <ItsWidgets structure={structure} module={module} />}
         </Side>
       }
       path={pathname}
