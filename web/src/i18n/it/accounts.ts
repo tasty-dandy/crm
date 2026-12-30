@@ -43,6 +43,7 @@ const accounts: Texts["accounts"] = {
   nowCustomer: (name) => `${name} è ora un Suo cliente.`,
   customerAgain: (name) => `${name} è di nuovo un Suo cliente.`,
   seeGroup: "Vedi il gruppo",
+  hiddenGroup: "Un gruppo che Lei non vede",
 
   addAddress: "Aggiungi un indirizzo",
   editAddress: "Modifica l'indirizzo",

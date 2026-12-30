@@ -13,6 +13,12 @@ const roles: Texts["roles"] = {
   read: "ansehen",
   write: "anlegen und bearbeiten",
   archive: "archivieren",
+  /** Which records a role lets see: after the name of a type, its choices, and in one line. */
+  seen: "sichtbare Einträge",
+  scopes: { all: "Alle", team: "Die des Teams", own: "Die eigenen" },
+  limits: { team: "Einträge des Teams", own: "eigene Einträge" },
+  scopeHelp:
+    "„Die des Teams“: Einträge, deren verantwortliche Person im selben Team ist. Das Team kommt aus dem Profil. Ohne Team sieht jeder nur die eigenen Einträge. Einträge ohne verantwortliche Person sehen nur diejenigen, die alle sehen.",
   everything: "alles",
   nothing: "Erlaubt noch nichts.",
   always: "Immer vorhanden",

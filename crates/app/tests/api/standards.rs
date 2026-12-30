@@ -90,6 +90,7 @@ impl Sites {
                 table: "sites.sites",
                 column: "assigned_user_id",
                 changed: UPDATED,
+                read: READ,
             }],
             migrations: &[],
         }

@@ -34,6 +34,7 @@ export function AccountList() {
             ))}
           </select>
           <OwnerFilter
+            kind={ACCOUNTS}
             label={labels.assigned_user_id}
             value={value("responsable")}
             onChange={(id) => set("responsable", id)}

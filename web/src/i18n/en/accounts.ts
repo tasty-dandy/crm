@@ -43,6 +43,7 @@ const accounts: Texts["accounts"] = {
   nowCustomer: (name) => `${name} is now your customer.`,
   customerAgain: (name) => `${name} is your customer again.`,
   seeGroup: "See the group",
+  hiddenGroup: "A group that you cannot see",
 
   addAddress: "Add an address",
   editAddress: "Edit the address",

@@ -50,7 +50,7 @@ Un comptable externe, par exemple, suit ainsi plusieurs entreprises avec un seul
 
 - Connexion par e-mail et mot de passe, ou avec un service externe (OpenID Connect). Chaque entreprise déclare les siens, et ils n'ouvrent que cette entreprise.
 - La personne et ses connexions sont communes à toutes les entreprises. Ces tables appartiennent donc au noyau, dans la base système.
-- Une personne est dans l'équipe de son profil. Le niveau de droits « mon équipe » viendra quand le besoin apparaîtra.
+- Une personne est dans l'équipe de son profil. Un rôle dit, par type de fiche, s'il les montre toutes, celles de l'équipe, ou seulement les siennes.
 - Les jetons d'API restent, pour les connexions entre logiciels.
 
 ## 3. Accounts, Contacts, Leads, Opportunités

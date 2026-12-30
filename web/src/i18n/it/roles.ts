@@ -13,6 +13,12 @@ const roles: Texts["roles"] = {
   read: "vedere",
   write: "creare e modificare",
   archive: "archiviare",
+  /** Which records a role lets see: after the name of a type, its choices, and in one line. */
+  seen: "schede visibili",
+  scopes: { all: "Tutte", team: "Quelle del team", own: "Le proprie" },
+  limits: { team: "schede del team", own: "le proprie schede" },
+  scopeHelp:
+    "«Quelle del team»: le schede il cui responsabile è nello stesso team. Il team viene dal profilo. Senza team, ognuno vede solo le proprie schede. Una scheda senza responsabile è vista solo da chi le vede tutte.",
   everything: "tutto",
   nothing: "Non permette ancora nulla.",
   always: "Sempre presente",

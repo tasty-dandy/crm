@@ -42,6 +42,7 @@ export default {
   nowCustomer: (name: string) => `${name} est maintenant votre client.`,
   customerAgain: (name: string) => `${name} est de nouveau votre client.`,
   seeGroup: "Voir le groupe",
+  hiddenGroup: "Un groupe que vous ne voyez pas",
 
   addAddress: "Ajouter une adresse",
   editAddress: "Modifier l'adresse",

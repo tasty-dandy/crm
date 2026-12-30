@@ -12,6 +12,12 @@ export default {
   read: "voir",
   write: "créer et modifier",
   archive: "archiver",
+  /** Which records a role lets see: after the name of a type, its choices, and in one line. */
+  seen: "fiches vues",
+  scopes: { all: "Toutes", team: "Celles de l'équipe", own: "Les siennes" },
+  limits: { team: "fiches de l'équipe", own: "ses fiches" },
+  scopeHelp:
+    "« Celles de l'équipe » : les fiches dont le responsable est dans la même équipe. L'équipe vient du profil. Sans équipe, chacun ne voit que ses propres fiches. Une fiche sans responsable n'est vue que par ceux qui les voient toutes.",
   everything: "tout",
   nothing: "Ne permet encore rien.",
   always: "Toujours là",

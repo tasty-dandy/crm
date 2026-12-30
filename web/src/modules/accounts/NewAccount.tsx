@@ -58,7 +58,7 @@ function Form({ schemas }: { schemas: ExtendedSchema[] }) {
   const [status, setStatus] = useState<Status>("prospect");
   const [owner, setOwner] = useState(user.id);
   const [extended, setExtended] = useState<DraftObject>({});
-  const owners = useOwnerOptions(user.id);
+  const owners = useOwnerOptions(ACCOUNTS, user.id);
   const required = activeOnly(propertiesOf(ACCOUNTS, schemas)).filter((field) => field.required);
   const unsaved = useUnsavedChanges(name !== "" || Object.keys(extended).length > 0);
   const create = useAccountChange(
