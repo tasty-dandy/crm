@@ -335,6 +335,7 @@ async fn remove(
     Path((id, reach_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    store::lock(&mut tx, id).await?;
     let removed = sqlx::query(AssertSqlSafe(format!(
         "DELETE FROM {} WHERE id = $1 AND contact_id = $2",
         channel.table.name

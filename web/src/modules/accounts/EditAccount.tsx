@@ -24,7 +24,7 @@ export function EditAccount() {
 }
 
 function Fields({ base, draft, set, text, problem }: FormTools<AccountField, AccountDetail>) {
-  const owners = useOwnerOptions(base.assigned_user_id);
+  const owners = useOwnerOptions(ACCOUNTS, base.assigned_user_id);
   const industries = useIndustries().data;
   const { labels } = ACCOUNTS;
   return (

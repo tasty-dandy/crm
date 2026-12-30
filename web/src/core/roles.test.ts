@@ -1,23 +1,23 @@
 import { expect, test } from "vitest";
 import type { Grant } from "../api/types/Grant.ts";
 import type { ScreenModule } from "./module.ts";
-import { rightsOf, summaryOf, withPermission } from "./roles.ts";
+import { rightsOf, summaryOf, usefulScopes, withPermission, withScope } from "./roles.ts";
 
 const grants: Grant[] = [
-  { name: "schemas.write", needs: null },
-  { name: "accounts.read", needs: null },
-  { name: "accounts.write", needs: "accounts.read" },
-  { name: "accounts.archive", needs: "accounts.read" },
-  { name: "cases.read", needs: null },
-  { name: "cases.close", needs: "cases.read" },
+  { name: "schemas.write", needs: null, scoped: false },
+  { name: "accounts.read", needs: null, scoped: true },
+  { name: "accounts.write", needs: "accounts.read", scoped: false },
+  { name: "accounts.archive", needs: "accounts.read", scoped: false },
+  { name: "cases.read", needs: null, scoped: false },
+  { name: "cases.close", needs: "cases.read", scoped: false },
 ];
 const block = (name: string, label: string): ScreenModule => ({
   menu: () => [{ path: name, label, icon: "gear", color: "teal", permission: `${name}.read` }],
   routes: [],
 });
 const rights = rightsOf(grants, [block("accounts", "Comptes"), block("cases", "Dossiers")]);
-const summary = (...permissions: string[]) =>
-  summaryOf({ id: "", name: "", is_admin: false, is_default: false, permissions }, rights);
+const role = { id: "", name: "", is_admin: false, is_default: false, scopes: {} };
+const summary = (...permissions: string[]) => summaryOf({ ...role, permissions }, rights);
 
 test("a new block gets its line by itself", () => {
   expect(rights.records.map(({ name }) => name)).toEqual(["Comptes", "Dossiers"]);
@@ -42,4 +42,16 @@ test("permissions go with those they need", () => {
   expect(withPermission(all, { name: "accounts.read", given: false }, grants)).toEqual([
     "cases.read",
   ]);
+});
+
+test("a role can limit which records are seen", () => {
+  expect(rights.records.map(({ scoped }) => scoped)).toEqual([true, false]);
+  const permissions = ["accounts.read", "cases.read"];
+  const scopes = withScope({}, "accounts.read", "team");
+  expect(summaryOf({ ...role, permissions, scopes }, rights)).toBe(
+    "Comptes : voir (fiches de l'équipe). Dossiers : voir.",
+  );
+  expect(withScope(scopes, "accounts.read", null)).toEqual({});
+  expect(usefulScopes(scopes, permissions)).toEqual(scopes);
+  expect(usefulScopes(scopes, ["cases.read"])).toEqual({});
 });

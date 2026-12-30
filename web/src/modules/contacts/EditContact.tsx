@@ -20,7 +20,7 @@ export function EditContact() {
 }
 
 function Fields({ base, draft, set, text, problem }: FormTools<ContactField, ContactDetail>) {
-  const owners = useOwnerOptions(base.assigned_user_id);
+  const owners = useOwnerOptions(CONTACTS, base.assigned_user_id);
   return (
     <>
       {NAMES.map((key) => (

@@ -257,6 +257,7 @@ impl Module for Contacts {
             table: TABLE.name,
             column: IN_CHARGE.key,
             changed: objects::CONTACT_UPDATED,
+            read: READ,
         }]
     }
 

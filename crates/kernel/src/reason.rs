@@ -46,6 +46,8 @@ pub enum Reason {
     UnknownTeam,
     /// Not among the active members.
     UnknownMember,
+    /// Whoever saves the record would not see it any more.
+    OwnerOutOfSight,
     UnknownPermission {
         name: String,
     },

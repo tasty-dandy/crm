@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::auth::is_active_member;
 use crate::culture::Names;
 use crate::events::{self, Column, EventType};
-use crate::{Error, Reason, Result, TenantTx};
+use crate::{Error, Permission, Reason, Result, TenantTx};
 
 /// The column that every object has for the person in charge.
 pub const IN_CHARGE: Column = Column {
@@ -25,14 +25,24 @@ pub const IN_CHARGE: Column = Column {
 
 /// Only an active member can be put in charge. Someone who left stays in charge
 /// of their records until these are given to someone else.
+///
+/// Whoever saves a record must still see it afterwards. `read` is the permission
+/// to see records of this type.
 pub async fn check_in_charge(
     tx: &mut TenantTx,
+    read: Permission,
     user_id: Option<Uuid>,
     current: Option<Uuid>,
 ) -> Result<()> {
-    match user_id {
-        Some(id) if user_id != current && !is_active_member(tx, id).await? => {
-            Err(Error::invalid(Reason::UnknownMember).on(IN_CHARGE.key))
+    if let Some(id) = user_id
+        && user_id != current
+        && !is_active_member(tx, id).await?
+    {
+        return Err(Error::invalid(Reason::UnknownMember).on(IN_CHARGE.key));
+    }
+    match tx.owners_seen(read) {
+        Some(seen) if user_id.is_none_or(|id| !seen.contains(&id)) => {
+            Err(Error::invalid(Reason::OwnerOutOfSight).on(IN_CHARGE.key))
         }
         _ => Ok(()),
     }
@@ -50,6 +60,9 @@ pub struct Assignment {
     pub column: &'static str,
     /// Recorded for each one that changes hands.
     pub changed: EventType,
+    /// Lets see them. Roles can limit it to those of a team, or of the person:
+    /// see [`TenantTx::owners_seen`].
+    pub read: Permission,
 }
 
 /// How many records of a type someone is in charge of.

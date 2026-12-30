@@ -11,4 +11,8 @@ name: string,
 /**
  * Another one that it goes with, added to the roles that lack it.
  */
-needs: string | null, };
+needs: string | null, 
+/**
+ * Roles can limit it to the records of a team, or of the person.
+ */
+scoped: boolean, };

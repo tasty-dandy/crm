@@ -14,8 +14,12 @@ pub(super) const PROFILES: &str = "kernel.profiles";
 
 /// People had a role of their own before the profiles. Each role became one,
 /// with the same id: see the migration `0009_profiles.sql`. The first profiles
-/// had no team.
+/// had no team, and the first roles let see all the records.
 pub(super) fn upgrade(state: &mut SettingsState) {
+    let roles = state.get_mut(ROLES).into_iter().flatten();
+    for role in roles.filter_map(Value::as_object_mut) {
+        role.entry("scopes").or_insert_with(|| json!({}));
+    }
     if let Some(profiles) = state.get_mut(PROFILES) {
         for profile in profiles.iter_mut().filter_map(Value::as_object_mut) {
             profile.entry("team_id").or_insert(Value::Null);
@@ -192,6 +196,16 @@ mod tests {
         old.get_mut(PROFILES).unwrap()[0]["team_id"] = json!("t");
         upgrade(&mut old);
         assert_eq!(old[PROFILES][0]["team_id"], "t");
+    }
+
+    #[test]
+    fn the_first_roles_let_see_everything() {
+        let mut limited = role("s", "Ventes");
+        limited["scopes"] = json!({ "accounts.read": "team" });
+        let mut old = state(vec![role("r", "Achats"), limited.clone()], vec![]);
+        upgrade(&mut old);
+        assert_eq!(old[ROLES][0]["scopes"], json!({}));
+        assert_eq!(old[ROLES][1], limited);
     }
 
     #[test]

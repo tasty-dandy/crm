@@ -116,7 +116,7 @@ function Form({
   const { tenant, user, api, can, path } = useTenant();
   const [draft, setDraft] = useState(EMPTY);
   const [owner, setOwner] = useState(user.id);
-  const owners = useOwnerOptions(user.id);
+  const owners = useOwnerOptions(CONTACTS, user.id);
   const [reaches, setReaches] = useState(() => ({
     emails: [emptyRow(typeOptions(types.emails)[0]?.value ?? "")],
     phones: [emptyRow(typeOptions(types.phones)[0]?.value ?? "")],

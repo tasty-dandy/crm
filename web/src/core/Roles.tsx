@@ -4,6 +4,7 @@ import { Navigate, useParams } from "react-router";
 import type { Grant } from "../api/types/Grant.ts";
 import type { Member } from "../api/types/Member.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
+import type { Scope } from "../api/types/Scope.ts";
 import type { Role } from "../api/types/Role.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
@@ -25,7 +26,7 @@ import {
 } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { useMembers, useProfiles, useRefresh, useRoles } from "./queries.ts";
-import { ACTIONS, summaryOf, useRights, withPermission } from "./roles.ts";
+import { ACTIONS, summaryOf, usefulScopes, useRights, withPermission, withScope } from "./roles.ts";
 import { SettingsLockNote, useSettingsLock } from "./SettingsLock.tsx";
 import { roleName, useTenant } from "./tenant.ts";
 
@@ -48,7 +49,11 @@ export function NewRole() {
         <Form
           grants={grants}
           // Easier than from nothing: most roles only take a few things away.
-          initial={{ name: "", permissions: roles.find((role) => role.is_default)!.permissions }}
+          initial={{
+            name: "",
+            permissions: roles.find((role) => role.is_default)!.permissions,
+            scopes: {},
+          }}
         />
       )}
     </WithRoles>
@@ -167,11 +172,18 @@ function List({ roles, members, profiles, grants }: Data) {
   );
 }
 
-type Draft = Pick<Role, "name" | "permissions">;
+type Draft = Pick<Role, "name" | "permissions" | "scopes">;
+
+const written = ({ permissions, scopes }: Draft) =>
+  Object.entries(usefulScopes(scopes, permissions))
+    .map((entry) => entry.join())
+    .toSorted()
+    .join();
 
 const same = (one: Draft, other: Draft) =>
   one.name === other.name &&
-  one.permissions.toSorted().join() === other.permissions.toSorted().join();
+  one.permissions.toSorted().join() === other.permissions.toSorted().join() &&
+  written(one) === written(other);
 
 function Form({
   grants,
@@ -186,12 +198,13 @@ function Form({
   const { api, path } = useTenant();
   const refresh = useRefresh();
   const rights = useRights(grants);
-  const [{ name, permissions }, setDraft] = useState<Draft>({
+  const [{ name, permissions, scopes }, setDraft] = useState<Draft>({
     name: initial.name,
     permissions: initial.permissions,
+    scopes: initial.scopes,
   });
   const [deleting, setDeleting] = useState(false);
-  const draft = { name, permissions };
+  const draft = { name, permissions, scopes: usefulScopes(scopes, permissions) };
   const unsaved = useUnsavedChanges(!same(draft, initial));
   const locked = useSettingsLock();
   const role = existing?.role;
@@ -211,7 +224,11 @@ function Form({
   const box = (permission: string) => ({
     checked: permissions.includes(permission),
     onChange: (given: boolean) =>
-      setDraft({ name, permissions: withPermission(permissions, { name: permission, given }, grants) }),
+      setDraft({
+        name,
+        permissions: withPermission(permissions, { name: permission, given }, grants),
+        scopes,
+      }),
   });
   return (
     <section className="card stack edit">
@@ -230,7 +247,7 @@ function Form({
           autoComplete="off"
           placeholder={texts.example}
           value={name}
-          onChange={(value) => setDraft({ name: value, permissions })}
+          onChange={(value) => setDraft({ name: value, permissions, scopes })}
           error={problem}
         />
         {people > 0 && <p className="muted">{texts.appliesTo(people)}</p>}
@@ -270,6 +287,28 @@ function Form({
             ))}
           </tbody>
         </table>
+        {rights.records.map(({ name: record, grants: { read }, scoped }) =>
+          scoped && read && permissions.includes(read) ? (
+            <Select
+              key={read}
+              label={record + t.common.colon + texts.seen}
+              value={scopes[read] ?? ""}
+              onChange={(scope) =>
+                setDraft({
+                  name,
+                  permissions,
+                  scopes: withScope(scopes, read, (scope || null) as Scope | null),
+                })
+              }
+              options={[
+                { value: "", label: texts.scopes.all },
+                { value: "team", label: texts.scopes.team },
+                { value: "own", label: texts.scopes.own },
+              ]}
+            />
+          ) : null,
+        )}
+        {Object.keys(draft.scopes).length > 0 && <p className="muted">{texts.scopeHelp}</p>}
         {rights.others.map((other) => (
           <Checkbox
             key={other.name}

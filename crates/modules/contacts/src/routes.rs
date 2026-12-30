@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use chrono::{DateTime, Utc};
-use crm_kernel::events::{self, Event};
+use crm_kernel::events::{self, Change, Event};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Reason, Result, TenantTx};
 use serde::{Deserialize, Serialize};
@@ -228,12 +228,25 @@ async fn history(
     let mut tx = db.begin(&ctx, READ).await?;
     store::get(&mut tx, id).await?;
     let mut events = events::history(&mut tx, id, query.before, limit).await?;
-    if !ctx.allows(crm_accounts::READ) {
-        for event in &mut events {
-            event
-                .changes
-                .retain(|change| change.table_name != LINKS.name);
-        }
+    let linked = |change: &Change| {
+        let row = change.after.as_ref().or(change.before.as_ref())?;
+        row["account_id"].as_str()?.parse::<Uuid>().ok()
+    };
+    let is_link = |change: &Change| change.table_name == LINKS.name;
+    let changes = events.iter().flat_map(|event| &event.changes);
+    let accounts: Vec<Uuid> = changes
+        .filter(|change| is_link(change))
+        .filter_map(linked)
+        .collect();
+    let seen = if ctx.allows(crm_accounts::READ) {
+        crm_accounts::names(&mut tx, &accounts).await?
+    } else {
+        Default::default()
+    };
+    for event in &mut events {
+        event.changes.retain(|change| {
+            !is_link(change) || linked(change).is_some_and(|id| seen.contains_key(&id))
+        });
     }
     Ok(Json(events))
 }

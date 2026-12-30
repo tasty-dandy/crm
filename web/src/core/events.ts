@@ -68,7 +68,15 @@ function text(field: string, value: JsonValue | undefined, look: ObjectLook): st
     const one = field === "cultures" ? "culture" : field;
     return value.map((item) => text(one, item, look)).join(", ") || null;
   }
-  // The only objects are names in several languages, alone or in what bears them.
+  if (field === "scopes") {
+    const texts: Partial<PermissionTexts> = t.permissions;
+    const scopes = Object.entries(value).map(([name, scope]) => {
+      const which = t.roles.scopes[scope as keyof typeof t.roles.scopes];
+      return (texts[name as keyof PermissionTexts] ?? name) + t.common.colon + which;
+    });
+    return scopes.join(", ") || null;
+  }
+  // The other objects are names in several languages, alone or in what bears them.
   const labels = "labels" in value ? value["labels"] : value;
   return named(labels as Record<string, string>) || null;
 }

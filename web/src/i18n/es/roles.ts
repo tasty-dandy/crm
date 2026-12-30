@@ -13,6 +13,12 @@ const roles: Texts["roles"] = {
   read: "ver",
   write: "crear y modificar",
   archive: "archivar",
+  /** Which records a role lets see: after the name of a type, its choices, and in one line. */
+  seen: "fichas visibles",
+  scopes: { all: "Todas", team: "Las del equipo", own: "Las suyas" },
+  limits: { team: "fichas del equipo", own: "sus fichas" },
+  scopeHelp:
+    "«Las del equipo»: las fichas cuyo responsable está en el mismo equipo. El equipo viene del perfil. Sin equipo, cada uno solo ve sus propias fichas. Una ficha sin responsable solo la ven quienes las ven todas.",
   everything: "todo",
   nothing: "Todavía no permite nada.",
   always: "Siempre presente",
