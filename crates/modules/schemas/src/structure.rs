@@ -30,7 +30,7 @@ pub const FIELDS: &str = "schemas.fields";
 const MAX_NAME: usize = 63;
 
 /// Every property, with the tables and the groups that they are in.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Properties {
     pub schemas: Vec<Schema>,
     pub fields: Vec<Field>,

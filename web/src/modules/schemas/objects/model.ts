@@ -301,7 +301,7 @@ export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: Diagra
 /** What to highlight in the diagram, for what is in the grid. */
 export function selectionOf(scope: Scope, place: Place): Selection | null {
   if (place.kind === "link") return { kind: "link", link: place.link };
-  if (place.kind === "norm" || place.kind === "newNorm") return null;
+  if (!("table" in place)) return null;
   const own = tableOf(scope, place.table)!;
   const link = linkOf(scope, own);
   const table = link?.from ?? own.key;

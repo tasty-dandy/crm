@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::Result;
 use crm_kernel::text::required;
+use crm_schemas::{Reference, same_values};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -28,6 +29,33 @@ pub struct Extended {
     #[serde(flatten)]
     pub record: Record,
     pub extended: Map<String, Value>,
+    /// What the module says of it, when it came with it.
+    pub delivered: Option<Delivered>,
+}
+
+/// A record as the module of its object has it.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "DeliveredVersion")]
+pub struct Delivered {
+    pub name: String,
+    pub extended: Map<String, Value>,
+    /// Whether people changed the record: it stays so whatever the module says.
+    pub changed: bool,
+}
+
+impl Delivered {
+    pub fn of(reference: Reference, record: &Record, extended: &Map<String, Value>) -> Self {
+        let Reference {
+            name,
+            extended: delivered,
+            ..
+        } = reference;
+        Self {
+            changed: name != record.name || !same_values(&delivered, extended),
+            name,
+            extended: delivered,
+        }
+    }
 }
 
 /// Editable fields, as sent by the client.

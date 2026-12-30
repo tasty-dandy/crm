@@ -13,6 +13,7 @@ import {
 } from "../records/RecordPage.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
+import { Changed, DeliveredBy, useTakingBack } from "./Delivered.tsx";
 import type { OwnDetail, OwnKind } from "./kind.ts";
 import { ownWidgets } from "./supplied.tsx";
 
@@ -28,10 +29,18 @@ function Page({ kind, record, at, schemas }: RecordProps<OwnDetail> & { kind: Ow
   const { id, name } = record;
   usePageTitle(name);
   const state = useRecordState(kind, record, at);
+  const taking = useTakingBack(kind, record);
   const supplied = useSupplied({ object: kind.name, id, name, frozen: state.frozen });
   return (
     <>
-      <RecordNotices kind={kind} record={record} at={at} schemas={schemas} state={state} />
+      <RecordNotices
+        kind={kind}
+        record={record}
+        at={at}
+        schemas={schemas}
+        state={state}
+        error={taking.error}
+      />
       <section className="card stack">
         <div className="row apart">
           <div className="page-title">
@@ -43,10 +52,12 @@ function Page({ kind, record, at, schemas }: RecordProps<OwnDetail> & { kind: Ow
             <RecordActions kind={kind} id={id} state={state} />
           </div>
         </div>
+        {at === null && <DeliveredBy kind={kind} record={record} />}
         <dl className="facts">
           <Fact icon="plus" color="blue" label={t.own.createdAt} value={moment(record.created_at)} />
           <Fact icon="pen" color="purple" label={t.own.updatedAt} value={moment(record.updated_at)} />
         </dl>
+        {at === null && <Changed {...{ kind, record, schemas, state, taking }} />}
       </section>
       <Screen
         screen={kind.name}

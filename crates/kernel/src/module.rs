@@ -11,8 +11,8 @@ use crate::db::Content;
 use crate::environments::Settings;
 use crate::events::{BoxFuture, Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{
-    Assignment, Context, CopiedTable, Correction, Db, Migration, Permission, Removal, SecretKey,
-    SettingsState, SettingsTable, TenantTx, countries, environments, events,
+    Assignment, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission, Removal,
+    SecretKey, SettingsState, SettingsTable, TenantTx, countries, environments, events,
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage},
@@ -143,7 +143,7 @@ pub trait Module: Send + Sync {
     }
 
     /// Changes of the tables themselves that go with a change of settings, as
-    /// SQL statements.
+    /// SQL statements, then what becomes of the records that come with these.
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
         let _ = (before, after);
         Vec::new()
@@ -168,6 +168,18 @@ pub trait Module: Send + Sync {
     fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> crate::Result<()> {
         let _ = (settings, blocks);
         Ok(())
+    }
+
+    /// What such a change does to the records that come with the settings, for a
+    /// tenant that has those before. [`Module::restructure`] does it.
+    fn deliveries<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<Vec<Delivery>>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Which of its records go into a copy of a tenant with these settings, and

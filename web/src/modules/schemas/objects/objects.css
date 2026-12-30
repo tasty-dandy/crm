@@ -242,3 +242,46 @@
     border-top: 1px solid var(--line);
   }
 }
+/* How an object is made, or what comes with it. */
+.objects-middle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.objects-middle > .objects-diagram {
+  flex: 1;
+  min-height: 0;
+}
+.objects-tabs {
+  padding: 12px 24px 0;
+}
+.objects-data {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 24px;
+  overflow-y: auto;
+}
+.objects-data .chosen-line {
+  background: var(--blue-soft);
+}
+.objects-data .banner {
+  display: block;
+}
+/* Its name is already beside it. */
+.objects-several > fieldset > legend {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+@media (max-width: 800px) {
+  .objects-middle > .objects-diagram {
+    flex: none;
+  }
+}
+/* Always there: a screen reader only tells what changes inside. */
+.objects-data > output:empty {
+  position: absolute;
+}

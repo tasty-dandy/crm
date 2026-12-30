@@ -33,6 +33,7 @@ mod objects;
 mod oidc;
 mod pages;
 mod presets;
+mod reference;
 mod schemas;
 mod servers;
 mod setup;

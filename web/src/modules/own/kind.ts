@@ -1,3 +1,4 @@
+import type { ExtendedOwnRecord } from "../../api/types/ExtendedOwnRecord.ts";
 import type { OwnObject } from "../../api/types/OwnObject.ts";
 import type { OwnRecord } from "../../api/types/OwnRecord.ts";
 import { culture, t } from "../../i18n/index.ts";
@@ -10,7 +11,7 @@ const FIELDS = ["name", "assigned_user_id"] as const;
 export type OwnField = (typeof FIELDS)[number];
 export type OwnKind = RecordKind<OwnField>;
 
-export type OwnDetail = OwnRecord & AnyRecord;
+export type OwnDetail = OwnRecord & AnyRecord & Pick<ExtendedOwnRecord, "delivered">;
 
 /** An object that the tenant made, for what all types of record share. */
 export function kindOf(object: OwnObject): OwnKind {
@@ -31,6 +32,7 @@ export function kindOf(object: OwnObject): OwnKind {
       body: "record",
       table: ownTableName(object),
       title: named(plurals),
+      module,
     },
     texts: t.own.kind,
   };

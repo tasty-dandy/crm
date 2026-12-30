@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::lists::{LISTS, VALUES};
 use crate::model::Field;
+use crate::reference::REFERENCE;
 use crate::structure::{FIELDS, Properties};
 use crate::{Reason, own};
 
@@ -145,6 +146,12 @@ pub fn schemas_in(settings: &SettingsState) -> HashMap<String, String> {
 
 pub fn fields_in(settings: &SettingsState) -> HashMap<String, String> {
     through(told(settings, FIELDS, "schema_id"), &schemas_in(settings))
+}
+
+/// The reference data, by that of the module of its object.
+pub fn references_in(settings: &SettingsState) -> HashMap<String, String> {
+    let objects = told(settings, own::OBJECTS, "module");
+    through(told(settings, REFERENCE, "object_id"), &objects)
 }
 
 pub fn values_in(settings: &SettingsState) -> HashMap<String, String> {
