@@ -13,6 +13,8 @@ pub enum Reason {
     },
     /// Nothing that a preset can fill.
     UnknownPresetObject,
+    /// What it has does not go in this field.
+    UnsuitedPresetSource,
     UnknownPreset,
     /// Of a profile, for the same object.
     SeveralDefaultPresets,

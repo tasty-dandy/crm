@@ -60,6 +60,7 @@ pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};
 pub(crate) use space::{Share, SpaceLevel, use_of};
 pub use space::{keep_measuring, measure_tenants};
+pub use tenant::{Identity, identity};
 pub(crate) use tenant_database::lock_names;
 
 use sha2::{Digest, Sha256};

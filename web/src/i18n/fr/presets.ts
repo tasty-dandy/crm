@@ -21,7 +21,12 @@ export default {
   addField: "Ajouter un champ",
   /** How a field is filled. */
   mode: "Remplissage",
-  modes: { constant: "Constante" },
+  modes: { constant: "Constante", copy: "Copie depuis une source" },
+  source: "Source",
+  sources: {
+    "company.country": "Pays de référence de l'entreprise",
+    "company.name": "Nom de l'entreprise",
+  },
   value: "Valeur",
   profiles: (count: number) => (count ? plural(count, "profil", "profils") : "Aucun profil"),
   deletion: (count: number) =>

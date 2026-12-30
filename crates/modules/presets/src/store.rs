@@ -4,36 +4,38 @@ use crm_kernel::SettingsState;
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, TenantTx, auth, events};
-use crm_schemas::{Definition, Table};
+use crm_schemas::{Definition, Field, FieldType, Table};
 use serde_json::{Map, Value, json};
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::fillable::{self, Target};
+use crate::fillable::{self, Kind, Target};
 use crate::model::{
     AvailablePreset, Fill, Fills, GivenPreset, Preset, PresetDetail, PresetInput, PresetProfile,
     PresetUpdate,
 };
+use crate::source::Sources;
 use crate::{PRESET, Reason, TABLE, objects};
 
 type Values = Map<String, Value>;
 
-/// What the fields are filled with.
-fn values_of(fills: &Fills) -> Values {
+/// The fields that always have the same value, with it.
+fn constants_in(fills: &Fills) -> Values {
+    let constant = |(key, fill): (&String, &Fill)| match fill {
+        Fill::Constant { value } => Some((key.clone(), value.clone())),
+        Fill::Copy { .. } => None,
+    };
+    fills.iter().filter_map(constant).collect()
+}
+
+/// What each field is given now.
+fn values_now(fills: &Fills, sources: &Sources) -> Values {
     let value = |fill: &Fill| match fill {
         Fill::Constant { value } => value.clone(),
+        Fill::Copy { source } => sources.get(*source),
     };
     let values = fills.iter().map(|(key, fill)| (key.clone(), value(fill)));
     values.collect()
-}
-
-fn constants(values: Values) -> Json<Fills> {
-    let values = values.into_iter();
-    Json(
-        values
-            .map(|(key, value)| (key, Fill::Constant { value }))
-            .collect(),
-    )
 }
 
 /// The first presets had values only: see the migration `0002_fill_modes.sql`. No
@@ -104,6 +106,7 @@ pub async fn available(
     if given.is_empty() {
         return Ok(Vec::new());
     }
+    let sources = Sources::read(tx).await?;
     let mut targets: HashMap<String, Option<(Target, Option<Definition>)>> = HashMap::new();
     let mut found = Vec::with_capacity(given.len());
     for preset in presets(tx).await? {
@@ -125,8 +128,8 @@ pub async fn available(
         let Some((target, definition)) = &targets[&preset.target] else {
             continue;
         };
-        let fields = still_filled(tx, target, &values_of(&preset.fields)).await?;
-        let extended = still_extended(definition.as_ref(), &values_of(&preset.extended));
+        let fields = still_filled(tx, target, &values_now(&preset.fields, &sources)).await?;
+        let extended = still_extended(definition.as_ref(), &values_now(&preset.extended, &sources));
         found.push(AvailablePreset {
             id: preset.id,
             target: preset.target,
@@ -191,45 +194,71 @@ fn suited(definition: &Definition, mut extended: Values) -> Values {
 async fn checked(
     tx: &mut TenantTx,
     target: &Target,
-    fields: &Fills,
-    extended: &Fills,
+    fields: Fills,
+    extended: Fills,
     before: Option<&Preset>,
 ) -> Result<(Json<Fills>, Json<Fills>)> {
-    let old = |fills: fn(&Preset) -> &Fills| before.map(fills).map(values_of).unwrap_or_default();
-    let (old_fields, old_extended) = (old(|preset| &preset.fields), old(|preset| &preset.extended));
-    let (fields, extended) = (values_of(fields), values_of(extended));
+    let nothing = Fills::new();
+    let (old_fields, old_extended) = match before {
+        Some(before) => (&before.fields.0, &before.extended.0),
+        None => (&nothing, &nothing),
+    };
     // A field that is there is filled.
     let required = |path: String| Error::invalid(crm_kernel::Reason::Required).on(path);
-    let mut filled = Values::new();
-    for (key, value) in &fields {
-        let unknown = || {
-            let error = Error::invalid(crm_schemas::Reason::UnknownProperty);
-            error.on(format!("fields.{key}"))
+    let unsuited = |path: String| Error::invalid(Reason::UnsuitedPresetSource).on(path);
+    let unknown = |path: String| Error::invalid(crm_schemas::Reason::UnknownProperty).on(path);
+
+    let mut columns = Fills::new();
+    for (key, fill) in fields {
+        let path = format!("fields.{key}");
+        let field = target.field(&key).ok_or_else(|| unknown(path.clone()))?;
+        let fill = match fill {
+            same if old_fields.get(&key) == Some(&same) => same,
+            Fill::Constant { value } => Fill::Constant {
+                value: (field.check(tx, &value).await?).ok_or_else(|| required(path))?,
+            },
+            Fill::Copy { source } if source.kind() != field.kind => return Err(unsuited(path)),
+            copy @ Fill::Copy { .. } => copy,
         };
-        let field = target.field(key).ok_or_else(unknown)?;
-        let value = match old_fields.get(key) == Some(value) {
-            true => Some(value.clone()),
-            false => field.check(tx, value).await?,
-        };
-        let value = value.ok_or_else(|| required(format!("fields.{key}")))?;
-        filled.insert(key.clone(), value);
+        columns.insert(key, fill);
     }
-    let checked = match target.table.definition(tx).await? {
+
+    let definition = target.table.definition(tx).await?;
+    let constants = constants_in(&extended);
+    let checked = match &definition {
         Some(definition) => {
-            let current = suited(&definition, old_extended.clone());
-            let mut checked = definition.validate_some(&extended, &current)?;
-            // Those of archived properties come back with them.
-            let active: HashSet<_> = definition.active_fields().map(|field| &field.key).collect();
-            let hidden = old_extended.iter().filter(|(key, _)| !active.contains(key));
-            checked.extend(hidden.map(|(key, value)| (key.clone(), value.clone())));
-            checked
+            let current = suited(definition, constants_in(old_extended));
+            definition.validate_some(&constants, &current)?
         }
-        None => crm_schemas::validate(None, &extended, &Values::new())?,
+        None => crm_schemas::validate(None, &constants, &Values::new())?,
     };
-    if let Some(key) = extended.keys().find(|key| !checked.contains_key(*key)) {
-        return Err(required(format!("extended.{key}")));
+    let active: HashMap<&str, &Field> = definition
+        .iter()
+        .flat_map(Definition::active_fields)
+        .map(|field| (field.key.as_str(), field))
+        .collect();
+    // Those of archived properties come back with them.
+    let mut properties = old_extended.clone();
+    properties.retain(|key, _| !active.contains_key(key.as_str()));
+    for (key, fill) in extended {
+        let path = format!("extended.{key}");
+        let fill = match fill {
+            Fill::Constant { .. } => Fill::Constant {
+                value: checked.get(&key).cloned().ok_or_else(|| required(path))?,
+            },
+            Fill::Copy { source } => {
+                let field = active.get(key.as_str());
+                let field = field.ok_or_else(|| unknown(path.clone()))?;
+                // Only texts can have what a source has.
+                if field.field_type != FieldType::Text || source.kind() != Kind::Text {
+                    return Err(unsuited(path));
+                }
+                fill
+            }
+        };
+        properties.insert(key, fill);
     }
-    Ok((constants(filled), constants(checked)))
+    Ok((Json(columns), Json(properties)))
 }
 
 pub async fn create(
@@ -244,7 +273,7 @@ pub async fn create(
     let target = fillable::find(&tx.records(), tables, &input.target);
     let target = target.ok_or_else(|| Error::invalid(Reason::UnknownPresetObject).on("target"))?;
     check_labels(tx, &input.target, &labels, None).await?;
-    let (fields, extended) = checked(tx, &target, &input.fields, &input.extended, None).await?;
+    let (fields, extended) = checked(tx, &target, input.fields, input.extended, None).await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO presets.presets (id, target, labels, fields, extended)
@@ -275,7 +304,7 @@ pub async fn update(
     let target = target.ok_or_else(|| Error::conflict(Reason::UnknownPresetObject))?;
     check_labels(tx, &before.target, &labels, Some(id)).await?;
     let (fields, extended) =
-        checked(tx, &target, &input.fields, &input.extended, Some(&before)).await?;
+        checked(tx, &target, input.fields, input.extended, Some(&before)).await?;
     sqlx::query("UPDATE presets.presets SET labels = $2, fields = $3, extended = $4 WHERE id = $1")
         .bind(id)
         .bind(Json(&labels))
@@ -420,6 +449,7 @@ pub async fn relying_on(
             value: Value::Array(items),
         } => items.iter().any(|item| item == setting.key),
         Fill::Constant { value } => value == setting.key,
+        Fill::Copy { .. } => false,
     };
     let relies = |preset: &Preset| {
         if setting.kind == PROPERTY {

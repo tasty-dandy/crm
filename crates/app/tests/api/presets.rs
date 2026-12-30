@@ -372,3 +372,74 @@ async fn the_first_presets_become_constants(pool: PgPool) {
     assert_eq!(now[0]["fields"], made["fields"]);
     assert_eq!(now[0]["extended"], json!({}));
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_copied_field_follows_its_source(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (_, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let schema = schema(&admin).await;
+    add_field(&admin, &schema, "brand", "Enseigne", "text").await;
+    add_field(&admin, &schema, "headcount", "Effectif", "number").await;
+    let copy = |source: &str| json!({ "mode": "copy", "source": source });
+    let input = |target: &str, fields: Value, extended: Value| {
+        json!({ "target": target, "labels": { "fr": "Copie" },
+                "fields": fields, "extended": extended })
+    };
+    let (country, name) = (copy("company.country"), copy("company.name"));
+    for (input, expected) in [
+        (
+            input("accounts.addresses", json!({ "city": country }), json!({})),
+            (422, "fields.city", "unsuited_preset_source"),
+        ),
+        (
+            input("accounts.addresses", json!({ "country": name }), json!({})),
+            (422, "fields.country", "unsuited_preset_source"),
+        ),
+        (
+            input("accounts", json!({}), json!({ "brand": country })),
+            (422, "extended.brand", "unsuited_preset_source"),
+        ),
+        (
+            input("accounts", json!({}), json!({ "headcount": name })),
+            (422, "extended.headcount", "unsuited_preset_source"),
+        ),
+        (
+            input("accounts", json!({}), json!({ "gone": name })),
+            (422, "extended.gone", "unknown_property"),
+        ),
+    ] {
+        let answer = admin.send("POST", PRESETS, input.clone()).await;
+        assert_eq!(why(&answer), expected, "{input}");
+    }
+    let gone = input(
+        "accounts",
+        json!({ "name": copy("company.gone") }),
+        json!({}),
+    );
+    assert_eq!(admin.status("POST", PRESETS, gone).await, 422);
+
+    let address = input(
+        "accounts.addresses",
+        json!({ "country": country }),
+        json!({}),
+    );
+    let address = make(&admin, address).await;
+    assert_eq!(address["fields"]["country"], country);
+    let account = input("accounts", json!({}), json!({ "brand": name }));
+    let account = make(&admin, account).await;
+    let profiles = admin.ok("GET", "/profiles", Value::Null).await;
+    let both = [(&address, true), (&account, true)];
+    give(&admin, &profiles[0], &both).await;
+    let now = async || {
+        let all = admin.ok("GET", AVAILABLE, Value::Null).await;
+        (all[0]["fields"].clone(), all[1]["extended"].clone())
+    };
+    // The country of its culture, until one is chosen.
+    let first = (json!({ "country": "FR" }), json!({ "brand": "Tenant" }));
+    assert_eq!(now().await, first);
+    let settings = json!({ "name": "Brouwerij", "slug": "brouwerij", "country": "BE" });
+    admin.ok("PUT", "/tenant", settings).await;
+    let then = (json!({ "country": "BE" }), json!({ "brand": "Brouwerij" }));
+    assert_eq!(now().await, then);
+}

@@ -7,6 +7,8 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::source::Source;
+
 /// How a field is filled.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
@@ -14,6 +16,8 @@ use uuid::Uuid;
 pub enum Fill {
     /// Always with the same value.
     Constant { value: Value },
+    /// With what a source has when the form opens.
+    Copy { source: Source },
 }
 
 /// By key of the field.

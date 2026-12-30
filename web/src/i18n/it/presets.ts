@@ -22,7 +22,12 @@ const presets: Texts["presets"] = {
   addField: "Aggiungi un campo",
   /** How a field is filled. */
   mode: "Compilazione",
-  modes: { constant: "Costante" },
+  modes: { constant: "Costante", copy: "Copia da una fonte" },
+  source: "Fonte",
+  sources: {
+    "company.country": "Paese di riferimento dell'azienda",
+    "company.name": "Nome dell'azienda",
+  },
   value: "Valore",
   profiles: (count) => (count ? plural(count, "profilo", "profili") : "Nessun profilo"),
   deletion: (count) =>
