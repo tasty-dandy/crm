@@ -26,6 +26,7 @@ import {
   usePageTitle,
 } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
+import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
 import { ownTableName } from "../keys.ts";
 import { useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
@@ -264,7 +265,7 @@ interface ChoicesProps {
   shown?: StructureTable | undefined;
   modules: OwnModule[];
   norms: Norm[];
-  /** `null`: the guards or the presets are shown instead of an object. */
+  /** `null`: the guards, the presets or a widget are shown instead of an object. */
   place: Place | null;
 }
 
@@ -287,6 +288,7 @@ export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
           module={main.block}
           current={place && !list && !norm && !newNorm ? main.object : null}
         />
+        <ItsWidgets structure={structure} module={main.block} />
         <nav aria-label={`${t.guards.title}, ${t.presets.title}`} className="objects-lists">
           <ul>
             <li>

@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
 import type { GuardRecord } from "../../../api/types/GuardRecord.ts";
 import type { ScreenLayout } from "../../../api/types/ScreenLayout.ts";
@@ -7,14 +7,19 @@ import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import type { WidgetData } from "../../../api/types/WidgetData.ts";
 import type { WidgetDetail } from "../../../api/types/WidgetDetail.ts";
 import type { WidgetDraft } from "../../../api/types/WidgetDraft.ts";
+import type { WidgetPlug } from "../../../api/types/WidgetPlug.ts";
 import type { WidgetObject } from "../../../api/types/WidgetObject.ts";
 import { useAction } from "../../../api/useAction.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { useSettled } from "../../../ui/useSettled.ts";
 import { useGuards } from "../../guards/queries.ts";
+import { useStructure } from "../../schemas/objects/queries.ts";
+import { useOwnModules } from "../../schemas/queries.ts";
 import { WIDGETS } from "../../records/queries.ts";
 import type { Shown } from "../queries.ts";
 import type { Names } from "../telling.ts";
+import { type Node, nodesOf } from "../tree/paths.ts";
+import { placedIn } from "./sections.ts";
 
 function useRead<T>(name: string, address: string) {
   const { tenant, api } = useTenant();
@@ -25,7 +30,7 @@ function useRead<T>(name: string, address: string) {
 }
 
 const useScreens = () => useRead<ArrangedScreen[]>("screens", "/widgets/screens");
-const useWidgets = () => useRead<WidgetDetail[]>("widgets", "/widgets");
+export const useWidgets = () => useRead<WidgetDetail[]>("widgets", "/widgets");
 const useWidgetObjects = () => useRead<WidgetObject[]>("objects", "/widgets/objects");
 const useComponents = () => useRead<WidgetComponent[]>("components", "/widgets/components");
 
@@ -38,51 +43,142 @@ export const useNames = (): Names => ({
   guards: useGuards().data ?? [],
 });
 
-/** Everything that arranging a screen needs. */
-export function useArrangement(screen: string) {
-  const screens = useScreens();
-  const layout = useRead<ScreenLayout>(`layout ${screen}`, layoutPath(screen));
-  const widgets = useWidgets();
-  const objects = useWidgetObjects();
-  const components = useComponents();
-  const guards = useGuards();
-  const all = [screens, layout, widgets, objects, components, guards];
-  const found = screens.data?.find(({ key }) => key === screen);
+/** What the settings of a widget are chosen from. */
+export function useBuilding() {
+  const [screens, widgets, objects, components, guards, structure, modules] = [
+    useScreens(),
+    useWidgets(),
+    useWidgetObjects(),
+    useComponents(),
+    useGuards(),
+    useStructure(),
+    useOwnModules(),
+  ];
+  const all = [screens, widgets, objects, components, guards, structure, modules];
   return {
     data:
-      found && layout.data && widgets.data && objects.data && components.data && guards.data
+      screens.data &&
+      widgets.data &&
+      objects.data &&
+      components.data &&
+      guards.data &&
+      structure.data &&
+      modules.data
         ? {
-            screen: found,
-            layout: layout.data,
+            screens: screens.data,
             widgets: widgets.data,
             objects: objects.data,
             components: components.data,
             guards: guards.data,
+            structure: structure.data,
+            // Those that the tenant made.
+            modules: modules.data,
           }
         : undefined,
-    unknown: screens.data !== undefined && !found,
-    // What is on the screen may be older than what someone saved meanwhile.
-    fresh: all.every(({ isFetchedAfterMount }) => isFetchedAfterMount),
+    // It may be older than what someone saved meanwhile. The structure never is.
+    fresh: all.every((one) => one === structure || one.isFetchedAfterMount),
     error: all.find(({ error }) => error)?.error ?? null,
     refetch: () => Promise.all(all.map(({ refetch }) => refetch())),
   };
 }
 
+export type Building = NonNullable<ReturnType<typeof useBuilding>["data"]>;
+
+/** Everything that arranging a screen needs. */
+export function useArrangement(screen: string) {
+  const building = useBuilding();
+  const layout = useRead<ScreenLayout>(`layout ${screen}`, layoutPath(screen));
+  const found = building.data?.screens.find(({ key }) => key === screen);
+  return {
+    data:
+      found && building.data && layout.data
+        ? { ...building.data, screen: found, layout: layout.data }
+        : undefined,
+    unknown: building.data !== undefined && !found,
+    fresh: building.fresh && layout.isFetchedAfterMount,
+    error: building.error ?? layout.error,
+    refetch: () => Promise.all([building.refetch(), layout.refetch()]),
+  };
+}
+
 export type Arrangement = NonNullable<ReturnType<typeof useArrangement>["data"]>;
 
-/** What a widget that may not be saved would show. `null` while something is missing. */
-export function usePreview({ screen, record }: Shown, draft: WidgetDraft | null) {
+/** A record that a widget starts from, whatever the screens. */
+export interface Start {
+  /** Type of the record. */
+  from: string;
+  record: string;
+}
+
+/**
+ * What a widget that may not be saved would show, on a screen or from a record. `null` while
+ * something is missing.
+ */
+export function usePreview(shown: Shown | Start | null, draft: WidgetDraft | null) {
   const { tenant, api } = useTenant();
   // As a text: the same settings are the same question.
   const asked = useSettled(draft && JSON.stringify(draft));
+  const address = !shown
+    ? null
+    : "screen" in shown
+      ? `/widgets/screens/${shown.screen}/preview`
+      : "/widgets/preview";
+  const { record = null } = shown ?? {};
   const query =
-    asked && new URLSearchParams({ draft: asked, ...(record !== null && { record }) }).toString();
+    asked &&
+    address &&
+    new URLSearchParams({
+      draft: asked,
+      ...(shown && "from" in shown && { from: shown.from }),
+      ...(record !== null && { record }),
+    }).toString();
   return useQuery({
-    queryKey: [tenant.id, WIDGETS, screen, "preview", query],
-    queryFn: () => api<WidgetData>("GET", `/widgets/screens/${screen}/preview?${query}`),
+    queryKey: [tenant.id, WIDGETS, address, query],
+    queryFn: () => api<WidgetData>("GET", `${address}?${query}`),
     enabled: Boolean(query),
     placeholderData: keepPreviousData,
   });
+}
+
+const COUNT: WidgetPlug[] = [{ type: "calculation", calculation: "count" }];
+
+/** How many records a path leads to, of those that meet a guard if there is one. */
+export function useRecordCount(
+  shown: Shown | Start | null,
+  asked: Pick<WidgetDraft, "object" | "path" | "from"> | null,
+  guard?: string,
+): number | null {
+  const definition = { places: { value: COUNT }, ...(guard && { guard }) };
+  const { data } = usePreview(shown, asked && { ...asked, component: "number", definition });
+  const value = asked && shown && data?.type === "rows" ? data.rows[0]?.values[0] : null;
+  return typeof value === "number" ? value : null;
+}
+
+/** Where a widget is placed. `null` until all of it is known. */
+export function usePlacements(
+  { screens, objects }: Pick<Building, "screens" | "objects">,
+  widget: WidgetDetail | null,
+): { screen: ArrangedScreen; way: Node }[] | null {
+  const { tenant, api } = useTenant();
+  const having = screens.filter(({ layout }) =>
+    widget?.used_by.some(({ id }) => id === layout),
+  );
+  const layouts = useQueries({
+    queries: having.map(({ key }) => ({
+      queryKey: [tenant.id, WIDGETS, "arrange", `layout ${key}`],
+      queryFn: () => api<ScreenLayout>("GET", layoutPath(key)),
+    })),
+  });
+  if (layouts.some(({ data }) => !data)) return null;
+  return having.flatMap((screen, index) =>
+    placedIn(layouts[index]!.data!.sections)
+      .filter((placed) => placed.widget === widget?.key)
+      .flatMap(({ from, path }) => {
+        const way = { from: screen.object ?? from ?? "", path };
+        const node = nodesOf(objects, way, screen.object === null)?.at(-1);
+        return node ? [{ screen, way: node }] : [];
+      }),
+  );
 }
 
 /** The records that a screen can be seen with. The first ones, or those that a search finds. */
@@ -97,14 +193,14 @@ export function useExamples(object: string | null, asked: { search?: string; id?
   });
 }
 
-/** Saves a screen with its widgets, or gives it back the sections of the program. */
-export function useScreenChange<Input>(
-  change: (api: ReturnType<typeof useTenant>["api"], input: Input) => Promise<unknown>,
-  { onSaved, onDone }: { onSaved?: () => void; onDone?: () => void },
+/** Changes a screen or a widget, after which all of them are read again. */
+export function useWidgetChange<Input, Output = unknown>(
+  change: (api: ReturnType<typeof useTenant>["api"], input: Input) => Promise<Output>,
+  { onSaved, onDone }: { onSaved?: () => void; onDone?: (output: Output) => void },
 ) {
   const { tenant, api } = useTenant();
   const queryClient = useQueryClient();
-  return useAction<unknown, Input>({
+  return useAction<Output, Input>({
     mutationFn: (input) => change(api, input),
     onSuccess: () => {
       onSaved?.();
@@ -125,4 +221,4 @@ export const layoutPath = (screen: string) =>
   `/widgets/screens/${encodeURIComponent(screen)}/layout`;
 
 export const useSaveScreen = (screen: string, on: { onSaved: () => void; onDone: () => void }) =>
-  useScreenChange((api, input: ScreenLayoutInput) => api("PUT", layoutPath(screen), input), on);
+  useWidgetChange((api, input: ScreenLayoutInput) => api("PUT", layoutPath(screen), input), on);

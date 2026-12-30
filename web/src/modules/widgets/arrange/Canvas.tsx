@@ -10,17 +10,14 @@ import {
 import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
 import type { Section } from "../../../api/types/Section.ts";
 import type { SectionTab } from "../../../api/types/SectionTab.ts";
-import type { WidgetDraft } from "../../../api/types/WidgetDraft.ts";
-import type { WidgetView } from "../../../api/types/WidgetView.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
-import { languagesOf } from "../../../core/languages.ts";
-import { useTenant } from "../../../core/tenant.ts";
 import { Icon } from "../../../ui/Icon.tsx";
 import { type Shown } from "../queries.ts";
-import { WidgetCard } from "../Screen.tsx";
-import { type Draft, problemsOf, widgetOf } from "./draft.ts";
-import { type Arrangement, usePreview } from "./queries.ts";
+import { WidgetPreview } from "../Preview.tsx";
+import type { Draft } from "./draft.ts";
+import { componentOf } from "./editor.ts";
+import type { Arrangement } from "./queries.ts";
 import {
   canAddSection,
   canGo,
@@ -66,15 +63,16 @@ const Drag = createContext<Dragging | null>(null);
 const useDrag = () => useContext(Drag)!;
 
 /** How people know an element. */
-export function nameOf(element: Element, { data, draft }: Pick<Mode, "data" | "draft">): string {
+export function nameOf(element: Element, { data }: Pick<Mode, "data">): string {
   switch (element.type) {
     case "section":
       return element.section.name || t.arrange.unnamed;
     case "tab":
       return named(element.tab.labels) || t.arrange.tab;
     case "widget": {
-      const widget = widgetOf(draft, data.widgets, element.placed.widget);
-      return (widget && named(widget.labels)) || t.arrange.newWidget;
+      const { widget: key } = element.placed;
+      const widget = data.widgets.find((one) => one.key === key);
+      return widget ? named(widget.labels) : key;
     }
     case "supplied": {
       const { key } = element.supplied;
@@ -416,9 +414,9 @@ function TabHandle({ tab, name }: { tab: SectionTab; name: string }) {
 }
 
 function SuppliedFrame({ supplied }: { supplied: Supplied }) {
-  const { selected, select, supplied: drawn, data, draft } = useMode();
+  const { selected, select, supplied: drawn, data } = useMode();
   const { key } = supplied;
-  const name = nameOf({ type: "supplied", supplied }, { data, draft });
+  const name = nameOf({ type: "supplied", supplied }, { data });
   return (
     <div
       className={`arrange-widget${selected === key ? " selected" : ""}`}
@@ -441,10 +439,11 @@ function SuppliedFrame({ supplied }: { supplied: Supplied }) {
 
 function PlacedFrame({ placed }: { placed: PlacedWidget }) {
   const mode = useMode();
-  const { selected, select, data, draft } = mode;
   const { key } = placed;
   const name = nameOf({ type: "widget", placed }, mode);
-  const widget = widgetOf(draft, data.widgets, placed.widget);
+  const { data, shown, selected, select } = mode;
+  const widget = data.widgets.find((one) => one.key === placed.widget);
+  const nobody = data.screen.object !== null && shown.record === null;
   const seen = widget && data.objects.some(({ object }) => object === widget.object);
   const note = !widget ? t.arrange.goneWidget : seen ? null : t.arrange.hiddenObject;
   return (
@@ -455,62 +454,21 @@ function PlacedFrame({ placed }: { placed: PlacedWidget }) {
       <Handle of={key} name={name}>
         <Icon name="pen" size={16} />
       </Handle>
-      {note ? (
+      {note || !widget ? (
         <section className="card stack">
           <h2>{name}</h2>
           <p className="muted">{note}</p>
         </section>
       ) : (
-        <Preview placed={placed} name={name} />
+        <WidgetPreview
+          settings={widget}
+          component={componentOf(data, widget.component)}
+          name={name}
+          shown={nobody ? null : shown}
+          place={placed}
+          size={placed.size}
+        />
       )}
     </div>
   );
 }
-
-const nowhere = () => {};
-
-/** What it would show, saved or not. */
-function Preview({ placed, name }: { placed: PlacedWidget; name: string }) {
-  const { data, draft, shown } = useMode();
-  const { tenant } = useTenant();
-  const widget = widgetOf(draft, data.widgets, placed.widget)!;
-  const { component, object, definition } = widget;
-  const form = data.components.find((one) => one.key === component)!;
-  const missing = Object.keys(problemsOf(widget, form, languagesOf(tenant)[0])).some(
-    // Without a title, it shows the same things.
-    (path) => path.startsWith("definition"),
-  );
-  const nobody = data.screen.object !== null && shown.record === null;
-  const asked: WidgetDraft = {
-    component,
-    object,
-    definition,
-    path: placed.path,
-    ...(placed.from && { from: placed.from }),
-  };
-  const read = usePreview(shown, missing || nobody ? null : asked);
-  if (missing || nobody) {
-    return (
-      <section className="card stack">
-        <h2>{name}</h2>
-        <p className="muted">{missing ? t.arrange.notSet : t.arrange.noRecord}</p>
-      </section>
-    );
-  }
-  const view: WidgetView = {
-    key: placed.key,
-    labels: named(widget.labels) ? widget.labels : { [languagesOf(tenant)[0]]: name },
-    component,
-    object,
-    opens: Boolean(definition.opens),
-    size: placed.size,
-    tabs: {},
-  };
-  return (
-    // Nothing inside is for now, except to try again.
-    <div inert={!read.error}>
-      <WidgetCard widget={view} data={read} open={nowhere} />
-    </div>
-  );
-}
-

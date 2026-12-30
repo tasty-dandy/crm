@@ -1,0 +1,140 @@
+/* What setting a widget and arranging a screen have in common. */
+.arrange-with {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.arrange-with select {
+  width: auto;
+  min-width: 0;
+  max-width: 280px;
+  min-height: 40px;
+  padding: 6px 10px;
+}
+.arrange-widget.selected > :last-child {
+  border-radius: 20px;
+  outline: 3px solid var(--blue);
+}
+.arrange-records {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+/* In the grid. What is alone in its group takes all the width. */
+.pg-line:has(> .pg-value > .wide) {
+  display: block;
+}
+.pg-line:has(> .pg-value > .wide) > .pg-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.pg-line:has(> .pg-value > .wide) > .pg-value {
+  padding: 12px 14px;
+  border: 0;
+}
+.arrange-cards {
+  display: grid;
+  gap: 8px;
+}
+.arrange-cards.two {
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+}
+.arrange-cards label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.arrange-cards input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.arrange-cards label:hover {
+  background: var(--band);
+}
+.arrange-cards label:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.arrange-cards label:has(:focus-visible) {
+  outline: 3px solid var(--accent);
+}
+.arrange-cards span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.arrange-cards small {
+  display: block;
+  color: var(--muted);
+}
+.arrange-several,
+.arrange-step {
+  display: grid;
+  gap: 6px;
+}
+.arrange-several ul {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+}
+.arrange-several li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.arrange-order {
+  display: inline-flex;
+  flex: none;
+}
+.arrange-order button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.arrange-order button:hover {
+  background: var(--accent-soft);
+}
+.arrange-order button[aria-disabled] {
+  opacity: 0.35;
+  cursor: default;
+}
+.arrange-others {
+  flex-basis: 100%;
+}
+/* The name on the left, the form on the right. */
+.arrange-cards.known label > span {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+.arrange-cards.known strong {
+  font-weight: 600;
+}
+.arrange-cards.known small {
+  flex: none;
+}

@@ -64,7 +64,7 @@ const accounts: Texts["accounts"] = {
   statusChanged: "hat den Status geändert",
 
   industries: {
-    noneYet: "Noch keine Branche. Ein Administrator legt sie unter „Objekte“ an.",
+    noneYet: "Noch keine Branche. Ein Administrator legt sie unter „Module“ an.",
     deleted: "Gelöschte Branche",
   },
 };

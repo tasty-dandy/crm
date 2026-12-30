@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import { ApiError } from "../api/error.ts";
 import { CULTURES } from "../api/types/catalogue.ts";
-import { load } from "./index.ts";
+import { load, t } from "./index.ts";
 import { messageOf, problemOf } from "./messages.ts";
 import { named, tableName } from "./names.ts";
 import { cultureName, languageName, plural } from "./words.ts";
@@ -51,4 +51,12 @@ test("languages are named in their own language", () => {
   expect(cultureName("en-GB")).toBe("English (United Kingdom)");
   expect(new Set(CULTURES.map(cultureName)).size).toBe(CULTURES.length);
   expect(languageName("en")).toBe("anglais");
+});
+
+test("texts that lead to the menu « Modules » name it as it is", async () => {
+  for (const culture of ["fr-FR", "en-GB", "es-ES", "de-DE", "it-IT"] as const) {
+    await load(culture);
+    expect(t.accounts.industries.noneYet, culture).toContain(t.objects.title);
+    expect(t.objects.title, culture).toMatch(/^M[oó]dul/);
+  }
 });

@@ -63,7 +63,7 @@ export default {
   statusChanged: "a changé le statut",
 
   industries: {
-    noneYet: "Aucun secteur pour l'instant. Un administrateur les crée dans « Objets ».",
+    noneYet: "Aucun secteur pour l'instant. Un administrateur les crée dans « Modules ».",
     deleted: "Secteur supprimé",
   },
 };

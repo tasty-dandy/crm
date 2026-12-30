@@ -364,10 +364,13 @@ export function Radios<T extends string>({
 /** Opens as soon as it is rendered; the parent removes it on close. */
 export function Dialog({
   title,
+  actions,
   onClose,
   children,
 }: {
   title: string;
+  /** Beside the title. */
+  actions?: ReactNode;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -387,7 +390,14 @@ export function Dialog({
         onClose();
       }}
     >
-      <h2 id={id}>{title}</h2>
+      {actions ? (
+        <div className="row apart">
+          <h2 id={id}>{title}</h2>
+          {actions}
+        </div>
+      ) : (
+        <h2 id={id}>{title}</h2>
+      )}
       {children}
     </dialog>
   );

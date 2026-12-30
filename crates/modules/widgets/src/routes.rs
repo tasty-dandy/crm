@@ -24,6 +24,7 @@ pub fn routes(components: &'static [Component]) -> Router<Db> {
         .route("/", get(list).post(create))
         .route("/components", get(async move |_: Context| Json(components)))
         .route("/objects", get(objects))
+        .route("/preview", get(try_one))
         .route("/screens", get(screens))
         .route(
             "/screens/{screen}/layout",
@@ -75,15 +76,22 @@ async fn create(
     Ok((StatusCode::CREATED, detail))
 }
 
+#[derive(Deserialize)]
+struct Read {
+    /// The one that was read, to refuse if someone changed it since.
+    version: Option<String>,
+}
+
 async fn update(
     State(db): State<Db>,
     axum::Extension(Components(components)): Installed,
     ctx: Context,
     Path(id): Path<Uuid>,
+    Query(Read { version }): Query<Read>,
     Json(input): Json<WidgetInput>,
 ) -> Result<Json<WidgetDetail>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let widget = store::update(&mut tx, components, id, input).await?;
+    let widget = store::update(&mut tx, components, id, version, input).await?;
     let detail = one(store::details(&mut tx, vec![widget]).await?)?;
     tx.commit().await?;
     Ok(detail)
@@ -111,6 +119,8 @@ struct ScreenView {
     names: Labels,
     /// Type of the record that it shows.
     object: Option<&'static str>,
+    /// Its layout, as what uses a widget names it. None if nobody arranged it.
+    layout: Option<Uuid>,
     supplied: Vec<SuppliedView>,
 }
 
@@ -123,10 +133,12 @@ struct SuppliedView {
 
 async fn screens(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ScreenView>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let layouts = layout::all(&mut tx).await?;
     let view = |ScreenType { screen, supplied }: &ScreenType| ScreenView {
         key: screen.key,
         names: screen.names.into(),
         object: screen.object,
+        layout: layout::id_of(&layouts, screen.key),
         supplied: (supplied.iter())
             .map(|one| SuppliedView {
                 key: one.key,
@@ -227,6 +239,39 @@ struct Drafted {
     draft: String,
 }
 
+fn drafted(draft: &str) -> Result<WidgetDraft> {
+    serde_json::from_str(draft).map_err(|error| Error::BadRequest {
+        status: StatusCode::BAD_REQUEST,
+        detail: error.to_string(),
+    })
+}
+
+/// The same on the way from a record of any type, whatever the screens.
+#[derive(Deserialize)]
+struct Tried {
+    /// Type of the record.
+    from: String,
+    record: Uuid,
+    draft: String,
+}
+
+async fn try_one(
+    State(db): State<Db>,
+    axum::Extension(Components(components)): Installed,
+    ctx: Context,
+    Query(Tried {
+        from,
+        record,
+        draft,
+    }): Query<Tried>,
+) -> Result<Json<Data>> {
+    let draft = drafted(&draft)?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let from = Some(from.as_str());
+    let data = page::preview(&mut tx, &ctx, components, from, draft, Some(record)).await?;
+    Ok(Json(data))
+}
+
 async fn preview(
     State(db): State<Db>,
     axum::Extension(Components(components)): Installed,
@@ -234,13 +279,18 @@ async fn preview(
     Path(screen): Path<String>,
     Query(Drafted { record, draft }): Query<Drafted>,
 ) -> Result<Json<Data>> {
-    let draft: WidgetDraft = serde_json::from_str(&draft).map_err(|error| Error::BadRequest {
-        status: StatusCode::BAD_REQUEST,
-        detail: error.to_string(),
-    })?;
+    let draft = drafted(&draft)?;
     let mut tx = db.begin(&ctx, WRITE).await?;
     let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
-    let data = page::preview(&mut tx, &ctx, components, screen, draft, record).await?;
+    let data = page::preview(
+        &mut tx,
+        &ctx,
+        components,
+        screen.screen.object,
+        draft,
+        record,
+    )
+    .await?;
     Ok(Json(data))
 }

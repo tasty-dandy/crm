@@ -181,10 +181,27 @@ const core: Texts["core"] = {
   holidaysOf: (country) => `Public holidays: ${country}`,
   previousYear: "Previous year",
   nextYear: "Next year",
-  holidayDate: "Date",
-  holiday: "Holiday",
-  dayOff: "Day off",
-  onlyRegions: (regions) => `Only: ${regions}`,
+  previousMonth: "Previous month",
+  nextMonth: "Next month",
+  daysOff: (count) => plural(count, "public holiday", "public holidays"),
+  kindCount: (kind, count) => `${kind}: ${count}`,
+  regionalHolidays: (count) => `+ ${plural(count, "other in some regions", "others in some regions")}`,
+  holidayKinds: { mandatory: "Mandatory", optional: "Optional", worked: "Working day" },
+  holidayKindHelp: {
+    mandatory: "A day off for everyone.",
+    optional: "Employers may choose not to give it.",
+    worked: "A celebration without a day off.",
+  },
+  ordinaryDay: "Ordinary day",
+  noHoliday: "No holiday on that day.",
+  onlyRegions: (regions, count) =>
+    `Only in ${count === 1 ? "region" : "regions"} ${regions}.`,
+  kindInRegions: (kind, regions, count) =>
+    `${kind} in ${count === 1 ? "region" : "regions"} ${regions}.`,
+  insteadOf: (date) => `For the holiday on ${date}.`,
+  offInstead: (date) => `Day off on ${date} instead.`,
+  offInRegions: (date, regions, count) =>
+    `Day off on ${date} in ${count === 1 ? "region" : "regions"} ${regions}.`,
   unpublishedHolidays: (names) => `Official dates not published yet: ${names}.`,
 
   failedReactions: "Failed reactions",

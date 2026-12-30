@@ -65,6 +65,14 @@ async fn saved(tx: &mut TenantTx, screen: &str) -> Result<Option<Saved>> {
     .await?)
 }
 
+/// The layout of a screen, if someone arranged it.
+pub fn id_of(layouts: &[Saved], screen: &str) -> Option<Uuid> {
+    let mut layouts = layouts.iter();
+    layouts
+        .find(|saved| saved.screen == screen)
+        .map(|saved| saved.id)
+}
+
 /// The screen that has this key.
 pub fn screen<'a>(screens: &'a [ScreenType], key: &str) -> Result<&'a ScreenType> {
     let mut screens = screens.iter();
@@ -295,10 +303,28 @@ pub async fn check_with_widget(
         let has_it = placed(&sections).iter().any(|placed| placed.widget == key);
         let screen = screen(&screens, &saved.screen);
         if let (true, Ok(screen)) = (has_it, screen) {
+            // A step that is gone opens nothing any more: the screen still holds.
+            unlink(&mut sections, key);
             check_sections(tx, components, screen, &mut sections).await?;
         }
     }
     Ok(())
+}
+
+/// Without the tabs that the steps of a widget open.
+fn unlink(sections: &mut [Section], widget: &str) {
+    for section in sections {
+        for item in &mut section.content {
+            match item {
+                Item::Section(section) => unlink(std::slice::from_mut(section), widget),
+                Item::Widget(placed) if placed.widget == widget => placed.tabs.clear(),
+                Item::Widget(_) | Item::Supplied { .. } => {}
+            }
+        }
+        for tab in &mut section.tabs {
+            unlink(&mut tab.sections, widget);
+        }
+    }
 }
 
 /// The guards on the record of the screen, with where they are.
@@ -361,7 +387,7 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
             let catalogue = Catalogue::load(tx).await?;
             using(&layouts, &screens, |screen, sections| {
                 placed(sections).into_iter().any(|placed| {
-                    let start = check::start(screen, placed);
+                    let start = check::start(screen.screen.object, placed);
                     start.is_ok_and(|start| follows(&catalogue, start, &placed.path, setting))
                 })
             })

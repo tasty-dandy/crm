@@ -9,4 +9,8 @@ export type ArrangedScreen = { key: string, names: Labels,
 /**
  * Type of the record that it shows.
  */
-object: string | null, supplied: Array<SuppliedWidget>, };
+object: string | null, 
+/**
+ * Its layout, as what uses a widget names it. None if nobody arranged it.
+ */
+layout: string | null, supplied: Array<SuppliedWidget>, };

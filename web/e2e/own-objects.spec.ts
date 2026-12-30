@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, nameIt, test } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
+import { customize, saved } from "./screens.ts";
 import { startEmpty } from "./server.ts";
 
 // A CRM of its own: the others do not contact this machine.
@@ -143,6 +144,35 @@ test("an object made in a module is used at once like an account", async ({ brow
   await expect(rows).toHaveText([/Audit/, /Refonte du site/]);
   await page.getByRole("combobox", { name: "Trier" }).selectOption("Nom, de Z à A");
   await expect(rows).toHaveText([/Refonte du site/, /Audit/]);
+
+  // A widget is built in its module, then placed on its page.
+  await claire(copy.id, "POST", "/environments/batch");
+  await page.goto(`${recette}/objets/m_sales:deal`);
+  const widgets = page.getByRole("navigation", { name: "Ses widgets" });
+  await widgets.getByRole("link", { name: "Nouveau widget" }).click(SLOW);
+  await page.getByRole("radio", { name: "Chiffre", exact: true }).check();
+  await button(page, "Continuer").click();
+  const objects = gridOf(page).getByRole("radio");
+  await expect(objects).toHaveCount(1);
+  await objects.check();
+  await button(page, "Continuer").click();
+  await nameIt(page, "Budget", "Budget");
+  await typed(page, "Valeur").selectOption("Montant");
+  await button(page, "Créer le widget").click();
+  await expect(widgets.getByRole("link", { name: "Budget", exact: true })).toBeVisible(SLOW);
+  await page.goto(list);
+  await page.getByRole("link", { name: "Refonte du site", exact: true }).click();
+  await customize(page);
+  await page.getByRole("button", { name: "Régler « Section sans nom »" }).first().click();
+  await button(page, "Widget").click();
+  await expect(gridOf(page).getByRole("radiogroup", { name: "Ventes" })).toContainText("Budget");
+  await gridOf(page).getByRole("radio", { name: /^Budget/ }).check();
+  await button(page, "Ajouter à la fiche").click();
+  await saved(page);
+  const budget = page.locator(".widget", { hasText: "Budget" });
+  await expect(budget).toContainText("12 000", SLOW);
+  await expect(page.getByRole("link", { name: "Personnaliser la fiche" })).toBeVisible();
+  await claire(copy.id, "POST", "/environments/batch/close", { name: "Budget" });
 
   // The journal tells it in the words of the company.
   await page.goto(`${recette}/reglages/evenements`);

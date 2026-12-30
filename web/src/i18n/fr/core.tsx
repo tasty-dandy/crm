@@ -186,10 +186,28 @@ export default {
   holidaysOf: (country: string) => `Jours fériés : ${country}`,
   previousYear: "Année précédente",
   nextYear: "Année suivante",
-  holidayDate: "Date",
-  holiday: "Fête",
-  dayOff: "Jour chômé",
-  onlyRegions: (regions: string) => `Seulement : ${regions}`,
+  previousMonth: "Mois précédent",
+  nextMonth: "Mois suivant",
+  daysOff: (count: number) => plural(count, "jour férié", "jours fériés"),
+  kindCount: (kind: string, count: number) => `${kind} : ${count}`,
+  /** After the count of those of the whole country. */
+  regionalHolidays: (count: number) => `+ ${plural(count, "autre dans certaines régions", "autres dans certaines régions")}`,
+  holidayKinds: { mandatory: "Obligatoire", optional: "Optionnel", worked: "Non chômé" },
+  holidayKindHelp: {
+    mandatory: "Jour chômé pour tous.",
+    optional: "L'employeur peut choisir de ne pas le donner.",
+    worked: "Fête sans jour de congé.",
+  },
+  ordinaryDay: "Jour ordinaire",
+  noHoliday: "Aucune fête ce jour-là.",
+  onlyRegions: (regions: string, count: number) =>
+    `Seulement dans ${count === 1 ? "la région" : "les régions"} ${regions}.`,
+  kindInRegions: (kind: string, regions: string, count: number) =>
+    `${kind} dans ${count === 1 ? "la région" : "les régions"} ${regions}.`,
+  insteadOf: (date: string) => `Fête du ${date}.`,
+  offInstead: (date: string) => `Chômé le ${date} à la place.`,
+  offInRegions: (date: string, regions: string, count: number) =>
+    `Chômé le ${date} dans ${count === 1 ? "la région" : "les régions"} ${regions}.`,
   unpublishedHolidays: (names: string) => `Dates officielles pas encore publiées : ${names}.`,
 
   failedReactions: "Réactions en échec",

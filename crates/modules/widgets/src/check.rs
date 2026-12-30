@@ -185,9 +185,10 @@ fn key(key: &str, known: &mut HashSet<String>) -> Result<()> {
     Ok(())
 }
 
-/// Where the path of a placed widget starts from.
-pub fn start<'a>(screen: &ScreenType, placed: &'a Placed) -> Result<&'a str> {
-    match (screen.screen.object, &placed.from) {
+/// Where the path of a placed widget starts from. `central`: type of the record that
+/// the screen shows.
+pub fn start<'a>(central: Option<&'a str>, placed: &'a Placed) -> Result<&'a str> {
+    match (central, &placed.from) {
         (Some(object), None) => Ok(object),
         (Some(object), Some(from)) if from == object => Ok(object),
         (Some(_), Some(_)) => Err(Error::invalid(Reason::PathNotFromCentral).on("from")),
@@ -200,17 +201,17 @@ pub fn start<'a>(screen: &ScreenType, placed: &'a Placed) -> Result<&'a str> {
 pub fn path<'a>(
     catalogue: &'a Catalogue,
     components: &[Component],
-    screen: &ScreenType,
+    central: Option<&str>,
     placed: &Placed,
     widget: &Widget,
 ) -> Result<Path<'a>> {
-    let from = start(screen, placed)?;
+    let from = start(central, placed)?;
     let path = Path::new(catalogue, from, &placed.path).map_err(|error| error.on("path"))?;
     if path.object != widget.object {
         return Err(Error::invalid(Reason::PathLeadsElsewhere).on("path"));
     }
     // Without any record to start from, there are several everywhere.
-    let several = path.is_many() || screen.screen.object.is_none();
+    let several = path.is_many() || central.is_none();
     if several && needs_one(find(components, &widget.component)?, &widget.definition) {
         return Err(Error::invalid(Reason::SingleRecordNeeded).on("path"));
     }
@@ -342,7 +343,8 @@ impl Layout<'_> {
             let key = placed.widget.clone();
             return Err(Error::invalid(Reason::UnknownWidget { key }).on(format!("{path}.widget")));
         };
-        self::path(self.catalogue, self.components, self.screen, placed, widget)
+        let central = self.screen.screen.object;
+        self::path(self.catalogue, self.components, central, placed, widget)
             .map_err(|error| error.within(path))?;
         self.guard(placed.guard.is_some(), path)?;
         for (step, tab) in &placed.tabs {

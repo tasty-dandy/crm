@@ -1,0 +1,236 @@
+/** A new widget: its form, its object, then what it shows, which are its settings. */
+import { type ReactNode, useState } from "react";
+import { useLocation } from "react-router";
+import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
+import { languagesOf } from "../../../core/languages.ts";
+import { useTenant } from "../../../core/tenant.ts";
+import { culture, t } from "../../../i18n/index.ts";
+import { named, ownName } from "../../../i18n/names.ts";
+import { Button, LinkButton } from "../../../ui/controls.tsx";
+import { Grid } from "../../schemas/objects/Grid.tsx";
+import { Layout } from "../../schemas/objects/Layout.tsx";
+import { rootsOf } from "../arrange/editor.ts";
+import { blockOf } from "../blocks.ts";
+import { needsOne, reshaped, type Settings } from "../definition.ts";
+import type { WidgetTrip } from "../roundTrip.ts";
+import { reached } from "../tree/paths.ts";
+import { titleOf } from "./title.ts";
+import { type Kept, type Loaded, Return, WidgetEditor } from "./WidgetEditor.tsx";
+
+type Step =
+  | { type: "form"; component: string | null }
+  | { type: "object"; component: string; object: string | null }
+  | { type: "settings"; settings: Settings };
+
+interface Props extends Omit<Loaded, "lock"> {
+  /** Key of the block whose objects are offered. `null`: all of them. */
+  module: string | null;
+  /** The page that asked for it. */
+  trip: WidgetTrip | null;
+  screen: ArrangedScreen | null;
+  resumed: Kept | null;
+  returned: unknown;
+}
+
+export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }: Props) {
+  const { data, side } = loaded;
+  const { tenant, path } = useTenant();
+  const { pathname } = useLocation();
+  const [step, setStep] = useState<Step>(() =>
+    resumed ? { type: "settings", settings: resumed.first } : { type: "form", component: null },
+  );
+  const [asked, setAsked] = useState(false);
+  const languages = [...languagesOf(tenant), "en" as const];
+  /** Those that a page can show, and whether it only shows several of them. */
+  const ways = screen && reached(data.objects, rootsOf({ screen, objects: data.objects }));
+  const onlyMany = (object: string) =>
+    ways !== null && !ways.some((way) => way.object === object && !way.many);
+  const offered = (one: boolean) =>
+    data.objects
+      .filter(({ object }) => !module || blockOf(data.structure, object) === module)
+      .filter(({ object }) => !ways || ways.some((way) => way.object === object))
+      .filter(({ object }) => !(one && onlyMany(object)))
+      .toSorted((a, b) => named(a.one).localeCompare(named(b.one), culture));
+
+  if (step.type === "settings") {
+    const { settings } = step;
+    const component = data.components.find(({ key }) => key === settings.component)!;
+    return (
+      <WidgetEditor
+        {...loaded}
+        lock={null}
+        widget={null}
+        first={settings}
+        several={onlyMany}
+        starts={ways ?? []}
+        choices={offered(needsOne(component))}
+        trip={trip}
+        resumed={resumed}
+        returned={returned}
+      />
+    );
+  }
+
+  const component =
+    step.component === null
+      ? undefined
+      : data.components.find(({ key }) => key === step.component);
+  const cancel = <LinkButton to={path(trip?.back ?? "objets")}>{t.common.cancel}</LinkButton>;
+  const next = () => {
+    setAsked(true);
+    if (!component) return;
+    if (step.type === "form") {
+      setAsked(false);
+      return setStep({ type: "object", component: component.key, object: null });
+    }
+    const object = data.objects.find((one) => one.object === step.object);
+    if (!object) return;
+    const definition = {
+      ...reshaped({}, component, object.information, onlyMany(object.object)),
+      ...(component.opens && { opens: true }),
+    };
+    setStep({
+      type: "settings",
+      settings: {
+        labels: titleOf(object, !needsOne(component), languages),
+        component: component.key,
+        object: object.object,
+        definition,
+      },
+    });
+  };
+  return (
+    <Layout
+      side={side}
+      path={pathname}
+      grid={() =>
+        step.type === "form" ? (
+          <Grid
+            subject="form"
+            kind={t.building.itsWidgets}
+            title={t.building.create}
+            groups={[{ key: "form", label: t.arrange.form }]}
+            properties={[
+              {
+                key: "form",
+                label: t.arrange.form,
+                group: "form",
+                type: "custom",
+                render: ({ "aria-labelledby": label }) => (
+                  <Cards
+                    label={label}
+                    two
+                    value={step.component}
+                    cards={data.components.map(({ key, names }) => ({ key, name: ownName(names) }))}
+                    onChoose={(key) => setStep({ type: "form", component: key })}
+                  />
+                ),
+              },
+            ]}
+            values={{}}
+            errors={asked && !component ? { form: t.building.chooseForm } : {}}
+            onSubmit={next}
+            footer={
+              <>
+                <Button type="submit" primary>
+                  {t.arrange.next}
+                </Button>
+                {cancel}
+              </>
+            }
+          />
+        ) : (
+          <Grid
+            subject="object"
+            kind={ownName(component!.names)}
+            title={t.building.create}
+            groups={[
+              {
+                key: "object",
+                label: t.objects.object,
+                help: screen ? t.building.reachable(named(screen.names)) : t.building.objectHelp,
+              },
+            ]}
+            properties={[
+              {
+                key: "object",
+                label: t.objects.object,
+                group: "object",
+                type: "custom",
+                render: ({ "aria-labelledby": label }) => (
+                  <Cards
+                    label={label}
+                    value={step.object}
+                    cards={offered(needsOne(component!)).map(({ object, one }) => ({
+                      key: object,
+                      name: named(one),
+                    }))}
+                    onChoose={(object) => setStep({ ...step, object })}
+                  />
+                ),
+              },
+            ]}
+            values={{}}
+            errors={asked && !step.object ? { object: t.arrange.chooseObject } : {}}
+            onSubmit={next}
+            footer={
+              <>
+                <Button type="submit" primary>
+                  {t.arrange.next}
+                </Button>
+                <Button onClick={() => setStep({ type: "form", component: step.component })}>
+                  {t.building.previous}
+                </Button>
+                {cancel}
+              </>
+            }
+          />
+        )
+      }
+    >
+      <div className="building stack">
+        {trip && <Return trip={trip}>{t.building.comeBack(trip.from)}</Return>}
+        <div className="card centered">
+          <h2>{t.building.create}</h2>
+          <p className="muted">{t.building.intro}</p>
+        </div>
+      </div>
+    </Layout>
+  );
+}
+
+function Cards({
+  label,
+  value,
+  cards,
+  two,
+  onChoose,
+}: {
+  /** Id of its name. */
+  label: string;
+  value: string | null;
+  cards: { key: string; name: ReactNode }[];
+  /** Side by side. */
+  two?: boolean;
+  onChoose: (key: string) => void;
+}) {
+  return (
+    <div
+      className={`wide arrange-cards${two ? " two" : ""}`}
+      role="radiogroup"
+      aria-labelledby={label}
+    >
+      {cards.map(({ key, name }) => (
+        <label key={key}>
+          <input
+            type="radio"
+            name="building-choice"
+            checked={value === key}
+            onChange={() => onChoose(key)}
+          />
+          <strong>{name}</strong>
+        </label>
+      ))}
+    </div>
+  );
+}

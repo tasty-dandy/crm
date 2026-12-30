@@ -2,7 +2,7 @@ import type { Texts } from "../index.ts";
 import { plural } from "../words.ts";
 
 const objects: Texts["objects"] = {
-  title: "Objects",
+  title: "Modules",
   module: "Module",
   itsObjects: "Its objects",
   /** Those that the tenant made. */

@@ -69,7 +69,7 @@ test("adding fields, and filling them", async ({ page, company }) => {
   await expect(page.getByText("Origine : vide → 28 décembre 2026")).toBeVisible();
 
   // Archived when a record uses it, deleted otherwise.
-  await page.getByRole("link", { name: "Objets" }).click();
+  await page.getByRole("link", { name: "Modules" }).click();
   await diagram.getByRole("button", { name: "Effectif Nombre" }).click();
   await expect(page.getByRole("button", { name: "Archiver" })).toHaveCount(0);
   await page.getByRole("button", { name: "Supprimer", exact: true }).click();
@@ -85,7 +85,7 @@ test("adding fields, and filling them", async ({ page, company }) => {
   await expect(page.getByText("Origine : vide → 28 décembre 2026")).toBeVisible();
   await expect(page.locator("dt", { hasText: "Origine" })).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Objets" }).click();
+  await page.getByRole("link", { name: "Modules" }).click();
   await page.getByRole("button", { name: "Origine Date" }).click();
   await page.getByRole("button", { name: "Restaurer" }).click();
   await expect(diagram.getByRole("button", { name: "Origine Date" })).toBeVisible();

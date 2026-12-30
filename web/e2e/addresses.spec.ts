@@ -65,7 +65,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/reglages`);
   await page.goto(`${GENERAL}/norelia/objets/contact`);
   await expect(page).toHaveURL(`${GENERAL}/norelia-groupe/objets/contact`);
-  await expect(page.getByRole("heading", { name: "Objets", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Modules", exact: true })).toBeVisible();
 
   // The host, from the screen of the global administrator.
   await page.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" }).click();
@@ -159,7 +159,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await other.goto(`${at("norelia-france")}/objets/contact`);
   await expect(other.getByRole("heading", { name: "Norélia Groupe" })).toBeVisible();
   await signIn(other);
-  await expect(other.getByRole("heading", { name: "Objets", exact: true })).toBeVisible();
+  await expect(other.getByRole("heading", { name: "Modules", exact: true })).toBeVisible();
   // Signed in only there: the general address learns it on the way.
   await other.getByRole("link", { name: "Norélia Groupe, changer d'entreprise" }).click();
   await expect(other.getByRole("heading", { name: "Mes entreprises" })).toBeVisible();
@@ -189,7 +189,7 @@ test("an address of its own for each company", async ({ page, browser }) => {
   });
   await page.goto(`${GENERAL}/connexion/provider-1?state=state-1&code=code-1`);
   await expect(page).toHaveURL(`${origin}/objets/contact`);
-  await expect(page.getByRole("heading", { name: "Objets", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Modules", exact: true })).toBeVisible();
 
   // Signing out counts for all the addresses.
   await page.goto(`${at("norelia-france")}/comptes`);
@@ -233,16 +233,6 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await expect(swiss.getByRole("row", { name: "fr-CH français 4108" })).toBeVisible();
   await noOverflow(page);
 
-  // The public holidays of a country, year by year.
-  await page.getByRole("button", { name: "Jours fériés : Suisse" }).click();
-  const holidays = page.getByRole("dialog", { name: "Jours fériés : Suisse" });
-  await expect(holidays.getByRole("row", { name: /1 août Fête nationale suisse Oui$/ })).toBeVisible();
-  const year = new Date().getFullYear();
-  await holidays.getByRole("button", { name: "Année suivante" }).click();
-  await expect(holidays.getByText(String(year + 1), { exact: true })).toBeVisible();
-  await expect(holidays.getByRole("row", { name: /1 août Fête nationale suisse Oui$/ })).toBeVisible();
-  await holidays.getByRole("button", { name: "Fermer" }).click();
-  await expect(holidays).toBeHidden();
   await page.getByRole("searchbox").fill("Antarctique");
   await expect(
     page.getByRole("row", { name: "Antarctique AQ ATA Aucune Non connus" }),

@@ -1,0 +1,16 @@
+/* In the middle of « Modules ». */
+.building {
+  min-width: 0;
+  padding: 24px;
+  overflow-y: auto;
+  align-content: start;
+}
+.building .arrange-widget {
+  cursor: default;
+}
+
+@media (max-width: 800px) {
+  .building {
+    padding: 14px;
+  }
+}

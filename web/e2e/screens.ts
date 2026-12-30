@@ -1,6 +1,6 @@
 /** An account page as in the mockup, and what the tests of the screens read there. */
-import type { Page } from "@playwright/test";
-import { addProperty, expect, type Person } from "./company.ts";
+import type { Locator, Page } from "@playwright/test";
+import { addProperty, type Company, expect, type Person } from "./company.ts";
 
 export type Json = Record<string, unknown>;
 
@@ -203,4 +203,67 @@ export const SLOW = { timeout: 30_000 };
 export async function loaded(page: Page) {
   await expect(page.locator(".arranged").first()).toBeVisible(SLOW);
   await expect(page.getByText("Chargement…")).toHaveCount(0, SLOW);
+}
+
+export const press = (within: Page | Locator, name: string) =>
+  within.getByRole("button", { name, exact: true }).click();
+export const grid = (page: Page) => page.locator(".pg");
+export const line = (page: Page, name: string) => grid(page).getByLabel(name, { exact: true });
+export const subject = (page: Page) => grid(page).locator(".pg-title");
+/** Its settings show in the grid. */
+export const set = (page: Page, name: string) =>
+  press(page.locator(".arrange"), `Régler « ${name} »`);
+export const grip = (page: Page, name: string) =>
+  page.locator(".arrange").getByRole("button", { name: `Déplacer « ${name} »` });
+export const relation = (page: Page, name: string | RegExp) =>
+  page.getByRole("treeitem", { name });
+
+export async function customize(page: Page) {
+  await page.getByRole("link", { name: "Personnaliser la fiche" }).click(SLOW);
+  await expect(page.locator(".arrange-bar")).toBeVisible(SLOW);
+  await expect(page.locator(".arrange").getByText("Chargement…")).toHaveCount(0, SLOW);
+}
+
+export async function save(page: Page) {
+  await press(page.locator(".arrange-bar"), "Enregistrer");
+}
+
+/** Back on the page itself. */
+export async function saved(page: Page) {
+  await save(page);
+  await expect(page.locator(".arrange-bar")).toHaveCount(0, SLOW);
+  await loaded(page);
+}
+
+export async function people(claire: Person, account: string, names: [string, string, string][]) {
+  for (const [first_name, last_name, job_title] of names) {
+    await claire.api("POST", "/contacts", {
+      contact: { first_name, last_name },
+      account: { account_id: account, job_title },
+    });
+  }
+}
+
+export async function lay(claire: Person, sections: Json[]) {
+  const path = "/widgets/screens/account/layout";
+  const { version } = await claire.api<{ version: string | null }>("GET", path);
+  await claire.api("PUT", path, { version, sections });
+}
+
+/** A list of contacts, alone in a section, on the page of an account with two contacts. */
+export async function simple(company: Company, page: Page) {
+  const claire = await company.admin();
+  const quai = await claire.account("Brasserie du Quai", { status: "customer" });
+  await people(claire, quai.id, [
+    ["Hugo", "Denis", "Comptable"],
+    ["Nora", "Petit", "Gérante"],
+  ]);
+  const definition = { places: { title: information("record.name") } };
+  await widget(claire, "Équipe", "list", "contact", definition);
+  await lay(claire, [
+    { ...section("main", "full", [placed("equipe", ["contacts"])]), name: "Principale" },
+  ]);
+  await claire.open(page, `comptes/${quai.id}`);
+  await loaded(page);
+  return { claire, quai };
 }

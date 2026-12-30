@@ -22,32 +22,29 @@ import {
   usePageTitle,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
-import { SearchBox } from "../../records/SearchBox.tsx";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { arrangePath } from "../address.ts";
-import { DataGrid, FormGrid } from "./AddGrids.tsx";
+import { ExampleChoice, useExample } from "../Examples.tsx";
+import { type Made, newWidgetPath, widgetPath } from "../roundTrip.ts";
+import { forget, keep, kept, RESUMED } from "../stash.ts";
+import { FormGrid, PathGrid, withPlaced } from "./AddGrids.tsx";
 import { Canvas, nameOf } from "./Canvas.tsx";
 import {
   type Draft,
   draftOf,
   inputOf,
   isChanged,
-  problemsOf,
-  touched,
-  widgetOf,
   withGuard,
-  withoutUnfinished,
 } from "./draft.ts";
-import { componentOf, type Editor, EditorContext, elsewhere, type Panel } from "./editor.ts";
+import { type Editor, EditorContext, type Panel } from "./editor.ts";
 import { namesInside, ScreenGrid, SectionGrid, SuppliedGrid, TabGrid } from "./grids.tsx";
 import {
   type Arrangement,
   layoutPath,
   useArrangement,
-  useExamples,
   useSaveScreen,
-  useScreenChange,
+  useWidgetChange,
 } from "./queries.ts";
 import {
   addTab,
@@ -57,12 +54,11 @@ import {
   insert,
   move,
   nudge,
-  placedIn,
   remove,
   suppliedIn,
 } from "./sections.ts";
-import { forget, keep, kept, RESUMED } from "./stash.ts";
-import { WidgetGrid } from "./WidgetGrid.tsx";
+import { PlacedGrid } from "./PlacedGrid.tsx";
+import "../settings.css";
 import "./arrange.css";
 
 /** Arranges a screen, whatever it shows. The record of the address is only an example. */
@@ -71,12 +67,11 @@ export function ArrangePage() {
   const { tenant, can } = useTenant();
   usePageTitle(t.arrange.customize);
   const reading = useArrangement(screen);
-  // Someone else's version replaces what was there. Widgets that nobody saved outlive a reset.
-  const [round, setRound] = useState<{
-    count: number;
-    widgets: Draft["widgets"];
-    done: string | null;
-  }>({ count: 0, widgets: {}, done: null });
+  // Someone else's version replaces what was there.
+  const [round, setRound] = useState<{ count: number; done: string | null }>({
+    count: 0,
+    done: null,
+  });
   if (!can("schemas.write")) {
     return (
       <LockNote title={t.common.readOnly}>
@@ -101,11 +96,10 @@ export function ArrangePage() {
       key={round.count}
       data={reading.data}
       record={record}
-      widgets={round.widgets}
       justDone={round.done}
-      again={async (widgets, done) => {
+      again={async (done) => {
         await reading.refetch();
-        setRound(({ count }) => ({ count: count + 1, widgets, done: done ?? null }));
+        setRound(({ count }) => ({ count: count + 1, done: done ?? null }));
       }}
     />
   );
@@ -115,9 +109,18 @@ export function ArrangePage() {
 type Question =
   | { type: "reset" }
   | { type: "conflict"; by: string | null }
-  | { type: "remove"; key: string }
-  | { type: "everywhere"; widgets: string[] }
-  | { type: "example" };
+  | { type: "remove"; key: string };
+
+/** What is kept while someone is on another page. */
+interface Kept {
+  draft: Draft;
+  panel: Panel;
+  /** Record that the screen was seen with. */
+  example: string | null;
+  tabs: Record<string, string>;
+  /** Element that gets the guard, or section that gets the widget. */
+  target: string | null;
+}
 
 interface Failure {
   key: string | null;
@@ -128,43 +131,56 @@ interface Failure {
 function Arranging({
   data,
   record,
-  widgets,
   justDone,
   again,
 }: {
   data: Arrangement;
   record: string | null;
-  widgets: Draft["widgets"];
-  /** Starts again from what is saved now, with these widgets. */
-  again: (widgets: Draft["widgets"], done?: string) => Promise<void>;
+  /** Starts again from what is saved now. */
+  again: (done?: string) => Promise<void>;
   justDone: string | null;
 }) {
   const { tenant, path } = useTenant();
   const modules = useContext(Modules);
   const { screen } = data;
   const [params] = useSearchParams();
-  const returned = useLocation().state as Returned | null;
+  const returned = useLocation().state as (Returned & Made) | null;
   const languages = languagesOf(tenant);
   const [language] = languages;
   const [first] = useState(() => draftOf(data.layout, screen));
-  /** Back from the page of a guard. */
-  const [resumed] = useState(() => (params.has(RESUMED) ? kept(tenant.id, screen.key) : null));
+  /** Back from the page of a guard, or from « Modules ». */
+  const [resumed] = useState(() =>
+    params.has(RESUMED) ? kept<Kept>(tenant.id, screen.key) : null,
+  );
+  /** The widget that was made there. */
+  const [added] = useState(() =>
+    resumed?.target && returned?.widget
+      ? withPlaced(data, resumed.draft, resumed.target, returned.widget)
+      : null,
+  );
   const [draft, setDraft] = useState<Draft>(() => {
-    if (!resumed) return { ...first, widgets };
-    const { target } = resumed;
-    if (!returned?.guard) return resumed.draft;
-    return withGuard(resumed.draft, data.widgets, target.key, target.place, returned.guard);
+    if (!resumed) return first;
+    if (added) return added.draft;
+    return resumed.target && returned?.guard
+      ? withGuard(resumed.draft, resumed.target, returned.guard)
+      : resumed.draft;
   });
-  const [panel, setPanel] = useState<Panel>(
-    () => resumed?.panel ?? { type: "element", key: null },
+  const [panel, setPanel] = useState<Panel>(() =>
+    added
+      ? { type: "element", key: added.key }
+      : (resumed?.panel ?? { type: "element", key: null }),
   );
   const [tabs, setTabs] = useState<Record<string, string>>(() => resumed?.tabs ?? {});
   const [example, setExample] = useState(() => resumed?.example ?? record);
   const [question, setQuestion] = useState<Question | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [told, setTold] = useState(false);
   const [announced, setAnnounced] = useState("");
-  const [done, setDone] = useState(justDone);
+  const [done, setDone] = useState(() => {
+    if (!added) return justDone;
+    const { element, within } = find(added.draft.sections, added.key)!;
+    const section = nameOf(find(added.draft.sections, within)!.element, { data });
+    return t.building.added(nameOf(element, { data }), section);
+  });
   const handle = useRef<string | null>(null);
 
   // Another draft starts from here: this one is only taken back once.
@@ -174,16 +190,12 @@ function Arranging({
     forget(tenant.id, screen.key);
   }, [resumed, tenant.id, screen.key]);
 
-  const examples = useExamples(screen.object, {});
-  const chosen = useExamples(screen.object, { id: example ?? "" });
-  const shownRecord: GuardRecord | null =
-    (example === null ? examples.data?.[0] : chosen.data?.find(({ id }) => id === example)) ??
-    null;
+  const { record: shownRecord, first: examples } = useExample(screen.object, example);
   const recordId = screen.object === null ? null : (shownRecord?.id ?? example);
 
   const look = modules.map(({ objects }) => objects?.[screen.object ?? ""]).find(Boolean);
   const back = path((record !== null && look?.path?.(record)) || look?.list || "");
-  const changed = isChanged(draft, first, data.widgets);
+  const changed = isChanged(draft, first);
   const unsaved = useUnsavedChanges(changed, {
     loses: t.arrange.leavingLoses,
     stay: t.arrange.keepArranging,
@@ -206,7 +218,6 @@ function Arranging({
     if (key !== null) reveal(sections, key);
   };
   const select = (key: string | null) => {
-    setTold(false);
     show(draft.sections, key);
   };
   const change = (next: Draft) => {
@@ -220,12 +231,11 @@ function Arranging({
   const announce = (sections: Section[], key: string) => {
     const found = find(sections, key);
     if (!found) return;
-    const mode = { data, draft: { ...draft, sections } };
-    const name = nameOf(found.element, mode);
+    const name = nameOf(found.element, { data });
     const around = found.within === null ? null : find(sections, found.within);
     setAnnounced(
       around
-        ? t.arrange.moved(name, found.index + 1, found.count, nameOf(around.element, mode))
+        ? t.arrange.moved(name, found.index + 1, found.count, nameOf(around.element, { data }))
         : t.arrange.movedOnScreen(name, found.index + 1, found.count),
     );
   };
@@ -261,13 +271,7 @@ function Arranging({
     const found = find(sections, key)!;
     const next = remove(sections, key);
     const supplied = suppliedIn(sections).filter((one) => !suppliedIn(next).includes(one));
-    change(
-      withoutUnfinished(
-        { ...draft, sections: next, removed: [...draft.removed, ...supplied] },
-        data.components,
-        language,
-      ),
-    );
+    change({ ...draft, sections: next, removed: [...draft.removed, ...supplied] });
     setQuestion(null);
     show(next, found.within);
   }
@@ -279,52 +283,33 @@ function Arranging({
     },
     onDone: () => unsaved.leave(back),
   });
-  const reset = useScreenChange<string>(
+  const reset = useWidgetChange<string>(
     (api, version) => {
       const query = new URLSearchParams({ version }).toString();
       return api("DELETE", `${layoutPath(screen.key)}?${query}`);
     },
-    { onDone: () => void again(draft.widgets, t.arrange.resetDone) },
+    { onDone: () => void again(t.arrange.resetDone) },
   );
   /** Someone else saved meanwhile. */
   const conflict = (error: unknown) => {
     const reason = error instanceof ApiError ? error.reason : null;
-    if (reason?.reason !== "layout_changed" && reason?.reason !== "widget_changed") return false;
+    if (reason?.reason !== "layout_changed") return false;
     setQuestion({ type: "conflict", by: reason.by });
     return true;
   };
 
   function send() {
-    setQuestion(null);
-    const { input, keys, sections } = inputOf(draft, data.widgets, language);
+    setDone(null);
+    const input = inputOf(draft, data.widgets);
     save.mutate(input, {
       onError: (error) => {
         if (!(error instanceof ApiError) || conflict(error)) return;
-        const place = placeOf(error.field ?? "", keys, draft.sections, sections);
+        const field = error.field ?? "";
+        const place = elementAt(input.sections, field) ?? { key: null, field };
         setFailure({ ...place, text: messageOf(error) });
         if (place.key !== null) show(draft.sections, place.key);
       },
     });
-  }
-
-  function submit() {
-    setDone(null);
-    // Those that are placed first: they are in sight.
-    const placed = placedIn(draft.sections);
-    const wrong = placed.find(({ widget }) => {
-      const state = draft.widgets[widget];
-      if (!state) return false;
-      const component = componentOf(data, state.component);
-      return Object.keys(problemsOf(state, component, language)).length > 0;
-    });
-    if (wrong) {
-      setTold(true);
-      show(draft.sections, wrong.key);
-      return setFailure({ key: null, field: "", text: t.arrange.toFix });
-    }
-    const shared = touched(draft, data.widgets).filter((key) => elsewhere(data, key).length > 0);
-    if (shared.length > 0) return setQuestion({ type: "everywhere", widgets: shared });
-    send();
   }
 
   const addSection = (container: string | null) => {
@@ -342,7 +327,16 @@ function Arranging({
     show(sections, key);
   };
 
-  const nameIn = (key: string) => nameOf(find(draft.sections, key)!.element, { data, draft });
+  const nameIn = (key: string) => nameOf(find(draft.sections, key)!.element, { data });
+  const backHere = `${arrangePath(screen.key, record)}?${RESUMED}=1`;
+  /** Goes to another page, which leads back to all that is here. */
+  const leaveFor = (to: string, target: string | null) => {
+    keep(tenant.id, screen.key, { draft, panel, example, tabs, target } satisfies Kept);
+    // For whoever comes back with the button of the browser.
+    history.replaceState(history.state, "", `${location.pathname}?${RESUMED}=1`);
+    unsaved.release();
+    unsaved.leave(path(to));
+  };
   const editor: Editor = {
     data,
     draft,
@@ -351,10 +345,7 @@ function Arranging({
     language,
     example: shownRecord?.name ?? null,
     panel,
-    setPanel: (next) => {
-      setTold(false);
-      setPanel(next);
-    },
+    setPanel,
     select,
     setDraft: change,
     move: (key, container, index) => {
@@ -373,19 +364,17 @@ function Arranging({
         setQuestion({ type: "remove", key });
       } else takeAway(key);
     },
-    toGuard: (to, key, place) => {
-      keep(tenant.id, screen.key, { draft, panel, example, tabs, target: { key, place } });
-      // For whoever comes back with the button of the browser.
-      history.replaceState(history.state, "", `${location.pathname}?${RESUMED}=1`);
-      unsaved.release();
-      unsaved.leave(path(to));
+    toGuard: leaveFor,
+    toNewWidget: (container, from) =>
+      leaveFor(newWidgetPath({ screen: screen.key, back: backHere, from }), container),
+    toWidget: (id) => {
+      const from = named(screen.names);
+      leaveFor(widgetPath(id, { screen: screen.key, back: backHere, from }), null);
     },
-    back: `${arrangePath(screen.key, record)}?${RESUMED}=1`,
+    back: backHere,
     errors: failure && failure.key === selected && selected !== null
       ? { [failure.field]: failure.text }
       : {},
-    told,
-    tell: () => setTold(true),
   };
 
   const general = failure && (failure.key === null || failure.key !== selected);
@@ -399,7 +388,7 @@ function Arranging({
             </p>
             <div className="row">
               <LinkButton to={back}>{t.common.cancel}</LinkButton>
-              <Button primary writes busy={save.isPending} onClick={submit}>
+              <Button primary writes busy={save.isPending} onClick={send}>
                 {t.common.save}
               </Button>
             </div>
@@ -418,11 +407,12 @@ function Arranging({
             </output>
             <div className="row apart">
               {screen.object !== null && (
-                <SeenWith
-                  current={shownRecord}
-                  first={examples.data ?? []}
+                <ExampleChoice
+                  label={t.arrange.seenWith}
+                  object={screen.object}
+                  record={shownRecord}
+                  first={examples}
                   onChange={setExample}
-                  onOther={() => setQuestion({ type: "example" })}
                 />
               )}
               <button
@@ -436,7 +426,7 @@ function Arranging({
             {screen.object !== null && (
               <div className="arrange-top">
                 <strong>{shownRecord?.name ?? named(screen.names)}</strong>
-                <span>{shownRecord || !examples.data ? t.arrange.fixed : t.arrange.noRecord}</span>
+                <span>{shownRecord || !examples ? t.arrange.fixed : t.arrange.noRecord}</span>
               </div>
             )}
             <WithSupplied object={screen.object ?? ""} record={shownRecord}>
@@ -466,7 +456,7 @@ function Arranging({
                 const { version } = data.layout;
                 if (version !== null) return reset.mutate(version, { onError: conflict });
                 // Nobody arranged it: only what is not saved goes.
-                change({ ...first, widgets: draft.widgets });
+                change(first);
                 show(first.sections, null);
                 setQuestion(null);
               }}
@@ -481,7 +471,7 @@ function Arranging({
         <Dialog title={t.arrange.changedBy(question.by)} onClose={() => setQuestion(null)}>
           <p>{t.arrange.changedHelp}</p>
           <div className="row">
-            <Button primary onClick={() => void again({})}>
+            <Button primary onClick={() => void again()}>
               {t.arrange.seeTheirs}
             </Button>
             <Button onClick={() => setQuestion(null)}>{t.arrange.stay}</Button>
@@ -497,45 +487,9 @@ function Arranging({
           onClose={() => setQuestion(null)}
         />
       )}
-      {question?.type === "everywhere" && (
-        <Everywhere
-          widgets={question.widgets.map((key) => ({
-            name: named(widgetOf(draft, data.widgets, key)!.labels),
-            screens: elsewhere(data, key),
-          }))}
-          onConfirm={send}
-          onClose={() => setQuestion(null)}
-        />
-      )}
-      {question?.type === "example" && (
-        <OtherRecord
-          object={screen.object}
-          onChoose={(id) => {
-            setExample(id);
-            setQuestion(null);
-          }}
-          onClose={() => setQuestion(null)}
-        />
-      )}
       {unsaved.dialog}
     </EditorContext>
   );
-}
-
-/** Where the server found something wrong, among what is on the screen. */
-function placeOf(
-  field: string,
-  keys: string[],
-  sections: Section[],
-  sent: Section[],
-): Pick<Failure, "key" | "field"> {
-  const widget = /^widgets\[(\d+)\]\.(?:widget\.)?(.*)$/.exec(field);
-  if (widget) {
-    const key = keys[Number(widget[1])];
-    const placed = placedIn(sections).find((one) => one.widget === key);
-    return { key: placed?.key ?? null, field: widget[2]! };
-  }
-  return elementAt(sent, field) ?? { key: null, field };
 }
 
 /** The settings of what is selected, or a step of what is added. */
@@ -543,7 +497,7 @@ function Panels() {
   const editor = useContext(EditorContext)!;
   const { panel, draft } = editor;
   if (panel.type === "form") return <FormGrid panel={panel} />;
-  if (panel.type === "data" || panel.type === "path") return <DataGrid panel={panel} />;
+  if (panel.type === "path") return <PathGrid key={panel.key} panel={panel} />;
   const found = find(draft.sections, panel.key);
   if (!found) return <ScreenGrid />;
   const { element } = found;
@@ -553,7 +507,7 @@ function Panels() {
     case "tab":
       return <TabGrid tab={element.tab} />;
     case "widget":
-      return <WidgetGrid placed={element.placed} found={found} />;
+      return <PlacedGrid placed={element.placed} found={found} />;
     case "supplied":
       return <SuppliedGrid supplied={element.supplied} found={found} />;
   }
@@ -572,74 +526,6 @@ function WithSupplied({
   const { id = "", name = "" } = record ?? {};
   const supplied = useSupplied({ object, id, name, frozen: true });
   return children(record ? supplied : {});
-}
-
-const OTHER = "other";
-
-function SeenWith({
-  current,
-  first,
-  onChange,
-  onOther,
-}: {
-  current: GuardRecord | null;
-  first: GuardRecord[];
-  onChange: (id: string) => void;
-  onOther: () => void;
-}) {
-  const records = [
-    ...(current && !first.some(({ id }) => id === current.id) ? [current] : []),
-    ...first,
-  ];
-  return (
-    <label className="arrange-with">
-      {t.arrange.seenWith}
-      <select
-        value={current?.id ?? ""}
-        onChange={({ target }) => (target.value === OTHER ? onOther() : onChange(target.value))}
-      >
-        {!current && <option value="">{t.objects.choose}</option>}
-        {records.map(({ id, name }) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-        <option value={OTHER}>{t.arrange.otherRecord}</option>
-      </select>
-    </label>
-  );
-}
-
-function OtherRecord({
-  object,
-  onChoose,
-  onClose,
-}: {
-  object: string | null;
-  onChoose: (id: string) => void;
-  onClose: () => void;
-}) {
-  const [search, setSearch] = useState("");
-  const found = useExamples(object, { search });
-  return (
-    <Dialog title={t.arrange.otherRecord} onClose={onClose}>
-      <SearchBox label={t.arrange.findRecord} value={search} onChange={setSearch} />
-      <ErrorNote error={found.error} />
-      {found.data?.length === 0 && <p className="muted">{t.arrange.noRecordMatch}</p>}
-      <ul className="stack tight arrange-records">
-        {found.data?.map(({ id, name }) => (
-          <li key={id}>
-            <button type="button" className="link" onClick={() => onChoose(id)}>
-              {name}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="row">
-        <Button onClick={onClose}>{t.common.cancel}</Button>
-      </div>
-    </Dialog>
-  );
 }
 
 function Removal({
@@ -667,34 +553,3 @@ function Removal({
     </Dialog>
   );
 }
-
-/** Some widgets are on other screens too, which will follow. */
-function Everywhere({
-  widgets,
-  onConfirm,
-  onClose,
-}: {
-  widgets: { name: string; screens: string[] }[];
-  onConfirm: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <Dialog
-      title={t.arrange.everywhere(enumeration(widgets.map(({ name }) => t.arrange.quoted(name))))}
-      onClose={onClose}
-    >
-      <ul className="stack tight">
-        {widgets.map(({ name, screens }) => (
-          <li key={name}>{t.arrange.alsoOn(name, enumeration(screens))}</li>
-        ))}
-      </ul>
-      <div className="row">
-        <Button primary onClick={onConfirm}>
-          {t.arrange.changeEverywhere}
-        </Button>
-        <Button onClick={onClose}>{t.common.cancel}</Button>
-      </div>
-    </Dialog>
-  );
-}
-

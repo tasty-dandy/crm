@@ -23,19 +23,6 @@
 .arrange-done:empty {
   display: none;
 }
-.arrange-with {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.arrange-with select {
-  width: auto;
-  min-width: 0;
-  max-width: 280px;
-  min-height: 40px;
-  padding: 6px 10px;
-}
 .arrange-top {
   display: flex;
   flex-wrap: wrap;
@@ -58,16 +45,11 @@
   border: 1.5px dashed var(--border);
   border-radius: 18px;
 }
-.arrange-frame.selected,
-.arrange-widget.selected > :last-child {
+.arrange-frame.selected {
   outline: 3px solid var(--blue);
-  outline-offset: 0;
 }
 .arrange-frame.selected {
   border-color: transparent;
-}
-.arrange-widget.selected > :last-child {
-  border-radius: 20px;
 }
 .arrange-frame,
 .arrange-widget {
@@ -220,114 +202,6 @@
   background: var(--blue);
   color: #fff;
 }
-.arrange-records {
-  max-height: 40vh;
-  overflow-y: auto;
-}
-
-/* In the grid. What is alone in its group takes all the width. */
-.pg-line:has(> .pg-value > .wide) {
-  display: block;
-}
-.pg-line:has(> .pg-value > .wide) > .pg-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.pg-line:has(> .pg-value > .wide) > .pg-value {
-  padding: 12px 14px;
-  border: 0;
-}
-.arrange-cards {
-  display: grid;
-  gap: 8px;
-}
-.arrange-cards.two {
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-}
-.arrange-cards label {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  cursor: pointer;
-}
-.arrange-cards input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  min-height: 0;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.arrange-cards label:hover {
-  background: var(--band);
-}
-.arrange-cards label:has(:checked) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-.arrange-cards label:has(:focus-visible) {
-  outline: 3px solid var(--accent);
-}
-.arrange-cards span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.arrange-cards small {
-  display: block;
-  color: var(--muted);
-}
-.arrange-several,
-.arrange-step {
-  display: grid;
-  gap: 6px;
-}
-.arrange-several ul {
-  display: grid;
-  gap: 4px;
-  list-style: none;
-}
-.arrange-several li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.arrange-order {
-  display: inline-flex;
-  flex: none;
-}
-.arrange-order button {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-.arrange-order button:hover {
-  background: var(--accent-soft);
-}
-.arrange-order button[aria-disabled] {
-  opacity: 0.35;
-  cursor: default;
-}
-.arrange-others {
-  flex-basis: 100%;
-}
 .objects.sideless .pg-footer .button {
   min-height: 38px;
   padding: 6px 14px;
@@ -335,6 +209,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+.arrange-elsewhere {
+  flex-basis: 100%;
+  text-align: left;
 }
 
 @media (max-width: 800px) {

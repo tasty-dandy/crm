@@ -68,9 +68,9 @@ struct WidgetView {
     tabs: BTreeMap<String, String>,
 }
 
-/// What the person may read on a screen: none without the permission.
-pub fn permission(catalogue: &Catalogue, screen: &ScreenType) -> Permission {
-    let record = screen.screen.object.map(|object| catalogue.record(object));
+/// What the person needs to see a type of record, when there is one.
+pub fn permission(catalogue: &Catalogue, central: Option<&str>) -> Permission {
+    let record = central.map(|object| catalogue.record(object));
     match record {
         Some(Ok(record)) => crm_guards::read(record),
         _ => Permission::Member,
@@ -87,7 +87,7 @@ pub async fn of(
     past: bool,
 ) -> Result<Page> {
     let catalogue = Catalogue::load(tx).await?;
-    ctx.require(permission(&catalogue, screen))?;
+    ctx.require(permission(&catalogue, screen.screen.object))?;
     let layout = layout::get(tx, screen).await?;
     let left_out = layout::left_out(screen, &layout);
     let mut sections = layout.sections;
@@ -102,7 +102,7 @@ pub async fn of(
         });
     }
     let widgets = layout::widgets_of(tx, &sections).await?;
-    let met = met(tx, ctx, &catalogue, screen, record, &sections).await?;
+    let met = met(tx, ctx, &catalogue, screen.screen.object, record, &sections).await?;
     let mut shown = Shown {
         ctx,
         screen,
@@ -118,7 +118,8 @@ pub async fn of(
     for one in placed {
         // One that means nothing any more says so by itself.
         let widget = &widgets[&one.widget];
-        let Ok(path) = check::path(&catalogue, components, screen, one, widget) else {
+        let Ok(path) = check::path(&catalogue, components, screen.screen.object, one, widget)
+        else {
             continue;
         };
         if !path.is_seen(ctx) {
@@ -171,11 +172,11 @@ async fn met(
     tx: &mut TenantTx,
     ctx: &Context,
     catalogue: &Catalogue,
-    screen: &ScreenType,
+    central: Option<&str>,
     record: Option<Uuid>,
     sections: &[Section],
 ) -> Result<HashSet<String>> {
-    let Some(object) = screen.screen.object else {
+    let Some(object) = central else {
         return Ok(HashSet::new());
     };
     let id = record.ok_or(Error::NotFound)?;
@@ -337,7 +338,7 @@ pub async fn data(
     record: Option<Uuid>,
 ) -> Result<data::Data> {
     let catalogue = Catalogue::load(tx).await?;
-    ctx.require(permission(&catalogue, screen))?;
+    ctx.require(permission(&catalogue, screen.screen.object))?;
     let sections = layout::get(tx, screen).await?.sections;
     let placed = layout::placed(&sections).into_iter();
     let placed = placed.into_iter().find(|placed| placed.key == key);
@@ -348,19 +349,20 @@ pub async fn data(
         ctx,
         components,
         catalogue: &catalogue,
-        screen,
+        central: screen.screen.object,
         record,
     };
     read(tx, asker, placed, widget).await
 }
 
 /// What a widget would show, before it is saved or placed: exactly what this
-/// person would see of it on the screen.
+/// person would see of it from the record. `central`: type of this record, `None` for a
+/// screen without any.
 pub async fn preview(
     tx: &mut TenantTx,
     ctx: &Context,
     components: &[Component],
-    screen: &ScreenType,
+    central: Option<&str>,
     draft: WidgetDraft,
     record: Option<Uuid>,
 ) -> Result<data::Data> {
@@ -372,7 +374,7 @@ pub async fn preview(
         path,
     } = draft;
     let catalogue = Catalogue::load(tx).await?;
-    ctx.require(permission(&catalogue, screen))?;
+    ctx.require(permission(&catalogue, central))?;
     let definition =
         store::check_definition(tx, components, &component, &object, definition).await?;
     let widget = Widget {
@@ -398,7 +400,7 @@ pub async fn preview(
         ctx,
         components,
         catalogue: &catalogue,
-        screen,
+        central,
         record,
     };
     read(tx, asker, &placed, &widget).await
@@ -409,7 +411,8 @@ struct Asker<'a> {
     ctx: &'a Context,
     components: &'a [Component],
     catalogue: &'a Catalogue,
-    screen: &'a ScreenType,
+    /// Type of the record that the widget starts from.
+    central: Option<&'a str>,
     record: Option<Uuid>,
 }
 
@@ -424,16 +427,16 @@ async fn read(
         ctx,
         components,
         catalogue,
-        screen,
+        central,
         record,
     } = asker;
-    let path = check::path(catalogue, components, screen, placed, widget)?;
+    let path = check::path(catalogue, components, central, placed, widget)?;
     for read in path.permissions() {
         ctx.require(read)?;
     }
     // Even when everything behind it is seen, an unknown record shows nothing.
-    if screen.screen.object.is_some() {
-        met(tx, ctx, catalogue, screen, record, &[]).await?;
+    if central.is_some() {
+        met(tx, ctx, catalogue, central, record, &[]).await?;
     }
     let asked = data::Asked {
         catalogue,
@@ -441,7 +444,7 @@ async fn read(
         component: check::find(components, &widget.component)?,
         widget,
         path: &path,
-        from: record.filter(|_| screen.screen.object.is_some()),
+        from: record.filter(|_| central.is_some()),
     };
     data::read(tx, &asked).await
 }
