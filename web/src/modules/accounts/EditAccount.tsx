@@ -1,12 +1,12 @@
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import { Select } from "../../ui/controls.tsx";
 import { EditRecord, type FormTools } from "../records/EditRecord.tsx";
+import { useMemberNames, useOwnerOptions } from "../records/owner.tsx";
 import { ownWords } from "./changes.ts";
 import { GroupLink } from "./GroupLink.tsx";
 import { useIndustries, useIndustryNames } from "./industries.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
 import { type AccountField, ACCOUNTS, statusOptions } from "./kind.ts";
-import { useMemberNames, useOwnerOptions } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
 
 export function EditAccount() {

@@ -1,4 +1,4 @@
-import { addProperty, expect, test } from "./company.ts";
+import { addProperty, expect, nameIt, nameList, test } from "./company.ts";
 
 test("the company opens languages, and everyone chooses theirs", async ({ page, company }) => {
   const admin = await company.admin();
@@ -18,29 +18,28 @@ test("the company opens languages, and everyone chooses theirs", async ({ page, 
   await page.getByRole("link", { name: "Objets" }).click();
   await page.getByRole("button", { name: "Types d'adresse, Liste de valeurs" }).click();
   await page.getByRole("button", { name: "Ajouter une valeur" }).click();
-  await page.getByLabel("Nom", { exact: true }).fill("Siège social");
-  await page.getByLabel("Anglais").fill("Head office");
+  await nameIt(page, "Siège social", "Head office");
+  // Asked once, with the first name.
+  await expect(page.getByLabel("Anglais", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(page.getByRole("button", { name: "Siège social" })).toBeVisible();
   await page.getByRole("button", { name: "Comptes, Objet" }).click();
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
-  await page.getByLabel("Nom", { exact: true }).fill("Effectif");
+  await nameIt(page, "Effectif", "Head count");
   await page.getByLabel("Type", { exact: true }).selectOption("Nombre");
   await page.getByRole("button", { name: "Créer le champ" }).click();
   await expect(page.getByText("Le champ « Effectif » est créé.")).toBeVisible();
   await page.getByRole("button", { name: "Comptes, Objet" }).click();
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
-  await page.getByLabel("Nom", { exact: true }).fill("Origine");
+  await nameIt(page, "Origine", "Source");
   await page.getByLabel("Type", { exact: true }).selectOption("Liste de valeurs");
   await page.getByLabel("Liste", { exact: true }).selectOption("＋ Nouvelle liste");
-  await page.getByLabel("Nom de la liste").fill("Origines du contact");
-  await page.getByLabel("Anglais", { exact: true }).fill("Source");
+  await nameList(page, "Origines du contact", "Contact sources");
   await page.getByRole("button", { name: "Créer le champ" }).click();
   await expect(page.getByText("Le champ et sa liste sont créés.")).toBeVisible();
   await page.getByRole("button", { name: "Ajouter une valeur" }).click();
   await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
-  await page.getByLabel("Nom", { exact: true }).fill("Salon");
-  await page.getByLabel("Anglais", { exact: true }).fill("Trade fair");
+  await nameIt(page, "Salon", "Trade fair");
   await page.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(page.getByText("« Salon » est ajoutée.")).toBeVisible();
 
@@ -49,11 +48,10 @@ test("the company opens languages, and everyone chooses theirs", async ({ page, 
   await expect(page.locator("html")).toHaveAttribute("lang", "en-GB");
   await expect(page.locator(".pg").getByRole("button", { name: "Trade fair" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Source List" })).toBeVisible();
-  // Not translated: in the language of the company.
-  await expect(page.getByRole("button", { name: "Effectif Number" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Head count Number" })).toBeVisible();
 
   await page.goto(`/${company.slug}/comptes/${id}/modifier`);
-  await page.getByLabel(/^Effectif/).fill("1,234.5");
+  await page.getByLabel(/^Head count/).fill("1,234.5");
   await page.getByLabel(/^Source/).selectOption("Trade fair");
   await page.getByRole("button", { name: "Save the record" }).click();
   await expect(page.getByText("1,234.5", { exact: true })).toBeVisible();
@@ -124,4 +122,18 @@ test.describe("with a browser in English", () => {
     await admin.open(page, "comptes");
     await expect(page.getByRole("heading", { name: "Comptes" })).toBeVisible();
   });
+});
+
+test("a company in English is asked for a single name", async ({ page, company }) => {
+  const admin = await company.admin();
+  await admin.api("PUT", "/tenant/cultures", { cultures: ["en-GB", "fr-FR"], culture: "en-GB" });
+  await admin.api("PUT", "/auth/culture", { tenant_id: company.id, culture: "en-GB" });
+  await admin.open(page, "objets");
+  await page.getByRole("button", { name: "Add a field" }).click();
+  await expect(page.getByRole("heading", { name: "New field", exact: true })).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill("Delivery hours");
+  await expect(page.getByText("delivery_hours", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Name in English")).toHaveCount(0);
+  await page.getByRole("button", { name: "Create the field" }).click();
+  await expect(page.getByRole("heading", { name: "Delivery hours", exact: true })).toBeVisible();
 });

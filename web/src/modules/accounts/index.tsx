@@ -17,7 +17,7 @@ export const accounts: ScreenModule = {
     { path: "comptes/:id", element: <AccountPage /> },
     { path: "comptes/:id/modifier", element: <EditAccount /> },
   ],
-  successor: { account: (count) => t.accounts.successor(count) },
+  successor: { account: (count) => t.accounts.list.count(count) },
   objects: {
     account: {
       icon: ACCOUNTS.icon,

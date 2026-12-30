@@ -19,6 +19,8 @@ export default {
   table: "Table",
   object: "Objet",
   part: "Table liée",
+  /** Object or linked table: what the CRM guarantees about a table. */
+  standard: "Standard",
   list: "Liste de valeurs",
   link: "Liaison",
   nativeField: "Champ du CRM",
@@ -81,7 +83,7 @@ export default {
   many: (several: string) => `Plusieurs ${several}`,
   /** At the ends of a link. */
   one: "1",
-  manyShort: "plusieurs",
+  manyShort: "n",
   removal: "Si on retire une valeur",
   whenUsed: "Utilisée",
   isArchived: "Elle est archivée",
@@ -125,7 +127,12 @@ export default {
   severalAnswers: "Plusieurs",
   answersHelp: "« Plusieurs » permet de choisir plusieurs valeurs.",
   listCreated: "Le champ et sa liste sont créés. Ajoutez maintenant ses valeurs.",
-  keyHelp: "Créée à partir du nom. Elle ne changera plus.",
+  /** Asked when something is created, when the company has another language. */
+  englishName: "Nom en anglais",
+  englishHelp: "Sert à créer la clé.",
+  englishListName: "Nom de la liste en anglais",
+  listKey: "Clé de la liste",
+  keyHelp: "Créée à partir du nom en anglais. Elle ne changera plus.",
   topHelp: "« Premier niveau » ne la met dans aucune autre.",
   atEnd: "À la fin",
   addInCopy: "Ajoutez la valeur dans un environnement de test, puis appliquez-la en production.",

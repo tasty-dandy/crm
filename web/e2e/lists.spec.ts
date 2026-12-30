@@ -1,4 +1,4 @@
-import { addProperty, expect, test } from "./company.ts";
+import { addProperty, expect, nameIt, nameList, test } from "./company.ts";
 
 test("a field, its new list and its values", async ({ page, company }) => {
   const admin = await company.admin();
@@ -8,59 +8,68 @@ test("a field, its new list and its values", async ({ page, company }) => {
   const grid = page.locator(".pg");
   const label = page.getByLabel("Nom", { exact: true });
   const list = page.getByLabel("Liste", { exact: true });
-  const listName = page.getByLabel("Nom de la liste");
+  const listName = page.getByLabel("Nom de la liste", { exact: true });
   const key = page.getByLabel("Clé", { exact: true });
   const create = page.getByRole("button", { name: "Créer le champ" });
 
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
   await expect(page.getByRole("heading", { name: "Nouveau champ" })).toBeVisible();
-  await label.fill("Origine du contact");
+  await nameIt(page, "Origine du contact", "Contact source");
+  await expect(grid.getByText("contact_source", { exact: true })).toBeVisible();
   await page.getByLabel("Type", { exact: true }).selectOption("Liste de valeurs");
   await create.click();
   await expect(grid.getByText("Choisissez une liste de valeurs.")).toBeVisible();
   await expect(list).toHaveAttribute("aria-invalid", "true");
   await expect(list.getByRole("option", { name: "Secteurs d'activité" })).toHaveCount(1);
   await list.selectOption("＋ Nouvelle liste");
-  await listName.fill("types d'adresse");
+  await nameList(page, "types d'adresse", "Address types");
+  await expect(grid.getByText("address_types", { exact: true })).toBeVisible();
   await create.click();
   await expect(grid.getByText("existe déjà : choisissez-la")).toBeVisible();
   await expect(listName).toHaveAttribute("aria-invalid", "true");
   await listName.fill("Origines du contact");
+  // The name in English is asked for, since the key comes from it.
+  const listEnglish = page.getByLabel("Nom de la liste en anglais", { exact: true });
+  await listEnglish.fill("");
+  await create.click();
+  await expect(listEnglish).toHaveAttribute("aria-invalid", "true");
+  await expect(grid.getByText("À remplir.")).toHaveCount(1);
+  await listEnglish.fill("Contact sources");
   await grid.getByRole("radio", { name: "Plusieurs" }).check();
   await create.click();
 
   // The list is there, empty, linked to the field.
   await expect(page.getByRole("heading", { name: "Origines du contact" })).toBeVisible();
   await expect(grid.getByText("Le champ et sa liste sont créés.")).toBeVisible();
-  await expect(grid.getByText("origines_du_contact", { exact: true })).toBeVisible();
+  await expect(grid.getByText("contact_sources", { exact: true })).toBeVisible();
   await expect(grid.getByText("Aucune valeur pour le moment.")).toBeVisible();
   await expect(diagram.getByRole("button", { name: "Origine du contact Liste" })).toBeVisible();
   await expect(
     diagram.getByRole("button", { name: "Comptes → Origines du contact" }),
   ).toBeVisible();
 
-  const add = async (name: string, as?: string) => {
+  const add = async (name: string, english: string, as?: string) => {
     await grid.getByRole("button", { name: "Ajouter une valeur" }).click();
     await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
-    await label.fill(name);
+    await nameIt(page, name, english);
     if (as) await key.fill(as);
     await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   };
-  await add("Salon");
+  await add("Salon", "Trade fair");
   await expect(grid.getByText("« Salon » est ajoutée.")).toBeVisible();
-  await add("Site web", "web");
+  await add("Site web", "Website", "web");
   await expect(grid.getByText("« Site web » est ajoutée.")).toBeVisible();
-  await add("salon");
-  await expect(key).toHaveValue("salon_2");
+  await add("salon", "Trade fair");
+  await expect(key).toHaveValue("trade_fair_2");
   await expect(grid.getByText("« Salon » existe déjà dans cette liste.")).toBeVisible();
   await expect(label).toHaveAttribute("aria-invalid", "true");
-  await label.fill("Appel");
-  await key.fill("salon");
+  await nameIt(page, "Appel", "Phone call");
+  await key.fill("trade_fair");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
-  await expect(grid.getByText("La clé « salon » est déjà prise.")).toBeVisible();
+  await expect(grid.getByText("La clé « trade_fair » est déjà prise.")).toBeVisible();
   await expect(key).toHaveAttribute("aria-invalid", "true");
   await key.fill("");
-  await expect(key).toHaveValue("appel");
+  await expect(key).toHaveValue("phone_call");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(grid.getByRole("button", { name: "Valeurs (3)" })).toBeVisible();
 
@@ -77,13 +86,13 @@ test("a field, its new list and its values", async ({ page, company }) => {
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
   await expect(page.getByText("Origine du contact : vide → Salon, Site web")).toBeVisible();
   const saved = () => admin.api<{ extended: unknown }>("GET", `/accounts/${id}`);
-  expect((await saved()).extended).toEqual({ origine_du_contact: ["salon", "web"] });
+  expect((await saved()).extended).toEqual({ contact_source: ["trade_fair", "web"] });
 
   // Renamed: the records follow, and keep the same key.
-  await page.goto(`/${company.slug}/objets/account/tables/origines_du_contact`);
+  await page.goto(`/${company.slug}/objets/account/tables/contact_sources`);
   await expect(grid.getByRole("listitem").first()).toContainText("1 compte");
   await grid.getByRole("button", { name: "Salon" }).click();
-  await expect(grid.getByText("salon", { exact: true })).toBeVisible();
+  await expect(grid.getByText("trade_fair", { exact: true })).toBeVisible();
   await label.fill("Salon professionnel");
   await grid.getByRole("button", { name: "Enregistrer" }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
@@ -101,11 +110,11 @@ test("a field, its new list and its values", async ({ page, company }) => {
   await expect(grid.getByText("1 fiche a plusieurs valeurs : corrigez-les d'abord.")).toBeVisible();
   await admin.api("PUT", `/accounts/${id}`, {
     version: 2,
-    account: { name: "Brasserie", status: "prospect", extended: { origine_du_contact: ["web"] } },
+    account: { name: "Brasserie", status: "prospect", extended: { contact_source: ["web"] } },
   });
   await grid.getByRole("button", { name: "Enregistrer" }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
-  expect((await saved()).extended).toEqual({ origine_du_contact: "web" });
+  expect((await saved()).extended).toEqual({ contact_source: "web" });
   await page.goto(`/${company.slug}/comptes/${id}/modifier`);
   // The archived one is not offered any more.
   await expect(page.getByLabel(/^Origine du contact/).getByRole("option")).toHaveCount(3);
@@ -159,13 +168,13 @@ test("whoever changes the fields changes their lists, and nobody else", async ({
   const grid = page.locator(".pg");
   await grid.getByRole("button", { name: "Ajouter une valeur" }).click();
   await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
-  await page.getByLabel("Nom", { exact: true }).fill("Salon");
+  await nameIt(page, "Salon");
   await expect(page.getByLabel("Fait partie de")).toHaveValue("top");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   await grid.getByRole("button", { name: "Salon" }).click();
   await grid.getByRole("button", { name: "Ajouter dans Salon" }).click();
   await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
-  await page.getByLabel("Nom", { exact: true }).fill("Paris");
+  await nameIt(page, "Paris");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(grid.getByRole("listitem").nth(1)).toHaveAttribute("aria-level", "2");
 });

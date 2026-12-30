@@ -18,12 +18,13 @@ mod module;
 mod outside;
 mod reason;
 mod secrets;
+mod standard;
 pub mod structure;
 pub mod text;
 mod upgrades;
 
-pub use assignment::Assignment;
-pub use auth::{Context, Permission, is_active_member};
+pub use assignment::{Assignment, IN_CHARGE, check_in_charge};
+pub use auth::{Context, Permission};
 pub use db::{Db, TenantTx};
 pub use environments::{
     CopiedTable, Correction, Held, Kept, Mask, Removal, SettingsState, SettingsTable,

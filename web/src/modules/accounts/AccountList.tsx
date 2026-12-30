@@ -1,22 +1,19 @@
 import { Link } from "react-router";
 import type { Account } from "../../api/types/Account.ts";
-import { useMembers } from "../../core/queries.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { moment } from "../../ui/format.ts";
-import { Avatar, colorOf, LetterTile } from "../../ui/tiles.tsx";
+import { colorOf, LetterTile } from "../../ui/tiles.tsx";
+import { Owner, OwnerFilter } from "../records/owner.tsx";
 import { RecordList } from "../records/RecordList.tsx";
 import { useIndustries, useIndustryNames } from "./industries.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
 import { ACCOUNTS, statusOptions } from "./kind.ts";
-import { useMemberNames } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
 
 export function AccountList() {
   const { path } = useTenant();
-  const members = useMembers();
   const industries = useIndustries();
   const industryName = useIndustryNames().short;
-  const memberName = useMemberNames();
   const { labels } = ACCOUNTS;
   return (
     <RecordList<Account>
@@ -36,18 +33,11 @@ export function AccountList() {
               </option>
             ))}
           </select>
-          <select
-            aria-label={labels.assigned_user_id}
+          <OwnerFilter
+            label={labels.assigned_user_id}
             value={value("responsable")}
-            onChange={(event) => set("responsable", event.target.value)}
-          >
-            <option value="">{t.accounts.allOwners}</option>
-            {members.data?.map((member) => (
-              <option key={member.id} value={member.id}>
-                {member.name}
-              </option>
-            ))}
-          </select>
+            onChange={(id) => set("responsable", id)}
+          />
           <select
             aria-label={labels.industry}
             value={value("secteur")}
@@ -68,9 +58,7 @@ export function AccountList() {
         labels.assigned_user_id,
         t.accounts.lastChange,
       ]}
-      row={(account) => {
-        const owner = account.assigned_user_id && memberName(account.assigned_user_id);
-        return (
+      row={(account) => (
           <>
             <th scope="row">
               <span className="identity">
@@ -87,19 +75,11 @@ export function AccountList() {
               <span className={`chip ${account.status}`}>{t.accounts.statuses[account.status]}</span>
             </td>
             <td>
-              {owner ? (
-                <span className="owner">
-                  <Avatar name={owner} />
-                  {owner}
-                </span>
-              ) : (
-                t.accounts.noOwner
-              )}
+              <Owner id={account.assigned_user_id} />
             </td>
             <td className="muted">{moment(account.updated_at)}</td>
           </>
-        );
-      }}
+      )}
       texts={t.accounts.list}
     />
   );

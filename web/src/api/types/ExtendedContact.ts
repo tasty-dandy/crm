@@ -6,6 +6,10 @@ import type { JsonValue } from "./serde_json/JsonValue";
  */
 export type ExtendedContact = { extended: { [key in string]: JsonValue }, id: string, first_name: string | null, last_name: string, 
 /**
+ * Member in charge of this contact.
+ */
+assigned_user_id: string | null, 
+/**
  * Incremented by each change, to detect concurrent edits.
  */
 version: number, created_at: string, updated_at: string, archived_at: string | null, };

@@ -15,6 +15,8 @@ const members: Texts["members"] = {
   removeTitle: (name) => `Withdraw access from ${name}?`,
   removeHelp: (name, tenant) =>
     `${name} will no longer be able to enter ${tenant}. Their name stays in the history, and you can give them access back.`,
+  /** « 2 comptes et 1 contact ». */
+  successor: (records) => `Who takes over ${records}?`,
   nobody: "No owner",
   nobodyHelp: "You can also leave them without an owner.",
 

@@ -25,7 +25,9 @@ pub struct Structure {
     pub tables: &'static [ObjectTable],
 }
 
-/// Where the values of an object live: its table, and its parts.
+/// Where the values of an object live: its table, and its parts. A table of
+/// records shown here follows the standard « Objet »; its parts follow the
+/// standard « Table liée ».
 #[derive(Debug)]
 pub struct ObjectTable {
     /// Name of its [`ObjectType`].
@@ -126,8 +128,11 @@ pub(crate) struct View {
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
 enum TableKind {
+    /// The standard of what exists on its own.
     Object,
+    /// The standard of what is always inside a record.
     Part,
+    /// Values, that follow no standard.
     List,
 }
 

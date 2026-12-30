@@ -59,6 +59,8 @@ test("an administrator looks after the members of the company", async ({
   const mine = { assigned_user_id: session.id };
   const { id } = await claire.account("Brasserie", mine);
   await claire.account("Scierie", mine);
+  const person = { contact: { last_name: "Diallo", ...mine } };
+  const contact = await claire.api("POST", "/contacts", person);
 
   // Another role applies at once.
   await page.reload();
@@ -72,7 +74,7 @@ test("an administrator looks after the members of the company", async ({
   await page.getByRole("button", { name: "Modifier Paul Renaud" }).click();
   await page.getByRole("button", { name: "Couper l'accès…" }).click();
   const dialog = page.getByRole("dialog", { name: "Couper l'accès de Paul Renaud ?" });
-  const successor = dialog.getByLabel("Ses 2 comptes seront suivis par");
+  const successor = dialog.getByLabel("Qui reprend 2 comptes et 1 contact ?");
   await expect(successor).toHaveValue(claire.id);
   await expect(successor.getByRole("option")).toHaveText(["Claire Morvan", "Sans responsable"]);
   await dialog.getByRole("button", { name: "Couper l'accès" }).click();
@@ -86,6 +88,11 @@ test("an administrator looks after the members of the company", async ({
   await expect(page.getByRole("heading", { name: "Brasserie" })).toBeVisible();
   await expect(page.getByText("Claire Morvan").first()).toBeVisible();
   await expect(page.getByText("Paul Renaud").first()).toBeVisible();
+
+  await page.goto(`/${company.slug}/contacts/${contact.id}`);
+  await expect(page.getByRole("heading", { name: "Diallo", exact: true })).toBeVisible();
+  // Once, although other records changed with it.
+  await expect(page.getByText("Responsable : Paul Renaud → Claire Morvan")).toHaveCount(1);
 
   // Back with the same role, but without the accounts.
   await page.goto(`/${company.slug}/reglages/membres`);

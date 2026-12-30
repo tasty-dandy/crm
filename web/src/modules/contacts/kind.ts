@@ -2,7 +2,9 @@ import { t } from "../../i18n/index.ts";
 import { columnNames } from "../../i18n/names.ts";
 import type { RecordKind } from "../records/kind.ts";
 
-const FIELDS = ["first_name", "last_name"] as const;
+/** Of someone, typed as text. */
+export const NAMES = ["first_name", "last_name"] as const;
+const FIELDS = [...NAMES, "assigned_user_id"] as const;
 export type ContactField = (typeof FIELDS)[number];
 
 export const CONTACTS: RecordKind<ContactField> = {

@@ -6,6 +6,7 @@ import { Avatar } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { useAccount } from "../accounts/queries.ts";
 import { readOf } from "../records/kind.ts";
+import { Owner, OwnerFilter } from "../records/owner.tsx";
 import { RecordList } from "../records/RecordList.tsx";
 import { CONTACTS, fullName } from "./kind.ts";
 import { CHANNELS } from "./channels.ts";
@@ -19,14 +20,24 @@ export function ContactList() {
   return (
     <RecordList<ContactSummary>
       kind={CONTACTS}
-      filters={{ compte: "account_id" }}
-      controls={({ value, set }) =>
-        value("compte") && <OfAccount id={value("compte")} onClear={() => set("compte", "")} />
-      }
+      filters={{ responsable: "assigned_user_id", compte: "account_id" }}
+      controls={({ value, set }) => (
+        <>
+          <OwnerFilter
+            label={CONTACTS.labels.assigned_user_id}
+            value={value("responsable")}
+            onChange={(id) => set("responsable", id)}
+          />
+          {value("compte") && (
+            <OfAccount id={value("compte")} onClear={() => set("compte", "")} />
+          )}
+        </>
+      )}
       columns={[
         t.contacts.contact,
         ...(withAccounts ? [tableName(ACCOUNTS.name)] : []),
         ...CHANNELS.map(({ name }) => columnNames("contacts", [name])[name]),
+        CONTACTS.labels.assigned_user_id,
       ]}
       row={(contact) => (
           <>
@@ -65,6 +76,9 @@ export function ContactList() {
                 </span>
               </td>
             ))}
+            <td>
+              <Owner id={contact.assigned_user_id} />
+            </td>
           </>
       )}
       texts={t.contacts.list}

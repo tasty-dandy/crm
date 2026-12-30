@@ -15,6 +15,8 @@ const members: Texts["members"] = {
   removeTitle: (name) => `${name} den Zugang entziehen?`,
   removeHelp: (name, tenant) =>
     `${name} kommt dann nicht mehr in ${tenant} hinein. Der Name bleibt im Verlauf, und Sie können den Zugang zurückgeben.`,
+  /** « 2 comptes et 1 contact ». */
+  successor: (records) => `Wer übernimmt ${records}?`,
   nobody: "Niemand verantwortlich",
   nobodyHelp: "Sie können auch niemanden als verantwortlich angeben.",
 

@@ -1,4 +1,4 @@
-import { expect, test } from "./company.ts";
+import { expect, nameIt, test } from "./company.ts";
 
 test("choosing the types of address of the company", async ({ page, company }) => {
   const admin = await company.admin();
@@ -13,11 +13,11 @@ test("choosing the types of address of the company", async ({ page, company }) =
   await expect(grid.getByRole("button", { name: "Adresses, Type" })).toBeVisible();
 
   await grid.getByRole("button", { name: "Ajouter une valeur" }).click();
-  await label.fill("facturation");
+  await nameIt(page, "facturation", "Billing");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(grid.getByText("« Facturation » existe déjà dans cette liste.")).toBeVisible();
   await expect(label).toHaveAttribute("aria-invalid", "true");
-  await label.fill("Siège social");
+  await nameIt(page, "Siège social", "Head office");
   await grid.getByLabel("Place").selectOption("En premier");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(grid.getByText("« Siège social » est ajoutée.")).toBeVisible();

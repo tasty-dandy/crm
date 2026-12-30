@@ -13,7 +13,7 @@ use crate::{
     Assignment, Context, CopiedTable, Correction, Db, Migration, Permission, Removal, SecretKey,
     SettingsState, SettingsTable, countries, environments, events,
     http::Json,
-    migrate,
+    migrate, standard,
     structure::{self, Structure},
 };
 
@@ -52,7 +52,9 @@ pub trait Module: Send + Sync {
         &[]
     }
 
-    /// How its objects are shown to those who add fields to them.
+    /// How its objects are shown to those who add fields to them. The place of
+    /// each table of records there tells the standard it follows: an object, or
+    /// a table linked to one.
     fn structure(&self) -> Option<Structure> {
         None
     }
@@ -179,6 +181,16 @@ pub enum RegistryError {
          call kernel.guard_settings, or kernel.guard_records"
     )]
     UnguardedTable { module: &'static str, table: String },
+    #[error(
+        "table {0} follows no standard: show it in structure(), as an object or as a part of one"
+    )]
+    NoStandard(String),
+    #[error("table {table} is {standard}, but lacks {lacks}")]
+    Substandard {
+        table: &'static str,
+        standard: &'static str,
+        lacks: String,
+    },
     #[error("nothing tells what the settings in {0} are: declare an object, or a part of one")]
     UntoldSettings(&'static str),
     #[error(
@@ -262,6 +274,9 @@ impl Registry {
             .iter()
             .filter_map(|m| Some((m.structure()?, m.objects())));
         let structure = structure::view(&told.collect::<Vec<_>>(), &catalogue)?;
+        for module in &modules {
+            standard::check(module.as_ref())?;
+        }
         let settings = Settings::new(modules.clone());
         if let Some(table) = settings.untold() {
             return Err(RegistryError::UntoldSettings(table));

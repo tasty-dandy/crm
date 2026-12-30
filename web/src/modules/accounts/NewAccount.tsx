@@ -20,10 +20,11 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { activeOnly, type DraftObject, valuesOf } from "../schemas/values.ts";
 import { propertiesOf } from "../records/kind.ts";
+import { useOwnerOptions } from "../records/owner.tsx";
 import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { ACCOUNTS, statusOptions } from "./kind.ts";
-import { useAccountChange, useOwnerOptions } from "./queries.ts";
+import { useAccountChange } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { tableName } from "../../i18n/names.ts";
@@ -104,7 +105,7 @@ function Form({ schemas }: { schemas: ExtendedSchema[] }) {
       />
       <Select
         label={labels.assigned_user_id}
-        help={t.accounts.youByDefault}
+        help={t.records.youByDefault}
         value={owner}
         onChange={setOwner}
         options={owners}

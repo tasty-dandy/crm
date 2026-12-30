@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use crm_kernel::{Error, Reason as Common, Result, TenantTx, countries, events, history};
+use crm_kernel::{
+    Error, Reason as Common, Result, TenantTx, check_in_charge, countries, events, history,
+};
 use serde_json::Map;
 use uuid::Uuid;
 
@@ -90,7 +92,7 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     let input = input.validated()?;
     let id = Uuid::now_v7();
     check_parent(tx, id, input.parent_id).await?;
-    check_assigned_user(tx, input.assigned_user_id, None).await?;
+    check_in_charge(tx, input.assigned_user_id, None).await?;
     if let Some(industry) = &input.industry {
         INDUSTRIES.check(tx, industry, None).await?;
     }
@@ -135,7 +137,7 @@ pub async fn update(
         return Err(conflict());
     }
     check_parent(tx, id, input.parent_id).await?;
-    check_assigned_user(tx, input.assigned_user_id, before.assigned_user_id).await?;
+    check_in_charge(tx, input.assigned_user_id, before.assigned_user_id).await?;
     if let Some(industry) = &input.industry {
         INDUSTRIES
             .check(tx, industry, before.industry.as_deref())
@@ -220,21 +222,6 @@ pub async fn get_at(
     let addresses = history::children_at(tx, "accounts.addresses", "account_id", id, at).await?;
     let extended = TABLE.read_at(tx, id, at).await?;
     Ok((ExtendedAccount { account, extended }, addresses))
-}
-
-/// Only an active member can be put in charge. Someone who left stays in
-/// charge of their accounts until these are given to someone else.
-async fn check_assigned_user(
-    tx: &mut TenantTx,
-    user_id: Option<Uuid>,
-    current: Option<Uuid>,
-) -> Result<()> {
-    match user_id {
-        Some(id) if user_id != current && !crm_kernel::is_active_member(tx, id).await? => {
-            Err(Error::invalid(crm_kernel::Reason::UnknownMember).on("assigned_user_id"))
-        }
-        _ => Ok(()),
-    }
 }
 
 /// The parent must exist and not be the account itself or one of its

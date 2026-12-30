@@ -4,7 +4,11 @@ import type { Labels } from "./Labels";
 /**
  * A list of values that the tenant makes. Empty at first.
  */
-export type ValueListInput = { labels: Labels, 
+export type ValueListInput = { 
+/**
+ * Made from its name by default.
+ */
+key?: string, labels: Labels, 
 /**
  * Its values can be parts of others.
  */

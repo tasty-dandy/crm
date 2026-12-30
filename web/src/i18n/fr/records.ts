@@ -9,6 +9,12 @@ export default {
   seeProperties: "Voir les propriétés",
   saveRecord: "Enregistrer la fiche",
 
+  /** The person in charge. */
+  noOwner: "Sans responsable",
+  accessClosed: (name: string) => `${name} (accès coupé)`,
+  allOwners: "Tous les responsables",
+  youByDefault: "Vous, par défaut.",
+
   clearFilters: "Effacer les filtres",
   pages: "Pages",
   page: (page: number, pages: number) => `Page ${page} sur ${pages}`,

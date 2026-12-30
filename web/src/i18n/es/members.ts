@@ -15,8 +15,10 @@ const members: Texts["members"] = {
   removeTitle: (name) => `¿Retirar el acceso a ${name}?`,
   removeHelp: (name, tenant) =>
     `${name} ya no podrá entrar en ${tenant}. Su nombre sigue en el historial, y usted podrá devolverle el acceso.`,
+  /** « 2 comptes et 1 contact ». */
+  successor: (records) => `¿Quién se encarga de ${records}?`,
   nobody: "Sin responsable",
-  nobodyHelp: "También puede dejarlas sin responsable.",
+  nobodyHelp: "También puede dejarlos sin responsable.",
 
   /** Those of the customer accounts too. */
   you: "Usted",

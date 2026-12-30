@@ -150,6 +150,18 @@ export async function addProperty(admin: Person, property: Json) {
   return admin.api("POST", `/schemas/${schema.id}/fields`, property);
 }
 
+/** In the grid of a new field or of a new value. */
+export async function nameIt(page: Page, name: string, english = name) {
+  await page.getByLabel("Nom", { exact: true }).fill(name);
+  await page.getByLabel("Nom en anglais", { exact: true }).fill(english);
+}
+
+/** The same for the new list of a new field. */
+export async function nameList(page: Page, name: string, english = name) {
+  await page.getByLabel("Nom de la liste", { exact: true }).fill(name);
+  await page.getByLabel("Nom de la liste en anglais", { exact: true }).fill(english);
+}
+
 export const test = base.extend<{ company: Company }>({
   company: async ({ request }, provide) => provide(new Company(request)),
   // No page may fail on its own, whatever the test looks at.

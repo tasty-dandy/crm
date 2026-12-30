@@ -1,5 +1,5 @@
 import type { Texts } from "../index.ts";
-import { number, plural } from "../words.ts";
+import { plural } from "../words.ts";
 
 const accounts: Texts["accounts"] = {
   statuses: { prospect: "Interessent", customer: "Kunde", inactive: "Inaktiv" },
@@ -27,18 +27,12 @@ const accounts: Texts["accounts"] = {
   },
   account: "Firma",
   allStatuses: "Alle Status",
-  allOwners: "Alle Verantwortlichen",
   allIndustries: "Alle Branchen",
   noIndustry: "Ohne Branche",
   lastChange: "Letzte Änderung",
-  noOwner: "Niemand verantwortlich",
-  successor: (count) =>
-    count === 1 ? "Die betreute Firma übernimmt" : `Die ${number(count)} betreuten Firmen übernimmt`,
-  accessClosed: (name) => `${name} (Zugang gesperrt)`,
 
   create: "Firma anlegen",
   toCreate: "Um eine Firma anzulegen",
-  youByDefault: "Standardmäßig Sie.",
   askedForEach: (tenant) => `Von ${tenant} für jede Firma verlangt.`,
   restLater: "Der Rest wird später im Eintrag ergänzt.",
 

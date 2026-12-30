@@ -692,12 +692,27 @@ pub async fn create(tx: &mut TenantTx, input: ListInput) -> Result<String> {
     let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("new_list.labels", language)?;
     check_list_labels(tx, &labels, None, "new_list.labels").await?;
+    if let Some(key) = &input.key {
+        if !is_key(key) {
+            return Err(Error::invalid(Reason::ValueKeyFormat).on("new_list.key"));
+        }
+        let taken: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM schemas.lists WHERE key = $1)")
+                .bind(key)
+                .fetch_one(tx.conn())
+                .await?;
+        if taken {
+            let key = key.clone();
+            return Err(Error::conflict(Reason::KeyTaken { key }).on("new_list.key"));
+        }
+    }
     let id = Uuid::now_v7();
     let key = sqlx::query_scalar(
         "INSERT INTO schemas.lists (id, key, labels, tree)
-         VALUES ($1, schemas.new_list_key($2), $3, $4) RETURNING key",
+         VALUES ($1, COALESCE($2, schemas.new_list_key($3)), $4, $5) RETURNING key",
     )
     .bind(id)
+    .bind(&input.key)
     .bind(labels.get(language))
     .bind(Jsonb(&labels))
     .bind(input.tree)

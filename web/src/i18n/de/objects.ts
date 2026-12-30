@@ -19,6 +19,8 @@ const objects: Texts["objects"] = {
   table: "Tabelle",
   object: "Objekt",
   part: "Verknüpfte Tabelle",
+  /** Object or linked table: what the CRM guarantees about a table. */
+  standard: "Standard",
   list: "Werteliste",
   link: "Verknüpfung",
   nativeField: "Feld des CRM",
@@ -81,7 +83,7 @@ const objects: Texts["objects"] = {
   many: (several) => `Mehrere ${several}`,
   /** At the ends of a link. */
   one: "1",
-  manyShort: "mehrere",
+  manyShort: "n",
   removal: "Wenn ein Wert entfernt wird",
   whenUsed: "Verwendet",
   isArchived: "Er wird archiviert",
@@ -127,7 +129,12 @@ const objects: Texts["objects"] = {
   severalAnswers: "Mehrere",
   answersHelp: "„Mehrere“ erlaubt die Auswahl mehrerer Werte.",
   listCreated: "Das Feld und seine Liste sind angelegt. Fügen Sie jetzt die Werte hinzu.",
-  keyHelp: "Aus dem Namen gebildet. Er ändert sich nicht mehr.",
+  /** Asked when something is created, when the company has another language. */
+  englishName: "Name auf Englisch",
+  englishHelp: "Daraus wird der Schlüssel gebildet.",
+  englishListName: "Name der Liste auf Englisch",
+  listKey: "Schlüssel der Liste",
+  keyHelp: "Aus dem englischen Namen gebildet. Er ändert sich nicht mehr.",
   topHelp: "„Erste Ebene“ ordnet ihn keinem anderen zu.",
   atEnd: "Am Ende",
   addInCopy: "Fügen Sie den Wert in einer Testumgebung hinzu und übernehmen Sie ihn dann in die Produktion.",

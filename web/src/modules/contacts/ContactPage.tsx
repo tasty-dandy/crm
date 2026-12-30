@@ -10,6 +10,7 @@ import { ACCOUNTS } from "../accounts/kind.ts";
 import { rowOf } from "../records/changes.ts";
 import { History } from "../records/History.tsx";
 import { propertiesOf, readOf } from "../records/kind.ts";
+import { OwnerCard, useMemberNames } from "../records/owner.tsx";
 import { recordQuery, useHistory } from "../records/queries.ts";
 import {
   RecordActions,
@@ -19,7 +20,7 @@ import {
   type RecordProps,
   useRecordState,
 } from "../records/RecordPage.tsx";
-import { describe } from "./changes.ts";
+import { describe, ownWords } from "./changes.ts";
 import { CONTACTS, fullName } from "./kind.ts";
 import { AddLink, EditLink, type LinkShown, RemoveLink } from "./LinkDialogs.tsx";
 import { Reaches, useNames } from "./Reach.tsx";
@@ -40,7 +41,8 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
   const { can } = useTenant();
   const state = useRecordState(CONTACTS, contact, at);
   const accountName = useAccountNames(contact);
-  const words = { schemas, fields: propertiesOf(CONTACTS, schemas) };
+  const own = ownWords({ member: useMemberNames() });
+  const words = { schemas, fields: propertiesOf(CONTACTS, schemas), own };
   const typeNames = useNames();
   return (
     <>
@@ -61,6 +63,7 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
             <Accounts contact={contact} frozen={state.frozen} locked={state.locked} />
           )}
           <RecordProperties kind={CONTACTS} record={contact} schemas={schemas} />
+          <OwnerCard label={CONTACTS.labels.assigned_user_id} id={contact.assigned_user_id} />
         </div>
         <div className="narrow">
           <History

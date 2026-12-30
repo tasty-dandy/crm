@@ -10,7 +10,6 @@ import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { ValueList } from "../../../api/types/ValueList.ts";
 import type { ValueListUpdate } from "../../../api/types/ValueListUpdate.ts";
 import { ENVIRONMENTS_PAGE } from "../../../core/environments.ts";
-import { languagesOf } from "../../../core/NameInputs.tsx";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
@@ -24,8 +23,11 @@ import {
   Deletion,
   errorsOf,
   Grid,
+  LABELS,
   nameProperties,
   nameValues,
+  newNameProperties,
+  newTranslations,
   OtherError,
   renamed,
   translations,
@@ -40,6 +42,7 @@ import {
   type Scope,
   tableOf,
 } from "./model.ts";
+import { keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { isOwn } from "./ownLists.ts";
 import { pathTo } from "./place.ts";
@@ -619,16 +622,16 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
   /** `null` until someone changes the one made from the name. */
   const [typedKey, setTypedKey] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
-  const name = draft.labels[languagesOf(tenant)[0]] ?? "";
   const taken = values.map((value) => value.key);
-  const key = typedKey ?? (name && valueKeyFor(name, taken));
+  const key = typedKey ?? keyOf(draft.labels, taken, valueKeyFor);
   const leaving = useUnsavedChanges(touched);
   const goTo = useArrivals(leaving.leave);
   const { object } = scope.main;
   const add = useValueChange(
     list,
     async (sent: Draft) => {
-      const input: ListValueInput = { ...updateOf(sent), ...(key && { key }) };
+      const labels = namesToSend(tenant, sent.labels, LABELS);
+      const input: ListValueInput = { ...updateOf({ ...sent, labels }), ...(key && { key }) };
       const all = await api<ListValueDetail[]>("POST", list, input);
       const id = all.find((one) => !values.some((known) => known.id === one.id))?.id;
       const siblings = activeChildrenOf(values, sent.parent);
@@ -647,7 +650,7 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
     },
   );
   const properties = [
-    ...nameProperties(tenant, locked),
+    ...newNameProperties(tenant, locked),
     {
       key: "key",
       label: t.objects.key,
@@ -665,7 +668,7 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
         kind={ownName(table.names)}
         title={t.objects.newValue}
         lock={lock}
-        groups={[{ key: "general", label: t.objects.general }, ...translations(tenant)]}
+        groups={[{ key: "general", label: t.objects.general }, ...newTranslations(tenant)]}
         properties={properties}
         values={{ ...draftValues(draft), key }}
         onChange={(property, entered) => {

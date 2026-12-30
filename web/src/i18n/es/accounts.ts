@@ -1,5 +1,5 @@
 import type { Texts } from "../index.ts";
-import { number, plural } from "../words.ts";
+import { plural } from "../words.ts";
 
 const accounts: Texts["accounts"] = {
   statuses: { prospect: "Cliente potencial", customer: "Cliente", inactive: "Inactivo" },
@@ -27,18 +27,12 @@ const accounts: Texts["accounts"] = {
   },
   account: "Cuenta",
   allStatuses: "Todos los estados",
-  allOwners: "Todos los responsables",
   allIndustries: "Todos los sectores",
   noIndustry: "Sin sector",
   lastChange: "Última modificación",
-  noOwner: "Sin responsable",
-  successor: (count) =>
-    count === 1 ? "Su cuenta pasará a" : `Sus ${number(count)} cuentas pasarán a`,
-  accessClosed: (name) => `${name} (acceso cerrado)`,
 
   create: "Crear la cuenta",
   toCreate: "Para crear una cuenta",
-  youByDefault: "Usted, por defecto.",
   askedForEach: (tenant) => `${tenant} lo pide para cada cuenta.`,
   restLater: "El resto se completa después, desde la ficha.",
 

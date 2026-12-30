@@ -24,7 +24,8 @@ pub struct Event {
     pub origin: Option<String>,
     pub origin_name: Option<String>,
     pub kind: String,
-    /// Rows changed by the same operation, in order.
+    /// What the same operation changed in the record: its row and those of its
+    /// parts, in order.
     #[sqlx(skip)]
     pub changes: Vec<Change>,
 }
@@ -74,9 +75,29 @@ pub async fn history(
             .push(change);
     }
     for event in &mut events {
-        event.changes = by_operation.remove(&event.operation_id).unwrap_or_default();
+        let changes = by_operation.remove(&event.operation_id).unwrap_or_default();
+        event.changes = about(entity_id, changes);
     }
     Ok(events)
+}
+
+/// Those of a record. One operation may change many of them, of other types
+/// too, such as when all those of someone get another person in charge: whoever
+/// reads one of them may not be allowed to see the others.
+fn about(record: Uuid, changes: Vec<Change>) -> Vec<Change> {
+    let own = changes.iter().find(|change| change.row_id == record);
+    let table = own.map(|change| change.table_name.clone());
+    let id = Value::String(record.to_string());
+    let is_part = |change: &Change| {
+        let rows = [&change.before, &change.after];
+        let mut rows = rows.into_iter().flatten().filter_map(Value::as_object);
+        // Another record of the same table may name it too.
+        Some(&change.table_name) != table.as_ref() && rows.any(|row| row.values().any(|v| *v == id))
+    };
+    changes
+        .into_iter()
+        .filter(|change| change.row_id == record || is_part(change))
+        .collect()
 }
 
 /// Rows changed by some operations, in order.

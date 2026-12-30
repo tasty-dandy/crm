@@ -382,6 +382,29 @@ async fn a_former_version_still_makes_copies(pool: PgPool) {
 
 const ORIGIN_LIST: &str = "/schemas/lists/origines";
 
+/// Its key can be told, such as one made from its name in another language.
+#[sqlx::test(migrations = false)]
+async fn a_new_list_has_the_key_asked_for(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let ada = client(&db, &app, "One").await;
+    let fields = format!("/schemas/{}/fields", schema(&ada).await.as_str().unwrap());
+    let field = |key: &str, list_key: &str| {
+        json!({ "key": key, "labels": { "fr": key }, "type": "list",
+                "new_list": { "key": list_key, "labels": { "fr": format!("Liste {key}") } } })
+    };
+    let made = ada.ok("POST", &fields, field("loss", "loss_reasons")).await;
+    assert_eq!(made["list"], "loss_reasons");
+    for (key, expected) in [
+        ("loss_reasons", (409, "new_list.key", "key_taken")),
+        ("Loss", (422, "new_list.key", "value_key_format")),
+        ("accounts.mine", (422, "new_list.key", "value_key_format")),
+    ] {
+        let answer = ada.send("POST", &fields, field("other", key)).await;
+        assert_eq!(why(&answer), expected);
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_list_gets_another_name(pool: PgPool) {
     let db = db(&pool).await;

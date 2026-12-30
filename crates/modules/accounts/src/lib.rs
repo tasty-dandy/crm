@@ -18,7 +18,8 @@ use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::structure::Structure;
 use crm_kernel::{
-    Assignment, CopiedTable, Db, Held, Mask, Migration, Module, Permission, Removal, SettingsState,
+    Assignment, CopiedTable, Db, Held, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
+    SettingsState,
 };
 use crm_schemas::{Table, ValueList, value_events};
 
@@ -80,16 +81,7 @@ pub const TABLE: Table = Table {
                 it: "Stato",
             },
         },
-        Column {
-            key: "assigned_user_id",
-            names: Names {
-                fr: "Responsable",
-                en: "Owner",
-                es: "Responsable",
-                de: "Verantwortlich",
-                it: "Responsabile",
-            },
-        },
+        IN_CHARGE,
         Column {
             key: "industry",
             names: Names {
@@ -222,7 +214,7 @@ impl Module for Accounts {
         &[Assignment {
             object: "account",
             table: TABLE.name,
-            column: "assigned_user_id",
+            column: IN_CHARGE.key,
             changed: objects::ACCOUNT_UPDATED,
         }]
     }
@@ -260,7 +252,7 @@ impl Module for Accounts {
         let mut tables = vec![
             CopiedTable::new("accounts.accounts")
                 .only(format!("accounts.accounts.id IN ({COPIED})"))
-                .mask(Mask::Empty("assigned_user_id".to_owned())),
+                .mask(Mask::Empty(IN_CHARGE.key.to_owned())),
             CopiedTable::new("accounts.addresses"),
         ];
         let inner = TABLE.inner_tables(settings).into_iter();

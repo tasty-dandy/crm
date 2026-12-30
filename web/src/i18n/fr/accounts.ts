@@ -1,4 +1,4 @@
-import { number, plural } from "../words.ts";
+import { plural } from "../words.ts";
 
 export default {
   statuses: { prospect: "Prospect", customer: "Client", inactive: "Inactif" },
@@ -26,18 +26,12 @@ export default {
   },
   account: "Compte",
   allStatuses: "Tous les statuts",
-  allOwners: "Tous les responsables",
   allIndustries: "Tous les secteurs",
   noIndustry: "Sans secteur",
   lastChange: "Dernière modification",
-  noOwner: "Sans responsable",
-  successor: (count: number) =>
-    count === 1 ? "Son compte sera suivi par" : `Ses ${number(count)} comptes seront suivis par`,
-  accessClosed: (name: string) => `${name} (accès coupé)`,
 
   create: "Créer le compte",
   toCreate: "Pour créer un compte",
-  youByDefault: "Vous, par défaut.",
   askedForEach: (tenant: string) => `Demandé par ${tenant} pour chaque compte.`,
   restLater: "Le reste se complète ensuite, depuis la fiche.",
 

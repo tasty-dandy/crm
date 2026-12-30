@@ -1,4 +1,4 @@
-import { addProperty, expect, test } from "./company.ts";
+import { addProperty, expect, nameIt, test } from "./company.ts";
 
 test("adding fields, and filling them", async ({ page, company }) => {
   const admin = await company.admin();
@@ -15,7 +15,11 @@ test("adding fields, and filling them", async ({ page, company }) => {
   await expect(table).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
   await label.fill("Effectif");
-  await expect(page.getByText("effectif", { exact: true })).toBeVisible();
+  await create.click();
+  const english = page.getByLabel("Nom en anglais", { exact: true });
+  await expect(english).toHaveAttribute("aria-invalid", "true");
+  await english.fill("Head count");
+  await expect(page.getByText("head_count", { exact: true })).toBeVisible();
   await type.selectOption("Nombre");
   await create.click();
   await expect(page.getByText("Le champ « Effectif » est créé.")).toBeVisible();
@@ -27,7 +31,7 @@ test("adding fields, and filling them", async ({ page, company }) => {
 
   await table.click();
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
-  await label.fill("Origine");
+  await nameIt(page, "Origine", "Origin");
   await type.selectOption("Date");
   // Placed before the other one.
   await page.getByLabel("Place").selectOption("En premier");
@@ -43,11 +47,11 @@ test("adding fields, and filling them", async ({ page, company }) => {
   // Neither a field of the table itself, nor twice the same.
   await table.click();
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
-  await label.fill("statut");
+  await nameIt(page, "statut", "Status");
   await create.click();
   await expect(page.getByText("Le champ « Statut » existe déjà dans la table Comptes")).toBeVisible();
   await expect(label).toHaveValue("statut");
-  await label.fill("effectif");
+  await nameIt(page, "effectif", "Head count");
   await create.click();
   await expect(page.getByText("La propriété « Effectif » existe déjà")).toBeVisible();
   // Nothing typed is lost without a word.
@@ -91,9 +95,8 @@ test("a group of fields repeated in a record", async ({ page, company }) => {
   const admin = await company.admin();
   const { id } = await admin.account("Brasserie");
   await admin.open(page, "objets");
-  const label = page.getByLabel("Nom", { exact: true });
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
-  await label.fill("Sites");
+  await nameIt(page, "Sites");
   await page.getByLabel("Type", { exact: true }).selectOption("Groupe de champs");
   await page.getByLabel("Plusieurs").selectOption("Oui");
   await page.getByRole("button", { name: "Créer le champ" }).click();
@@ -103,7 +106,7 @@ test("a group of fields repeated in a record", async ({ page, company }) => {
   await page.getByRole("button", { name: "Ajouter un champ" }).click();
   // The grid of the group has a name too, and stays for an instant.
   await expect(page.getByRole("heading", { name: "Nouveau champ" })).toBeVisible();
-  await label.fill("Nom");
+  await nameIt(page, "Nom", "Name");
   await page.getByRole("button", { name: "Créer le champ" }).click();
   await expect(page.getByText("Le champ « Nom » est créé.")).toBeVisible();
   // Its group stays shown in the diagram, and is one click away.

@@ -25,6 +25,7 @@ pub const STRUCTURE: Structure = Structure {
             fields: &[
                 Shown::text("first_name"),
                 Shown::text("last_name").required(),
+                Shown::link("assigned_user_id"),
             ],
             values: None,
             parts: &[
