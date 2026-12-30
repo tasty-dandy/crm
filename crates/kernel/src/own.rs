@@ -46,8 +46,48 @@ impl OwnObject {
         ScreenType {
             screen: &self.screen,
             supplied: self.supplied.iter().collect(),
+            page: None,
         }
     }
+}
+
+/// A page that a tenant makes in one of its modules. It starts from no record.
+/// Told for as long as the program runs, like the objects.
+#[derive(Debug)]
+pub struct OwnPage {
+    /// Key of its module.
+    pub module: &'static str,
+    pub screen: Screen,
+    /// To open it. It lets see nothing else: each widget on it needs its own.
+    pub read: Permission,
+}
+
+impl OwnPage {
+    fn screen(&'static self) -> ScreenType {
+        ScreenType {
+            screen: &self.screen,
+            supplied: Vec::new(),
+            page: Some(self),
+        }
+    }
+}
+
+/// Every screen of the tenant: the pages of its objects, then those it made.
+pub(crate) async fn screens(tx: &mut TenantTx) -> Result<Vec<ScreenType>> {
+    let objects = all(tx).await?.into_iter().map(OwnObject::screen);
+    let mut screens: Vec<_> = objects.collect();
+    screens.extend(pages(tx).await?.into_iter().map(OwnPage::screen));
+    Ok(screens)
+}
+
+/// The pages of the tenant, as they are now.
+pub(crate) async fn pages(tx: &mut TenantTx) -> Result<Vec<&'static OwnPage>> {
+    let settings = tx.settings();
+    let mut own = Vec::new();
+    for module in settings.modules() {
+        own.extend(module.own_pages(tx).await?);
+    }
+    Ok(own)
 }
 
 /// Those of the tenant, as they are now.

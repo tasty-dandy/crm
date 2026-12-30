@@ -27,11 +27,12 @@ import {
 } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
+import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { ownTableName } from "../keys.ts";
 import { useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
-import { ItsObjects, Layout, objectsOf, Side } from "./Layout.tsx";
+import { ItsObjects, Layout, Side } from "./Layout.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
 import { ModulePage, NewModulePage } from "./ModulePages.tsx";
 import { NewNormGrid, NormGrid } from "./NormGrid.tsx";
@@ -48,6 +49,7 @@ import {
   scopeOf,
   selectionOf,
   tableOf,
+  objectsOf,
 } from "./model.ts";
 import { isOwn } from "./ownLists.ts";
 import { ObjectGrid } from "./ObjectGrid.tsx";
@@ -289,6 +291,7 @@ export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
           current={place && !list && !norm && !newNorm ? main.object : null}
         />
         <ItsWidgets structure={structure} module={main.block} />
+        {ownModule !== null && <ItsPages module={ownModule} />}
         <nav aria-label={`${t.guards.title}, ${t.presets.title}`} className="objects-lists">
           <ul>
             <li>

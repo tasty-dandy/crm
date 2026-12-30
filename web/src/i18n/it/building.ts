@@ -5,7 +5,7 @@ import { number } from "../words.ts";
 const building: Texts["building"] = {
   itsWidgets: "I suoi widget",
   none: "Nessun widget.",
-  noneHelp: "Ne crei uno, poi lo metta su una scheda.",
+  noneHelp: "Ne crei uno, poi lo metta su una scheda o su una pagina.",
   create: "Nuovo widget",
   toEdit: "Per creare widget",
   intro:
@@ -33,7 +33,6 @@ const building: Texts["building"] = {
   changedBy: (name) => `${name ?? "Qualcuno"} ha appena cambiato questo widget`,
   placedOn: "Queste schede lo mostrano:",
   removeFirst: "Lo tolga prima da queste schede.",
-  add: "Aggiungere alla scheda",
   added: (name, section) => `«${name}» è stato aggiunto in «${section}».`,
   change: "Cambiare ciò che mostra, in «Moduli»",
 };

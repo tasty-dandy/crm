@@ -35,8 +35,8 @@ import { useFocusOnRefusal } from "../records/Refusal.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { readNumber, typedNumber } from "../schemas/numbers.ts";
 import { Deletion } from "../schemas/objects/Grid.tsx";
-import { Layout, objectsOf } from "../schemas/objects/Layout.tsx";
-import { scopeOf } from "../schemas/objects/model.ts";
+import { Layout } from "../schemas/objects/Layout.tsx";
+import { scopeOf, objectsOf } from "../schemas/objects/model.ts";
 import { Choices, useData } from "../schemas/objects/ObjectsPage.tsx";
 import { type DraftObject, draftsOf, valuesOf } from "../schemas/values.ts";
 import {

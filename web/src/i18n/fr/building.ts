@@ -4,7 +4,7 @@ import { number } from "../words.ts";
 export default {
   itsWidgets: "Ses widgets",
   none: "Aucun widget.",
-  noneHelp: "Créez-en un, puis placez-le sur une fiche.",
+  noneHelp: "Créez-en un, puis placez-le sur une fiche ou sur une page.",
   create: "Nouveau widget",
   toEdit: "Pour construire des widgets",
   intro:
@@ -33,7 +33,6 @@ export default {
   changedBy: (name: string | null) => `${name ?? "Quelqu'un"} vient de changer ce widget`,
   placedOn: "Ces fiches le montrent :",
   removeFirst: "Retirez-le d'abord de ces fiches.",
-  add: "Ajouter à la fiche",
   added: (name: string, section: string) => `« ${name} » est ajouté dans « ${section} ».`,
   change: "Changer ce qu'il montre, dans « Modules »",
 };

@@ -1,7 +1,10 @@
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { useLocation, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../../api/error.ts";
 import type { GuardRecord } from "../../../api/types/GuardRecord.ts";
+import type { OwnPage } from "../../../api/types/OwnPage.ts";
+import type { OwnPageUpdate } from "../../../api/types/OwnPageUpdate.ts";
+import type { ScreenLayoutInput } from "../../../api/types/ScreenLayoutInput.ts";
 import type { Section } from "../../../api/types/Section.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { Modules, useSupplied } from "../../../core/module.ts";
@@ -24,7 +27,8 @@ import {
 } from "../../../ui/controls.tsx";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { Layout } from "../../schemas/objects/Layout.tsx";
-import { arrangePath } from "../address.ts";
+import { pathToModule } from "../../schemas/objects/place.ts";
+import { arrangePath, pageAt } from "../address.ts";
 import { ExampleChoice, useExample } from "../Examples.tsx";
 import { type Made, newWidgetPath, widgetPath } from "../roundTrip.ts";
 import { forget, keep, kept, RESUMED } from "../stash.ts";
@@ -37,13 +41,12 @@ import {
   isChanged,
   withGuard,
 } from "./draft.ts";
-import { type Editor, EditorContext, type Panel } from "./editor.ts";
+import { type Editor, EditorContext, type Panel, textsOf } from "./editor.ts";
 import { namesInside, ScreenGrid, SectionGrid, SuppliedGrid, TabGrid } from "./grids.tsx";
 import {
   type Arrangement,
   layoutPath,
   useArrangement,
-  useSaveScreen,
   useWidgetChange,
 } from "./queries.ts";
 import {
@@ -57,6 +60,8 @@ import {
   remove,
   suppliedIn,
 } from "./sections.ts";
+import { isPageChanged, type PageDraft, pageDraftOf } from "./pageDraft.ts";
+import { PageGrid } from "./PageGrid.tsx";
 import { PlacedGrid } from "./PlacedGrid.tsx";
 import "../settings.css";
 import "./arrange.css";
@@ -64,7 +69,7 @@ import "./arrange.css";
 /** Arranges a screen, whatever it shows. The record of the address is only an example. */
 export function ArrangePage() {
   const { screen = "", record = null } = useParams();
-  const { tenant, can } = useTenant();
+  const { tenant, path, can } = useTenant();
   usePageTitle(t.arrange.customize);
   const reading = useArrangement(screen);
   // Someone else's version replaces what was there.
@@ -86,6 +91,10 @@ export function ArrangePage() {
         <h1>{t.arrange.unknown}</h1>
       </div>
     );
+  }
+  // One that the tenant made is composed in its module.
+  if (reading.data?.screen.module) {
+    return <Navigate to={path(arrangePath(screen, null))} replace />;
   }
   if (!reading.data || !reading.fresh) {
     if (!reading.error) return <Loading />;
@@ -118,8 +127,17 @@ interface Kept {
   /** Record that the screen was seen with. */
   example: string | null;
   tabs: Record<string, string>;
+  page: PageDraft | null;
   /** Element that gets the guard, or section that gets the widget. */
   target: string | null;
+}
+
+export interface Own {
+  page: OwnPage;
+  /** Name of its module. */
+  module: string;
+  /** What else can be opened in this module. */
+  side: ReactNode;
 }
 
 interface Failure {
@@ -128,19 +146,22 @@ interface Failure {
   text: string;
 }
 
-function Arranging({
+export function Arranging({
   data,
   record,
   justDone,
   again,
+  own,
 }: {
   data: Arrangement;
   record: string | null;
   /** Starts again from what is saved now. */
   again: (done?: string) => Promise<void>;
   justDone: string | null;
+  /** When it is a page that the tenant made. */
+  own?: Own;
 }) {
-  const { tenant, path } = useTenant();
+  const { tenant, path, can } = useTenant();
   const modules = useContext(Modules);
   const { screen } = data;
   const [params] = useSearchParams();
@@ -165,6 +186,10 @@ function Arranging({
       ? withGuard(resumed.draft, resumed.target, returned.guard)
       : resumed.draft;
   });
+  const texts = textsOf(data);
+  const [page, setPage] = useState<PageDraft | null>(
+    () => resumed?.page ?? (own ? pageDraftOf(own.page) : null),
+  );
   const [panel, setPanel] = useState<Panel>(() =>
     added
       ? { type: "element", key: added.key }
@@ -194,10 +219,15 @@ function Arranging({
   const recordId = screen.object === null ? null : (shownRecord?.id ?? example);
 
   const look = modules.map(({ objects }) => objects?.[screen.object ?? ""]).find(Boolean);
-  const back = path((record !== null && look?.path?.(record)) || look?.list || "");
-  const changed = isChanged(draft, first);
+  const back = path(
+    own
+      ? pathToModule(own.page.module)
+      : (record !== null && look?.path?.(record)) || look?.list || "",
+  );
+  const changed =
+    isChanged(draft, first) || (own !== undefined && page !== null && isPageChanged(page, own.page));
   const unsaved = useUnsavedChanges(changed, {
-    loses: t.arrange.leavingLoses,
+    loses: texts.leavingLoses,
     stay: t.arrange.keepArranging,
     leave: t.arrange.leave,
   });
@@ -222,9 +252,16 @@ function Arranging({
   };
   const change = (next: Draft) => {
     setDraft(next);
+    touched();
+  };
+  const touched = () => {
     setFailure(null);
     setDone(null);
     if (save.error) save.reset();
+  };
+  const changePage = (next: PageDraft) => {
+    setPage(next);
+    touched();
   };
   const arranged = (sections: Section[]) => change({ ...draft, sections });
 
@@ -236,7 +273,7 @@ function Arranging({
     setAnnounced(
       around
         ? t.arrange.moved(name, found.index + 1, found.count, nameOf(around.element, { data }))
-        : t.arrange.movedOnScreen(name, found.index + 1, found.count),
+        : texts.movedOnScreen(name, found.index + 1, found.count),
     );
   };
   const relocate = (sections: Section[] | null, key: string) => {
@@ -276,13 +313,22 @@ function Arranging({
     show(next, found.within);
   }
 
-  const save = useSaveScreen(screen.key, {
-    onSaved: () => {
-      forget(tenant.id, screen.key);
-      unsaved.release();
+  const save = useWidgetChange(
+    (api, layout: ScreenLayoutInput) => {
+      if (!own || !page) return api("PUT", layoutPath(screen.key), layout);
+      const { module, key, version } = own.page;
+      const input: OwnPageUpdate = { ...page, version, layout };
+      return api("PUT", `/widgets/pages/${module}/${key}`, input);
     },
-    onDone: () => unsaved.leave(back),
-  });
+    {
+      onSaved: () => {
+        forget(tenant.id, screen.key);
+        if (!own) unsaved.release();
+      },
+      // A page has no record to go back to.
+      onDone: () => (own ? void again(t.objects.saved) : unsaved.leave(back)),
+    },
+  );
   const reset = useWidgetChange<string>(
     (api, version) => {
       const query = new URLSearchParams({ version }).toString();
@@ -304,10 +350,10 @@ function Arranging({
     save.mutate(input, {
       onError: (error) => {
         if (!(error instanceof ApiError) || conflict(error)) return;
-        const field = error.field ?? "";
+        const field = (error.field ?? "").replace(/^layout\./, "");
         const place = elementAt(input.sections, field) ?? { key: null, field };
         setFailure({ ...place, text: messageOf(error) });
-        if (place.key !== null) show(draft.sections, place.key);
+        if (place.key !== null || own) show(draft.sections, place.key);
       },
     });
   }
@@ -331,7 +377,7 @@ function Arranging({
   const backHere = `${arrangePath(screen.key, record)}?${RESUMED}=1`;
   /** Goes to another page, which leads back to all that is here. */
   const leaveFor = (to: string, target: string | null) => {
-    keep(tenant.id, screen.key, { draft, panel, example, tabs, target } satisfies Kept);
+    keep(tenant.id, screen.key, { draft, panel, example, tabs, page, target } satisfies Kept);
     // For whoever comes back with the button of the browser.
     history.replaceState(history.state, "", `${location.pathname}?${RESUMED}=1`);
     unsaved.release();
@@ -372,19 +418,32 @@ function Arranging({
       leaveFor(widgetPath(id, { screen: screen.key, back: backHere, from }), null);
     },
     back: backHere,
-    errors: failure && failure.key === selected && selected !== null
+    page: own && page ? { page: own.page, draft: page, setDraft: changePage } : null,
+    errors: failure && failure.key === selected && (selected !== null || own)
       ? { [failure.field]: failure.text }
       : {},
   };
 
-  const general = failure && (failure.key === null || failure.key !== selected);
+  // Those of a page are told in its grid.
+  const general = failure && (failure.key !== selected || (failure.key === null && !own));
   return (
     <EditorContext value={editor}>
-      <Layout path={about} grid={() => <Panels />}>
+      <Layout
+        {...(own && { side: own.side })}
+        path={about}
+        grid={() => <Panels own={own} leaving={unsaved} />}
+      >
         <div className="arrange">
           <div className="arrange-bar">
             <p>
-              <strong>{t.arrange.arranging(named(screen.names))}</strong> {t.arrange.forEveryone}
+              {own && page ? (
+                <strong>{t.pages.titled(named(page.labels) || named(own.page.labels))}</strong>
+              ) : (
+                <>
+                  <strong>{t.arrange.arranging(named(screen.names))}</strong>{" "}
+                  {t.arrange.forEveryone}
+                </>
+              )}
             </p>
             <div className="row">
               <LinkButton to={back}>{t.common.cancel}</LinkButton>
@@ -415,13 +474,18 @@ function Arranging({
                   onChange={setExample}
                 />
               )}
-              <button
-                type="button"
-                className="link"
-                onClick={() => setQuestion({ type: "reset" })}
-              >
-                {t.arrange.reset}
-              </button>
+              {!own && (
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => setQuestion({ type: "reset" })}
+                >
+                  {t.arrange.reset}
+                </button>
+              )}
+              {own && can(own.page.read) && (
+                <Link to={path(pageAt(own.page.module, own.page.key))}>{t.pages.see}</Link>
+              )}
             </div>
             {screen.object !== null && (
               <div className="arrange-top">
@@ -468,7 +532,7 @@ function Arranging({
         </Dialog>
       )}
       {question?.type === "conflict" && (
-        <Dialog title={t.arrange.changedBy(question.by)} onClose={() => setQuestion(null)}>
+        <Dialog title={texts.changedBy(question.by)} onClose={() => setQuestion(null)}>
           <p>{t.arrange.changedHelp}</p>
           <div className="row">
             <Button primary onClick={() => void again()}>
@@ -482,6 +546,7 @@ function Arranging({
         <Removal
           name={nameIn(question.key)}
           names={namesInside({ data, draft }, question.key)}
+          help={texts.removingHelp}
           tab={find(draft.sections, question.key)?.element.type === "tab"}
           onConfirm={() => takeAway(question.key)}
           onClose={() => setQuestion(null)}
@@ -493,12 +558,31 @@ function Arranging({
 }
 
 /** The settings of what is selected, or a step of what is added. */
-function Panels() {
+function Panels({
+  own,
+  leaving,
+}: {
+  own: Own | undefined;
+  leaving: ReturnType<typeof useUnsavedChanges>;
+}) {
   const editor = useContext(EditorContext)!;
   const { panel, draft } = editor;
   if (panel.type === "form") return <FormGrid panel={panel} />;
   if (panel.type === "path") return <PathGrid key={panel.key} panel={panel} />;
   const found = find(draft.sections, panel.key);
+  const { page } = editor;
+  if (!found && own && page) {
+    return (
+      <PageGrid
+        page={own.page}
+        draft={page.draft}
+        module={own.module}
+        onChange={page.setDraft}
+        errors={editor.errors}
+        leaving={leaving}
+      />
+    );
+  }
   if (!found) return <ScreenGrid />;
   const { element } = found;
   switch (element.type) {
@@ -531,19 +615,21 @@ function WithSupplied({
 function Removal({
   name,
   names,
+  help,
   tab,
   onConfirm,
   onClose,
 }: {
   name: string;
   names: string[];
+  help: typeof t.arrange.removingHelp;
   tab: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }) {
   return (
     <Dialog title={t.arrange.removing(name)} onClose={onClose}>
-      <p>{t.arrange.removingHelp(enumeration(names), names.length)}</p>
+      <p>{help(enumeration(names), names.length)}</p>
       <div className="row">
         <Button primary onClick={onConfirm}>
           {tab ? t.arrange.removeTab : t.arrange.removeSection}

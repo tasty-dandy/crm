@@ -466,7 +466,11 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 | `GET …/screens/{screen}/layout` | Le rangement. `version` est vide si personne n'a rien rangé : les sections sont alors celles d'origine |
 | `PUT …/screens/{screen}/layout` | L'enregistrer : `version` (celle qui a été lue) et `sections`. En plus, si besoin : `removed` (les widgets fournis à ne pas montrer) et `widgets` (ceux à créer ou à modifier dans la même transaction). Refusé (`layout_changed`, `widget_changed`) si quelqu'un a changé l'un d'eux depuis |
 | `DELETE …/screens/{screen}/layout?version=` | Revenir au rangement d'origine |
-| `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. `past=true` : la fiche est montrée à une date passée |
+| `GET /api/widgets/pages` | Les pages des modules de l'entreprise que la personne peut voir, avec leur écran (`screen`), leur droit (`read`), leur place dans le menu et leurs rôles. Ceux qui créent des modules les voient toutes |
+| `POST /api/widgets/pages/{module}` | Créer une page dans un module, dans une copie dont un lot est ouvert : `key`, `labels`. Demande « Créer des modules », comme les deux lignes suivantes. Refus : `page_key_taken`, `page_exists` |
+| `PUT …/pages/{module}/{clé}` | Tout enregistrer d'un coup : `labels`, `in_menu`, `follows` (l'entrée du menu qui la précède), `roles`, `layout`, et la `version` lue. Refusé (`layout_changed`) si quelqu'un l'a changée depuis, et (`widget_out_of_reach`) si un widget vient d'un module qui n'est pas dans « A besoin de » |
+| `DELETE …/pages/{module}/{clé}` | La supprimer, avec son rangement et le droit de la voir. Ses widgets restent dans le module |
+| `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. Une page d'un module n'a pas de `record`. `past=true` : la fiche est montrée à une date passée |
 | `GET …/screens/{screen}/data/{clé}?record=` | Les données d'un widget posé |
 | `GET …/screens/{screen}/preview?record=&draft=` | Ce que montrerait un widget pas encore enregistré (`draft`, en JSON). Mêmes contrôles de droits qu'une lecture normale |
 
@@ -485,6 +489,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Widgets fournis** par un module (adresses, historique, contacts…) : ils se placent comme les autres. Ceux qui ne sont ni placés, ni retirés restent à la fin de la page.
 - **Construire** : dans « Modules » (`objets/widgets`), sous les objets du module. Un widget est rangé dans le module de son objet. On y règle son nom, sa forme, son objet et ce qu'il montre, avec un aperçu sur une vraie fiche. Un widget placé garde son objet. Un widget placé sur plusieurs fiches demande confirmation avant de changer.
 - **Personnaliser** : `personnaliser/{écran}/{fiche}` dans les écrans, avec le droit `schemas.write`. La page ne sait rien des comptes : elle sert pour tout écran de `screens()`. Rien ne change pour les autres avant « Enregistrer », sauf « Revenir à la fiche de départ », qui s'applique tout de suite. On y place les widgets, avec leur chemin, leur taille et quand ils se voient. « Nouveau widget » mène à « Modules » puis ramène à la page (`modules/widgets/roundTrip.ts`) : ce qui n'est pas enregistré est gardé dans l'onglet du navigateur.
+- **Page d'un module** : elle ne part d'aucune fiche, et un widget y montre toutes celles que la personne peut voir. Un widget qui a besoin d'une seule fiche n'y est pas proposé. Elle se crée sous « Ses pages », dans « Modules » (`objets/nos-modules/{module}/pages/{page}`), et se lit à l'adresse `pages/{module}/{page}`. Son écran est `m_<module>:page:<clé>`, et le droit de la voir est le même nom suivi de `.read`. Ce droit n'ouvre aucune donnée. Au départ, seul l'administrateur l'a. La page est versionnée dans le dossier de son module, et part en production avec lui.
 - **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
 - **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
 

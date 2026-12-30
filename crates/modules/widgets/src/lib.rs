@@ -7,6 +7,7 @@
 //!   place. It does not know where it is shown.
 //! - A layout is a setting too: the sections of a screen, and the widgets in them.
 //!   Each has the relations to follow from the record of the screen.
+//! - A page is a screen that the tenant made in one of its modules: see `pages`.
 //!
 //! A module only declares its screens ([`crm_kernel::screens`]). What is read comes
 //! from what the modules declare of their records, through the catalogue that the
@@ -22,6 +23,7 @@ mod model;
 mod objects;
 mod offer;
 mod page;
+mod pages;
 mod path;
 mod rail;
 mod reason;
@@ -30,8 +32,9 @@ mod store;
 
 use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
-use crm_kernel::{Db, Migration, Module, Result, SettingsTable, TenantTx};
+use crm_kernel::{Db, Migration, Module, OwnPage, Result, SettingsState, SettingsTable, TenantTx};
 
 pub use component::{Accepted, Component, Place, Reading, STANDARD, Sorted};
 pub use reason::Reason;
@@ -41,6 +44,7 @@ pub const WIDGET: &str = "widget";
 
 const WIDGETS: &str = "widgets.widgets";
 const LAYOUTS: &str = "widgets.layouts";
+const PAGES: &str = "widgets.pages";
 
 pub struct Widgets {
     /// What widgets are made with, in the order shown to people.
@@ -57,10 +61,16 @@ impl Module for Widgets {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_widgets.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_widgets.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_pages.sql"),
+            },
+        ]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -70,12 +80,25 @@ impl Module for Widgets {
     fn settings(&self) -> &'static [SettingsTable] {
         const {
             &[
+                SettingsTable::new(PAGES)
+                    .in_modules(|all| crm_schemas::rows_told(all, PAGES, "module")),
                 SettingsTable::new(WIDGETS)
                     .also_in_modules(|all| crm_schemas::rows_in_modules(all, WIDGETS, "object")),
                 SettingsTable::new(LAYOUTS)
                     .also_in_modules(|all| crm_schemas::rows_in_modules(all, LAYOUTS, "screen")),
             ]
         }
+    }
+
+    fn own_pages<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, Result<Vec<&'static OwnPage>>> {
+        Box::pin(pages::all(tx))
+    }
+
+    fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
+        pages::check(settings)
     }
 
     fn uses<'a>(
@@ -86,6 +109,7 @@ impl Module for Widgets {
         Box::pin(async move {
             let mut uses = store::relying_on(tx, setting).await?;
             uses.extend(layout::relying_on(tx, setting).await?);
+            uses.extend(pages::relying_on(tx, setting).await?);
             Ok(uses)
         })
     }

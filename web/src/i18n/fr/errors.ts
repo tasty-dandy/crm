@@ -265,7 +265,11 @@ export const reasons: ReasonTexts = {
   module_in_use: ({ by, uses }) => {
     const things = enumeration(
       uses.map((use) =>
-        "field" in use ? `le champ « ${named(use.field)} »` : `la table « ${named(use.table)} »`,
+        "field" in use
+          ? `le champ « ${named(use.field)} »`
+          : "table" in use
+            ? `la table « ${named(use.table)} »`
+            : `la page « ${named(use.page)} »`,
       ),
     );
     return `« ${named(by)} » utilise encore ce module : ${things}. Retirez-les d'abord.`;
@@ -356,6 +360,14 @@ export const reasons: ReasonTexts = {
   unknown_tab: ({ key }) => `L'onglet « ${key} » n'existe pas sur cette page.`,
   unknown_step: ({ key }) => `L'étape « ${key} » n'existe pas.`,
   no_central_record: "Cette page ne montre pas de fiche : un guard n'a rien à vérifier ici.",
+  page_key_taken: ({ key, name }) =>
+    `La clé « ${key} » est déjà celle de la page « ${named(name)} ». Changez le nom en anglais.`,
+  page_exists: ({ name }) => `Une page de ce module s'appelle déjà « ${name} » : choisissez un autre nom.`,
+  unknown_menu_entry: "Cette entrée n'est plus dans le menu. Choisissez-en une autre.",
+  widget_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "Un widget montre des fiches du module de base : cochez-le dans « A besoin de »."
+      : `Un widget montre des fiches d'un autre module, de clé « ${module} » : cochez-le dans « A besoin de ».`,
   layout_changed: ({ by }) => `${by ?? "Quelqu'un"} a changé cette page entre-temps. Rechargez-la.`,
   widget_changed: ({ by }) => `${by ?? "Quelqu'un"} a changé un widget de cette page entre-temps. Rechargez-la.`,
 

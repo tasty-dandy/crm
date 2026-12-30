@@ -32,7 +32,6 @@ const building: Texts["building"] = {
   changedBy: (name) => `${name ?? "Jemand"} hat dieses Widget gerade geändert`,
   placedOn: "Diese Seiten zeigen es:",
   removeFirst: "Entfernen Sie es zuerst von diesen Seiten.",
-  add: "Zur Seite hinzufügen",
   added: (name, section) => `„${name}“ wurde in „${section}“ hinzugefügt.`,
   change: "Ändern, was es zeigt, unter „Module“",
 };

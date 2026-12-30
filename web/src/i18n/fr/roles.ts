@@ -19,7 +19,7 @@ export default {
   scopeHelp:
     "« Celles de l'équipe » : les fiches dont le responsable est dans la même équipe. L'équipe vient du profil. Sans équipe, chacun ne voit que ses propres fiches. Une fiche sans responsable n'est vue que par ceux qui les voient toutes.",
   /** When the company made some objects. */
-  newObjects: "Au départ, seul l'administrateur voit un nouvel objet. Il l'ouvre aux rôles qu'il choisit.",
+  newObjects: "Au départ, seul l'administrateur voit un nouvel objet ou une nouvelle page. Il l'ouvre aux rôles qu'il choisit.",
   everything: "tout",
   nothing: "Ne permet encore rien.",
   always: "Toujours là",

@@ -62,6 +62,12 @@ export interface MenuItem {
   color: Color;
   /** Hidden from people without this permission. */
   permission?: string;
+  /** What it leads to, by its name on the server: another entry can follow it. */
+  name?: string;
+  /** Name of the entry that it comes after. */
+  follows?: string;
+  /** Not in the menu, though roles can allow it. */
+  hidden?: boolean;
 }
 
 export const Modules = createContext<(ScreenModule & { waiting?: boolean })[]>([]);

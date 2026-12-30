@@ -31,6 +31,7 @@ mod modules;
 mod norms;
 mod objects;
 mod oidc;
+mod pages;
 mod presets;
 mod schemas;
 mod servers;

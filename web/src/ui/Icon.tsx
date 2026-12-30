@@ -34,6 +34,12 @@ const SHAPES = {
       <path d="M7 8v10a1.5 1.5 0 0 0 1.5 1.5H13M7 12.5h6" />
     </>
   ),
+  page: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 9h18M11 9v11" />
+    </>
+  ),
   plus: <path d="M12 5v14M5 12h14" />,
   search: (
     <>

@@ -95,6 +95,6 @@ export const writeOf = (kind: RecordKind<string>) => `${kind.name}.write`;
 export const archiveOf = (kind: RecordKind<string>) => `${kind.name}.archive`;
 
 export function menuItemOf(kind: RecordKind<string>): MenuItem {
-  const { path, icon, color } = kind;
-  return { path, label: titleOf(kind), icon, color, permission: readOf(kind) };
+  const { one, path, icon, color } = kind;
+  return { path, label: titleOf(kind), icon, color, permission: readOf(kind), name: one };
 }

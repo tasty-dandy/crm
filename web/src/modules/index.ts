@@ -3,9 +3,10 @@ import { accounts } from "./accounts/index.tsx";
 import { contacts } from "./contacts/index.tsx";
 import { guards } from "./guards/index.tsx";
 import { own } from "./own/index.tsx";
+import { pages } from "./pages/index.tsx";
 import { presets } from "./presets/index.tsx";
 import { schemas } from "./schemas/index.tsx";
 import { widgets } from "./widgets/index.tsx";
 
 /** The blocks of the CRM, in the order of the menu. */
-export const modules: ScreenModule[] = [accounts, contacts, own, schemas, guards, presets, widgets];
+export const modules: ScreenModule[] = [accounts, contacts, own, pages, schemas, guards, presets, widgets];

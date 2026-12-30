@@ -105,7 +105,7 @@ test("an object made in a module is used at once like an account", async ({ brow
   await expect(reader.getByText("Vous n'avez pas le droit de faire cela.")).toBeVisible();
   await page.goto(`${recette}/reglages/roles`);
   await page.getByRole("link", { name: "Rôle de Inès", exact: true }).click();
-  await expect(page.getByText("Au départ, seul l'administrateur voit un nouvel objet.")).toBeVisible();
+  await expect(page.getByText("Au départ, seul l'administrateur voit un nouvel objet ou une nouvelle page.")).toBeVisible();
   await page.getByRole("checkbox", { name: "Affaires : voir", exact: true }).check();
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.getByText("Affaires : voir.")).toBeVisible();

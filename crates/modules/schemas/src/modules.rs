@@ -12,8 +12,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, put};
 use crm_kernel::culture::{self, Labels, Language};
 use crm_kernel::http::{Json, Path};
-use crm_kernel::structure::Block;
+use crm_kernel::structure::{Block, MODULE};
 use crm_kernel::text::optional;
+use crm_kernel::uses::{self, Setting};
 use crm_kernel::{
     Context, Db, Error, Permission, Reason as Common, Result, SettingsState, TenantTx, check_batch,
     events,
@@ -211,6 +212,24 @@ pub async fn check_exists(tx: &mut TenantTx, key: &str) -> Result<()> {
     if known { Ok(()) } else { Err(Error::NotFound) }
 }
 
+/// What a module of the tenant needs. Nothing if there is no such module.
+pub async fn needs_of(tx: &mut TenantTx, key: &str) -> Result<Vec<String>> {
+    let needs = sqlx::query_scalar("SELECT needs FROM schemas.modules WHERE key = $1");
+    let needs = needs.bind(key).fetch_optional(tx.conn()).await?;
+    Ok(needs.unwrap_or_default())
+}
+
+/// The modules of some settings, by key, with what each one needs.
+pub fn needs_in(settings: &SettingsState) -> Result<HashMap<String, Vec<String>>> {
+    let own = modules_in(settings)?.into_iter();
+    Ok(own.map(|one| (one.key, one.needs)).collect())
+}
+
+fn modules_in(settings: &SettingsState) -> Result<Vec<Module>> {
+    let rows = settings.get(MODULES).cloned().unwrap_or_default();
+    Ok(serde_json::from_value(Value::Array(rows))?)
+}
+
 /// Refuses a field whose module does not need that of its list. To call after
 /// any change of the fields.
 pub async fn check_lists(tx: &mut TenantTx) -> Result<()> {
@@ -231,7 +250,7 @@ fn needs(modules: &[Module]) -> HashMap<&str, &[String]> {
 
 /// What a module has that leads to another one: it needs that one for as long as
 /// there is any. The only place that tells it: the fields with one of its lists,
-/// even archived.
+/// even archived, then the pages with one of its widgets.
 async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec<ModuleUse>> {
     let (properties, lists) = (store::properties(tx).await?, reach::lists(tx).await?);
     let choices = reach::choices(&properties, &lists).into_iter();
@@ -241,7 +260,16 @@ async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec
         .collect();
     choices.sort_by_key(|field| (field.schema_id, field.position, field.id));
     let labels = choices.into_iter().map(|field| field.labels.clone());
-    Ok(labels.map(ModuleUse::Field).collect())
+    let mut found: Vec<_> = labels.map(ModuleUse::Field).collect();
+    let need = Setting {
+        kind: MODULE,
+        within: &module.key,
+        key: needed,
+    };
+    // The pages are of a block that this one does not know.
+    let pages = uses::of(tx, need).await?.into_iter();
+    found.extend(pages.map(|page| ModuleUse::Page(page.labels)));
+    Ok(found)
 }
 
 /// The refusal is told next to the module that is asked for.
@@ -371,8 +399,7 @@ impl<'a> Modules<'a> {
 
 /// Refuses settings where a module lacks another one that it needs.
 pub fn check(settings: &SettingsState, blocks: &[Block]) -> Result<()> {
-    let rows = settings.get(MODULES).cloned().unwrap_or_default();
-    let own: Vec<Module> = serde_json::from_value(Value::Array(rows))?;
+    let own = modules_in(settings)?;
     let modules = Modules::new(&own, blocks);
     for module in &own {
         if let Some(needed) = module.needs.iter().find(|key| !modules.has(key)) {

@@ -19,7 +19,7 @@ const roles: Texts["roles"] = {
   limits: { team: "schede del team", own: "le proprie schede" },
   scopeHelp:
     "«Quelle del team»: le schede il cui responsabile è nello stesso team. Il team viene dal profilo. Senza team, ognuno vede solo le proprie schede. Una scheda senza responsabile è vista solo da chi le vede tutte.",
-  newObjects: "All'inizio, solo l'amministratore vede un nuovo oggetto. Lo apre ai ruoli che sceglie.",
+  newObjects: "All'inizio, solo l'amministratore vede un nuovo oggetto o una nuova pagina. Li apre ai ruoli che sceglie.",
   everything: "tutto",
   nothing: "Non permette ancora nulla.",
   always: "Sempre presente",
