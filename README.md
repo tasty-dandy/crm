@@ -488,6 +488,49 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
 - **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
 
+### Formes écrites par une entreprise
+
+Une forme est le dessin d'un widget. Une entreprise peut écrire les siennes, en TypeScript, dans un de ses modules : « Modules », puis « Ses formes, avec du code ». Une forme a des places (texte, nombre, date, oui ou non), et un widget y met les informations d'une fiche, comme dans une forme du CRM.
+
+```ts
+import { bar, widget } from "crm";
+
+widget(({ rows, theme, open }) => {
+  for (const row of rows) {
+    bar(row.label, row.value, theme.primary).onClick(() => open(row));
+  }
+});
+```
+
+Le fichier principal porte la clé de la forme (`funnel.ts`). Il donne une fois son dessin à `widget`, qui le relance quand les données changent. `"crm"` fournit :
+
+| Nom | Effet |
+|---|---|
+| `widget(dessin)` | Le dessin reçoit `rows`, `total`, `theme` (les couleurs du CRM), `language`, et ce qui suit |
+| `rows[i].label` | La valeur de la place `label` : un texte comme il s'affiche dans le CRM, un nombre, `true`, une date `AAAA-MM-JJ`, ou `null` |
+| `text(row, "label")` | La même, toujours en texte, écrite pour la lecture : « 12 000 » |
+| `open(row)`, `create()`, `position()` | Ouvrir une fiche, en créer une, lire la position de l'appareil. Chacune donne une promesse, et `null` si c'est refusé |
+| `bar(nom, valeur, couleur?)`, `line(nom, valeur)` | Une barre, une ligne. `.onClick(…)` en fait un bouton, qui marche au clavier |
+| `root` | L'élément à remplir pour tout autre dessin |
+
+D'autres fichiers se déposent à côté et s'importent par leur nom (`import … from "./scale"`). C'est la seule façon d'utiliser une bibliothèque : un seul fichier `.js` ou `.mjs`, sans aucun autre import. 20 fichiers et 1 Mio au plus par forme.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/widgets/forms`, `GET …/{id}` | Les formes, puis une seule avec ses fichiers et les widgets qui l'utilisent. Demande `schemas.write` |
+| `POST /api/widgets/forms`, `PUT …/{id}?version=`, `DELETE …/{id}` | Écrire une forme, dans une copie et un lot ouvert. Demande aussi `schemas.create_modules`. `places_used` donne les widgets touchés par un changement de places : `confirmed` l'accepte |
+| `POST /api/widgets/forms/preview` | Le code transformé et des données, sans rien enregistrer |
+| `GET /api/widgets/forms/{id}/code` | Le code transformé d'une forme. Ouvert à chaque membre. `code_stopped` si personne ne l'a accepté |
+| `POST /api/widgets/forms/{id}/action` | Demander si la forme, puis la personne, ont le droit de faire cette action |
+
+- **Le serveur n'exécute jamais ce code.** Il le relit et le transforme en JavaScript avec [oxc](https://oxc.rs), et refuse de l'enregistrer s'il a une erreur, avec sa ligne. Il ne vérifie pas les types.
+- **Dans le navigateur, le code tourne à part** : `web/public/form.html`, dans un cadre sans origine (`sandbox="allow-scripts"`). Il n'atteint ni la session, ni la page, ni internet : `crates/app/src/web.rs` donne à ce cadre des règles qui ferment tout. En développement, `npm run dev` ne donne pas ces règles : seul le vrai programme les applique.
+- **Ce qu'il reçoit** : les places de son widget, déjà filtrées par les droits de la personne, sans l'identifiant des fiches.
+- **Ce qu'il demande** passe par la page, puis par le serveur, qui contrôle ce qui a été coché pour la forme et les droits de la personne. Ouvrir ou créer une fiche demande en plus que la personne soit dans le widget.
+- **S'il échoue ou ne répond plus**, son cadre le dit et propose de réessayer. Une boucle sans fin s'arrête après 2 secondes. Un code malveillant peut encore ralentir l'onglet : c'est pourquoi quelqu'un le lit avant la production.
+- **En production, seul le code accepté tourne.** À la mise en production, un administrateur lit chaque code nouveau ou changé et l'accepte : `code` dans `GET /api/environments/{id}/update`, `accepted` (l'empreinte de chaque forme) dans le `POST`. Sans cela, le serveur refuse (`code_not_accepted`). L'accord est gardé avec la personne, la date et la version. Si le code de la base n'a plus l'empreinte acceptée, il ne part plus vers le navigateur.
+- **Un module du CRM** peut faire accepter d'autres codes de la même façon : `Module::code` les donne.
+
 ### Suivi des changements
 
 La base de données écrit elle-même la trace de chaque changement, dans la même transaction :

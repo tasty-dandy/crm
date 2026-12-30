@@ -17,12 +17,13 @@ use crate::data::Data;
 use crate::model::{Layout, LayoutInput, WidgetDetail, WidgetDraft, WidgetInput};
 use crate::offer::ObjectView;
 use crate::page::Page;
-use crate::{layout, offer, page, store};
+use crate::{forms, layout, offer, page, store};
 
 pub fn routes(components: &'static [Component]) -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
-        .route("/components", get(async move |_: Context| Json(components)))
+        .route("/components", get(all_components))
+        .nest("/forms", forms::routes())
         .route("/objects", get(objects))
         .route("/preview", get(try_one))
         .route("/screens", get(screens))
@@ -41,6 +42,16 @@ pub fn routes(components: &'static [Component]) -> Router<Db> {
 struct Components(&'static [Component]);
 
 type Installed = axum::Extension<Components>;
+
+/// What this tenant can make widgets with, in the order shown to people.
+async fn all_components(
+    State(db): State<Db>,
+    axum::Extension(Components(standard)): Installed,
+    ctx: Context,
+) -> Result<Json<Vec<Component>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(forms::with_standard(&mut tx, standard).await?))
+}
 
 /// Every member can read them: what they see depends on them.
 async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<WidgetDetail>>> {
@@ -65,12 +76,13 @@ fn one(details: Vec<WidgetDetail>) -> Result<Json<WidgetDetail>> {
 
 async fn create(
     State(db): State<Db>,
-    axum::Extension(Components(components)): Installed,
+    axum::Extension(Components(standard)): Installed,
     ctx: Context,
     Json(input): Json<WidgetInput>,
 ) -> Result<(StatusCode, Json<WidgetDetail>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let widget = store::create(&mut tx, components, input).await?;
+    let components = forms::with_standard(&mut tx, standard).await?;
+    let widget = store::create(&mut tx, &components, input).await?;
     let detail = one(store::details(&mut tx, vec![widget]).await?)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, detail))
@@ -84,14 +96,15 @@ struct Read {
 
 async fn update(
     State(db): State<Db>,
-    axum::Extension(Components(components)): Installed,
+    axum::Extension(Components(standard)): Installed,
     ctx: Context,
     Path(id): Path<Uuid>,
     Query(Read { version }): Query<Read>,
     Json(input): Json<WidgetInput>,
 ) -> Result<Json<WidgetDetail>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let widget = store::update(&mut tx, components, id, version, input).await?;
+    let components = forms::with_standard(&mut tx, standard).await?;
+    let widget = store::update(&mut tx, &components, id, version, input).await?;
     let detail = one(store::details(&mut tx, vec![widget]).await?)?;
     tx.commit().await?;
     Ok(detail)
@@ -162,15 +175,16 @@ async fn read_layout(
 
 async fn save_layout(
     State(db): State<Db>,
-    axum::Extension(Components(components)): Installed,
+    axum::Extension(Components(standard)): Installed,
     ctx: Context,
     Path(screen): Path<String>,
     Json(input): Json<LayoutInput>,
 ) -> Result<Json<Layout>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    let components = forms::with_standard(&mut tx, standard).await?;
     let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
-    let saved = layout::save(&mut tx, components, screen, input).await?;
+    let saved = layout::save(&mut tx, &components, screen, input).await?;
     tx.commit().await?;
     Ok(Json(saved))
 }
@@ -206,29 +220,31 @@ struct Asked {
 
 async fn read_page(
     State(db): State<Db>,
-    axum::Extension(Components(components)): Installed,
+    axum::Extension(Components(standard)): Installed,
     ctx: Context,
     Path(screen): Path<String>,
     Query(Asked { record, past }): Query<Asked>,
 ) -> Result<Json<Page>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let components = forms::with_standard(&mut tx, standard).await?;
     let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
-    let page = page::of(&mut tx, &ctx, components, screen, record, past).await?;
+    let page = page::of(&mut tx, &ctx, &components, screen, record, past).await?;
     Ok(Json(page))
 }
 
 async fn read_data(
     State(db): State<Db>,
-    axum::Extension(Components(components)): Installed,
+    axum::Extension(Components(standard)): Installed,
     ctx: Context,
     Path((screen, key)): Path<(String, String)>,
     Query(Asked { record, .. }): Query<Asked>,
 ) -> Result<Json<Data>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let components = forms::with_standard(&mut tx, standard).await?;
     let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
-    let data = page::data(&mut tx, &ctx, components, screen, &key, record).await?;
+    let data = page::data(&mut tx, &ctx, &components, screen, &key, record).await?;
     Ok(Json(data))
 }
 
@@ -257,7 +273,7 @@ struct Tried {
 
 async fn try_one(
     State(db): State<Db>,
-    axum::Extension(Components(components)): Installed,
+    axum::Extension(Components(standard)): Installed,
     ctx: Context,
     Query(Tried {
         from,
@@ -267,26 +283,28 @@ async fn try_one(
 ) -> Result<Json<Data>> {
     let draft = drafted(&draft)?;
     let mut tx = db.begin(&ctx, WRITE).await?;
+    let components = forms::with_standard(&mut tx, standard).await?;
     let from = Some(from.as_str());
-    let data = page::preview(&mut tx, &ctx, components, from, draft, Some(record)).await?;
+    let data = page::preview(&mut tx, &ctx, &components, from, draft, Some(record)).await?;
     Ok(Json(data))
 }
 
 async fn preview(
     State(db): State<Db>,
-    axum::Extension(Components(components)): Installed,
+    axum::Extension(Components(standard)): Installed,
     ctx: Context,
     Path(screen): Path<String>,
     Query(Drafted { record, draft }): Query<Drafted>,
 ) -> Result<Json<Data>> {
     let draft = drafted(&draft)?;
     let mut tx = db.begin(&ctx, WRITE).await?;
+    let components = forms::with_standard(&mut tx, standard).await?;
     let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
     let data = page::preview(
         &mut tx,
         &ctx,
-        components,
+        &components,
         screen.screen.object,
         draft,
         record,

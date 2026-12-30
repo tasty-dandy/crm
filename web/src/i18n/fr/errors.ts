@@ -3,15 +3,8 @@ import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText } from "../names.ts";
-import {
-  enumeration,
-  type FailureTexts,
-  number,
-  type PermissionTexts,
-  plural,
-  type ReasonTexts,
-  sentence,
-} from "../words.ts";
+import forms from "./forms.ts";
+import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.",
@@ -358,6 +351,24 @@ export const reasons: ReasonTexts = {
   no_central_record: "Cette page ne montre pas de fiche : un guard n'a rien à vérifier ici.",
   layout_changed: ({ by }) => `${by ?? "Quelqu'un"} a changé cette page entre-temps. Rechargez-la.`,
   widget_changed: ({ by }) => `${by ?? "Quelqu'un"} a changé un widget de cette page entre-temps. Rechargez-la.`,
+
+  code_syntax: ({ line, message }) => `Ligne ${number(line)} : ce code ne se lit pas (${message}).`,
+  code_unknown_place: ({ line, place, places }) =>
+    `Ligne ${number(line)} : ${forms.unknownPlace(place, places)}`,
+  code_import_unknown: ({ line, name }) => `Ligne ${number(line)} : « ${name} » n'est pas un fichier de cette forme. Déposez-le à côté : rien ne vient d'internet.`,
+  code_import_computed: ({ line }) => `Ligne ${number(line)} : un import donne le nom du fichier, entre guillemets.`,
+  code_circle: ({ line, name }) => `Ligne ${number(line)} : « ${name} » et ce fichier s'importent l'un l'autre.`,
+  code_draws_nothing: "Le code ne donne aucun dessin à « widget ».",
+  file_name: ({ name }) => `Ce nom de fichier ne va pas : « ${name} ». Des lettres sans accent, des chiffres, et .ts, .js ou .mjs à la fin.`,
+  too_many_files: ({ max }) => `${number(max)} fichiers au maximum pour une forme.`,
+  code_too_long: ({ max }) => `Le code dépasse la limite : ${number(max / 1_048_576)} Mo pour tous les fichiers.`,
+  form_key_taken: ({ key }) => `La clé « ${key} » est déjà prise par une autre forme de ce module.`,
+  form_changed: ({ by }) => `${by ?? "Quelqu'un"} a changé cette forme entre-temps. Rechargez-la.`,
+  places_used: ({ widgets }) =>
+    `Des widgets sont concernés : ${enumeration(widgets.map(({ labels }) => `« ${named(labels)} »`))}.`,
+  action_refused: ({ action }) => `Cette forme n'a pas le droit de faire cela : ${named(action)}.`,
+  code_not_accepted: ({ name }) => `Le code de « ${named(name)} » n'est pas accepté, ou il vient de changer. Relisez-le.`,
+  code_stopped: "Ce widget est arrêté : son code a changé depuis qu'il a été accepté. Prévenez un administrateur.",
 
   preset_exists: ({ name }) => `Le preset « ${name} » existe déjà pour cet objet.`,
   unknown_preset_object: "Cet objet ne peut pas avoir de preset.",

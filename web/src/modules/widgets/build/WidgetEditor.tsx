@@ -8,7 +8,7 @@ import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { messageOf } from "../../../i18n/messages.ts";
-import { named, ownName } from "../../../i18n/names.ts";
+import { named } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import {
   BackLink,
@@ -289,11 +289,20 @@ function Editing({
       label: t.arrange.form,
       group: "general",
       type: "choice",
+      ...(component.form && { help: t.forms.changeCode }),
       required: true,
       readOnly,
       choices: data.components
         .filter((one) => one.key === component.key || !(several && needsOne(one)))
-        .map((one) => ({ value: one.key, label: ownName(one.names) })),
+        .map((one) => {
+          const module = data.modules.find(({ key }) => key === one.form?.module);
+          return {
+            value: one.key,
+            label: named(one.names),
+            // Those of the company come under their module.
+            ...(module && { group: named(module.labels) }),
+          };
+        }),
     },
     {
       key: "object",
@@ -374,7 +383,7 @@ function Editing({
         grid={() => (
           <Grid
             subject={widget?.id ?? "new"}
-            kind={widget ? t.building.addedBy(company) : ownName(component.names)}
+            kind={widget ? t.building.addedBy(company) : named(component.names)}
             title={widget ? name : t.building.create}
             lock={lock}
             done={done}

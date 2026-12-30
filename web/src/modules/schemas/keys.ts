@@ -37,6 +37,9 @@ export function moduleKeyFor(label: string): string {
 /** The same for an object of a module, whose names on the server are longer. */
 export const objectKeyFor = (label: string) => moduleKeyFor(label).slice(0, 40).replace(/_+$/, "");
 
+/** The same for a place of a form of widget: the code reads it by that. */
+export const placeKeyFor = (label: string, taken: string[]) => free(objectKeyFor(label), taken);
+
 /** The same for a value of a list, that the records will have. */
 export const valueKeyFor = (label: string, taken: string[]) => free(plain(label) || "value", taken);
 

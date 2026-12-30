@@ -4,7 +4,9 @@ use crm_kernel::culture::Names;
 use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
 use crm_kernel::events::{Column, ObjectType};
 
-use crate::{LAYOUTS, WIDGET, WIDGETS};
+use crm_kernel::structure::MODULE;
+
+use crate::{FORM, FORMS, LAYOUTS, WIDGET, WIDGETS};
 
 /// Kind of a layout among what uses a setting.
 pub const SCREEN_LAYOUT: &str = "screen_layout";
@@ -26,7 +28,71 @@ crm_kernel::declare_events! { LAYOUT_EVENTS:
     );
 }
 
-pub static OBJECTS: [ObjectType; 2] = [
+crm_kernel::declare_events! { FORM_EVENTS:
+    FORM_CREATED = "form.created", CREATED;
+    FORM_UPDATED = "form.updated", UPDATED;
+    FORM_DELETED = "form.deleted", DELETED;
+}
+
+pub static OBJECTS: [ObjectType; 3] = [
+    ObjectType {
+        name: FORM,
+        names: Names::new(
+            "Forme de widget",
+            "Widget form",
+            "Forma de widget",
+            "Widget-Form",
+            "Forma di widget",
+        ),
+        table: FORMS,
+        list: None,
+        id: "id",
+        title: &["labels"],
+        links: &[("module", MODULE)],
+        fields: &[
+            Column {
+                key: "module",
+                names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
+            },
+            Column {
+                key: "key",
+                names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+            },
+            Column {
+                key: "labels",
+                names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+            },
+            Column {
+                key: "places",
+                names: Names::new("Places", "Places", "Huecos", "Plätze", "Posti"),
+            },
+            Column {
+                key: "rights",
+                names: Names::new(
+                    "Ce qu'elle a le droit de faire",
+                    "What it may do",
+                    "Lo que puede hacer",
+                    "Was sie tun darf",
+                    "Cosa può fare",
+                ),
+            },
+            // The code itself is in the git repository, and shown when accepting it.
+            Column {
+                key: "fingerprint",
+                names: Names::new(
+                    "Empreinte du code",
+                    "Fingerprint of the code",
+                    "Huella del código",
+                    "Fingerabdruck des Codes",
+                    "Impronta del codice",
+                ),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: FORM_EVENTS,
+    },
     ObjectType {
         name: WIDGET,
         names: Names::new("Widget", "Widget", "Widget", "Widget", "Widget"),

@@ -9,6 +9,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::component::Component;
+use crate::forms::{self, FORM};
 use crate::model::{Definition, Plug, Steps, Widget, WidgetChange, WidgetDetail, WidgetInput};
 use crate::offer::{self, Offer};
 use crate::{Reason, WIDGET, check, layout, objects};
@@ -248,18 +249,29 @@ pub async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<()> {
     events::record(tx, objects::WIDGET_DELETED, id).await
 }
 
+/// Keeps a widget that a change of its form changed.
+pub async fn put_back(tx: &mut TenantTx, widget: Widget) -> Result<()> {
+    sqlx::query("UPDATE widgets.widgets SET definition = $2 WHERE id = $1")
+        .bind(widget.id)
+        .bind(&widget.definition)
+        .execute(tx.conn())
+        .await?;
+    events::record(tx, objects::WIDGET_UPDATED, widget.id).await
+}
+
 /// Kind of a property among the settings that others use.
 const PROPERTY: &str = "schema.field";
 
-/// The widgets that rely on a property or on a guard.
+/// The widgets that rely on a property, on a guard or on a form.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, PROPERTY | GUARD) {
+    if !matches!(setting.kind, PROPERTY | GUARD | FORM) {
         return Ok(Vec::new());
     }
     let widgets = all(tx).await?;
     if widgets.is_empty() {
         return Ok(Vec::new());
     }
+    let form = forms::component_of(setting.within, setting.key);
     let catalogue = Catalogue::load(tx).await?;
     let mut offers: HashMap<&str, Vec<Offer>> = HashMap::new();
     for widget in &widgets {
@@ -268,6 +280,9 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     }
     let relies = |widget: &&Widget| {
         let definition = &widget.definition.0;
+        if setting.kind == FORM {
+            return widget.component == form;
+        }
         if setting.kind == GUARD {
             return guards(definition)
                 .iter()

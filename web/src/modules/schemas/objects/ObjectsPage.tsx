@@ -27,6 +27,7 @@ import {
 } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
+import { ItsForms } from "../../widgets/forms/ItsForms.tsx";
 import { ownTableName } from "../keys.ts";
 import { useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
@@ -289,6 +290,7 @@ export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
           current={place && !list && !norm && !newNorm ? main.object : null}
         />
         <ItsWidgets structure={structure} module={main.block} />
+        {ownModule && <ItsForms module={ownModule} />}
         <nav aria-label={`${t.guards.title}, ${t.presets.title}`} className="objects-lists">
           <ul>
             <li>

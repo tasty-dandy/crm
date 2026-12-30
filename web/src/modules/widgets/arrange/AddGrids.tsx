@@ -71,7 +71,7 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
       cards: known
         .filter(({ object }) => blockOf(data.structure, object) === key)
         .map(({ key: widget, labels, component }) =>
-          card({ widget }, named(labels), ownName(componentOf(data, component).names)),
+          card({ widget }, named(labels), named(componentOf(data, component).names)),
         ),
     })),
     {
@@ -235,7 +235,7 @@ export function PathGrid({ panel }: { panel: PathPanel }) {
   return (
     <Grid
       subject="path"
-      {...(component && { kind: ownName(component.names) })}
+      {...(component && { kind: named(component.names) })}
       title={widget ? named(widget.labels) : t.arrange.path}
       groups={[
         {

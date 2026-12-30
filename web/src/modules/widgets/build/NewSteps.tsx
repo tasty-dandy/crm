@@ -1,11 +1,12 @@
 /** A new widget: its form, its object, then what it shows, which are its settings. */
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useLocation } from "react-router";
+import type { Labels } from "../../../api/types/Labels.ts";
 import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
-import { named, ownName } from "../../../i18n/names.ts";
+import { named } from "../../../i18n/names.ts";
 import { Button, LinkButton } from "../../../ui/controls.tsx";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
@@ -121,7 +122,11 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                     label={label}
                     two
                     value={step.component}
-                    cards={data.components.map(({ key, names }) => ({ key, name: ownName(names) }))}
+                    cards={data.components.map(({ key, names, form }) => ({
+                      key,
+                      name: named(names),
+                      under: data.modules.find((one) => one.key === form?.module)?.labels,
+                    }))}
                     onChoose={(key) => setStep({ type: "form", component: key })}
                   />
                 ),
@@ -142,7 +147,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
         ) : (
           <Grid
             subject="object"
-            kind={ownName(component!.names)}
+            kind={named(component!.names)}
             title={t.building.create}
             groups={[
               {
@@ -209,7 +214,8 @@ function Cards({
   /** Id of its name. */
   label: string;
   value: string | null;
-  cards: { key: string; name: ReactNode }[];
+  /** `under`: name of the module that it comes from, for those of the company. */
+  cards: { key: string; name: string; under?: Labels | undefined }[];
   /** Side by side. */
   two?: boolean;
   onChoose: (key: string) => void;
@@ -220,7 +226,7 @@ function Cards({
       role="radiogroup"
       aria-labelledby={label}
     >
-      {cards.map(({ key, name }) => (
+      {cards.map(({ key, name, under }) => (
         <label key={key}>
           <input
             type="radio"
@@ -229,6 +235,7 @@ function Cards({
             onChange={() => onChoose(key)}
           />
           <strong>{name}</strong>
+          {under && <small className="muted">{named(under)}</small>}
         </label>
       ))}
     </div>

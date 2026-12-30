@@ -3,6 +3,8 @@
 
 use std::time::{Duration, Instant};
 
+use std::sync::LazyLock;
+
 use axum::Router;
 use axum::extract::State;
 use axum::routing::post;
@@ -80,22 +82,25 @@ impl Module for Screens {
 }
 
 /// The components of the program, and one more.
-const COMPONENTS: &[Component] = &[STANDARD[0], STANDARD[2], STANDARD[6], GAUGE];
-
-const GAUGE: Component = Component {
-    key: "gauge",
-    names: NAMES,
-    reading: Reading::One,
-    places: &[Place {
-        key: "level",
-        names: NAMES,
-        least: 1,
-        most: 1,
-        accepts: &[Accepted::Information(Kind::Number), Accepted::Calculation],
-    }],
-    opens: false,
-    sorted: None,
-};
+static COMPONENTS: LazyLock<Vec<Component>> = LazyLock::new(|| {
+    let gauge = Component {
+        key: "gauge".to_owned(),
+        names: NAMES.into(),
+        reading: Reading::One,
+        places: vec![Place {
+            key: "level".to_owned(),
+            names: NAMES.into(),
+            least: 1,
+            most: 1,
+            accepts: &[Accepted::Information(Kind::Number), Accepted::Calculation],
+        }],
+        opens: false,
+        sorted: None,
+        form: None,
+    };
+    let standard = [0, 2, 6].map(|place: usize| STANDARD[place].clone());
+    standard.into_iter().chain([gauge]).collect()
+});
 
 fn modules(screens: Screens) -> Vec<Box<dyn Module>> {
     const TABLES: &[Table] = &[
@@ -111,7 +116,7 @@ fn modules(screens: Screens) -> Vec<Box<dyn Module>> {
         Box::new(crm_schemas::Schemas { tables: TABLES }),
         Box::new(crm_guards::Guards),
         Box::new(crm_widgets::Widgets {
-            components: COMPONENTS,
+            components: &COMPONENTS,
         }),
         Box::new(crm_accounts::Accounts),
         Box::new(crm_contacts::Contacts),

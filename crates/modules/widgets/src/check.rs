@@ -44,15 +44,15 @@ pub fn definition(
         Err(Error::invalid(reason).on(path))
     };
     for key in definition.places.keys() {
-        if !component.places.iter().any(|place| place.key == key) {
+        if !component.places.iter().any(|place| place.key == *key) {
             let key = key.clone();
             return refuse(&format!("places.{key}"), Reason::UnknownPlace { key });
         }
     }
     definition.places.retain(|_, plugs| !plugs.is_empty());
-    for place in component.places {
+    for place in &component.places {
         let path = format!("places.{}", place.key);
-        let plugs = definition.places.get_mut(place.key);
+        let plugs = definition.places.get_mut(&place.key);
         let plugs = plugs.map_or(&mut [][..], |plugs| plugs.as_mut_slice());
         if plugs.len() < place.least {
             return refuse(&path, Reason::PlaceEmpty);
@@ -101,7 +101,8 @@ pub fn sortable(offer: &Offer) -> bool {
     !offer.several() && matches!(offer.kind, Kind::Text | Kind::Number | Kind::Date)
 }
 
-fn plugged(
+/// Whether something goes in a place that accepts these.
+pub fn plugged(
     accepts: &[Accepted],
     offers: &[Offer],
     plug: &mut Plug,

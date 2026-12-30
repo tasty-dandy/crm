@@ -2,15 +2,8 @@ import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText } from "../names.ts";
-import {
-  enumeration,
-  type FailureTexts,
-  number,
-  type PermissionTexts,
-  plural,
-  type ReasonTexts,
-  sentence,
-} from "../words.ts";
+import forms from "./forms.ts";
+import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "El servidor no responde. Compruebe su conexión y vuelva a intentarlo.",
@@ -355,6 +348,24 @@ export const reasons: ReasonTexts = {
   no_central_record: "Esta página no muestra ninguna ficha: un guard no tiene nada que comprobar aquí.",
   layout_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado esta página mientras tanto. Vuelva a cargarla.`,
   widget_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado un widget de esta página mientras tanto. Vuelva a cargarla.`,
+
+  code_syntax: ({ line, message }) => `Línea ${number(line)}: este código no se puede leer (${message}).`,
+  code_unknown_place: ({ line, place, places }) =>
+    `Línea ${number(line)}: ${forms.unknownPlace(place, places)}`,
+  code_import_unknown: ({ line, name }) => `Línea ${number(line)}: «${name}» no es un archivo de esta forma. Póngalo al lado: nada viene de internet.`,
+  code_import_computed: ({ line }) => `Línea ${number(line)}: un import da el nombre del archivo, entre comillas.`,
+  code_circle: ({ line, name }) => `Línea ${number(line)}: «${name}» y este archivo se importan mutuamente.`,
+  code_draws_nothing: "El código no da ningún dibujo a «widget».",
+  file_name: ({ name }) => `Este nombre de archivo no vale: «${name}». Letras sin acentos, cifras, y .ts, .js o .mjs al final.`,
+  too_many_files: ({ max }) => `${number(max)} archivos como máximo para una forma.`,
+  code_too_long: ({ max }) => `El código supera el límite: ${number(max / 1_048_576)} MB para todos los archivos.`,
+  form_key_taken: ({ key }) => `La clave «${key}» ya la usa otra forma de este módulo.`,
+  form_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado esta forma mientras tanto. Vuelva a cargarla.`,
+  places_used: ({ widgets }) =>
+    `Hay widgets afectados: ${enumeration(widgets.map(({ labels }) => `«${named(labels)}»`))}.`,
+  action_refused: ({ action }) => `Esta forma no tiene derecho a hacer esto: ${named(action)}.`,
+  code_not_accepted: ({ name }) => `El código de «${named(name)}» no está aceptado, o acaba de cambiar. Vuelva a leerlo.`,
+  code_stopped: "Este widget está detenido: su código ha cambiado desde que se aceptó. Avise a un administrador.",
 
   preset_exists: ({ name }) => `El preset «${name}» ya existe para este objeto.`,
   unknown_preset_object: "Este objeto no puede tener presets.",

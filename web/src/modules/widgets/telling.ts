@@ -9,7 +9,7 @@ import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
 import type { WidgetObject } from "../../api/types/WidgetObject.ts";
 import type { WidgetPlug } from "../../api/types/WidgetPlug.ts";
 import { t } from "../../i18n/index.ts";
-import { named, ownName } from "../../i18n/names.ts";
+import { named } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
 
 /** What gives their names to the keys. A key tells itself when its name is not known. */
@@ -73,7 +73,7 @@ export function tellWidget(definition: WidgetDefinition, names: Names): string {
   return [
     ...inOrder.map(([key, plugs]) => {
       const place = placeNames.get(key);
-      return line(place ? ownName(place) : key, plugs.map(tell).join(", "));
+      return line(place ? named(place) : key, plugs.map(tell).join(", "));
     }),
     ...(steps?.type === "choice"
       ? [line(t.arrange.steps, t.arrange.valuesOf(nameIn(information, steps.information)))]

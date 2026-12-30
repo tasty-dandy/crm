@@ -36,6 +36,7 @@ const LIST: WidgetComponent = {
   reading: "many",
   opens: true,
   sorted: null,
+    form: null,
   places: [
     {
       key: "title",
@@ -52,6 +53,7 @@ const NUMBER: WidgetComponent = {
   reading: "one",
   opens: false,
   sorted: null,
+    form: null,
   places: [
     {
       key: "value",
