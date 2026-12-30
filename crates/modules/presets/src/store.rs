@@ -4,17 +4,17 @@ use crm_kernel::SettingsState;
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, TenantTx, auth, events};
-use crm_schemas::{Definition, Field, FieldType, Table};
+use crm_schemas::{Definition, Field, Table};
 use serde_json::{Map, Value, json};
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::fillable::{self, Kind, Target};
+use crate::fillable::{self, Target};
 use crate::model::{
     AvailablePreset, Fill, Fills, GivenPreset, Preset, PresetDetail, PresetInput, PresetProfile,
     PresetUpdate,
 };
-use crate::source::Sources;
+use crate::source::{self, Reader, Slot, Source};
 use crate::{PRESET, Reason, TABLE, objects};
 
 type Values = Map<String, Value>;
@@ -28,14 +28,30 @@ fn constants_in(fills: &Fills) -> Values {
     fills.iter().filter_map(constant).collect()
 }
 
-/// What each field is given now.
-fn values_now(fills: &Fills, sources: &Sources) -> Values {
-    let value = |fill: &Fill| match fill {
-        Fill::Constant { value } => value.clone(),
-        Fill::Copy { source } => sources.get(*source),
-    };
-    let values = fills.iter().map(|(key, fill)| (key.clone(), value(fill)));
-    values.collect()
+/// What each field is given now. A source that has nothing gives nothing.
+async fn values_now(
+    tx: &mut TenantTx,
+    fills: &Fills,
+    parent: Option<&'static Table>,
+    sources: &[Source],
+    reader: &mut Reader<'_>,
+) -> Result<Values> {
+    let mut values = Values::new();
+    for (key, fill) in fills {
+        let value = match fill {
+            Fill::Constant { value } => Some(value.clone()),
+            Fill::Copy { source } => {
+                let source = sources.iter().find(|one| one.key == *source);
+                match source.zip(parent) {
+                    Some((source, parent)) => reader.get(tx, parent, source).await?,
+                    // Of a module or of a property that is gone.
+                    None => None,
+                }
+            }
+        };
+        values.extend(value.map(|value| (key.clone(), value)));
+    }
+    Ok(values)
 }
 
 /// The first presets had values only: see the migration `0002_fill_modes.sql`. No
@@ -86,11 +102,15 @@ pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<PresetDetail> {
         .ok_or(Error::NotFound)
 }
 
-/// Those of the profile of the person, by age. An access token has none.
+/// Those of the profile of the person, by age, `only` for this target if there is
+/// one. `parent`: the record that a new row of it will belong to. An access token
+/// has none.
 pub async fn available(
     tx: &mut TenantTx,
     ctx: &Context,
     tables: &'static [Table],
+    only: Option<&str>,
+    parent: Option<Uuid>,
 ) -> Result<Vec<AvailablePreset>> {
     let Some(profile) = auth::own_profile(tx, ctx).await? else {
         return Ok(Vec::new());
@@ -106,30 +126,41 @@ pub async fn available(
     if given.is_empty() {
         return Ok(Vec::new());
     }
-    let sources = Sources::read(tx).await?;
-    let mut targets: HashMap<String, Option<(Target, Option<Definition>)>> = HashMap::new();
+    let parent = parent.filter(|_| only.is_some());
+    let mut reader = Reader::new(tx, ctx, parent).await?;
+    let properties = crm_schemas::fields_by_target(tx).await?;
+    let records = tx.records();
+    let mut targets: HashMap<String, Option<Known>> = HashMap::new();
     let mut found = Vec::with_capacity(given.len());
     for preset in presets(tx).await? {
         let Some(&is_default) = given.get(&preset.id) else {
             continue;
         };
+        if only.is_some_and(|only| only != preset.target) {
+            continue;
+        }
         if !targets.contains_key(&preset.target) {
-            let target = fillable::find(&tx.records(), tables, &preset.target);
+            let target = fillable::find(&records, tables, &preset.target);
             let target = match target {
-                Some(target) => {
-                    let definition = target.table.definition(tx).await?;
-                    Some((target, definition))
-                }
+                Some(target) => Some(Known {
+                    sources: source::all(&records, tables, &properties, &target),
+                    parent: tables.iter().find(|t| t.name == target.table.object),
+                    definition: target.table.definition(tx).await?,
+                    target,
+                }),
                 // Of a module that is gone.
                 None => None,
             };
             targets.insert(preset.target.clone(), target);
         }
-        let Some((target, definition)) = &targets[&preset.target] else {
+        let Some(known) = &targets[&preset.target] else {
             continue;
         };
-        let fields = still_filled(tx, target, &values_now(&preset.fields, &sources)).await?;
-        let extended = still_extended(definition.as_ref(), &values_now(&preset.extended, &sources));
+        let (parent, sources) = (known.parent, &known.sources);
+        let fields = values_now(tx, &preset.fields, parent, sources, &mut reader).await?;
+        let extended = values_now(tx, &preset.extended, parent, sources, &mut reader).await?;
+        let fields = still_filled(tx, &known.target, &fields).await?;
+        let extended = still_extended(known.definition.as_ref(), &extended);
         found.push(AvailablePreset {
             id: preset.id,
             target: preset.target,
@@ -140,6 +171,15 @@ pub async fn available(
         });
     }
     Ok(found)
+}
+
+/// A table that presets fill, and what it takes to do so.
+struct Known {
+    target: Target,
+    definition: Option<Definition>,
+    /// The table of the records that its rows belong to, or its own.
+    parent: Option<&'static Table>,
+    sources: Vec<Source>,
 }
 
 /// Without the values withdrawn since: a new record would be refused.
@@ -193,6 +233,7 @@ fn suited(definition: &Definition, mut extended: Values) -> Values {
 /// the transaction. `before`: what it filled already, that stays accepted.
 async fn checked(
     tx: &mut TenantTx,
+    tables: &'static [Table],
     target: &Target,
     fields: Fills,
     extended: Fills,
@@ -208,6 +249,21 @@ async fn checked(
     let unsuited = |path: String| Error::invalid(Reason::UnsuitedPresetSource).on(path);
     let unknown = |path: String| Error::invalid(crm_schemas::Reason::UnknownProperty).on(path);
 
+    let properties = crm_schemas::fields_by_target(tx).await?;
+    let sources = source::all(&tx.records(), tables, &properties, target);
+    // `None` for a field that nothing can be copied to.
+    let check_source = |path: String, source: &str, slot: Option<Slot>| {
+        if source.is_empty() {
+            return Err(required(path));
+        }
+        let mut sources = sources.iter();
+        let source = sources.find(|one| one.key == source && !one.archived);
+        match source.zip(slot) {
+            Some((source, slot)) if slot.takes(&source.slot) => Ok(()),
+            _ => Err(unsuited(path)),
+        }
+    };
+
     let mut columns = Fills::new();
     for (key, fill) in fields {
         let path = format!("fields.{key}");
@@ -217,8 +273,10 @@ async fn checked(
             Fill::Constant { value } => Fill::Constant {
                 value: (field.check(tx, &value).await?).ok_or_else(|| required(path))?,
             },
-            Fill::Copy { source } if source.kind() != field.kind => return Err(unsuited(path)),
-            copy @ Fill::Copy { .. } => copy,
+            Fill::Copy { source } => {
+                check_source(path, &source, Some(Slot::of_column(field)))?;
+                Fill::Copy { source }
+            }
         };
         columns.insert(key, fill);
     }
@@ -243,17 +301,15 @@ async fn checked(
     for (key, fill) in extended {
         let path = format!("extended.{key}");
         let fill = match fill {
+            Fill::Copy { .. } if old_extended.get(&key) == Some(&fill) => fill,
             Fill::Constant { .. } => Fill::Constant {
                 value: checked.get(&key).cloned().ok_or_else(|| required(path))?,
             },
             Fill::Copy { source } => {
                 let field = active.get(key.as_str());
                 let field = field.ok_or_else(|| unknown(path.clone()))?;
-                // Only texts can have what a source has.
-                if field.field_type != FieldType::Text || source.kind() != Kind::Text {
-                    return Err(unsuited(path));
-                }
-                fill
+                check_source(path, &source, Slot::of_property(field))?;
+                Fill::Copy { source }
             }
         };
         properties.insert(key, fill);
@@ -273,7 +329,8 @@ pub async fn create(
     let target = fillable::find(&tx.records(), tables, &input.target);
     let target = target.ok_or_else(|| Error::invalid(Reason::UnknownPresetObject).on("target"))?;
     check_labels(tx, &input.target, &labels, None).await?;
-    let (fields, extended) = checked(tx, &target, input.fields, input.extended, None).await?;
+    let (fields, extended) =
+        checked(tx, tables, &target, input.fields, input.extended, None).await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO presets.presets (id, target, labels, fields, extended)
@@ -303,8 +360,15 @@ pub async fn update(
     let target = fillable::find(&tx.records(), tables, &before.target);
     let target = target.ok_or_else(|| Error::conflict(Reason::UnknownPresetObject))?;
     check_labels(tx, &before.target, &labels, Some(id)).await?;
-    let (fields, extended) =
-        checked(tx, &target, input.fields, input.extended, Some(&before)).await?;
+    let (fields, extended) = checked(
+        tx,
+        tables,
+        &target,
+        input.fields,
+        input.extended,
+        Some(&before),
+    )
+    .await?;
     sqlx::query("UPDATE presets.presets SET labels = $2, fields = $3, extended = $4 WHERE id = $1")
         .bind(id)
         .bind(Json(&labels))
@@ -443,7 +507,8 @@ pub async fn relying_on(
         return Ok(Vec::new());
     }
     let properties = crm_schemas::fields_by_target(tx).await?;
-    let targets = fillable::all(&tx.records(), tables);
+    let records = tx.records();
+    let targets = fillable::all(&records, tables);
     let is_it = |fill: &Fill| match fill {
         Fill::Constant {
             value: Value::Array(items),
@@ -452,11 +517,24 @@ pub async fn relying_on(
         Fill::Copy { .. } => false,
     };
     let relies = |preset: &Preset| {
-        if setting.kind == PROPERTY {
-            return preset.target == setting.within && preset.extended.contains_key(setting.key);
-        }
         let mut targets = targets.iter();
         let target = targets.find(|target| target.table.target == preset.target);
+        if setting.kind == PROPERTY {
+            let filled =
+                preset.target == setting.within && preset.extended.contains_key(setting.key);
+            let sources = target.map(|target| source::all(&records, tables, &properties, target));
+            let copied = |fill: &Fill| match fill {
+                Fill::Constant { .. } => false,
+                Fill::Copy { source } => (sources.iter().flatten())
+                    .any(|one| one.key == *source && one.is_property(setting.within, setting.key)),
+            };
+            return filled
+                || preset
+                    .fields
+                    .values()
+                    .chain(preset.extended.values())
+                    .any(copied);
+        }
         let own = target.into_iter().flat_map(|target| &target.fields);
         let own = own
             .filter(|field| field.list == Some(setting.within))

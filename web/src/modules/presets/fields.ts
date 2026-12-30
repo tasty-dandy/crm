@@ -64,15 +64,25 @@ function fieldText(field: PresetField, value: JsonValue, fillable: Fillable): st
 
 type Fills = Preset["fields"];
 
-/** The fields that can have what each source has. */
-const SOURCES: Record<PresetSource, PresetField["kind"]> = {
-  "company.country": "country",
-  "company.name": "text",
-};
+/** What a field holds, as its sources tell it. */
+export type Slot = Pick<PresetSource, "kind" | "list" | "multiple">;
 
-/** Where a field can be copied from. */
-export const sourcesFor = (kind: string) =>
-  (Object.keys(SOURCES) as PresetSource[]).filter((source) => SOURCES[source] === kind);
+/** Where a field can be copied from. `current` stays, even withdrawn. */
+export const sourcesFor = (object: PresetObject, slot: Slot, current?: string) =>
+  object.sources.filter(
+    (source) =>
+      source.key === current ||
+      (!source.archived &&
+        // The choices of the program only mean something where they are.
+        source.kind !== "choice" &&
+        source.kind === slot.kind &&
+        source.list === slot.list &&
+        source.multiple === slot.multiple),
+  );
+
+/** « Compte › Groupe › Nom ». */
+export const sourceName = ({ from, labels }: PresetSource) =>
+  [...from, labels].map(named).join(" › ");
 
 /** The history also has those of a time when a field only had its value. */
 const fillOf = (raw: JsonValue | PresetFill): PresetFill =>
@@ -81,10 +91,10 @@ const fillOf = (raw: JsonValue | PresetFill): PresetFill =>
 /** What fills these fields: constants, and sources apart. */
 export function partsOf(fills: Fills): {
   constants: Values;
-  sources: Record<string, PresetSource>;
+  sources: Record<string, string>;
 } {
   const constants: Values = {};
-  const sources: Record<string, PresetSource> = {};
+  const sources: Record<string, string> = {};
   for (const [key, fill] of Object.entries(fills)) {
     if (fill?.mode === "copy") sources[key] = fill.source;
     else if (fill) constants[key] = fill.value;
@@ -92,9 +102,15 @@ export function partsOf(fills: Fills): {
   return { constants, sources };
 }
 
-const fillText = (raw: JsonValue | PresetFill, constant: (value: JsonValue) => string) => {
+const fillText = (
+  raw: JsonValue | PresetFill,
+  object: PresetObject | undefined,
+  constant: (value: JsonValue) => string,
+) => {
   const fill = fillOf(raw);
-  return fill.mode === "copy" ? t.presets.sources[fill.source] : constant(fill.value);
+  if (fill.mode !== "copy") return constant(fill.value);
+  const source = object?.sources.find(({ key }) => key === fill.source);
+  return source ? sourceName(source) : fill.source;
 };
 
 /** « Pays : France ». */
@@ -102,16 +118,17 @@ export function fieldLines(object: PresetObject, values: Values | Fills, fillabl
   return object.fields.flatMap((field) => {
     const value = values[field.key];
     if (value === undefined || value === null) return [];
-    const text = fillText(value, (constant) => fieldText(field, constant, fillable));
+    const text = fillText(value, object, (constant) => fieldText(field, constant, fillable));
     return [ownName(field.names) + t.common.colon + text];
   });
 }
 
-export function propertyLines(target: string, values: Values | Fills, { schemas }: Fillable): string[] {
+export function propertyLines(target: string, values: Values | Fills, { objects, schemas }: Fillable): string[] {
+  const object = objects.find((one) => one.target === target);
   return fieldsOf(target, schemas).flatMap((field) => {
     const value = values[field.key];
     if (value === undefined || value === null) return [];
-    const text = fillText(value, (constant) => valueText(field, constant, schemas));
+    const text = fillText(value, object, (constant) => valueText(field, constant, schemas));
     return [named(field.labels) + t.common.colon + text];
   });
 }

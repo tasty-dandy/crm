@@ -7,7 +7,6 @@ import type { PresetField } from "../../api/types/PresetField.ts";
 import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { PresetInput } from "../../api/types/PresetInput.ts";
 import type { PresetObject } from "../../api/types/PresetObject.ts";
-import type { PresetSource } from "../../api/types/PresetSource.ts";
 import type { PresetUpdate } from "../../api/types/PresetUpdate.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import { isAboutNames, NameInputs } from "../../core/NameInputs.tsx";
@@ -46,6 +45,7 @@ import {
   optionsOf,
   partsOf,
   propertiesIn,
+  sourceName,
   sourcesFor,
 } from "./fields.ts";
 import { useFillable, usePresetChange, usePresets } from "./queries.ts";
@@ -203,7 +203,7 @@ interface Draft {
   /** What it fills, in the order shown: `country`, `extended.headcount`. */
   filled: string[];
   /** Where those that are copied come from. The others are constants. */
-  sources: Record<string, PresetSource>;
+  sources: Record<string, string>;
   fields: Record<string, string>;
   extended: DraftObject;
 }
@@ -399,13 +399,24 @@ function Fields({
     ...object.fields.map((column) => ({
       key: column.key,
       name: ownName(column.names),
-      from: sourcesFor(column.kind),
+      from: sourcesFor(
+        object,
+        { kind: column.kind, list: column.list, multiple: false },
+        sources[column.key],
+      ),
       value: <ColumnValue {...{ column, fields, fillable, error, onChange }} />,
     })),
     ...properties.map((property) => ({
       key: propertyKey(property.key),
       name: named(property.labels),
-      from: sourcesFor(property.type),
+      from:
+        property.type === "object"
+          ? []
+          : sourcesFor(
+              object,
+              { kind: property.type, list: property.list, multiple: property.multiple },
+              sources[propertyKey(property.key)],
+            ),
       value: (
         <ExtendedInput
           // Its name is above.
@@ -449,7 +460,7 @@ function Fields({
                 value={source ? "copy" : "constant"}
                 onChange={(mode) =>
                   onChange({
-                    sources: mode === "copy" ? { ...sources, [key]: field.from[0]! } : others,
+                    sources: mode === "copy" ? { ...sources, [key]: field.from[0]!.key } : others,
                   })
                 }
                 options={modes.map((mode) => ({ value: mode, label: texts.modes[mode] }))}
@@ -459,9 +470,9 @@ function Fields({
                   label={texts.source}
                   value={source}
                   onChange={(source) =>
-                    onChange({ sources: { ...sources, [key]: source as PresetSource } })
+                    onChange({ sources: { ...sources, [key]: source } })
                   }
-                  options={field.from.map((one) => ({ value: one, label: texts.sources[one] }))}
+                  options={field.from.map((one) => ({ value: one.key, label: sourceName(one) }))}
                   error={problemOf(error, pathOf(key))}
                 />
               ) : (

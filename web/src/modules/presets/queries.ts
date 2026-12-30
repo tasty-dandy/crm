@@ -16,12 +16,20 @@ export function usePresets() {
   });
 }
 
-/** Those that the profile of the person has. */
-export function useAvailable() {
+/**
+ * Those that the profile of the person has. `parent`: the record that a new row of
+ * `target` will belong to, whose values can be copied.
+ */
+export function useAvailable({ target, parent }: { target?: string; parent?: string } = {}) {
   const { tenant, api } = useTenant();
   return useQuery({
-    queryKey: [tenant.id, "presets", "available"],
-    queryFn: () => api<AvailablePreset[]>("GET", "/presets/available"),
+    queryKey: [tenant.id, "presets", "available", target, parent],
+    queryFn: () => {
+      const asked = new URLSearchParams({ ...(target && { target }), ...(parent && { parent }) });
+      return api<AvailablePreset[]>("GET", `/presets/available?${asked}`);
+    },
+    // A form keeps what it opens with: what it copies may have changed since.
+    gcTime: 0,
   });
 }
 

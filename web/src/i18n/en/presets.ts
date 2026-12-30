@@ -24,10 +24,6 @@ const presets: Texts["presets"] = {
   mode: "Filled with",
   modes: { constant: "Constant", copy: "Copy from a source" },
   source: "Source",
-  sources: {
-    "company.country": "Reference country of the company",
-    "company.name": "Name of the company",
-  },
   value: "Value",
   profiles: (count) => (count ? plural(count, "profile", "profiles") : "No profile"),
   deletion: (count) =>

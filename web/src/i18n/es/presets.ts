@@ -24,10 +24,6 @@ const presets: Texts["presets"] = {
   mode: "Modo de relleno",
   modes: { constant: "Constante", copy: "Copia desde una fuente" },
   source: "Fuente",
-  sources: {
-    "company.country": "País de referencia de la empresa",
-    "company.name": "Nombre de la empresa",
-  },
   value: "Valor",
   profiles: (count) => (count ? plural(count, "perfil", "perfiles") : "Ningún perfil"),
   deletion: (count) =>

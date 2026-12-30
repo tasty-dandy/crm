@@ -443,3 +443,122 @@ async fn a_copied_field_follows_its_source(pool: PgPool) {
     let then = (json!({ "country": "BE" }), json!({ "brand": "Brouwerij" }));
     assert_eq!(now().await, then);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_new_row_copies_from_the_records_above(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let schema = schema(&admin).await;
+    let field = add_field(&admin, &schema, "brand", "Enseigne", "text").await;
+    add_field(&admin, &schema, "headcount", "Effectif", "number").await;
+
+    // What each object offers, from the nearest.
+    let objects = admin.ok("GET", "/presets/objects", Value::Null).await;
+    let sources = |target: &str| -> Vec<String> {
+        let mut objects = objects.as_array().unwrap().iter();
+        let object = objects.find(|one| one["target"] == target).unwrap();
+        let sources = object["sources"].as_array().unwrap().iter();
+        sources
+            .map(|one| one["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let of_address = sources("accounts.addresses");
+    for key in [
+        "company.country",
+        "parent.fields.name",
+        "parent.extended.brand",
+        "parent.parent.fields.name",
+        "parent.parent.extended.brand",
+    ] {
+        assert!(of_address.iter().any(|one| one == key), "{key}");
+    }
+    assert_eq!(sources("accounts"), ["company.country", "company.name"]);
+    let of_email = sources("contacts.emails");
+    assert!(of_email.contains(&"parent.fields.last_name".to_owned()));
+    assert!(!of_email.iter().any(|key| key.starts_with("parent.parent")));
+
+    let copy = |source: &str| json!({ "mode": "copy", "source": source });
+    let input = |fields: Value| json!({ "target": "accounts.addresses", "labels": { "fr": "Copie" }, "fields": fields });
+    for source in [
+        "parent.extended.headcount",
+        "parent.fields.status",
+        "parent.fields.gone",
+        "parent.parent.parent.fields.name",
+    ] {
+        let answer = admin
+            .send("POST", PRESETS, input(json!({ "city": copy(source) })))
+            .await;
+        let expected = (422, "fields.city", "unsuited_preset_source");
+        assert_eq!(why(&answer), expected, "{source}");
+    }
+    let fields = json!({
+        "line1": copy("parent.fields.name"),
+        "line2": copy("parent.extended.brand"),
+        "city": copy("parent.parent.fields.name"),
+        "postal_code": copy("parent.parent.extended.brand"),
+        "country": copy("company.country"),
+    });
+    let preset = make(&admin, input(fields)).await;
+    let profiles = admin.ok("GET", "/profiles", Value::Null).await;
+    give(&admin, &profiles[0], &[(&preset, true)]).await;
+
+    let account = async |name: &str, brand: Value, parent: Value| {
+        let input = json!({ "name": name, "status": "prospect", "parent_id": parent,
+                            "assigned_user_id": null, "extended": { "brand": brand } });
+        admin.ok("POST", "/accounts", input).await["id"].clone()
+    };
+    let top = account("Groupe Durand", json!("Durand"), Value::Null).await;
+    let below = account("Aciéries", Value::Null, top.clone()).await;
+    let asked = |target: &str, parent: &Value| {
+        let parent = parent.as_str().unwrap();
+        format!("{AVAILABLE}?target={target}&parent={parent}")
+    };
+    let copied = async |client: &Client, parent: &Value| {
+        let path = asked("accounts.addresses", parent);
+        client.ok("GET", &path, Value::Null).await[0]["fields"].clone()
+    };
+    // What a record lacks is left as it is without a preset.
+    assert_eq!(
+        copied(&admin, &below).await,
+        json!({ "line1": "Aciéries", "city": "Groupe Durand",
+                "postal_code": "Durand", "country": "FR" })
+    );
+    assert_eq!(
+        copied(&admin, &top).await,
+        json!({ "line1": "Groupe Durand", "line2": "Durand", "country": "FR" })
+    );
+    // Without a parent, with one that does not exist, and for another object.
+    let only = json!({ "country": "FR" });
+    let all = admin.ok("GET", AVAILABLE, Value::Null).await;
+    assert_eq!(all[0]["fields"], only);
+    let nothing = json!("00000000-0000-0000-0000-000000000000");
+    assert_eq!(copied(&admin, &nothing).await, only);
+    let others = asked("contacts.emails", &below);
+    assert_eq!(admin.ok("GET", &others, Value::Null).await, json!([]));
+
+    // The property that is copied is used.
+    let (schema, field) = (schema.as_str().unwrap(), field.as_str().unwrap());
+    let path = format!("/schemas/{schema}/fields/{field}");
+    let answer = admin.send("DELETE", &path, Value::Null).await;
+    assert_eq!(answer.0, 409, "{}", answer.1);
+    assert_eq!(answer.1["error"]["used_by"][0]["object"], "preset");
+
+    // Someone who only sees their own accounts.
+    let role = json!({ "name": "Sales", "permissions": ["accounts.read", "accounts.write"],
+                       "scopes": { "accounts.read": "own" } });
+    let role = admin.ok("POST", "/roles", role).await;
+    let profile = json!({ "name": "Sales", "role_id": role["id"], "team_id": null });
+    let profile = admin.ok("POST", "/profiles", profile).await;
+    give(&admin, &profile, &[(&preset, true)]).await;
+    let token = invite(&admin, "bob@example.com", &profile).await;
+    let session = accept(&app, &token, "Bob").await.1;
+    let bob = member(&app, &session, tenant_id);
+    assert_eq!(copied(&bob, &below).await, only);
+    // His own is seen, and not its group.
+    let own = json!({ "name": "À Bob", "status": "prospect", "parent_id": top,
+                      "assigned_user_id": session["user"]["id"] });
+    let own = admin.ok("POST", "/accounts", own).await["id"].clone();
+    let seen = json!({ "line1": "À Bob", "country": "FR" });
+    assert_eq!(copied(&bob, &own).await, seen);
+}
