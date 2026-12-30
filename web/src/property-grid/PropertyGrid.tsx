@@ -128,7 +128,7 @@ export function PropertyGrid({
 }
 
 function Section({
-  group: { label, rows },
+  group: { label, help, rows },
   open,
   onToggle,
   children,
@@ -147,6 +147,7 @@ function Section({
         </button>
       </h3>
       <div id={id} hidden={!open}>
+        {help && <p className="pg-help pg-about">{help}</p>}
         {children}
         {rows?.items.length === 0 && <p className="pg-empty">{rows.empty}</p>}
         {rows && rows.items.length > 0 && (

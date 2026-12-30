@@ -265,7 +265,12 @@ function Form({
           </tbody>
         </table>
         {rights.others.map((other) => (
-          <Checkbox key={other.name} label={other.label} {...box(other.name)} />
+          <Checkbox
+            key={other.name}
+            label={other.label}
+            help={other.help}
+            {...box(other.name)}
+          />
         ))}
         {!problem && <ErrorNote error={save.error} />}
         <div className="row apart">

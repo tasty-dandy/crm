@@ -14,7 +14,7 @@ export interface Rights {
   /** One for each type of record: its name, and the permission of each action. */
   records: { name: string; grants: Partial<Record<Action, string>> }[];
   /** The other permissions. */
-  others: { name: string; label: string }[];
+  others: { name: string; label: string; help?: string }[];
 }
 
 export function rightsOf(grants: Grant[], modules: ScreenModule[]): Rights {
@@ -31,10 +31,14 @@ export function rightsOf(grants: Grant[], modules: ScreenModule[]): Rights {
   const shown = new Set<string>(records.flatMap((record) => Object.values(record.grants)));
   const others = grants
     .filter(({ name }) => !shown.has(name))
-    .map(({ name }) => ({
-      name,
-      label: capital(t.permissions[name as keyof PermissionTexts] ?? name),
-    }));
+    .map(({ name }) => {
+      const help = t.permissionHelp[name as keyof PermissionTexts];
+      return {
+        name,
+        label: capital(t.permissions[name as keyof PermissionTexts] ?? name),
+        ...(help && { help }),
+      };
+    });
   return { records, others };
 }
 

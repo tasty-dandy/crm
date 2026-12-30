@@ -12,6 +12,11 @@ export type TenantAccess = {
  */
 settings_locked: boolean, 
 /**
+ * The person may start and end changing them in a copy, administrator or
+ * not.
+ */
+changes_settings: boolean, 
+/**
  * The settings are being changed: the records wait until it is over.
  */
 records_locked: boolean, 

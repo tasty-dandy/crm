@@ -8,6 +8,7 @@ test("going through an object with the mouse", async ({ page, company }) => {
   const grid = page.locator(".pg");
   await expect(page.getByLabel("Module", { exact: true }).getByRole("option")).toHaveText([
     "Module de base",
+    "＋ Nouveau module",
   ]);
   await expect(diagram.getByRole("group")).toHaveCount(5);
 

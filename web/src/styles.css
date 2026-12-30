@@ -360,6 +360,10 @@ legend {
   margin: 0;
   accent-color: var(--blue);
 }
+.checkbox-help {
+  /* Under the label, not the box. */
+  margin-left: 30px;
+}
 .checkbox.framed {
   padding: 12px 16px;
   border: 1px solid var(--line);

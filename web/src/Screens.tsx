@@ -3,7 +3,9 @@ import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-r
 import { RouterProvider } from "react-router/dom";
 import { Administration, ToAdministration } from "./core/Administration.tsx";
 import { CustomerAdmins } from "./core/CustomerAdmins.tsx";
+import { ChangesPage } from "./core/Changes.tsx";
 import { browserCulture } from "./core/culture.ts";
+import { CHANGES_PAGE } from "./core/environments.ts";
 import { EnvironmentPage, NewCopyPage } from "./core/EnvironmentPage.tsx";
 import { UpdatePage } from "./core/UpdatePage.tsx";
 import { EnvironmentsPage, RepositoryPage } from "./core/Environments.tsx";
@@ -30,6 +32,7 @@ const tenantPages = {
   children: [
     { index: true, element: <FirstPage modules={modules} /> },
     ...modules.flatMap((module) => module.routes),
+    { path: CHANGES_PAGE, element: <ChangesPage /> },
     {
       path: "reglages",
       element: <Settings />,

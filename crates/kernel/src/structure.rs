@@ -19,6 +19,10 @@ pub struct Block {
     pub names: Names,
 }
 
+/// Type of object of the modules that tenants make. A link to one has its key, or
+/// that of a [`Block`].
+pub const MODULE: &str = "module";
+
 /// The tables of a module, in the order shown.
 pub struct Structure {
     pub block: Block,

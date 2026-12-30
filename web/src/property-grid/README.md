@@ -30,11 +30,13 @@ import { PropertyGrid } from "../property-grid/index.ts";
 
 - L'écran garde les valeurs, donne tous les textes déjà traduits, et vérifie ce qui est saisi.
 - Types : `text`, `number`, `date`, `boolean`, `choice`, `segmented` (tous les choix côte à
-  côte) et `custom`, dont l'écran dessine lui-même la saisie.
+  côte), `check` (une case à cocher sur sa propre ligne, avec un `detail` sous son nom) et
+  `custom`, dont l'écran dessine lui-même la saisie.
 - Un texte peut avoir plusieurs lignes (`multiline`) ou s'écrire en chasse fixe (`code`), et
   `status` dit sous une valeur ce que l'écran en a trouvé. Les choix d'une liste déroulante se
   rangent sous des titres (`group`).
-- Un groupe peut contenir des lignes à ouvrir (`rows`), comme les valeurs d'une liste.
+- Un groupe peut contenir des lignes à ouvrir (`rows`), comme les valeurs d'une liste, et dire
+  à quoi il sert (`help`).
 - Couleurs et polices : variables `--pg-…`, en haut de `property-grid.css`, à poser sur un
   élément qui contient la grille.
 

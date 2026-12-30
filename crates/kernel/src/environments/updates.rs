@@ -390,6 +390,7 @@ async fn prepare_copy(db: &Db, ctx: &Context, production: &Context) -> Result<Uu
             .await?;
     let before = versions::state(&mut tx, db.settings(), current).await?;
     let after = versions::state(&mut tx, db.settings(), version).await?;
+    db.settings().check(&after)?;
     check_several(db, &mut company, &before, &after).await?;
     drop(company);
     let id = Uuid::now_v7();
@@ -481,6 +482,7 @@ async fn prepare(
     if number != input.version {
         return Err(Error::conflict(Reason::VersionChanged));
     }
+    db.settings().check(&source.after)?;
     check_several(db, &mut company, &source.before, &source.after).await?;
     let used = used(db, &mut system, &mut company, &source.before, &source.after).await?;
     drop(company);

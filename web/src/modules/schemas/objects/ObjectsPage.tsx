@@ -1,15 +1,12 @@
 import {
-  type CSSProperties,
-  type ReactNode,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { ExtendedSchema } from "../schema.ts";
+import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { TablePlace } from "../../../api/types/TablePlace.ts";
@@ -27,15 +24,15 @@ import {
   ErrorNote,
   LoadFailure,
   Loading,
-  Select,
   usePageTitle,
 } from "../../../ui/controls.tsx";
-import { FoldButton, useFold } from "../../../ui/Fold.tsx";
-import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
-import { useLists, useNorms, useSchemas, useUsedFields } from "../queries.ts";
+import { Icon } from "../../../ui/Icon.tsx";
+import { useLists, useNorms, useOwnModules, useSchemas, useUsedFields } from "../queries.ts";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
+import { Layout, objectsOf, Side } from "./Layout.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
+import { ModulePage, NewModulePage } from "./ModulePages.tsx";
 import { NewNormGrid, NormGrid } from "./NormGrid.tsx";
 import {
   addedField,
@@ -52,7 +49,7 @@ import {
   tableOf,
 } from "./model.ts";
 import { isOwn } from "./ownLists.ts";
-import { pathTo, type Place, placeOf } from "./place.ts";
+import { NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
 import { useArrange, useLayouts, useStructure, useValues } from "./queries.ts";
 import { type Arrival, CurrentObject, useObject } from "./scope.ts";
 import { useFieldLock } from "./Grid.tsx";
@@ -67,10 +64,12 @@ function useData() {
   const norms = useNorms();
   const used = useUsedFields();
   const layouts = useLayouts();
-  if (structure.data && schemas.data && lists.data && norms.data && used.data && layouts.data) {
+  const modules = useOwnModules();
+  if (modules.data && structure.data && schemas.data && lists.data && norms.data && used.data && layouts.data) {
     return {
       data: {
         structure: structure.data,
+        modules: modules.data,
         schemas: schemas.data,
         lists: lists.data,
         norms: norms.data.filter(({ module }) => !module),
@@ -79,7 +78,7 @@ function useData() {
       },
     };
   }
-  const failed = [structure, schemas, lists, norms, used, layouts].find((query) => query.error);
+  const failed = [structure, modules, schemas, lists, norms, used, layouts].find((query) => query.error);
   return {
     waiting: failed ? (
       <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
@@ -88,8 +87,6 @@ function useData() {
     ),
   };
 }
-
-const objectsOf = ({ tables }: Structure) => tables.filter(({ kind }) => kind === "object");
 
 /** The objects of the CRM, what they are made of, and what can be changed there. */
 export function ObjectsPage() {
@@ -101,12 +98,16 @@ export function ObjectsPage() {
   if (!object) {
     return <Navigate to={path(pathTo(objectsOf(data.structure)[0]!.object))} replace />;
   }
+  if (object === NEW_MODULE) return <NewModulePage {...data} />;
+  if (object === OWN_MODULES) return <ModulePage {...data} />;
   return <ObjectPage key={object} object={object} {...data} />;
 }
 
 interface Props {
   object: string;
   structure: Structure;
+  /** Those that the tenant made. */
+  modules: OwnModule[];
   schemas: ExtendedSchema[];
   lists: ValueList[];
   /** Those that the tenant made. */
@@ -116,10 +117,9 @@ interface Props {
   layouts: Record<string, Record<string, TablePlace>>;
 }
 
-function ObjectPage({ object, structure, schemas, lists, norms, used, layouts }: Props) {
+function ObjectPage({ object, structure, modules, schemas, lists, norms, used, layouts }: Props) {
   const { tenant, path, can } = useTenant();
   const navigate = useNavigate();
-  const grid = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
   const arrange = useArrange(object);
   const [tidying, setTidying] = useState(false);
   /** The object whose tables were moved for nobody else. */
@@ -191,13 +191,19 @@ function ObjectPage({ object, structure, schemas, lists, norms, used, layouts }:
   }
   return (
     <CurrentObject value={context}>
-      <div className="objects" style={{ "--grid-width": `${grid.width}px` } as CSSProperties}>
-        <Choices
-          scope={whole}
-          shown={tableOf(scope, shown)}
-          norms={norms}
-          norm={place.kind === "norm" ? place.norm : null}
-        />
+      <Layout
+        side={
+          <Choices
+            scope={whole}
+            modules={modules}
+            shown={tableOf(scope, shown)}
+            norms={norms}
+            place={place}
+          />
+        }
+        path={pathname}
+        grid={(onShown) => <Details place={place} norms={norms} used={used} onShown={onShown} />}
+      >
         <div className="objects-diagram">
           <ErrorNote error={arrange.error} />
           {unkept === object && kept && !shared && (
@@ -220,13 +226,6 @@ function ObjectPage({ object, structure, schemas, lists, norms, used, layouts }:
             locale={culture}
           />
         </div>
-        <Panel
-          path={pathname}
-          place={place}
-          norms={norms}
-          used={used}
-          edge={<Splitter label={t.objects.gridWidth} {...grid} />}
-        />
         {tidying && (
           <Dialog title={t.objects.tidy} onClose={() => setTidying(false)}>
             <p>{t.objects.tidyHelp(tenant.name)}</p>
@@ -244,7 +243,7 @@ function ObjectPage({ object, structure, schemas, lists, norms, used, layouts }:
             </div>
           </Dialog>
         )}
-      </div>
+      </Layout>
     </CurrentObject>
   );
 }
@@ -256,41 +255,29 @@ function titleOf({ main, tables }: Scope) {
     : t.objects.diagramOf(ownName(main.one));
 }
 
-const CHOICES = "objects-choices";
 const OPENING: Arrival = { opening: true };
 
 interface ChoicesProps {
   scope: Scope;
   /** The table in the grid. */
   shown: StructureTable | undefined;
+  modules: OwnModule[];
   norms: Norm[];
-  /** Key of the norm in the grid. */
-  norm: string | null;
+  place: Place;
 }
 
 /** What can be opened. */
-function Choices({ scope, shown, norms, norm }: ChoicesProps) {
-  const { tenant, production, path } = useTenant();
-  const navigate = useNavigate();
-  const fold = useFold("crm.objects.choices");
+function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
+  const { tenant, production, path, can } = useTenant();
   const { structure, main } = scope;
   const objects = objectsOf(structure);
   const list = shown && isOwn(shown) ? shown.key : null;
+  const norm = place.kind === "norm" ? place.norm : null;
+  const newNorm = place.kind === "newNorm";
   // A copy is one of the same company.
   const { name: company } = production ?? tenant;
   return (
-    <div className="objects-side">
-      <div id={CHOICES} hidden={fold.folded} className="objects-choices stack">
-        <h1>{t.objects.title}</h1>
-        <Select
-          label={t.objects.module}
-          value={main.block}
-          options={structure.blocks.map(({ key, names }) => ({ value: key, label: ownName(names) }))}
-          onChange={(block) => {
-            const first = objects.find((table) => table.block === block);
-            if (first) void navigate(path(pathTo(first.object)));
-          }}
-        />
+    <Side structure={structure} modules={modules} module={main.block}>
         <nav aria-label={t.objects.itsObjects}>
           <h2>{t.objects.itsObjects}</h2>
           <ul>
@@ -301,7 +288,7 @@ function Choices({ scope, shown, norms, norm }: ChoicesProps) {
                   <Link
                     to={path(pathTo(object))}
                     state={OPENING}
-                    aria-current={!list && !norm && object === main.object ? "true" : undefined}
+                    aria-current={!list && !norm && !newNorm && object === main.object ? "true" : undefined}
                   >
                     {capital(ownName(one))}
                   </Link>
@@ -328,15 +315,16 @@ function Choices({ scope, shown, norms, norm }: ChoicesProps) {
             used: normUsers(scope, key).length > 0,
           }))}
           current={norm}
+          {...(can("schemas.write") &&
+            !tenant.settings_locked && {
+              add: {
+                label: t.norms.add,
+                to: pathTo(main.object, { kind: "newNorm" }),
+                current: newNorm,
+              },
+            })}
         />
-      </div>
-      <FoldButton
-        {...fold}
-        controls={CHOICES}
-        hide={t.objects.hideChoices}
-        show={t.objects.showChoices}
-      />
-    </div>
+    </Side>
   );
 }
 
@@ -345,12 +333,14 @@ interface MadeProps {
   items: { key: string; name: string; to: string; used: boolean }[];
   /** Key of the one in the grid. */
   current: string | null;
+  /** To make another one. */
+  add?: { label: string; to: string; current: boolean };
 }
 
 /** What the tenant made for its fields. */
-function Made({ title, items, current }: MadeProps) {
+function Made({ title, items, current, add }: MadeProps) {
   const { path } = useTenant();
-  if (items.length === 0) return null;
+  if (items.length === 0 && !add) return null;
   return (
     <nav aria-label={title} className="objects-lists">
       <h2>{title}</h2>
@@ -369,6 +359,18 @@ function Made({ title, items, current }: MadeProps) {
               </Link>
             </li>
           ))}
+        {add && (
+          <li key="+">
+            <Link
+              className="objects-add"
+              to={path(add.to)}
+              state={OPENING}
+              aria-current={add.current ? "true" : undefined}
+            >
+              <Icon name="plus" size={16} /> {add.label}
+            </Link>
+          </li>
+        )}
       </ul>
     </nav>
   );
@@ -383,64 +385,6 @@ function Legend() {
       <span className="dg-key dg-list">{t.objects.list}</span>
       <span className="dg-added">{t.objects.addedBy(tenant.name)}</span>
     </>
-  );
-}
-
-interface PanelProps {
-  path: string;
-  place: Place;
-  norms: Norm[];
-  used: string[];
-  edge: ReactNode;
-}
-
-const GRID = "objects-grid";
-
-/** Where the grid is. On a phone it is below the diagram: goes to it. */
-function Panel({ path, place, norms, used, edge }: PanelProps) {
-  const panel = useRef<HTMLDivElement>(null);
-  const inside = useRef(false);
-  const shown = useRef(path);
-  const fold = useFold("crm.objects.gridHidden");
-  // The button pressed is gone with the previous grid: the focus is not lost.
-  const takeFocus = useCallback(() => {
-    if (inside.current && document.activeElement === document.body) {
-      panel.current?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
-    }
-  }, []);
-  useEffect(() => {
-    if (shown.current === path) return;
-    shown.current = path;
-    if (matchMedia("(max-width: 800px)").matches) panel.current?.scrollIntoView();
-  }, [path]);
-  return (
-    <div className="objects-panel">
-      <FoldButton
-        {...fold}
-        side="right"
-        controls={GRID}
-        hide={t.objects.hideGrid}
-        show={t.objects.showGrid}
-      />
-      {/* Only watches where the focus is. */}
-      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
-      <div
-        ref={panel}
-        id={GRID}
-        hidden={fold.folded}
-        className="objects-grid"
-        onFocus={() => {
-          inside.current = true;
-        }}
-        onBlur={({ relatedTarget, currentTarget }) => {
-          if (relatedTarget && !currentTarget.contains(relatedTarget)) inside.current = false;
-        }}
-      >
-        {edge}
-        {/* Nothing typed for something is kept for something else. */}
-        <Details key={path} place={place} norms={norms} used={used} onShown={takeFocus} />
-      </div>
-    </div>
   );
 }
 

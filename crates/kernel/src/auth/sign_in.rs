@@ -258,6 +258,9 @@ struct TenantAccess {
     membership: Membership,
     /// The settings are only changed in a copy, then applied here.
     settings_locked: bool,
+    /// The person may start and end changing them in a copy, administrator or
+    /// not.
+    changes_settings: bool,
     /// The settings are being changed: the records wait until it is over.
     records_locked: bool,
     /// A version of the settings is being applied: the records wait a moment.
@@ -297,7 +300,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     let user = &signed_in.user;
     let context = Context::unrestricted(tenant_id, format!("user:{}", user.id));
     let mut tx = db.begin(&context, Permission::Member).await?;
-    let membership = sqlx::query_as(
+    let membership: Membership = sqlx::query_as(
         "SELECT r.name AS role_name, r.is_admin, r.is_default, r.permissions, s.cultures, s.culture,
                 m.culture AS own_culture
          FROM kernel.settings s, kernel.members m JOIN kernel.roles r ON r.id = m.role_id
@@ -322,8 +325,13 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     .bind(tenant_id)
     .fetch_one(db.system())
     .await?;
+    let changes_settings = environments::may_change(db, |permission| {
+        let given = &membership.permissions;
+        membership.is_admin || given.iter().any(|name| name == permission.name())
+    });
     Ok(TenantAccess {
         tenant,
+        changes_settings,
         membership,
         settings_locked: locks.settings,
         records_locked: locks.records,

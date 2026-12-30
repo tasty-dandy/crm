@@ -73,6 +73,19 @@
   color: var(--muted);
   font-weight: 400;
 }
+.objects-choices li .objects-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--blue);
+  font-weight: 600;
+}
+.objects-empty {
+  display: grid;
+  place-content: center;
+  padding: 24px;
+  text-align: center;
+}
 .objects-lists {
   padding-top: 20px;
   border-top: 1px solid var(--line);

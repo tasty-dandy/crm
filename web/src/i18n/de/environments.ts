@@ -67,6 +67,9 @@ const environments: Texts["environments"] = {
   workGoesOn: "Ihr Team kann weiterarbeiten.",
   changeSettings: "Einstellungen ändern",
   changeSettingsHelp: "Währenddessen können die Firmen und Kontakte dieser Kopie nicht geändert werden. Die Produktion ist nicht betroffen.",
+  /** For whoever changes them without being an administrator. */
+  ofCopy: "Einstellungen dieser Umgebung",
+  thenAdministrator: "Danach übernimmt ein Administrator die Änderungen in die Produktion.",
   changing: "Einstellungen werden geändert",
   changingHelp: "Ändern Sie Ihre Einstellungen über das Menü: Jede Änderung erscheint hier. Die Firmen und Kontakte dieser Kopie warten so lange.",
   changingBand: "Ihre Einstellungen werden gerade geändert: Firmen und Kontakte warten so lange.",
