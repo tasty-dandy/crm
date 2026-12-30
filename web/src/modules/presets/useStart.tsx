@@ -47,15 +47,20 @@ export function PresetChoice({
   );
 }
 
-/** Reads them before the form opens. If they cannot be read, it still opens. */
+/**
+ * Reads them before the form opens. If they cannot be read, it still opens.
+ * `parent`: the record that the new row will belong to, if it is known.
+ */
 export function WithPresets({
   target,
+  parent,
   children,
 }: {
   target: string;
+  parent?: string;
   children: (presets: AvailablePreset[]) => ReactNode;
 }) {
-  const available = useAvailable();
+  const available = useAvailable({ target, parent });
   return available.isPending ? <Loading /> : children(presetsFor(available.data, target));
 }
 

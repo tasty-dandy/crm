@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::component::Component;
 use crate::data::Data;
-use crate::model::{Layout, LayoutInput, WidgetDetail, WidgetInput};
+use crate::model::{Layout, LayoutInput, WidgetDetail, WidgetDraft, WidgetInput};
 use crate::offer::ObjectView;
 use crate::page::Page;
 use crate::{layout, offer, page, store};
@@ -31,6 +31,7 @@ pub fn routes(components: &'static [Component]) -> Router<Db> {
         )
         .route("/screens/{screen}/page", get(read_page))
         .route("/screens/{screen}/data/{key}", get(read_data))
+        .route("/screens/{screen}/preview", get(preview))
         .route("/{id}", get(detail).put(update).delete(delete))
         .layer(axum::Extension(Components(components)))
 }
@@ -216,5 +217,30 @@ async fn read_data(
     let screens = tx.screens();
     let screen = layout::screen(&screens, &screen)?;
     let data = page::data(&mut tx, &ctx, components, screen, &key, record).await?;
+    Ok(Json(data))
+}
+
+/// It changes nothing, so what is being set is in the address, in JSON.
+#[derive(Deserialize)]
+struct Drafted {
+    record: Option<Uuid>,
+    draft: String,
+}
+
+async fn preview(
+    State(db): State<Db>,
+    axum::Extension(Components(components)): Installed,
+    ctx: Context,
+    Path(screen): Path<String>,
+    Query(Drafted { record, draft }): Query<Drafted>,
+) -> Result<Json<Data>> {
+    let draft: WidgetDraft = serde_json::from_str(&draft).map_err(|error| Error::BadRequest {
+        status: StatusCode::BAD_REQUEST,
+        detail: error.to_string(),
+    })?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let screens = tx.screens();
+    let screen = layout::screen(&screens, &screen)?;
+    let data = page::preview(&mut tx, &ctx, components, screen, draft, record).await?;
     Ok(Json(data))
 }

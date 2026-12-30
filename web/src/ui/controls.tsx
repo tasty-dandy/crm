@@ -428,12 +428,19 @@ export function Loading() {
   return <output className="loading">{t.common.loading}</output>;
 }
 
+/** Instead of the usual ones. */
+interface LeavingTexts {
+  loses?: string;
+  stay?: string;
+  leave?: string;
+}
+
 /**
  * Asks before leaving a page whose changes would be lost. The page shows what
  * `dialog` holds, and calls `release` once they are saved. It then goes
  * elsewhere with `leave`: someone who chose where to go meanwhile gets there.
  */
-export function useUnsavedChanges(changed: boolean) {
+export function useUnsavedChanges(changed: boolean, texts: LeavingTexts = {}) {
   const released = useRef(false);
   const leaving = useRef(false);
   const navigate = useNavigate();
@@ -458,12 +465,12 @@ export function useUnsavedChanges(changed: boolean) {
   };
   const dialog = blocker.state === "blocked" && (
     <Dialog title={t.common.leaving} onClose={blocker.reset}>
-      <p>{t.common.leavingLoses}</p>
+      <p>{texts.loses ?? t.common.leavingLoses}</p>
       <div className="row">
         <Button primary onClick={blocker.reset}>
-          {t.common.keepTyping}
+          {texts.stay ?? t.common.keepTyping}
         </Button>
-        <Button onClick={proceed}>{t.common.leave}</Button>
+        <Button onClick={proceed}>{texts.leave ?? t.common.leave}</Button>
       </div>
     </Dialog>
   );

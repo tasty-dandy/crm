@@ -13,7 +13,9 @@ use uuid::Uuid;
 
 use crate::check::{self, Element};
 use crate::component::Component;
-use crate::model::{Arrangement, Item, Layout, LayoutInput, Placed, Section, Size, Width};
+use crate::model::{
+    Arrangement, Item, Kept, Layout, LayoutInput, Placed, Section, Size, WidgetChange, Width,
+};
 use crate::objects::{LAYOUT_CHANGED, LAYOUT_RESET, SCREEN_LAYOUT};
 use crate::{Reason, WIDGET, store};
 
@@ -30,8 +32,13 @@ const COLUMNS: &str = "id, screen, definition, md5(definition::text) AS version"
 
 impl Saved {
     fn sections(&self) -> Option<Vec<Section>> {
-        match serde_json::from_value(self.definition.0.clone()) {
-            Ok(sections) => Some(sections),
+        self.parts().map(|(sections, _)| sections)
+    }
+
+    /// The sections, and what was removed from the screen.
+    fn parts(&self) -> Option<(Vec<Section>, Vec<String>)> {
+        match serde_json::from_value::<Kept>(self.definition.0.clone()) {
+            Ok(kept) => Some(kept.parts()),
             // Settings that came from elsewhere: the screen still opens.
             Err(error) => {
                 tracing::error!(screen = self.screen, %error, "unreadable layout");
@@ -67,8 +74,12 @@ pub fn screen<'a>(screens: &'a [ScreenType], key: &str) -> Result<&'a ScreenType
 
 pub async fn get(tx: &mut TenantTx, screen: &ScreenType) -> Result<Layout> {
     let saved = saved(tx, screen.screen.key).await?;
+    let parts = saved.as_ref().and_then(Saved::parts);
+    let (sections, removed) = parts.unwrap_or_else(|| (original(screen), Vec::new()));
     Ok(Layout {
-        sections: (saved.as_ref().and_then(Saved::sections)).unwrap_or_else(|| original(screen)),
+        id: saved.as_ref().map(|saved| saved.id),
+        sections,
+        removed,
         version: saved.map(|saved| saved.version),
     })
 }
@@ -101,18 +112,22 @@ fn supplied(key: &str) -> Item {
 }
 
 /// What the modules supply and nobody placed, to put at the end of the screen.
-pub fn left_out(screen: &ScreenType, sections: &[Section]) -> Vec<Item> {
+pub fn left_out(screen: &ScreenType, layout: &Layout) -> Vec<Item> {
+    let placed = supplied_in(&layout.sections);
+    let left = screen.supplied.iter().filter(|one| {
+        !placed.contains(&one.key) && !layout.removed.iter().any(|key| key == one.key)
+    });
+    left.map(|one| supplied(one.key)).collect()
+}
+
+fn supplied_in(sections: &[Section]) -> Vec<&str> {
     let mut placed = Vec::new();
     check::each(sections, &mut |element, _| {
         if let Element::Supplied(key) = element {
             placed.push(key);
         }
     });
-    let left = screen
-        .supplied
-        .iter()
-        .filter(|one| !placed.contains(&one.key));
-    left.map(|one| supplied(one.key)).collect()
+    placed
 }
 
 /// All the widgets placed there.
@@ -147,11 +162,36 @@ pub async fn save(
     LayoutInput {
         version,
         mut sections,
+        mut removed,
+        widgets,
     }: LayoutInput,
 ) -> Result<Layout> {
     // What it relies on stays, and nobody else saves it meanwhile.
     uses::lock(tx).await?;
     check_version(tx, screen, version).await?;
+    let mut changed = Vec::new();
+    for (i, change) in widgets.into_iter().enumerate() {
+        let named = match &change {
+            WidgetChange::New { widget } => widget.key.clone(),
+            WidgetChange::Changed { .. } => None,
+        };
+        let is_new = matches!(change, WidgetChange::New { .. });
+        let saved = store::save_with(tx, components, change).await;
+        let saved = saved.map_err(|error| error.within(&format!("widgets[{i}].widget")))?;
+        match named {
+            Some(named) if named != saved.key => rename(&mut sections, &named, &saved.key),
+            _ => {}
+        }
+        if !is_new {
+            changed.push(saved.key);
+        }
+    }
+    removed.retain(|key| {
+        let known = screen.supplied.iter().any(|one| one.key == key);
+        known && !supplied_in(&sections).contains(&key.as_str())
+    });
+    removed.sort();
+    removed.dedup();
     check_sections(tx, components, screen, &mut sections).await?;
     if let Some(object) = screen.screen.object {
         crm_guards::check_all(tx, object, &guards(&sections)).await?;
@@ -164,13 +204,34 @@ pub async fn save(
     )
     .bind(Uuid::now_v7())
     .bind(screen.screen.key)
-    .bind(Json(&sections))
+    .bind(Json(Kept::new(sections, removed)))
     .fetch_optional(tx.conn())
     .await?;
     if let Some(id) = id {
         events::record(tx, LAYOUT_CHANGED, id).await?;
     }
+    // The other screens that have them.
+    for key in changed {
+        let checked = check_with_widget(tx, components, &key).await;
+        checked.map_err(|error| error.within("elsewhere"))?;
+    }
     get(tx, screen).await
+}
+
+/// A widget has another key than the one that the sections name.
+fn rename(sections: &mut [Section], from: &str, to: &str) {
+    for section in sections {
+        for item in &mut section.content {
+            match item {
+                Item::Section(section) => rename(std::slice::from_mut(section), from, to),
+                Item::Widget(placed) if placed.widget == from => placed.widget = to.to_owned(),
+                Item::Widget(_) | Item::Supplied { .. } => {}
+            }
+        }
+        for tab in &mut section.tabs {
+            rename(&mut tab.sections, from, to);
+        }
+    }
 }
 
 /// The screen is as it comes again.
@@ -190,10 +251,15 @@ async fn check_version(
     version: Option<String>,
 ) -> Result<()> {
     let now = saved(tx, screen.screen.key).await?;
-    match now.map(|saved| saved.version) == version {
-        true => Ok(()),
-        false => Err(Error::conflict(Reason::LayoutChanged)),
+    if now.as_ref().map(|saved| &saved.version) == version.as_ref() {
+        return Ok(());
     }
+    let by = match now {
+        Some(saved) => store::author(tx, saved.id).await?,
+        // Back to how it comes: nothing tells whose it was.
+        None => None,
+    };
+    Err(Error::conflict(Reason::LayoutChanged { by }))
 }
 
 async fn check_sections(

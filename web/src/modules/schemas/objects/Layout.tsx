@@ -16,6 +16,7 @@ import { Select } from "../../../ui/controls.tsx";
 import { FoldButton, useFold } from "../../../ui/Fold.tsx";
 import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
 import { newModulePath, pathTo, pathToModule } from "./place.ts";
+import "./objects.css";
 
 /** What can be opened, something in the middle, and the grid if there is one. */
 export function Layout({
@@ -24,7 +25,8 @@ export function Layout({
   grid,
   children,
 }: {
-  side: ReactNode;
+  /** What can be opened. Nothing on a page about a single thing. */
+  side?: ReactNode;
   /** Of what is in the grid. */
   path: string;
   grid?: PanelProps["children"];
@@ -32,7 +34,10 @@ export function Layout({
 }) {
   const width = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
   return (
-    <div className={grid ? "objects" : "objects gridless"} style={{ "--grid-width": `${width.width}px` } as CSSProperties}>
+    <div
+      className={`objects${grid ? "" : " gridless"}${side ? "" : " sideless"}`}
+      style={{ "--grid-width": `${width.width}px` } as CSSProperties}
+    >
       {side}
       {children}
       {grid && (

@@ -32,6 +32,18 @@ class KomodoStack(unittest.TestCase):
                 # Une clé mal orthographiée serait ignorée en silence par compose.
                 self.assertLessEqual(provided, set(re.findall(r"\$\{([A-Z0-9_]+)", COMPOSE)))
 
+    def test_only_dev_builds_its_image(self) -> None:
+        dev, uat = stack("dev")["config"], stack("uat")["config"]
+        self.assertEqual(uat["file_paths"], ["docker-compose.yml"])
+        self.assertNotIn("run_build", uat)
+        self.assertEqual(dev["file_paths"], ["docker-compose.yml", "docker-compose.build.yml"])
+        self.assertTrue(dev["run_build"])
+        # L'image n'existe que sur le serveur : la chercher ailleurs échouerait.
+        for key in ["auto_pull", "poll_for_updates", "auto_update"]:
+            self.assertFalse(dev[key], key)
+        build = (ROOT / "docker-compose.build.yml").read_text(encoding="utf-8")
+        self.assertNotIn("ghcr.io", build)
+
     def test_secrets_are_references(self) -> None:
         for channel, prefix in PREFIXES.items():
             for key, value in environment(channel).items():

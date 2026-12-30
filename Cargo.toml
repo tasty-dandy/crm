@@ -52,6 +52,17 @@ unsafe_code = "forbid"
 
 # Tests connect to PostgreSQL all the time, and each password takes thousands of
 # hashes.
+# The image that the dev server builds for itself: the same program, compiled
+# faster. Only what changed is compiled again, and dependencies stay optimized.
+[profile.quick]
+inherits = "release"
+opt-level = 1
+incremental = true
+codegen-units = 256
+
+[profile.quick.package."*"]
+opt-level = 3
+
 [profile.dev.package]
 hmac.opt-level = 3
 sha2.opt-level = 3

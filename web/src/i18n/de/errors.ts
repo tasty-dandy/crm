@@ -338,10 +338,12 @@ export const reasons: ReasonTexts = {
   unknown_tab: ({ key }) => `Den Reiter „${key}“ gibt es auf dieser Seite nicht.`,
   unknown_step: ({ key }) => `Den Schritt „${key}“ gibt es nicht.`,
   no_central_record: "Diese Seite zeigt keinen Eintrag: Ein Guard hat hier nichts zu prüfen.",
-  layout_changed: "Jemand hat diese Seite inzwischen geändert. Laden Sie sie neu.",
+  layout_changed: ({ by }) => `${by ?? "Jemand"} hat diese Seite inzwischen geändert. Laden Sie sie neu.`,
+  widget_changed: ({ by }) => `${by ?? "Jemand"} hat inzwischen ein Widget dieser Seite geändert. Laden Sie sie neu.`,
 
   preset_exists: ({ name }) => `Das Preset „${name}“ gibt es für dieses Objekt schon.`,
   unknown_preset_object: "Für dieses Objekt kann es keine Presets geben.",
   unknown_preset: "Dieses Preset gibt es nicht mehr. Laden Sie die Seite neu.",
+  unsuited_preset_source: "Diese Quelle passt nicht zu diesem Feld.",
   several_default_presets: "Nur ein Standard-Preset pro Objekt.",
 };

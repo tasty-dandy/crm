@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useContext, useMemo, useState } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/error.ts";
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
@@ -30,6 +30,7 @@ import {
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { useSettled } from "../../ui/useSettled.ts";
 import { SearchBox } from "../records/SearchBox.tsx";
 import { valueKeyFor } from "../schemas/keys.ts";
 import {
@@ -201,6 +202,7 @@ export function NewGuard() {
 
 export function EditGuard() {
   const { id } = useParams();
+  const [params] = useSearchParams();
   const { path } = useTenant();
   return (
     <Frame>
@@ -210,9 +212,20 @@ export function EditGuard() {
         if (!guard || !typeOf(loaded.known, guard.object)) {
           return <Navigate to={path(GUARDS)} replace />;
         }
-        return <Edit key={guard.id} {...loaded} guard={guard} />;
+        return <Edit key={guard.id} {...loaded} guard={guard} trip={roundTripOf(params)} />;
       }}
     </Frame>
+  );
+}
+
+/** Where someone comes from, and goes back to. */
+function Return({ trip, children }: { trip: RoundTrip; children: string }) {
+  const { path } = useTenant();
+  return (
+    <>
+      <BackLink to={path(trip.back)}>{trip.from}</BackLink>
+      <p className="banner info">{children}</p>
+    </>
   );
 }
 
@@ -293,12 +306,7 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
         kind={texts.kind((production ?? tenant).name)}
         subject="new"
         above={
-          trip && (
-            <>
-              <BackLink to={back}>{trip.from}</BackLink>
-              <p className="banner info">{texts.comeBack(trip.from)}</p>
-            </>
-          )
+          trip && <Return trip={trip}>{texts.comeBack(trip.from)}</Return>
         }
         known={known}
         side={side}
@@ -350,7 +358,12 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
 
 const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
 
-function Edit({ known, side, guard }: Loaded & { guard: GuardDetail }) {
+function Edit({
+  known,
+  side,
+  guard,
+  trip,
+}: Loaded & { guard: GuardDetail; trip: RoundTrip | null }) {
   const texts = t.guards;
   const { tenant, production, path, api } = useTenant();
   const lock = useGuardLock();
@@ -389,6 +402,7 @@ function Edit({ known, side, guard }: Loaded & { guard: GuardDetail }) {
         title={named(guard.labels)}
         kind={texts.kind((production ?? tenant).name)}
         subject={guard.id}
+        above={trip && <Return trip={trip}>{texts.waiting(trip.from)}</Return>}
         lock={lock}
         warning={guard.problem ? (textOf(guard.problem) ?? t.common.unexpected) : undefined}
         done={saved && !changed ? texts.saved : null}
@@ -450,7 +464,7 @@ function Edit({ known, side, guard }: Loaded & { guard: GuardDetail }) {
           guard={guard}
           onClose={() => setAsking(null)}
           onDeleted={unsaved.release}
-          onDone={() => unsaved.leave(path(GUARDS), { replace: true })}
+          onDone={() => unsaved.leave(path(trip?.back ?? GUARDS), { replace: true })}
         />
       )}
       {unsaved.dialog}
@@ -539,16 +553,6 @@ function Delete({
       {texts.uses(0)}.
     </Deletion>
   );
-}
-
-/** The last value, once it no longer changes. */
-function useSettled<T>(value: T): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), 400);
-    return () => clearTimeout(timer);
-  }, [value]);
-  return settled;
 }
 
 type GridProps = Parameters<typeof Grid>[0];

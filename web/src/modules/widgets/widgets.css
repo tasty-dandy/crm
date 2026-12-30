@@ -248,3 +248,11 @@
     display: none;
   }
 }
+
+/* The button that nobody can use for now, with why. */
+.customize-locked {
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 320px;
+  text-align: right;
+}

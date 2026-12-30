@@ -4,6 +4,7 @@ import type { Preset } from "../../api/types/Preset.ts";
 import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { PresetField } from "../../api/types/PresetField.ts";
 import type { PresetObject } from "../../api/types/PresetObject.ts";
+import type { PresetSource } from "../../api/types/PresetSource.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import { countryOptions } from "../../core/countryList.ts";
@@ -61,43 +62,78 @@ function fieldText(field: PresetField, value: JsonValue, fillable: Fillable): st
   return typeof value === "number" ? number(value) : text;
 }
 
-/** The ways to fill a field. */
-export const MODES: PresetFill["mode"][] = ["constant"];
-
 type Fills = Preset["fields"];
 
-export const constants = (values: Values): Fills =>
-  Object.fromEntries(
-    Object.entries(values).map(([key, value]) => [key, { mode: "constant", value: value! }]),
+/** What a field holds, as its sources tell it. */
+export type Slot = Pick<PresetSource, "kind" | "list" | "multiple">;
+
+/** Where a field can be copied from. `current` stays, even withdrawn. */
+export const sourcesFor = (object: PresetObject, slot: Slot, current?: string) =>
+  object.sources.filter(
+    (source) =>
+      source.key === current ||
+      (!source.archived &&
+        // The choices of the program only mean something where they are.
+        source.kind !== "choice" &&
+        source.kind === slot.kind &&
+        source.list === slot.list &&
+        source.multiple === slot.multiple),
   );
+
+/** « Compte › Groupe › Nom ». */
+export const sourceName = ({ from, labels }: PresetSource) =>
+  [...from, labels].map(named).join(" › ");
 
 /** The history also has those of a time when a field only had its value. */
-export const constantsIn = (fills: Values | Fills): Values =>
-  Object.fromEntries(
-    Object.entries(fills).map(([key, fill]) => [
-      key,
-      isObject(fill) && fill.mode === "constant" ? fill.value : (fill as JsonValue),
-    ]),
-  );
+const fillOf = (raw: JsonValue | PresetFill): PresetFill =>
+  isObject(raw) && "mode" in raw ? (raw as PresetFill) : { mode: "constant", value: raw };
+
+/** What fills these fields: constants, and sources apart. */
+export function partsOf(fills: Fills): {
+  constants: Values;
+  sources: Record<string, string>;
+} {
+  const constants: Values = {};
+  const sources: Record<string, string> = {};
+  for (const [key, fill] of Object.entries(fills)) {
+    if (fill?.mode === "copy") sources[key] = fill.source;
+    else if (fill) constants[key] = fill.value;
+  }
+  return { constants, sources };
+}
+
+const fillText = (
+  raw: JsonValue | PresetFill,
+  object: PresetObject | undefined,
+  constant: (value: JsonValue) => string,
+) => {
+  const fill = fillOf(raw);
+  if (fill.mode !== "copy") return constant(fill.value);
+  const source = object?.sources.find(({ key }) => key === fill.source);
+  return source ? sourceName(source) : fill.source;
+};
 
 /** « Pays : France ». */
-export function fieldLines(object: PresetObject, values: Values, fillable: Fillable): string[] {
+export function fieldLines(object: PresetObject, values: Values | Fills, fillable: Fillable): string[] {
   return object.fields.flatMap((field) => {
     const value = values[field.key];
     if (value === undefined || value === null) return [];
-    return [ownName(field.names) + t.common.colon + fieldText(field, value, fillable)];
+    const text = fillText(value, object, (constant) => fieldText(field, constant, fillable));
+    return [ownName(field.names) + t.common.colon + text];
   });
 }
 
-export function propertyLines(target: string, values: Values, { schemas }: Fillable): string[] {
+export function propertyLines(target: string, values: Values | Fills, { objects, schemas }: Fillable): string[] {
+  const object = objects.find((one) => one.target === target);
   return fieldsOf(target, schemas).flatMap((field) => {
     const value = values[field.key];
     if (value === undefined || value === null) return [];
-    return [named(field.labels) + t.common.colon + valueText(field, value, schemas)];
+    const text = fillText(value, object, (constant) => valueText(field, constant, schemas));
+    return [named(field.labels) + t.common.colon + text];
   });
 }
 
 export const linesOf = ({ fields, extended }: Preset, object: PresetObject, fillable: Fillable) => [
-  ...fieldLines(object, constantsIn(fields), fillable),
-  ...propertyLines(object.target, constantsIn(extended), fillable),
+  ...fieldLines(object, fields, fillable),
+  ...propertyLines(object.target, extended, fillable),
 ];

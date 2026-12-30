@@ -127,7 +127,7 @@ export function Reaches({
         <RemoveReach {...open} contactId={contact.id} reach={open.reach} onClose={close} />
       ) : (
         open && (
-          <WithPresets target={open.channel.table}>
+          <WithPresets target={open.channel.table} parent={contact.id}>
             {(presets) => (
               <ReachForm
                 {...open}

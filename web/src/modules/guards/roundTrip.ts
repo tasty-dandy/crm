@@ -20,10 +20,15 @@ export interface Returned {
 }
 
 /** Address of the page that makes a guard, then leads back. */
-export function newGuardPath({ object, other, back, from }: RoundTrip): string {
+export const newGuardPath = (trip: RoundTrip) => `objets/guards/nouveau?${queryOf(trip)}`;
+
+/** The same for the page of a guard. */
+export const guardPath = (id: string, trip: RoundTrip) => `objets/guards/${id}?${queryOf(trip)}`;
+
+function queryOf({ object, other, back, from }: RoundTrip) {
   const query = new URLSearchParams({ pour: object, retour: back, depuis: from });
   if (other) query.set("autre", other);
-  return `objets/guards/nouveau?${query}`;
+  return query;
 }
 
 /** `null` for someone who comes from the list of guards. */

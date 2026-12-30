@@ -29,7 +29,10 @@ test("a preset starts the new addresses in France", async ({ page, company }) =>
   await others.selectOption("Pays");
   await expect(others.getByRole("option", { name: "Pays" })).toHaveCount(0);
   const country = page.getByRole("group", { name: "Pays" });
-  await expect(country.getByLabel("Remplissage").getByRole("option")).toHaveText(["Constante"]);
+  await expect(country.getByLabel("Remplissage").getByRole("option")).toHaveText([
+    "Constante",
+    "Copie depuis une source",
+  ]);
   await country.getByLabel("Valeur").selectOption("Espagne");
   await page.getByRole("button", { name: "Enregistrer" }).click();
   // One without a value is refused, where it is.
@@ -242,4 +245,85 @@ test("a preset fills the fields that the company added", async ({ page, company 
   await expect(row(page, "Région : Bretagne")).toHaveCount(1);
   await page.getByRole("link", { name: "Ouest" }).click();
   await expect(region.getByLabel("Valeur")).toHaveValue("Bretagne");
+});
+
+test("a preset copies from the company and from the person signed in", async ({ page, company }) => {
+  const claire = await company.admin();
+  const { id: account } = await claire.account("Aciéries Durand");
+  const profiles = await claire.api<{ id: string }[]>("GET", "/profiles");
+  const input = { target: "accounts.addresses", labels: { fr: "Chez nous" } };
+  const { id } = await claire.api("POST", "/presets", input);
+  const given = [{ preset_id: id, is_default: true }];
+  await claire.api("PUT", `/presets/profiles/${profiles[0]!.id}`, given);
+
+  await claire.open(page, `objets/presets/${id}`);
+  const others = page.getByLabel("Ajouter un champ");
+  await others.selectOption("Type");
+  const kind = page.getByRole("group", { name: "Type" });
+  await expect(kind.getByLabel("Remplissage").getByRole("option")).toHaveCount(1);
+  await kind.getByRole("button", { name: "Retirer" }).click();
+  await others.selectOption("Rue");
+  await others.selectOption("Ville");
+  await others.selectOption("Pays");
+  for (const [field, source] of [
+    ["Ville", "Entreprise › Nom"],
+    ["Rue", "Personne connectée › Nom"],
+    ["Pays", "Entreprise › Pays de référence"],
+  ] as const) {
+    const group = page.getByRole("group", { name: field });
+    await group.getByLabel("Remplissage").selectOption("Copie depuis une source");
+    await expect(group.getByLabel("Source").getByRole("option", { name: source })).toHaveCount(1);
+    await group.getByLabel("Source").selectOption(source);
+    await expect(group.getByLabel("Valeur")).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(row(page, "Pays : Entreprise › Pays de référence")).toHaveCount(1);
+
+  // It follows the settings of the company.
+  await page.getByRole("link", { name: "Réglages" }).click();
+  await page.getByLabel("Pays de référence").selectOption("Belgique");
+  await page.getByRole("button", { name: "Enregistrer" }).first().click();
+  await claire.open(page, `comptes/${account}`);
+  await page.getByRole("button", { name: "Ajouter une adresse" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Pays")).toHaveValue("BE");
+  await expect(dialog.getByLabel("Ville")).toHaveValue("Norélia");
+  await expect(dialog.getByRole("textbox", { name: "Adresse" })).toHaveValue("Claire Morvan");
+});
+
+test("a new address copies from its account and from the group above", async ({ page, company }) => {
+  const claire = await company.admin();
+  const { id: group } = await claire.account("Groupe Durand");
+  const { id: account } = await claire.account("Aciéries Durand", { parent_id: group });
+  const profiles = await claire.api<{ id: string }[]>("GET", "/profiles");
+  const input = { target: "accounts.addresses", labels: { fr: "Du compte" } };
+  const { id } = await claire.api("POST", "/presets", input);
+  const given = [{ preset_id: id, is_default: true }];
+  await claire.api("PUT", `/presets/profiles/${profiles[0]!.id}`, given);
+
+  await claire.open(page, `objets/presets/${id}`);
+  for (const [field, source] of [
+    ["Rue", "Compte › Nom"],
+    ["Complément", "Compte › Groupe › Nom"],
+  ] as const) {
+    await page.getByLabel("Ajouter un champ").selectOption(field);
+    const filled = page.getByRole("group", { name: field });
+    await filled.getByLabel("Remplissage").selectOption("Copie depuis une source");
+    await filled.getByLabel("Source").selectOption(source);
+  }
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(row(page, "Rue : Compte › Nom")).toContainText("Complément : Compte › Groupe › Nom");
+
+  const dialog = page.getByRole("dialog");
+  const opened = async (line1: string, line2: string) => {
+    await page.getByRole("button", { name: "Ajouter une adresse" }).click();
+    await expect(dialog.getByRole("textbox", { name: "Adresse" })).toHaveValue(line1);
+    await expect(dialog.getByLabel("Complément")).toHaveValue(line2);
+    await dialog.getByRole("button", { name: "Annuler" }).click();
+  };
+  await claire.open(page, `comptes/${account}`);
+  await opened("Aciéries Durand", "Groupe Durand");
+  // Each account has its own, and one without a group leaves the field empty.
+  await claire.open(page, `comptes/${group}`);
+  await opened("Groupe Durand", "");
 });

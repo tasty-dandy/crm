@@ -434,12 +434,13 @@ Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact
 | `POST /api/presets` | Créer : `target` (le nom de la table dans les schémas, comme `accounts.addresses`), `labels`, `fields` et `extended`. Ces deux-là peuvent être vides : on crée le preset, puis on ajoute ses champs. Demande le droit `presets.write`, comme les deux suivants |
 | `PUT /api/presets/{id}` | Modifier `labels`, `fields` et `extended`. L'objet ne change jamais |
 | `DELETE /api/presets/{id}` | Le supprimer. Les profils qui l'avaient ne l'ont plus |
-| `GET /api/presets/objects` | Ce qu'un preset peut remplir, par objet : les colonnes. Les champs de l'entreprise s'y ajoutent, lus dans les schémas |
+| `GET /api/presets/objects` | Ce qu'un preset peut remplir, par objet : les colonnes (`fields`) et ce qui peut y être copié (`sources`). Les champs de l'entreprise s'y ajoutent, lus dans les schémas |
 | `PUT /api/presets/profiles/{id}` | Les presets d'un profil : `[{ "preset_id": …, "is_default": true }]`. Remplace les précédents. Réservé aux administrateurs |
-| `GET /api/presets/available` | Ceux que la personne peut choisir, d'après son profil. Aucun pour un jeton d'API |
+| `GET /api/presets/available` | Ceux que la personne peut choisir, d'après son profil. `?target=accounts.addresses&parent={id}` : ceux de cet objet, avec ce qu'ils copient de la fiche à laquelle la nouvelle ligne appartiendra. Aucun pour un jeton d'API |
 
 - **Un preset remplit un formulaire, il n'impose rien.** Les modules ne connaissent pas les presets : ils vérifient ce qu'ils reçoivent comme d'habitude, et l'API n'en applique aucun.
-- **Chaque champ dit comment il se remplit** : `{ "country": { "mode": "constant", "value": "FR" } }`. Seul `constant` existe. Un mode de plus s'ajoute à `Fill` (`crates/modules/presets/src/model.rs`) et à `MODES` côté écran. `available` donne toujours des valeurs déjà calculées : les formulaires ne connaissent pas les modes.
+- **Chaque champ dit comment il se remplit** : `{ "country": { "mode": "constant", "value": "FR" } }`. Deux modes : `constant`, et `copy`, qui reprend une source : `{ "mode": "copy", "source": "company.country" }`. La source est lue à l'ouverture du formulaire : si le pays de référence change, le preset suit. Une source convient à un champ de même type (et de même liste). `available` donne toujours des valeurs déjà calculées : les formulaires ne connaissent pas les modes.
+- **Les sources** (`crates/modules/presets/src/source.rs`) : l'entreprise (`company.country`, `company.name`), la personne connectée (`user.name`, `user.email`, `user.team` : l'équipe de son profil), la fiche parente (`parent.fields.name`, `parent.extended.brand`) et celle au-dessus (`parent.parent.fields.name`, le groupe du compte). La fiche parente est l'`object` de la `Table`, celle au-dessus une `Relation` du module vers une seule fiche (`Way::Column`) : un nouvel objet n'a rien à ajouter, sauf donner `parent` à `WithPresets` dans son formulaire. Une fiche que la personne ne voit pas ne donne rien, ni une fiche parente créée en même temps.
 - **Ce qui se remplit** vient de ce que chaque module déclare de ses tables (`crates/modules/presets/src/fillable.rs`). Ni une personne, ni une autre fiche, ni un champ de type objet.
 - **Changer de preset garde ce qui est saisi** : seuls les champs restés à leur valeur de départ changent (`web/src/modules/presets/start.ts`). Un preset ne s'applique jamais à ce qui existe déjà.
 - **Ce qu'un preset utilise** (champ ajouté, valeur d'une liste) s'archive, mais ne se supprime pas. Une valeur archivée n'est plus proposée, et revient si on la restaure.
@@ -447,7 +448,7 @@ Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact
 
 ### Widgets et rangement des écrans
 
-Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiffre, Informations, Liste, Tableau, Barres, Chronologie, Rail), un type de fiche et ce qui va dans chaque emplacement. Il ne sait pas où il est posé. Le rangement d'un écran dit quels widgets y sont, dans quelles sections, et par quelles relations passer depuis la fiche affichée. Ce sont deux réglages de l'entreprise, versionnés et verrouillés comme les autres.
+Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiffre, Informations, Liste, Tableau, Barres, Chronologie, Étapes), un type de fiche et ce qui va dans chaque emplacement. Il ne sait pas où il est posé. Le rangement d'un écran dit quels widgets y sont, dans quelles sections, et par quelles relations passer depuis la fiche affichée. Ce sont deux réglages de l'entreprise, versionnés et verrouillés comme les autres.
 
 | Appel | Effet |
 |---|---|
@@ -458,10 +459,11 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 | `GET /api/widgets/objects` | Par type de fiche que la personne peut voir : ses informations et ses relations |
 | `GET /api/widgets/screens` | Les écrans que l'entreprise peut ranger, avec les widgets fournis par les modules |
 | `GET …/screens/{screen}/layout` | Le rangement. `version` est vide si personne n'a rien rangé : les sections sont alors celles d'origine |
-| `PUT …/screens/{screen}/layout` | L'enregistrer : `version` (celle qui a été lue) et `sections`. Refusé (`layout_changed`) si quelqu'un l'a changé depuis |
+| `PUT …/screens/{screen}/layout` | L'enregistrer : `version` (celle qui a été lue) et `sections`. En plus, si besoin : `removed` (les widgets fournis à ne pas montrer) et `widgets` (ceux à créer ou à modifier dans la même transaction). Refusé (`layout_changed`, `widget_changed`) si quelqu'un a changé l'un d'eux depuis |
 | `DELETE …/screens/{screen}/layout?version=` | Revenir au rangement d'origine |
 | `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. `past=true` : la fiche est montrée à une date passée |
 | `GET …/screens/{screen}/data/{clé}?record=` | Les données d'un widget posé |
+| `GET …/screens/{screen}/preview?record=&draft=` | Ce que montrerait un widget pas encore enregistré (`draft`, en JSON). Mêmes contrôles de droits qu'une lecture normale |
 
 ```json
 { "key": "top", "width": "two_thirds", "arrangement": "top", "content": [
@@ -474,8 +476,9 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Droits** : une fiche que la personne ne peut pas voir ne compte nulle part, à aucune étape d'un chemin, guard compris. Sans le droit de voir un type de fiche, tout widget qui passe par lui disparaît.
 - **Guard d'un onglet ou d'un widget** : il range l'écran et ne protège rien. Ce sont les droits qui protègent.
 - **Ce que dit un lien** : la fonction d'un contact est sur son lien avec un compte (`accounts.link.job_title`). Un widget montre celle du lien par lequel il est passé, et rien s'il n'en a pas suivi.
-- **Rail** : les étapes viennent de guards ou des valeurs d'une liste. Cliquer sur une étape ouvre un onglet, et ne change rien.
-- **Widgets fournis** par un module (adresses, historique, contacts…) : ils se placent comme les autres. Ceux qui ne sont pas placés restent à la fin de la page.
+- **Étapes** (`rail`) : elles viennent de guards ou des valeurs d'une liste. Cliquer sur une étape ouvre un onglet, et ne change rien.
+- **Widgets fournis** par un module (adresses, historique, contacts…) : ils se placent comme les autres. Ceux qui ne sont ni placés, ni retirés restent à la fin de la page.
+- **Personnaliser** : `personnaliser/{écran}/{fiche}` dans les écrans, avec le droit `schemas.write`. La page ne sait rien des comptes : elle sert pour tout écran de `screens()`. Rien ne change pour les autres avant « Enregistrer », sauf « Revenir à la fiche de départ », qui s'applique tout de suite.
 - **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
 - **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
 
@@ -564,7 +567,9 @@ Règles à respecter :
   - Une ligne qui n'ouvre rien, ou qui ouvre plusieurs choses comme un pays, ne se clique pas.
 - **Place à l'écran** : `FoldButton` cache une colonne avec un chevron, `Splitter` règle la largeur d'un panneau. Le navigateur s'en souvient.
 - **Noms à charger pour le journal** : `objects` montre les changements d'un objet. Quand ses valeurs ont besoin de noms venus du serveur, comme les conditions d'un guard, les donner dans `useObjects`.
-- **Écran rangé par l'entreprise** : `<Screen screen="…" record={id} />` montre son rangement. `supplied` donne le composant de chaque widget déclaré dans `supplied()`, par sa clé.
+- **Écran rangé par l'entreprise** : `<Screen screen="…" record={id} />` montre son rangement. `supplied` donne le composant de chaque widget déclaré dans `supplied()`, par sa clé. `<CustomizeButton screen="…" record={id} />` ouvre sa personnalisation. Pour qu'elle montre aussi les widgets fournis, le module les donne dans `supplied` de son `ScreenModule`.
+- **Choisir un guard dans un réglage** : `GuardChoice` donne la liste, et le « + » qui mène à la page des guards puis revient. L'écran garde ce qui n'est pas enregistré avant de partir (`onLeave`).
+- **Choisir des données reliées** : `DataTree`, dans `modules/widgets/tree`, montre les relations sous forme d'arbre, avec un filtre.
 - **Presets** : une table déclarée dans `TABLES` en a d'office, sans rien ajouter côté serveur. Son formulaire de création doit partir de `useStart` et montrer son `choice` au-dessus des champs ; pour des lignes répétées, `PresetChoice` dans chaque ligne. Le sélecteur apparaît dès qu'il y a un choix à faire. Ajouter ce formulaire à `FORMS` dans `web/e2e/presets.spec.ts` : un objet qui n'y est pas ne compile pas, et le test vérifie que son sélecteur marche.
 - **Propriétés personnalisées** : `ExtendedInput` et `ExtendedValues`, dans `modules/schemas`, les affichent pour n'importe quel module.
 
@@ -579,9 +584,17 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 | Réglages | `deploy/komodo/dev.toml` | `deploy/komodo/uat.toml` |
 | Port sur le serveur | 8530 | 8540 |
 
-Un push sur une de ces branches suffit : GitHub construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer. Les bases se mettent à jour toutes seules.
+Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seules.
 
-- **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change.
+- **dev** : GitHub prévient Komodo, et le serveur construit l'image lui-même (`docker-compose.build.yml`), sans passer par GitHub Actions. La première fois prend quelques minutes, puis seul ce qui a changé est recompilé (profil `quick` de `Cargo.toml`). Si elle ne se construit pas, la version en place continue de tourner. Le code est livré sans attendre la CI : un test rouge se corrige après.
+- **uat** : GitHub Actions construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer.
+
+- **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change. Cette Action sert à plusieurs projets, et ses arguments enregistrés peuvent viser un autre dépôt. Ceux du CRM pour dev :
+
+  ```json
+  { "repo": "tasty-dandy/crm", "ref": "dev", "path": "deploy/komodo/dev.toml", "values": {} }
+  ```
+- **Webhook de dev** : dans GitHub, Settings › Webhooks. Adresse `https://<Komodo>/listener/github/stack/crm-dev/deploy`, type `application/json`, secret : la valeur de la variable Komodo `CRM_WEBHOOK_SECRET`, événement « push » seulement.
 - **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le faire dès la mise en ligne : le premier visiteur devient l'administrateur.
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
 - **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.

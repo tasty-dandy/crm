@@ -586,6 +586,7 @@ pub async fn records(
     ctx: &Context,
     object: &str,
     search: &str,
+    id: Option<Uuid>,
 ) -> Result<Vec<Record>> {
     let catalogue = Catalogue::load(tx).await?;
     let record = catalogue.record(object);
@@ -596,11 +597,15 @@ pub async fn records(
     let seen = catalogue.seen(table, "t").unwrap_or("true".to_owned());
     Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT id, {name} AS name FROM {table} t
-         WHERE archived_at IS NULL AND {seen}
-           AND strpos(schemas.plain_label({name}), schemas.plain_label($1)) > 0
+         WHERE {seen} AND CASE
+               WHEN $2::uuid IS NOT NULL THEN t.id = $2
+               ELSE archived_at IS NULL
+                    AND strpos(schemas.plain_label({name}), schemas.plain_label($1)) > 0
+             END
          ORDER BY lower({name}), id LIMIT 10"
     )))
     .bind(search)
+    .bind(id)
     .fetch_all(tx.conn())
     .await?)
 }

@@ -120,3 +120,27 @@
     padding: 14px;
   }
 }
+
+/* In a property grid. */
+.guard-choice {
+  display: flex;
+  gap: 6px;
+}
+.guard-choice select {
+  min-width: 0;
+}
+.guard-new {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  min-height: 30px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--accent);
+  cursor: pointer;
+}
+.guard-new:hover {
+  background: var(--accent-soft);
+}

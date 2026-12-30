@@ -4,4 +4,8 @@ import type { JsonValue } from "./serde_json/JsonValue";
 /**
  * How a field is filled.
  */
-export type PresetFill = { "mode": "constant", value: JsonValue, };
+export type PresetFill = { "mode": "constant", value: JsonValue, } | { "mode": "copy", 
+/**
+ * Key of a [`Source`](crate::source::Source).
+ */
+source: string, };

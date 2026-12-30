@@ -21,7 +21,8 @@ export default {
   addField: "Ajouter un champ",
   /** How a field is filled. */
   mode: "Remplissage",
-  modes: { constant: "Constante" },
+  modes: { constant: "Constante", copy: "Copie depuis une source" },
+  source: "Source",
   value: "Valeur",
   profiles: (count: number) => (count ? plural(count, "profil", "profils") : "Aucun profil"),
   deletion: (count: number) =>

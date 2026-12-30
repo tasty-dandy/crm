@@ -1533,3 +1533,300 @@ fn a_screen_holds_or_nothing_starts() {
         "is not named after its module"
     );
 }
+
+/// What a widget would show before it is saved, or placed.
+async fn try_preview(
+    client: &Client,
+    screen: &str,
+    draft: Value,
+    record: Option<&Value>,
+) -> (axum::http::StatusCode, Value) {
+    let draft = crate::guards::percent(&draft.to_string());
+    let record = record.map_or(String::new(), |record| format!("&record={}", id(record)));
+    let path = format!("{WIDGETS}/screens/{screen}/preview?draft={draft}{record}");
+    client.get(&path).await
+}
+
+/// The same thing as a widget and its place, saved.
+fn draft(widget: &Value, path: &[&str]) -> Value {
+    json!({ "component": widget["component"], "object": widget["object"],
+            "definition": widget["definition"], "path": path })
+}
+
+/// The rights and the records of the person count as for what is saved.
+#[sqlx::test(migrations = false)]
+async fn a_preview_tells_what_the_widget_would(pool: PgPool) {
+    let registry = Registry::new(modules(Screens(SCREENS, &[]))).unwrap();
+    let db = db_of(&pool, &registry).await;
+    let app = registry.router(db.clone(), Oidc::disabled());
+    let (tenant_id, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let joins = async |name: &str, role: Value| {
+        let role = with(json!({ "name": name }), role);
+        let role = ada.ok("POST", "/roles", role).await;
+        let profile = json!({ "name": name, "role_id": role["id"] });
+        let profile = ada.ok("POST", "/profiles", profile).await;
+        let token = invite(&ada, &format!("{name}@example.com"), &profile).await;
+        let session = accept(&app, &token, name).await.1;
+        let id = session["user"]["id"].clone();
+        (member(&app, &session, tenant_id), id)
+    };
+    let settings = json!({ "permissions": ["accounts.read", "schemas.write"] });
+    let (paul, _) = joins("paul", settings).await;
+    let own = json!({ "permissions": ["accounts.read", "contacts.read", "schemas.write"],
+                      "scopes": { "accounts.read": "own", "contacts.read": "own" } });
+    let (bob, bobs) = joins("bob", own).await;
+    let reader = json!({ "permissions": ["accounts.read", "contacts.read"] });
+    let (eve, _) = joins("eve", reader).await;
+
+    let quai = account(&ada, "Quai", json!({ "assigned_user_id": bobs })).await;
+    let hidden = account(&ada, "Caché", json!({ "parent_id": quai["id"] })).await;
+    for (name, owner, account) in [
+        ("Bertin", &bobs, &quai),
+        ("Denis", &Value::Null, &quai),
+        ("Martin", &bobs, &hidden),
+    ] {
+        let contact = json!({ "contact": { "last_name": name, "assigned_user_id": owner },
+                              "account": { "account_id": account["id"] } });
+        ada.ok("POST", "/contacts", contact).await;
+    }
+    let mut named = contacts();
+    named["definition"]["guard"] = json!("nommes");
+    guard(&ada, "Nommés", "contact", "last_name", "filled").await;
+    let total = json!({ "places": { "value": count() } });
+    let total = widget("Total", "number", "contact", total);
+    let mut content = Vec::new();
+    let mut drafts = Vec::new();
+    for (key, widget) in [("contacts", named), ("total", total)] {
+        add(&ada, widget.clone()).await;
+        for (more, path) in [
+            ("near", &["contacts"][..]),
+            ("far", &["children", "contacts"]),
+        ] {
+            let place = format!("{key}_{more}");
+            content.push(with(placed(key, path), json!({ "key": place })));
+            drafts.push((place, draft(&widget, path)));
+        }
+    }
+    save(&ada, "account", json!([section("top", json!(content))])).await;
+
+    for (place, draft) in &drafts {
+        for client in [&ada, &bob] {
+            let (status, seen) = try_preview(client, "account", draft.clone(), Some(&quai)).await;
+            assert_eq!(status, 200, "{seen}");
+            assert_eq!(seen, data(client, "account", place, Some(&quai)).await);
+        }
+        // Without the permission to see contacts, at any step of the path.
+        let answer = try_preview(&paul, "account", draft.clone(), Some(&quai)).await;
+        assert_eq!(why(&answer), (403, "-", "missing_permission"));
+        // Not a record that this person sees, nor one at all.
+        let answer = try_preview(&bob, "account", draft.clone(), Some(&hidden)).await;
+        assert_eq!(answer.0, 404);
+        let answer = try_preview(&ada, "account", draft.clone(), None).await;
+        assert_eq!(answer.0, 404);
+        // Only for those who arrange screens.
+        let answer = try_preview(&eve, "account", draft.clone(), Some(&quai)).await;
+        assert_eq!(why(&answer), (403, "-", "missing_permission"));
+    }
+    let seen = try_preview(&bob, "account", drafts[0].1.clone(), Some(&quai)).await;
+    assert_eq!(names(&seen.1), ["Bertin"]);
+    let seen = try_preview(&bob, "account", drafts[1].1.clone(), Some(&quai)).await;
+    assert_eq!(names(&seen.1), Vec::<&str>::new());
+
+    // Without any record to start from.
+    let all = with(
+        drafts[2].1.clone(),
+        json!({ "path": [], "from": "contact" }),
+    );
+    for (client, total) in [(&ada, 3), (&bob, 2)] {
+        let seen = try_preview(client, "home", all.clone(), None).await;
+        assert_eq!(rows(&seen.1), [json!([total])]);
+    }
+
+    // What could not be saved is not shown either, and tells where it is.
+    let list = &drafts[0].1;
+    let mut empty = list.clone();
+    empty["definition"]["places"] = json!({});
+    let mut unknown = list.clone();
+    unknown["definition"]["guard"] = json!("nothing");
+    for (draft, field, reason) in [
+        (empty, "definition.places.title", "place_empty"),
+        (unknown, "definition.guard", "unknown_guard"),
+        (
+            with(list.clone(), json!({ "path": ["children"] })),
+            "path",
+            "path_leads_elsewhere",
+        ),
+        (
+            with(list.clone(), json!({ "path": [], "from": "contact" })),
+            "from",
+            "path_not_from_central",
+        ),
+    ] {
+        let answer = try_preview(&ada, "account", draft, Some(&quai)).await;
+        assert_eq!(why(&answer), (422, field, reason));
+    }
+    let answer = try_preview(&ada, "account", json!({ "sql": "" }), Some(&quai)).await;
+    assert_eq!(answer.0, 400);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_screen_and_its_widgets_are_saved_together(pool: PgPool) {
+    let registry = Registry::new(modules(Screens(SCREENS, &[]))).unwrap();
+    let db = db_of(&pool, &registry).await;
+    let app = registry.router(db.clone(), Oidc::disabled());
+    let (tenant_id, client) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let quai = account(&client, "Quai", json!({})).await;
+    let path = format!("{ACCOUNT}/layout");
+    let new = |key: &str, widget: Value| {
+        let widget = with(widget, json!({ "key": key }));
+        json!({ "type": "new", "widget": widget })
+    };
+    let widgets = async || client.ok("GET", WIDGETS, Value::Null).await;
+    let content = json!([section("top", json!([placed("contacts", &["contacts"])]))]);
+
+    // Nothing is added when the rest is refused.
+    let wrong = json!([section("top", json!([placed("contacts", &[])]))]);
+    let layout =
+        json!({ "version": null, "sections": wrong, "widgets": [new("contacts", contacts())] });
+    let answer = client.send("PUT", &path, layout).await;
+    let place = "sections[0].content[0].path";
+    assert_eq!(why(&answer), (422, place, "path_leads_elsewhere"));
+    let mut empty = contacts();
+    empty["definition"] = json!({});
+    let layout =
+        json!({ "version": null, "sections": content, "widgets": [new("contacts", empty)] });
+    let answer = client.send("PUT", &path, layout).await;
+    let place = "widgets[0].widget.definition.places.title";
+    assert_eq!(why(&answer), (422, place, "place_empty"));
+    assert_eq!(widgets().await, json!([]));
+
+    // Someone else took this key meanwhile: the screen has the right one.
+    let other = widget(
+        "Autre",
+        "number",
+        "contact",
+        json!({ "places": { "value": count() } }),
+    );
+    add(&client, with(other, json!({ "key": "contacts" }))).await;
+    let layout =
+        json!({ "version": null, "sections": content, "widgets": [new("contacts", contacts())] });
+    let saved = client.ok("PUT", &path, layout).await;
+    let mine = &saved["sections"][0]["content"][0]["widget"];
+    assert_eq!(mine, "contacts_2");
+    contact(&client, "Louise Bertin", &quai).await;
+    let shown = data(&client, "account", "contacts", Some(&quai)).await;
+    assert_eq!(names(&shown), ["Louise Bertin"]);
+
+    // A widget and its path change together: neither would do alone.
+    let one = widgets().await[1].clone();
+    let used = one["used_by"][0].clone();
+    assert_eq!(used["id"], saved["id"]);
+    let accounts = json!({ "places": { "title": information("name") } });
+    let accounts = widget("Groupe", "list", "account", accounts);
+    let change = json!({ "type": "changed", "id": one["id"], "version": one["version"],
+                         "widget": accounts });
+    let moved = with(
+        placed("contacts_2", &["children"]),
+        json!({ "key": "group" }),
+    );
+    let layout = json!({ "version": saved["version"], "widgets": [change],
+                         "sections": [section("top", json!([moved]))] });
+    let saved = client.ok("PUT", &path, layout.clone()).await;
+    assert_eq!(widgets().await[1]["object"], "account");
+
+    // Before and after, in the history.
+    let events = client.ok("GET", "/events?limit=5", Value::Null).await;
+    assert_eq!(events[0]["event"], "screen_layout.changed", "{events}");
+    assert_eq!(events[1]["event"], "widget.updated");
+    for i in [0, 1] {
+        let event = format!("/events/{}", id(&events[i]));
+        let event = client.ok("GET", &event, Value::Null).await;
+        let changes = event["changes"].as_array().unwrap();
+        let content = changes
+            .iter()
+            .find(|one| one["key"] == "definition")
+            .unwrap();
+        assert!(!content["before"].is_null() && !content["after"].is_null());
+        assert_ne!(content["before"], content["after"]);
+    }
+
+    // Another screen has it: it cannot be about something else any more.
+    let here = json!([section("top", json!([placed("contacts_2", &["accounts"])]))]);
+    save(&client, "contact", here).await;
+    let now = widgets().await[1].clone();
+    let change = |version: &Value, widget: Value| {
+        let change =
+            json!({ "type": "changed", "id": now["id"], "version": version, "widget": widget });
+        json!({ "version": saved["version"], "widgets": [change],
+                "sections": [section("top", json!([placed("contacts_2", &["contacts"])]))] })
+    };
+    let answer = client
+        .send("PUT", &path, change(&now["version"], contacts()))
+        .await;
+    let place = "elsewhere.sections[0].content[0].path";
+    assert_eq!(why(&answer), (422, place, "path_leads_elsewhere"));
+
+    // Two people: whose version it is now, for a widget as for the screen.
+    let role = json!({ "name": "Réglages", "permissions": ["accounts.read", "schemas.write"] });
+    let role = client.ok("POST", "/roles", role).await;
+    let profile = json!({ "name": "Réglages", "role_id": role["id"] });
+    let profile = client.ok("POST", "/profiles", profile).await;
+    let token = invite(&client, "paul@example.com", &profile).await;
+    let session = accept(&app, &token, "Paul Renaud").await.1;
+    let paul = member(&app, &session, tenant_id);
+    let renamed = json!({ "labels": { "fr": "Filiales" }, "component": "list", "object": "account",
+                          "definition": now["definition"] });
+    let one = format!("{WIDGETS}/{}", id(&now));
+    paul.ok("PUT", &one, renamed.clone()).await;
+    let answer = client
+        .send("PUT", &path, change(&now["version"], renamed))
+        .await;
+    assert_eq!(why(&answer), (409, "-", "widget_changed"));
+    assert_eq!(answer.1["error"]["by"], "Paul Renaud");
+    save(&paul, "account", json!([])).await;
+    let layout = json!({ "version": saved["version"], "sections": [] });
+    let answer = client.send("PUT", &path, layout).await;
+    assert_eq!(why(&answer), (409, "-", "layout_changed"));
+    assert_eq!(answer.1["error"]["by"], "Paul Renaud");
+
+    // A widget that a screen has stays.
+    let answer = client.send("DELETE", &one, Value::Null).await;
+    assert_eq!(why(&answer), (409, "-", "setting_used"));
+    let used = &answer.1["error"]["used_by"];
+    assert_eq!(
+        (used.as_array().unwrap().len(), &used[0]["object"]),
+        (1, &json!("screen_layout"))
+    );
+    // The screen as it comes again takes no widget away.
+    let there = format!("{WIDGETS}/screens/contact/layout");
+    let version = client.ok("GET", &there, Value::Null).await["version"].clone();
+    let there = format!("{there}?version={}", version.as_str().unwrap());
+    client.ok("DELETE", &there, Value::Null).await;
+    assert_eq!(widgets().await.as_array().unwrap().len(), 2);
+    client.ok("DELETE", &one, Value::Null).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_a_module_supplies_can_be_removed(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let quai = account(&client, "Quai", json!({})).await;
+    let path = format!("{ACCOUNT}/layout");
+    let owner = json!({ "type": "supplied", "key": "accounts.owner" });
+    let layout = json!({ "version": null, "sections": [section("top", json!([owner]))],
+                         // One is placed, and nobody supplies the other.
+                         "removed": ["accounts.history", "accounts.owner", "old.widget"] });
+    let saved = client.ok("PUT", &path, layout).await;
+    assert_eq!(saved["removed"], json!(["accounts.history"]));
+    let shown = page(&client, "account", Some(&quai)).await.to_string();
+    assert!(!shown.contains("accounts.history"));
+    // The others are at the end.
+    assert!(shown.contains("left-out") && shown.contains("accounts.addresses"));
+    // Put back.
+    let layout = json!({ "version": saved["version"], "sections": saved["sections"] });
+    let saved = client.ok("PUT", &path, layout).await;
+    assert_eq!(saved["removed"], json!([]));
+    let shown = page(&client, "account", Some(&quai)).await.to_string();
+    assert!(shown.contains("accounts.history"));
+}

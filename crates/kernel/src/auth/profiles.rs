@@ -221,6 +221,37 @@ pub async fn own_profile(tx: &mut TenantTx, ctx: &Context) -> Result<Option<Uuid
         .await?)
 }
 
+/// Who is calling, for what is filled with it.
+#[derive(Debug)]
+pub struct Person {
+    pub name: String,
+    pub email: String,
+    /// Name of the team of their profile.
+    pub team: Option<String>,
+}
+
+/// `None` for an access token.
+pub async fn person(tx: &mut TenantTx, ctx: &Context) -> Result<Option<Person>> {
+    let user: Option<(String, String)> =
+        sqlx::query_as("SELECT name, email FROM system.users WHERE id = $1")
+            .bind(ctx.user_id())
+            .fetch_optional(&tx.system)
+            .await?;
+    let Some((name, email)) = user else {
+        return Ok(None);
+    };
+    let team = sqlx::query_scalar(
+        "SELECT t.name FROM kernel.members m
+         JOIN kernel.profiles p ON p.id = m.profile_id
+         JOIN kernel.teams t ON t.id = p.team_id
+         WHERE m.user_id = $1",
+    )
+    .bind(ctx.user_id())
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(Some(Person { name, email, team }))
+}
+
 /// How many invitations wait with a profile.
 pub(crate) async fn waiting_invitations(tx: &mut SystemTx, profile: Uuid) -> Result<i64> {
     Ok(sqlx::query_scalar(

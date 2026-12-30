@@ -8,13 +8,15 @@
 //! They fill forms, and impose nothing: the modules know nothing of them, and check
 //! what they receive as usual. What can be filled comes from what each module
 //! declares of its tables: see `fillable.rs`. How each field is filled is told by its
-//! [`model::Fill`]: a constant for now.
+//! [`model::Fill`]: a constant, or a copy of a
+//! source: the tenant, the person signed in, or the records that a new row belongs to (`source.rs`).
 
 mod fillable;
 mod model;
 mod objects;
 mod reason;
 mod routes;
+mod source;
 mod store;
 
 use axum::Router;

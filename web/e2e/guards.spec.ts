@@ -1,5 +1,16 @@
 import type { Locator, Page } from "@playwright/test";
 import { addProperty, expect, nameIt, test } from "./company.ts";
+import {
+  filled,
+  guard,
+  information,
+  layoutOf,
+  loaded,
+  placed,
+  section,
+  tab,
+  widget,
+} from "./screens.ts";
 
 const add = (page: Page | Locator, name: string) =>
   page.getByRole("button", { name, exact: true }).click();
@@ -214,34 +225,44 @@ test("what a guard relies on is archived, not deleted", async ({ page, company }
   await expect(page.locator(".pg").getByRole("button", { name: "Restaurer" })).toBeVisible();
 });
 
-test("changing a guard that is used asks first", async ({ page, company }) => {
+test("changing a guard that is used asks first, and tells where", async ({ page, company }) => {
   const claire = await company.admin();
-  await claire.account("Brasserie du Quai", { status: "customer" });
+  const quai = await claire.account("Brasserie du Quai", { status: "customer" });
   await claire.account("Atelier Morel");
-  const field = { type: "field", field: "name", is: "filled" };
-  const definition = { matching: "all", conditions: [field] };
-  const guard = { labels: { fr: "Nommé" }, object: "account", definition };
-  const { id } = await claire.api<{ id: string }>("POST", "/guards", guard);
-  // No setting of the CRM uses a guard yet.
-  const used = { object: "field", id: "1", labels: { fr: "Champ Taille" } };
-  await page.route("**/api/guards", async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
-    const response = await route.fetch();
-    const guards = (await response.json()) as object[];
-    return route.fulfill({ response, json: guards.map((one) => ({ ...one, used_by: [used] })) });
+  await guard(claire, "Nommé", filled("name"));
+  const [{ id } = { id: "" }] = await claire.api<{ id: string }[]>("GET", "/guards");
+  await widget(claire, "Filiales", "list", "account", {
+    places: { title: information("name") },
+    guard: "nomme",
   });
+  await widget(claire, "Statut", "details", "account", {
+    places: { information: information("status") },
+  });
+  const inTab = tab("one", "Suivi", [section("s", "full", [placed("statut")])], { guard: "nomme" });
+  const other = tab("two", "Autre", [section("o", "full", [placed("statut", [], { key: "again" })])]);
+  const children = section("top", "full", [placed("filiales", ["children"])]);
+  const layout = [children, { key: "t", width: "full", arrangement: "tabs", tabs: [other, inTab] }];
+  await claire.api("PUT", "/widgets/screens/account/layout", layoutOf(layout));
+  await claire.open(page, `comptes/${quai.id}`);
+  await loaded(page);
+  await expect(page.getByRole("link", { name: "Suivi" })).toBeVisible();
+
   await claire.open(page, `objets/guards/${id}`);
   await page.getByLabel("Information", { exact: true }).selectOption("Statut");
   await page.getByLabel("Valeur", { exact: true }).selectOption("Client");
   await add(page, "Enregistrer");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("2 fiches le remplissaient, 1 le remplira.")).toBeVisible();
-  await expect(dialog.getByText("Champ Taille")).toBeVisible();
+  // A widget, and the screen that has the tab.
+  await expect(dialog.getByText("Filiales")).toBeVisible();
+  await expect(dialog.getByText("Fiche d'un compte")).toBeVisible();
   await add(dialog, "Changer le guard");
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
   await add(page, "Supprimer");
   await expect(dialog.getByText("Choisissez un autre guard à cet endroit")).toBeVisible();
+  await expect(dialog.getByText("Filiales")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Supprimer le guard" })).toHaveCount(0);
+  await expect(claire.api("DELETE", `/guards/${id}`)).rejects.toThrow(/used/);
 });
 
 test("what is wrong is told where it is", async ({ page, company }) => {

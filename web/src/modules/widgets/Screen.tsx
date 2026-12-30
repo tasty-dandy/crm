@@ -1,8 +1,10 @@
+import type { UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { ItemView } from "../../api/types/ItemView.ts";
 import type { SectionView } from "../../api/types/SectionView.ts";
 import type { TabView } from "../../api/types/TabView.ts";
+import type { WidgetData } from "../../api/types/WidgetData.ts";
 import type { WidgetView } from "../../api/types/WidgetView.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
@@ -133,7 +135,19 @@ function Tab({ tab, current, to }: { tab: TabView; current: boolean; to: string 
 
 /** Reads what it shows by itself: whatever happens to it, the others are there. */
 function Widget({ widget, whole }: { widget: WidgetView; whole: Whole }) {
-  const data = useWidgetData(whole, widget.key);
+  return <WidgetCard widget={widget} data={useWidgetData(whole, widget.key)} open={whole.open} />;
+}
+
+/** A widget with what it shows, once this is read. */
+export function WidgetCard({
+  widget,
+  data,
+  open,
+}: {
+  widget: WidgetView;
+  data: UseQueryResult<WidgetData>;
+  open: (tab: string) => void;
+}) {
   const Drawing = COMPONENTS[widget.component];
   const steps = data.data?.type === "steps" ? data.data.steps : [];
   const done = steps.filter(({ state }) => state === "done").length;
@@ -149,7 +163,7 @@ function Widget({ widget, whole }: { widget: WidgetView; whole: Whole }) {
         )}
       </div>
       {data.data && Drawing ? (
-        <Drawing widget={widget} data={data.data} open={whole.open} />
+        <Drawing widget={widget} data={data.data} open={open} />
       ) : data.error || !Drawing ? (
         <div role="alert" className="stack tight">
           <p>{t.widgets.notShown}</p>

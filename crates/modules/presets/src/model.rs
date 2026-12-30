@@ -14,6 +14,11 @@ use uuid::Uuid;
 pub enum Fill {
     /// Always with the same value.
     Constant { value: Value },
+    /// With what a source has when the form opens.
+    Copy {
+        /// Key of a [`Source`](crate::source::Source).
+        source: String,
+    },
 }
 
 /// By key of the field.

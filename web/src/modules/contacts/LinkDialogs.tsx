@@ -42,7 +42,9 @@ type Known = { contactId: string } | { account: Choice };
 /** Links a contact and an account that both exist. */
 export function AddLink(props: Known & { onClose: () => void }) {
   return (
-    <WithPresets target={LINKS}>{(presets) => <LinkForm {...props} presets={presets} />}</WithPresets>
+    <WithPresets target={LINKS} parent={"contactId" in props ? props.contactId : undefined}>
+      {(presets) => <LinkForm {...props} presets={presets} />}
+    </WithPresets>
   );
 }
 
