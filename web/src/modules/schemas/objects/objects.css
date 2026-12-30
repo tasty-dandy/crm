@@ -92,6 +92,27 @@
   padding: 24px;
   text-align: center;
 }
+.objects-empty .button {
+  justify-self: center;
+  margin-top: 16px;
+}
+.objects-made {
+  display: grid;
+  gap: 10px;
+}
+.objects-made a {
+  display: block;
+  padding: 12px 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.objects-made a:hover {
+  border-color: var(--blue);
+}
 .objects-lists {
   padding-top: 20px;
   border-top: 1px solid var(--line);

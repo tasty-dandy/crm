@@ -30,7 +30,9 @@ export function Refusal({
   const property = (part?.fields ?? fields).find((field) => field.key === key);
   const label = property
     ? named(property.labels)
-    : (columnName(kind.name, column) ?? (part && columnName(part.target, inside)));
+    : (kind.labels[column] ??
+      (kind.made ? undefined : columnName(kind.name, column)) ??
+      (part && columnName(part.target, inside)));
   return (
     <p role="alert" className="banner alert">
       <span>

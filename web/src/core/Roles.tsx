@@ -287,6 +287,9 @@ function Form({
             ))}
           </tbody>
         </table>
+        {rights.records.some(({ grants }) => grants.read?.startsWith("m_")) && (
+          <p className="muted">{texts.newObjects}</p>
+        )}
         {rights.records.map(({ name: record, grants: { read }, scoped }) =>
           scoped && read && permissions.includes(read) ? (
             <Select

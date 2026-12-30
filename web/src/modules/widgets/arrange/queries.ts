@@ -14,6 +14,7 @@ import { useTenant } from "../../../core/tenant.ts";
 import { useSettled } from "../../../ui/useSettled.ts";
 import { useGuards } from "../../guards/queries.ts";
 import { useStructure } from "../../schemas/objects/queries.ts";
+import { useOwnModules } from "../../schemas/queries.ts";
 import { WIDGETS } from "../../records/queries.ts";
 import type { Shown } from "../queries.ts";
 import type { Names } from "../telling.ts";
@@ -44,15 +45,16 @@ export const useNames = (): Names => ({
 
 /** What the settings of a widget are chosen from. */
 export function useBuilding() {
-  const [screens, widgets, objects, components, guards, structure] = [
+  const [screens, widgets, objects, components, guards, structure, modules] = [
     useScreens(),
     useWidgets(),
     useWidgetObjects(),
     useComponents(),
     useGuards(),
     useStructure(),
+    useOwnModules(),
   ];
-  const all = [screens, widgets, objects, components, guards, structure];
+  const all = [screens, widgets, objects, components, guards, structure, modules];
   return {
     data:
       screens.data &&
@@ -60,7 +62,8 @@ export function useBuilding() {
       objects.data &&
       components.data &&
       guards.data &&
-      structure.data
+      structure.data &&
+      modules.data
         ? {
             screens: screens.data,
             widgets: widgets.data,
@@ -68,6 +71,8 @@ export function useBuilding() {
             components: components.data,
             guards: guards.data,
             structure: structure.data,
+            // Those that the tenant made.
+            modules: modules.data,
           }
         : undefined,
     // It may be older than what someone saved meanwhile. The structure never is.

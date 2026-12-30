@@ -42,11 +42,13 @@ pub(crate) fn routes(catalogue: Catalogue, listeners: Vec<Arc<dyn Listener>>) ->
 }
 
 async fn list(
+    State(db): State<Db>,
     Extension(known): Extension<Arc<Known>>,
     ctx: Context,
 ) -> Result<Json<Vec<ObjectView>>> {
-    ctx.require(Permission::Admin)?;
-    Ok(Json(known.catalogue.objects().map(Into::into).collect()))
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let catalogue = known.catalogue.of(&mut tx).await?;
+    Ok(Json(catalogue.objects().map(Into::into).collect()))
 }
 
 #[derive(sqlx::FromRow)]
@@ -103,15 +105,16 @@ async fn failures(
     )
     .fetch_all(tx.conn())
     .await?;
+    let catalogue = known.catalogue.of(&mut tx).await?;
     let failures = rows.into_iter().map(|row| {
         let listener = known.listeners.iter().find(|l| l.name() == row.listener);
         EventFailure {
             id: row.id,
             listener_names: listener.map(|l| l.names()),
             listener: row.listener,
-            event_names: known.catalogue.event(&row.kind).map(|e| e.names),
+            event_names: catalogue.event(&row.kind).map(|e| e.names),
             event: row.kind,
-            object_names: known.catalogue.object(&row.object_type).map(|o| o.names),
+            object_names: catalogue.object(&row.object_type).map(|o| o.names),
             object_type: row.object_type,
             object_id: row.object_id,
             occurred_at: row.occurred_at,

@@ -1,0 +1,483 @@
+//! The objects that each tenant makes in its modules, told to the rest of the
+//! program in the same words as those of the modules of the program.
+//!
+//! The names of a schema and of a table come from here and nowhere else:
+//! [`Object::table`] gives none for a key that is not one, whatever the settings
+//! that it is read from. What is made with them goes in SQL statements as it is.
+
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
+
+use crm_kernel::culture::{self, Labels, Language, Names};
+use crm_kernel::events::names::{ARCHIVED, CREATED, RESTORED, UPDATED};
+use crm_kernel::events::{Column, EventType, ObjectType};
+use crm_kernel::screens::{Screen, Supplied};
+use crm_kernel::structure::{ObjectTable, Shown};
+use crm_kernel::{
+    Assignment, CopiedTable, Held, IN_CHARGE, Mask, OWN_PREFIX, OwnObject, Permission, Removal,
+    Result, SettingsState, TenantTx, quoted,
+};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Table;
+use crate::model::is_key;
+
+/// Full name of the table.
+pub const OBJECTS: &str = "schemas.objects";
+
+/// Of a key, for the names made from it: see `kernel.track_table`.
+pub const MAX_LENGTH: usize = 40;
+
+/// Start of the names of what the properties make in the same schema.
+const PROPERTIES: &str = "x_";
+
+/// Ends of the names of what goes with a table in its schema.
+const ENDS: [&str; 4] = ["_history", "_inner", "_pkey", "_idx"];
+
+const NAME: Column = Column {
+    key: "name",
+    names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+};
+
+/// What every object has, as an account does.
+const COLUMNS: &[Column] = &[NAME, IN_CHARGE];
+
+const SHOWN: &[Shown] = &[Shown::text(NAME.key).required(), Shown::link(IN_CHARGE.key)];
+
+/// An object that the tenant made.
+#[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "OwnObject")]
+pub struct Object {
+    #[serde(skip_serializing)]
+    #[ts(skip)]
+    pub id: Uuid,
+    /// Key of its module.
+    pub module: String,
+    pub key: String,
+    /// One of them, then several.
+    #[sqlx(json)]
+    pub labels: Labels,
+    #[sqlx(json)]
+    pub plurals: Labels,
+}
+
+/// An object of a tenant, for the kernel and for this module.
+#[derive(Debug)]
+pub struct Own {
+    pub object: OwnObject,
+    pub table: Table,
+}
+
+/// Whether an object could not have this key: something else in its schema has
+/// this name, or could.
+pub fn is_reserved(key: &str) -> bool {
+    key.starts_with(PROPERTIES) || ENDS.iter().any(|end| key.ends_with(end))
+}
+
+fn is_name(key: &str, max: usize) -> bool {
+    is_key(key) && key.len() <= max && key.starts_with(|c: char| c.is_ascii_lowercase())
+}
+
+/// Key of the module of the tenant that this object is in, or the one with this
+/// table. Nothing for those of the program.
+pub fn module_of(target: &str) -> Option<&str> {
+    let (schema, _) = target.split_once(['.', ':'])?;
+    schema.strip_prefix(OWN_PREFIX)
+}
+
+/// Whether this could be the name of a type of record, of the program or of a
+/// tenant.
+pub fn is_object(name: &str) -> bool {
+    let key = name
+        .strip_prefix(OWN_PREFIX)
+        .and_then(|own| own.split_once(':'));
+    match key {
+        Some((module, key)) => is_key(module) && is_key(key),
+        None => is_key(name),
+    }
+}
+
+/// For a table of settings about types of record: the ids of the rows about an
+/// object of a module of the tenant, each with this one. `column` names the
+/// object, or its table.
+pub fn rows_in_modules(
+    settings: &SettingsState,
+    table: &str,
+    column: &str,
+) -> HashMap<String, String> {
+    let rows = settings.get(table).into_iter().flatten();
+    rows.filter_map(|row| {
+        let module = module_of(row[column].as_str()?)?;
+        Some((row["id"].as_str()?.to_owned(), module.to_owned()))
+    })
+    .collect()
+}
+
+impl Object {
+    /// Full name of its table. `None` if its keys are not those of an object.
+    pub fn table(&self) -> Option<String> {
+        let Self { module, key, .. } = self;
+        // The schema has a prefix too, and PostgreSQL would cut a longer name.
+        (is_name(module, 60) && is_name(key, MAX_LENGTH) && !is_reserved(key))
+            .then(|| format!("{OWN_PREFIX}{module}.{key}"))
+    }
+
+    /// Always the same for the same object with the same names. `reference` is
+    /// the language that takes the place of those it has no name in.
+    pub fn told(&self, reference: Language) -> Option<&'static Own> {
+        let table = self.table()?;
+        let known = Known {
+            one: texts(&self.labels, reference),
+            several: texts(&self.plurals, reference),
+            table,
+        };
+        // Nothing can be left half-written there.
+        let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(own) = told.get(&known) {
+            return Some(own);
+        }
+        let own: &'static Own = Box::leak(Box::new(own(self, &known)));
+        told.insert(known, own);
+        Some(own)
+    }
+}
+
+/// What tells an object from another, whatever the tenant: two of them can have
+/// the same, and then it is told once.
+#[derive(PartialEq, Eq, Hash)]
+struct Known {
+    table: String,
+    one: [String; 5],
+    several: [String; 5],
+}
+
+/// Those told so far. They stay until the program stops, as if they were written
+/// in it: a few kilobytes for each object, and for each new name given to one.
+static TOLD: LazyLock<Mutex<HashMap<Known, &'static Own>>> = LazyLock::new(Mutex::default);
+
+fn texts(labels: &Labels, reference: Language) -> [String; 5] {
+    let any = labels.iter().next().map_or("", |(_, name)| name);
+    let any = labels.get(reference).unwrap_or(any);
+    [
+        Language::Fr,
+        Language::En,
+        Language::Es,
+        Language::De,
+        Language::It,
+    ]
+    .map(|language| labels.get(language).unwrap_or(any).to_owned())
+}
+
+fn text(text: impl Into<String>) -> &'static str {
+    Box::leak(text.into().into_boxed_str())
+}
+
+fn names(texts: &[String; 5]) -> Names {
+    let [fr, en, es, de, it] = texts.each_ref().map(|name| text(name.as_str()));
+    Names::new(fr, en, es, de, it)
+}
+
+fn own(object: &Object, known: &Known) -> Own {
+    let name = text(format!("{OWN_PREFIX}{}:{}", object.module, object.key));
+    let table_name = text(known.table.as_str());
+    let (one, several) = (names(&known.one), names(&known.several));
+    let named = |what: &str| text(format!("{name}.{what}"));
+    let read = Permission::new(named("read"));
+    let permissions = [
+        read,
+        Permission::needing(named("write"), read),
+        Permission::needing(named("archive"), read),
+    ];
+    let event = |what, names| EventType::declared(named(what), names, &[]);
+    let updated = event("updated", UPDATED);
+    let events: &'static [EventType] = Box::leak(Box::new([
+        event("created", CREATED),
+        updated,
+        event("archived", ARCHIVED),
+        event("restored", RESTORED),
+    ]));
+    let table = Table {
+        target: table_name,
+        names: several,
+        columns: COLUMNS,
+        name: table_name,
+        object: table_name,
+        read,
+        owner: None,
+    };
+    let supplied = |key, names, aside| Supplied {
+        key,
+        names,
+        screen: name,
+        read: None,
+        aside,
+        past: true,
+    };
+    Own {
+        object: OwnObject {
+            module: text(object.module.as_str()),
+            object: ObjectType {
+                name,
+                names: one,
+                table: table_name,
+                list: None,
+                id: "id",
+                title: &["name"],
+                links: &[(IN_CHARGE.key, "user")],
+                fields: COLUMNS,
+                archivable: true,
+                parts: &[],
+                properties: Some(table.properties()),
+                events,
+            },
+            table: ObjectTable {
+                object: name,
+                names: several,
+                read,
+                fields: SHOWN,
+                values: None,
+                parts: &[],
+            },
+            assignment: Assignment {
+                object: name,
+                table: table_name,
+                column: IN_CHARGE.key,
+                changed: updated,
+                read,
+            },
+            permissions,
+            screen: Screen {
+                key: name,
+                names: one,
+                object: Some(name),
+            },
+            supplied: vec![
+                supplied(
+                    "records.properties",
+                    Names::new(
+                        "Champs ajoutés",
+                        "Added fields",
+                        "Campos añadidos",
+                        "Hinzugefügte Felder",
+                        "Campi aggiunti",
+                    ),
+                    false,
+                ),
+                supplied("records.owner", IN_CHARGE.names, false),
+                supplied(
+                    "records.history",
+                    Names::new(
+                        "Historique",
+                        "History",
+                        "Historial",
+                        "Verlauf",
+                        "Cronologia",
+                    ),
+                    true,
+                ),
+            ],
+        },
+        table,
+    }
+}
+
+/// Those of the tenant, the oldest first.
+pub async fn find_all(tx: &mut TenantTx) -> Result<Vec<Object>> {
+    Ok(sqlx::query_as("SELECT * FROM schemas.objects ORDER BY id")
+        .fetch_all(tx.conn())
+        .await?)
+}
+
+/// The same, told to the program.
+pub async fn all(tx: &mut TenantTx) -> Result<Vec<&'static Own>> {
+    let objects = find_all(tx).await?;
+    if objects.is_empty() {
+        return Ok(Vec::new());
+    }
+    let reference = culture::reference(tx).await?.language();
+    Ok(objects.iter().filter_map(|o| o.told(reference)).collect())
+}
+
+/// Every table with properties: those of the program, then those of the
+/// tenant.
+pub async fn tables(tx: &mut TenantTx, known: &'static [Table]) -> Result<Vec<&'static Table>> {
+    let own = all(tx).await?.into_iter().map(|own| &own.table);
+    Ok(known.iter().chain(own).collect())
+}
+
+/// Those of some settings.
+fn told(settings: &SettingsState) -> Vec<&'static Own> {
+    let rows = settings.get(OBJECTS).into_iter().flatten();
+    let objects = rows.filter_map(|row| Object::deserialize(row).ok());
+    objects.filter_map(|o| o.told(Language::En)).collect()
+}
+
+/// Every table with properties there is in one of these settings.
+pub fn tables_in(known: &'static [Table], settings: &[&SettingsState]) -> Vec<&'static Table> {
+    let mut tables: Vec<_> = known.iter().collect();
+    for table in settings.iter().flat_map(|settings| told(settings)) {
+        if !tables.iter().any(|known| known.name == table.table.name) {
+            tables.push(&table.table);
+        }
+    }
+    tables
+}
+
+fn missing<'a>(from: &'a SettingsState, others: &SettingsState) -> Vec<&'a serde_json::Value> {
+    let others = others.get(OBJECTS).map_or(&[][..], Vec::as_slice);
+    let same = |a: &serde_json::Value, b: &serde_json::Value| {
+        a["module"] == b["module"] && a["key"] == b["key"]
+    };
+    let rows = from.get(OBJECTS).into_iter().flatten();
+    rows.filter(|row| !others.iter().any(|other| same(row, other)))
+        .collect()
+}
+
+fn names_of(rows: Vec<&serde_json::Value>) -> Vec<String> {
+    let objects = rows
+        .into_iter()
+        .filter_map(|row| Object::deserialize(row).ok());
+    objects.filter_map(|object| object.table()).collect()
+}
+
+/// The statements that make the tables of the objects that `before` does not
+/// have.
+pub fn made(before: &SettingsState, after: &SettingsState) -> Vec<String> {
+    let made = names_of(missing(after, before));
+    made.iter().flat_map(|table| create(table)).collect()
+}
+
+/// Those that take away the tables of the objects that `after` no longer has.
+pub fn gone(before: &SettingsState, after: &SettingsState) -> Vec<String> {
+    let gone = names_of(missing(before, after));
+    gone.iter()
+        .flat_map(|table| {
+            [
+                format!("DROP TABLE {table}_history, {table};"),
+                format!("DROP FUNCTION {table}_inner(uuid);"),
+            ]
+        })
+        .collect()
+}
+
+/// The same table as an account has, for what every object has.
+pub fn create(table: &str) -> [String; 4] {
+    let (schema, _) = table.split_once('.').unwrap_or_default();
+    [
+        format!("CREATE SCHEMA IF NOT EXISTS {schema};"),
+        format!(
+            "CREATE TABLE {table} (
+ id uuid PRIMARY KEY,
+ name text NOT NULL,
+ assigned_user_id uuid REFERENCES kernel.members (user_id),
+ version int NOT NULL DEFAULT 1,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ archived_at timestamptz
+);"
+        ),
+        format!(
+            "CREATE INDEX ON {table} (lower(name), id);
+CREATE INDEX ON {table} (assigned_user_id);"
+        ),
+        format!(
+            "SELECT kernel.track_table({0}), kernel.guard_records({0});
+SELECT kernel.allow_inner({0});",
+            quoted(table)
+        ),
+    ]
+}
+
+/// The objects that go away while there may be records.
+pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+    let gone = missing(before, after).into_iter();
+    gone.filter_map(|row| {
+        let table = Object::deserialize(row).ok()?.table()?;
+        let removal = Removal::new(row, Held::Part)?;
+        Some(removal.used(format!("SELECT count(*) FROM {table}")))
+    })
+    .collect()
+}
+
+/// The latest records of each object, without anything typed by hand: it could
+/// say something of a real person. Nobody is in charge there.
+pub fn copied(settings: &SettingsState) -> Vec<CopiedTable> {
+    let mut tables = Vec::new();
+    for own in told(settings) {
+        let table = &own.table;
+        let name = table.name;
+        let mut records = CopiedTable::new(name)
+            .only(format!(
+                "{name}.id IN (SELECT r.id FROM {name} r ORDER BY r.created_at DESC, r.id LIMIT 1000)"
+            ))
+            .mask(Mask::Text(NAME.key))
+            .mask(Mask::Empty(IN_CHARGE.key.to_owned()));
+        for column in table.free_columns(settings) {
+            records = records.mask(Mask::Empty(column));
+        }
+        tables.push(records);
+        let inner = table.inner_tables(settings).into_iter();
+        let inner = inner.filter(|inner| !inner.free);
+        tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
+    }
+    tables
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn object(module: &str, key: &str) -> Object {
+        let name = |name: &str| Labels::from_iter([(Language::Fr, name.to_owned())]);
+        Object {
+            id: Uuid::nil(),
+            module: module.to_owned(),
+            key: key.to_owned(),
+            labels: name("Affaire"),
+            plurals: name("Affaires"),
+        }
+    }
+
+    #[test]
+    fn only_a_key_makes_a_table() {
+        let table = |module, key| object(module, key).table();
+        assert_eq!(table("sales", "deal").as_deref(), Some("m_sales.deal"));
+        assert_eq!(table("sales2", "order").as_deref(), Some("m_sales2.order"));
+        for (module, key) in [
+            ("sales", ""),
+            ("", "deal"),
+            ("sales", "Deal"),
+            ("sales", "2deal"),
+            ("sales", "deal; DROP TABLE x"),
+            ("sales\"", "deal"),
+            ("sales", "deal.x"),
+            ("sales", "x_deal"),
+            ("sales", "deal_history"),
+            ("sales", "deal_inner"),
+            ("sales", &"d".repeat(41)),
+        ] {
+            assert_eq!(table(module, key), None, "{module} {key}");
+            assert!(object(module, key).told(Language::Fr).is_none());
+        }
+    }
+
+    #[test]
+    fn an_object_is_told_once() {
+        let deal = object("sales", "deal").told(Language::Fr).unwrap();
+        let again = object("sales", "deal").told(Language::Fr).unwrap();
+        assert!(std::ptr::eq(deal, again));
+        assert_eq!(deal.object.object.name, "m_sales:deal");
+        assert_eq!(deal.object.object.names.de, "Affaire");
+        assert_eq!(deal.object.permissions[1].name(), "m_sales:deal.write");
+        assert_eq!(module_of(deal.table.target), Some("sales"));
+        assert_eq!(module_of("accounts.addresses"), None);
+        assert_eq!(module_of("contacts"), None);
+        let mut renamed = object("sales", "deal");
+        renamed.labels = Labels::from_iter([(Language::Fr, "Vente".to_owned())]);
+        let renamed = renamed.told(Language::Fr).unwrap();
+        assert_eq!(renamed.object.object.names.fr, "Vente");
+        assert_eq!(renamed.table.name, deal.table.name);
+    }
+}

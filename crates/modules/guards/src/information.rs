@@ -192,7 +192,7 @@ pub struct Catalogue {
 
 impl Catalogue {
     pub async fn load(tx: &mut TenantTx) -> Result<Self> {
-        let types = tx.records();
+        let types = tx.records().await?;
         let properties = crm_schemas::fields_by_target(tx).await?;
         let trees = crm_schemas::trees(tx).await?;
         let kind_of = |list: &str| kind_of(&trees, list);

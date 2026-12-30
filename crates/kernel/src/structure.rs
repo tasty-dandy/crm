@@ -9,7 +9,7 @@ use ts_rs::TS;
 
 use crate::culture::Names;
 use crate::events::{Catalogue, Column, Links, ListKey, ObjectType, link_of};
-use crate::{Permission, RegistryError};
+use crate::{OwnObject, Permission, RegistryError};
 
 /// A module as people know it. Several modules of the program can make one.
 #[derive(Clone, Copy, Debug, Serialize, TS)]
@@ -255,7 +255,57 @@ pub(crate) fn view(
     Ok(view)
 }
 
+/// What the CRM supplies to every object besides what it holds. Those of the
+/// program do not say it either: nobody fills them.
+const DATES: [Column; 2] = [
+    Column {
+        key: "created_at",
+        names: Names::new(
+            "Date de création",
+            "Creation date",
+            "Fecha de creación",
+            "Erstellungsdatum",
+            "Data di creazione",
+        ),
+    },
+    Column {
+        key: "updated_at",
+        names: Names::new(
+            "Date de modification",
+            "Date of last change",
+            "Fecha de modificación",
+            "Änderungsdatum",
+            "Data di modifica",
+        ),
+    },
+];
+
 impl View {
+    /// With the objects that a tenant made, which its own modules arrange.
+    pub(crate) fn with(
+        &self,
+        own: &[&'static OwnObject],
+        catalogue: &Catalogue,
+    ) -> crate::Result<Self> {
+        let mut view = self.clone();
+        for one in own {
+            view.add(one.module, &one.table, &one.object, catalogue)
+                .map_err(|error| crate::Error::Internal(error.to_string()))?;
+            if let Some(table) = view.tables.last_mut() {
+                table.fields.extend(DATES.map(|date| FieldView {
+                    key: date.key,
+                    names: date.names,
+                    kind: FieldKind::Date,
+                    required: true,
+                    target: None,
+                }));
+            }
+        }
+        let known: Vec<_> = view.tables.iter().map(|table| table.key).collect();
+        view.links.retain(|link| known.contains(&link.to));
+        Ok(view)
+    }
+
     fn add(
         &mut self,
         block: &'static str,

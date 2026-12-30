@@ -85,7 +85,7 @@ test("a value of a list is shown by its name, even deleted since", () => {
         key: "colors",
         labels: { fr: "Couleurs" },
         tree: true,
-        own: true,
+        own: true, module: null,
         values: [
           { ...value, key: "red", labels: { fr: "Rouge" } },
           { ...value, id: "2", key: "dark", parent_id: "1", labels: { fr: "Foncé" } },

@@ -18,6 +18,18 @@ const modules: Texts["modules"] = {
   empty: "Este módulo todavía no tiene ningún objeto.",
   emptyHelp: "Un objeto tiene su página y su lista, como una cuenta.",
 
+  newObject: "Nuevo objeto",
+  addObject: "Añadir un objeto",
+  createObject: "Crear el objeto",
+  objectCreated: "El objeto se ha creado. Solo lo ve el administrador, que puede abrirlo a los roles que elija.",
+  plural: "En plural",
+  pluralIn: (language) => `${language}, en plural`,
+  supplied: "Lo aporta el CRM",
+  suppliedFields: "Nombre, responsable, fechas de creación y de modificación",
+  functions: "Funciones",
+  suppliedFunctions: "Página, lista, archivado, historial",
+  listsHelp: "Las listas de este módulo y las de los módulos marcados en «Necesita».",
+
   toEdit: "Para crear o cambiar un módulo",
   elsewhere: "Un módulo se crea y se cambia en un entorno de prueba, y después se aplica en producción.",
   notOpen: "Para crear o cambiar un módulo, empiece a modificar los ajustes de este entorno.",

@@ -26,6 +26,32 @@ export const blockName = ({ structure }: Scope, { block }: StructureTable): stri
   return names ? ownName(names) : block;
 };
 
+/** What leads to other tables, or comes from them. */
+export function linksGroup(
+  scope: Scope,
+  table: StructureTable,
+  open: (place: Place) => void,
+): Group[] {
+  const links = scope.links.filter(({ from, to }) => from === table.key || to === table.key);
+  if (links.length === 0) return [];
+  return [
+    {
+      key: "links",
+      label: t.objects.links,
+      rows: {
+        items: links.map((link) => ({
+          key: link.key,
+          label: linkLabel(scope, table, link.from === table.key ? link.to : link.from, link.field),
+          detail:
+            link.from === table.key && !isMany(scope, link) ? t.objects.one : t.objects.several,
+        })),
+        empty: "",
+        onOpen: (link) => open({ kind: "link", link }),
+      },
+    },
+  ];
+}
+
 /** A table of the CRM, and the fields added to it. */
 export function TableGrid({ table }: { table: StructureTable }) {
   const { scope, arrival, open } = useObject();
@@ -61,24 +87,7 @@ export function TableGrid({ table }: { table: StructureTable }) {
       groups={[
         { key: "general", label: t.objects.general },
         { key: "fields", label: t.objects.fields },
-        {
-          key: "links",
-          label: t.objects.links,
-          rows: {
-            items: scope.links
-              .filter(({ from, to }) => from === table.key || to === table.key)
-              .map((link) => ({
-                key: link.key,
-                label: linkLabel(scope, table, link.from === table.key ? link.to : link.from, link.field),
-                detail:
-                  link.from === table.key && !isMany(scope, link)
-                    ? t.objects.one
-                    : t.objects.several,
-              })),
-            empty: "",
-            onOpen: (link) => open({ kind: "link", link }),
-          },
-        },
+        ...linksGroup(scope, table, open),
         ...archivedGroup(scope, table, open),
       ]}
       properties={properties}
@@ -92,9 +101,7 @@ export function TableGrid({ table }: { table: StructureTable }) {
         native: nativeFields(scope, table).length,
         added: addedFields(scope, table).length,
       }}
-      footer={
-        extendable && <AddFieldButton table={table} locked={Boolean(lock)} />
-      }
+      footer={extendable && <AddFieldButton table={table} />}
     />
   );
 }
@@ -124,8 +131,9 @@ export function archivedGroup(
   ];
 }
 
-export function AddFieldButton({ table, locked }: { table: StructureTable; locked: boolean }) {
+export function AddFieldButton({ table }: { table: StructureTable }) {
   const { open } = useObject();
+  const locked = Boolean(useFieldLock());
   return (
     <Button
       writes

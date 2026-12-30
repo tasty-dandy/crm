@@ -16,7 +16,19 @@ const modules: Texts["modules"] = {
   noObjectYet: "Kein Objekt",
 
   empty: "Dieses Modul hat noch kein Objekt.",
-  emptyHelp: "Ein Objekt hat seine eigene Seite und seine eigene Liste, wie ein Konto.",
+  emptyHelp: "Ein Objekt hat seine eigene Seite und seine eigene Liste, wie eine Firma.",
+
+  newObject: "Neues Objekt",
+  addObject: "Objekt hinzufügen",
+  createObject: "Objekt anlegen",
+  objectCreated: "Das Objekt ist angelegt. Nur der Administrator sieht es und kann es für ausgewählte Rollen freigeben.",
+  plural: "Im Plural",
+  pluralIn: (language) => `${language}, im Plural`,
+  supplied: "Vom CRM bereitgestellt",
+  suppliedFields: "Name, Verantwortlich, Erstellungs- und Änderungsdatum",
+  functions: "Funktionen",
+  suppliedFunctions: "Seite, Liste, Archivierung, Verlauf",
+  listsHelp: "Die Listen dieses Moduls und die der unter „Benötigt“ angekreuzten Module.",
 
   toEdit: "Um ein Modul anzulegen oder zu ändern",
   elsewhere:

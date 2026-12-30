@@ -1,4 +1,5 @@
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
+import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText } from "../names.ts";
 import {
@@ -73,7 +74,10 @@ export const reasons: ReasonTexts = {
   list_changed: "Nel frattempo l'elenco è cambiato. Ricominci.",
   chain_too_long: ({ max }) => `Troppe reazioni a catena: ${number(max)} al massimo.`,
   missing_permission: ({ permission }) =>
-    `Le manca questa autorizzazione: ${permissions[permission as keyof PermissionTexts] ?? permission}.`,
+    // Those about the objects of a company have no name here.
+    permission in permissions
+      ? `Le manca questa autorizzazione: ${permissions[permission as keyof PermissionTexts]}.`
+      : failures.forbidden,
   invalid_tenant: "Questa società non esiste.",
   missing_tenant: "Occorre indicare di quale società si tratta.",
   other_tenant_token: "Questo accesso è riservato a un'altra società.",
@@ -169,7 +173,7 @@ export const reasons: ReasonTexts = {
   repository_key_needed: "L'indirizzo è cambiato: inserisca la chiave di accesso di questo repository.",
   settings_locked: "Qui le impostazioni sono bloccate. Si modificano in una copia.",
   only_in_copy: "Si modifica in un ambiente di prova, poi si applica in produzione.",
-  records_locked: "Le impostazioni di questa copia sono in corso di modifica. Aziende e contatti restano in attesa.",
+  records_locked: "Le impostazioni di questa copia sono in corso di modifica. Le schede restano in attesa.",
   records_paused: "Le impostazioni sono in corso di aggiornamento. L'inserimento torna tra un istante: ciò che ha scritto resta qui.",
   no_open_batch: "Le impostazioni di questa copia non sono più in corso di modifica.",
   copy_behind: ({ version }) => `Questa copia non ha le ultime impostazioni (versione ${version}). Le prenda prima dalla pagina della copia.`,
@@ -195,7 +199,10 @@ export const reasons: ReasonTexts = {
   key_format: "Chiave: una lettera, poi lettere senza accenti, cifre o trattini bassi.",
   key_taken: ({ key }) => `La chiave «${key}» è già in uso.`,
   column_exists: ({ name, table }) =>
-    `Il campo «${name}» esiste già nella tabella ${tableName(table)}.`,
+    // Not the table of an object that the company made.
+    table in TABLES
+      ? `Il campo «${name}» esiste già nella tabella ${tableName(table)}.`
+      : `Il campo «${name}» esiste già.`,
   property_exists: ({ name, archived }) =>
     `La proprietà «${name}» esiste già.${archived ? " È archiviata: la ripristini." : ""}`,
   property_used: "Alcune schede usano questa proprietà: la archivi.",
@@ -258,6 +265,15 @@ export const reasons: ReasonTexts = {
     );
     return `«${named(by)}» usa ancora questo modulo: ${things}. Prima lo rimuova.`;
   },
+  object_key_taken: ({ key, name }) =>
+    `La chiave «${key}» è già quella dell'oggetto «${named(name)}». Cambi il nome in inglese.`,
+  object_key_reserved: ({ key }) =>
+    `La chiave «${key}» è riservata al CRM. Cambi il nome in inglese.`,
+  object_exists: ({ name }) => `Esiste già un oggetto chiamato «${name}»: scelga un altro nome.`,
+  list_out_of_reach: ({ name, module }) =>
+    module === "base"
+      ? `Il campo «${named(name)}» usa un elenco del modulo di base: lo selezioni in «Ha bisogno di».`
+      : `Il campo «${named(name)}» usa un elenco di un altro modulo, con chiave «${module}»: lo selezioni in «Ha bisogno di».`,
   needed_module_missing: ({ name, needed }) =>
     `«${named(name)}» ha bisogno di un modulo mancante, con chiave «${needed}». Lo aggiunga, oppure lo deselezioni nell'ambiente di prova.`,
 

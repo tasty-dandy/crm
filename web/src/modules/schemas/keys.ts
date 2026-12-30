@@ -34,5 +34,15 @@ export function moduleKeyFor(label: string): string {
   return (/^[a-z]/.test(name) ? name : `m_${name}`).slice(0, 50).replace(/_+$/, "");
 }
 
+/** The same for an object of a module, whose names on the server are longer. */
+export const objectKeyFor = (label: string) => moduleKeyFor(label).slice(0, 40).replace(/_+$/, "");
+
 /** The same for a value of a list, that the records will have. */
 export const valueKeyFor = (label: string, taken: string[]) => free(plain(label) || "value", taken);
+
+/** Of an object that the tenant made, on the server: in its events and its permissions. */
+export const ownObjectName = ({ module, key }: { module: string; key: string }) =>
+  `m_${module}:${key}`;
+/** The same for its table. */
+export const ownTableName = ({ module, key }: { module: string; key: string }) =>
+  `m_${module}.${key}`;

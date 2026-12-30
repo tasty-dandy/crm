@@ -25,8 +25,10 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::is_key;
+use crate::own::{OBJECTS, Object};
 use crate::reason::ModuleUse;
-use crate::{CREATE_MODULES, Reason, WRITE, objects, store};
+use crate::structure::Properties;
+use crate::{CREATE_MODULES, Reason, WRITE, objects, reach, store};
 
 /// Full name of the table.
 pub const MODULES: &str = "schemas.modules";
@@ -109,7 +111,7 @@ impl ModuleUpdate {
 }
 
 /// What is needed to make or change a module, whoever asks.
-async fn begin(db: &Db, ctx: &Context) -> Result<TenantTx> {
+pub async fn begin(db: &Db, ctx: &Context) -> Result<TenantTx> {
     // Roles have both.
     ctx.require(WRITE)?;
     let mut tx = db.begin(ctx, CREATE_MODULES).await?;
@@ -199,11 +201,47 @@ async fn update(
     Ok(Json(module))
 }
 
-/// What a module has that leads to the objects of another one: it needs that
-/// one for as long as there is any. The only place that tells it. Modules have
-/// no field nor table of their own yet.
-async fn uses_of(_: &mut TenantTx, _: &Module, _: &str) -> Result<Vec<ModuleUse>> {
-    Ok(Vec::new())
+/// Refuses a module that is not one of the tenant.
+pub async fn check_exists(tx: &mut TenantTx, key: &str) -> Result<()> {
+    let known: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM schemas.modules WHERE key = $1)")
+            .bind(key)
+            .fetch_one(tx.conn())
+            .await?;
+    if known { Ok(()) } else { Err(Error::NotFound) }
+}
+
+/// Refuses a field whose module does not need that of its list. To call after
+/// any change of the fields.
+pub async fn check_lists(tx: &mut TenantTx) -> Result<()> {
+    let modules = find_all(tx).await?;
+    if modules.is_empty() {
+        return Ok(());
+    }
+    let (properties, lists) = (store::properties(tx).await?, reach::lists(tx).await?);
+    reach::check(&properties, &lists, &needs(&modules))
+}
+
+fn needs(modules: &[Module]) -> HashMap<&str, &[String]> {
+    let modules = modules.iter();
+    modules
+        .map(|module| (module.key.as_str(), module.needs.as_slice()))
+        .collect()
+}
+
+/// What a module has that leads to another one: it needs that one for as long as
+/// there is any. The only place that tells it: the fields with one of its lists,
+/// even archived.
+async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec<ModuleUse>> {
+    let (properties, lists) = (store::properties(tx).await?, reach::lists(tx).await?);
+    let choices = reach::choices(&properties, &lists).into_iter();
+    let mut choices: Vec<_> = choices
+        .filter(|choice| choice.of == module.key && choice.from == needed)
+        .map(|choice| choice.field)
+        .collect();
+    choices.sort_by_key(|field| (field.schema_id, field.position, field.id));
+    let labels = choices.into_iter().map(|field| field.labels.clone());
+    Ok(labels.map(ModuleUse::Field).collect())
 }
 
 /// The refusal is told next to the module that is asked for.
@@ -345,5 +383,21 @@ pub fn check(settings: &SettingsState, blocks: &[Block]) -> Result<()> {
         }
         modules.check_needs(&module.key, &module.labels, &module.needs)?;
     }
-    Ok(())
+    let objects = settings.get(OBJECTS).into_iter().flatten();
+    for object in objects {
+        let object: Object = serde_json::from_value(object.clone())?;
+        if object.table().is_none() {
+            return Err(Error::conflict(Reason::ObjectKeyReserved {
+                key: object.key,
+            }));
+        }
+        if !modules.own.contains_key(object.module.as_str()) {
+            return Err(Error::conflict(Reason::NeededModuleMissing {
+                name: object.labels,
+                needed: object.module,
+            }));
+        }
+    }
+    let (properties, lists) = (Properties::of(settings), reach::lists_in(settings));
+    reach::check(&properties, &lists, &needs(&own))
 }

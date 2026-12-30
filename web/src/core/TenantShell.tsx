@@ -1,15 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useParams } from "react-router";
 import { ApiError } from "../api/error.ts";
 import { useToken } from "../api/session.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
-import { EntryBlocked, LoadFailure, usePageTitle } from "../ui/controls.tsx";
+import { EntryBlocked, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { MainMenu } from "./MainMenu.tsx";
-import { type MenuItem, Modules, type ScreenModule } from "./module.ts";
+import { type MenuItem, Modules, type ScreenModule, useModules } from "./module.ts";
 import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
 import { accessQuery, profileQuery, signInPageQuery, useRefresh } from "./queries.ts";
 import { TenantSignIn } from "./SignIn.tsx";
@@ -115,6 +115,7 @@ function Shell({ modules }: { modules: ScreenModule[] }) {
 
 function Frame({ modules }: { modules: ScreenModule[] }) {
   const { tenant, user, production, path } = useTenant();
+  const known = useModules(modules);
   return (
     <div className="shell">
       <MainMenu label={t.core.mainMenu}>
@@ -133,7 +134,7 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
           <Icon name="down" />
         </GeneralLink>
         <div className="menu">
-          {allowedMenu(modules, tenant).map((item) => (
+          {allowedMenu(known, tenant).map((item) => (
             <NavLink key={item.path} to={path(item.path)}>
               <IconTile icon={item.icon} color={item.color} />
               {item.label}
@@ -154,7 +155,7 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
         <AfterUpdate />
         <TenantSpaceNote />
         <EntryBlocked value={tenant.space?.level === "blocked"}>
-          <Modules value={modules}>
+          <Modules value={known}>
             <Outlet />
           </Modules>
         </EntryBlocked>
@@ -178,8 +179,10 @@ function allowedMenu(modules: ScreenModule[], tenant: TenantAccess): MenuItem[] 
 }
 
 /** The address of the tenant alone leads to the first block of the menu. */
-export function FirstPage({ modules }: { modules: ScreenModule[] }) {
+export function FirstPage() {
   const { tenant, path } = useTenant();
+  const modules = useContext(Modules);
+  if (modules.some(({ waiting }) => waiting)) return <Loading />;
   const first = allowedMenu(modules, tenant)[0];
   return first ? <Navigate to={path(first.path)} replace /> : <UnknownPage />;
 }

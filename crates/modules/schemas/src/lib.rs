@@ -11,7 +11,8 @@
 //! The lists of values that tenants change are here too, those of the modules
 //! and those they make for their properties: see [`ValueList`]. So are the norms
 //! that the values of a property have to respect: see `rules`. The modules that
-//! tenants make are in `modules`.
+//! tenants make are in `modules`, and their objects in `own`: these have
+//! properties like the others.
 
 mod definition;
 mod layouts;
@@ -20,6 +21,9 @@ mod model;
 mod modules;
 mod norms;
 mod objects;
+mod own;
+mod own_routes;
+mod reach;
 mod reason;
 mod routes;
 mod rules;
@@ -29,16 +33,17 @@ mod table;
 mod values;
 
 use axum::Router;
-use crm_kernel::events::ObjectType;
+use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::structure::Block;
 use crm_kernel::{
-    CopiedTable, Correction, Db, Migration, Module, Permission, Removal, Result, SettingsState,
-    SettingsTable,
+    CopiedTable, Correction, Db, Migration, Module, OwnObject, Permission, Removal, Result,
+    SettingsState, SettingsTable, TenantTx,
 };
 
 pub use definition::Definition;
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
+pub use own::{Own, all as own_objects, module_of, rows_in_modules, tables};
 pub use reason::{ModuleUse, Reason};
 pub use store::{fields_by_target, off_rule};
 pub use table::{Inner, Table};
@@ -56,14 +61,21 @@ pub struct Schemas {
     pub tables: &'static [Table],
 }
 
-const SETTINGS: [SettingsTable; 6] = [
-    SettingsTable::new(modules::MODULES).in_modules("key"),
-    SettingsTable::new("schemas.schemas"),
+/// What makes a module of the tenant is told apart: see `reach`. The
+/// norms are for all of them.
+const SETTINGS: [SettingsTable; 7] = [
+    SettingsTable::new(modules::MODULES)
+        .in_modules(|settings| reach::told(settings, modules::MODULES, "key")),
+    SettingsTable::new(own::OBJECTS)
+        .in_modules(|settings| reach::told(settings, own::OBJECTS, "module")),
+    SettingsTable::new("schemas.schemas").also_in_modules(reach::schemas_in),
     // The others come with the modules.
-    SettingsTable::new(lists::LISTS).only_rows("module IS NULL"),
+    SettingsTable::new(lists::LISTS)
+        .only_rows("module IS NULL")
+        .also_in_modules(|settings| reach::told(settings, lists::LISTS, "own_module")),
     SettingsTable::new(norms::NORMS).only_rows("module IS NULL"),
-    SettingsTable::new("schemas.fields"),
-    SettingsTable::of_lists(VALUES),
+    SettingsTable::new("schemas.fields").also_in_modules(reach::fields_in),
+    SettingsTable::of_lists(VALUES).also_in_modules(reach::values_in),
 ];
 
 impl Module for Schemas {
@@ -113,6 +125,10 @@ impl Module for Schemas {
                 version: 10,
                 sql: include_str!("../migrations/0010_modules.sql"),
             },
+            Migration {
+                version: 11,
+                sql: include_str!("../migrations/0011_objects.sql"),
+            },
         ]
     }
 
@@ -126,6 +142,16 @@ impl Module for Schemas {
 
     fn objects(&self) -> &'static [ObjectType] {
         &objects::OBJECTS
+    }
+
+    fn own_objects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, Result<Vec<&'static OwnObject>>> {
+        Box::pin(async {
+            let own = own::all(tx).await?.into_iter();
+            Ok(own.map(|own| &own.object).collect())
+        })
     }
 
     fn settings(&self) -> &'static [SettingsTable] {
@@ -142,9 +168,12 @@ impl Module for Schemas {
         &[layouts::LAYOUTS]
     }
 
-    /// A copy starts with the diagrams as people know them.
-    fn copied(&self, _: &SettingsState) -> Vec<CopiedTable> {
-        vec![CopiedTable::new(layouts::LAYOUTS)]
+    /// A copy starts with the diagrams as people know them, and with some records
+    /// of the objects that the tenant made.
+    fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        let mut tables = own::copied(settings);
+        tables.push(CopiedTable::new(layouts::LAYOUTS));
+        tables
     }
 
     /// Each property of a table is one of its columns, or a table of its own.

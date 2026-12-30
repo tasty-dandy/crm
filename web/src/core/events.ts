@@ -29,7 +29,31 @@ const UNKNOWN: ObjectLook = { icon: "box", color: "ink" };
 
 export function lookOf(object: string, modules: ScreenModule[]): ObjectLook {
   const found = modules.find(({ objects }) => objects?.[object]);
-  return found?.objects?.[object] ?? OWN[object] ?? UNKNOWN;
+  const look = found?.objects?.[object] ?? OWN[object] ?? UNKNOWN;
+  return object === "role" ? { ...look, value: permissionText(modules) } : look;
+}
+
+/** Names of permissions: those about the records of an object are also told by the menu. */
+function permissionText(modules: ScreenModule[]) {
+  const items = modules.flatMap(({ menu }) => menu());
+  const nameOf = (permission: string) => {
+    const known = t.permissions[permission as keyof PermissionTexts];
+    if (known) return known;
+    const [, record, action] = /^(.+)\.(read|write|archive)$/.exec(permission) ?? [];
+    const item = items.find((one) => one.permission === `${record}.read`);
+    return item && action
+      ? item.label + t.common.colon + t.roles[action as "read" | "write" | "archive"]
+      : permission;
+  };
+  return (field: string, value: JsonValue) => {
+    if (field === "permissions" && typeof value === "string") return nameOf(value);
+    if (field !== "scopes" || typeof value !== "object" || !value) return undefined;
+    const scopes = Object.entries(value).map(([name, scope]) => {
+      const which = t.roles.scopes[scope as keyof typeof t.roles.scopes];
+      return nameOf(name) + t.common.colon + which;
+    });
+    return scopes.join(", ") || undefined;
+  };
 }
 
 /** What is no longer installed only has its technical name. */
@@ -56,10 +80,6 @@ function text(field: string, value: JsonValue | undefined, look: ObjectLook): st
   if (typeof value === "string") {
     if (field === "culture") return cultureName(value);
     if (field === "country") return countryName(value);
-    if (field === "permissions") {
-      const texts: Partial<PermissionTexts> = t.permissions;
-      return texts[value as keyof PermissionTexts] ?? value;
-    }
     if (INSTANT.test(value)) return moment(value);
     // Means nothing to people.
     return ID.test(value) ? t.journal.hidden : value;
@@ -67,14 +87,6 @@ function text(field: string, value: JsonValue | undefined, look: ObjectLook): st
   if (Array.isArray(value)) {
     const one = field === "cultures" ? "culture" : field;
     return value.map((item) => text(one, item, look)).join(", ") || null;
-  }
-  if (field === "scopes") {
-    const texts: Partial<PermissionTexts> = t.permissions;
-    const scopes = Object.entries(value).map(([name, scope]) => {
-      const which = t.roles.scopes[scope as keyof typeof t.roles.scopes];
-      return (texts[name as keyof PermissionTexts] ?? name) + t.common.colon + which;
-    });
-    return scopes.join(", ") || null;
   }
   // The other objects are names in several languages, alone or in what bears them.
   const labels = "labels" in value ? value["labels"] : value;

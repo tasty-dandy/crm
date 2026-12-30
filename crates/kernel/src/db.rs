@@ -17,6 +17,7 @@ use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
 use crate::module::is_reserved;
+use crate::own::{self, OwnObject};
 use crate::records::RecordType;
 use crate::screens::ScreenType;
 use crate::structure::Block;
@@ -613,15 +614,27 @@ impl TenantTx {
         self.tenant_id
     }
 
-    /// Every type of record of the installed modules, for what works with any of
-    /// them.
-    pub fn records(&self) -> Arc<[RecordType]> {
-        self.db.0.content.records.clone()
+    /// Every type of record, for what works with any of them: those of the
+    /// installed modules, then those of the tenant.
+    pub async fn records(&mut self) -> Result<Arc<[RecordType]>> {
+        let own = own::all(self).await?;
+        let known = &self.db.0.content.records;
+        if own.is_empty() {
+            return Ok(known.clone());
+        }
+        let own = own.into_iter().map(OwnObject::record);
+        Ok(known.iter().cloned().chain(own).collect())
     }
 
-    /// Every screen of the installed modules that a tenant arranges.
-    pub fn screens(&self) -> Arc<[ScreenType]> {
-        self.db.0.content.screens.clone()
+    /// Every screen that a tenant arranges, in the same order.
+    pub async fn screens(&mut self) -> Result<Arc<[ScreenType]>> {
+        let own = own::all(self).await?;
+        let known = &self.db.0.content.screens;
+        if own.is_empty() {
+            return Ok(known.clone());
+        }
+        let own = own.into_iter().map(OwnObject::screen);
+        Ok(known.iter().cloned().chain(own).collect())
     }
 
     pub(crate) fn settings(&self) -> Settings {

@@ -17,6 +17,7 @@ export default {
   allOwners: "Tous les responsables",
   youByDefault: "Vous, par défaut.",
 
+  sort: "Trier",
   clearFilters: "Effacer les filtres",
   pages: "Pages",
   page: (page: number, pages: number) => `Page ${page} sur ${pages}`,

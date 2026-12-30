@@ -74,7 +74,13 @@ impl Module for Presets {
     }
 
     fn settings(&self) -> &'static [SettingsTable] {
-        const { &[SettingsTable::new(TABLE), SettingsTable::new(OF_PROFILES)] }
+        const {
+            &[
+                SettingsTable::new(TABLE)
+                    .also_in_modules(|all| crm_schemas::rows_in_modules(all, TABLE, "target")),
+                SettingsTable::new(OF_PROFILES),
+            ]
+        }
     }
 
     fn upgrade_settings(&self, state: &mut SettingsState) {

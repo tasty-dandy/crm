@@ -303,11 +303,12 @@ fn files_of(settings: &Settings, state: &SettingsState) -> Result<Files> {
     let mut files = Files::new();
     for (name, rows) in state {
         let table = settings.tables().find(|table| table.name() == name);
-        let column = table.and_then(|table| table.module);
+        let modules = table.and_then(|table| table.module);
+        let modules = modules.map_or_else(HashMap::new, |modules| modules(state));
         let mut others = Vec::new();
         let mut by_module: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
         for row in rows {
-            match column.and_then(|column| row[column].as_str()) {
+            match row["id"].as_str().and_then(|id| modules.get(id)) {
                 Some(module) => by_module.entry(module).or_default().push(row),
                 None => others.push(row),
             }
@@ -315,7 +316,7 @@ fn files_of(settings: &Settings, state: &SettingsState) -> Result<Files> {
         for (module, rows) in by_module {
             files.insert(format!("{MODULES}{module}/{name}.json"), pretty(&rows)?);
         }
-        if column.is_none() || !others.is_empty() {
+        if !others.is_empty() || !table.is_some_and(|table| table.only_modules) {
             files.insert(format!("{SETTINGS}{name}.json"), pretty(&others)?);
         }
     }

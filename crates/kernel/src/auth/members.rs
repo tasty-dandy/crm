@@ -21,7 +21,7 @@ use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
 use crate::text::normalized_email;
 use crate::text::required;
-use crate::{Db, Error, Reason, Result, TenantTx, events};
+use crate::{Db, Error, Reason, Result, TenantTx, events, own};
 
 type Permissions = Extension<Arc<[Permission]>>;
 type Assignments = Extension<Arc<[&'static Assignment]>>;
@@ -169,6 +169,7 @@ async fn list_assigned(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<Assigned>>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let assignments = assignment::all(&mut tx, &assignments).await?;
     Ok(Json(assignment::count(&mut tx, &assignments, id).await?))
 }
 
@@ -206,6 +207,7 @@ async fn remove_member(
     {
         return Err(Error::invalid(Reason::UnknownMember).on("successor"));
     }
+    let assignments = assignment::all(&mut tx, &assignments).await?;
     assignment::hand_over(&mut tx, &assignments, id, successor).await?;
     // Whatever fails in between, nobody enters any more, and asking again
     // finishes the job.
@@ -483,6 +485,7 @@ async fn create_role(
     Json(input): Json<RoleInput>,
 ) -> Result<(StatusCode, Json<Role>)> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let (known, assignments) = grantable(&mut tx, &known, &assignments).await?;
     let input = input.validated(&known, &assignments)?;
     let role: Role = sqlx::query_as(
         "INSERT INTO kernel.roles (id, name, permissions, scopes) VALUES ($1, $2, $3, $4)
@@ -509,6 +512,7 @@ async fn update_role(
     Json(input): Json<RoleInput>,
 ) -> Result<Json<Role>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let (known, assignments) = grantable(&mut tx, &known, &assignments).await?;
     let input = input.validated(&known, &assignments)?;
     let role: Role = sqlx::query_as(
         "UPDATE kernel.roles SET name = $2, permissions = $3, scopes = $4 WHERE id = $1 AND NOT is_admin
@@ -607,14 +611,33 @@ fn is_scoped(permission: &str, assignments: &[&'static Assignment]) -> bool {
     assignments.iter().any(|one| one.read.name() == permission)
 }
 
+/// What roles can grant, and which records have someone in charge, with the
+/// objects that the tenant made.
+async fn grantable(
+    tx: &mut TenantTx,
+    known: &[Permission],
+    assignments: &[&'static Assignment],
+) -> Result<(Vec<Permission>, Vec<&'static Assignment>)> {
+    let own = own::all(tx).await?;
+    let mut permissions = known.to_vec();
+    permissions.extend(own.iter().flat_map(|own| own.permissions));
+    let mut all = assignments.to_vec();
+    all.extend(own.iter().map(|own| &own.assignment));
+    Ok((permissions, all))
+}
+
 async fn list_permissions(
+    State(db): State<Db>,
+    ctx: Context,
     Extension(known): Permissions,
     Extension(assignments): Assignments,
-) -> Json<Vec<Grant>> {
+) -> Result<Json<Vec<Grant>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let (known, assignments) = grantable(&mut tx, &known, &assignments).await?;
     let grants = known.iter().map(|permission| Grant {
         name: permission.name(),
         needs: permission.needs(),
         scoped: is_scoped(permission.name(), &assignments),
     });
-    Json(grants.collect())
+    Ok(Json(grants.collect()))
 }

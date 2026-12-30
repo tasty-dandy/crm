@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::model::{Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput};
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
-use crate::{Definition, Reason, Table, lists, norms, objects};
+use crate::{Definition, Reason, Table, lists, modules, norms, objects, reach};
 
 /// The schema extending a type of record, if the tenant defined one.
 pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Definition>> {
@@ -244,6 +244,19 @@ pub async fn rename(tx: &mut TenantTx, id: Uuid, input: SchemaInput) -> Result<S
     Ok(schema)
 }
 
+/// Gives the schema of a table its name, if there is one with another.
+pub async fn name_again(tx: &mut TenantTx, target: &str, name: &str) -> Result<()> {
+    let Some(id) = id_for_target(tx, target).await? else {
+        return Ok(());
+    };
+    if get(tx, id).await?.name == name {
+        return Ok(());
+    }
+    let name = name.to_owned();
+    rename(tx, id, SchemaInput { name }).await?;
+    Ok(())
+}
+
 /// Archives or restores a schema. Does nothing if already in that state.
 pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<Schema> {
     if archived && get(tx, id).await?.target.is_some() {
@@ -271,7 +284,7 @@ pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result
 
 pub async fn add_field(
     tx: &mut TenantTx,
-    tables: &[Table],
+    tables: &[&Table],
     schema_id: Uuid,
     input: FieldInput,
 ) -> Result<Field> {
@@ -287,7 +300,13 @@ pub async fn add_field(
         input.nested_schema_id = Some(create(tx, SchemaInput { name }).await?.id);
     }
     if let Some(list) = input.new_list {
-        input.list = Some(lists::create(tx, list).await?);
+        // In the module that has the field, if there is only one.
+        let modules = reach::modules(&before).remove(&schema_id);
+        let module = match Vec::from_iter(modules.into_iter().flatten())[..] {
+            [module] if module != reach::BASE => Some(module),
+            _ => None,
+        };
+        input.list = Some(lists::create(tx, list, module).await?);
     } else if let Some(list) = &input.list {
         check_list(tx, list).await?;
     }
@@ -323,6 +342,7 @@ pub async fn add_field(
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
     restructure(tx, tables, &before).await?;
+    modules::check_lists(tx).await?;
     events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
 }
@@ -364,7 +384,7 @@ pub async fn lock_structure(tx: &mut TenantTx) -> Result<()> {
     Ok(())
 }
 
-async fn properties(tx: &mut TenantTx) -> Result<Properties> {
+pub async fn properties(tx: &mut TenantTx) -> Result<Properties> {
     Ok(Properties {
         schemas: sqlx::query_as("SELECT * FROM schemas.schemas")
             .fetch_all(tx.conn())
@@ -375,12 +395,17 @@ async fn properties(tx: &mut TenantTx) -> Result<Properties> {
 
 /// Has the tables follow the properties, that were so before, once nobody is
 /// using the records. Everybody else waits behind, so it gives up quickly.
-async fn restructure(tx: &mut TenantTx, tables: &[Table], before: &Properties) -> Result<()> {
+async fn restructure(tx: &mut TenantTx, tables: &[&Table], before: &Properties) -> Result<()> {
     let after = properties(tx).await?;
     let changes = structure::changes(tables, before, &after);
     if changes.is_empty() {
         return Ok(());
     }
+    run(tx, &changes).await
+}
+
+/// Changes the tables themselves.
+pub async fn run(tx: &mut TenantTx, changes: &[String]) -> Result<()> {
     wait_shortly(tx).await?;
     // The records cannot be changed while the settings are. Here, their values
     // only go from one place to another.
@@ -437,7 +462,7 @@ fn busy(error: sqlx::Error) -> Error {
 /// Makes the other changes of a schema wait. Returns the table it extends.
 async fn lock<'a>(
     tx: &mut TenantTx,
-    tables: &'a [Table],
+    tables: &[&'a Table],
     schema_id: Uuid,
 ) -> Result<Option<&'a Table>> {
     let target: Option<String> =
@@ -446,9 +471,8 @@ async fn lock<'a>(
             .fetch_optional(tx.conn())
             .await?
             .ok_or(Error::NotFound)?;
-    Ok(tables
-        .iter()
-        .find(|table| Some(table.target) == target.as_deref()))
+    let mut tables = tables.iter().copied();
+    Ok(tables.find(|table| Some(table.target) == target.as_deref()))
 }
 
 /// Refuses a name already borne, in the same language, by the table itself or by another property,
@@ -529,7 +553,7 @@ async fn check_list(tx: &mut TenantTx, key: &str) -> Result<()> {
 /// Fields with a value in at least one record, among all of them or only one.
 pub async fn used_fields(
     tx: &mut TenantTx,
-    tables: &[Table],
+    tables: &[&Table],
     only: Option<Uuid>,
 ) -> Result<Vec<Uuid>> {
     let properties = properties(tx).await?;
@@ -602,7 +626,7 @@ const TURN: Duration = Duration::from_millis(10);
 /// elsewhere. Also tells if there may be others, for want of time.
 pub async fn off_rule(
     tx: &mut TenantTx,
-    tables: &[Table],
+    tables: &[&Table],
     field: Uuid,
     archived: bool,
 ) -> Result<(HashSet<Uuid>, bool)> {
@@ -654,7 +678,7 @@ pub async fn off_rule(
 /// Deletes a field that no record uses, with the structure made for it.
 pub async fn delete_field(
     tx: &mut TenantTx,
-    tables: &[Table],
+    tables: &[&Table],
     schema_id: Uuid,
     id: Uuid,
 ) -> Result<()> {
@@ -718,7 +742,7 @@ pub async fn delete_field(
 
 pub async fn update_field(
     tx: &mut TenantTx,
-    tables: &[Table],
+    tables: &[&Table],
     schema_id: Uuid,
     id: Uuid,
     input: FieldUpdate,
@@ -773,7 +797,7 @@ pub async fn update_field(
 /// Refuses a single value for a field that had several, while a record does.
 async fn check_single(
     tx: &mut TenantTx,
-    tables: &[Table],
+    tables: &[&Table],
     before: &Properties,
     id: Uuid,
 ) -> Result<()> {

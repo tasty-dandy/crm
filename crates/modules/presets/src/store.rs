@@ -108,7 +108,7 @@ pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<PresetDetail> {
 pub async fn available(
     tx: &mut TenantTx,
     ctx: &Context,
-    tables: &'static [Table],
+    tables: &[&'static Table],
     only: Option<&str>,
     parent: Option<Uuid>,
 ) -> Result<Vec<AvailablePreset>> {
@@ -129,7 +129,7 @@ pub async fn available(
     let parent = parent.filter(|_| only.is_some());
     let mut reader = Reader::new(tx, ctx, parent).await?;
     let properties = crm_schemas::fields_by_target(tx).await?;
-    let records = tx.records();
+    let records = tx.records().await?;
     let mut targets: HashMap<String, Option<Known>> = HashMap::new();
     let mut found = Vec::with_capacity(given.len());
     for preset in presets(tx).await? {
@@ -144,7 +144,10 @@ pub async fn available(
             let target = match target {
                 Some(target) => Some(Known {
                     sources: source::all(&records, tables, &properties, &target),
-                    parent: tables.iter().find(|t| t.name == target.table.object),
+                    parent: tables
+                        .iter()
+                        .copied()
+                        .find(|t| t.name == target.table.object),
                     definition: target.table.definition(tx).await?,
                     target,
                 }),
@@ -233,7 +236,7 @@ fn suited(definition: &Definition, mut extended: Values) -> Values {
 /// the transaction. `before`: what it filled already, that stays accepted.
 async fn checked(
     tx: &mut TenantTx,
-    tables: &'static [Table],
+    tables: &[&'static Table],
     target: &Target,
     fields: Fills,
     extended: Fills,
@@ -250,7 +253,7 @@ async fn checked(
     let unknown = |path: String| Error::invalid(crm_schemas::Reason::UnknownProperty).on(path);
 
     let properties = crm_schemas::fields_by_target(tx).await?;
-    let sources = source::all(&tx.records(), tables, &properties, target);
+    let sources = source::all(&tx.records().await?, tables, &properties, target);
     // `None` for a field that nothing can be copied to.
     let check_source = |path: String, source: &str, slot: Option<Slot>| {
         if source.is_empty() {
@@ -319,14 +322,14 @@ async fn checked(
 
 pub async fn create(
     tx: &mut TenantTx,
-    tables: &'static [Table],
+    tables: &[&'static Table],
     input: PresetInput,
 ) -> Result<Uuid> {
     // What it relies on is not deleted meanwhile, nor its name given.
     uses::lock(tx).await?;
     let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", language)?;
-    let target = fillable::find(&tx.records(), tables, &input.target);
+    let target = fillable::find(&tx.records().await?, tables, &input.target);
     let target = target.ok_or_else(|| Error::invalid(Reason::UnknownPresetObject).on("target"))?;
     check_labels(tx, &input.target, &labels, None).await?;
     let (fields, extended) =
@@ -349,7 +352,7 @@ pub async fn create(
 
 pub async fn update(
     tx: &mut TenantTx,
-    tables: &'static [Table],
+    tables: &[&'static Table],
     id: Uuid,
     input: PresetUpdate,
 ) -> Result<()> {
@@ -357,7 +360,7 @@ pub async fn update(
     let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", language)?;
     let before = get(tx, id).await?.preset;
-    let target = fillable::find(&tx.records(), tables, &before.target);
+    let target = fillable::find(&tx.records().await?, tables, &before.target);
     let target = target.ok_or_else(|| Error::conflict(Reason::UnknownPresetObject))?;
     check_labels(tx, &before.target, &labels, Some(id)).await?;
     let (fields, extended) = checked(
@@ -506,8 +509,9 @@ pub async fn relying_on(
     if presets.is_empty() {
         return Ok(Vec::new());
     }
+    let tables = &crm_schemas::tables(tx, tables).await?;
     let properties = crm_schemas::fields_by_target(tx).await?;
-    let records = tx.records();
+    let records = tx.records().await?;
     let targets = fillable::all(&records, tables);
     let is_it = |fill: &Fill| match fill {
         Fill::Constant {

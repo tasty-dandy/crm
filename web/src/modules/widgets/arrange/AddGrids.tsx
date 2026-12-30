@@ -60,9 +60,14 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
     .toSorted((a, b) => byName(named(a.labels), named(b.labels)));
   const supplied = data.screen.supplied.filter(({ key }) => draft.removed.includes(key));
   const blocks = [
-    ...data.structure.blocks.map(({ key, names }) => ({
+    ...[
+      ...data.structure.blocks.map(({ key, names }) => ({ key, label: ownName(names) })),
+      ...data.modules
+        .map(({ key, labels }) => ({ key, label: named(labels) }))
+        .toSorted((a, b) => byName(a.label, b.label)),
+    ].map(({ key, label }) => ({
       key,
-      label: ownName(names),
+      label,
       cards: known
         .filter(({ object }) => blockOf(data.structure, object) === key)
         .map(({ key: widget, labels, component }) =>

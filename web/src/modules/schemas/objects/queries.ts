@@ -6,13 +6,13 @@ import { useAction } from "../../../api/useAction.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { listKey } from "../typeLists.ts";
 
-/** How the data of the CRM is arranged. Only changes with the program. */
+/** How the data of the CRM is arranged, with the objects that the tenant made. */
 export function useStructure() {
   const { tenant, api } = useTenant();
   return useQuery({
-    queryKey: [tenant.id, "structure"],
+    // Read again with the schemas: an object can be new.
+    queryKey: [tenant.id, "schemas", "structure"],
     queryFn: () => api<Structure>("GET", "/structure"),
-    staleTime: Infinity,
   });
 }
 

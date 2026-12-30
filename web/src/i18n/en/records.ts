@@ -16,6 +16,7 @@ const records: Texts["records"] = {
   allOwners: "All owners",
   youByDefault: "You, by default.",
 
+  sort: "Sort",
   clearFilters: "Clear the filters",
   pages: "Pages",
   page: (page, pages) => `Page ${page} of ${pages}`,

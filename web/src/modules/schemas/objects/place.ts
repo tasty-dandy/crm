@@ -25,6 +25,9 @@ export const NEW_MODULE = "nouveau-module";
 
 /** Address of a module that the tenant made. */
 export const pathToModule = (key: string) => `objets/${OWN_MODULES}/${encodeURIComponent(key)}`;
+/** After the address of a module, for an object to make in it. */
+export const NEW_OBJECT = "nouvel-objet";
+export const pathToNewObject = (module: string) => `${pathToModule(module)}/${NEW_OBJECT}`;
 export const newModulePath = `objets/${NEW_MODULE}`;
 
 function partsOf(place: Place): string[] {

@@ -16,6 +16,11 @@ tree: boolean,
  */
 own: boolean, 
 /**
+ * Key of the module of the tenant that it was made in. The others are those
+ * of the base module.
+ */
+module: string | null, 
+/**
  * Those of a same parent are in order.
  */
 values: Array<ListValue>, 

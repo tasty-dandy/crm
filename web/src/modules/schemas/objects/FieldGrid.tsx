@@ -16,7 +16,7 @@ import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { keyFor, listKeyFor } from "../keys.ts";
-import { useLists, useNorms, useSchemaChange } from "../queries.ts";
+import { useLists, useNorms, useOwnModules, useSchemaChange } from "../queries.ts";
 import { typeOptions } from "../types.ts";
 import { activeOnly, listOf, nestedFields } from "../values.ts";
 import {
@@ -43,6 +43,7 @@ import {
   schemaOf,
   tableOf,
 } from "./model.ts";
+import { listsFor } from "./needs.ts";
 import { englishName, keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { pathTo, type Place } from "./place.ts";
@@ -525,6 +526,9 @@ export function NewFieldGrid({
   const isList = draft.type === "list";
   const newList = isList && draft.list === NEW_LIST;
   const lists = useLists().data;
+  const modules = useOwnModules().data ?? [];
+  const inReach = listsFor(lists ?? [], modules, table.block);
+  const ownModule = modules.find(({ key }) => key === table.block);
   const leaving = useUnsavedChanges(typed !== null);
   const goTo = useArrivals(leaving.leave);
   const reference = languagesOf(tenant)[0];
@@ -636,8 +640,9 @@ export function NewFieldGrid({
         key: "list",
         label: t.objects.kinds.value,
         type: "choice",
+        ...(ownModule && !locked && { help: t.modules.listsHelp }),
         choices: [
-          ...(lists ?? []).map(({ key, labels }) => ({ value: key, label: named(labels) })),
+          ...inReach.map(({ key, labels }) => ({ value: key, label: named(labels) })),
           { value: NEW_LIST, label: `＋ ${t.objects.newList}` },
         ],
       },

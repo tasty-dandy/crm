@@ -5,7 +5,7 @@ import type { TableColumn } from "./TableColumn";
 
 /**
  * A type of object, as told to people. Its names are not
- * tied to the code: a tenant could have types of its own.
+ * tied to the code: tenants have types of their own.
  */
 export type EventObject = { name: string, names: Names, 
 /**
