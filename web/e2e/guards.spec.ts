@@ -111,6 +111,35 @@ test("a linked table is reached, its countries by name", async ({ page, company 
   await expect(page.getByText("a au moins un : Adresses (Pays est France)")).toBeVisible();
 });
 
+test("a condition tells whether capital letters matter", async ({ page, company }) => {
+  const claire = await company.admin();
+  await claire.account("Brasserie du Quai");
+  await claire.open(page, "objets/guards/nouveau");
+  await nameIt(page, "Quai");
+  await add(page, "Condition sur : compte");
+  await page.getByLabel("Information", { exact: true }).selectOption("Nom");
+  await page.getByLabel("Comparaison").selectOption("contient");
+  await page.getByLabel("Valeur", { exact: true }).fill("quai");
+  await expect(page.getByText("1 sur 1")).toBeVisible();
+  const cased = page.getByLabel("Respecter les majuscules");
+  await cased.check();
+  await expect(page.getByText("0 sur 1")).toBeVisible();
+  await add(page, "Créer le guard");
+  await expect(page).toHaveURL(/guards\/[0-9a-f-]{36}$/);
+  await page.reload();
+  await expect(cased).toBeChecked();
+  await page.getByLabel("Comparaison").selectOption("est rempli");
+  await expect(cased).toHaveCount(0);
+  // This text or that one.
+  await page.getByLabel("Comparaison").selectOption("est parmi");
+  const value = page.getByLabel("Valeur", { exact: true });
+  await value.first().fill("Atelier Morel");
+  await value.nth(1).fill("brasserie du quai");
+  await expect(value).toHaveCount(3);
+  await cased.uncheck();
+  await expect(page.getByText("1 sur 1")).toBeVisible();
+});
+
 test("what a guard relies on is archived, not deleted", async ({ page, company }) => {
   const claire = await company.admin();
   await addProperty(claire, { key: "staff", type: "number", labels: { fr: "Effectif" } });

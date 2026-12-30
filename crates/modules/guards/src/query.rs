@@ -190,6 +190,7 @@ impl<'a> Query<'a> {
                 is,
                 value,
                 other,
+                case_sensitive,
             } => {
                 let information = information::find(about.information, field)?;
                 let ours = self.operand(information, source);
@@ -201,7 +202,12 @@ impl<'a> Query<'a> {
                     }
                     None => Operand::One(self.value(information.kind, value.as_ref(), "")),
                 };
-                Ok(self.compare(information, *is, &ours, &theirs, value.as_ref()))
+                // Accents and spaces never matter, as for the names of the properties.
+                let text = match case_sensitive {
+                    true => "guards.cased_text",
+                    false => "schemas.plain_label",
+                };
+                Ok(self.compare(information, *is, text, &ours, &theirs, value.as_ref()))
             }
             Condition::Group {
                 matching,
@@ -408,15 +414,15 @@ impl<'a> Query<'a> {
         &self,
         information: &Information,
         is: Comparison,
+        // The function that gives what is compared of a text.
+        text: &str,
         ours: &Operand,
         theirs: &Operand,
         value: Option<&Value>,
     ) -> String {
         let kind = information.kind;
-        // Two texts that only differ by case, accents or spaces are the same, as
-        // for the names of the properties.
         let plain = |x: &str| match kind {
-            Kind::Text => format!("schemas.plain_label({x})"),
+            Kind::Text => format!("{text}({x})"),
             _ => x.to_owned(),
         };
         // One of our values, with one of theirs.
@@ -445,8 +451,11 @@ impl<'a> Query<'a> {
                 let i = self.values.borrow().len();
                 self.values.borrow_mut().extend(value.cloned());
                 let input = &self.input;
-                let among = format!("SELECT jsonb_array_elements_text({input} -> 'values' -> {i})");
-                self.any(ours, &|a| format!("{a} IN ({among})"))
+                let among = format!(
+                    "SELECT {} FROM jsonb_array_elements_text({input} -> 'values' -> {i}) o (v)",
+                    plain("o.v")
+                );
+                self.any(ours, &|a| format!("{} IN ({among})", plain(a)))
             }
             Comparison::Within => {
                 let list = information.list.as_deref().unwrap_or_default();

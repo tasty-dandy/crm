@@ -137,6 +137,7 @@ impl Checker<'_> {
             is,
             value,
             other,
+            case_sensitive,
         } = condition
         else {
             return Ok(());
@@ -149,6 +150,9 @@ impl Checker<'_> {
             Some(same) => *is = same,
             None => return refuse(format!("{path}.is"), Reason::UnsuitedComparison),
         }
+        // It means nothing without two texts.
+        *case_sensitive &=
+            information.kind == Kind::Text && !matches!(is, Comparison::Empty | Comparison::Filled);
         let unsuited = |what: &str| refuse(format!("{path}.{what}"), Reason::UnsuitedValue);
         if let Some(key) = other {
             let path = format!("{path}.other");

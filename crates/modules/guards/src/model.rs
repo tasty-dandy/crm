@@ -93,6 +93,10 @@ pub enum Condition {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         other: Option<String>,
+        /// Whether « Quai » and « quai » are different texts.
+        #[serde(default, skip_serializing_if = "is_false")]
+        #[ts(optional, as = "Option<bool>")]
+        case_sensitive: bool,
     },
     Group {
         matching: Matching,
@@ -110,6 +114,11 @@ pub enum Condition {
         matching: Matching,
         conditions: Vec<Condition>,
     },
+}
+
+/// Left out: a guard has a single form.
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -135,6 +144,7 @@ pub enum Comparison {
     Below,
     /// Both ends included.
     Between,
+    /// This value or that one. For several values, at least one of them is.
     OneOf,
     /// A value of a tree, or one below it.
     Within,

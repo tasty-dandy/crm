@@ -95,15 +95,15 @@ impl Information {
     pub fn comparisons(&self) -> &'static [Comparison] {
         use Comparison::*;
         match (self.kind, self.several()) {
-            (Kind::Text, _) => &[Is, IsNot, Contains, Empty, Filled],
+            (Kind::Text, _) => &[Is, IsNot, Contains, OneOf, Empty, Filled],
             (Kind::Number | Kind::Date, _) => &[Is, IsNot, Above, Below, Between, Empty, Filled],
             (Kind::Choice | Kind::Country | Kind::List, false) => {
                 &[Is, IsNot, OneOf, Empty, Filled]
             }
             (Kind::Tree, false) => &[Is, IsNot, OneOf, Within, Empty, Filled],
-            (Kind::Tree, true) => &[Contains, NotContains, Within, Empty, Filled],
+            (Kind::Tree, true) => &[Contains, NotContains, OneOf, Within, Empty, Filled],
             (Kind::Choice | Kind::Country | Kind::List, true) => {
-                &[Contains, NotContains, Empty, Filled]
+                &[Contains, NotContains, OneOf, Empty, Filled]
             }
             (Kind::Boolean, _) => &[Is],
             (Kind::Person, _) => &[Me, Empty, Filled],
@@ -118,8 +118,6 @@ impl Information {
         let same = match (self.kind, self.several(), is) {
             (Kind::List | Kind::Tree, true, Is) => Contains,
             (Kind::List | Kind::Tree, true, IsNot) => NotContains,
-            // At least one of them is one of these.
-            (Kind::List | Kind::Tree, true, OneOf) => return Some(OneOf),
             (Kind::List | Kind::Tree, false, Contains) => Is,
             (Kind::List | Kind::Tree, false, NotContains) => IsNot,
             _ => is,

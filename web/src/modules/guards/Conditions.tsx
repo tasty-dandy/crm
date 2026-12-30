@@ -1,15 +1,14 @@
-import type { ReactNode } from "react";
 import type { GuardComparison } from "../../api/types/GuardComparison.ts";
 import type { GuardInformation } from "../../api/types/GuardInformation.ts";
 import type { GuardQuantity } from "../../api/types/GuardQuantity.ts";
 import type { Matching } from "../../api/types/Matching.ts";
-import { useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
 import { sortedByName } from "../../core/countryList.ts";
 import type { GuardOutcome } from "../../api/types/GuardOutcome.ts";
-import { Button, Dialog } from "../../ui/controls.tsx";
+import { Button, Checkbox, Dialog } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { keyOptions } from "../schemas/valueTree.ts";
 import {
@@ -20,6 +19,8 @@ import {
   type FieldDraft,
   fieldDraft,
   type GroupDraft,
+  comparisonText,
+  hasCase,
   informationOf,
   isAlone,
   type Known,
@@ -327,7 +328,7 @@ function Field({
           readOnly={readOnly}
           options={[...kept, ...comparisons].map((is) => ({
             value: is,
-            label: texts.comparisons[is],
+            label: comparisonText(information, is),
           }))}
           onChange={(value) => {
             const is = value as GuardComparison;
@@ -368,6 +369,14 @@ function Field({
               onChange={(values) => onChange({ ...draft, values })}
             />
           )
+        )}
+        {hasCase(information, draft.is) && (
+          <Checkbox
+            label={texts.caseSensitive}
+            checked={draft.caseSensitive}
+            disabled={readOnly}
+            onChange={(caseSensitive) => onChange({ ...draft, caseSensitive })}
+          />
         )}
       </Line>
       <Problem error={error} path={path} parts={["field", "is", "value", "other"]} />
@@ -414,7 +423,8 @@ function Value({
   readOnly: boolean;
 }) {
   const texts = t.guards;
-  if (is === "one_of") {
+  const options = optionsOf(known, information, values[0]);
+  if (options && is === "one_of") {
     const nameOf = (value: string) =>
       optionsOf(known, information, value)?.find((option) => option.value === value)?.label ?? value;
     const left = (optionsOf(known, information) ?? []).filter(
@@ -453,7 +463,6 @@ function Value({
       </>
     );
   }
-  const options = optionsOf(known, information, values[0]);
   if (options) {
     return (
       <Pick
@@ -465,6 +474,24 @@ function Value({
         onChange={(value) => onChange([value])}
       />
     );
+  }
+  if (is === "one_of") {
+    // There is always one more to fill, if needed.
+    const typed = readOnly ? values : [...values, ""];
+    return typed.map((value, index) => (
+      // Only their places tell them apart.
+      // oxlint-disable-next-line react/no-array-index-key
+      <Fragment key={index}>
+        {index > 0 && <span>{texts.or}</span>}
+        <input
+          aria-label={texts.value}
+          autoComplete="off"
+          readOnly={readOnly}
+          value={value}
+          onChange={(event) => onChange(typed.with(index, event.target.value).filter(Boolean))}
+        />
+      </Fragment>
+    ));
   }
   const input = (index: number, label: string) => (
     <input

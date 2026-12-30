@@ -41,11 +41,11 @@
   padding-right: 40px;
 }
 .guard-line select,
-.guard-line input {
+.guard-line input:not([type="checkbox"]) {
   width: auto;
   max-width: 100%;
 }
-.guard-line input {
+.guard-line input:not([type="checkbox"]) {
   flex: 0 1 220px;
 }
 .guard-line input.short {

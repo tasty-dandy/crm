@@ -9,6 +9,7 @@ import {
   draftOf,
   groupOf,
   isComplete,
+  targetOf,
   type Known,
   newField,
   newRelated,
@@ -144,6 +145,21 @@ test("a linked table is told like an object", () => {
   );
 });
 
+test("whether capital letters matter is kept, only between texts", () => {
+  const cased = (field: string, is: "is" | "filled", value?: string): GuardGroup => ({
+    matching: "all",
+    conditions: [{ type: "field", field, is, ...(value && { value }), case_sensitive: true }],
+  });
+  const people = targetOf(account, "contacts");
+  const name = cased("last_name", "is", "Riou");
+  expect(groupOf(people, draftOf(name))).toEqual(name);
+  expect(sentence(known, people, name)).toBe(
+    "Nom de famille est « Riou » (en respectant les majuscules)",
+  );
+  const [filled] = groupOf(people, draftOf(cased("last_name", "filled"))).conditions;
+  expect(filled).toEqual({ type: "field", field: "last_name", is: "filled" });
+});
+
 test("the journal does not know the type of record", () => {
   expect(sentence(known, anyOf(known), definition)).toContain("Statut est Client");
   expect(sentence(NOTHING_KNOWN, anyOf(NOTHING_KNOWN), definition)).toContain("status est customer");
@@ -151,7 +167,7 @@ test("the journal does not know the type of record", () => {
 
 test("a value that is missing or means nothing is not sent", () => {
   const start = newField(account);
-  const size = { ...start, type: "field", field: "extended.size", other: null } as const;
+  const size = { ...start, type: "field", field: "extended.size", other: null, caseSensitive: false } as const;
   const sent = (is: "is" | "between" | "one_of", values: string[]) =>
     groupOf(account, { matching: "all", conditions: [{ ...size, is, values }] });
   expect(sent("is", ["12,5"]).conditions[0]).toMatchObject({ value: 12.5 });

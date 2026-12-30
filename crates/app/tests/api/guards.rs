@@ -525,6 +525,21 @@ async fn both_evaluations_agree(pool: PgPool) {
         ("extended.colors", "not_contains", json!("rouge"), &[dunes]),
         ("extended.colors", "empty", nothing.clone(), &[vide]),
         ("extended.colors", "filled", nothing.clone(), &[quai, dunes]),
+        // This one or that one.
+        (
+            "name",
+            "one_of",
+            json!(["VIDE", "garage des dunes"]),
+            &[dunes, vide],
+        ),
+        ("extended.colors", "one_of", json!(["rouge"]), &[quai]),
+        (
+            "extended.colors",
+            "one_of",
+            json!(["rouge", "bleu"]),
+            &[quai, dunes],
+        ),
+        ("extended.tags", "one_of", json!(["bar", "hôtel"]), &[quai]),
         // With several values, one is enough.
         ("extended.tags", "is", json!("ete"), &[quai]),
         ("extended.tags", "is_not", json!("ete"), &[dunes]),
@@ -545,6 +560,38 @@ async fn both_evaluations_agree(pool: PgPool) {
     ] {
         let definition = all(json!([is(field, comparison, value)]));
         agrees(&client, &accounts, definition, met).await;
+    }
+    // Each condition tells whether the case matters. Accents and spaces still do not.
+    for (field, comparison, value, met) in [
+        ("name", "is", "Brasserie  dù Quai", &[quai][..]),
+        ("name", "is", "brasserie du quai", &[]),
+        ("name", "is_not", "vide", &[quai, dunes, vide]),
+        ("name", "is_not", "Vide", &[quai, dunes]),
+        ("name", "contains", "Quai", &[quai]),
+        ("name", "contains", "quai", &[]),
+        ("extended.tags", "is", "Ete", &[quai]),
+        ("extended.tags", "is", "ete", &[]),
+    ] {
+        let mut condition = is(field, comparison, json!(value));
+        condition["case_sensitive"] = json!(true);
+        agrees(&client, &accounts, all(json!([condition])), met).await;
+    }
+    let mut either = is("name", "one_of", json!(["Vide", "garage des dunes"]));
+    either["case_sensitive"] = json!(true);
+    agrees(&client, &accounts, all(json!([either])), &[vide]).await;
+    // It is only kept where it means something.
+    for (field, comparison, value, kept) in [
+        ("name", "is", json!("Vide"), json!(true)),
+        ("name", "filled", nothing.clone(), nothing.clone()),
+        ("extended.size", "is", json!(50), nothing.clone()),
+    ] {
+        let mut condition = is(field, comparison, value);
+        condition["case_sensitive"] = json!(true);
+        let input = guard("Essai", all(json!([condition])));
+        let saved = client.ok("POST", GUARDS, input).await;
+        assert_eq!(saved["definition"]["conditions"][0]["case_sensitive"], kept);
+        let path = format!("{GUARDS}/{}", id(&saved));
+        client.ok("DELETE", &path, Value::Null).await;
     }
     let customer = is("status", "is", json!("customer"));
     let large = is("extended.size", "above", json!(50));

@@ -17,6 +17,15 @@ SELECT kernel.track_table('guards.guards');
 -- Refused while the settings of the tenant are locked.
 SELECT kernel.guard_settings('guards.guards');
 
+-- A text as schemas.plain_label gives it, but with its capital letters.
+CREATE FUNCTION guards.cased_text(value text) RETURNS text
+LANGUAGE sql IMMUTABLE
+AS $$
+    SELECT regexp_replace(
+        regexp_replace(normalize(btrim(value), NFD), '[\u0300-\u036f]', '', 'g'),
+        '\s+', ' ', 'g')
+$$;
+
 CREATE FUNCTION guards.new_key(name text) RETURNS text
 LANGUAGE plpgsql
 AS $$

@@ -383,10 +383,11 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 ```
 
 - **Une seule évaluation** : un guard devient toujours du SQL (`crates/modules/guards/src/query.rs`), pour une fiche enregistrée, une fiche en cours de saisie ou une longue liste. Rien d'autre n'évalue un guard, ni en Rust ni dans l'écran.
-- **Textes** : sans tenir compte des majuscules, des accents ni des espaces en trop.
+- **Textes** : sans tenir compte des accents ni des espaces en trop. Les majuscules ne comptent que si la condition le demande : `"case_sensitive": true`.
 - **Plusieurs valeurs** : une seule qui convient suffit. « N'est pas » demande qu'aucune ne soit égale.
 - **Vide** : ne remplit aucune comparaison, sauf « est vide », et ne provoque jamais d'erreur.
-- **Listes à plusieurs valeurs** : « contient », « ne contient pas » et, pour un arbre, « est dans ». Quand une liste passe d'une à plusieurs valeurs, ou l'inverse, les guards qui la nomment continuent de fonctionner.
+- **L'une ou l'autre** : `one_of` compare avec plusieurs valeurs à la fois, pour un texte ou une liste. Une seule qui convient suffit.
+- **Listes à plusieurs valeurs** : « contient », « ne contient pas », « contient au moins une de » et, pour un arbre, « est dans ». Quand une liste passe d'une à plusieurs valeurs, ou l'inverse, les guards qui la nomment continuent de fonctionner.
 - **Tables liées** (adresses, e-mails, téléphones) : ce sont des relations, sous le nom de leur champ. Une relation qui passe par une table de lien donne aussi les colonnes de ce lien, sous la forme `link.<colonne>` : le rôle d'un contact dans un compte.
 - **Fiches reliées** : ni celles que la personne n'a pas le droit de voir, ni les archivées ne comptent. Une condition ne suit qu'une relation.
 - **Ce qu'un guard utilise** (propriété, valeur d'une liste) s'archive, mais ne se supprime pas.

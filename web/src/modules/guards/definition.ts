@@ -51,6 +51,8 @@ export interface FieldDraft {
   values: string[];
   /** Information of the other record to compare with, instead of a value. */
   other: string | null;
+  /** Whether « Quai » and « quai » are different texts. */
+  caseSensitive: boolean;
 }
 
 export type RelatedDraft = {
@@ -92,6 +94,16 @@ export const isAlone = (is: GuardComparison) => ["me", "empty", "filled"].includ
 export const canCompare = (is: GuardComparison) =>
   !isAlone(is) && is !== "between" && is !== "one_of";
 
+/** « Est parmi » says something else of a list with several values. */
+export const comparisonText = (information: GuardInformation | undefined, is: GuardComparison) =>
+  is === "one_of" && information?.comparisons.includes("not_contains")
+    ? t.guards.containsOneOf
+    : t.guards.comparisons[is];
+
+/** Those of two texts, where capital letters can matter. */
+export const hasCase = (information: GuardInformation | undefined, is: GuardComparison) =>
+  information?.kind === "text" && !isAlone(is);
+
 /** The information of the other record that this one can be compared with. */
 export const alike = (known: Known, other: string, information: GuardInformation) =>
   (typeOf(known, other)?.information ?? []).filter(
@@ -109,6 +121,7 @@ export function fieldDraft({ key, comparisons, kind }: GuardInformation): FieldD
     is: comparisons[0]!,
     values: kind === "boolean" ? ["true"] : [],
     other: null,
+    caseSensitive: false,
   };
 }
 
@@ -151,6 +164,7 @@ function conditionDraft(condition: GuardCondition): Draft {
         is: condition.is,
         values: values.map((one) => (typeof one === "number" ? typedNumber(one) : String(one))),
         other: condition.other ?? null,
+        caseSensitive: condition.case_sensitive ?? false,
       };
     }
     case "group":
@@ -179,9 +193,11 @@ function conditionOf(about: About, draft: Draft): GuardCondition {
   switch (draft.type) {
     case "field": {
       const { type, field, is, other } = draft;
-      if (other !== null) return { type, field, is, other };
-      const value = valueOf(informationOf(about, field), draft);
-      return { type, field, is, ...(value !== undefined && { value }) };
+      const information = informationOf(about, field);
+      const cased = draft.caseSensitive && hasCase(information, is) && { case_sensitive: true };
+      if (other !== null) return { type, field, is, other, ...cased };
+      const value = valueOf(information, draft);
+      return { type, field, is, ...(value !== undefined && { value }), ...cased };
     }
     case "group":
       return { type: "group", ...groupOf(about, draft) };
@@ -210,7 +226,10 @@ function valueOf(information: GuardInformation | undefined, { is, values }: Fiel
     const ends = [read(values[0]), read(values[1])];
     return ends.every((end) => end !== undefined) ? ends : undefined;
   }
-  if (is === "one_of") return values.length > 0 ? values : undefined;
+  if (is === "one_of") {
+    const typed = [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+    return typed.length > 0 ? typed : undefined;
+  }
   return read(values[0]);
 }
 
@@ -249,10 +268,14 @@ export function phrase(known: Known, about: About, condition: GuardCondition): s
   const texts = t.guards;
   switch (condition.type) {
     case "field": {
+      if (condition.case_sensitive) {
+        const { case_sensitive: _, ...plain } = condition;
+        return `${phrase(known, about, plain)} (${texts.caseKept})`;
+      }
       const { field, is, value, other } = condition;
       const information = informationOf(about, field);
       const name = information ? named(information.labels) : field;
-      const start = `${name} ${texts.comparisons[is]}`;
+      const start = `${name} ${comparisonText(information, is)}`;
       if (other !== undefined) {
         // Both records are often of the same type: the names alone would not tell them apart.
         const theirs = known.types.flatMap((type) => type.information);

@@ -17,7 +17,11 @@ value?: JsonValue,
 /**
  * Instead of a value, an information of the other record.
  */
-other?: string, } | { "type": "group", matching: Matching, conditions: Array<GuardCondition>, } | { "type": "related", relation: string, quantity: GuardQuantity, 
+other?: string, 
+/**
+ * Whether « Quai » and « quai » are different texts.
+ */
+case_sensitive?: boolean, } | { "type": "group", matching: Matching, conditions: Array<GuardCondition>, } | { "type": "related", relation: string, quantity: GuardQuantity, 
 /**
  * For « at least ».
  */
