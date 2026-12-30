@@ -225,7 +225,7 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `POST /api/environments/repository/check` | Vérifier de nouveau, et envoyer les versions en attente. `problem` dit ce qui ne va pas |
 
 - **Le CRM parle à git en `https`**, sans programme à installer. Il n'écrit que sur la branche `crm` et les étiquettes `v1`, `v2`… Un dépôt qui en a déjà, écrites par un autre, est refusé.
-- **Une version** contient les réglages (`settings/`, un fichier par table, et `modules/<clé>/` pour chaque module créé par l'entreprise), la forme de tables qu'il lui faut (`crm.json`) et un fichier SQL qui y mène depuis la version précédente (`supabase/migrations/`). Jamais de fiche, de personne ni de secret. Relier un dépôt enregistre la première, `v1`.
+- **Une version** contient les réglages (`settings/`, un fichier par table, et `modules/<clé>/` pour chaque module créé par l'entreprise), la forme de tables qu'il lui faut (`crm.json`) et un fichier SQL qui y mène depuis la version précédente (`supabase/migrations/`). Jamais de fiche (sauf les données de référence d'un module, dans son dossier), de personne ni de secret. Relier un dépôt enregistre la première, `v1`.
 - **Les versions sont d'abord dans la base système.** Ce qui sera appliqué vient de là, jamais de git. Si l'envoi échoue, la version attend (`sent: false`) et « Vérifier » la renvoie. Si quelqu'un a changé la branche ou une étiquette, le CRM le dit et n'écrit plus rien.
 - **Une copie est une entreprise à part**, avec sa base et son adresse. Seule la personne qui l'a créée y entre au départ. Elle ne se crée que depuis la production.
 - **Deux programmes la remplissent** : [Supabase](https://github.com/supabase/cli) applique les versions des réglages, [Greenmask](https://github.com/GreenmaskIO/greenmask) copie les comptes et masque les contacts. Le CRM n'écrit que leur configuration (`crates/kernel/src/environments/tools.rs`). Chaque module dit dans `copied()` quelles tables copier, et ce qu'il faut masquer : une nouvelle colonne qui contient des données personnelles s'y ajoute.
@@ -362,6 +362,8 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `GET /api/schemas/objects` | Les objets créés par l'entreprise : `module`, `key`, `labels`, `plurals`. Ouvert à chaque membre |
 | `POST /api/schemas/modules/{module}/objects` | En créer un dans un module de l'entreprise : `{ "key": "deal", "labels": { "fr": "Opportunité" }, "plurals": { "fr": "Opportunités" } }`. Mêmes conditions que pour un module. La clé ne change plus. Refus : `object_key_taken`, `object_key_reserved`, `object_exists` |
 | `PUT /api/schemas/modules/{module}/objects/{clé}` | Changer ses noms. Ses champs s'ajoutent ensuite comme à un compte, avec la table `m_<module>.<clé>` |
+| `GET` et `POST /api/schemas/modules/{module}/objects/{clé}/reference` | Les données de référence d'un objet : les fiches qui arrivent en production avec son module. Ajouter : `{ "name": "Formation", "extended": { "price": 450 } }`, dans une copie dont un lot est ouvert. Mêmes contrôles que pour une fiche. Jamais de responsable |
+| `PUT` et `DELETE …/reference/{id}` | En changer une, ou la retirer du module. Sa fiche (`record_id`) suit aussitôt dans la copie ; une fois retirée, elle reste une fiche comme les autres |
 | `GET /api/schemas/layouts` | Où les tables des diagrammes ont été déplacées, par objet. La même place pour toute l'entreprise. Ouvert à chaque membre |
 | `PUT /api/schemas/layouts/{objet}` | Déplacer des tables : `{ "accounts.accounts": { "x": 40, "y": 0 } }`. Celles qui ne sont pas données ne bougent pas. Possible même quand les réglages sont verrouillés, et hors des versions : une copie démarre avec celle de sa source. Demande le droit sur les propriétés, comme tout remettre en place avec `DELETE` |
 
@@ -545,6 +547,7 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 | `GET /api/records/{module}/{objet}` | La liste, comme celle des comptes. `sort` : `name`, `created_at` ou `updated_at`, avec `descending` |
 | `POST /api/records/{module}/{objet}` | Créer : `{ "name": "Refonte du site", "assigned_user_id": null, "extended": {} }` |
 | `GET` et `PUT /api/records/{module}/{objet}/{id}` | Lire, aussi à une date passée (`?at=`), et modifier avec la `version` lue |
+| `POST /api/records/{module}/{objet}/{id}/delivered` | Reprendre la version du module, avec la `version` lue. La fiche dit dans `delivered` ce que le module contient, et si elle a été changée depuis. `null` : elle ne vient pas du module |
 | `POST …/{id}/archive` et `…/{id}/restore` | Archiver, restaurer |
 | `GET …/{id}/history` | Son historique |
 
@@ -552,6 +555,7 @@ Dans le code :
 
 - `crm_kernel::own` décrit un objet de l'entreprise (`OwnObject`). Ses noms viennent de clés vérifiées (`a-z`, `0-9`, `_`, 40 caractères au plus), jamais d'un texte tapé. Tout nom mis dans une requête est vérifié puis entre guillemets.
 - Un module qui parcourt les types d'objets doit y ajouter ceux de l'entreprise en cours, sinon il ne verra que ceux du programme.
+- Une donnée de référence est un réglage (`schemas.reference`), et `crm_schemas::reference` en fait des fiches dans la même transaction que les tables. Une fiche dont les valeurs ne sont plus celles que le module a livrées a été changée par quelqu'un : une nouvelle version n'y touche pas. Rien ne supprime jamais une fiche.
 - `crates/modules/records` sert toutes ces fiches, et `web/src/modules/own` leurs écrans : ce sont ceux des comptes et des contacts (`modules/records`), pas une copie. `useTenantPart` d'un `ScreenModule` donne les menus et les objets propres à l'entreprise.
 
 ## Ajouter un module

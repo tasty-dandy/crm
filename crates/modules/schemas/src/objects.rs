@@ -12,6 +12,7 @@ use crate::lists::{LISTS, OWN_FIELDS, VALUES, ValueEvents};
 use crate::modules::MODULES;
 use crate::norms::NORMS;
 use crate::own::OBJECTS as OWN_OBJECTS;
+use crate::reference;
 
 crm_kernel::declare_events! { EVENTS:
     SCHEMA_CREATED = "schema.created", CREATED;
@@ -43,7 +44,8 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 7] = [MODULE, OBJECT, SCHEMA, LIST, VALUE, NORM, LAYOUT];
+pub static OBJECTS: [ObjectType; 8] =
+    [MODULE, OBJECT, REFERENCE, SCHEMA, LIST, VALUE, NORM, LAYOUT];
 
 crm_kernel::declare_events! { MODULE_EVENTS:
     MODULE_CREATED = "module.created", CREATED;
@@ -131,6 +133,41 @@ const OBJECT: ObjectType = ObjectType {
     parts: &[],
     properties: None,
     events: OBJECT_EVENTS,
+};
+
+/// A record that a module of the tenant brings with it.
+const REFERENCE: ObjectType = ObjectType {
+    name: "reference_record",
+    names: Names::new(
+        "Donnée de référence",
+        "Reference data",
+        "Dato de referencia",
+        "Referenzdatensatz",
+        "Dato di riferimento",
+    ),
+    table: reference::REFERENCE,
+    list: None,
+    id: "id",
+    title: &["name"],
+    links: &[("object_id", OBJECT.name)],
+    fields: &[
+        Column {
+            key: "object_id",
+            names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
+        },
+        Column {
+            key: "name",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+        Column {
+            key: "extended",
+            names: Names::new("Valeurs", "Values", "Valores", "Werte", "Valori"),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: reference::EVENTS,
 };
 
 crm_kernel::declare_events! { LAYOUT_EVENTS:

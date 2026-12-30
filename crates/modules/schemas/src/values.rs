@@ -180,6 +180,59 @@ impl Table {
     }
 }
 
+/// The values of the row `r` of this table, as [`Table::read`] gives them, in
+/// SQL.
+pub(crate) fn current(table: &Table, definition: Option<&Definition>) -> String {
+    let columns: Vec<String> = named(definition)
+        .map(|(field, name)| match Storage::of(field) {
+            Storage::Column => format!("r.\"{name}\" AS \"{}\"", field.key),
+            _ => format!(
+                "{}_inner(r.id) -> '{name}' AS \"{}\"",
+                table.name, field.key
+            ),
+        })
+        .collect();
+    if columns.is_empty() {
+        return "'{}'::jsonb".to_owned();
+    }
+    format!(
+        "(SELECT jsonb_strip_nulls(to_jsonb(c)) FROM (SELECT {}) c)",
+        columns.join(", ")
+    )
+}
+
+/// The statement that gives many records their name and all their values at
+/// once: those of the rows of `from`, by the columns `id`, `name` and
+/// `extended`. It has `is_new` for those that were just made.
+pub(crate) fn write_all(table: &Table, definition: Option<&Definition>, from: &str) -> String {
+    let mut inner = Writing::default();
+    let mut columns = vec![
+        "name = d.name".to_owned(),
+        "version = r.version + CASE WHEN d.is_new THEN 0 ELSE 1 END".to_owned(),
+        "updated_at = now()".to_owned(),
+    ];
+    if let Some(definition) = definition {
+        let record = Holder::new(table, definition.schema.id);
+        for (field, name) in named(Some(definition)) {
+            if Storage::of(field) == Storage::Column {
+                columns.push(format!("\"{name}\" = {}", typed(field, "d.extended")));
+            } else {
+                let parents = format!("SELECT id AS parent_id, extended AS item FROM {from}");
+                inner.add(&record, field, definition, &parents);
+            }
+        }
+    }
+    let parts = match inner.0.is_empty() {
+        true => String::new(),
+        false => format!("WITH {}\n", inner.0.join(",\n")),
+    };
+    format!(
+        "{parts}UPDATE {} r SET {}\nFROM {from} d WHERE r.id = d.id;",
+        table.name,
+        columns.join(", ")
+    )
+}
+
 /// The values in a past row, by property key. `keys` are those of the columns.
 fn told_at(row: &Map<String, Value>, keys: &HashMap<String, String>) -> Map<String, Value> {
     let values = keys

@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
+import type { OwnObject } from "../../../api/types/OwnObject.ts";
+import type { ReferenceRecord } from "../../../api/types/ReferenceRecord.ts";
 import type { TablePlace } from "../../../api/types/TablePlace.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import { useAction } from "../../../api/useAction.ts";
@@ -25,6 +27,19 @@ export function useFieldCounts(target: string | null, readable: boolean) {
     enabled: target !== null && readable,
   });
 }
+
+/** What comes with its module, for an object that the tenant made. */
+export function useReferences({ module, key }: Pick<OwnObject, "module" | "key">) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "reference", module, key],
+    queryFn: () => api<ReferenceRecord[]>("GET", referencesOf({ module, key })),
+  });
+}
+
+/** Their address on the server. */
+export const referencesOf = ({ module, key }: Pick<OwnObject, "module" | "key">) =>
+  `/schemas/modules/${module}/objects/${key}/reference`;
 
 /** The values of a list, archived ones included. Those of a same parent are in order. */
 export function useValues(url: string) {

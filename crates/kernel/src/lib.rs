@@ -31,8 +31,9 @@ pub use assignment::{Assignment, IN_CHARGE, check_in_charge};
 pub use auth::{Context, Permission};
 pub use db::{Db, TenantTx};
 pub use environments::{
-    CopiedTable, Correction, Held, Kept, Mask, Removal, SettingsState, SettingsTable, check_batch,
-    finish_deletions, finish_updates, keep_finishing_deletions, keep_finishing_updates, quoted,
+    CopiedTable, Correction, Delivered, DeliveredField, Delivery, Held, Kept, Mask, Removal,
+    SettingsState, SettingsTable, check_batch, finish_deletions, finish_updates,
+    keep_finishing_deletions, keep_finishing_updates, quoted,
 };
 pub use error::{Error, Result};
 pub use migrate::Migration;

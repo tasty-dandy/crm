@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::model::{Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput};
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
-use crate::{Definition, Reason, Table, lists, modules, norms, objects, reach};
+use crate::{Definition, Reason, Table, lists, modules, norms, objects, reach, reference};
 
 /// The schema extending a type of record, if the tenant defined one.
 pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Definition>> {
@@ -704,7 +704,8 @@ pub async fn delete_field(
         };
         uses::check_none(tx, property).await?;
     }
-    if !used_fields(tx, tables, Some(id)).await?.is_empty() {
+    let referred = reference::uses_of_field(tx, id).await?.any > 0;
+    if referred || !used_fields(tx, tables, Some(id)).await?.is_empty() {
         return Err(Error::conflict(Reason::PropertyUsed));
     }
     sqlx::query("DELETE FROM schemas.fields WHERE id = $1")
@@ -804,7 +805,7 @@ async fn check_single(
     if !before.fields.iter().any(|f| f.id == id && f.multiple) {
         return Ok(());
     }
-    let mut count = 0;
+    let mut count = reference::uses_of_field(tx, id).await?.several;
     for table in tables {
         let Some(query) = before.several(table, id) else {
             continue;
