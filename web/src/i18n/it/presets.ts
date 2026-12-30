@@ -1,0 +1,36 @@
+/** Values to start with, that the profiles give to people. */
+import type { Texts } from "../index.ts";
+import { number, plural } from "../words.ts";
+
+const presets: Texts["presets"] = {
+  title: "Preset",
+  one: "Preset",
+  intro: "Un preset compila in anticipo dei campi quando si crea qualcosa. Un profilo dice poi chi può usarlo.",
+  create: "Nuovo preset",
+  submit: "Crea il preset",
+  delete: "Elimina il preset",
+  name: "Nome del preset",
+  example: "Esempio: Francia",
+  none: "Nessun preset",
+  toEdit: "Per modificare i preset",
+  object: "Si applica a",
+  objectFixed: "Non cambia più una volta creato il preset.",
+  values: "Valori iniziali",
+  valuesHelp: "Compili solo ciò che il preset deve dare.",
+  profiles: (count) => (count ? plural(count, "profilo", "profili") : "Nessun profilo"),
+  deletion: (count) =>
+    count === 0
+      ? "Nessun profilo lo usa."
+      : count === 1
+        ? "Un profilo lo usa e non lo proporrà più."
+        : `${number(count)} profili lo usano e non lo proporranno più.`,
+  /** In a profile. */
+  ofProfile: "Selezioni quelli che queste persone possono scegliere quando creano qualcosa.",
+  noneYet: "Non c'è ancora nessun preset.",
+  build: "Crea un preset",
+  byDefault: "Applicato per impostazione predefinita",
+  without: "Nessun preset",
+  /** Where something is created. */
+  chooseHelp: "Cambiandolo si conserva ciò che ha scritto.",
+};
+export default presets;

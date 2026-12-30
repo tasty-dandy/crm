@@ -31,6 +31,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "personalizzare le proprietà delle schede",
   "schemas.create_modules": "creare moduli",
   "guards.write": "creare e modificare i guard",
+  "presets.write": "creare e modificare i preset",
   "accounts.read": "vedere le aziende",
   "accounts.write": "modificare le aziende",
   "accounts.archive": "archiviare le aziende",
@@ -334,4 +335,10 @@ export const reasons: ReasonTexts = {
   unknown_step: ({ key }) => `Il passaggio «${key}» non esiste.`,
   no_central_record: "Questa pagina non mostra alcuna scheda: un guard non ha nulla da verificare qui.",
   layout_changed: "Qualcuno ha cambiato questa pagina nel frattempo. La ricarichi.",
+
+  preset_exists: ({ name }) => `Il preset «${name}» esiste già per questo oggetto.`,
+  unknown_preset_object: "Questo oggetto non può avere preset.",
+  empty_preset: "Compili almeno un valore.",
+  unknown_preset: "Questo preset non esiste più. Ricarichi la pagina.",
+  several_default_presets: "Un solo preset predefinito per ogni oggetto.",
 };

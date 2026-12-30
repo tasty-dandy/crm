@@ -1,14 +1,18 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router";
 import type { Member } from "../api/types/Member.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
 import type { PendingInvitation } from "../api/types/PendingInvitation.ts";
+import type { PresetDetail } from "../api/types/PresetDetail.ts";
+import type { PresetObject } from "../api/types/PresetObject.ts";
 import type { ProfileInput } from "../api/types/ProfileInput.ts";
 import type { Role } from "../api/types/Role.ts";
 import type { Team } from "../api/types/Team.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
+import { givenTo, ProfilePresets, sameGiven } from "../modules/presets/ProfilePresets.tsx";
+import { usePresetObjects, usePresets } from "../modules/presets/queries.ts";
 import {
   Button,
   Dialog,
@@ -40,9 +44,12 @@ interface Data {
   teams: Team[];
   members: Member[];
   invitations: PendingInvitation[];
+  presets: PresetDetail[];
+  /** What presets can be for. */
+  objects: PresetObject[];
 }
 
-/** What members get in one go: a role, and maybe a team. */
+/** What members get in one go: a role, maybe a team, and presets. */
 export function Profiles() {
   return <WithProfiles>{(data) => <List {...data} />}</WithProfiles>;
 }
@@ -50,13 +57,12 @@ export function Profiles() {
 export function NewProfile() {
   return (
     <WithProfiles>
-      {({ roles, teams }) => (
+      {(data) => (
         <Form
-          roles={roles}
-          teams={teams}
+          data={data}
           initial={{
             name: "",
-            role_id: roles.find((role) => role.is_default)?.id ?? "",
+            role_id: data.roles.find((role) => role.is_default)?.id ?? "",
             team_id: null,
           }}
         />
@@ -72,15 +78,14 @@ export function ProfilePage() {
     <WithProfiles>
       {(data) => {
         const profile = data.profiles.find((one) => one.id === id);
-        // Those of the CRM cannot be changed. Another may have been deleted.
-        if (!profile || profile.builtin) return <Navigate to={path("reglages/profils")} replace />;
+        // It may have been deleted.
+        if (!profile) return <Navigate to={path("reglages/profils")} replace />;
         return (
           <Form
             key={profile.id}
-            roles={data.roles}
-            teams={data.teams}
+            data={data}
             initial={{ name: profile.name, role_id: profile.role_id, team_id: profile.team_id }}
-            existing={{ profile, data }}
+            profile={profile}
           />
         );
       }}
@@ -101,16 +106,29 @@ function Loaded({ children }: { children: (data: Data) => ReactNode }) {
   const teams = useTeams();
   const members = useMembers();
   const invitations = useInvitations();
-  if (profiles.data && roles.data && teams.data && members.data && invitations.data) {
+  const presets = usePresets();
+  const objects = usePresetObjects();
+  if (
+    profiles.data &&
+    roles.data &&
+    teams.data &&
+    members.data &&
+    invitations.data &&
+    presets.data &&
+    objects.data
+  ) {
     return children({
       profiles: profiles.data,
       roles: roles.data,
       teams: teams.data,
       members: members.data,
       invitations: invitations.data,
+      presets: presets.data,
+      objects: objects.data,
     });
   }
-  const failed = [profiles, roles, teams, members, invitations].filter(({ error }) => error);
+  const all = [profiles, roles, teams, members, invitations, presets, objects];
+  const failed = all.filter(({ error }) => error);
   if (!failed.length) return <Loading />;
   return (
     <LoadFailure
@@ -151,24 +169,19 @@ function List({ profiles, roles, teams, members }: Data) {
             <span className="identity">
               <span className="lines grow">
                 <strong>
-                  {profile.builtin ? (
-                    profileName(profile)
-                  ) : (
-                    <Opener locked={locked} to={path(`reglages/profils/${profile.id}`)}>
-                      {profile.name}
-                    </Opener>
-                  )}
+                  <Opener locked={locked} to={path(`reglages/profils/${profile.id}`)}>
+                    {profileName(profile)}
+                  </Opener>
                 </strong>
                 <span className="muted">
                   {given(profile)} · {t.roles.people(peopleWith(profile, members))}
                 </span>
               </span>
             </span>
-            {profile.builtin ? (
-              <span className="muted">{t.roles.always}</span>
-            ) : (
+            <span className="row">
+              {profile.builtin && <span className="muted">{t.roles.always}</span>}
               <Icon name="right" />
-            )}
+            </span>
           </li>
         ))}
       </ul>
@@ -182,36 +195,50 @@ function List({ profiles, roles, teams, members }: Data) {
 }
 
 function Form({
-  roles,
-  teams,
+  data,
   initial,
-  existing,
+  profile,
 }: {
-  roles: Role[];
-  teams: Team[];
+  data: Data;
   initial: ProfileInput;
-  existing?: { profile: MemberProfile; data: Data };
+  /** `undefined` for a new one. */
+  profile?: MemberProfile;
 }) {
+  const { roles, teams, presets, objects } = data;
   const texts = t.profiles;
   const { api, path } = useTenant();
   const refresh = useRefresh();
   // What it was when the form opened.
   const [before] = useState(initial);
   const [draft, setDraft] = useState(initial);
+  const [givenBefore] = useState(() => (profile ? givenTo(presets, profile.id) : []));
+  const [chosen, setGiven] = useState(givenBefore);
+  // Someone may have deleted one since.
+  const given = chosen.filter(({ preset_id }) => presets.some(({ id }) => id === preset_id));
   const [deleting, setDeleting] = useState(false);
+  // Made by a first try, whose presets were refused.
+  const made = useRef(profile?.id);
   const unsaved = useUnsavedChanges(
     draft.name !== before.name ||
       draft.role_id !== before.role_id ||
-      draft.team_id !== before.team_id,
+      draft.team_id !== before.team_id ||
+      !sameGiven(given, givenBefore),
   );
   const locked = useSettingsLock();
-  const profile = existing?.profile;
   const back = () => unsaved.leave(path("reglages/profils"), { replace: true });
   const save = useAction({
-    mutationFn: (body: ProfileInput) =>
-      profile
-        ? api<MemberProfile>("PUT", `/profiles/${profile.id}`, body)
-        : api<MemberProfile>("POST", "/profiles", body),
+    mutationFn: async (body: ProfileInput) => {
+      // Only the presets of those of the CRM change.
+      if (!profile?.builtin) {
+        const saved = made.current
+          ? await api<MemberProfile>("PUT", `/profiles/${made.current}`, body)
+          : await api<MemberProfile>("POST", "/profiles", body);
+        made.current = saved.id;
+      }
+      if (!sameGiven(given, givenBefore)) {
+        await api<void>("PUT", `/presets/profiles/${made.current}`, given);
+      }
+    },
     onSuccess: () => {
       unsaved.release();
       return refresh();
@@ -220,10 +247,10 @@ function Form({
     onDone: back,
   });
   const problem = problemOf(save.error, "name");
-  const people = profile ? peopleWith(profile, existing.data.members) : 0;
+  const people = profile ? peopleWith(profile, data.members) : 0;
   return (
     <section className="card stack edit">
-      <h2>{profile ? t.common.editing(profile.name) : texts.create}</h2>
+      <h2>{profile ? t.common.editing(profileName(profile)) : texts.create}</h2>
       <SettingsLockNote />
       <form
         className="stack tight"
@@ -232,35 +259,54 @@ function Form({
           if (!locked && !save.isPending) save.mutate(draft);
         }}
       >
-        <TextInput
-          label={t.common.name}
-          required
-          autoComplete="off"
-          placeholder={texts.example}
-          value={draft.name}
-          onChange={(name) => setDraft({ ...draft, name })}
-          error={problem}
-        />
-        <Select
-          label={texts.role}
-          help={texts.roleHelp}
-          value={draft.role_id}
-          onChange={(role_id) => setDraft({ ...draft, role_id })}
-          options={roles.map((role) => ({ value: role.id, label: roleName(role) }))}
-        />
-        <Select
-          label={texts.team}
-          help={texts.teamHelp}
-          error={problemOf(save.error, "team_id")}
-          value={draft.team_id ?? ""}
-          onChange={(team_id) => setDraft({ ...draft, team_id: team_id || null })}
-          options={[
-            { value: "", label: texts.noTeam },
-            ...teams.map((team) => ({ value: team.id, label: team.name })),
-          ]}
+        {profile?.builtin ? (
+          <p className="muted">
+            {profile.builtin === "admin" ? t.members.administratorHelp : t.members.memberHelp}{" "}
+            {texts.onlyPresets}
+          </p>
+        ) : (
+          <>
+            <TextInput
+              label={t.common.name}
+              required
+              autoComplete="off"
+              placeholder={texts.example}
+              value={draft.name}
+              onChange={(name) => setDraft({ ...draft, name })}
+              error={problem}
+            />
+            <Select
+              label={texts.role}
+              help={texts.roleHelp}
+              value={draft.role_id}
+              onChange={(role_id) => setDraft({ ...draft, role_id })}
+              options={roles.map((role) => ({ value: role.id, label: roleName(role) }))}
+            />
+            <Select
+              label={texts.team}
+              help={texts.teamHelp}
+              error={problemOf(save.error, "team_id")}
+              value={draft.team_id ?? ""}
+              onChange={(team_id) => setDraft({ ...draft, team_id: team_id || null })}
+              options={[
+                { value: "", label: texts.noTeam },
+                ...teams.map((team) => ({ value: team.id, label: team.name })),
+              ]}
+            />
+          </>
+        )}
+        <ProfilePresets
+          presets={presets}
+          objects={objects}
+          given={given}
+          onChange={setGiven}
+          locked={locked}
+          error={problemOf(save.error, "presets")}
         />
         {people > 0 && <p className="muted">{texts.appliesTo(people)}</p>}
-        {!problem && !problemOf(save.error, "team_id") && <ErrorNote error={save.error} />}
+        {!["name", "team_id", "presets"].some((field) => problemOf(save.error, field)) && (
+          <ErrorNote error={save.error} />
+        )}
         <div className="row apart">
           <div className="row">
             <Button type="submit" primary locked={locked} busy={save.isPending}>
@@ -268,16 +314,17 @@ function Form({
             </Button>
             <LinkButton to={path("reglages/profils")}>{t.common.cancel}</LinkButton>
           </div>
-          {profile && (
+          {profile && !profile.builtin && (
             <Button locked={locked} onClick={() => setDeleting(true)}>
               {texts.askDeletion}
             </Button>
           )}
         </div>
       </form>
-      {deleting && existing && (
+      {deleting && profile && (
         <Deletion
-          {...existing}
+          profile={profile}
+          data={data}
           onClose={() => setDeleting(false)}
           onDeleted={unsaved.release}
           onDone={back}

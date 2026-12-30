@@ -9,7 +9,7 @@ use crm_kernel::auth::Oidc;
 use crm_kernel::{Db, Module, Registry, RegistryError};
 use crm_schemas::Table;
 
-/// What tenants can extend with their own properties.
+/// What tenants can extend with their own properties, and fill with presets.
 pub const TABLES: &[Table] = &[
     crm_accounts::TABLE,
     crm_accounts::ADDRESSES,
@@ -32,6 +32,7 @@ pub fn modules() -> Vec<Box<dyn Module>> {
         Box::new(crm_widgets::Widgets {
             components: crm_widgets::STANDARD,
         }),
+        Box::new(crm_presets::Presets { tables: TABLES }),
         Box::new(crm_accounts::Accounts),
         Box::new(crm_contacts::Contacts),
     ]

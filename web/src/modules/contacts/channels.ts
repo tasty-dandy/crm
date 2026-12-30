@@ -61,11 +61,12 @@ export interface ReachRow extends Omit<ReachInput, "extended"> {
 }
 
 let lastId = 0;
-export const emptyRow = (kind: string): ReachRow => ({
-  id: ++lastId,
-  kind,
+/** `start`: what it has before anything is typed. */
+export const emptyRow = (start: Partial<Omit<ReachRow, "id">> & { kind: string }): ReachRow => ({
   value: "",
   extended: {},
+  ...start,
+  id: ++lastId,
 });
 
 /** Without the rows left empty. */

@@ -49,6 +49,7 @@ pub use operator::{
     NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,
     set_crm_administrator, set_slug,
 };
+pub use profiles::{check_profile, own_profile};
 pub(crate) use profiles::{move_invitations, waiting_invitations};
 pub(crate) use providers::routes as provider_routes;
 pub(crate) use servers::{probe, sizes_by_server};

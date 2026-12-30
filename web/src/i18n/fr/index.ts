@@ -11,6 +11,7 @@ import members from "./members.ts";
 import modules from "./modules.ts";
 import norms from "./norms.ts";
 import objects from "./objects.ts";
+import presets from "./presets.ts";
 import profiles from "./profiles.ts";
 import providers from "./providers.ts";
 import records from "./records.ts";
@@ -20,4 +21,4 @@ import servers from "./servers.ts";
 import teams from "./teams.ts";
 import widgets from "./widgets.ts";
 
-export default { accounts, common, contacts, core, customers, environments, failures, guards, journal, members, modules, norms, objects, permissionHelp, permissions, profiles, providers, reasons, records, roles, schemas, servers, teams, widgets };
+export default { accounts, common, contacts, core, customers, environments, failures, guards, journal, members, modules, norms, objects, permissionHelp, permissions, presets, profiles, providers, reasons, records, roles, schemas, servers, teams, widgets };
