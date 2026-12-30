@@ -1,5 +1,6 @@
-//! Where people moved the tables of the diagram of each object. A setting of
-//! the tenant, like the properties shown there: everyone sees the same.
+//! Where people moved the tables of the diagram of each object. Everyone sees the
+//! same. Not a setting: it changes even when those are locked, and stays out of
+//! the versions.
 
 use std::collections::BTreeMap;
 

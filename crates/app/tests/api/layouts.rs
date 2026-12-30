@@ -57,28 +57,38 @@ async fn everyone_finds_the_tables_where_they_were_moved(pool: PgPool) {
     assert_eq!(names, ["layout.reset", "layout.changed", "layout.changed"]);
 }
 
-/// Like any other setting, once the production is locked.
+/// They only tell how a diagram is shown: no lock holds them, and no version
+/// takes them away.
 #[sqlx::test(migrations = false)]
-async fn a_layout_goes_from_a_copy_to_the_production(pool: PgPool) {
+async fn a_layout_changes_even_when_the_settings_are_locked(pool: PgPool) {
     let db = db(&pool).await;
     let norelia = norelia(&db).await;
     let claire = &norelia.client;
+    let first = json!({ "accounts.accounts": { "x": 40, "y": 0 } });
+    claire.ok("PUT", ACCOUNT, first.clone()).await;
     let copy = norelia.copy(norelia.input("Recette")).await;
     let recette = norelia.within(&copy);
     let base = copy["version"]["number"].as_i64().unwrap();
-    let places = json!({ "accounts.accounts": { "x": 40, "y": 0 } });
-    let answer = claire.send("PUT", ACCOUNT, places.clone()).await;
-    assert_eq!(reason(&answer), (409, "settings_locked"));
+    // The copy starts with it.
+    let expected = json!({ "account": first });
+    assert_eq!(recette.ok("GET", LAYOUTS, Value::Null).await, expected);
 
+    // The settings of both are locked now.
+    let second = json!({ "accounts.accounts": { "x": 80, "y": 20 } });
+    claire.ok("PUT", ACCOUNT, second.clone()).await;
+    let tried = json!({ "accounts.accounts": { "x": 200, "y": 0 } });
+    recette.ok("PUT", ACCOUNT, tried).await;
+
+    // What is tried in the copy goes to the production, not its layout.
     open(&recette).await;
-    recette.ok("PUT", ACCOUNT, places.clone()).await;
-    let told = lines(&recette.ok("GET", BATCH, Value::Null).await);
-    assert_eq!(told, ["added Disposition d'un diagramme account"]);
-    recette.ok("POST", CLOSE, json!({ "name": "Place" })).await;
+    assert!(lines(&recette.ok("GET", BATCH, Value::Null).await).is_empty());
+    let role = json!({ "name": "Lecture", "permissions": [] });
+    recette.ok("POST", "/roles", role).await;
+    recette.ok("POST", CLOSE, json!({ "name": "Rôle" })).await;
     let input = json!({ "version": base + 1, "choices": {} });
     claire.ok("POST", &update_of(&copy), input).await;
     let shown = ended(claire).await;
     assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
-    let expected = json!({ "account": places });
+    let expected = json!({ "account": second });
     assert_eq!(claire.ok("GET", LAYOUTS, Value::Null).await, expected);
 }

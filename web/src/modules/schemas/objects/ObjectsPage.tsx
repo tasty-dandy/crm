@@ -110,7 +110,7 @@ interface Props {
 }
 
 function ObjectPage({ object, structure, schemas, lists, used, layouts }: Props) {
-  const { tenant, path } = useTenant();
+  const { tenant, path, can } = useTenant();
   const navigate = useNavigate();
   const grid = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
   const arrange = useArrange(object);
@@ -166,7 +166,9 @@ function ObjectPage({ object, structure, schemas, lists, used, layouts }: Props)
   // through the diagram often takes a table: nothing is changed for everyone.
   const kept = scope === whole;
   const touch = !matchMedia("(pointer: fine)").matches;
-  const shared = kept && !lock && !touch;
+  // Whatever the settings: a lock holds what the work depends on, not how it is drawn.
+  const allowed = can("schemas.write");
+  const shared = kept && allowed && !touch;
 
   function exists(place: Place): boolean {
     return place.kind === "link"
@@ -182,7 +184,7 @@ function ObjectPage({ object, structure, schemas, lists, used, layouts }: Props)
           {unkept === object && kept && !shared && (
             <output className="banner warm">
               <span>
-                <strong>{t.objects.unkept}</strong> {lock || t.objects.unkeptTouch}
+                <strong>{t.objects.unkept}</strong> {allowed ? t.objects.unkeptTouch : lock}
               </span>
             </output>
           )}

@@ -39,6 +39,9 @@ fn declared(module: &dyn Module) -> Result<Vec<(&'static str, Standard)>, Regist
         if (module.settings().iter()).any(|settings| settings.name() == object.table) {
             continue;
         }
+        if module.unlocked().contains(&object.table) {
+            continue;
+        }
         let place = shown.iter().find(|table| table.object == object.name);
         let place = place.ok_or(RegistryError::NoStandard(object.table.to_owned()))?;
         tables.push((object.table, as_object(module, object)?));
