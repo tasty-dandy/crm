@@ -361,16 +361,19 @@ test("settings locked: nothing changes, and where they do is told", async ({ pag
     page.locator(".pg").getByRole("link", { name: "Voir les environnements" }),
   ).toHaveAttribute("href", `/${company.slug}/reglages/environnements`);
 
-  // A table still moves, for this visit only, and why is told at once.
+  // A table still moves, for everyone: only the drawing changes.
   const note = page.locator(".objects-diagram").getByRole("status");
   await expect(note).toHaveCount(0);
   const table = page.getByRole("button", { name: "Contacts, Objet", exact: true });
   const { x, y } = (await table.boundingBox())!;
+  const saved = page.waitForResponse((response) => response.url().includes("/layouts/account"));
   await page.mouse.move(x + 20, y + 15);
   await page.mouse.down();
   await page.mouse.move(x + 25, y + 15);
   await page.mouse.move(x + 65, y + 15, { steps: 5 });
   await page.mouse.up();
-  await expect(note).toContainText("ne seront pas gardées. Réglages verrouillés");
-  await expect(note.getByRole("link", { name: "Voir les environnements" })).toBeVisible();
+  expect((await saved).status()).toBe(204);
+  await expect(note).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Remettre les tables en place" })).toBeEnabled();
 });

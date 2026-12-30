@@ -190,7 +190,7 @@ pub(crate) async fn tenant(
             .await?;
         apply(&mut tx, "kernel", name, module.migrations()).await?;
         check_tables(&mut tx, name).await?;
-        check_guards(&mut tx, name).await?;
+        check_guards(&mut tx, name, module.unlocked()).await?;
         standard::check_tables(&mut tx, module.as_ref()).await?;
     }
     Ok(tx.commit().await?)
@@ -282,7 +282,11 @@ async fn check_tables(tx: &mut PgConnection, module: &'static str) -> Result<(),
 
 /// Refuses a module that forgot `kernel.guard_settings` or `kernel.guard_records`
 /// on one of its tables: it could be written while it must not.
-async fn check_guards(tx: &mut PgConnection, module: &'static str) -> Result<(), RegistryError> {
+async fn check_guards(
+    tx: &mut PgConnection,
+    module: &'static str,
+    unlocked: &[&str],
+) -> Result<(), RegistryError> {
     let table: Option<String> = sqlx::query_scalar(
         "SELECT c.relname::text
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -292,9 +296,11 @@ async fn check_guards(tx: &mut PgConnection, module: &'static str) -> Result<(),
                            WHERE tgrelid = c.oid AND tgname = 'append_only')
            AND NOT EXISTS (SELECT FROM pg_trigger
                            WHERE tgrelid = c.oid AND tgname = 'refuse_locked')
+           AND n.nspname || '.' || c.relname <> ALL ($2)
          LIMIT 1",
     )
     .bind(module)
+    .bind(unlocked)
     .fetch_optional(&mut *tx)
     .await?;
     match table {

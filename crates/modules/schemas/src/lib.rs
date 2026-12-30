@@ -26,7 +26,8 @@ mod values;
 use axum::Router;
 use crm_kernel::events::ObjectType;
 use crm_kernel::{
-    Correction, Db, Migration, Module, Permission, Removal, SettingsState, SettingsTable,
+    CopiedTable, Correction, Db, Migration, Module, Permission, Removal, SettingsState,
+    SettingsTable,
 };
 
 pub use definition::Definition;
@@ -44,13 +45,12 @@ pub struct Schemas {
     pub tables: &'static [Table],
 }
 
-const SETTINGS: [SettingsTable; 5] = [
+const SETTINGS: [SettingsTable; 4] = [
     SettingsTable::new("schemas.schemas"),
     // The others come with the modules.
     SettingsTable::new(lists::LISTS).only_rows("module IS NULL"),
     SettingsTable::new("schemas.fields"),
     SettingsTable::of_lists(VALUES),
-    SettingsTable::new(layouts::LAYOUTS),
 ];
 
 impl Module for Schemas {
@@ -84,6 +84,10 @@ impl Module for Schemas {
                 version: 6,
                 sql: include_str!("../migrations/0006_layouts.sql"),
             },
+            Migration {
+                version: 7,
+                sql: include_str!("../migrations/0007_unlocked_layouts.sql"),
+            },
         ]
     }
 
@@ -101,6 +105,17 @@ impl Module for Schemas {
 
     fn upgrade_settings(&self, state: &mut SettingsState) {
         structure::upgrade(state);
+        // They were settings, for a short while.
+        state.remove(layouts::LAYOUTS);
+    }
+
+    fn unlocked(&self) -> &'static [&'static str] {
+        &[layouts::LAYOUTS]
+    }
+
+    /// A copy starts with the diagrams as people know them.
+    fn copied(&self, _: &SettingsState) -> Vec<CopiedTable> {
+        vec![CopiedTable::new(layouts::LAYOUTS)]
     }
 
     /// Each property of a table is one of its columns, or a table of its own.
