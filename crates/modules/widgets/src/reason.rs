@@ -80,6 +80,13 @@ pub enum Reason {
     },
     /// A guard is about the record of the screen, and there is none.
     NoCentralRecord,
-    /// Someone else saved it meanwhile.
-    LayoutChanged,
+    /// Someone else saved it meanwhile: their name, when a person did.
+    LayoutChanged {
+        by: Option<String>,
+    },
+    /// The same for a widget of the screen.
+    WidgetChanged {
+        key: String,
+        by: Option<String>,
+    },
 }

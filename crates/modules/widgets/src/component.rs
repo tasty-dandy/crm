@@ -298,7 +298,7 @@ pub const STANDARD: &[Component] = &[
     },
     Component {
         key: "rail",
-        names: Names::new("Rail", "Steps", "Etapas", "Schritte", "Fasi"),
+        names: Names::new("Étapes", "Steps", "Pasos", "Schritte", "Passaggi"),
         reading: Reading::Steps,
         places: &[],
         opens: false,

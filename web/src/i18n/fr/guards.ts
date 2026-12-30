@@ -10,6 +10,9 @@ export default {
   delete: "Supprimer le guard",
   /** After a guard made on the way. `from`: the page that asked for it. */
   comeBack: (from: string) => `Une fois créé, vous reviendrez à « ${from} », avec ce guard choisi.`,
+  /** The same for one that is only looked at. */
+  waiting: (from: string) => `Vous réglez « ${from} ». Vos réglages vous attendent.`,
+  see: "Voir le guard",
   none: "Aucun guard",
   toEdit: "Pour modifier les guards",
   uses: (count: number) => (count ? plural(count, "usage", "usages") : "Aucun usage"),

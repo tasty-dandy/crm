@@ -10,4 +10,8 @@ key: string, labels: Labels, component: string,
 /**
  * Type of record that it shows.
  */
-object: string, definition: WidgetDefinition, };
+object: string, definition: WidgetDefinition, 
+/**
+ * What it is now, to give back when it is saved with a screen.
+ */
+version: string, };

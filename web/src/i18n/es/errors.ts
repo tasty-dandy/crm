@@ -336,5 +336,6 @@ export const reasons: ReasonTexts = {
   unknown_tab: ({ key }) => `La pestaña «${key}» no existe en esta página.`,
   unknown_step: ({ key }) => `El paso «${key}» no existe.`,
   no_central_record: "Esta página no muestra ninguna ficha: un guard no tiene nada que comprobar aquí.",
-  layout_changed: "Alguien ha cambiado esta página mientras tanto. Vuelva a cargarla.",
+  layout_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado esta página mientras tanto. Vuelva a cargarla.`,
+  widget_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado un widget de esta página mientras tanto. Vuelva a cargarla.`,
 };

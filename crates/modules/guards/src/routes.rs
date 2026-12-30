@@ -137,17 +137,21 @@ struct Search {
     object: String,
     #[serde(default)]
     search: String,
+    /// Only this one, even archived.
+    id: Option<Uuid>,
 }
 
 /// Some records to try conditions on.
 async fn records(
     State(db): State<Db>,
     ctx: Context,
-    Query(Search { object, search }): Query<Search>,
+    Query(Search { object, search, id }): Query<Search>,
 ) -> Result<Json<Vec<Record>>> {
     if search.contains('\0') {
         return Err(Error::invalid(Reason::ForbiddenCharacter).on("search"));
     }
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    Ok(Json(store::records(&mut tx, &ctx, &object, &search).await?))
+    Ok(Json(
+        store::records(&mut tx, &ctx, &object, &search, id).await?,
+    ))
 }

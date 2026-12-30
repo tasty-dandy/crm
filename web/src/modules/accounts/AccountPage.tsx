@@ -7,27 +7,22 @@ import { Confetti } from "../../ui/art.tsx";
 import { Button, usePageTitle } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
-import { History } from "../records/History.tsx";
-import { propertiesOf } from "../records/kind.ts";
-import { OwnerCard, useMemberNames } from "../records/owner.tsx";
 import { useSave } from "../records/queries.ts";
 import {
   Fact,
   RecordActions,
   RecordNotices,
   RecordPage,
-  RecordProperties,
   type RecordProps,
   useRecordState,
 } from "../records/RecordPage.tsx";
+import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
-import { Addresses } from "./Addresses.tsx";
-import { describe, ownWords } from "./changes.ts";
 import { GroupLink } from "./GroupLink.tsx";
 import { useIndustryNames } from "./industries.ts";
-import { useTypeNames } from "../schemas/typeLists.ts";
-import { ACCOUNTS, ADDRESS_TYPES } from "./kind.ts";
+import { ACCOUNTS } from "./kind.ts";
 import { inputOf } from "./queries.ts";
+import { ownWidgets } from "./supplied.tsx";
 import { t } from "../../i18n/index.ts";
 
 export function AccountPage() {
@@ -40,9 +35,7 @@ export function AccountPage() {
 
 function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   usePageTitle(account.name);
-  const member = useMemberNames();
   const industry = useIndustryNames().full;
-  const addressType = useTypeNames(ADDRESS_TYPES);
   // What was just done here, and can be undone at once.
   const [statusBefore, setStatusBefore] = useState<Status | null>(null);
   const save = useSave<AccountInput>(ACCOUNTS, account.id);
@@ -58,7 +51,6 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   const { frozen, locked } = state;
   const { labels } = ACCOUNTS;
   const supplied = useSupplied({ id: account.id, name: account.name, frozen });
-  const words = { schemas, fields: propertiesOf(ACCOUNTS, schemas), own: ownWords({ member, industry }) };
 
   function changeStatus(status: Status, undo = false) {
     state.archiving.reset();
@@ -97,7 +89,10 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
             />
             <h1>{account.name}</h1>
           </div>
-          <RecordActions kind={ACCOUNTS} id={account.id} state={state} />
+          <div className="row">
+            {at === null && <CustomizeButton screen={ACCOUNTS.one} record={account.id} />}
+            <RecordActions kind={ACCOUNTS} id={account.id} state={state} />
+          </div>
         </div>
         <dl className="facts">
           <Fact
@@ -183,23 +178,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
         past={at !== null}
         supplied={{
           ...supplied,
-          "accounts.properties": (
-            <RecordProperties kind={ACCOUNTS} record={account} schemas={schemas} />
-          ),
-          "accounts.addresses": (
-            <Addresses account={account} frozen={frozen} locked={locked} schemas={schemas} />
-          ),
-          "accounts.owner": (
-            <OwnerCard label={labels.assigned_user_id} id={account.assigned_user_id} />
-          ),
-          "accounts.history": (
-            <History
-              kind={ACCOUNTS}
-              id={account.id}
-              at={at}
-              describe={(event) => describe(event, words, { member, addressType, industry })}
-            />
-          ),
+          ...ownWidgets({ record: account, at, schemas, frozen }),
         }}
       />
     </>

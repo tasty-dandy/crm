@@ -339,5 +339,6 @@ export const reasons: ReasonTexts = {
   unknown_tab: ({ key }) => `L'onglet « ${key} » n'existe pas sur cette page.`,
   unknown_step: ({ key }) => `L'étape « ${key} » n'existe pas.`,
   no_central_record: "Cette page ne montre pas de fiche : un guard n'a rien à vérifier ici.",
-  layout_changed: "Quelqu'un a changé cette page entre-temps. Rechargez-la.",
+  layout_changed: ({ by }) => `${by ?? "Quelqu'un"} a changé cette page entre-temps. Rechargez-la.`,
+  widget_changed: ({ by }) => `${by ?? "Quelqu'un"} a changé un widget de cette page entre-temps. Rechargez-la.`,
 };

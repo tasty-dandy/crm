@@ -337,5 +337,6 @@ export const reasons: ReasonTexts = {
   unknown_tab: ({ key }) => `Den Reiter „${key}“ gibt es auf dieser Seite nicht.`,
   unknown_step: ({ key }) => `Den Schritt „${key}“ gibt es nicht.`,
   no_central_record: "Diese Seite zeigt keinen Eintrag: Ein Guard hat hier nichts zu prüfen.",
-  layout_changed: "Jemand hat diese Seite inzwischen geändert. Laden Sie sie neu.",
+  layout_changed: ({ by }) => `${by ?? "Jemand"} hat diese Seite inzwischen geändert. Laden Sie sie neu.`,
+  widget_changed: ({ by }) => `${by ?? "Jemand"} hat inzwischen ein Widget dieser Seite geändert. Laden Sie sie neu.`,
 };

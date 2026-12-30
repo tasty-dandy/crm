@@ -1,4 +1,5 @@
 import accounts from "./accounts.ts";
+import arrange from "./arrange.ts";
 import common from "./common.ts";
 import contacts from "./contacts.tsx";
 import core from "./core.tsx";
@@ -20,4 +21,4 @@ import servers from "./servers.ts";
 import teams from "./teams.ts";
 import widgets from "./widgets.ts";
 
-export default { accounts, common, contacts, core, customers, environments, failures, guards, journal, members, modules, norms, objects, permissionHelp, permissions, profiles, providers, reasons, records, roles, schemas, servers, teams, widgets };
+export default { accounts, arrange, common, contacts, core, customers, environments, failures, guards, journal, members, modules, norms, objects, permissionHelp, permissions, profiles, providers, reasons, records, roles, schemas, servers, teams, widgets };
