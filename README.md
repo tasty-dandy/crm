@@ -277,7 +277,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 |---|---|
 | `GET /health` | État du serveur (sans jeton) |
 | `GET /api/modules` | Modules installés |
-| `GET /api/structure` | Ce que montre l'écran « Objets » : modules, tables, champs du CRM et liens, avec leur nom dans chaque langue. Les champs ajoutés par l'entreprise sont dans `/api/schemas` |
+| `GET /api/structure` | Ce que montre l'écran « Modules » : modules, tables, champs du CRM et liens, avec leur nom dans chaque langue. Les champs ajoutés par l'entreprise sont dans `/api/schemas` |
 | `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry` : la clé d'un secteur (avec ses sous-secteurs), `off_rule` : l'identifiant d'une propriété (seulement les comptes dont une valeur ne respecte pas sa norme ou ses limites), `guard`, `archived`, `limit`, `offset` |
 | `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry` : la clé de son secteur |
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
@@ -315,7 +315,7 @@ Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droi
 
 ### Propriétés personnalisées
 
-Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Objets ». Elle y choisit un module puis un objet, voit ses tables et leurs liens, et change à droite ce qu'elle a choisi : un champ ajouté, une liste ou une de ses valeurs. Les listes créées par l'entreprise sont toutes à gauche, même celles qu'aucun champ n'utilise, et ses normes au-dessous. Les champs du CRM se consultent seulement. Dans la base de cette entreprise seulement, chaque propriété à une seule valeur devient une vraie colonne. Celle qui peut en avoir plusieurs, et chaque groupe de champs, a une vraie sous-table :
+Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Modules ». Elle y choisit un module puis un objet, voit ses tables et leurs liens, et change à droite ce qu'elle a choisi : un champ ajouté, une liste ou une de ses valeurs. Les listes créées par l'entreprise sont toutes à gauche, même celles qu'aucun champ n'utilise, et ses normes au-dessous. Les champs du CRM se consultent seulement. Dans la base de cette entreprise seulement, chaque propriété à une seule valeur devient une vraie colonne. Celle qui peut en avoir plusieurs, et chaque groupe de champs, a une vraie sous-table :
 
 ```
 accounts.accounts          schemas.schemas (target = "accounts")
@@ -371,7 +371,7 @@ Un compte donne ses valeurs dans `extended` :
 ```
 
 - Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville` dans `field`.
-- **Les clés sont en anglais** : une entreprise dont la langue de référence n'est pas l'anglais donne aussi un nom anglais à chaque champ, liste ou valeur qu'elle crée dans « Objets ». La clé en vient, et l'écran la montre avant de créer. Ce nom sert de traduction si l'entreprise a ouvert l'anglais, sinon seulement à la clé. Le CRM ne vérifie pas que le mot est anglais, et l'API prend la clé qu'on lui donne.
+- **Les clés sont en anglais** : une entreprise dont la langue de référence n'est pas l'anglais donne aussi un nom anglais à chaque champ, liste ou valeur qu'elle crée dans « Modules ». La clé en vient, et l'écran la montre avant de créer. Ce nom sert de traduction si l'entreprise a ouvert l'anglais, sinon seulement à la clé. Le CRM ne vérifie pas que le mot est anglais, et l'API prend la clé qu'on lui donne.
 - La clé, le type et la structure d'une propriété ne changent plus après sa création. Pour en changer, archiver la propriété et en créer une autre.
 - « Plusieurs » (`multiple`) change dans les deux sens, et les valeurs suivent. Revenir à une seule valeur est refusé tant que des fiches en ont plusieurs : la réponse dit combien (`several_values`).
 - Une propriété « Liste de valeurs » donne et reçoit des clés : `"origine": "salon"`, ou `["salon", "site_web"]` avec `multiple`. La clé d'une valeur se choisit à sa création, puis ne change plus : la renommer ou la traduire ne touche aucune fiche. Plusieurs propriétés peuvent utiliser la même liste.
@@ -422,7 +422,7 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 - **Fiches reliées** : ni celles que la personne n'a pas le droit de voir, ni les archivées ne comptent. Une condition ne suit qu'une relation.
 - **Fiches de l'équipe ou les siennes** : quand un rôle limite les fiches vues, les autres n'existent pas pour un guard : ni dans les fiches reliées, ni dans les totaux, ni à l'essai, ni comme autre fiche à comparer. Un même guard peut donc répondre différemment selon la personne. `crm_guards::filter` ne donne que la condition du guard : la requête du module respecte elle-même `tx.owners_seen`.
 - **Ce qu'un guard utilise** (propriété, valeur d'une liste) s'archive, mais ne se supprime pas.
-- **Écrans** : dans « Objets » (`objets/guards`). Changer un guard utilisé demande d'abord une confirmation, avec le nombre de fiches qui le remplissaient et qui le rempliront.
+- **Écrans** : dans « Modules » (`objets/guards`). Changer un guard utilisé demande d'abord une confirmation, avec le nombre de fiches qui le remplissaient et qui le rempliront.
 
 ### Presets
 
@@ -444,7 +444,7 @@ Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact
 - **Ce qui se remplit** vient de ce que chaque module déclare de ses tables (`crates/modules/presets/src/fillable.rs`). Ni une personne, ni une autre fiche, ni un champ de type objet.
 - **Changer de preset garde ce qui est saisi** : seuls les champs restés à leur valeur de départ changent (`web/src/modules/presets/start.ts`). Un preset ne s'applique jamais à ce qui existe déjà.
 - **Ce qu'un preset utilise** (champ ajouté, valeur d'une liste) s'archive, mais ne se supprime pas. Une valeur archivée n'est plus proposée, et revient si on la restaure.
-- **Écrans** : dans « Objets » (`objets/presets`) pour les construire, dans « Réglages › Profils » pour les donner.
+- **Écrans** : dans « Modules » (`objets/presets`) pour les construire, dans « Réglages › Profils » pour les donner.
 
 ### Widgets et rangement des écrans
 
@@ -530,12 +530,12 @@ Règles à respecter :
 - **Les autres modules** : les déclarer dans `dependencies()` et appeler leurs fonctions publiques, par exemple `crm_accounts::find`, dans la même transaction.
 - **Isolation** : un module ne voit que la base de l'entreprise en cours. Ses tables n'ont pas de colonne pour l'entreprise, et il n'accède jamais à la base système.
 - **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise.
-- **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, appeler `kernel.allow_inner` dans une migration, une fois la table suivie, puis utiliser ses fonctions (`definition`, `read`, `read_all`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Ajouter ses sous-tables à `copied()` avec `inner_tables`, et vider ses textes (`free_columns`) là où ils pourraient désigner quelqu'un. Une table liée se déclare de même, avec sa colonne vers la fiche (`owner`) et la table de cette fiche (`object`) : `rows_at` lit alors ses lignes à une date, et son `Part` donne ses `properties`. Côté écran, `useAdded` et `AddedLines` les montrent dans sa fenêtre et sous sa ligne. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Objets » la propose alors tout seul. La liste des fiches accepte le filtre `off_rule`, avec `crm_schemas::off_rule` : c'est là que mène « Voir ces comptes ».
+- **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, appeler `kernel.allow_inner` dans une migration, une fois la table suivie, puis utiliser ses fonctions (`definition`, `read`, `read_all`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Ajouter ses sous-tables à `copied()` avec `inner_tables`, et vider ses textes (`free_columns`) là où ils pourraient désigner quelqu'un. Une table liée se déclare de même, avec sa colonne vers la fiche (`owner`) et la table de cette fiche (`object`) : `rows_at` lit alors ses lignes à une date, et son `Part` donne ses `properties`. Côté écran, `useAdded` et `AddedLines` les montrent dans sa fenêtre et sous sa ligne. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Modules » la propose alors tout seul. La liste des fiches accepte le filtre `off_rule`, avec `crm_schemas::off_rule` : c'est là que mène « Voir ces comptes ».
 - **Un des deux standards** : chaque table de fiches est un objet ou une table liée, selon sa place dans `structure()`.
   - **Objet** (un compte, un contact) : il existe seul. Il a un nom (`title`), un responsable facultatif, `created_at`, `updated_at`, `archived_at` (`archivable`) et son propre historique.
   - **Table liée** (les adresses d'un compte) : elle est toujours dans une fiche. Sa colonne vers cette fiche est obligatoire, avec une clé étrangère, et ses changements sont dans l'historique de la fiche.
   - Ce qui manque est refusé, avec le nom de la table : au démarrage du programme pour ce que le module déclare, à l'ouverture de la base d'une entreprise pour ses colonnes. Les réglages, les listes de valeurs et les sous-tables des propriétés ne sont pas concernés.
-- **Écran « Objets »** : `structure()` dit sous quel module l'entreprise voit ses tables, leur nom et les champs à montrer. Tout le reste (nom des champs, liens) vient des types d'objets. Un objet ou un champ que le module n'a pas déclaré empêche le CRM de démarrer.
+- **Écran « Modules »** : `structure()` dit sous quel module l'entreprise voit ses tables, leur nom et les champs à montrer. Tout le reste (nom des champs, liens) vient des types d'objets. Un objet ou un champ que le module n'a pas déclaré empêche le CRM de démarrer.
 - **Listes de valeurs** : elles sont toutes dans `schemas.list_values`, arbres compris. Un module n'en fait pas une table : une migration ajoute la sienne à `schemas.lists`, avec ses premières valeurs, et un objet la déclare avec `list`. La clé (`key`) d'une valeur est créée une fois pour toutes à partir de son nom : renommer ou traduire ne la change pas. La table qui utilise une valeur a une colonne fixe pour la liste et une clé étrangère sur les deux, comme `accounts.addresses` : la base refuse alors une valeur d'une autre liste. Pour une liste simple, `crm_schemas::TypeList` fait le reste.
 - **Relations** : `relations()` dit par où aller d'un type de fiche à un autre, à travers une table du module. C'est le seul endroit où elles sont déclarées. Une relation fausse empêche le CRM de démarrer.
 - **Guards** : garder la clé d'un guard dans ses réglages après `crm_guards::check`, demander `crm_guards::is_met` pour une fiche, ou `crm_guards::filter` pour une condition à mettre dans sa propre requête. Dire dans `uses()` lesquels de ses réglages utilisent un guard. Une liste d'objets accepte `?guard=`, et `list` dans les `objects` de ses écrans donne son adresse.
@@ -555,7 +555,7 @@ Règles à respecter :
 
 ### Ses écrans
 
-1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, et ses adresses. Ses tables et ses listes de valeurs apparaissent dans « Objets » d'après `structure()`.
+1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, et ses adresses. Ses tables et ses listes de valeurs apparaissent dans « Modules » d'après `structure()`.
 2. L'ajouter à la liste de `web/src/modules/index.ts`.
 
 - **Textes** : aucun dans les composants. Ils sont dans `web/src/i18n/<langue>/`, le français servant de modèle : une traduction oubliée, ou une raison d'erreur sans texte, bloque la compilation. Une langue de plus : `culture.rs` et un dossier.

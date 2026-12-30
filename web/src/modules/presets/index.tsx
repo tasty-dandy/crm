@@ -37,7 +37,7 @@ const look: ObjectLook = {
 
 /** Values to start with, that the profiles give to people. */
 export const presets: ScreenModule = {
-  // Under « Objets ».
+  // Under « Modules ».
   menu: () => [],
   routes: [
     { path: "objets/presets", element: shown(List) },

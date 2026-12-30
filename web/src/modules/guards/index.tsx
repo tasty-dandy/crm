@@ -29,7 +29,7 @@ const look: ObjectLook = {
 
 /** Conditions with a name, that the settings of all the blocks can use. */
 export const guards: ScreenModule = {
-  // Under « Objets ».
+  // Under « Modules ».
   menu: () => [],
   routes: [
     { path: "objets/guards", element: shown(List) },

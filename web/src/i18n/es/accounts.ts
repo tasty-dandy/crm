@@ -64,7 +64,7 @@ const accounts: Texts["accounts"] = {
   statusChanged: "ha cambiado el estado",
 
   industries: {
-    noneYet: "Ningún sector por ahora. Un administrador los crea en «Objetos».",
+    noneYet: "Ningún sector por ahora. Un administrador los crea en «Módulos».",
     deleted: "Sector eliminado",
   },
 };

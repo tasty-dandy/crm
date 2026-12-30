@@ -1,8 +1,8 @@
-/** The screen of the objects: their diagram, and the grid beside it. */
+/** The screen « Modules »: the objects of each, their diagram, and the grid beside it. */
 import { plural } from "../words.ts";
 
 export default {
-  title: "Objets",
+  title: "Modules",
   module: "Module",
   itsObjects: "Ses objets",
   /** Those that the tenant made. */
