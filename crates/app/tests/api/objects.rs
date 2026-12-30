@@ -9,34 +9,34 @@ use crate::common::{Client, app, client, db, inside};
 use crate::copies::{Company, count};
 use crate::modules::{MODULES, change, files, module, refusal, why};
 
-const DEALS: &str = "/records/sales/deal";
-const DEAL: &str = "m_sales:deal";
+pub const DEALS: &str = "/records/sales/deal";
+pub const DEAL: &str = "m_sales:deal";
 
-fn object(key: &str, one: &str, several: &str) -> Value {
+pub fn object(key: &str, one: &str, several: &str) -> Value {
     json!({ "key": key, "labels": { "fr": one }, "plurals": { "fr": several } })
 }
 
-fn deal() -> Value {
+pub fn deal() -> Value {
     object("deal", "Opportunité", "Opportunités")
 }
 
-async fn add(client: &Client, module: &str, object: Value) -> Value {
+pub async fn add(client: &Client, module: &str, object: Value) -> Value {
     let path = format!("{MODULES}/{module}/objects");
     client.ok("POST", &path, object).await
 }
 
-async fn schema_of(client: &Client, target: &str) -> String {
+pub async fn schema_of(client: &Client, target: &str) -> String {
     let path = format!("/schemas/tables/{target}");
     let schema = client.ok("PUT", &path, Value::Null).await;
     format!("/schemas/{}/fields", schema["id"].as_str().unwrap())
 }
 
-fn field(key: &str, label: &str, kind: &str) -> Value {
+pub fn field(key: &str, label: &str, kind: &str) -> Value {
     json!({ "key": key, "labels": { "fr": label }, "type": kind, "multiple": false })
 }
 
 /// Norelia, with a copy being changed that has a module with opportunities.
-async fn ready(db: &crm_kernel::Db) -> (Company, Value, Client) {
+pub async fn ready(db: &crm_kernel::Db) -> (Company, Value, Client) {
     let norelia = norelia(db).await;
     let copy = norelia.copy(norelia.input("Recette")).await;
     let recette = norelia.within(&copy);
@@ -47,11 +47,11 @@ async fn ready(db: &crm_kernel::Db) -> (Company, Value, Client) {
     (norelia, copy, recette)
 }
 
-async fn close(client: &Client) {
+pub async fn close(client: &Client) {
     client.ok("POST", CLOSE, json!({ "name": "Objets" })).await;
 }
 
-fn id(value: &Value) -> &str {
+pub fn id(value: &Value) -> &str {
     value["id"].as_str().unwrap()
 }
 

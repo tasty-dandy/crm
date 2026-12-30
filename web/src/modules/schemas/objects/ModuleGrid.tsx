@@ -28,8 +28,8 @@ import {
   renamed,
   translations,
 } from "./Grid.tsx";
-import { objectsOf } from "./Layout.tsx";
 import { EnvironmentsButton, READ_ONLY } from "./ListGrid.tsx";
+import { objectsOf } from "./model.ts";
 import { keyOf, namesToSend } from "./naming.ts";
 import { neededBy, wayBetween } from "./needs.ts";
 import { pathTo, pathToModule } from "./place.ts";
@@ -48,7 +48,7 @@ interface Props {
 }
 
 /** Why modules cannot be changed here, if they cannot, and what to do about it. */
-export function useModuleLock(): { why: ReactNode; action: ReactNode } | null {
+export function useModuleLock(elsewhere = t.modules.elsewhere): { why: ReactNode; action: ReactNode } | null {
   const { tenant, production, can } = useTenant();
   if (!can("schemas.create_modules")) {
     return {
@@ -62,7 +62,7 @@ export function useModuleLock(): { why: ReactNode; action: ReactNode } | null {
   }
   if (!production) {
     // Only administrators have this page.
-    return { why: t.modules.elsewhere, action: tenant.is_admin && <EnvironmentsButton /> };
+    return { why: elsewhere, action: tenant.is_admin && <EnvironmentsButton /> };
   }
   return tenant.settings_locked ? { why: t.modules.notOpen, action: <OpenBatch /> } : null;
 }

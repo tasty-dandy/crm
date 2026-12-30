@@ -1,8 +1,8 @@
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
+import type { OwnPage } from "../../../api/types/OwnPage.ts";
 import type { GuardRecord } from "../../../api/types/GuardRecord.ts";
 import type { ScreenLayout } from "../../../api/types/ScreenLayout.ts";
-import type { ScreenLayoutInput } from "../../../api/types/ScreenLayoutInput.ts";
 import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import type { WidgetData } from "../../../api/types/WidgetData.ts";
 import type { WidgetDetail } from "../../../api/types/WidgetDetail.ts";
@@ -193,6 +193,15 @@ export function useExamples(object: string | null, asked: { search?: string; id?
   });
 }
 
+/** The pages that the tenant made: those that this person can open, or arrange. */
+export function useOwnPages() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "pages"],
+    queryFn: () => api<OwnPage[]>("GET", "/widgets/pages"),
+  });
+}
+
 /** Changes a screen or a widget, after which all of them are read again. */
 export function useWidgetChange<Input, Output = unknown>(
   change: (api: ReturnType<typeof useTenant>["api"], input: Input) => Promise<Output>,
@@ -206,9 +215,9 @@ export function useWidgetChange<Input, Output = unknown>(
       onSaved?.();
       // Nobody should see the former page, even for a moment.
       queryClient.removeQueries({ queryKey: [tenant.id, WIDGETS], type: "inactive" });
-      // The guards tell what uses them.
+      // The guards tell what uses them, and the roles which pages they open.
       return Promise.all(
-        [WIDGETS, "guards"].map((name) =>
+        [WIDGETS, "guards", "pages", "roles"].map((name) =>
           queryClient.invalidateQueries({ queryKey: [tenant.id, name] }),
         ),
       );
@@ -219,6 +228,3 @@ export function useWidgetChange<Input, Output = unknown>(
 
 export const layoutPath = (screen: string) =>
   `/widgets/screens/${encodeURIComponent(screen)}/layout`;
-
-export const useSaveScreen = (screen: string, on: { onSaved: () => void; onDone: () => void }) =>
-  useWidgetChange((api, input: ScreenLayoutInput) => api("PUT", layoutPath(screen), input), on);

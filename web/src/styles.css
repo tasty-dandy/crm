@@ -1438,6 +1438,10 @@ dialog::backdrop {
     order: 1;
     flex: 1 1 100%;
     flex-direction: row;
+    min-width: 0;
+    /* The outline of the focus stays whole. */
+    padding: 5px;
+    overflow-x: auto;
   }
   .menu a {
     flex: 1;
@@ -1445,6 +1449,7 @@ dialog::backdrop {
     gap: 4px;
     padding: 6px 4px;
     font-size: 13px;
+    text-align: center;
   }
   .shell > nav > .person,
   .shell > nav > .language {

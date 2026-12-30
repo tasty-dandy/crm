@@ -23,6 +23,8 @@ use crate::{check, data, layout, offer, store};
 #[ts(export, rename = "ScreenPage")]
 pub struct Page {
     sections: Vec<SectionView>,
+    /// Something is placed there, even if this person sees none of it.
+    placed: bool,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -68,8 +70,16 @@ struct WidgetView {
     tabs: BTreeMap<String, String>,
 }
 
+/// What the person needs to open a screen.
+fn to_open(catalogue: &Catalogue, screen: &ScreenType) -> Permission {
+    match screen.page {
+        Some(page) => page.read,
+        None => permission(catalogue, screen.screen.object),
+    }
+}
+
 /// What the person needs to see a type of record, when there is one.
-pub fn permission(catalogue: &Catalogue, central: Option<&str>) -> Permission {
+fn permission(catalogue: &Catalogue, central: Option<&str>) -> Permission {
     let record = central.map(|object| catalogue.record(object));
     match record {
         Some(Ok(record)) => crm_guards::read(record),
@@ -87,9 +97,10 @@ pub async fn of(
     past: bool,
 ) -> Result<Page> {
     let catalogue = Catalogue::load(tx).await?;
-    ctx.require(permission(&catalogue, screen.screen.object))?;
+    ctx.require(to_open(&catalogue, screen))?;
     let layout = layout::get(tx, screen).await?;
     let left_out = layout::left_out(screen, &layout);
+    let placed = !layout::placed(&layout.sections).is_empty() || !screen.supplied.is_empty();
     let mut sections = layout.sections;
     if !left_out.is_empty() {
         sections.push(Section {
@@ -112,10 +123,10 @@ pub async fn of(
         hidden: HashSet::new(),
         tabs: HashSet::new(),
     };
-    let placed = layout::placed(&sections).into_iter();
-    let placed: Vec<_> = placed.filter(|placed| shown.is_meant(placed)).collect();
+    let meant = layout::placed(&sections).into_iter();
+    let meant: Vec<_> = meant.filter(|placed| shown.is_meant(placed)).collect();
     let mut asked = Vec::new();
-    for one in placed {
+    for one in meant {
         // One that means nothing any more says so by itself.
         let widget = &widgets[&one.widget];
         let Ok(path) = check::path(&catalogue, components, screen.screen.object, one, widget)
@@ -163,7 +174,7 @@ pub async fn of(
     }
     let mut sections = shown.sections(sections);
     shown.link_tabs(&mut sections);
-    Ok(Page { sections })
+    Ok(Page { sections, placed })
 }
 
 /// The guards of the layout that the record of the screen meets. Fails if the
@@ -338,7 +349,7 @@ pub async fn data(
     record: Option<Uuid>,
 ) -> Result<data::Data> {
     let catalogue = Catalogue::load(tx).await?;
-    ctx.require(permission(&catalogue, screen.screen.object))?;
+    ctx.require(to_open(&catalogue, screen))?;
     let sections = layout::get(tx, screen).await?.sections;
     let placed = layout::placed(&sections).into_iter();
     let placed = placed.into_iter().find(|placed| placed.key == key);

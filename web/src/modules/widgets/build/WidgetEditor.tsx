@@ -168,6 +168,9 @@ function Editing({
   const uses = widget?.used_by ?? [];
   const changed = !same(settings, first);
   const unsaved = useUnsavedChanges(changed);
+  /** Where it goes back to: a page of a module, or that of a record. */
+  const { module = null } = data.screens.find((one) => one.key === trip?.screen) ?? {};
+  const returning = module === null ? t.building : t.pages;
   const key =
     widget?.key ??
     keyOf(
@@ -426,10 +429,10 @@ function Editing({
                   <Button type="submit" primary busy={save.isPending}>
                     {widget
                       ? trip
-                        ? t.building.saveAndReturn
+                        ? returning.saveAndReturn
                         : t.common.save
                       : trip
-                        ? t.building.createAndReturn
+                        ? returning.createAndReturn
                         : t.building.submit}
                   </Button>
                   {(trip || !widget) && (

@@ -3,13 +3,15 @@ import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
 import type { Language } from "../../../api/types/Language.ts";
 import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
 import { languagesOf } from "../../../core/languages.ts";
-import { culture } from "../../../i18n/index.ts";
+import { culture, t } from "../../../i18n/index.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { type Node, rootOf, type Way } from "../tree/paths.ts";
 import type { Draft } from "./draft.ts";
 import type { Arrangement } from "./queries.ts";
 import type { Container, Direction } from "./sections.ts";
+import { blockOf } from "../blocks.ts";
 import type { Shown } from "../queries.ts";
+import type { PageEditor } from "./pageDraft.ts";
 
 /** What the grid is about: an element, the widgets that can be added, or a path. */
 export type Panel =
@@ -48,6 +50,8 @@ export interface Editor {
   toNewWidget: (container: string, name: string) => void;
   /** The same for the settings of a widget. */
   toWidget: (id: string) => void;
+  /** What is set about a page that the tenant made. */
+  page: PageEditor | null;
   /** Where a guard made on the way leads back. */
   back: string;
   /** What is wrong with the element that is shown, by path on the server. */
@@ -61,13 +65,34 @@ export const ownLanguage = (tenant: TenantAccess) => languagesOf(tenant)[0];
 
 export const byName = (a: string, b: string) => a.localeCompare(b, culture);
 
+/**
+ * Whether a screen can show the records of a type. A page that the tenant made only shows those of
+ * its module, and of the ones that this module needs.
+ */
+export function inReach(
+  { screen, modules, structure }: Pick<Arrangement, "screen" | "modules" | "structure">,
+  object: string,
+): boolean {
+  if (screen.module === null) return true;
+  const needs = modules.find(({ key }) => key === screen.module)?.needs ?? [];
+  return [screen.module, ...needs].includes(blockOf(structure, object) ?? "");
+}
+
+/** The words about a screen: a page that the tenant made shows no record. */
+export const textsOf = ({ screen }: Pick<Arrangement, "screen">) =>
+  screen.module === null ? t.arrange : { ...t.arrange, ...t.pages.arrange };
+
 /** Where paths start: the record of the screen, or every type of record. */
-export function rootsOf({ screen, objects }: Pick<Arrangement, "screen" | "objects">): Node[] {
+export function rootsOf(
+  data: Pick<Arrangement, "screen" | "objects" | "modules" | "structure">,
+): Node[] {
+  const { screen, objects } = data;
   if (screen.object !== null) {
     const root = rootOf(objects, screen.object, false);
     return root ? [root] : [];
   }
   return objects
+    .filter(({ object }) => inReach(data, object))
     .flatMap(({ object }) => rootOf(objects, object, true) ?? [])
     .toSorted((a, b) => byName(a.label, b.label));
 }
