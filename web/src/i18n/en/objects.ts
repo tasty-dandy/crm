@@ -14,6 +14,13 @@ const objects: Texts["objects"] = {
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
   zoom: (percent) => `${percent}, back to normal size`,
+  fit: "Show everything",
+  focus: "Center on the selection",
+  gridWidth: "Width of the grid",
+  hideGrid: "Hide the grid",
+  showGrid: "Show the grid",
+  hideChoices: "Hide the list of objects",
+  showChoices: "Show the list of objects",
   choose: "Choose",
 
   table: "Table",

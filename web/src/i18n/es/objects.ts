@@ -14,6 +14,13 @@ const objects: Texts["objects"] = {
   zoomIn: "Ampliar",
   zoomOut: "Reducir",
   zoom: (percent) => `${percent}, volver al tamaño normal`,
+  fit: "Ver todo",
+  focus: "Centrar en la selección",
+  gridWidth: "Ancho de la cuadrícula",
+  hideGrid: "Ocultar la cuadrícula",
+  showGrid: "Mostrar la cuadrícula",
+  hideChoices: "Ocultar la lista de objetos",
+  showChoices: "Mostrar la lista de objetos",
   choose: "Elegir",
 
   table: "Tabla",
