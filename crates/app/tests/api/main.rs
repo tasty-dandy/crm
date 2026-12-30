@@ -23,6 +23,7 @@ mod history;
 mod industries;
 mod inner_tables;
 mod journal;
+mod layouts;
 mod lists;
 mod oidc;
 mod schemas;

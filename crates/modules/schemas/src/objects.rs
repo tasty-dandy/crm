@@ -6,6 +6,7 @@ use crm_kernel::events::names::{
 };
 use crm_kernel::events::{Column, EventType, ListKey, ObjectType, Part};
 
+use crate::layouts::LAYOUTS;
 use crate::lists::{LISTS, OWN_FIELDS, VALUES, ValueEvents};
 
 crm_kernel::declare_events! { EVENTS:
@@ -38,7 +39,48 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 3] = [SCHEMA, LIST, VALUE];
+pub static OBJECTS: [ObjectType; 4] = [SCHEMA, LIST, VALUE, LAYOUT];
+
+crm_kernel::declare_events! { LAYOUT_EVENTS:
+    LAYOUT_CHANGED = "layout.changed", UPDATED;
+    LAYOUT_RESET = "layout.reset", Names::new("Remise en ordre", "Put back in order", "Reordenación", "Zurückgesetzt", "Ripristino");
+}
+
+const LAYOUT: ObjectType = ObjectType {
+    name: "layout",
+    names: Names::new(
+        "Disposition d'un diagramme",
+        "Layout of a diagram",
+        "Disposición de un diagrama",
+        "Anordnung eines Diagramms",
+        "Disposizione di un diagramma",
+    ),
+    table: LAYOUTS,
+    list: None,
+    id: "id",
+    title: &["object"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "object",
+            names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
+        },
+        Column {
+            key: "places",
+            names: Names::new(
+                "Tables déplacées",
+                "Tables moved",
+                "Tablas movidas",
+                "Verschobene Tabellen",
+                "Tabelle spostate",
+            ),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: LAYOUT_EVENTS,
+};
 
 const LIST: ObjectType = ObjectType {
     name: "list",

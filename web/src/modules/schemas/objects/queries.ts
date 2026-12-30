@@ -1,5 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
+import type { TablePlace } from "../../../api/types/TablePlace.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import { useAction } from "../../../api/useAction.ts";
 import { useTenant } from "../../../core/tenant.ts";
@@ -60,5 +61,50 @@ export function useValueChange<Input, Output>(
     onSuccess: refresh,
     onDone,
     onError: () => void refresh(),
+  });
+}
+
+type Places = Record<string, TablePlace>;
+
+const layoutsKey = (tenant: string) => [tenant, "layouts"];
+
+/** Where the tables of each diagram were moved to, by name of the object. */
+export function useLayouts() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: layoutsKey(tenant.id),
+    queryFn: () => api<Record<string, Places>>("GET", "/schemas/layouts"),
+  });
+}
+
+/**
+ * Moves tables in the diagram of an object, for everyone. `null` puts all of them back. Shown
+ * at once: whoever moves one can take another without waiting.
+ */
+export function useArrange(object: string) {
+  const { tenant, api } = useTenant();
+  const queryClient = useQueryClient();
+  const queryKey = layoutsKey(tenant.id);
+  return useMutation({
+    mutationKey: queryKey,
+    // One after the other: the last place of a table is the right one.
+    scope: { id: queryKey.join(" ") },
+    mutationFn: (places: Places | null) =>
+      places
+        ? api<void>("PUT", `/schemas/layouts/${object}`, places)
+        : api<void>("DELETE", `/schemas/layouts/${object}`),
+    onMutate: async (places) => {
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<Record<string, Places>>(queryKey, (layouts = {}) => ({
+        ...layouts,
+        [object]: places ? { ...layouts[object], ...places } : {},
+      }));
+    },
+    // What someone else moved meanwhile, or what was refused. Not under the hand of whoever goes on.
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: queryKey }) === 1) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
   });
 }

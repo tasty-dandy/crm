@@ -12,6 +12,7 @@
 //! and those they make for their properties: see [`ValueList`].
 
 mod definition;
+mod layouts;
 mod lists;
 mod model;
 mod objects;
@@ -43,12 +44,13 @@ pub struct Schemas {
     pub tables: &'static [Table],
 }
 
-const SETTINGS: [SettingsTable; 4] = [
+const SETTINGS: [SettingsTable; 5] = [
     SettingsTable::new("schemas.schemas"),
     // The others come with the modules.
     SettingsTable::new(lists::LISTS).only_rows("module IS NULL"),
     SettingsTable::new("schemas.fields"),
     SettingsTable::of_lists(VALUES),
+    SettingsTable::new(layouts::LAYOUTS),
 ];
 
 impl Module for Schemas {
@@ -77,6 +79,10 @@ impl Module for Schemas {
             Migration {
                 version: 5,
                 sql: include_str!("../migrations/0005_lists_of_values.sql"),
+            },
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_layouts.sql"),
             },
         ]
     }

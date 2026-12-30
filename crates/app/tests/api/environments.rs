@@ -248,17 +248,18 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     let kept = files(&git, "norelia", "v1").await;
     let paths: Vec<_> = kept.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(
-        paths[..6],
+        paths[..7],
         [
             "crm.json",
             "settings/kernel.roles.json",
             "settings/kernel.settings.json",
             "settings/schemas.fields.json",
+            "settings/schemas.layouts.json",
             "settings/schemas.list_values.json",
             "settings/schemas.lists.json",
         ]
     );
-    assert_eq!(paths.len(), 8);
+    assert_eq!(paths.len(), 9);
     let all = kept
         .iter()
         .map(|(_, text)| text.as_str())
@@ -295,7 +296,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     let url = git.repository("copy").await;
     copy.ok("PUT", REPOSITORY, input(&url)).await;
     let copied = files(&git, "copy", "v1").await;
-    assert_eq!(copied[..6], kept[..6]);
+    assert_eq!(copied[..7], kept[..7]);
     let id = copy.create("Forges", None).await;
     // The columns of the properties are there.
     let change = json!({ "version": 1, "account": {

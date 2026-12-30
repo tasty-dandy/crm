@@ -11,7 +11,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
-use crate::{Table, WRITE, lists, store};
+use crate::{Table, WRITE, layouts, lists, store};
 
 type Tables = Extension<&'static [Table]>;
 
@@ -22,6 +22,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .route("/tables/{target}/counts", get(counts))
         .route("/used", get(used_fields))
         .nest("/lists", lists::own_routes())
+        .nest("/layouts", layouts::routes())
         .route("/{id}", get(detail).put(rename))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))

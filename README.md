@@ -333,6 +333,8 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `PUT /api/schemas/lists/{liste}` | Renommer ou traduire une liste créée par l'entreprise : `labels`. Demande le droit sur les propriétés, comme la supprimer |
 | `DELETE /api/schemas/lists/{liste}` | La supprimer avec ses valeurs. Refusé (`list_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
 | `/api/schemas/lists/{liste}/values` | Les valeurs d'une liste créée par l'entreprise, avec les mêmes appels que `/api/accounts/industries`. Les changer demande le droit sur les propriétés |
+| `GET /api/schemas/layouts` | Où les tables des diagrammes ont été déplacées, par objet. La même place pour toute l'entreprise. Ouvert à chaque membre |
+| `PUT /api/schemas/layouts/{objet}` | Déplacer des tables : `{ "accounts.accounts": { "x": 40, "y": 0 } }`. Celles qui ne sont pas données ne bougent pas. Demande le droit sur les propriétés, comme tout remettre en place avec `DELETE` |
 
 Types : `text`, `number`, `boolean`, `date`, `list` (une valeur d'une liste : `list` est la clé d'une liste existante, comme `accounts.industries` ; `new_list`, comme `{ "key": "sources", "labels": { "fr": "Origines" }, "tree": false }`, en crée une avec la propriété ; sans `key`, sa clé vient de son nom) et `object` (un groupe de champs, décrit par un autre schéma, créé avec la propriété si `nested_schema_id` est absent). Avec `multiple`, la valeur est une liste.
 

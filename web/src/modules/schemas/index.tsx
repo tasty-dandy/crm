@@ -36,6 +36,13 @@ export const schemas: ScreenModule = {
         field === "type" ? t.schemas.types[value as FieldType] : undefined,
     },
     list: { icon: "tree", color: "orange", path: () => "objets" },
+    layout: {
+      icon: "tree",
+      color: "orange",
+      path: () => "objets",
+      value: (field, value) =>
+        field === "places" ? t.objects.tables(Object.keys(value as object).length) : undefined,
+    },
     list_value: { icon: "tree", color: "orange", path: () => "objets" },
   },
   routes: [
