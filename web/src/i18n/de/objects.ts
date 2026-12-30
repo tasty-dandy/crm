@@ -19,6 +19,8 @@ const objects: Texts["objects"] = {
   tidy: "Tabellen zurücksetzen",
   tidyHelp: (tenant) => `Die Tabellen kehren an ihren ursprünglichen Platz zurück, für alle Mitglieder von ${tenant}.`,
   tidyConfirm: "Zurücksetzen",
+  unkept: "Diese Positionen werden nicht gespeichert.",
+  unkeptTouch: "Auf einem Touchscreen gelten sie nur für diesen Besuch.",
   tables: (count) => plural(count, "Tabelle", "Tabellen"),
   gridWidth: "Breite der Eigenschaften",
   hideGrid: "Eigenschaften ausblenden",

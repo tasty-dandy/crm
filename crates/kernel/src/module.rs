@@ -68,6 +68,13 @@ pub trait Module: Send + Sync {
         &[]
     }
 
+    /// Its tables that are written whatever is locked, by their full names: they
+    /// only tell how something is shown, and nobody's work depends on them.
+    /// They are neither settings nor records.
+    fn unlocked(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Gives the settings of a version, kept as they were then, the form that
     /// its migrations have given to those of the tenants since. Does nothing to
     /// those that have it already.
@@ -178,7 +185,7 @@ pub enum RegistryError {
     UntrackedTable { module: &'static str, table: String },
     #[error(
         "table {module}.{table} can be written while locked: \
-         call kernel.guard_settings, or kernel.guard_records"
+         call kernel.guard_settings or kernel.guard_records, or tell it in unlocked()"
     )]
     UnguardedTable { module: &'static str, table: String },
     #[error(

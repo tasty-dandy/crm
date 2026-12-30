@@ -19,6 +19,8 @@ const objects: Texts["objects"] = {
   tidy: "Volver a colocar las tablas",
   tidyHelp: (tenant) => `Las tablas vuelven a su lugar inicial, para todos los miembros de ${tenant}.`,
   tidyConfirm: "Volver a colocar",
+  unkept: "Estas posiciones no se guardarán.",
+  unkeptTouch: "En una pantalla táctil, solo duran esta visita.",
   tables: (count) => plural(count, "tabla", "tablas"),
   gridWidth: "Ancho de la cuadrícula",
   hideGrid: "Ocultar la cuadrícula",

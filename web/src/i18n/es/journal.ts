@@ -43,6 +43,12 @@ const journal: Texts["journal"] = {
   never: "Ninguno",
   noMatch: "Ningún objeto ni evento tiene este nombre.",
   gives: (fields) => `Cada evento da: ${fields}.`,
+  content: "Lo que contiene el evento",
+  contentKey: "Nombre en los datos",
+  contents: { id: "Identificador del evento", name: "Nombre del evento", object_id: "Identificador del objeto", occurred_at: "Fecha", actor: "Autor", changed: "Campos modificados", related: "Objetos relacionados" },
+  example: "Último ejemplo",
+  noExample: "Este evento nunca ha ocurrido: no hay ejemplo que mostrar.",
+  inJournal: "Ver en el registro",
   ownProperties: "propiedades personalizadas",
   hidden: "modificado",
 };

@@ -1341,12 +1341,24 @@ dd.plain {
   margin-bottom: 8px;
 }
 .possible li {
+  border-top: 1px solid var(--line);
+}
+.possible-event {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) 130px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) 130px auto;
   align-items: center;
   gap: 4px 16px;
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
+  padding: 8px 12px;
+  margin-inline: -12px;
+  border-radius: 14px;
+}
+.event-content {
+  max-height: 420px;
+  overflow: auto;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--page);
+  font-size: 13px;
 }
 code {
   overflow-wrap: anywhere;
@@ -1513,8 +1525,14 @@ dialog::backdrop {
   .events .event-details {
     padding-left: 0;
   }
-  .possible li {
-    grid-template-columns: minmax(0, 1fr);
+  .possible-event {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .possible-event > :not(.opener) {
+    grid-column: 1;
+  }
+  .possible-event > .opener {
+    grid-area: 1 / 2 / span 3;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -117,12 +117,14 @@ interface Props {
 }
 
 function ObjectPage({ object, structure, schemas, lists, norms, used, layouts }: Props) {
-  const { tenant, path } = useTenant();
+  const { tenant, path, can } = useTenant();
   const navigate = useNavigate();
   const grid = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
   const arrange = useArrange(object);
   const [tidying, setTidying] = useState(false);
-  const locked = Boolean(useFieldLock());
+  /** The object whose tables were moved for nobody else. */
+  const [unkept, setUnkept] = useState<string>();
+  const lock = useFieldLock();
   const { "*": rest = "" } = useParams();
   const { state, pathname, key } = useLocation();
   // What was opened last from the list, even once something else is chosen in the diagram.
@@ -170,7 +172,10 @@ function ObjectPage({ object, structure, schemas, lists, norms, used, layouts }:
   // Alone, a list has nothing to be arranged with. On a touch screen, a finger that only goes
   // through the diagram often takes a table: nothing is changed for everyone.
   const kept = scope === whole;
-  const shared = kept && !locked && matchMedia("(pointer: fine)").matches;
+  const touch = !matchMedia("(pointer: fine)").matches;
+  // Whatever the settings: a lock holds what the work depends on, not how it is drawn.
+  const allowed = can("schemas.write");
+  const shared = kept && allowed && !touch;
 
   function exists(place: Place): boolean {
     switch (place.kind) {
@@ -195,13 +200,21 @@ function ObjectPage({ object, structure, schemas, lists, norms, used, layouts }:
         />
         <div className="objects-diagram">
           <ErrorNote error={arrange.error} />
+          {unkept === object && kept && !shared && (
+            <output className="banner warm">
+              <span>
+                <strong>{t.objects.unkept}</strong> {allowed ? t.objects.unkeptTouch : lock}
+              </span>
+            </output>
+          )}
           <Diagram
             {...diagram}
             selected={selectionOf(scope, place)}
             onSelect={open}
             opening={opening}
             {...(kept && layouts[object] && { places: layouts[object] })}
-            {...(shared && { onMove: arrange.mutate, onTidy: () => setTidying(true) })}
+            onMove={shared ? arrange.mutate : () => setUnkept(object)}
+            {...(shared && { onTidy: () => setTidying(true) })}
             legend={<Legend />}
             texts={texts}
             locale={culture}

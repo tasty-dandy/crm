@@ -32,6 +32,7 @@ pub(crate) fn routes(catalogue: Catalogue, listeners: Vec<Arc<dyn Listener>>) ->
         .route("/events/authors", get(journal::authors))
         .route("/events/counts", get(journal::counts))
         .route("/events/catalogue", get(list))
+        .route("/events/catalogue/{event}", get(journal::example))
         .route("/events/failures", get(failures))
         .route("/events/failures/{id}/retry", post(retry))
         .layer(Extension(Arc::new(Known {

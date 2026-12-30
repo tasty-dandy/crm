@@ -112,7 +112,8 @@ test("arranging the tables of the diagram", async ({ page, company }) => {
   let before = await places();
   // On a field: a table is dragged from anywhere. Too close to an edge, the diagram would move.
   const at = (index: number) => ({ x: before[index]!.x + 20, y: before[index]!.y + 60 });
-  await drag(at(2), 60, 40);
+  // Goes to the nearest anchor: there is one every 20 pixels.
+  await drag(at(2), 53, 46);
   expect(await moves(before)).toEqual([[0, 0], [0, 0], [60, 40]]);
   expect(page.url()).toBe(url);
 
@@ -123,26 +124,26 @@ test("arranging the tables of the diagram", async ({ page, company }) => {
   await expect(chosen).toHaveCount(2);
   await expect(page).toHaveURL(/addresses$/);
   before = await places();
-  await drag(at(1), 30, 20);
-  expect(await moves(before)).toEqual([[0, 0], [30, 20], [30, 20]]);
+  await drag(at(1), 40, 20);
+  expect(await moves(before)).toEqual([[0, 0], [40, 20], [40, 20]]);
   await title(NAMES[1]!).click({ modifiers: ["Shift"] });
   await expect(chosen).toHaveCount(1);
 
   // The lasso takes what it touches, and opens none of the links.
   before = await places();
   const corner = { x: before[0]!.x - 12, y: before[0]!.y + 100 };
-  await drag(corner, 40, before[1]!.y + 20 - corner.y);
+  await drag(corner, 60, before[1]!.y + 20 - corner.y);
   await expect(chosen).toHaveCount(2);
   await expect(page).toHaveURL(/addresses$/);
-  await drag(at(0), 25, 15);
-  expect(await moves(before)).toEqual([[25, 15], [25, 15], [0, 0]]);
+  await drag(at(0), 20, 20);
+  expect(await moves(before)).toEqual([[20, 20], [20, 20], [0, 0]]);
 
   // A click comes back to a single one.
   await title(NAMES[0]!).click();
   await expect(chosen).toHaveCount(1);
   before = await places();
-  await drag(at(0), -25, 0);
-  expect(await moves(before)).toEqual([[-25, 0], [0, 0], [0, 0]]);
+  await drag(at(0), -20, 0);
+  expect(await moves(before)).toEqual([[-20, 0], [0, 0], [0, 0]]);
 
   // The links are still tied, and the one chosen shows both of its ends.
   await expect(diagram.locator(".react-flow__edge")).toHaveCount(4);
@@ -204,12 +205,16 @@ test("the place of the tables is the same for everyone", async ({ page, company,
   await other.mouse.move(place.x + 20, place.y + 60);
   await other.mouse.down();
   await other.mouse.move(place.x + 25, place.y + 60);
-  await other.mouse.move(place.x + 75, place.y + 60, { steps: 5 });
+  await other.mouse.move(place.x + 85, place.y + 60, { steps: 5 });
   await other.mouse.up();
-  expect(await between(other)).toEqual([x + 130, y + 40]);
+  expect(await between(other)).toEqual([x + 140, y + 40]);
   await other.getByRole("button", { name: "Remettre les tables en place" }).click();
   await expect.poll(() => between(other)).toEqual([x + 80, y + 40]);
   expect(asked).toEqual([]);
+  // Told, not to look for them later.
+  await expect(other.locator(".objects-diagram").getByRole("status")).toContainText(
+    "ne seront pas gardées. Lecture seule",
+  );
 
   // Back in their place, once confirmed.
   await tidy.click();
@@ -355,4 +360,20 @@ test("settings locked: nothing changes, and where they do is told", async ({ pag
   await expect(
     page.locator(".pg").getByRole("link", { name: "Voir les environnements" }),
   ).toHaveAttribute("href", `/${company.slug}/reglages/environnements`);
+
+  // A table still moves, for everyone: only the drawing changes.
+  const note = page.locator(".objects-diagram").getByRole("status");
+  await expect(note).toHaveCount(0);
+  const table = page.getByRole("button", { name: "Contacts, Objet", exact: true });
+  const { x, y } = (await table.boundingBox())!;
+  const saved = page.waitForResponse((response) => response.url().includes("/layouts/account"));
+  await page.mouse.move(x + 20, y + 15);
+  await page.mouse.down();
+  await page.mouse.move(x + 25, y + 15);
+  await page.mouse.move(x + 65, y + 15, { steps: 5 });
+  await page.mouse.up();
+  expect((await saved).status()).toBe(204);
+  await expect(note).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Remettre les tables en place" })).toBeEnabled();
 });

@@ -4,8 +4,10 @@ import type { DiagramLink, DiagramTable } from "./types.ts";
 export const WIDTH = 190;
 const TITLE = 34;
 const ROW = 26;
+/** Between two anchors: the top left corner of every table is on one. */
+export const GRID = 20;
 /** Room for what is written at the ends of the links. */
-const BETWEEN_COLUMNS = 88;
+const BETWEEN_COLUMNS = 90;
 const BETWEEN_TABLES = 52;
 
 export interface Point {
@@ -16,6 +18,11 @@ export interface Point {
 export interface Box extends Point {
   height: number;
 }
+export const anchored = ({ x, y }: Point): Point => ({
+  x: Math.round(x / GRID) * GRID,
+  y: Math.round(y / GRID) * GRID,
+});
+
 export type Side = "left" | "right" | "top" | "bottom";
 
 export const heightOf = ({ fields }: DiagramTable) => TITLE + fields.length * ROW + 2;
@@ -27,7 +34,7 @@ export function positionsOf(tables: DiagramTable[]): Map<string, Point> {
     tables.map((table) => {
       const { column } = table;
       const position = { x: column === "left" ? 0 : WIDTH + BETWEEN_COLUMNS, y: next[column] };
-      next[column] += heightOf(table) + BETWEEN_TABLES;
+      next[column] += Math.ceil((heightOf(table) + BETWEEN_TABLES) / GRID) * GRID;
       return [table.key, position];
     }),
   );
