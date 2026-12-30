@@ -43,6 +43,8 @@ struct ListQuery {
     assigned_user_id: Option<Uuid>,
     /// Only those with a value that does not respect what this property asks.
     off_rule: Option<Uuid>,
+    /// Key of a guard that they meet.
+    guard: Option<String>,
     /// `true` lists archived contacts instead of active ones.
     #[serde(default)]
     archived: bool,
@@ -90,12 +92,13 @@ async fn list(
         account_id: query.account_id,
         assigned_user_id: query.assigned_user_id,
         off_rule: query.off_rule,
+        guard: query.guard,
         archived: query.archived,
         limit,
         offset: query.offset,
     };
     let mut tx = db.begin(&ctx, READ).await?;
-    let (contacts, total) = store::list(&mut tx, &filter).await?;
+    let (contacts, total) = store::list(&mut tx, &ctx, &filter).await?;
     let ids: Vec<Uuid> = contacts.iter().map(|contact| contact.id).collect();
     let mut emails = EMAILS.of(&mut tx, &ids).await?;
     let mut phones = PHONES.of(&mut tx, &ids).await?;

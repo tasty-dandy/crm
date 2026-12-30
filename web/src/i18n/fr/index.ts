@@ -5,6 +5,7 @@ import core from "./core.tsx";
 import customers from "./customers.ts";
 import environments from "./environments.ts";
 import { failures, permissions, reasons } from "./errors.ts";
+import guards from "./guards.ts";
 import journal from "./journal.ts";
 import members from "./members.ts";
 import norms from "./norms.ts";
@@ -15,4 +16,4 @@ import roles from "./roles.ts";
 import schemas from "./schemas.ts";
 import servers from "./servers.ts";
 
-export default { accounts, common, contacts, core, customers, environments, failures, journal, members, norms, objects, permissions, providers, reasons, records, roles, schemas, servers };
+export default { accounts, common, contacts, core, customers, environments, failures, guards, journal, members, norms, objects, permissions, providers, reasons, records, roles, schemas, servers };

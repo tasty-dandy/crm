@@ -23,6 +23,7 @@ export const accounts: ScreenModule = {
       icon: ACCOUNTS.icon,
       color: ACCOUNTS.color,
       path: (id) => `${ACCOUNTS.path}/${id}`,
+      list: ACCOUNTS.path,
       value: (field, value) =>
         field === "status" ? t.accounts.statuses[value as Status] : undefined,
     },

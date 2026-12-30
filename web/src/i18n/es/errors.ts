@@ -243,4 +243,25 @@ export const reasons: ReasonTexts = {
 
   already_linked: "Este contacto ya está vinculado a esta cuenta.",
   already_there: "Este contacto ya lo tiene.",
+
+  setting_used: ({ used_by }) =>
+    `Hay ajustes que lo usan: ${used_by.map(({ labels }) => `«${named(labels)}»`).join(", ")}. Archívelo, o cámbielos antes.`,
+  guard_key_format: "Clave: minúsculas sin acentos, cifras o guiones bajos.",
+  guard_key_taken: ({ key }) => `La clave «${key}» ya está ocupada.`,
+  guard_exists: ({ name }) => `El guard «${name}» ya existe para este tipo de ficha.`,
+  unknown_guard: "Este guard no existe para este tipo de ficha.",
+  unknown_record_type: "Este tipo de ficha no existe.",
+  no_condition: "Añada al menos una condición.",
+  too_many_conditions: ({ max }) => `${number(max)} condiciones como máximo.`,
+  too_many_group_levels: ({ max }) => `${number(max)} niveles de grupos como máximo.`,
+  group_in_relation: "Las condiciones sobre un objeto relacionado forman un solo grupo.",
+  chained_relations: "Una condición solo sigue una relación.",
+  unknown_information: ({ key }) => `La información «${key}» no existe.`,
+  unknown_relation: ({ key }) => `La relación «${key}» no existe.`,
+  unsuited_comparison: "Esta comparación no va con esta información.",
+  value_needed: "Elija un valor.",
+  unsuited_value: "Valor por rellenar o corregir.",
+  unknown_list_value: ({ key }) => `El valor «${key}» no existe en esta lista.`,
+  no_other_record: "Este guard no compara con otra ficha.",
+  other_record_needed: "Este guard necesita otra ficha, que no existe aquí.",
 };

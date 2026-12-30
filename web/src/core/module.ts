@@ -19,6 +19,8 @@ export interface ScreenModule {
   successor?: Record<string, (count: number) => string>;
   /** How the journal shows its objects, by name of these objects on the server. */
   objects?: Record<string, ObjectLook>;
+  /** The same ones, for the screens that tell changes, when their values need names to be loaded. */
+  useObjects?: () => Record<string, ObjectLook>;
   /** What it adds to the records of other blocks, by name of these records. */
   sections?: Record<string, ComponentType<SectionProps>>;
 }
@@ -28,6 +30,8 @@ export interface ObjectLook {
   color: Color;
   /** Address of an object, or of the list it is in. */
   path?: (id: string) => string;
+  /** Address of the list of them, when it can only show those that meet a guard (`?guard=`). */
+  list?: string;
   /** Name of the object that a setting belongs to, from all its columns. */
   owner?: (owner: JsonValue) => string;
   /** A value of a field, when it is not shown as it is. */
@@ -52,6 +56,14 @@ export interface MenuItem {
 }
 
 export const Modules = createContext<ScreenModule[]>([]);
+
+/** The modules, to tell the values of any object. */
+export function useTellingModules(): ScreenModule[] {
+  // They never change while the program runs, so neither do the hooks.
+  return useContext(Modules).map((module) =>
+    module.useObjects ? { ...module, objects: module.useObjects() } : module,
+  );
+}
 
 /** What the other blocks add to a type of record, which knows none of them. */
 export function useSections(name: string): ComponentType<SectionProps>[] {

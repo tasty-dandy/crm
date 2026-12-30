@@ -17,11 +17,13 @@ mod migrate;
 mod module;
 mod outside;
 mod reason;
+pub mod records;
 mod secrets;
 mod standard;
 pub mod structure;
 pub mod text;
 mod upgrades;
+pub mod uses;
 
 pub use assignment::{Assignment, IN_CHARGE, check_in_charge};
 pub use auth::{Context, Permission};

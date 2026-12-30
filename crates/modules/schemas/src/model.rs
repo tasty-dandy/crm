@@ -76,6 +76,18 @@ pub struct Field {
     pub archived_at: Option<DateTime<Utc>>,
 }
 
+impl Field {
+    /// Where the values of a property of the records of this table are when there
+    /// can be several: one row for each, with its record in `parent_id` and the
+    /// value in `value`. `None` for a single value, a column of the records.
+    pub fn values_table(&self, records: &str) -> Option<String> {
+        let (module, _) = records.split_once('.')?;
+        let column = self.column_name.as_ref()?;
+        (self.multiple && self.field_type != FieldType::Object)
+            .then(|| format!("{module}.\"{column}\""))
+    }
+}
+
 #[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]

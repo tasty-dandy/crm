@@ -16,6 +16,7 @@ use axum::Router;
 use crm_accounts::COPIED;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
+use crm_kernel::records::Relation;
 use crm_kernel::structure::Structure;
 use crm_kernel::{
     Assignment, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
@@ -207,7 +208,7 @@ impl Module for Contacts {
     }
 
     fn dependencies(&self) -> &'static [&'static str] {
-        &["schemas", "accounts"]
+        &["schemas", "guards", "accounts"]
     }
 
     fn migrations(&self) -> &'static [Migration] {
@@ -249,6 +250,10 @@ impl Module for Contacts {
 
     fn structure(&self) -> Option<Structure> {
         Some(structure::STRUCTURE)
+    }
+
+    fn relations(&self) -> &'static [Relation] {
+        structure::RELATIONS
     }
 
     fn assignments(&self) -> &'static [Assignment] {

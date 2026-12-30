@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 crm-kernel.workspace = true
 crm-schemas.workspace = true
+crm-guards.workspace = true
 crm-accounts.workspace = true
 crm-contacts.workspace = true
 anyhow.workspace = true
@@ -33,6 +34,7 @@ base64.workspace = true
 chrono.workspace = true
 openidconnect.workspace = true
 rand.workspace = true
+serde.workspace = true
 tokio = { workspace = true, features = ["io-util", "process"] }
 tower.workspace = true
 

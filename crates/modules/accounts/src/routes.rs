@@ -38,6 +38,8 @@ struct ListQuery {
     industry: Option<String>,
     /// Only those with a value that does not respect what this property asks.
     off_rule: Option<Uuid>,
+    /// Key of a guard that they meet.
+    guard: Option<String>,
     /// `true` lists archived accounts instead of active ones.
     #[serde(default)]
     archived: bool,
@@ -72,12 +74,13 @@ async fn list(
         assigned_user_id: query.assigned_user_id,
         industry: query.industry,
         off_rule: query.off_rule,
+        guard: query.guard,
         archived: query.archived,
         limit,
         offset: query.offset,
     };
     let mut tx = db.begin(&ctx, READ).await?;
-    let (items, total) = store::list(&mut tx, &filter).await?;
+    let (items, total) = store::list(&mut tx, &ctx, &filter).await?;
     Ok(Json(Page { items, total }))
 }
 

@@ -1,4 +1,5 @@
 import {
+  type ComponentProps,
   type CSSProperties,
   type ReactNode,
   useCallback,
@@ -60,7 +61,7 @@ import { TableGrid } from "./TableGrid.tsx";
 import "./objects.css";
 
 /** Loads what every page here needs. */
-function useData() {
+export function useData() {
   const structure = useStructure();
   const schemas = useSchemas();
   const lists = useLists();
@@ -89,7 +90,16 @@ function useData() {
   };
 }
 
-const objectsOf = ({ tables }: Structure) => tables.filter(({ kind }) => kind === "object");
+export const objectsOf = ({ tables }: Structure) => tables.filter(({ kind }) => kind === "object");
+
+/** The width of what is beside the diagram: of the frame, and what changes it. */
+export function useGridWidth() {
+  const width = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
+  return {
+    style: { "--grid-width": `${width.width}px` } as CSSProperties,
+    edge: <Splitter label={t.objects.gridWidth} {...width} />,
+  };
+}
 
 /** The objects of the CRM, what they are made of, and what can be changed there. */
 export function ObjectsPage() {
@@ -119,7 +129,7 @@ interface Props {
 function ObjectPage({ object, structure, schemas, lists, norms, used, layouts }: Props) {
   const { tenant, path, can } = useTenant();
   const navigate = useNavigate();
-  const grid = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
+  const grid = useGridWidth();
   const arrange = useArrange(object);
   const [tidying, setTidying] = useState(false);
   /** The object whose tables were moved for nobody else. */
@@ -191,7 +201,7 @@ function ObjectPage({ object, structure, schemas, lists, norms, used, layouts }:
   }
   return (
     <CurrentObject value={context}>
-      <div className="objects" style={{ "--grid-width": `${grid.width}px` } as CSSProperties}>
+      <div className="objects" style={grid.style}>
         <Choices
           scope={whole}
           shown={tableOf(scope, shown)}
@@ -225,7 +235,7 @@ function ObjectPage({ object, structure, schemas, lists, norms, used, layouts }:
           place={place}
           norms={norms}
           used={used}
-          edge={<Splitter label={t.objects.gridWidth} {...grid} />}
+          edge={grid.edge}
         />
         {tidying && (
           <Dialog title={t.objects.tidy} onClose={() => setTidying(false)}>
@@ -262,14 +272,16 @@ const OPENING: Arrival = { opening: true };
 interface ChoicesProps {
   scope: Scope;
   /** The table in the grid. */
-  shown: StructureTable | undefined;
+  shown?: StructureTable | undefined;
   norms: Norm[];
   /** Key of the norm in the grid. */
-  norm: string | null;
+  norm?: string | null;
+  /** They are shown instead of an object. */
+  guards?: boolean;
 }
 
 /** What can be opened. */
-function Choices({ scope, shown, norms, norm }: ChoicesProps) {
+export function Choices({ scope, shown, norms, norm = null, guards = false }: ChoicesProps) {
   const { tenant, production, path } = useTenant();
   const navigate = useNavigate();
   const fold = useFold("crm.objects.choices");
@@ -301,12 +313,21 @@ function Choices({ scope, shown, norms, norm }: ChoicesProps) {
                   <Link
                     to={path(pathTo(object))}
                     state={OPENING}
-                    aria-current={!list && !norm && object === main.object ? "true" : undefined}
+                    aria-current={!guards && !list && !norm && object === main.object ? "true" : undefined}
                   >
                     {capital(ownName(one))}
                   </Link>
                 </li>
               ))}
+          </ul>
+        </nav>
+        <nav aria-label={t.guards.title} className="objects-lists">
+          <ul>
+            <li>
+              <Link to={path("objets/guards")} aria-current={guards ? "true" : undefined}>
+                {t.guards.title}
+              </Link>
+            </li>
           </ul>
         </nav>
         <Made
@@ -401,7 +422,6 @@ function Panel({ path, place, norms, used, edge }: PanelProps) {
   const panel = useRef<HTMLDivElement>(null);
   const inside = useRef(false);
   const shown = useRef(path);
-  const fold = useFold("crm.objects.gridHidden");
   // The button pressed is gone with the previous grid: the focus is not lost.
   const takeFocus = useCallback(() => {
     if (inside.current && document.activeElement === document.body) {
@@ -414,6 +434,30 @@ function Panel({ path, place, norms, used, edge }: PanelProps) {
     if (matchMedia("(max-width: 800px)").matches) panel.current?.scrollIntoView();
   }, [path]);
   return (
+    <SidePanel
+      edge={edge}
+      ref={panel}
+      onFocus={() => {
+        inside.current = true;
+      }}
+      onBlur={({ relatedTarget, currentTarget }) => {
+        if (relatedTarget && !currentTarget.contains(relatedTarget)) inside.current = false;
+      }}
+    >
+      {/* Nothing typed for something is kept for something else. */}
+      <Details key={path} place={place} norms={norms} used={used} onShown={takeFocus} />
+    </SidePanel>
+  );
+}
+
+/** What can be hidden, or made wider with its `edge`. */
+export function SidePanel({
+  edge,
+  children,
+  ...props
+}: Omit<ComponentProps<"div">, "id" | "hidden" | "className"> & { edge: ReactNode }) {
+  const fold = useFold("crm.objects.gridHidden");
+  return (
     <div className="objects-panel">
       <FoldButton
         {...fold}
@@ -422,23 +466,9 @@ function Panel({ path, place, norms, used, edge }: PanelProps) {
         hide={t.objects.hideGrid}
         show={t.objects.showGrid}
       />
-      {/* Only watches where the focus is. */}
-      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
-      <div
-        ref={panel}
-        id={GRID}
-        hidden={fold.folded}
-        className="objects-grid"
-        onFocus={() => {
-          inside.current = true;
-        }}
-        onBlur={({ relatedTarget, currentTarget }) => {
-          if (relatedTarget && !currentTarget.contains(relatedTarget)) inside.current = false;
-        }}
-      >
+      <div {...props} id={GRID} hidden={fold.folded} className="objects-grid">
         {edge}
-        {/* Nothing typed for something is kept for something else. */}
-        <Details key={path} place={place} norms={norms} used={used} onShown={takeFocus} />
+        {children}
       </div>
     </div>
   );

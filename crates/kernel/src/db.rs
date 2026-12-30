@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
+use crate::records::RecordType;
 use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, migrate};
 
 /// An unused connection is closed after this time.
@@ -56,6 +57,7 @@ struct Inner {
 /// What the installed modules put in the database of each tenant.
 pub(crate) struct Content {
     pub settings: Settings,
+    pub records: Arc<[RecordType]>,
     pub listeners: Vec<Arc<dyn Listener>>,
 }
 
@@ -258,6 +260,7 @@ impl Db {
             tenant_id: ctx.tenant_id,
             system: self.0.system.clone(),
             looks: self.0.looks.clone(),
+            db: self.clone(),
         };
         Ok((tx, owner))
     }
@@ -577,6 +580,7 @@ pub struct TenantTx {
     /// For the reference data that the kernel checks on behalf of modules.
     pub(crate) system: PgPool,
     looks: Arc<Looks>,
+    db: Db,
 }
 
 impl TenantTx {
@@ -586,6 +590,16 @@ impl TenantTx {
 
     pub fn tenant_id(&self) -> Uuid {
         self.tenant_id
+    }
+
+    /// Every type of record of the installed modules, for what works with any of
+    /// them.
+    pub fn records(&self) -> Arc<[RecordType]> {
+        self.db.0.content.records.clone()
+    }
+
+    pub(crate) fn settings(&self) -> Settings {
+        self.db.settings().clone()
     }
 
     pub async fn commit(self) -> Result<()> {

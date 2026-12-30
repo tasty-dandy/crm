@@ -1,8 +1,9 @@
 //! How the objects of this module are shown to those who add fields to them.
 
 use crm_kernel::culture::Names;
+use crm_kernel::records::{Relation, Way};
 use crm_kernel::structure::{
-    Block, FieldKind, ObjectTable, PartLook, PartTable, Shown, Structure, Values,
+    Block, Choice, FieldKind, ObjectTable, PartLook, PartTable, Shown, Structure, Values,
 };
 
 use crate::{ADDRESSES, READ, TABLE};
@@ -19,6 +20,53 @@ pub const BASE: Block = Block {
     ),
 };
 
+/// Those of [`crate::Status`].
+const STATUSES: &[Choice] = &[
+    Choice {
+        key: "prospect",
+        names: Names::new(
+            "Prospect",
+            "Prospect",
+            "Cliente potencial",
+            "Interessent",
+            "Potenziale cliente",
+        ),
+    },
+    Choice {
+        key: "customer",
+        names: Names::new("Client", "Customer", "Cliente", "Kunde", "Cliente"),
+    },
+    Choice {
+        key: "inactive",
+        names: Names::new("Inactif", "Inactive", "Inactivo", "Inaktiv", "Inattivo"),
+    },
+];
+
+pub const RELATIONS: &[Relation] = &[
+    Relation {
+        key: "parent",
+        from: "account",
+        to: "account",
+        names: Names::new("Groupe", "Group", "Grupo", "Konzern", "Gruppo"),
+        many: false,
+        way: Way::Column("parent_id"),
+    },
+    Relation {
+        key: "children",
+        from: "account",
+        to: "account",
+        names: Names::new(
+            "Comptes du groupe",
+            "Accounts of the group",
+            "Cuentas del grupo",
+            "Firmen des Konzerns",
+            "Aziende del gruppo",
+        ),
+        many: true,
+        way: Way::Back("parent_id"),
+    },
+];
+
 pub const STRUCTURE: Structure = Structure {
     block: BASE,
     tables: &[
@@ -28,7 +76,7 @@ pub const STRUCTURE: Structure = Structure {
             read: READ,
             fields: &[
                 Shown::text("name").required(),
-                Shown::new("status", FieldKind::Choice).required(),
+                Shown::choice("status", STATUSES).required(),
                 Shown::link("assigned_user_id"),
                 Shown::link("industry"),
                 Shown::new("website", FieldKind::Url),

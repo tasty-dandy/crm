@@ -244,4 +244,25 @@ export const reasons: ReasonTexts = {
 
   already_linked: "Dieser Kontakt ist bereits mit dieser Firma verknüpft.",
   already_there: "Dieser Kontakt hat sie bereits.",
+
+  setting_used: ({ used_by }) =>
+    `Einstellungen verwenden dies: ${used_by.map(({ labels }) => `„${named(labels)}“`).join(", ")}. Archivieren Sie es, oder ändern Sie diese zuerst.`,
+  guard_key_format: "Schlüssel: Kleinbuchstaben ohne Akzente, Ziffern oder Unterstriche.",
+  guard_key_taken: ({ key }) => `Der Schlüssel „${key}“ ist bereits vergeben.`,
+  guard_exists: ({ name }) => `Der Guard „${name}“ existiert bereits für diese Art von Datensatz.`,
+  unknown_guard: "Dieser Guard existiert nicht für diese Art von Datensatz.",
+  unknown_record_type: "Diese Art von Datensatz existiert nicht.",
+  no_condition: "Fügen Sie mindestens eine Bedingung hinzu.",
+  too_many_conditions: ({ max }) => `Höchstens ${number(max)} Bedingungen.`,
+  too_many_group_levels: ({ max }) => `Höchstens ${number(max)} Gruppenebenen.`,
+  group_in_relation: "Die Bedingungen zu einem verknüpften Objekt bilden eine einzige Gruppe.",
+  chained_relations: "Eine Bedingung folgt nur einer Beziehung.",
+  unknown_information: ({ key }) => `Die Information „${key}“ existiert nicht.`,
+  unknown_relation: ({ key }) => `Die Beziehung „${key}“ existiert nicht.`,
+  unsuited_comparison: "Dieser Vergleich passt nicht zu dieser Information.",
+  value_needed: "Wählen Sie einen Wert.",
+  unsuited_value: "Wert ausfüllen oder korrigieren.",
+  unknown_list_value: ({ key }) => `Der Wert „${key}“ existiert nicht in dieser Liste.`,
+  no_other_record: "Dieser Guard vergleicht nicht mit einem anderen Datensatz.",
+  other_record_needed: "Dieser Guard braucht einen anderen Datensatz, den es hier nicht gibt.",
 };

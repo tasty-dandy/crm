@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+crm-guards.workspace = true
 crm-kernel.workspace = true
 crm-schemas.workspace = true
 axum.workspace = true
