@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use super::changes::{self, Change};
 use super::copies::{self, Environments, check_production};
+use super::profiles;
 use super::removed::{self, Held, Removal};
 use super::settings::{SettingsState, literal};
 use super::{backups, batches, objects, repository, tools, versions};
@@ -213,9 +214,10 @@ async fn used(
     let mut used = Vec::new();
     for removal in db.settings().removals(before, after) {
         let mut count = removed::count(company, &removal.used).await?;
-        if removal.held == Held::Role {
+        if removal.held == Held::Profile {
             // Those who are invited have it already.
-            count += auth::waiting_invitations(system, &removal.id).await?;
+            let id = removal.id.parse().map_err(|_| Error::NotFound)?;
+            count += auth::waiting_invitations(system, id).await?;
         }
         if count > 0 {
             used.push((removal, count));
@@ -390,7 +392,9 @@ async fn prepare_copy(db: &Db, ctx: &Context, production: &Context) -> Result<Uu
             .await?;
     let before = versions::state(&mut tx, db.settings(), current).await?;
     let after = versions::state(&mut tx, db.settings(), version).await?;
+    db.settings().check(&after)?;
     check_several(db, &mut company, &before, &after).await?;
+    profiles::check_admin(&mut company, &after).await?;
     drop(company);
     let id = Uuid::now_v7();
     sqlx::query(
@@ -481,9 +485,9 @@ async fn prepare(
     if number != input.version {
         return Err(Error::conflict(Reason::VersionChanged));
     }
+    db.settings().check(&source.after)?;
     check_several(db, &mut company, &source.before, &source.after).await?;
     let used = used(db, &mut system, &mut company, &source.before, &source.after).await?;
-    drop(company);
     let (mut erased, mut kept) = (Vec::new(), Vec::new());
     for (removal, _) in used {
         match (input.choices.get(&removal.id), removal.keep) {
@@ -492,8 +496,15 @@ async fn prepare(
             _ => return Err(Error::conflict(Reason::UsedSettings)),
         }
     }
+    let mut state = source.after.clone();
+    let keeps = !kept.is_empty();
+    // As PostgreSQL writes it.
+    let now = Utc::now().format("%Y-%m-%dT%H:%M:%S+00:00").to_string();
+    removed::put_back(&mut state, kept, &now);
+    profiles::check_admin(&mut company, &state).await?;
+    drop(company);
     let mut version = source.version;
-    if let Some(there) = there.as_mut().filter(|_| !kept.is_empty()) {
+    if let Some(there) = there.as_mut().filter(|_| keeps) {
         // What is kept is a version too, that the copy gets first.
         if last != number {
             return Err(Error::conflict(Reason::CopyBehind { version: last }));
@@ -501,10 +512,6 @@ async fn prepare(
         if let Some(environment) = batches::open_one(&mut system).await? {
             return Err(Error::conflict(Reason::OtherBatchOpen { environment }));
         }
-        let mut state = source.after.clone();
-        // As PostgreSQL writes it.
-        let now = Utc::now().format("%Y-%m-%dT%H:%M:%S+00:00").to_string();
-        removed::put_back(&mut state, kept, &now);
         let settings = db.settings();
         let sql = settings.migration(number + 1, Some(&source.after), &state, &[]);
         sqlx::raw_sql(AssertSqlSafe(sql))
@@ -787,6 +794,9 @@ impl Running {
             check_several(db, &mut company, &before, &after)
                 .await
                 .map_err(changed_since)?;
+            profiles::check_admin(&mut company, &after)
+                .await
+                .map_err(changed_since)?;
         } else {
             self.reach(db, Step::Backup).await?;
             self.pause(db, &ctx).await?;
@@ -822,6 +832,9 @@ impl Running {
         let mut company = db.begin(ctx, Permission::Admin).await?;
         // As when someone asked, unless a record changed since.
         check_several(db, &mut company, before, after)
+            .await
+            .map_err(changed_since)?;
+        profiles::check_admin(&mut company, after)
             .await
             .map_err(changed_since)?;
         let used = used(db, &mut system, &mut company, before, after).await?;
@@ -1010,7 +1023,7 @@ impl Running {
     }
 }
 
-/// Those who are invited with a role that goes away get the default one.
+/// Those who are invited with a profile that goes away get the default one.
 async fn move_invitations(
     db: &Db,
     system: &mut SystemTx,
@@ -1019,15 +1032,11 @@ async fn move_invitations(
 ) -> Result<()> {
     let gone = db.settings().removals(before, after).into_iter();
     let gone: Vec<Uuid> = gone
-        .filter(|removal| removal.held == Held::Role)
+        .filter(|removal| removal.held == Held::Profile)
         .filter_map(|removal| removal.id.parse().ok())
         .collect();
-    let default = removed::rows(after, removed::ROLES)
-        .iter()
-        .find(|role| role["is_default"] == true)
-        .and_then(|role| role["id"].as_str()?.parse().ok());
-    if let Some(role) = default {
-        auth::move_invitations(system, &gone, role).await?;
+    if let Some(profile) = profiles::default(after) {
+        auth::move_invitations(system, &gone, profile).await?;
     }
     Ok(())
 }

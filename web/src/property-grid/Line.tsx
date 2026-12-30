@@ -13,6 +13,9 @@ interface Props {
 /** A property: its name, then its value or the input that changes it. */
 export function Line({ property, value, onChange, error, texts, locale }: Props) {
   const id = useId();
+  if (property.type === "check") {
+    return <Check property={property} value={value} onChange={onChange} error={error} id={id} />;
+  }
   const { label, help, status, type } = property;
   const entered = type === "custom" || !property.readOnly;
   const control: Control = {
@@ -68,7 +71,57 @@ export function Line({ property, value, onChange, error, texts, locale }: Props)
   );
 }
 
-type Entered = Exclude<Property, { type: "custom" }>;
+type Entered = Exclude<Property, { type: "custom" | "check" }>;
+
+function Check({
+  property: { label, detail, disabled, help, status },
+  value,
+  onChange,
+  error,
+  id,
+}: Pick<Props, "value" | "onChange" | "error"> & {
+  property: Extract<Property, { type: "check" }>;
+  id: string;
+}) {
+  const notes = [error && "error", detail && "detail", help && "help"].filter(Boolean);
+  return (
+    <div className="pg-check">
+      <input
+        type="checkbox"
+        id={id}
+        checked={value === true}
+        // Still reached with the keyboard, to know why.
+        aria-disabled={disabled || undefined}
+        aria-describedby={notes.map((note) => `${id}-${note}`).join(" ") || undefined}
+        aria-invalid={error ? true : undefined}
+        onChange={({ target }) => !disabled && onChange(target.checked)}
+      />
+      <div>
+        <label htmlFor={id}>{label}</label>
+        {detail && (
+          <p id={`${id}-detail`} className="pg-detail">
+            {detail}
+          </p>
+        )}
+        {error && (
+          <p id={`${id}-error`} className="pg-error">
+            {error}
+          </p>
+        )}
+        {status && (
+          <output htmlFor={id} className={`pg-status pg-status-${status.tone}`}>
+            {status.text}
+          </output>
+        )}
+        {help && (
+          <p id={`${id}-help`} className="pg-help">
+            {help}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function Shown({ property, text, id }: { property: Entered; text: string; id: string }) {
   const code = property.type === "text" && property.code ? "pg-code" : undefined;

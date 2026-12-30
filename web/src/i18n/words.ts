@@ -45,6 +45,10 @@ export type PermissionTexts = Record<
 /** With its full stop: people often leave it out. */
 export const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
+/** « un, deux et trois ». */
+export const enumeration = (parts: string[]) =>
+  new Intl.ListFormat(culture, { type: "conjunction" }).format(parts);
+
 export const capital = (text: string) => text.charAt(0).toLocaleUpperCase(culture) + text.slice(1);
 
 /** « Français (France) », each in its own language. */
@@ -52,6 +56,11 @@ export function cultureName(of: string): string {
   const names = new Intl.DisplayNames(of, { type: "language", languageDisplay: "standard" });
   return capital(names.of(of) ?? of);
 }
+
+const countries = perCulture((of) => new Intl.DisplayNames(of, { type: "region" }));
+
+/** Name of a country, from its ISO2 code. */
+export const countryName = (iso2: string) => countries().of(iso2) ?? iso2;
 
 const languages = perCulture((of) => new Intl.DisplayNames(of, { type: "language" }));
 

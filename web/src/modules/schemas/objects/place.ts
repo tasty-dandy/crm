@@ -19,6 +19,14 @@ export function pathTo(object: string, place?: Place): string {
   return ["objets", object, ...parts].map(encodeURIComponent).join("/");
 }
 
+/** In the place of an object: no object has such a name. */
+export const OWN_MODULES = "nos-modules";
+export const NEW_MODULE = "nouveau-module";
+
+/** Address of a module that the tenant made. */
+export const pathToModule = (key: string) => `objets/${OWN_MODULES}/${encodeURIComponent(key)}`;
+export const newModulePath = `objets/${NEW_MODULE}`;
+
 function partsOf(place: Place): string[] {
   if (place.kind === "link") return ["liaisons", place.link];
   if (place.kind === "norm") return ["normes", place.norm];

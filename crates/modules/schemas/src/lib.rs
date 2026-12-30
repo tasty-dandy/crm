@@ -10,12 +10,14 @@
 //!
 //! The lists of values that tenants change are here too, those of the modules
 //! and those they make for their properties: see [`ValueList`]. So are the norms
-//! that the values of a property have to respect: see `rules`.
+//! that the values of a property have to respect: see `rules`. The modules that
+//! tenants make are in `modules`.
 
 mod definition;
 mod layouts;
 mod lists;
 mod model;
+mod modules;
 mod norms;
 mod objects;
 mod reason;
@@ -28,15 +30,16 @@ mod values;
 
 use axum::Router;
 use crm_kernel::events::ObjectType;
+use crm_kernel::structure::Block;
 use crm_kernel::{
-    CopiedTable, Correction, Db, Migration, Module, Permission, Removal, SettingsState,
+    CopiedTable, Correction, Db, Migration, Module, Permission, Removal, Result, SettingsState,
     SettingsTable,
 };
 
 pub use definition::Definition;
 pub use lists::{VALUES, ValueEvents, ValueList, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
-pub use reason::Reason;
+pub use reason::{ModuleUse, Reason};
 pub use store::{fields_by_target, off_rule};
 pub use table::{Inner, Table};
 pub use values::validate;
@@ -44,12 +47,17 @@ pub use values::validate;
 /// Definitions are visible to every member: forms need them.
 pub const WRITE: Permission = Permission::new("schemas.write");
 
+/// To make modules, always in a copy: whoever has it also starts and ends
+/// changing the settings there.
+pub const CREATE_MODULES: Permission = Permission::needing("schemas.create_modules", WRITE);
+
 pub struct Schemas {
     /// The tables that tenants can extend, in the order shown to people.
     pub tables: &'static [Table],
 }
 
-const SETTINGS: [SettingsTable; 5] = [
+const SETTINGS: [SettingsTable; 6] = [
+    SettingsTable::new(modules::MODULES).in_modules("key"),
     SettingsTable::new("schemas.schemas"),
     // The others come with the modules.
     SettingsTable::new(lists::LISTS).only_rows("module IS NULL"),
@@ -101,11 +109,19 @@ impl Module for Schemas {
                 version: 9,
                 sql: include_str!("../migrations/0009_values_below.sql"),
             },
+            Migration {
+                version: 10,
+                sql: include_str!("../migrations/0010_modules.sql"),
+            },
         ]
     }
 
     fn permissions(&self) -> &'static [Permission] {
-        &[WRITE]
+        &[WRITE, CREATE_MODULES]
+    }
+
+    fn batches(&self) -> &'static [Permission] {
+        &[CREATE_MODULES]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -138,6 +154,10 @@ impl Module for Schemas {
 
     fn corrections(&self, before: &SettingsState, after: &SettingsState) -> Vec<Correction> {
         structure::corrections(self.tables, before, after)
+    }
+
+    fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> Result<()> {
+        modules::check(settings, blocks)
     }
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {

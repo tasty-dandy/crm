@@ -75,7 +75,7 @@ Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entrepris
 | Base | Contenu |
 |---|---|
 | La base système, celle de `DATABASE_URL` | Les entreprises et l'emplacement de leur base, les personnes et leurs connexions, qui a accès à quoi, les services de connexion, l'adresse du site, les pays |
-| La base d'une entreprise, comme `norelia_production` | Ses membres et leurs rôles, ses réglages, ses comptes, ses contacts, ses propriétés, son historique et ses évènements |
+| La base d'une entreprise, comme `norelia_production` | Ses membres, leurs profils et leurs rôles, ses réglages, ses comptes, ses contacts, ses propriétés, son historique et ses évènements |
 
 - **Créer une entreprise** crée sa base. Le nom de cette base ne change plus, même si l'entreprise change de nom. Le compte PostgreSQL du CRM a donc besoin du droit `CREATEDB`, mais ne doit jamais être superutilisateur.
 - **Création interrompue** : le CRM garde ce qu'il faut pour la finir (`system.creations`), et chaque étape peut être refaite. Un programme en marche reprend, en quelques secondes, celles que plus personne ne termine. La personne la voit « en cours » si elle dure plus de 2 secondes.
@@ -91,7 +91,7 @@ Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entrepris
 
 ## Connexion et droits
 
-Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un rôle dans chacune.
+Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un profil dans chacune.
 
 | Qui appelle | En-têtes |
 |---|---|
@@ -123,26 +123,31 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET`, `POST /api/auth/servers`, `GET`, `PUT`, `DELETE …/{id}` | Serveurs de bases : `name`, `space_gb` (espace réservé au CRM) et `login` (`host`, `port`, `username`, `password`). Le mot de passe n'est jamais rendu. Un serveur qui contient des bases ne se retire pas. Réservé à l'administrateur général |
 | `POST /api/auth/servers/test`, `POST …/{id}/test` | Essayer une connexion sans l'enregistrer, ou celle qui est enregistrée |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
-| `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `role_name`, `is_admin`, `permissions`, ses langues, et l'alerte d'espace (`space`) |
-| `PUT /api/tenant` | Changer le `name` et le `slug` de l'entreprise. Réservé à ses administrateurs |
+| `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `profile_name`, `is_admin`, `permissions`, ses langues, son pays de référence (`country`), et l'alerte d'espace (`space`) |
+| `PUT /api/tenant` | Changer le `name`, le `slug` et le pays de référence (`country`, code ISO2, facultatif) de l'entreprise. Réservé à ses administrateurs |
 | `GET /api/tenant/address`, `GET …/test` | Adresse de l'entreprise sous le host commun, utilisée ou non, et vérification qu'elle mène à ce CRM. Réservé à ses administrateurs |
 | `PUT /api/tenant/cultures` | Ouvrir des langues : `cultures`, et celle de référence (`culture`). Réservé à ses administrateurs |
 | `PUT /api/auth/culture` | Choisir sa langue dans une entreprise : `tenant_id`, `culture` (vide pour suivre le navigateur) |
 | `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |
-| `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un rôle : `role_id` |
+| `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un profil : `profile_id` |
 | `GET /api/users/{id}/assigned` | Combien de fiches une personne a en charge, par type |
 | `DELETE /api/users/{id}?successor=…` | Couper un accès. Ses fiches passent à `successor`, ou restent sans responsable |
-| `POST /api/users/{id}/restore` | Rendre un accès, avec le rôle d'avant |
-| `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `role_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
+| `POST /api/users/{id}/restore` | Rendre un accès, avec le profil d'avant |
+| `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `profile_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
+| `GET`, `POST /api/profiles`, `PUT /api/profiles/{id}` | Profils : `name`, `role_id` |
+| `DELETE /api/profiles/{id}?successor=` | Supprime un profil. Ses membres et ses invitations passent au profil `successor`, obligatoire s'il y en a |
 | `GET`, `POST /api/roles`, `PUT /api/roles/{id}` | Rôles : `name`, `permissions` |
-| `DELETE /api/roles/{id}?successor=` | Supprime un rôle. Ses membres et ses invitations passent au rôle `successor`, obligatoire s'il y en a |
+| `DELETE /api/roles/{id}?successor=` | Supprime un rôle. Les profils qui l'ont passent au rôle `successor`, obligatoire s'il y en a |
 | `GET /api/permissions` | Droits proposés par les modules installés : `name`, et `needs`, le droit qui va avec |
 
-- Seuls les administrateurs gèrent les membres et les rôles. Il en reste toujours au moins un.
+- Seuls les administrateurs gèrent les membres, les profils et les rôles. Il en reste toujours au moins un.
+- Un membre a un profil, et le profil donne le rôle. Ce qui s'ajoutera pour une personne (d'autres facettes que le rôle) ira dans le profil, jamais dans le membre.
+- Chaque entreprise a deux profils d'office (`builtin`) : `admin` donne le rôle « Administrateur », `default` le rôle « Membre ». Ils ne se modifient ni ne se suppriment.
 - Chaque entreprise a deux rôles d'office. « Administrateur » permet tout. « Membre » (`is_default`) permet de lire, créer, modifier et archiver les fiches de tous les modules, sans toucher aux réglages. Aucun des deux ne se modifie ni ne se supprime.
 - Un droit peut en demander un autre (`Permission::needing`) : modifier ou archiver demande de voir. Le serveur ajoute le droit manquant.
+- « Créer des modules » (`schemas.create_modules`) demande celui sur les propriétés. Aucun rôle ne l'a au départ, sauf l'administrateur. Il permet aussi d'ouvrir et de fermer un lot dans une copie où la personne a accès. Appliquer en production, créer ou supprimer une copie, abandonner des changements, revenir à une sauvegarde et régler git restent à l'administrateur.
 - Couper un accès garde le nom de la personne dans l'historique. Chaque fiche qui change de responsable y a une ligne. Rendre l'accès ne rend pas ces fiches.
-- Un changement de rôle ou un retrait d'accès prend effet immédiatement.
+- Un changement de profil, de rôle ou un retrait d'accès prend effet immédiatement.
 - Après 10 mots de passe faux en 15 minutes, l'adresse e-mail est bloquée jusqu'à la fin de ce délai.
 - Après 10 inscriptions en 15 minutes depuis la même adresse réseau, les suivantes sont refusées jusqu'à la fin de ce délai. Derrière un proxy, `CRM_CLIENT_ADDRESS_HEADER` donne l'en-tête où il écrit l'adresse du visiteur (`CF-Connecting-IP` pour Cloudflare) : sans lui, tous les visiteurs comptent ensemble. Sans proxy, ne pas le régler : chacun pourrait l'écrire.
 - L'adresse e-mail d'une personne qui s'inscrit n'est pas vérifiée. Elle ne donne donc aucun droit : une invitation demande toujours son lien.
@@ -212,7 +217,7 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `POST /api/environments/repository/check` | Vérifier de nouveau, et envoyer les versions en attente. `problem` dit ce qui ne va pas |
 
 - **Le CRM parle à git en `https`**, sans programme à installer. Il n'écrit que sur la branche `crm` et les étiquettes `v1`, `v2`… Un dépôt qui en a déjà, écrites par un autre, est refusé.
-- **Une version** contient les réglages (`settings/`, un fichier par table), la forme de tables qu'il lui faut (`crm.json`) et un fichier SQL qui y mène depuis la version précédente (`supabase/migrations/`). Jamais de fiche, de personne ni de secret. Relier un dépôt enregistre la première, `v1`.
+- **Une version** contient les réglages (`settings/`, un fichier par table, et `modules/<clé>/` pour chaque module créé par l'entreprise), la forme de tables qu'il lui faut (`crm.json`) et un fichier SQL qui y mène depuis la version précédente (`supabase/migrations/`). Jamais de fiche, de personne ni de secret. Relier un dépôt enregistre la première, `v1`.
 - **Les versions sont d'abord dans la base système.** Ce qui sera appliqué vient de là, jamais de git. Si l'envoi échoue, la version attend (`sent: false`) et « Vérifier » la renvoie. Si quelqu'un a changé la branche ou une étiquette, le CRM le dit et n'écrit plus rien.
 - **Une copie est une entreprise à part**, avec sa base et son adresse. Seule la personne qui l'a créée y entre au départ. Elle ne se crée que depuis la production.
 - **Deux programmes la remplissent** : [Supabase](https://github.com/supabase/cli) applique les versions des réglages, [Greenmask](https://github.com/GreenmaskIO/greenmask) copie les comptes et masque les contacts. Le CRM n'écrit que leur configuration (`crates/kernel/src/environments/tools.rs`). Chaque module dit dans `copied()` quelles tables copier, et ce qu'il faut masquer : une nouvelle colonne qui contient des données personnelles s'y ajoute.
@@ -228,6 +233,7 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 - **Une fiche supprimée reste dans les sauvegardes déjà faites**, jusqu'à ce que de plus récentes les remplacent.
 - **Les changements se lisent en clair** grâce aux objets que déclarent les modules (`Module::objects`) : une table de réglages dont aucun objet ne parle empêche le CRM de démarrer. Pour les listes de valeurs, c'est l'objet qui porte la clé de la liste.
 - **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes et les sous-tables à créer ou à retirer. `Module::removals` dit quelles fiches ont un réglage qui disparaît, et comment le garder ou l'effacer. `Module::corrections` dit quelles fiches ne permettent pas encore un changement. Leurs clés étrangères doivent être `DEFERRABLE`.
+- **Un réglage qui appartient à un module de l'entreprise** se déclare avec `SettingsTable::in_modules`, qui donne la colonne de la clé du module : ses lignes sont alors écrites dans le dossier de ce module. `Module::check_settings` refuse des réglages qui ne tiennent pas ensemble, par exemple un module sans celui dont il a besoin : il est appelé avant d'appliquer une version. `Module::batches` donne les droits qui permettent d'ouvrir et de fermer un lot dans une copie.
 - **La clé** est chiffrée avec `CRM_SECRET_KEY`, jamais relue, et ne part jamais vers une autre adresse que celle pour laquelle elle a été donnée.
 - **L'adresse** suit les mêmes règles que celle d'un service de connexion : publique seulement, sauf avec `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true`.
 
@@ -249,6 +255,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 - **L'adresse d'un compte** n'accepte qu'un pays de cette liste.
 - **Les 13 cultures des écrans** en font partie. Les autres n'ont pas de traduction : une entreprise ne peut pas les ouvrir.
 - **Les jours fériés** viennent du package [calendarium](https://crates.io/crates/calendarium). La colonne `calendar` relie un pays à son calendrier dans le package. Il en couvre 111 ; les autres n'ont pas de jours fériés connus. Un test échoue si une nouvelle version du package ajoute un pays sans son lien.
+- **Le pays de référence** d'une entreprise se choisit dans « Réglages ». Tant que personne ne l'a choisi, c'est celui de sa langue de référence. Il est proposé pour chaque nouvelle adresse.
 - **Mettre à jour** : `crates/kernel/reference/countries.mjs` écrit les données, à placer dans une nouvelle migration.
 
 | Appel | Effet |
@@ -341,6 +348,9 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `DELETE /api/schemas/norms/{norme}` | La supprimer. Refusé (`norm_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
 | `POST /api/schemas/norms/try` | Essayer une valeur : `{ "norm": "schemas.siret", "value": "…" }`, ou `pattern` au lieu de `norm`. Répond `{ "accepted": true }` |
 | `GET /api/schemas/tables/{table}/off_rule/{id}` | Combien de fiches non archivées ne respectent pas la norme ou les limites d'une propriété : `count`, et `partial` si le compte s'est arrêté avant la fin |
+| `GET /api/schemas/modules` | Les modules créés par l'entreprise : `key`, `labels`, `descriptions`, `needs`. Ouvert à chaque membre |
+| `POST /api/schemas/modules` | En créer un, dans une copie dont un lot est ouvert. La clé vient du nom anglais et ne change plus. Demande « Créer des modules », comme la ligne suivante |
+| `PUT /api/schemas/modules/{clé}` | Changer son nom, sa description et les modules dont il a besoin. Un cercle est refusé (`module_circle`) |
 | `GET /api/schemas/layouts` | Où les tables des diagrammes ont été déplacées, par objet. La même place pour toute l'entreprise. Ouvert à chaque membre |
 | `PUT /api/schemas/layouts/{objet}` | Déplacer des tables : `{ "accounts.accounts": { "x": 40, "y": 0 } }`. Celles qui ne sont pas données ne bougent pas. Possible même quand les réglages sont verrouillés, et hors des versions : une copie démarre avec celle de sa source. Demande le droit sur les propriétés, comme tout remettre en place avec `DELETE` |
 

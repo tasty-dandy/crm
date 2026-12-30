@@ -169,8 +169,8 @@ async fn an_access_given_by_halves_opens_nothing(pool: PgPool) {
         .await
         .unwrap();
     sqlx::query(
-        "INSERT INTO kernel.members (user_id, name, role_id)
-         SELECT $1, 'Ada', id FROM kernel.roles WHERE is_admin",
+        "INSERT INTO kernel.members (user_id, name, profile_id)
+         SELECT $1, 'Ada', id FROM kernel.profiles WHERE builtin = 'admin'",
     )
     .bind(user)
     .execute(&mut *tx)

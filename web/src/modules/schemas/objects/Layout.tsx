@@ -1,0 +1,163 @@
+/** What the pages of the objects and those of the modules have in common. */
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+} from "react";
+import { useNavigate } from "react-router";
+import type { OwnModule } from "../../../api/types/OwnModule.ts";
+import type { Structure } from "../../../api/types/Structure.ts";
+import { useTenant } from "../../../core/tenant.ts";
+import { culture, t } from "../../../i18n/index.ts";
+import { named, ownName } from "../../../i18n/names.ts";
+import { Select } from "../../../ui/controls.tsx";
+import { FoldButton, useFold } from "../../../ui/Fold.tsx";
+import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
+import { newModulePath, pathTo, pathToModule } from "./place.ts";
+
+/** What can be opened, something in the middle, and the grid if there is one. */
+export function Layout({
+  side,
+  path,
+  grid,
+  children,
+}: {
+  side: ReactNode;
+  /** Of what is in the grid. */
+  path: string;
+  grid?: PanelProps["children"];
+  children: ReactNode;
+}) {
+  const width = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
+  return (
+    <div className={grid ? "objects" : "objects gridless"} style={{ "--grid-width": `${width.width}px` } as CSSProperties}>
+      {side}
+      {children}
+      {grid && (
+        <Panel path={path} edge={<Splitter label={t.objects.gridWidth} {...width} />}>
+          {grid}
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+const CHOICES = "objects-choices";
+
+/** On the left: the module, and what is in it. */
+export function Side({
+  structure,
+  modules,
+  module,
+  children,
+}: {
+  structure: Structure;
+  modules: OwnModule[];
+  /** Key of the one on the screen, `null` for a new one. */
+  module: string | null;
+  children: ReactNode;
+}) {
+  const { can, path } = useTenant();
+  const navigate = useNavigate();
+  const fold = useFold("crm.objects.choices");
+  const own = modules
+    .map(({ key, labels }) => ({ value: pathToModule(key), label: named(labels), key }))
+    .toSorted((a, b) => a.label.localeCompare(b.label, culture));
+  // Their value is where they lead.
+  const blocks = structure.blocks.flatMap(({ key, names }) => {
+    const first = objectsOf(structure).find(({ block }) => block === key);
+    return first ? [{ value: pathTo(first.object), label: ownName(names), key }] : [];
+  });
+  const options = [
+    ...blocks,
+    ...own,
+    ...(module === null || can("schemas.create_modules")
+      ? [{ value: newModulePath, label: `＋ ${t.modules.add}`, key: null }]
+      : []),
+  ];
+  return (
+    <div className="objects-side">
+      <div id={CHOICES} hidden={fold.folded} className="objects-choices stack">
+        <h1>{t.objects.title}</h1>
+        <Select
+          label={t.objects.module}
+          value={options.find(({ key }) => key === module)?.value ?? ""}
+          options={options}
+          onChange={(to) => void navigate(path(to))}
+        />
+        {children}
+      </div>
+      <FoldButton
+        {...fold}
+        controls={CHOICES}
+        hide={t.objects.hideChoices}
+        show={t.objects.showChoices}
+      />
+    </div>
+  );
+}
+
+export const objectsOf = ({ tables }: Structure) => tables.filter(({ kind }) => kind === "object");
+
+interface PanelProps {
+  path: string;
+  /** To change its width. */
+  edge: ReactNode;
+  /** `onShown`: to call once it is there, and not only loading. */
+  children: (onShown: () => void) => ReactNode;
+}
+
+const GRID = "objects-grid";
+
+/** Where the grid is. On a phone it is below the diagram: goes to it. */
+function Panel({ path, edge, children }: PanelProps) {
+  const panel = useRef<HTMLDivElement>(null);
+  const inside = useRef(false);
+  const shown = useRef(path);
+  const fold = useFold("crm.objects.gridHidden");
+  // The button pressed is gone with the previous grid: the focus is not lost.
+  const takeFocus = useCallback(() => {
+    if (inside.current && document.activeElement === document.body) {
+      panel.current?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    }
+  }, []);
+  useEffect(() => {
+    if (shown.current === path) return;
+    shown.current = path;
+    if (matchMedia("(max-width: 800px)").matches) panel.current?.scrollIntoView();
+  }, [path]);
+  return (
+    <div className="objects-panel">
+      <FoldButton
+        {...fold}
+        side="right"
+        controls={GRID}
+        hide={t.objects.hideGrid}
+        show={t.objects.showGrid}
+      />
+      {/* Only watches where the focus is. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
+      <div
+        ref={panel}
+        id={GRID}
+        hidden={fold.folded}
+        className="objects-grid"
+        onFocus={() => {
+          inside.current = true;
+        }}
+        onBlur={({ relatedTarget, currentTarget }) => {
+          if (relatedTarget && !currentTarget.contains(relatedTarget)) inside.current = false;
+        }}
+      >
+        {edge}
+        {/* Nothing typed for something is kept for something else. */}
+        <Content key={path} grid={children} onShown={takeFocus} />
+      </div>
+    </div>
+  );
+}
+
+const Content = ({ grid, onShown }: { grid: PanelProps["children"]; onShown: () => void }) =>
+  grid(onShown);

@@ -296,8 +296,59 @@ test("a norm that no field has can be deleted", async ({ page, company }) => {
   await button(page, "Supprimer").click();
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer la norme" }).click();
   await expect(grid.getByText("La norme « Numéro de contrat » est supprimée.")).toBeVisible(SLOW);
-  // Without any, there is no title for them.
-  await expect(own).toHaveCount(0);
+  // Another one can be made.
+  await expect(own.getByRole("link")).toHaveText(["Nouvelle norme"]);
+});
+
+test("a new norm is asked for from the left", async ({ page, company }) => {
+  const admin = await company.admin();
+  await openGrid(admin, page, "objets/contact");
+  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const add = own.getByRole("link", { name: "Nouvelle norme", exact: true });
+  // There even before any norm.
+  await add.focus();
+  await page.keyboard.press("Enter");
+  await shows(page, "Nouvelle norme");
+  await expect(page).toHaveURL(/\/objets\/contact\/nouvelle-norme$/);
+  await expect(add).toHaveAttribute("aria-current", "true");
+  await button(page, "Annuler").click();
+  await shows(page, "Contacts");
+  await expect(page).toHaveURL(/\/objets\/contact$/);
+
+  await add.click();
+  await shows(page, "Nouvelle norme");
+  await nameIt(page, "Code agence", "Agency code");
+  await page.getByLabel("Regex", { exact: true }).fill("AG-[0-9]{3}");
+  await page.getByLabel("Exemple juste", { exact: true }).fill("AG-042");
+  await page.getByLabel("Message", { exact: true }).fill("AG, puis 3 chiffres");
+  await button(page, "Créer la norme").click();
+  await shows(page, "Code agence");
+  const made = own.getByRole("link", { name: "Code agence Aucun champ", exact: true });
+  await expect(made).toHaveAttribute("aria-current", "true");
+  await expect(add).not.toHaveAttribute("aria-current");
+});
+
+test("without the right, or with settings locked, no new norm is asked for", async ({
+  page,
+  company,
+  browser,
+}) => {
+  const admin = await company.admin();
+  await admin.api("POST", "/schemas/norms", CONTRACT);
+  const ines = await company.member(admin, "Inès Roux", ["accounts.read"]);
+  await openGrid(ines, page, "objets/account");
+  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  await expect(own.getByRole("link")).toHaveText([/^Numéro de contrat/]);
+
+  const other = await browser.newPage();
+  await other.route("**/api/auth/access/*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), settings_locked: true } });
+  });
+  await openGrid(admin, other, "objets/account");
+  const locked = other.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  await expect(locked.getByRole("link")).toHaveText([/^Numéro de contrat/]);
+  await other.close();
 });
 
 test("settings locked: a norm is only read", async ({ page, company }) => {

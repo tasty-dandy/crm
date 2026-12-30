@@ -1,5 +1,5 @@
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/error.ts";
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
 import type { GuardGroup } from "../../api/types/GuardGroup.ts";
@@ -45,15 +45,10 @@ import {
   renamed,
   translations,
 } from "../schemas/objects/Grid.tsx";
+import { Layout, objectsOf } from "../schemas/objects/Layout.tsx";
 import { scopeOf } from "../schemas/objects/model.ts";
 import { keyOf, namesToSend } from "../schemas/objects/naming.ts";
-import {
-  Choices,
-  objectsOf,
-  SidePanel,
-  useData,
-  useGridWidth,
-} from "../schemas/objects/ObjectsPage.tsx";
+import { Choices, useData } from "../schemas/objects/ObjectsPage.tsx";
 import { Group } from "./Conditions.tsx";
 import {
   draftOf,
@@ -73,8 +68,8 @@ const GUARDS = "objets/guards";
 interface Loaded {
   guards: GuardDetail[];
   known: Known;
-  /** Of the panel beside the conditions. */
-  edge: ReactNode;
+  /** What can be opened besides them. */
+  side: ReactNode;
 }
 
 /** Why the guards can only be read, by this person or for now. */
@@ -90,19 +85,12 @@ function useGuardLock(): ReactNode {
   return tenant.settings_locked && <SettingsLockText />;
 }
 
-/** The screen of the objects, with the guards instead of one of them. */
-function Frame({
-  wide = false,
-  children,
-}: {
-  wide?: boolean;
-  children: (loaded: Loaded) => ReactNode;
-}) {
+/** Loads what the screen of the objects needs to show guards instead of one of them. */
+function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
   const { can } = useTenant();
   const { data, waiting } = useData();
   const guards = useGuards();
   const known = useKnown();
-  const { style, edge } = useGridWidth();
   if (!data) return waiting;
   if (!guards.data || !known.data) {
     const error = guards.error ?? known.error;
@@ -119,21 +107,18 @@ function Frame({
   }
   const first = objectsOf(data.structure)[0]!.object;
   const scope = scopeOf(data.structure, data.schemas, data.lists, first, can)!;
-  return (
-    <div className={wide ? "objects guards-list" : "objects"} style={style}>
-      <Choices scope={scope} norms={data.norms} guards />
-      {children({ guards: guards.data, known: known.data, edge })}
-    </div>
-  );
+  const side = <Choices scope={scope} modules={data.modules} norms={data.norms} place={null} />;
+  return children({ guards: guards.data, known: known.data, side });
 }
 
 /** Those of the company, by type of record. */
 export function GuardList() {
   usePageTitle(t.guards.title);
-  return <Frame wide>{(loaded) => <List {...loaded} />}</Frame>;
+  return <Frame>{(loaded) => <List {...loaded} />}</Frame>;
 }
 
-function List({ guards, known }: Loaded) {
+function List({ guards, known, side }: Loaded) {
+  const { pathname } = useLocation();
   const texts = t.guards;
   const { tenant, path } = useTenant();
   const locked = Boolean(useGuardLock());
@@ -143,6 +128,7 @@ function List({ guards, known }: Loaded) {
     </LinkButton>
   );
   return (
+    <Layout side={side} path={pathname}>
     <div className="guards-center stack">
       {tenant.is_admin ? (
         <SettingsLockNote />
@@ -192,6 +178,7 @@ function List({ guards, known }: Loaded) {
         );
       })}
     </div>
+    </Layout>
   );
 }
 
@@ -234,7 +221,7 @@ const NO_OTHER = "";
 
 const line = { group: "general", type: "text", readOnly: true } as const;
 
-function Create({ guards, known, edge, trip }: Loaded & { trip: RoundTrip | null }) {
+function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null }) {
   const texts = t.guards;
   const { tenant, production, path, api } = useTenant();
   const [labels, setLabels] = useState<Labels>({});
@@ -314,7 +301,7 @@ function Create({ guards, known, edge, trip }: Loaded & { trip: RoundTrip | null
           )
         }
         known={known}
-        edge={edge}
+        side={side}
         object={object}
         other={other}
         draft={draft}
@@ -363,7 +350,7 @@ function Create({ guards, known, edge, trip }: Loaded & { trip: RoundTrip | null
 
 const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
 
-function Edit({ known, edge, guard }: Loaded & { guard: GuardDetail }) {
+function Edit({ known, side, guard }: Loaded & { guard: GuardDetail }) {
   const texts = t.guards;
   const { tenant, production, path, api } = useTenant();
   const lock = useGuardLock();
@@ -406,7 +393,7 @@ function Edit({ known, edge, guard }: Loaded & { guard: GuardDetail }) {
         warning={guard.problem ? (textOf(guard.problem) ?? t.common.unexpected) : undefined}
         done={saved && !changed ? texts.saved : null}
         known={known}
-        edge={edge}
+        side={side}
         object={guard.object}
         other={guard.other}
         draft={draft}
@@ -570,7 +557,7 @@ type GridProps = Parameters<typeof Grid>[0];
 function Screen({
   above,
   known,
-  edge,
+  side,
   object,
   other,
   draft,
@@ -587,7 +574,7 @@ function Screen({
 }: Omit<GridProps, "footer" | "errors"> & {
   above?: ReactNode;
   known: Known;
-  edge: ReactNode;
+  side: ReactNode;
   object: string;
   other: string | null;
   draft: GroupDraft;
@@ -601,6 +588,7 @@ function Screen({
 }) {
   const texts = t.guards;
   const { can } = useTenant();
+  const { pathname } = useLocation();
   const type = typeOf(known, object)!;
   const one = named(type.one).toLocaleLowerCase();
   const now = JSON.stringify(definition);
@@ -674,27 +662,10 @@ function Screen({
   const field = error instanceof ApiError ? (error.field ?? "") : "";
   const readOnly = Boolean(grid.lock);
   return (
-    <>
-      <div className="guards-center stack">
-        {above}
-        <h2>{grid.title}</h2>
-        <div className="card stack">
-          <Group
-            known={known}
-            about={type}
-            one={one}
-            other={other}
-            draft={draft}
-            onChange={onDraft}
-            path="definition"
-            readOnly={readOnly}
-            error={error}
-            outcome={outcome}
-          />
-        </div>
-        <p className="muted">{texts.whatCounts}</p>
-      </div>
-      <SidePanel edge={edge}>
+    <Layout
+      side={side}
+      path={pathname}
+      grid={() => (
         <Grid
           {...grid}
           properties={all}
@@ -722,8 +693,28 @@ function Screen({
             )
           }
         />
-      </SidePanel>
-    </>
+      )}
+    >
+      <div className="guards-center stack">
+        {above}
+        <h2>{grid.title}</h2>
+        <div className="card stack">
+          <Group
+            known={known}
+            about={type}
+            one={one}
+            other={other}
+            draft={draft}
+            onChange={onDraft}
+            path="definition"
+            readOnly={readOnly}
+            error={error}
+            outcome={outcome}
+          />
+        </div>
+        <p className="muted">{texts.whatCounts}</p>
+      </div>
+    </Layout>
   );
 }
 

@@ -6,6 +6,7 @@ export const CULTURES: Culture[] = ["fr-FR","fr-BE","fr-CH","fr-CA","en-GB","en-
 
 export const PERMISSIONS = [
   "schemas.write",
+  "schemas.create_modules",
   "accounts.read",
   "accounts.write",
   "accounts.archive",

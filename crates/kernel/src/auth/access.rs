@@ -202,10 +202,11 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
     check_access(db, tenant_id, user_id).await?;
 
     let mut tx = begin_reading(db, tenant_id).await?;
-    // Read at each request: a change of role or a removal applies at once.
+    // Read at each request: a change of profile or a removal applies at once.
     let (is_admin, permissions): (bool, Vec<String>) = sqlx::query_as(
         "SELECT r.is_admin, r.permissions
-         FROM kernel.members m JOIN kernel.roles r ON r.id = m.role_id
+         FROM kernel.members m JOIN kernel.profiles p ON p.id = m.profile_id
+              JOIN kernel.roles r ON r.id = p.role_id
          WHERE m.user_id = $1 AND m.active",
     )
     .bind(user_id)

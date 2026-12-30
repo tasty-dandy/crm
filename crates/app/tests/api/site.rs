@@ -276,9 +276,8 @@ async fn renaming_a_tenant(pool: PgPool) {
         .await
         .unwrap();
 
-    let role = json!({ "name": "Lecture", "permissions": ["accounts.read"] });
-    let role = ada.ok("POST", "/roles", role).await;
-    let bob = json!({ "email": "bob@example.com", "role_id": role["id"] });
+    let profile = ada.profile("Lecture", &["accounts.read"]).await;
+    let bob = json!({ "email": "bob@example.com", "profile_id": profile["id"] });
     let token = ada.ok("POST", "/users/invitations", bob).await["token"].clone();
     let body = json!({ "token": token, "name": "Bob", "password": PASSWORD });
     let mut bob = with_token(&app, &anonymous.ok("POST", "/auth/invitation", body).await);
@@ -293,7 +292,10 @@ async fn renaming_a_tenant(pool: PgPool) {
     let renamed = ada
         .ok("PUT", "/tenant", change(" Norélia Groupe ", "norelia"))
         .await;
-    assert_eq!(renamed, change("Norélia Groupe", "norelia"));
+    assert_eq!(
+        renamed,
+        json!({ "name": "Norélia Groupe", "slug": "norelia", "country": null })
+    );
     ada.ok("PUT", "/tenant", change("Norélia Groupe", "norelia-groupe"))
         .await;
     // The former address still leads to it.

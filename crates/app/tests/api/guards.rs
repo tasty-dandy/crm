@@ -1125,7 +1125,9 @@ async fn nothing_tells_of_records_that_one_may_not_see(pool: PgPool) {
     let (tenant_id, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let role = json!({ "name": "Comptes", "permissions": ["accounts.read"] });
     let role = ada.ok("POST", "/roles", role).await;
-    let token = invite(&ada, "bob@example.com", &role).await;
+    let profile = json!({ "name": "Comptes", "role_id": role["id"] });
+    let profile = ada.ok("POST", "/profiles", profile).await;
+    let token = invite(&ada, "bob@example.com", &profile).await;
     let session = accept(&app, &token, "Bob").await.1;
     let bob = member(&app, &session, tenant_id);
     let quai = json!({ "name": "Quai", "status": "customer",

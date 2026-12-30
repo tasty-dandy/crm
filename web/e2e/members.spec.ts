@@ -62,7 +62,7 @@ test("an administrator looks after the members of the company", async ({
   const person = { contact: { last_name: "Diallo", ...mine } };
   const contact = await claire.api("POST", "/contacts", person);
 
-  // Another role applies at once.
+  // Another profile applies at once.
   await page.reload();
   await page.getByRole("button", { name: "Paul Renaud" }).click();
   await page.getByRole("radio", { name: /^Administrateur/ }).check();
@@ -94,7 +94,7 @@ test("an administrator looks after the members of the company", async ({
   // Once, although other records changed with it.
   await expect(page.getByText("Responsable : Paul Renaud → Claire Morvan")).toHaveCount(1);
 
-  // Back with the same role, but without the accounts.
+  // Back with the same profile, but without the accounts.
   await page.goto(`/${company.slug}/reglages/membres`);
   await page.getByRole("button", { name: "Rendre l'accès à Paul Renaud" }).click();
   await expect(removed).toHaveCount(0);

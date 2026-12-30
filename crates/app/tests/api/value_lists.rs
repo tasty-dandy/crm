@@ -139,10 +139,9 @@ async fn those_who_change_properties_change_their_lists(pool: PgPool) {
     let ada = client(&db, &app, "Tenant").await;
     origin(&ada, false).await;
     let member = async |name: &str, right: &str| {
-        let role = json!({ "name": name, "permissions": [right] });
-        let role = ada.ok("POST", "/roles", role).await;
+        let profile = ada.profile(name, &[right]).await;
         let email = format!("{name}@example.com");
-        let body = json!({ "email": email, "role_id": role["id"] });
+        let body = json!({ "email": email, "profile_id": profile["id"] });
         let invited = ada.ok("POST", "/users/invitations", body).await;
         let body = json!({ "token": invited["token"], "name": name,
                            "password": "a long enough password" });

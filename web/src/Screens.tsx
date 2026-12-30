@@ -3,7 +3,9 @@ import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-r
 import { RouterProvider } from "react-router/dom";
 import { Administration, ToAdministration } from "./core/Administration.tsx";
 import { CustomerAdmins } from "./core/CustomerAdmins.tsx";
+import { ChangesPage } from "./core/Changes.tsx";
 import { browserCulture } from "./core/culture.ts";
+import { CHANGES_PAGE } from "./core/environments.ts";
 import { EnvironmentPage, NewCopyPage } from "./core/EnvironmentPage.tsx";
 import { UpdatePage } from "./core/UpdatePage.tsx";
 import { EnvironmentsPage, RepositoryPage } from "./core/Environments.tsx";
@@ -16,6 +18,7 @@ import { ProviderReturn } from "./core/oidc.tsx";
 import { NewProvider, ProviderPage } from "./core/ProviderForm.tsx";
 import { Providers } from "./core/Providers.tsx";
 import { Relay } from "./core/relay.tsx";
+import { NewProfile, ProfilePage, Profiles } from "./core/Profiles.tsx";
 import { NewRole, RolePage, Roles } from "./core/Roles.tsx";
 import { Settings } from "./core/Settings.tsx";
 import { SignUp } from "./core/SignUp.tsx";
@@ -30,12 +33,16 @@ const tenantPages = {
   children: [
     { index: true, element: <FirstPage modules={modules} /> },
     ...modules.flatMap((module) => module.routes),
+    { path: CHANGES_PAGE, element: <ChangesPage /> },
     {
       path: "reglages",
       element: <Settings />,
       children: [
         { index: true, element: <TenantSettings /> },
         { path: "membres", element: <Members /> },
+        { path: "profils", element: <Profiles /> },
+        { path: "profils/nouveau", element: <NewProfile /> },
+        { path: "profils/:id", element: <ProfilePage /> },
         { path: "roles", element: <Roles /> },
         { path: "roles/nouveau", element: <NewRole /> },
         { path: "roles/:id", element: <RolePage /> },

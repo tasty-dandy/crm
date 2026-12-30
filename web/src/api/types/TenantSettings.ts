@@ -3,4 +3,9 @@
 /**
  * Sent, then given back as saved.
  */
-export type TenantSettings = { name: string, slug: string, };
+export type TenantSettings = { name: string, slug: string, 
+/**
+ * ISO2 code of its country of reference. Unchanged if absent. Given back
+ * empty as long as nobody chose one: that of its culture is then used.
+ */
+country: string | null, };

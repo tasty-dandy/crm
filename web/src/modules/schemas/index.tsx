@@ -47,6 +47,7 @@ export const schemas: ScreenModule = {
       value: (field, value) =>
         field === "places" ? t.objects.tables(Object.keys(value as object).length) : undefined,
     },
+    module: { icon: "box", color: "orange", path: () => "objets" },
     norm: { icon: "check", color: "orange", path: () => "objets" },
     list_value: { icon: "tree", color: "orange", path: () => "objets" },
   },

@@ -150,8 +150,8 @@ async fn members_only_hear_of_a_block(pool: PgPool) {
     let start = start(&pool).await;
     let Start { claire, tenant, .. } = &start;
     let email = "bob@example.com";
-    let roles = claire.get("/roles").await.1;
-    let input = json!({ "email": email, "role_id": roles[0]["id"] });
+    let profiles = claire.get("/profiles").await.1;
+    let input = json!({ "email": email, "profile_id": profiles[0]["id"] });
     let invited = claire.ok("POST", "/users/invitations", input).await;
     let accept = json!({ "token": invited["token"], "name": "Bob", "password": PASSWORD });
     let mut bob = enter(&start.db, "/auth/login", "Claire").await;

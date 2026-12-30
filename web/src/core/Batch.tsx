@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import type { Environment } from "../api/types/Environment.ts";
 import type { NewVersion } from "../api/types/NewVersion.ts";
 import type { SettingAction } from "../api/types/SettingAction.ts";
 import type { SettingChange } from "../api/types/SettingChange.ts";
@@ -26,6 +25,17 @@ import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 
 const BATCH = "/environments/batch";
+
+/** Starts changing the settings of this copy. */
+export function useOpenBatch(onSuccess?: () => void) {
+  const { api } = useTenant();
+  const refresh = useRefreshAccess();
+  return useAction({
+    mutationFn: () => api("POST", BATCH),
+    ...(onSuccess && { onSuccess }),
+    onSettled: refresh,
+  });
+}
 
 const CHIPS: Record<SettingAction, string> = {
   added: "customer",
@@ -100,11 +110,11 @@ function Line({ change, children }: { change: SettingChange; children: ReactNode
 }
 
 /** In a copy: changes its settings, then tries them. */
-export function Batch({ copy }: { copy: Environment }) {
+export function Batch() {
   const { tenant } = useTenant();
   const [made, setMade] = useState<NewVersion | null>(null);
   return tenant.records_locked ? (
-    <Opened copy={copy} onEnd={setMade} />
+    <Opened onEnd={setMade} />
   ) : (
     <Closed made={made} onStart={() => setMade(null)} />
   );
@@ -112,13 +122,7 @@ export function Batch({ copy }: { copy: Environment }) {
 
 function Closed({ made, onStart }: { made: NewVersion | null; onStart: () => void }) {
   const texts = t.environments;
-  const { api } = useTenant();
-  const refresh = useRefreshAccess();
-  const open = useAction({
-    mutationFn: () => api("POST", BATCH),
-    onSuccess: onStart,
-    onSettled: refresh,
-  });
+  const open = useOpenBatch(onStart);
   return (
     <section className="card stack">
       <h2>{made ? texts.tryThem : texts.changeSettings}</h2>
@@ -142,7 +146,7 @@ function Closed({ made, onStart }: { made: NewVersion | null; onStart: () => voi
   );
 }
 
-function Opened({ copy, onEnd }: { copy: Environment; onEnd: (made: NewVersion | null) => void }) {
+function Opened({ onEnd }: { onEnd: (made: NewVersion | null) => void }) {
   const texts = t.environments;
   const { tenant, api } = useTenant();
   const refresh = useRefreshAccess();
@@ -157,12 +161,12 @@ function Opened({ copy, onEnd }: { copy: Environment; onEnd: (made: NewVersion |
     onSettled: refresh,
   });
   const found = changes.data?.changes;
+  const opening = changes.data?.opening;
   return (
     <section className="card stack">
       <h2>{texts.changing}</h2>
       <p className="muted">
-        {copy.batch &&
-          `${texts.startedBy(copy.batch.author, moment(copy.batch.opened_at))} `}
+        {opening && `${texts.startedBy(opening.author, moment(opening.opened_at))} `}
         {texts.changingHelp}
       </p>
       {!found ? (
@@ -187,7 +191,10 @@ function Opened({ copy, onEnd }: { copy: Environment; onEnd: (made: NewVersion |
             <Button primary writes idle={!found} onClick={() => setEnding("close")}>
               {texts.doneChanging}
             </Button>
-            <Button onClick={() => setEnding("abandon")}>{texts.abandon}</Button>
+            {/* They may be the changes of someone else. */}
+            {tenant.is_admin && (
+              <Button onClick={() => setEnding("abandon")}>{texts.abandon}</Button>
+            )}
           </>
         )}
       </div>

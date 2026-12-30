@@ -15,6 +15,9 @@
   grid-template-columns: auto minmax(0, 1fr) var(--grid);
   min-height: 0;
 }
+.objects.gridless {
+  grid-template-columns: auto minmax(0, 1fr);
+}
 .objects-side {
   position: relative;
   display: flex;
@@ -72,6 +75,19 @@
   display: block;
   color: var(--muted);
   font-weight: 400;
+}
+.objects-choices li .objects-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--blue);
+  font-weight: 600;
+}
+.objects-empty {
+  display: grid;
+  place-content: center;
+  padding: 24px;
+  text-align: center;
 }
 .objects-lists {
   padding-top: 20px;
@@ -150,6 +166,9 @@
   .objects {
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr) var(--grid);
+  }
+  .objects.gridless {
+    grid-template-columns: minmax(0, 1fr);
   }
   .objects-side {
     grid-column: 1 / -1;
