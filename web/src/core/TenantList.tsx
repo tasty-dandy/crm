@@ -12,13 +12,13 @@ import { size } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../ui/tiles.tsx";
 import { accessQuery, profileQuery } from "./queries.ts";
-import { roleOf } from "./tenant.ts";
+import { profileOf } from "./tenant.ts";
 import { UnfinishedTenant } from "./UnfinishedTenant.tsx";
 
 /** What the person is in one of their tenants, as soon as it tells it. */
-function Role({ tenant }: { tenant: string }) {
+function OwnProfile({ tenant }: { tenant: string }) {
   const { data, error } = useQuery(accessQuery(tenant));
-  if (data) return <span className="muted">{roleOf(data)}</span>;
+  if (data) return <span className="muted">{profileOf(data)}</span>;
   return <span className="muted">{error ? t.core.outOfReach : "\u00a0"}</span>;
 }
 
@@ -55,7 +55,7 @@ function OpenTenant({ tenant, bytes }: { tenant: Tenant; bytes?: number | null }
         {tenant.production ? (
           <span className="muted">{t.environments.copyOfThis(tenant.production.name)}</span>
         ) : (
-          <Role tenant={tenant.id} />
+          <OwnProfile tenant={tenant.id} />
         )}
       </span>
       {weight(bytes)}

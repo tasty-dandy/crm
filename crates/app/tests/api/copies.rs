@@ -267,6 +267,7 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
     for table in [
         "kernel.settings_lock",
         "kernel.roles",
+        "kernel.profiles",
         "schemas.fields",
         "accounts.accounts",
         "schemas.list_values",

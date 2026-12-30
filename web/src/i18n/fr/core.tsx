@@ -61,7 +61,7 @@ export default {
   askNewLink: "Demandez un nouveau lien à la personne qui vous a invité.",
   join: (tenant: string) => `Rejoignez ${tenant}`,
   joinAction: (tenant: string) => `Rejoindre ${tenant}`,
-  invitedAs: (role: string) => `Vous êtes invité avec le rôle « ${role} ».`,
+  invitedAs: (profile: string) => `Vous êtes invité avec le profil « ${profile} ».`,
   invitationSentTo: "Invitation envoyée à",
   yourNameHelp: "Il apparaîtra à côté de vos modifications.",
   yourPassword: "Votre mot de passe",

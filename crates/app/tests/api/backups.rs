@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::batches::{locks, settings};
+use crate::batches::{BATCH, CLOSE, locks, norelia, open, settings};
 use crate::common::{Client, as_tenant, db, inside};
 use crate::copies::{Company, ENVIRONMENTS, named, reason};
 use crate::updates::{change, durand, ended, prepared, update_of, used};
@@ -44,10 +44,10 @@ async fn go_back(claire: &Client, backup: &Value) -> Value {
     shown
 }
 
-async fn join(norelia: &Company, name: &str, role: &Value) -> Client {
+async fn join(norelia: &Company, name: &str, profile: &Value) -> Client {
     let claire = &norelia.client;
     let email = format!("{name}@example.com");
-    let invited = json!({ "email": email, "role_id": role });
+    let invited = json!({ "email": email, "profile_id": profile });
     let invited = claire.ok("POST", "/users/invitations", invited).await;
     let nobody = Client {
         app: claire.app.clone(),
@@ -121,10 +121,9 @@ async fn a_production_goes_back_and_forth(pool: PgPool) {
     let durand = durand(claire).await;
     let before = claire.ok("GET", &durand, Value::Null).await;
     let first_settings = settings(claire).await;
-    let roles = claire.ok("GET", "/roles", Value::Null).await;
-    let default = roles.as_array().unwrap().iter();
-    let default = default.clone().find(|role| role["is_default"] == true);
-    let default = default.unwrap()["id"].clone();
+    let profiles = claire.ok("GET", "/profiles", Value::Null).await;
+    assert_eq!(profiles[1]["builtin"], "default");
+    let default = profiles[1]["id"].clone();
     let gaelle = join(&norelia, "gaelle", &default).await;
     assert_eq!(gaelle.status("GET", BACKUPS, Value::Null).await, 403);
     change(&recette).await;
@@ -289,4 +288,39 @@ async fn a_return_that_fails_changes_nothing(pool: PgPool) {
 
     go_back(claire, &backup).await;
     assert_eq!(names(claire).await, Vec::<String>::new());
+}
+
+/// The profiles are those of the backup: whoever administers through one that
+/// gave less then still can.
+#[sqlx::test(migrations = false)]
+async fn going_back_leaves_an_administrator(pool: PgPool) {
+    let db = db(&pool).await;
+    let norelia = norelia(&db).await;
+    let claire = &norelia.client;
+    let roles = claire.ok("GET", "/roles", Value::Null).await;
+    let input = |role: &Value| json!({ "name": "Direction", "role_id": role["id"] });
+    let profile = claire.ok("POST", "/profiles", input(&roles[1])).await;
+    let copy = norelia.copy(norelia.input("Recette")).await;
+    let base = copy["version"]["number"].as_i64().unwrap();
+    let recette = norelia.within(&copy);
+    open(&recette).await;
+    let path = format!("/profiles/{}", profile["id"].as_str().unwrap());
+    recette.ok("PUT", &path, input(&roles[0])).await;
+    recette.ok("GET", BATCH, Value::Null).await;
+    recette
+        .ok("POST", CLOSE, json!({ "name": "Direction" }))
+        .await;
+    put(claire, &copy, base + 1).await;
+
+    let own = async || claire.ok("GET", "/users", Value::Null).await[0].clone();
+    let member = format!("/users/{}", own().await["id"].as_str().unwrap());
+    let given = json!({ "profile_id": profile["id"] });
+    claire.ok("PUT", &member, given).await;
+    let made = claire.ok("GET", BACKUPS, Value::Null).await;
+    go_back(claire, &made[0]).await;
+
+    let profiles = claire.ok("GET", "/profiles", Value::Null).await;
+    assert_eq!(profiles[2]["role_id"], roles[1]["id"]);
+    assert_eq!(profiles[0]["builtin"], "admin");
+    assert_eq!(own().await["profile_id"], profiles[0]["id"]);
 }

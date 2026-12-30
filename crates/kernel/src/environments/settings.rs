@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 
+use super::profiles::{self, PROFILES, ROLES};
 use crate::events::ObjectType;
 use crate::{Module, Result, TenantTx, auth, migrate};
 
@@ -60,14 +61,15 @@ impl SettingsTable {
     }
 }
 
-const KERNEL: [SettingsTable; 2] = [
+const KERNEL: [SettingsTable; 3] = [
     SettingsTable {
         name: "kernel.settings",
         only: Some(&["culture", "cultures"]),
         rows: None,
         lists: false,
     },
-    SettingsTable::new("kernel.roles"),
+    SettingsTable::new(ROLES),
+    SettingsTable::new(PROFILES),
 ];
 
 /// The rows of each table of settings, as the database gives them, in the order
@@ -116,6 +118,7 @@ impl Settings {
 
     /// Settings kept by a former version of the program, as this one has them.
     pub fn upgraded(&self, mut state: SettingsState) -> SettingsState {
+        profiles::upgrade(&mut state);
         for module in self.0.iter() {
             module.upgrade_settings(&mut state);
         }

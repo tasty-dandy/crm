@@ -4,6 +4,7 @@ import type { Assigned } from "../api/types/Assigned.ts";
 import type { InvitationInput } from "../api/types/InvitationInput.ts";
 import type { Member } from "../api/types/Member.ts";
 import type { MemberUpdate } from "../api/types/MemberUpdate.ts";
+import type { MemberProfile } from "../api/types/MemberProfile.ts";
 import type { NewInvitation } from "../api/types/NewInvitation.ts";
 import type { PendingInvitation as Pending } from "../api/types/PendingInvitation.ts";
 import type { Role } from "../api/types/Role.ts";
@@ -27,8 +28,8 @@ import { Icon } from "../ui/Icon.tsx";
 import { Avatar } from "../ui/tiles.tsx";
 import { InvitationLink, PendingInvitation } from "./invitations.tsx";
 import { Modules } from "./module.ts";
-import { useInvitations, useMembers, useRefresh, useRoles } from "./queries.ts";
-import { roleName, roleOf, useTenant } from "./tenant.ts";
+import { useInvitations, useMembers, useProfiles, useRefresh, useRoles } from "./queries.ts";
+import { profileName, roleName, useTenant } from "./tenant.ts";
 
 /** Those who work in the tenant, and what they may do. */
 export function Members() {
@@ -40,12 +41,20 @@ export function Members() {
 
 function Content() {
   const members = useMembers();
+  const profiles = useProfiles();
   const roles = useRoles();
   const invitations = useInvitations();
-  if (members.data && roles.data && invitations.data) {
-    return <People members={members.data} roles={roles.data} invitations={invitations.data} />;
+  if (members.data && profiles.data && roles.data && invitations.data) {
+    return (
+      <People
+        members={members.data}
+        profiles={profiles.data}
+        roles={roles.data}
+        invitations={invitations.data}
+      />
+    );
   }
-  const failed = [members, roles, invitations].filter(({ error }) => error);
+  const failed = [members, profiles, roles, invitations].filter(({ error }) => error);
   if (!failed.length) return <Loading />;
   return (
     <LoadFailure
@@ -59,10 +68,12 @@ function Content() {
 
 function People({
   members,
+  profiles,
   roles,
   invitations,
 }: {
   members: Member[];
+  profiles: MemberProfile[];
   roles: Role[];
   invitations: Pending[];
 }) {
@@ -76,9 +87,9 @@ function People({
   const useful = created && invitations.some(({ id }) => id === created.id);
   const active = members.filter((member) => member.active);
   const removed = members.filter((member) => !member.active);
-  const roleNamed = (id: string) => {
-    const role = roles.find((one) => one.id === id);
-    return role && roleName(role);
+  const profileNamed = (id: string) => {
+    const profile = profiles.find((one) => one.id === id);
+    return profile && profileName(profile);
   };
   return (
     <>
@@ -88,7 +99,7 @@ function People({
           <li key={member.id} className="card row apart opens">
             <Identity
               member={member}
-              details={`${member.email} · ${roleOf(member)}`}
+              details={[member.email, profileNamed(member.profile_id)].filter(Boolean).join(" · ")}
               onOpen={member.id === user.id ? undefined : () => setChanging(member)}
             />
             {member.id === user.id ? (
@@ -102,7 +113,7 @@ function People({
           <Invited
             key={invitation.id}
             invitation={invitation}
-            role={roleNamed(invitation.role_id)}
+            profile={profileNamed(invitation.profile_id)}
           />
         ))}
       </ul>
@@ -110,6 +121,7 @@ function People({
         <InvitationLink key={created.id} {...created} onClose={() => setCreated(null)} />
       ) : asked ? (
         <Invite
+          profiles={profiles}
           roles={roles}
           onCreated={(invitation) => {
             setCreated(invitation);
@@ -137,6 +149,7 @@ function People({
       {changing && (
         <Change
           member={changing}
+          profiles={profiles}
           roles={roles}
           onClose={() => setChanging(null)}
           onRemoval={() => {
@@ -178,13 +191,19 @@ function Identity({
   );
 }
 
-function Invited({ invitation, role }: { invitation: Pending; role: string | undefined }) {
+function Invited({
+  invitation,
+  profile,
+}: {
+  invitation: Pending;
+  profile: string | undefined;
+}) {
   const { api } = useTenant();
   const cancel = useAction({
     mutationFn: () => api<void>("DELETE", `/users/invitations/${invitation.id}`),
     onSettled: useRefresh(),
   });
-  return <PendingInvitation invitation={invitation} role={role} cancel={cancel} />;
+  return <PendingInvitation invitation={invitation} profile={profile} cancel={cancel} />;
 }
 
 function Removed({ member }: { member: Member }) {
@@ -210,40 +229,47 @@ function Removed({ member }: { member: Member }) {
   );
 }
 
-function RoleChoice({
+function ProfileChoice({
+  profiles,
   roles,
   value,
   onChange,
 }: {
+  profiles: MemberProfile[];
   roles: Role[];
   value: string;
   onChange: (id: string) => void;
 }) {
   const texts = t.members;
-  const usual = roles.toSorted((a, b) => Number(b.is_default) - Number(a.is_default));
+  const first = (profile: MemberProfile) => Number(profile.builtin === "default");
+  const usual = profiles.toSorted((a, b) => first(b) - first(a));
+  const helpOf = ({ builtin, role_id }: MemberProfile) => {
+    if (builtin === "admin") return texts.administratorHelp;
+    if (builtin === "default") return texts.memberHelp;
+    const role = roles.find(({ id }) => id === role_id);
+    return role && texts.withRole(roleName(role));
+  };
   return (
     <Radios
-      label={texts.role}
+      label={texts.profile}
       value={value}
       onChange={onChange}
-      options={usual.map((role) => ({
-        value: role.id,
-        label: roleName(role),
-        help: role.is_admin
-          ? texts.administratorHelp
-          : role.is_default
-            ? texts.memberHelp
-            : undefined,
+      options={usual.map((profile) => ({
+        value: profile.id,
+        label: profileName(profile),
+        help: helpOf(profile),
       }))}
     />
   );
 }
 
 function Invite({
+  profiles,
   roles,
   onCreated,
   onCancel,
 }: {
+  profiles: MemberProfile[];
   roles: Role[];
   onCreated: (invitation: NewInvitation & { email: string }) => void;
   onCancel: () => void;
@@ -252,7 +278,9 @@ function Invite({
   const { api } = useTenant();
   const refresh = useRefresh();
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState(roles.find(({ is_default }) => is_default)?.id ?? "");
+  const [profile, setProfile] = useState(
+    profiles.find(({ builtin }) => builtin === "default")?.id ?? "",
+  );
   const invite = useAction({
     mutationFn: async (body: InvitationInput) => ({
       ...(await api<NewInvitation>("POST", "/users/invitations", body)),
@@ -271,7 +299,7 @@ function Invite({
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!invite.isPending) invite.mutate({ email, role_id: role });
+          if (!invite.isPending) invite.mutate({ email, profile_id: profile });
         }}
       >
         <TextInput
@@ -284,7 +312,12 @@ function Invite({
           onChange={setEmail}
           error={problem}
         />
-        <RoleChoice roles={roles} value={role} onChange={setRole} />
+        <ProfileChoice
+          profiles={profiles}
+          roles={roles}
+          value={profile}
+          onChange={setProfile}
+        />
         {!problem && <ErrorNote error={invite.error} />}
         <div className="row">
           <Button type="submit" primary busy={invite.isPending}>
@@ -299,18 +332,20 @@ function Invite({
 
 function Change({
   member,
+  profiles,
   roles,
   onClose,
   onRemoval,
 }: {
   member: Member;
+  profiles: MemberProfile[];
   roles: Role[];
   onClose: () => void;
   onRemoval: () => void;
 }) {
   const { api } = useTenant();
   const refresh = useRefresh();
-  const [role, setRole] = useState(member.role_id);
+  const [profile, setProfile] = useState(member.profile_id);
   const save = useAction({
     mutationFn: (body: MemberUpdate) => api<Member>("PUT", `/users/${member.id}`, body),
     onSettled: refresh,
@@ -318,7 +353,12 @@ function Change({
   });
   return (
     <Dialog title={member.name} onClose={onClose}>
-      <RoleChoice roles={roles} value={role} onChange={setRole} />
+      <ProfileChoice
+          profiles={profiles}
+          roles={roles}
+          value={profile}
+          onChange={setProfile}
+        />
       <ErrorNote error={save.error} />
       <div className="row apart">
         <div className="row">
@@ -326,8 +366,8 @@ function Change({
           <Button
             primary
             busy={save.isPending}
-            idle={role === member.role_id}
-            onClick={() => save.mutate({ role_id: role })}
+            idle={profile === member.profile_id}
+            onClick={() => save.mutate({ profile_id: profile })}
           >
             {t.common.save}
           </Button>

@@ -155,6 +155,12 @@ crate::declare_events! { ROLE_EVENTS:
     ROLE_DELETED = "role.deleted", DELETED;
 }
 
+crate::declare_events! { PROFILE_EVENTS:
+    PROFILE_CREATED = "profile.created", CREATED;
+    PROFILE_UPDATED = "profile.updated", UPDATED;
+    PROFILE_DELETED = "profile.deleted", DELETED;
+}
+
 crate::declare_events! { INVITATION_EVENTS:
     INVITATION_CREATED = "invitation.created", CREATED;
     INVITATION_UPDATED = "invitation.updated", UPDATED;
@@ -205,6 +211,10 @@ const ACTIVE: Column = Column {
 const ROLE: Column = Column {
     key: "role_id",
     names: Names::new("Rôle", "Role", "Rol", "Rolle", "Ruolo"),
+};
+const PROFILE: Column = Column {
+    key: "profile_id",
+    names: Names::new("Profil", "Profile", "Perfil", "Profil", "Profilo"),
 };
 const PERMISSIONS: Column = Column {
     key: "permissions",
@@ -261,7 +271,7 @@ const REVOKED_AT: Column = Column {
 
 /// The first ones are in the database of each tenant, the others in the system
 /// one.
-pub(crate) static OBJECTS: [ObjectType; 8] = [
+pub(crate) static OBJECTS: [ObjectType; 9] = [
     ObjectType {
         name: "user",
         names: Names::new("Membre", "Member", "Miembro", "Mitglied", "Membro"),
@@ -269,8 +279,9 @@ pub(crate) static OBJECTS: [ObjectType; 8] = [
         list: None,
         id: "user_id",
         title: &["name"],
-        links: &[("role_id", "role")],
-        fields: &[NAME, ROLE, ACTIVE, CULTURE],
+        // They had a role of their own before the profiles: it is in the history.
+        links: &[("profile_id", "profile"), ("role_id", "role")],
+        fields: &[NAME, PROFILE, ROLE, ACTIVE, CULTURE],
         archivable: false,
         parts: &[],
         properties: None,
@@ -309,6 +320,20 @@ pub(crate) static OBJECTS: [ObjectType; 8] = [
         parts: &[],
         properties: None,
         events: ROLE_EVENTS,
+    },
+    ObjectType {
+        name: "profile",
+        names: Names::new("Profil", "Profile", "Perfil", "Profil", "Profilo"),
+        table: "kernel.profiles",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[("role_id", "role")],
+        fields: &[NAME, ROLE],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: PROFILE_EVENTS,
     },
     ObjectType {
         name: "tenant",
@@ -362,8 +387,9 @@ pub(crate) static OBJECTS: [ObjectType; 8] = [
         list: None,
         id: "id",
         title: &["email"],
-        links: &[("role_id", "role")],
-        fields: &[EMAIL, ROLE, REVOKED_AT],
+        // As for the members.
+        links: &[("profile_id", "profile"), ("role_id", "role")],
+        fields: &[EMAIL, PROFILE, ROLE, REVOKED_AT],
         archivable: false,
         parts: &[],
         properties: None,

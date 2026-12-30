@@ -87,6 +87,7 @@ pub async fn settings(client: &Client) -> Vec<Value> {
     let mut all = Vec::new();
     for path in [
         "/roles",
+        "/profiles",
         "/schemas",
         "/accounts/industries",
         "/accounts/address-types",

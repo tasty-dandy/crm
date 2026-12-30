@@ -432,8 +432,8 @@ async fn no_event_holds_a_secret(pool: PgPool) {
     let all = crm_app::registry().unwrap().catalogue().event_names();
     let ear = Ear::new(&all, |_| Act::Nothing);
     let (client, dispatcher, _) = listening(&pool, &ear).await;
-    let roles = client.ok("GET", "/roles", Value::Null).await;
-    let new = json!({ "email": "a@b.test", "role_id": roles[0]["id"] });
+    let profiles = client.ok("GET", "/profiles", Value::Null).await;
+    let new = json!({ "email": "a@b.test", "profile_id": profiles[0]["id"] });
     let invitation = client.ok("POST", "/users/invitations", new).await;
     let password = "a long enough password";
     let accept = json!({ "token": invitation["token"], "name": "Ada", "password": password });

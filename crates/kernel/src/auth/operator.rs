@@ -3,6 +3,7 @@
 use uuid::Uuid;
 
 use super::new_tenant::{Creation, NewTenant};
+use super::profiles::{self, BuiltinProfile};
 use super::{Context, Permission, hash_secret, members, new_secret, objects, password};
 use crate::culture::Culture;
 use crate::db::SystemTx;
@@ -69,12 +70,9 @@ pub(super) fn slug_error(error: sqlx::Error) -> Error {
 pub async fn invite_administrator(db: &Db, tenant_id: Uuid, email: &str) -> Result<String> {
     let context = operator(tenant_id);
     let mut tx = db.begin(&context, Permission::Admin).await?;
-    let role_id: Uuid = sqlx::query_scalar("SELECT id FROM kernel.roles WHERE is_admin")
-        .fetch_optional(tx.conn())
-        .await?
-        .ok_or(Error::NotFound)?;
+    let profile_id = profiles::builtin(&mut tx, BuiltinProfile::Admin).await?;
     drop(tx);
-    let invitation = members::invite(db, &context, email, role_id).await?;
+    let invitation = members::invite(db, &context, email, profile_id).await?;
     Ok(invitation.token)
 }
 

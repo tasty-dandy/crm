@@ -49,8 +49,8 @@ async fn the_journal_tells_all_that_happened(pool: PgPool) {
     client
         .ok("POST", &format!("/accounts/{account}/archive"), Value::Null)
         .await;
-    let roles = client.ok("GET", "/roles", Value::Null).await;
-    let new = json!({ "email": "a@b.test", "role_id": roles[0]["id"] });
+    let profiles = client.ok("GET", "/profiles", Value::Null).await;
+    let new = json!({ "email": "a@b.test", "profile_id": profiles[0]["id"] });
     client.ok("POST", "/users/invitations", new).await;
 
     // What the system database holds is there too, in order.
@@ -122,12 +122,12 @@ async fn the_journal_tells_all_that_happened(pool: PgPool) {
     let invited = detail(&client, "invitation.created").await;
     let told = invited.to_string();
     assert!(!told.contains("hash"), "{told}");
-    let role = &invited["changes"][1];
+    let profile = &invited["changes"][1];
     assert_eq!(
-        (&role["key"], &role["names"]["fr"]),
-        (&json!("role_id"), &json!("Rôle"))
+        (&profile["key"], &profile["names"]["fr"]),
+        (&json!("profile_id"), &json!("Profil"))
     );
-    assert_eq!(role["after_title"], roles[0]["name"]);
+    assert_eq!(profile["after_title"], profiles[0]["name"]);
 
     // An event of someone else does not exist.
     let id = all[1]["id"].as_str().unwrap();
@@ -178,10 +178,8 @@ async fn the_journal_names_people_and_what_is_gone(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
     let client = client(&db, &app, "Tenant").await;
-    let roles = client.ok("GET", "/roles", Value::Null).await;
-    let admin = roles.as_array().unwrap().iter();
-    let admin = admin.clone().find(|role| role["is_admin"] == true).unwrap();
-    let new = json!({ "email": "ada@b.test", "role_id": admin["id"] });
+    let profiles = client.ok("GET", "/profiles", Value::Null).await;
+    let new = json!({ "email": "ada@b.test", "profile_id": profiles[0]["id"] });
     let invitation = client.ok("POST", "/users/invitations", new).await;
     let accept = json!({ "token": invitation["token"], "name": "Ada", "password": PASSWORD });
     let session = client.ok("POST", "/auth/invitation", accept).await;

@@ -5,12 +5,12 @@ use serde_json::Value;
 use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 
+use super::profiles;
 use super::settings::{Settings, SettingsState, literal};
 use crate::{Result, TenantTx};
 
 /// Column that tells since when a row is put aside.
 const ARCHIVED: &str = "archived_at";
-pub(super) const ROLES: &str = "kernel.roles";
 
 /// What becomes of the records if such a setting really goes away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -21,8 +21,8 @@ pub enum Held {
     Value,
     /// What has it is deleted, and the rest of the record stays.
     Part,
-    /// People, who get the role that every tenant has.
-    Role,
+    /// People, who get the profile that every tenant has for its members.
+    Profile,
 }
 
 /// A setting that goes away. It is a row of one of the tables of settings.
@@ -132,7 +132,7 @@ impl Settings {
 
     pub fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
         let modules = self.modules().iter();
-        let all = roles(before, after)
+        let all = profiles::removals(before, after)
             .into_iter()
             .chain(modules.flat_map(|module| module.removals(before, after)));
         together(all)
@@ -162,34 +162,11 @@ fn together(all: impl Iterator<Item = Removal>) -> Vec<Removal> {
     removals
 }
 
-fn roles(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
-    let (old, new) = (rows(before, ROLES), rows(after, ROLES));
-    let gone = old.iter().filter(|role| !has(new, "id", role));
-    gone.filter_map(|role| {
-        let removal = Removal::new(role, Held::Role)?;
-        let id = literal(&removal.id);
-        let removal = removal
-            .used(format!(
-                "SELECT count(*) FROM kernel.members WHERE role_id = {id}"
-            ))
-            .erase(format!(
-                "UPDATE kernel.members
-                 SET role_id = (SELECT id FROM kernel.roles WHERE is_default) WHERE role_id = {id};"
-            ));
-        Some(if has(new, "name", role) {
-            removal
-        } else {
-            removal.keeping(vec![Kept::as_it_was(ROLES, role.clone())])
-        })
-    })
-    .collect()
-}
-
 pub(super) fn rows<'a>(state: &'a SettingsState, table: &str) -> &'a [Value] {
     state.get(table).map_or(&[], Vec::as_slice)
 }
 
-fn has(rows: &[Value], column: &str, row: &Value) -> bool {
+pub(super) fn has(rows: &[Value], column: &str, row: &Value) -> bool {
     rows.iter().any(|other| other[column] == row[column])
 }
 
@@ -278,17 +255,5 @@ mod tests {
             removal(Held::Value, "two"),
         ];
         assert!(together(all.into_iter())[0].keep.is_none());
-    }
-
-    #[test]
-    fn a_role_whose_name_is_taken_cannot_be_kept() {
-        let state = |id: &str, name: &str| {
-            SettingsState::from([(ROLES.to_owned(), vec![json!({ "id": id, "name": name })])])
-        };
-        let removals = roles(&state("a", "Ventes"), &state("b", "Ventes"));
-        assert!(removals[0].keep.is_none());
-        let removals = roles(&state("a", "Ventes"), &state("b", "Achats"));
-        assert!(removals[0].keep.is_some());
-        assert!(roles(&state("a", "Ventes"), &state("a", "Vendeurs")).is_empty());
     }
 }

@@ -309,39 +309,79 @@ async fn a_failure_changes_nothing(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn those_who_lose_their_role_get_the_default_one(pool: PgPool) {
+async fn those_who_lose_their_profile_get_the_default_one(pool: PgPool) {
     let db = db(&pool).await;
     let norelia = norelia(&db).await;
     let claire = &norelia.client;
-    let sales = json!({ "name": "Ventes", "permissions": ["accounts.read"] });
-    let sales = claire.ok("POST", "/roles", sales).await["id"].clone();
+    let sales = claire.profile("Ventes", &["accounts.read"]).await["id"].clone();
     let copy = norelia.copy(norelia.input("Recette")).await;
     let base = copy["version"]["number"].as_i64().unwrap();
     let recette = norelia.within(&copy);
-    let invited = json!({ "email": "paul@example.com", "role_id": sales });
+    let invited = json!({ "email": "paul@example.com", "profile_id": sales });
     claire.ok("POST", "/users/invitations", invited).await;
     open(&recette).await;
-    let path = format!("/roles/{}", sales.as_str().unwrap());
+    let path = format!("/profiles/{}", sales.as_str().unwrap());
     recette.ok("DELETE", &path, Value::Null).await;
     recette.ok("GET", BATCH, Value::Null).await;
-    recette.ok("POST", CLOSE, json!({ "name": "Rôles" })).await;
+    recette
+        .ok("POST", CLOSE, json!({ "name": "Profils" }))
+        .await;
 
     let update = update_of(&copy);
     let shown = claire.ok("GET", &update, Value::Null).await;
     assert_eq!(used(&shown)[0].1, 1);
-    assert_eq!(shown["changes"][0]["used"]["held"], "role");
+    assert_eq!(shown["changes"][0]["used"]["held"], "profile");
     let input = json!({ "version": base + 1, "choices": { sales.as_str().unwrap(): "erase" } });
     claire.ok("POST", &update, input).await;
     let shown = ended(claire).await;
     assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
-    let roles = claire.ok("GET", "/roles", Value::Null).await;
-    let default = roles.as_array().unwrap().iter();
-    let default = default
-        .clone()
-        .find(|role| role["is_default"] == true)
-        .unwrap();
+    let profiles = claire.ok("GET", "/profiles", Value::Null).await;
+    assert_eq!(profiles[1]["builtin"], "default");
     let pending = claire.ok("GET", "/users/invitations", Value::Null).await;
-    assert_eq!(pending[0]["role_id"], default["id"], "{pending}");
+    assert_eq!(pending[0]["profile_id"], profiles[1]["id"], "{pending}");
+}
+
+/// What a profile gives changes with a version: someone must still be able to
+/// administer the company.
+#[sqlx::test(migrations = false)]
+async fn a_version_leaves_an_administrator(pool: PgPool) {
+    let db = db(&pool).await;
+    let norelia = norelia(&db).await;
+    let claire = &norelia.client;
+    let roles = claire.ok("GET", "/roles", Value::Null).await;
+    let boss = json!({ "name": "Direction", "role_id": roles[0]["id"] });
+    let boss = claire.ok("POST", "/profiles", boss).await["id"].clone();
+    let members = claire.ok("GET", "/users", Value::Null).await;
+    let claires = format!("/users/{}", members[0]["id"].as_str().unwrap());
+    let given = json!({ "profile_id": boss });
+    claire.ok("PUT", &claires, given).await;
+
+    let copy = norelia.copy(norelia.input("Recette")).await;
+    let base = copy["version"]["number"].as_i64().unwrap();
+    let recette = norelia.within(&copy);
+    open(&recette).await;
+    let path = format!("/profiles/{}", boss.as_str().unwrap());
+    let weaker = json!({ "name": "Direction", "role_id": roles[1]["id"] });
+    recette.ok("PUT", &path, weaker).await;
+    recette.ok("GET", BATCH, Value::Null).await;
+    recette
+        .ok("POST", CLOSE, json!({ "name": "Profils" }))
+        .await;
+
+    let update = update_of(&copy);
+    let input = json!({ "version": base + 1, "choices": {} });
+    let answer = claire.send("POST", &update, input.clone()).await;
+    assert_eq!(reason(&answer), (409, "last_administrator"));
+    let profiles = claire.ok("GET", "/profiles", Value::Null).await;
+    let admin = json!({ "profile_id": profiles[0]["id"] });
+    claire.ok("PUT", &claires, admin).await;
+    claire.ok("POST", &update, input).await;
+    let shown = ended(claire).await;
+    assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
+    assert_eq!(
+        claire.ok("GET", "/profiles", Value::Null).await[2]["role_id"],
+        roles[1]["id"]
+    );
 }
 
 #[sqlx::test(migrations = false)]

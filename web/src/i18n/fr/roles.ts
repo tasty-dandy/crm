@@ -4,7 +4,7 @@ import { number, plural } from "../words.ts";
 export default {
   title: "Rôles",
   intro: (tenant: string) =>
-    `Ce que chacun peut faire dans ${tenant}. Le rôle d'une personne se choisit dans « Membres ».`,
+    `Ce que chacun peut faire dans ${tenant}. Un rôle se donne à un profil, et un profil à chaque membre.`,
   create: "Créer un rôle",
   example: "Exemple : Commercial",
   allows: "Ce qu'il permet",
@@ -27,10 +27,8 @@ export default {
   /** The next role is chosen just below. */
   successor: (count: number) =>
     count === 1
-      ? "La personne qui a ce rôle passera à"
-      : `Les ${number(count)} personnes qui ont ce rôle passeront à`,
-  successorOfOthers: "Les invitations en attente et les accès coupés qui ont ce rôle passeront à",
+      ? "Le profil qui a ce rôle passera à"
+      : `Les ${number(count)} profils qui ont ce rôle passeront à`,
   changesAtOnce: "Les droits changeront aussitôt.",
-  othersToo: "Les invitations en attente et les accès coupés suivent aussi.",
-  unused: "Personne n'a ce rôle.",
+  unused: "Aucun profil n'a ce rôle.",
 };

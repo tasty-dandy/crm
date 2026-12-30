@@ -157,24 +157,24 @@ function Choice({
   onChange: (choice: SettingChoice) => void;
 }) {
   const texts = t.environments;
-  const role = held === "role";
+  const profile = held === "profile";
   return (
     <Radios
-      label={role ? texts.roleOf(count) : texts.usedBy(count)}
+      label={profile ? texts.profileOf(count) : texts.usedBy(count)}
       value={value}
       onChange={onChange}
       options={[
         {
           value: "keep",
-          label: role ? texts.keepRole : texts.archive,
-          help: !can_keep ? texts.cannotKeep : role ? texts.keepRoleHelp : texts.archiveHelp,
+          label: profile ? texts.keepProfile : texts.archive,
+          help: !can_keep ? texts.cannotKeep : profile ? texts.keepProfileHelp : texts.archiveHelp,
           disabled: !can_keep,
         },
         {
           value: "erase",
-          label: role ? texts.eraseRole : texts.erase,
-          help: role
-            ? texts.eraseRoleHelp(t.common.member)
+          label: profile ? texts.eraseProfile : texts.erase,
+          help: profile
+            ? texts.eraseProfileHelp(t.common.member)
             : held === "part"
               ? texts.erasePart(count)
               : texts.eraseValue(count),

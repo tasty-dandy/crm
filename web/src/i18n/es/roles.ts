@@ -5,7 +5,7 @@ import { number, plural } from "../words.ts";
 const roles: Texts["roles"] = {
   title: "Roles",
   intro: (tenant) =>
-    `Lo que cada uno puede hacer en ${tenant}. El rol de una persona se elige en «Miembros».`,
+    `Lo que cada uno puede hacer en ${tenant}. Un rol se asigna a un perfil, y un perfil a cada miembro.`,
   create: "Crear un rol",
   example: "Ejemplo: Comercial",
   allows: "Lo que permite",
@@ -28,11 +28,9 @@ const roles: Texts["roles"] = {
   /** The next role is chosen just below. */
   successor: (count) =>
     count === 1
-      ? "La persona que tiene este rol pasará a"
-      : `Las ${number(count)} personas que tienen este rol pasarán a`,
-  successorOfOthers: "Las invitaciones pendientes y los accesos retirados con este rol pasarán a",
+      ? "El perfil que tiene este rol pasará a"
+      : `Los ${number(count)} perfiles que tienen este rol pasarán a`,
   changesAtOnce: "Sus derechos cambiarán de inmediato.",
-  othersToo: "Las invitaciones pendientes y los accesos retirados también cambian.",
-  unused: "Nadie tiene este rol.",
+  unused: "Ningún perfil tiene este rol.",
 };
 export default roles;

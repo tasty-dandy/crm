@@ -16,6 +16,7 @@ const OWN: Record<string, ObjectLook> = {
   user: { icon: "person", color: "teal", path: () => "reglages/membres" },
   access: { icon: "key", color: "orange", path: () => "reglages/membres" },
   invitation: { icon: "mail", color: "pink", path: () => "reglages/membres" },
+  profile: { icon: "person", color: "purple", path: () => "reglages/profils" },
   role: { icon: "lock", color: "purple", path: () => "reglages/roles" },
   oidc_provider: { icon: "key", color: "blue", path: () => "reglages/connexion" },
   settings: { icon: "gear", color: "teal", path: () => "reglages" },

@@ -58,7 +58,7 @@ const core: Texts["core"] = {
   askNewLink: "Pida un nuevo enlace a la persona que le invitó.",
   join: (tenant) => `Únase a ${tenant}`,
   joinAction: (tenant) => `Unirme a ${tenant}`,
-  invitedAs: (role) => `Tiene una invitación con el rol «${role}».`,
+  invitedAs: (profile) => `Tiene una invitación con el perfil «${profile}».`,
   invitationSentTo: "Invitación enviada a",
   yourNameHelp: "Aparecerá junto a sus cambios.",
   yourPassword: "Su contraseña",

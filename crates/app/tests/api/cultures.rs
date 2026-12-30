@@ -32,9 +32,8 @@ async fn administrator(app: &Router, culture: Value) -> Client {
 }
 
 async fn member(app: &Router, admin: &Client) -> Client {
-    let role = json!({ "name": "Lecture", "permissions": ["accounts.read"] });
-    let role = admin.ok("POST", "/roles", role).await;
-    let bob = json!({ "email": "bob@example.com", "role_id": role["id"] });
+    let profile = admin.profile("Lecture", &["accounts.read"]).await;
+    let bob = json!({ "email": "bob@example.com", "profile_id": profile["id"] });
     let invitation = admin.ok("POST", "/users/invitations", bob).await;
     let body = json!({ "token": invitation["token"], "name": "Bob", "password": PASSWORD });
     sign_in(app, "/auth/invitation", body).await
