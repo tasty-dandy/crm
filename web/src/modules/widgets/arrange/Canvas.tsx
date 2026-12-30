@@ -16,7 +16,7 @@ import { Icon } from "../../../ui/Icon.tsx";
 import { type Shown } from "../queries.ts";
 import { WidgetPreview } from "../Preview.tsx";
 import type { Draft } from "./draft.ts";
-import { componentOf } from "./editor.ts";
+import { componentOf, textsOf } from "./editor.ts";
 import type { Arrangement } from "./queries.ts";
 import {
   canAddSection,
@@ -100,9 +100,13 @@ export function Canvas(mode: Mode) {
 }
 
 function Sections({ sections, container }: { sections: Section[]; container: Container }) {
-  const { draft, addSection } = useMode();
+  const { data, draft, addSection } = useMode();
+  const texts = textsOf(data);
   return (
     <div className="stack">
+      {container === null && sections.length === 0 && data.screen.module !== null && (
+        <p className="arrange-empty">{t.pages.empty}</p>
+      )}
       {sections.length > 0 && (
         <div className="arranged">
           <div className="top">
@@ -121,7 +125,7 @@ function Sections({ sections, container }: { sections: Section[]; container: Con
         </div>
       )}
       {container !== null && sections.length === 0 && (
-        <Empty container={container}>{t.arrange.emptyTab}</Empty>
+        <Empty container={container}>{texts.emptyTab}</Empty>
       )}
       {canAddSection(draft.sections, container) && (
         <button type="button" className="arrange-add" onClick={() => addSection(container)}>
@@ -292,7 +296,7 @@ const clicked = (key: string, select: Mode["select"]) => ({
 });
 
 function SectionFrame({ section }: { section: Section }) {
-  const { selected, select } = useMode();
+  const { data, selected, select } = useMode();
   const { key, arrangement, name, content = [] } = section;
   const chosen = selected === key;
   return (
@@ -303,7 +307,7 @@ function SectionFrame({ section }: { section: Section }) {
       {arrangement === "tabs" ? (
         <Tabs section={section} />
       ) : content.length === 0 ? (
-        <Empty container={key}>{t.arrange.emptySection}</Empty>
+        <Empty container={key}>{textsOf(data).emptySection}</Empty>
       ) : (
         <div className="arranged">
           <div className={arrangement}>

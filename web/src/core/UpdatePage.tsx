@@ -23,6 +23,7 @@ import {
 import { CodeAcceptance } from "./CodeAcceptance.tsx";
 import { SettingChanges } from "./Batch.tsx";
 import { WithOne } from "./EnvironmentPage.tsx";
+import { Deliveries } from "./Deliveries.tsx";
 import {
   environmentName,
   ENVIRONMENTS_PAGE,
@@ -126,6 +127,7 @@ function Update({ copy }: { copy: Environment }) {
               <p className="muted">{texts.keptVersion}</p>
             )}
           </section>
+          <Deliveries deliveries={preview.data.deliveries} copy={environmentName(copy)} />
           {code.map((one) => (
             <CodeAcceptance
               key={`${one.id} ${one.fingerprint}`}

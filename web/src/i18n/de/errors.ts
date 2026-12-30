@@ -256,7 +256,11 @@ export const reasons: ReasonTexts = {
   module_in_use: ({ by, uses }) => {
     const things = enumeration(
       uses.map((use) =>
-        "field" in use ? `das Feld „${named(use.field)}“` : `die Tabelle „${named(use.table)}“`,
+        "field" in use
+          ? `das Feld „${named(use.field)}“`
+          : "table" in use
+            ? `die Tabelle „${named(use.table)}“`
+            : `die Seite „${named(use.page)}“`,
       ),
     );
     return `„${named(by)}“ verwendet dieses Modul noch: ${things}. Entfernen Sie das zuerst.`;
@@ -347,6 +351,14 @@ export const reasons: ReasonTexts = {
   unknown_tab: ({ key }) => `Den Reiter „${key}“ gibt es auf dieser Seite nicht.`,
   unknown_step: ({ key }) => `Den Schritt „${key}“ gibt es nicht.`,
   no_central_record: "Diese Seite zeigt keinen Eintrag: Ein Guard hat hier nichts zu prüfen.",
+  page_key_taken: ({ key, name }) =>
+    `Der Schlüssel „${key}“ gehört bereits zur Seite „${named(name)}“. Ändern Sie den englischen Namen.`,
+  page_exists: ({ name }) => `Eine Seite dieses Moduls heißt bereits „${name}“: Wählen Sie einen anderen Namen.`,
+  unknown_menu_entry: "Diesen Eintrag gibt es im Menü nicht mehr. Wählen Sie einen anderen.",
+  widget_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "Ein Widget zeigt Einträge des Basismoduls: Kreuzen Sie es unter „Benötigt“ an."
+      : `Ein Widget zeigt Einträge eines anderen Moduls mit dem Schlüssel „${module}“: Kreuzen Sie es unter „Benötigt“ an.`,
   layout_changed: ({ by }) => `${by ?? "Jemand"} hat diese Seite inzwischen geändert. Laden Sie sie neu.`,
   widget_changed: ({ by }) => `${by ?? "Jemand"} hat inzwischen ein Widget dieser Seite geändert. Laden Sie sie neu.`,
 

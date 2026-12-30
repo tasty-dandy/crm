@@ -19,7 +19,7 @@ const roles: Texts["roles"] = {
   limits: { team: "Einträge des Teams", own: "eigene Einträge" },
   scopeHelp:
     "„Die des Teams“: Einträge, deren verantwortliche Person im selben Team ist. Das Team kommt aus dem Profil. Ohne Team sieht jeder nur die eigenen Einträge. Einträge ohne verantwortliche Person sehen nur diejenigen, die alle sehen.",
-  newObjects: "Zuerst sieht nur der Administrator ein neues Objekt. Er gibt es für die Rollen frei, die er auswählt.",
+  newObjects: "Zuerst sieht nur der Administrator ein neues Objekt oder eine neue Seite. Er gibt sie für die Rollen frei, die er auswählt.",
   everything: "alles",
   nothing: "Erlaubt noch nichts.",
   always: "Immer vorhanden",

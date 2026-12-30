@@ -255,7 +255,11 @@ export const reasons: ReasonTexts = {
   module_in_use: ({ by, uses }) => {
     const things = enumeration(
       uses.map((use) =>
-        "field" in use ? `the field “${named(use.field)}”` : `the table “${named(use.table)}”`,
+        "field" in use
+          ? `the field “${named(use.field)}”`
+          : "table" in use
+            ? `the table “${named(use.table)}”`
+            : `the page “${named(use.page)}”`,
       ),
     );
     return `“${named(by)}” still uses this module: ${things}. Remove that first.`;
@@ -346,6 +350,14 @@ export const reasons: ReasonTexts = {
   unknown_tab: ({ key }) => `The tab “${key}” does not exist on this page.`,
   unknown_step: ({ key }) => `The step “${key}” does not exist.`,
   no_central_record: "This page shows no record: a guard has nothing to check here.",
+  page_key_taken: ({ key, name }) =>
+    `The key “${key}” is already that of the page “${named(name)}”. Change the name in English.`,
+  page_exists: ({ name }) => `A page of this module is already called “${name}”: choose another name.`,
+  unknown_menu_entry: "This entry is no longer in the menu. Choose another one.",
+  widget_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "A widget shows records of the base module: tick it in “Needs”."
+      : `A widget shows records of another module, with the key “${module}”: tick it in “Needs”.`,
   layout_changed: ({ by }) => `${by ?? "Someone"} changed this page in the meantime. Reload it.`,
   widget_changed: ({ by }) => `${by ?? "Someone"} changed a widget of this page in the meantime. Reload it.`,
 

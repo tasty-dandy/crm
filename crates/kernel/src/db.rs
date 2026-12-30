@@ -628,12 +628,11 @@ impl TenantTx {
 
     /// Every screen that a tenant arranges, in the same order.
     pub async fn screens(&mut self) -> Result<Arc<[ScreenType]>> {
-        let own = own::all(self).await?;
+        let own = own::screens(self).await?;
         let known = &self.db.0.content.screens;
         if own.is_empty() {
             return Ok(known.clone());
         }
-        let own = own.into_iter().map(OwnObject::screen);
         Ok(known.iter().cloned().chain(own).collect())
     }
 

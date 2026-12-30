@@ -82,6 +82,22 @@ pub enum Reason {
     },
     /// A guard is about the record of the screen, and there is none.
     NoCentralRecord,
+    /// Another page of the module has this key.
+    PageKeyTaken {
+        key: String,
+        name: Labels,
+    },
+    /// Another page of the module has this name.
+    PageExists {
+        name: String,
+    },
+    /// Nothing in the menu is like that.
+    UnknownMenuEntry,
+    /// The module of the page does not need the one of this widget.
+    WidgetOutOfReach {
+        /// Its key.
+        module: String,
+    },
     /// Someone else saved it meanwhile: their name, when a person did.
     LayoutChanged {
         by: Option<String>,

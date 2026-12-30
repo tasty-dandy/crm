@@ -20,6 +20,8 @@ interface Props extends Shown {
   past?: boolean;
   /** What the modules supply for this screen, by key. */
   supplied: Record<string, ReactNode>;
+  /** Instead of nothing at all. `placed`: there is something that this person does not see. */
+  empty?: (placed: boolean) => ReactNode;
 }
 
 /** What each part of a screen needs to know of the whole. */
@@ -32,7 +34,7 @@ interface Whole extends Shown {
 }
 
 /** A screen as the tenant arranged it. */
-export function Screen({ screen, record, past = false, supplied }: Props) {
+export function Screen({ screen, record, past = false, supplied, empty }: Props) {
   const page = useScreenPage({ screen, record }, past);
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -43,7 +45,8 @@ export function Screen({ screen, record, past = false, supplied }: Props) {
       <Loading />
     );
   }
-  const { sections } = page.data;
+  const { sections, placed } = page.data;
+  if (sections.length === 0 && empty) return empty(placed);
   const asked = params.getAll(TAB);
   const opened = (tab: string) => {
     const next = new URLSearchParams(params);

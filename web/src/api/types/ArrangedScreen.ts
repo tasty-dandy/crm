@@ -11,6 +11,10 @@ export type ArrangedScreen = { key: string, names: Labels,
  */
 object: string | null, 
 /**
+ * Key of the module that it was made in, for a page of the tenant.
+ */
+module: string | null, 
+/**
  * Its layout, as what uses a widget names it. None if nobody arranged it.
  */
 layout: string | null, supplied: Array<SuppliedWidget>, };

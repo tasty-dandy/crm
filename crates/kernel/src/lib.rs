@@ -31,14 +31,14 @@ pub use assignment::{Assignment, IN_CHARGE, check_in_charge};
 pub use auth::{Context, Permission};
 pub use db::{Db, TenantTx};
 pub use environments::{
-    Code, CodeRight, CopiedTable, Correction, Held, Kept, Mask, Removal, SettingsState,
-    SettingsTable, check_batch, check_code, finish_deletions, finish_updates,
-    keep_finishing_deletions, keep_finishing_updates, quoted,
+    Code, CodeRight, CopiedTable, Correction, Delivered, DeliveredField, Delivery, Held, Kept,
+    Mask, Removal, SettingsState, SettingsTable, check_batch, check_code, finish_deletions,
+    finish_updates, keep_finishing_deletions, keep_finishing_updates, quoted,
 };
 pub use error::{Error, Result};
 pub use migrate::Migration;
 pub use module::{Module, Registry, RegistryError};
-pub use own::{OwnObject, PREFIX as OWN_PREFIX};
+pub use own::{OwnObject, OwnPage, PREFIX as OWN_PREFIX};
 pub use reason::Reason;
 pub use secrets::{InvalidSecretKey, SecretKey};
 pub use upgrades::{TenantUpgrade, tenant_upgrades, upgrade_tenants};

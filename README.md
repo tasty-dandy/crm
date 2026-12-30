@@ -225,7 +225,7 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `POST /api/environments/repository/check` | Vérifier de nouveau, et envoyer les versions en attente. `problem` dit ce qui ne va pas |
 
 - **Le CRM parle à git en `https`**, sans programme à installer. Il n'écrit que sur la branche `crm` et les étiquettes `v1`, `v2`… Un dépôt qui en a déjà, écrites par un autre, est refusé.
-- **Une version** contient les réglages (`settings/`, un fichier par table, et `modules/<clé>/` pour chaque module créé par l'entreprise), la forme de tables qu'il lui faut (`crm.json`) et un fichier SQL qui y mène depuis la version précédente (`supabase/migrations/`). Jamais de fiche, de personne ni de secret. Relier un dépôt enregistre la première, `v1`.
+- **Une version** contient les réglages (`settings/`, un fichier par table, et `modules/<clé>/` pour chaque module créé par l'entreprise), la forme de tables qu'il lui faut (`crm.json`) et un fichier SQL qui y mène depuis la version précédente (`supabase/migrations/`). Jamais de fiche (sauf les données de référence d'un module, dans son dossier), de personne ni de secret. Relier un dépôt enregistre la première, `v1`.
 - **Les versions sont d'abord dans la base système.** Ce qui sera appliqué vient de là, jamais de git. Si l'envoi échoue, la version attend (`sent: false`) et « Vérifier » la renvoie. Si quelqu'un a changé la branche ou une étiquette, le CRM le dit et n'écrit plus rien.
 - **Une copie est une entreprise à part**, avec sa base et son adresse. Seule la personne qui l'a créée y entre au départ. Elle ne se crée que depuis la production.
 - **Deux programmes la remplissent** : [Supabase](https://github.com/supabase/cli) applique les versions des réglages, [Greenmask](https://github.com/GreenmaskIO/greenmask) copie les comptes et masque les contacts. Le CRM n'écrit que leur configuration (`crates/kernel/src/environments/tools.rs`). Chaque module dit dans `copied()` quelles tables copier, et ce qu'il faut masquer : une nouvelle colonne qui contient des données personnelles s'y ajoute.
@@ -362,6 +362,8 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `GET /api/schemas/objects` | Les objets créés par l'entreprise : `module`, `key`, `labels`, `plurals`. Ouvert à chaque membre |
 | `POST /api/schemas/modules/{module}/objects` | En créer un dans un module de l'entreprise : `{ "key": "deal", "labels": { "fr": "Opportunité" }, "plurals": { "fr": "Opportunités" } }`. Mêmes conditions que pour un module. La clé ne change plus. Refus : `object_key_taken`, `object_key_reserved`, `object_exists` |
 | `PUT /api/schemas/modules/{module}/objects/{clé}` | Changer ses noms. Ses champs s'ajoutent ensuite comme à un compte, avec la table `m_<module>.<clé>` |
+| `GET` et `POST /api/schemas/modules/{module}/objects/{clé}/reference` | Les données de référence d'un objet : les fiches qui arrivent en production avec son module. Ajouter : `{ "name": "Formation", "extended": { "price": 450 } }`, dans une copie dont un lot est ouvert. Mêmes contrôles que pour une fiche. Jamais de responsable |
+| `PUT` et `DELETE …/reference/{id}` | En changer une, ou la retirer du module. Sa fiche (`record_id`) suit aussitôt dans la copie ; une fois retirée, elle reste une fiche comme les autres |
 | `GET /api/schemas/layouts` | Où les tables des diagrammes ont été déplacées, par objet. La même place pour toute l'entreprise. Ouvert à chaque membre |
 | `PUT /api/schemas/layouts/{objet}` | Déplacer des tables : `{ "accounts.accounts": { "x": 40, "y": 0 } }`. Celles qui ne sont pas données ne bougent pas. Possible même quand les réglages sont verrouillés, et hors des versions : une copie démarre avec celle de sa source. Demande le droit sur les propriétés, comme tout remettre en place avec `DELETE` |
 
@@ -466,7 +468,11 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 | `GET …/screens/{screen}/layout` | Le rangement. `version` est vide si personne n'a rien rangé : les sections sont alors celles d'origine |
 | `PUT …/screens/{screen}/layout` | L'enregistrer : `version` (celle qui a été lue) et `sections`. En plus, si besoin : `removed` (les widgets fournis à ne pas montrer) et `widgets` (ceux à créer ou à modifier dans la même transaction). Refusé (`layout_changed`, `widget_changed`) si quelqu'un a changé l'un d'eux depuis |
 | `DELETE …/screens/{screen}/layout?version=` | Revenir au rangement d'origine |
-| `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. `past=true` : la fiche est montrée à une date passée |
+| `GET /api/widgets/pages` | Les pages des modules de l'entreprise que la personne peut voir, avec leur écran (`screen`), leur droit (`read`), leur place dans le menu et leurs rôles. Ceux qui créent des modules les voient toutes |
+| `POST /api/widgets/pages/{module}` | Créer une page dans un module, dans une copie dont un lot est ouvert : `key`, `labels`. Demande « Créer des modules », comme les deux lignes suivantes. Refus : `page_key_taken`, `page_exists` |
+| `PUT …/pages/{module}/{clé}` | Tout enregistrer d'un coup : `labels`, `in_menu`, `follows` (l'entrée du menu qui la précède), `roles`, `layout`, et la `version` lue. Refusé (`layout_changed`) si quelqu'un l'a changée depuis, et (`widget_out_of_reach`) si un widget vient d'un module qui n'est pas dans « A besoin de » |
+| `DELETE …/pages/{module}/{clé}` | La supprimer, avec son rangement et le droit de la voir. Ses widgets restent dans le module |
+| `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. Une page d'un module n'a pas de `record`. `past=true` : la fiche est montrée à une date passée |
 | `GET …/screens/{screen}/data/{clé}?record=` | Les données d'un widget posé |
 | `GET …/screens/{screen}/preview?record=&draft=` | Ce que montrerait un widget pas encore enregistré (`draft`, en JSON). Mêmes contrôles de droits qu'une lecture normale |
 
@@ -485,6 +491,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Widgets fournis** par un module (adresses, historique, contacts…) : ils se placent comme les autres. Ceux qui ne sont ni placés, ni retirés restent à la fin de la page.
 - **Construire** : dans « Modules » (`objets/widgets`), sous les objets du module. Un widget est rangé dans le module de son objet. On y règle son nom, sa forme, son objet et ce qu'il montre, avec un aperçu sur une vraie fiche. Un widget placé garde son objet. Un widget placé sur plusieurs fiches demande confirmation avant de changer.
 - **Personnaliser** : `personnaliser/{écran}/{fiche}` dans les écrans, avec le droit `schemas.write`. La page ne sait rien des comptes : elle sert pour tout écran de `screens()`. Rien ne change pour les autres avant « Enregistrer », sauf « Revenir à la fiche de départ », qui s'applique tout de suite. On y place les widgets, avec leur chemin, leur taille et quand ils se voient. « Nouveau widget » mène à « Modules » puis ramène à la page (`modules/widgets/roundTrip.ts`) : ce qui n'est pas enregistré est gardé dans l'onglet du navigateur.
+- **Page d'un module** : elle ne part d'aucune fiche, et un widget y montre toutes celles que la personne peut voir. Un widget qui a besoin d'une seule fiche n'y est pas proposé. Elle se crée sous « Ses pages », dans « Modules » (`objets/nos-modules/{module}/pages/{page}`), et se lit à l'adresse `pages/{module}/{page}`. Son écran est `m_<module>:page:<clé>`, et le droit de la voir est le même nom suivi de `.read`. Ce droit n'ouvre aucune donnée. Au départ, seul l'administrateur l'a. La page est versionnée dans le dossier de son module, et part en production avec lui.
 - **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
 - **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
 
@@ -583,6 +590,7 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 | `GET /api/records/{module}/{objet}` | La liste, comme celle des comptes. `sort` : `name`, `created_at` ou `updated_at`, avec `descending` |
 | `POST /api/records/{module}/{objet}` | Créer : `{ "name": "Refonte du site", "assigned_user_id": null, "extended": {} }` |
 | `GET` et `PUT /api/records/{module}/{objet}/{id}` | Lire, aussi à une date passée (`?at=`), et modifier avec la `version` lue |
+| `POST /api/records/{module}/{objet}/{id}/delivered` | Reprendre la version du module, avec la `version` lue. La fiche dit dans `delivered` ce que le module contient, et si elle a été changée depuis. `null` : elle ne vient pas du module |
 | `POST …/{id}/archive` et `…/{id}/restore` | Archiver, restaurer |
 | `GET …/{id}/history` | Son historique |
 
@@ -590,6 +598,7 @@ Dans le code :
 
 - `crm_kernel::own` décrit un objet de l'entreprise (`OwnObject`). Ses noms viennent de clés vérifiées (`a-z`, `0-9`, `_`, 40 caractères au plus), jamais d'un texte tapé. Tout nom mis dans une requête est vérifié puis entre guillemets.
 - Un module qui parcourt les types d'objets doit y ajouter ceux de l'entreprise en cours, sinon il ne verra que ceux du programme.
+- Une donnée de référence est un réglage (`schemas.reference`), et `crm_schemas::reference` en fait des fiches dans la même transaction que les tables. Une fiche dont les valeurs ne sont plus celles que le module a livrées a été changée par quelqu'un : une nouvelle version n'y touche pas. Rien ne supprime jamais une fiche.
 - `crates/modules/records` sert toutes ces fiches, et `web/src/modules/own` leurs écrans : ce sont ceux des comptes et des contacts (`modules/records`), pas une copie. `useTenantPart` d'un `ScreenModule` donne les menus et les objets propres à l'entreprise.
 
 ## Ajouter un module
@@ -659,7 +668,7 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 
 Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seules.
 
-- **dev** : GitHub prévient Komodo, et le serveur construit l'image lui-même (`docker-compose.build.yml`), sans passer par GitHub Actions. La première fois prend quelques minutes, puis seul ce qui a changé est recompilé (profil `quick` de `Cargo.toml`). Si elle ne se construit pas, la version en place continue de tourner. Le code est livré sans attendre la CI : un test rouge se corrige après.
+- **dev** : GitHub prévient Komodo, et le serveur construit l'image lui-même (`docker-compose.build.yml`), sans passer par GitHub Actions. La première fois prend environ 7 minutes, puis seul ce qui a changé est recompilé (profil `quick` de `Cargo.toml`) : de 15 secondes à un peu plus d'une minute. Si elle ne se construit pas, la version en place continue de tourner. Le code est livré sans attendre la CI : un test rouge se corrige après.
 - **uat** : GitHub Actions construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer.
 
 - **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change. Cette Action sert à plusieurs projets, et ses arguments enregistrés peuvent viser un autre dépôt. Ceux du CRM pour dev :
@@ -667,7 +676,7 @@ Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seul
   ```json
   { "repo": "tasty-dandy/crm", "ref": "dev", "path": "deploy/komodo/dev.toml", "values": {} }
   ```
-- **Webhook de dev** : dans GitHub, Settings › Webhooks. Adresse `https://<Komodo>/listener/github/stack/crm-dev/deploy`, type `application/json`, secret : la valeur de la variable Komodo `CRM_WEBHOOK_SECRET`, événement « push » seulement.
+- **Webhook de dev** : dans GitHub, Settings › Webhooks. Adresse `https://<Komodo>/listener/github/stack/crm-dev/deploy`, type `application/json` (GitHub en propose un autre, que Komodo ne sait pas lire), secret : la valeur de la variable Komodo `CRM_WEBHOOK_SECRET`, événement « push » seulement.
 - **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le faire dès la mise en ligne : le premier visiteur devient l'administrateur.
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
 - **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.

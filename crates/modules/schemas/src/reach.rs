@@ -10,12 +10,19 @@ use uuid::Uuid;
 
 use crate::lists::{LISTS, VALUES};
 use crate::model::Field;
+use crate::reference::REFERENCE;
 use crate::structure::{FIELDS, Properties};
 use crate::{Reason, own};
 
 /// For the modules of the tenants, those of the program are only one. See the
 /// blocks of [`crm_kernel::structure`].
 pub const BASE: &str = "base";
+
+/// Key of the module that a type of record is in, as the modules of a tenant say
+/// that they need it.
+pub fn block_of(object: &str) -> &str {
+    own::module_of(object).unwrap_or(BASE)
+}
 
 /// A field with the values of a list, in the records of a module.
 pub struct Choice<'a> {
@@ -50,7 +57,7 @@ pub fn modules(properties: &Properties) -> HashMap<Uuid, BTreeSet<&str>> {
     let mut modules: HashMap<_, BTreeSet<_>> = HashMap::new();
     for root in &properties.schemas {
         if let Some(target) = &root.target {
-            let module = own::module_of(target).unwrap_or(BASE);
+            let module = block_of(target);
             for schema in within(properties, root.id) {
                 modules.entry(schema).or_default().insert(module);
             }
@@ -139,6 +146,12 @@ pub fn schemas_in(settings: &SettingsState) -> HashMap<String, String> {
 
 pub fn fields_in(settings: &SettingsState) -> HashMap<String, String> {
     through(told(settings, FIELDS, "schema_id"), &schemas_in(settings))
+}
+
+/// The reference data, by that of the module of its object.
+pub fn references_in(settings: &SettingsState) -> HashMap<String, String> {
+    let objects = told(settings, own::OBJECTS, "module");
+    through(told(settings, REFERENCE, "object_id"), &objects)
 }
 
 pub fn values_in(settings: &SettingsState) -> HashMap<String, String> {

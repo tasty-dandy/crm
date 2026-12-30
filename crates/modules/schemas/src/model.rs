@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::{Reason, rules};
 
-#[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct Schema {
     pub id: Uuid,
@@ -43,7 +43,7 @@ pub enum FieldType {
     Object,
 }
 
-#[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct Field {
     pub id: Uuid,
@@ -74,6 +74,20 @@ pub struct Field {
     pub nested_schema_id: Option<Uuid>,
     pub position: i32,
     pub archived_at: Option<DateTime<Utc>>,
+}
+
+impl FieldType {
+    /// As it is told to people's screens.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Number => "number",
+            Self::Boolean => "boolean",
+            Self::Date => "date",
+            Self::List => "list",
+            Self::Object => "object",
+        }
+    }
 }
 
 impl Field {

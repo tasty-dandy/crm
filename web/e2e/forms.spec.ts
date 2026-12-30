@@ -8,7 +8,7 @@ import { layoutOf, placed, section } from "./screens.ts";
 import { startEmpty } from "./server.ts";
 
 // A CRM of its own: the others do not contact this machine.
-const ADDRESS = "127.0.0.1:3123";
+const ADDRESS = "127.0.0.1:3126";
 const HOME = `http://${ADDRESS}`;
 // On a slow computer, the editor makes a page long to come.
 const SLOW = { timeout: 30_000 };

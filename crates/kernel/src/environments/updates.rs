@@ -26,6 +26,7 @@ use uuid::Uuid;
 use super::changes::{self, Change};
 use super::code::{self, NewCode};
 use super::copies::{self, Environments, check_production};
+use super::deliveries::Delivery;
 use super::profiles;
 use super::removed::{self, Held, Removal};
 use super::settings::{SettingsState, literal};
@@ -135,6 +136,8 @@ pub(super) struct SettingsUpdatePreview {
     changes: Vec<PlannedChange>,
     /// The code that is accepted by asking for the version.
     code: Vec<NewCode>,
+    /// The records that come with it.
+    deliveries: Vec<Delivery>,
 }
 
 #[derive(Serialize, TS)]
@@ -282,6 +285,10 @@ pub(super) async fn preview(
     let mut used = used(&db, &mut system, &mut company, before, after).await?;
     let several = several(&db, &mut company, before, after).await?;
     let code = code::to_accept(&mut system, db.settings(), before, after).await?;
+    let deliveries = db
+        .settings()
+        .deliveries(&mut company, before, after)
+        .await?;
     let mut versions = versions::all(&mut system).await?;
     let changes = changes::describe(db.settings(), before, after)?.into_iter();
     let changes = changes.map(|change| {
@@ -303,6 +310,7 @@ pub(super) async fn preview(
     Ok(Json(SettingsUpdatePreview {
         changes: changes.collect(),
         code,
+        deliveries,
         from: versions.remove(&source.current),
         to: versions.remove(&source.version).ok_or(Error::NotFound)?,
     }))

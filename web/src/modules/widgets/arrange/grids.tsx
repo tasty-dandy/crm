@@ -21,7 +21,7 @@ import {
 import { nameOf } from "./Canvas.tsx";
 import { guardProperty } from "../guardProperty.tsx";
 import { withGuard } from "./draft.ts";
-import { type Editor, sorted, useEditor } from "./editor.ts";
+import { type Editor, sorted, textsOf, useEditor } from "./editor.ts";
 import {
   arrange,
   canAddSection,
@@ -110,7 +110,7 @@ export function withinProperty(editor: Editor, key: string): Property {
   const { sections } = editor.draft;
   const places = placesFor(sections, key).map((place) => ({
     value: place ?? "",
-    label: place === null ? t.arrange.directly : placeName(editor, place),
+    label: place === null ? textsOf(editor.data).directly : placeName(editor, place),
   }));
   return {
     key: "within",
@@ -190,7 +190,7 @@ export function SectionGrid({ section, found }: { section: Section; found: Found
       label: t.arrange.name,
       group: "general",
       type: "text",
-      help: t.arrange.nameHelp,
+      help: textsOf(editor.data).nameHelp,
     },
     {
       key: "arrangement",

@@ -11,6 +11,8 @@ use crate::rules::PatternProblem;
 pub enum ModuleUse {
     Field(Labels),
     Table(Labels),
+    /// With one of its widgets.
+    Page(Labels),
 }
 
 /// Why this module refuses something, besides [`crm_kernel::Reason`].

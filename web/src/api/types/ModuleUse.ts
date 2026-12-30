@@ -4,4 +4,4 @@ import type { Labels } from "./Labels";
 /**
  * What a module has that leads to another one.
  */
-export type ModuleUse = { "field": Labels } | { "table": Labels };
+export type ModuleUse = { "field": Labels } | { "table": Labels } | { "page": Labels };

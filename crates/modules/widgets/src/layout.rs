@@ -17,7 +17,7 @@ use crate::model::{
     Arrangement, Item, Kept, Layout, LayoutInput, Placed, Section, Size, WidgetChange, Width,
 };
 use crate::objects::{LAYOUT_CHANGED, LAYOUT_RESET, SCREEN_LAYOUT};
-use crate::{Reason, WIDGET, store};
+use crate::{Reason, WIDGET, pages, store};
 
 #[derive(sqlx::FromRow)]
 pub struct Saved {
@@ -73,6 +73,12 @@ pub fn id_of(layouts: &[Saved], screen: &str) -> Option<Uuid> {
         .map(|saved| saved.id)
 }
 
+/// What was arranged on a screen, if anything was.
+pub fn sections_of(layouts: &[Saved], screen: &str) -> Option<Vec<Section>> {
+    let mut layouts = layouts.iter();
+    layouts.find(|saved| saved.screen == screen)?.sections()
+}
+
 /// The screen that has this key.
 pub fn screen<'a>(screens: &'a [ScreenType], key: &str) -> Result<&'a ScreenType> {
     let mut screens = screens.iter();
@@ -93,8 +99,11 @@ pub async fn get(tx: &mut TenantTx, screen: &ScreenType) -> Result<Layout> {
 }
 
 /// The screen as it comes: what the modules supply, in a wide column and a narrow
-/// one.
+/// one. A page that a tenant made is empty.
 fn original(screen: &ScreenType) -> Vec<Section> {
+    if screen.page.is_some() {
+        return Vec::new();
+    }
     let column = |key: &str, width, aside| Section {
         key: key.to_owned(),
         name: None,
@@ -253,6 +262,15 @@ pub async fn reset(tx: &mut TenantTx, screen: &ScreenType, version: String) -> R
     events::record(tx, LAYOUT_RESET, id).await
 }
 
+/// The page goes away, with what was arranged on it.
+pub async fn clear(tx: &mut TenantTx, screen: &ScreenType) -> Result<()> {
+    uses::lock(tx).await?;
+    match saved(tx, screen.screen.key).await? {
+        Some(saved) => reset(tx, screen, saved.version).await,
+        None => Ok(()),
+    }
+}
+
 async fn check_version(
     tx: &mut TenantTx,
     screen: &ScreenType,
@@ -278,6 +296,11 @@ async fn check_sections(
 ) -> Result<()> {
     let language = culture::reference(tx).await?.language();
     let widgets = widgets_of(tx, sections).await?;
+    if let Some(page) = screen.page {
+        let needs = crm_schemas::needs_of(tx, page.module).await?;
+        let object_of = |key: &str| widgets.get(key).map(|widget| widget.object.clone());
+        pages::check_reach(page.module, &needs, sections, object_of)?;
+    }
     let catalogue = Catalogue::load(tx).await?;
     let layout = check::Layout {
         catalogue: &catalogue,

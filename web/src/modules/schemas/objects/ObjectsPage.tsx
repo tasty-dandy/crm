@@ -28,11 +28,12 @@ import {
 import { Icon } from "../../../ui/Icon.tsx";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
 import { ItsForms } from "../../widgets/forms/ItsForms.tsx";
-import { ownTableName } from "../keys.ts";
+import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
+import { ownObjectName, ownTableName } from "../keys.ts";
 import { useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
-import { ItsObjects, Layout, objectsOf, Side } from "./Layout.tsx";
+import { ItsObjects, Layout, Side } from "./Layout.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
 import { ModulePage, NewModulePage } from "./ModulePages.tsx";
 import { NewNormGrid, NormGrid } from "./NormGrid.tsx";
@@ -49,10 +50,12 @@ import {
   scopeOf,
   selectionOf,
   tableOf,
+  objectsOf,
 } from "./model.ts";
 import { isOwn } from "./ownLists.ts";
 import { ObjectGrid } from "./ObjectGrid.tsx";
 import { NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
+import { References, ReferenceOf, Tabs } from "./References.tsx";
 import { useArrange, useLayouts, useStructure, useValues } from "./queries.ts";
 import { type Arrival, CurrentObject, useObject } from "./scope.ts";
 import { useFieldLock } from "./Grid.tsx";
@@ -124,6 +127,8 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
   const { tenant, path, can } = useTenant();
   const navigate = useNavigate();
   const arrange = useArrange(object);
+  // Already read, for the menu.
+  const own = useOwnObjects().data?.find((one) => ownObjectName(one) === object);
   const [tidying, setTidying] = useState(false);
   /** The object whose tables were moved for nobody else. */
   const [unkept, setUnkept] = useState<string>();
@@ -175,6 +180,7 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
   // Alone, a list has nothing to be arranged with. On a touch screen, a finger that only goes
   // through the diagram often takes a table: nothing is changed for everyone.
   const kept = scope === whole;
+  const inReference = ["references", "reference", "newReference"].includes(place.kind);
   const touch = !matchMedia("(pointer: fine)").matches;
   // Whatever the settings: a lock holds what the work depends on, not how it is drawn.
   const allowed = can("schemas.write");
@@ -188,6 +194,10 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
         return norms.some(({ key }) => key === place.norm);
       case "newNorm":
         return true;
+      case "references":
+      case "reference":
+      case "newReference":
+        return own !== undefined && can("schemas.write");
       default:
         return tableOf(scope!, place.table) !== undefined;
     }
@@ -205,29 +215,40 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
           />
         }
         path={pathname}
-        grid={(onShown) => <Details modules={modules} place={place} norms={norms} used={used} onShown={onShown} />}
+        {...(place.kind !== "references" && {
+          grid: (onShown) => (
+            <Details modules={modules} place={place} norms={norms} used={used} onShown={onShown} />
+          ),
+        })}
       >
-        <div className="objects-diagram">
-          <ErrorNote error={arrange.error} />
-          {unkept === object && kept && !shared && (
-            <output className="banner warm">
-              <span>
-                <strong>{t.objects.unkept}</strong> {allowed ? t.objects.unkeptTouch : lock}
-              </span>
-            </output>
+        <div className="objects-middle">
+          {own && allowed && <Tabs object={own} inReference={inReference} />}
+          {own && inReference ? (
+            <References object={own} selected={place.kind === "reference" ? place.reference : null} />
+          ) : (
+            <div className="objects-diagram">
+              <ErrorNote error={arrange.error} />
+              {unkept === object && kept && !shared && (
+                <output className="banner warm">
+                  <span>
+                    <strong>{t.objects.unkept}</strong> {allowed ? t.objects.unkeptTouch : lock}
+                  </span>
+                </output>
+              )}
+              <Diagram
+                {...diagram}
+                selected={selectionOf(scope, place)}
+                onSelect={open}
+                opening={opening}
+                {...(kept && layouts[object] && { places: layouts[object] })}
+                onMove={shared ? arrange.mutate : () => setUnkept(object)}
+                {...(shared && { onTidy: () => setTidying(true) })}
+                legend={<Legend />}
+                texts={texts}
+                locale={culture}
+              />
+            </div>
           )}
-          <Diagram
-            {...diagram}
-            selected={selectionOf(scope, place)}
-            onSelect={open}
-            opening={opening}
-            {...(kept && layouts[object] && { places: layouts[object] })}
-            onMove={shared ? arrange.mutate : () => setUnkept(object)}
-            {...(shared && { onTidy: () => setTidying(true) })}
-            legend={<Legend />}
-            texts={texts}
-            locale={culture}
-          />
         </div>
         {tidying && (
           <Dialog title={t.objects.tidy} onClose={() => setTidying(false)}>
@@ -290,7 +311,12 @@ export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
           current={place && !list && !norm && !newNorm ? main.object : null}
         />
         <ItsWidgets structure={structure} module={main.block} />
-        {ownModule && <ItsForms module={ownModule} />}
+        {ownModule !== null && (
+          <>
+            <ItsForms module={ownModule} />
+            <ItsPages module={ownModule} />
+          </>
+        )}
         <nav aria-label={`${t.guards.title}, ${t.presets.title}`} className="objects-lists">
           <ul>
             <li>
@@ -412,6 +438,9 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
     return <NormGrid norm={norms.find(({ key }) => key === place.norm)!} />;
   }
   if (place.kind === "newNorm") return <NewNormGrid />;
+  if (place.kind === "references") return null;
+  if (place.kind === "reference") return <ReferenceOf id={place.reference} />;
+  if (place.kind === "newReference") return <ReferenceOf id={null} />;
   const table = tableOf(scope, place.table)!;
   switch (place.kind) {
     case "table":

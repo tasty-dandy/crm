@@ -210,6 +210,15 @@ ul.steps {
   padding: 16px 0;
   border-top: 1px solid var(--line);
 }
+.deliveries,
+.deliveries > li {
+  display: grid;
+  gap: 10px;
+}
+.deliveries > li {
+  gap: 2px;
+  justify-items: start;
+}
 .columns {
   display: flex;
   flex-wrap: wrap;
@@ -557,6 +566,9 @@ legend {
 .banner.info {
   background: var(--blue-soft);
 }
+.banner.plain {
+  background: #eef0f6;
+}
 .banner.dark {
   background: var(--ink);
   color: #fff;
@@ -770,6 +782,15 @@ li.opens:not(.card) {
 .chip.inactive {
   background: #e6e9f1;
   color: #4a5369;
+}
+.chip.module {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .chip.grave {
@@ -1450,6 +1471,10 @@ dialog::backdrop {
     order: 1;
     flex: 1 1 100%;
     flex-direction: row;
+    min-width: 0;
+    /* The outline of the focus stays whole. */
+    padding: 5px;
+    overflow-x: auto;
   }
   .menu a {
     flex: 1;
@@ -1457,6 +1482,7 @@ dialog::backdrop {
     gap: 4px;
     padding: 6px 4px;
     font-size: 13px;
+    text-align: center;
   }
   .shell > nav > .person,
   .shell > nav > .language {

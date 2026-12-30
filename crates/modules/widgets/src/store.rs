@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crm_guards::{Catalogue, GUARD};
 use crm_kernel::culture;
 use crm_kernel::uses::{self, Setting, Usage};
-use crm_kernel::{Error, Result, TenantTx, events};
+use crm_kernel::{Context, Error, Result, TenantTx, events};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use uuid::Uuid;
@@ -12,7 +12,7 @@ use crate::component::Component;
 use crate::forms::{self, FORM};
 use crate::model::{Definition, Plug, Steps, Widget, WidgetChange, WidgetDetail, WidgetInput};
 use crate::offer::{self, Offer};
-use crate::{Reason, WIDGET, check, layout, objects};
+use crate::{Reason, WIDGET, check, layout, objects, pages};
 
 const COLUMNS: &str = "id, key, labels, component, object, definition,
      md5(concat_ws(' ', labels, component, object, definition)) AS version";
@@ -50,10 +50,15 @@ pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Widget> {
     .ok_or(Error::NotFound)
 }
 
-/// With the screens that have them.
-pub async fn details(tx: &mut TenantTx, widgets: Vec<Widget>) -> Result<Vec<WidgetDetail>> {
+/// With the screens that have them, among those that the person may know.
+pub async fn details(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    widgets: Vec<Widget>,
+) -> Result<Vec<WidgetDetail>> {
     let layouts = layout::all(tx).await?;
-    let screens = tx.screens().await?;
+    let mut screens = tx.screens().await?.to_vec();
+    screens.retain(|screen| screen.page.is_none_or(|page| pages::is_known(ctx, page)));
     let detail = |widget: Widget| WidgetDetail {
         used_by: layout::with_widget(&layouts, &screens, &widget.key),
         widget,

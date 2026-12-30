@@ -17,6 +17,7 @@ import { Select } from "../../../ui/controls.tsx";
 import { FoldButton, useFold } from "../../../ui/Fold.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
+import { objectsOf } from "./model.ts";
 import { NEW_OBJECT, newModulePath, pathTo, pathToModule, pathToNewObject } from "./place.ts";
 import type { Arrival } from "./scope.ts";
 import "./objects.css";
@@ -156,8 +157,6 @@ export function ItsObjects({
     </nav>
   );
 }
-
-export const objectsOf = ({ tables }: Structure) => tables.filter(({ kind }) => kind === "object");
 
 interface PanelProps {
   path: string;
