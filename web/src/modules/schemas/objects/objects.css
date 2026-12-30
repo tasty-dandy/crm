@@ -9,9 +9,10 @@
   margin: 12px;
 }
 .objects {
+  --grid: clamp(260px, var(--grid-width), 60%);
   display: grid;
   flex: 1;
-  grid-template-columns: auto minmax(0, 1fr) clamp(260px, var(--grid-width), 60%);
+  grid-template-columns: auto minmax(0, 1fr) var(--grid);
   min-height: 0;
 }
 .objects-side {
@@ -85,6 +86,20 @@
   --dg-accent-soft: var(--blue-soft);
   --dg-focus: var(--focus);
 }
+.objects:has(.objects-grid[hidden]) {
+  --grid: 0;
+}
+.objects-panel {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+.objects-panel > .fold {
+  position: absolute;
+  top: calc(50% + 30px);
+  right: 100%;
+}
 /* What scrolls is inside. */
 .objects-grid {
   position: relative;
@@ -115,6 +130,11 @@
 .objects-grid .card.centered {
   border: 0;
 }
+@media (min-width: 801px) {
+  .objects-grid[hidden] {
+    display: none;
+  }
+}
 @media (min-width: 1151px) {
   .objects-choices[hidden] {
     display: none;
@@ -123,7 +143,7 @@
 @media (max-width: 1150px) {
   .objects {
     grid-template-rows: auto minmax(0, 1fr);
-    grid-template-columns: minmax(0, 1fr) clamp(260px, var(--grid-width), 60%);
+    grid-template-columns: minmax(0, 1fr) var(--grid);
   }
   .objects-side {
     grid-column: 1 / -1;
@@ -161,6 +181,7 @@
   .objects-diagram {
     height: 380px;
   }
+  .objects-panel > .fold,
   .objects-grid > .splitter {
     display: none;
   }

@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { ExtendedSchema } from "../schema.ts";
@@ -98,7 +99,10 @@ function ObjectPage({ object, structure, schemas, lists, used }: Props) {
   const navigate = useNavigate();
   const grid = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
   const { "*": rest = "" } = useParams();
-  const { state, pathname } = useLocation();
+  const { state, pathname, key } = useLocation();
+  // What was opened last from the list, even once something else is chosen in the diagram.
+  const [opening, setOpening] = useState(key);
+  if ((state as Arrival | null)?.opening && opening !== key) setOpening(key);
   const whole = useMemo(
     () => scopeOf(structure, schemas, lists, object, (permission) => isAllowed(tenant, permission)),
     [structure, schemas, lists, object, tenant],
@@ -151,6 +155,7 @@ function ObjectPage({ object, structure, schemas, lists, used }: Props) {
             {...diagram}
             selected={selectionOf(scope, place)}
             onSelect={open}
+            opening={opening}
             legend={<Legend />}
             texts={texts}
             locale={culture}
@@ -175,6 +180,7 @@ function titleOf({ main, tables }: Scope) {
 }
 
 const CHOICES = "objects-choices";
+const OPENING: Arrival = { opening: true };
 
 /** What can be opened. `shown`: the table in the grid. */
 function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undefined }) {
@@ -211,6 +217,7 @@ function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undef
                 <li key={key}>
                   <Link
                     to={path(pathTo(object))}
+                    state={OPENING}
                     aria-current={!list && object === main.object ? "true" : undefined}
                   >
                     {capital(ownName(one))}
@@ -227,6 +234,7 @@ function Choices({ scope, shown }: { scope: Scope; shown: StructureTable | undef
                 <li key={key}>
                   <Link
                     to={path(pathTo(objectOf(scope, key), { kind: "table", table: key }))}
+                    state={OPENING}
                     aria-current={key === list ? "true" : undefined}
                   >
                     {name}
@@ -267,11 +275,14 @@ interface PanelProps {
   edge: ReactNode;
 }
 
+const GRID = "objects-grid";
+
 /** Where the grid is. On a phone it is below the diagram: goes to it. */
 function Panel({ path, place, used, edge }: PanelProps) {
   const panel = useRef<HTMLDivElement>(null);
   const inside = useRef(false);
   const shown = useRef(path);
+  const fold = useFold("crm.objects.gridHidden");
   // The button pressed is gone with the previous grid: the focus is not lost.
   const takeFocus = useCallback(() => {
     if (inside.current && document.activeElement === document.body) {
@@ -284,21 +295,32 @@ function Panel({ path, place, used, edge }: PanelProps) {
     if (matchMedia("(max-width: 800px)").matches) panel.current?.scrollIntoView();
   }, [path]);
   return (
-    // Only watches where the focus is.
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
-    <div
-      ref={panel}
-      className="objects-grid"
-      onFocus={() => {
-        inside.current = true;
-      }}
-      onBlur={({ relatedTarget, currentTarget }) => {
-        if (relatedTarget && !currentTarget.contains(relatedTarget)) inside.current = false;
-      }}
-    >
-      {edge}
-      {/* Nothing typed for something is kept for something else. */}
-      <Details key={path} place={place} used={used} onShown={takeFocus} />
+    <div className="objects-panel">
+      <FoldButton
+        {...fold}
+        side="right"
+        controls={GRID}
+        hide={t.objects.hideGrid}
+        show={t.objects.showGrid}
+      />
+      {/* Only watches where the focus is. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
+      <div
+        ref={panel}
+        id={GRID}
+        hidden={fold.folded}
+        className="objects-grid"
+        onFocus={() => {
+          inside.current = true;
+        }}
+        onBlur={({ relatedTarget, currentTarget }) => {
+          if (relatedTarget && !currentTarget.contains(relatedTarget)) inside.current = false;
+        }}
+      >
+        {edge}
+        {/* Nothing typed for something is kept for something else. */}
+        <Details key={path} place={place} used={used} onShown={takeFocus} />
+      </div>
     </div>
   );
 }

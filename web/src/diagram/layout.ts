@@ -7,8 +7,6 @@ const ROW = 26;
 /** Room for what is written at the ends of the links. */
 const BETWEEN_COLUMNS = 88;
 const BETWEEN_TABLES = 52;
-/** Links of the right column go round on this side. */
-const BESIDE = 66;
 
 export interface Point {
   x: number;
@@ -35,10 +33,27 @@ export function positionsOf(tables: DiagramTable[]): Map<string, Point> {
   );
 }
 
-export function widthOf(tables: DiagramTable[]): number {
-  return tables.some(({ column }) => column === "right")
-    ? 2 * WIDTH + BETWEEN_COLUMNS + BESIDE
-    : WIDTH;
+/** Below, nothing can be read: the rest is reached by moving the diagram. */
+const SMALLEST = 0.75;
+
+interface Room extends Point {
+  width: number;
+  height: number;
+}
+
+/** Where to look from, to see every table in the middle of the room. Too large, from its start. */
+export function framed(boxes: Iterable<Box>, room: Room): Point & { zoom: number } {
+  const all = [...boxes];
+  const left = Math.min(...all.map(({ x }) => x));
+  const top = Math.min(...all.map(({ y }) => y));
+  const width = Math.max(...all.map(({ x }) => x)) + WIDTH - left;
+  const height = Math.max(...all.map((box) => box.y + box.height)) - top;
+  const zoom = Math.min(1, Math.max(SMALLEST, Math.min(room.width / width, room.height / height)));
+  return {
+    x: room.x + Math.max(0, (room.width - width * zoom) / 2) - left * zoom,
+    y: room.y + Math.max(0, (room.height - height * zoom) / 2) - top * zoom,
+    zoom,
+  };
 }
 
 /** Where a link leaves the first table, and reaches the second one. */

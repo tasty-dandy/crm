@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { heightOf, positionsOf, sidesOf, widthOf } from "./layout.ts";
+import { framed, heightOf, positionsOf, sidesOf, WIDTH } from "./layout.ts";
 import type { DiagramLink, DiagramTable } from "./types.ts";
 
 const table = (key: string, column: "left" | "right", fields = 2): DiagramTable => ({
@@ -36,7 +36,17 @@ test("tables of a column never overlap", () => {
   expect(positions.get("contacts")!.y).toBeGreaterThan(heightOf(TABLES[0]!));
   expect(positions.get("types")!.y).toBeGreaterThan(heightOf(TABLES[1]!));
   expect(positions.get("types")!.x).toBe(positions.get("addresses")!.x);
-  expect(widthOf([TABLES[0]!])).toBeLessThan(widthOf(TABLES));
+});
+
+test("the tables are seen in the middle", () => {
+  const room = { x: 10, y: 20, width: 1000, height: 600 };
+  const box = { x: 300, y: -50, height: 200 };
+  const centred = { x: 10 + (1000 - WIDTH) / 2 - 300, y: 20 + 200 + 50, zoom: 1 };
+  expect(framed([box], room)).toEqual(centred);
+  // Smaller to show all of it, but never too small to be read: then from the start.
+  expect(framed([{ ...box, height: 750 }], room)).toMatchObject({ y: 20 + 40, zoom: 0.8 });
+  const large = framed([{ ...box, height: 5000 }], room);
+  expect(large).toMatchObject({ y: 20 + 50 * 0.75, zoom: 0.75 });
 });
 
 test("links take the shortest way round the tables", () => {

@@ -63,6 +63,8 @@ export interface DiagramProps {
   links: DiagramLink[];
   selected: Selection | null;
   onSelect: (selection: Selection) => void;
+  /** Another value shows all of it again, in the middle. */
+  opening?: string;
   /** In a corner. */
   legend?: ReactNode;
   texts: DiagramTexts;

@@ -8,6 +8,8 @@ export interface Arrival {
   notice?: string;
   /** The value just added, to find it in its list. */
   added?: string;
+  /** Asked from the list on the left: shows all the diagram again. */
+  opening?: true;
 }
 
 /** The object on the screen, for its grids. */

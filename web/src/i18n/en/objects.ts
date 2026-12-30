@@ -17,6 +17,8 @@ const objects: Texts["objects"] = {
   fit: "Show everything",
   focus: "Center on the selection",
   gridWidth: "Width of the grid",
+  hideGrid: "Hide the grid",
+  showGrid: "Show the grid",
   hideChoices: "Hide the list of objects",
   showChoices: "Show the list of objects",
   choose: "Choose",

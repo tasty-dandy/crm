@@ -29,21 +29,23 @@ import {
   useState,
 } from "react";
 import {
+  framed,
   heightOf,
   type Point,
   positionsOf,
   type Side,
   sidesOf,
   WIDTH,
-  widthOf,
 } from "./layout.ts";
 import type { DiagramLink, DiagramProps, DiagramTable, Selection } from "./types.ts";
 import "@xyflow/react/dist/base.css";
 import "./diagram.css";
 
-/** Below, nothing can be read: the rest is reached by moving the diagram. */
-const SMALLEST = 0.75;
 const MARGIN = 16;
+/** The margin, and at the bottom the buttons and the legend. */
+const BELOW = MARGIN + 64;
+/** The links that go round the tables. */
+const BESIDE = 32;
 /** Above the buttons and the legend. */
 const AROUND = { top: "16px", right: "24px", bottom: "64px", left: "24px" } as const;
 /** In pixels. Below, the hand only shook during a click. */
@@ -85,11 +87,20 @@ export function Diagram(props: DiagramProps) {
   );
 }
 
-function Canvas({ tables, links, selected, onSelect, legend, texts, locale }: DiagramProps) {
+function Canvas({
+  tables,
+  links,
+  selected,
+  onSelect,
+  opening,
+  legend,
+  texts,
+  locale,
+}: DiagramProps) {
   const frame = useRef<HTMLElement>(null);
   const flow = useReactFlow();
   const width = useViewportStore((state) => state.width);
-  const whole = widthOf(tables);
+  const height = useViewportStore((state) => state.height);
 
   const [moved, setMoved] = useState<ReadonlyMap<string, Point>>(new Map());
   const boxes = useMemo(() => {
@@ -169,16 +180,16 @@ function Canvas({ tables, links, selected, onSelect, legend, texts, locale }: Di
     [links, boxes, selectedLink, texts],
   );
 
-  // As wide as possible, from the top: the first table is the one asked for.
-  // Then the place chosen by whoever looks at it is kept, whatever its width becomes.
-  const placed = useRef(0);
+  // All of it in the middle, each time something else is opened.
+  // Then the place chosen by whoever looks at it is kept, whatever its size becomes.
+  const opened = `${opening ?? ""} ${tables.map(({ key }) => key).join(" ")}`;
+  const placed = useRef("");
   useEffect(() => {
-    if (!width || placed.current === whole) return;
-    placed.current = whole;
-    const zoom = Math.min(1, Math.max(SMALLEST, (width - 2 * MARGIN) / whole));
-    const x = Math.max(MARGIN, (width - whole * zoom) / 2);
-    void flow.setViewport({ x, y: MARGIN, zoom });
-  }, [flow, width, whole]);
+    if (!width || !height || placed.current === opened) return;
+    placed.current = opened;
+    const room = { x: BESIDE, y: MARGIN, width: width - 2 * BESIDE, height: height - BELOW };
+    void flow.setViewport(framed(boxes.values(), room));
+  }, [flow, width, height, opened, boxes]);
 
   /** What is chosen elsewhere, or reached with the keyboard, may be out of sight. */
   function reveal(element: Element) {

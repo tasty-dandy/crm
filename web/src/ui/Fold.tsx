@@ -17,22 +17,24 @@ interface Props extends ReturnType<typeof useFold> {
   controls: string;
   hide: string;
   show: string;
+  /** Of the screen, where the column is. */
+  side?: "left" | "right";
 }
 
-/** The chevron on the right edge of a column, that hides it and shows it again. */
-export function FoldButton({ folded, toggle, controls, hide, show }: Props) {
+/** The chevron on the edge of a column, that hides it and shows it again. */
+export function FoldButton({ folded, toggle, controls, hide, show, side = "left" }: Props) {
   const label = folded ? show : hide;
   return (
     <button
       type="button"
-      className="fold"
+      className={`fold ${side}`}
       aria-expanded={!folded}
       aria-controls={controls}
       aria-label={label}
       title={label}
       onClick={toggle}
     >
-      <Icon name={folded ? "right" : "left"} size={16} />
+      <Icon name={folded === (side === "left") ? "right" : "left"} size={16} />
     </button>
   );
 }

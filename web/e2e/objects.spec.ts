@@ -171,6 +171,53 @@ test("the width of the grid is chosen, and kept", async ({ page, company }) => {
   expect(await width()).toBe(430);
   await bar.dblclick();
   await expect.poll(width).toBe(300);
+
+  // Hidden, it leaves its room to the diagram, and comes back as it was.
+  const grid = page.locator(".objects-grid");
+  const diagram = page.locator(".objects-diagram");
+  const { width: before } = (await diagram.boundingBox())!;
+  await page.getByRole("button", { name: "Masquer la grille" }).click();
+  await expect(grid).toBeHidden();
+  await expect.poll(async () => (await diagram.boundingBox())!.width).toBe(before + 300);
+  await page.reload();
+  await page.getByRole("button", { name: "Afficher la grille" }).click();
+  await expect(grid).toBeVisible();
+  expect(await width()).toBe(300);
+});
+
+test("an object opened from the list is shown whole, in the middle", async ({ page, company }) => {
+  const admin = await company.admin();
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await admin.open(page, "objets");
+  const account = page.getByRole("link", { name: "Compte", exact: true });
+  const diagram = page.locator(".objects-diagram");
+  /** How far from the middle the tables are, from left to right. */
+  const aside = async () => {
+    const room = (await diagram.boundingBox())!;
+    const tables = await Promise.all(
+      (await diagram.getByRole("group").all()).map((table) => table.boundingBox()),
+    );
+    const left = Math.min(...tables.map((box) => box!.x)) - room.x;
+    const right = room.x + room.width - Math.max(...tables.map((box) => box!.x + box!.width));
+    return Math.abs(left - right);
+  };
+  await expect.poll(aside).toBeLessThan(5);
+  // Lost somewhere else, then asked again, although it is already the one opened.
+  await diagram.hover();
+  await page.mouse.wheel(900, 700);
+  await expect.poll(aside).toBeGreaterThan(500);
+  await account.click();
+  await expect.poll(aside).toBeLessThan(5);
+  for (const table of await diagram.getByRole("group").all()) {
+    await expect(table).toBeInViewport({ ratio: 1 });
+  }
+  // Choosing in the diagram moves nothing.
+  await page.mouse.wheel(0, 60);
+  const title = diagram.getByRole("button", { name: "Adresses, Table liée", exact: true });
+  const place = await title.boundingBox();
+  await title.click();
+  await expect(page).toHaveURL(/addresses$/);
+  expect(await title.boundingBox()).toEqual(place);
 });
 
 test("the menu and the list of objects are hidden, and stay so", async ({ page, company }) => {
