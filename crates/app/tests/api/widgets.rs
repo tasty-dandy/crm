@@ -1667,6 +1667,111 @@ async fn a_preview_tells_what_the_widget_would(pool: PgPool) {
     }
     let answer = try_preview(&ada, "account", json!({ "sql": "" }), Some(&quai)).await;
     assert_eq!(answer.0, 400);
+
+    // From a record of any type, whatever the screens: the same thing.
+    let tried = async |client: &Client, from: &str, draft: &Value, record: &Value| {
+        let draft = crate::guards::percent(&draft.to_string());
+        let path = format!(
+            "{WIDGETS}/preview?from={from}&record={}&draft={draft}",
+            id(record)
+        );
+        client.get(&path).await
+    };
+    for (place, draft) in &drafts {
+        for client in [&ada, &bob] {
+            let (status, seen) = tried(client, "account", draft, &quai).await;
+            assert_eq!(status, 200, "{seen}");
+            assert_eq!(seen, data(client, "account", place, Some(&quai)).await);
+        }
+        let answer = tried(&paul, "account", draft, &quai).await;
+        assert_eq!(why(&answer), (403, "-", "missing_permission"));
+        assert_eq!(tried(&bob, "account", draft, &hidden).await.0, 404);
+        let answer = tried(&eve, "account", draft, &quai).await;
+        assert_eq!(why(&answer), (403, "-", "missing_permission"));
+    }
+    let known = ada.ok("GET", "/contacts?search=Denis", Value::Null).await;
+    let denis = &known["items"][0];
+    let own = with(drafts[0].1.clone(), json!({ "path": [] }));
+    let own = with(
+        own,
+        json!({ "definition": { "places": { "title": information("record.name") } } }),
+    );
+    assert_eq!(
+        names(&tried(&ada, "contact", &own, denis).await.1),
+        ["Denis"]
+    );
+    assert_eq!(tried(&bob, "contact", &own, denis).await.0, 404);
+    // Someone without the right to see contacts, even with one to start from.
+    let answer = tried(&paul, "contact", &own, denis).await;
+    assert_eq!(why(&answer), (403, "-", "missing_permission"));
+    let answer = tried(&ada, "nothing", &own, denis).await;
+    assert_eq!(answer.0, 422);
+}
+
+/// Built on its own, then placed: nobody has to open a screen to change it.
+#[sqlx::test(migrations = false)]
+async fn a_widget_changes_wherever_it_is(pool: PgPool) {
+    let client = with_screens(&pool).await;
+    for (name, field) in [("Un", "name"), ("Deux", "website"), ("Trois", "vat_number")] {
+        guard(&client, name, "account", field, "filled").await;
+    }
+    let step = |key: &str| json!({ "key": key, "labels": { "fr": key }, "guard": key });
+    let rail = |keys: &[&str]| {
+        let steps: Vec<_> = keys.iter().map(|key| step(key)).collect();
+        let steps = json!({ "steps": { "type": "guards", "steps": steps } });
+        widget("Ouverture", "rail", "account", steps)
+    };
+    let made = add(&client, rail(&["un", "deux", "trois"])).await;
+    assert_eq!(made["used_by"], json!([]));
+    let screens = async || {
+        client
+            .ok("GET", &format!("{WIDGETS}/screens"), Value::Null)
+            .await
+    };
+    let layout = |screens: &Value| {
+        let screens = screens.as_array().unwrap();
+        let mut screens = screens.iter();
+        screens.find(|one| one["key"] == "account").unwrap()["layout"].clone()
+    };
+    assert_eq!(layout(&screens().await), Value::Null);
+    let linked = with(
+        placed("ouverture", &[]),
+        json!({ "tabs": { "trois": "more", "un": "more" } }),
+    );
+    let more = tab("more", json!([]));
+    let sections = json!([
+        section("top", json!([linked])),
+        tabs("below", json!([more]))
+    ]);
+    let saved = save(&client, "account", sections).await;
+
+    // What uses it leads to the screen.
+    let path = format!("{WIDGETS}/{}", id(&made));
+    let used = client.ok("GET", &path, Value::Null).await["used_by"][0]["id"].clone();
+    assert_eq!(used, saved["id"]);
+    assert_eq!(layout(&screens().await), used);
+
+    // A step goes, even if it opens a tab somewhere.
+    let version = made["version"].as_str().unwrap();
+    let known = format!("{path}?version={version}");
+    client.ok("PUT", &known, rail(&["un", "deux"])).await;
+    let quai = account(&client, "Quai", json!({})).await;
+    let shown = data(&client, "account", "ouverture", Some(&quai)).await;
+    assert_eq!(shown["steps"].as_array().unwrap().len(), 2);
+
+    // Whoever read it before is told who changed it.
+    let answer = client.send("PUT", &known, rail(&["un", "trois"])).await;
+    assert_eq!(why(&answer), (409, "-", "widget_changed"));
+    // Where it is placed, it goes on meaning something.
+    let elsewhere = widget(
+        "Ouverture",
+        "number",
+        "contact",
+        json!({ "places": { "value": count() } }),
+    );
+    let answer = client.send("PUT", &path, elsewhere).await;
+    let place = "sections[0].content[0].path";
+    assert_eq!(why(&answer), (422, place, "path_leads_elsewhere"));
 }
 
 #[sqlx::test(migrations = false)]

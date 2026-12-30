@@ -176,15 +176,21 @@ pub async fn save_with(
             version,
             widget,
         } => {
-            uses::lock(tx).await?;
-            let now = get(tx, id).await?;
-            if now.version != version {
-                let by = author(tx, id).await?;
-                return Err(Error::conflict(Reason::WidgetChanged { key: now.key, by }));
-            }
+            check_version(tx, id, &version).await?;
             change_one(tx, components, id, widget).await
         }
     }
+}
+
+/// Refuses if someone changed it since it was read. Nobody does until the end.
+async fn check_version(tx: &mut TenantTx, id: Uuid, version: &str) -> Result<()> {
+    uses::lock(tx).await?;
+    let now = get(tx, id).await?;
+    if now.version == version {
+        return Ok(());
+    }
+    let by = author(tx, id).await?;
+    Err(Error::conflict(Reason::WidgetChanged { key: now.key, by }))
 }
 
 /// Name of the person who changed a setting last.
@@ -198,8 +204,12 @@ pub async fn update(
     tx: &mut TenantTx,
     components: &[Component],
     id: Uuid,
+    version: Option<String>,
     input: WidgetInput,
 ) -> Result<Widget> {
+    if let Some(version) = version {
+        check_version(tx, id, &version).await?;
+    }
     let saved = change_one(tx, components, id, input).await?;
     layout::check_with_widget(tx, components, &saved.key).await?;
     Ok(saved)
