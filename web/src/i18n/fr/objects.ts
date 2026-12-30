@@ -14,6 +14,11 @@ export default {
   zoomIn: "Agrandir",
   zoomOut: "Réduire",
   zoom: (percent: string) => `${percent}, revenir à la taille normale`,
+  fit: "Tout voir",
+  focus: "Centrer sur la sélection",
+  gridWidth: "Largeur de la grille",
+  hideChoices: "Masquer la liste des objets",
+  showChoices: "Afficher la liste des objets",
   choose: "Choisir",
 
   table: "Table",
@@ -81,7 +86,7 @@ export default {
   many: (several: string) => `Plusieurs ${several}`,
   /** At the ends of a link. */
   one: "1",
-  manyShort: "plusieurs",
+  manyShort: "n",
   removal: "Si on retire une valeur",
   whenUsed: "Utilisée",
   isArchived: "Elle est archivée",

@@ -10,12 +10,20 @@ const BETWEEN_TABLES = 52;
 /** Links of the right column go round on this side. */
 const BESIDE = 66;
 
+export interface Point {
+  x: number;
+  y: number;
+}
+/** Where a table is, whether it was moved or not. */
+export interface Box extends Point {
+  height: number;
+}
 export type Side = "left" | "right" | "top" | "bottom";
 
 export const heightOf = ({ fields }: DiagramTable) => TITLE + fields.length * ROW + 2;
 
-/** Top left corner of each table. */
-export function positionsOf(tables: DiagramTable[]): Map<string, { x: number; y: number }> {
+/** Top left corner of each table, before anyone moves it. */
+export function positionsOf(tables: DiagramTable[]): Map<string, Point> {
   const next = { left: 0, right: 0 };
   return new Map(
     tables.map((table) => {
@@ -34,12 +42,14 @@ export function widthOf(tables: DiagramTable[]): number {
 }
 
 /** Where a link leaves the first table, and reaches the second one. */
-export function sidesOf({ from, to }: DiagramLink, tables: DiagramTable[]): [Side, Side] {
-  const at = (key: string) => tables.findIndex((table) => table.key === key);
-  const [start, end] = [at(from.table), at(to)];
-  if (tables[start]!.column !== tables[end]!.column) {
-    return tables[start]!.column === "left" ? ["right", "left"] : ["left", "right"];
+export function sidesOf({ from, to }: DiagramLink, boxes: Map<string, Box>): [Side, Side] {
+  const [start, end] = [boxes.get(from.table)!, boxes.get(to)!];
+  if (end.x >= start.x + WIDTH) return ["right", "left"];
+  if (start.x >= end.x + WIDTH) return ["left", "right"];
+  // A field has nothing above it nor below it to leave from.
+  if (!from.field) {
+    if (end.y >= start.y + start.height) return ["bottom", "top"];
+    if (start.y >= end.y + end.height) return ["top", "bottom"];
   }
-  if (tables[start]!.column === "right") return ["right", "right"];
-  return start < end ? ["bottom", "top"] : ["top", "bottom"];
+  return ["right", "right"];
 }

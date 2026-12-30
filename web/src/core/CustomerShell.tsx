@@ -5,6 +5,7 @@ import type { Profile } from "../api/types/Profile.ts";
 import { t } from "../i18n/index.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
+import { MainMenu } from "./MainMenu.tsx";
 import { adminsPath, customerPath } from "./customers.ts";
 import { SignOutButton } from "./SignOutButton.tsx";
 
@@ -62,7 +63,7 @@ export function CustomerShell({
 }) {
   return (
     <div className="shell">
-      <nav aria-label={t.core.mainMenu}>
+      <MainMenu label={t.core.mainMenu}>
         <CustomerChoice customer={customer} customers={customers ?? []} />
         <div className="menu">
           <Link to={customerPath(customer.id)} aria-current={onTenants ? "page" : undefined}>
@@ -87,7 +88,7 @@ export function CustomerShell({
             <SignOutButton />
           </span>
         </div>
-      </nav>
+      </MainMenu>
       <main>
         <div className="stack edit">{children}</div>
       </main>

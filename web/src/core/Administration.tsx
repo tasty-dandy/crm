@@ -19,6 +19,7 @@ import {
 } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
+import { MainMenu } from "./MainMenu.tsx";
 import { Countries } from "./Countries.tsx";
 import { CustomerPage } from "./CustomerPage.tsx";
 import { Customers } from "./Customers.tsx";
@@ -93,7 +94,7 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
   const here = (...pages: Page[]) => (pages.includes(page) ? "page" : undefined);
   return (
     <div className="shell">
-      <nav aria-label={t.core.administration}>
+      <MainMenu label={t.core.administration}>
         <div className="tenant">
           <span className="tile round small ink">
             <Icon name="gear" />
@@ -132,7 +133,7 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
             <SignOutButton />
           </span>
         </div>
-      </nav>
+      </MainMenu>
       <main>{PAGES[page]}</main>
     </div>
   );

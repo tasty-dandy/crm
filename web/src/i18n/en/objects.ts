@@ -14,6 +14,11 @@ const objects: Texts["objects"] = {
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
   zoom: (percent) => `${percent}, back to normal size`,
+  fit: "Show everything",
+  focus: "Center on the selection",
+  gridWidth: "Width of the grid",
+  hideChoices: "Hide the list of objects",
+  showChoices: "Show the list of objects",
   choose: "Choose",
 
   table: "Table",
@@ -81,7 +86,7 @@ const objects: Texts["objects"] = {
   many: (several) => `Several ${several}`,
   /** At the ends of a link. */
   one: "1",
-  manyShort: "several",
+  manyShort: "n",
   removal: "When a value is removed",
   whenUsed: "Used",
   isArchived: "It is archived",

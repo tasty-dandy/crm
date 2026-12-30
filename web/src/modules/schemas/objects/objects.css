@@ -11,11 +11,23 @@
 .objects {
   display: grid;
   flex: 1;
-  grid-template-columns: 176px minmax(0, 1fr) 300px;
+  grid-template-columns: auto minmax(0, 1fr) clamp(260px, var(--grid-width), 60%);
   min-height: 0;
+}
+.objects-side {
+  position: relative;
+  display: flex;
+  min-height: 0;
+}
+.objects-side > .fold {
+  position: absolute;
+  /* Below the one of the menu, which comes next to it when both are hidden. */
+  top: calc(50% + 30px);
+  left: 100%;
 }
 .objects-choices {
   gap: 20px;
+  width: 176px;
   padding: 24px 14px;
   border-right: 1px solid var(--line);
   overflow-y: auto;
@@ -73,7 +85,9 @@
   --dg-accent-soft: var(--blue-soft);
   --dg-focus: var(--focus);
 }
+/* What scrolls is inside. */
 .objects-grid {
+  position: relative;
   min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--line);
@@ -101,13 +115,24 @@
 .objects-grid .card.centered {
   border: 0;
 }
+@media (min-width: 1151px) {
+  .objects-choices[hidden] {
+    display: none;
+  }
+}
 @media (max-width: 1150px) {
   .objects {
     grid-template-rows: auto minmax(0, 1fr);
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) clamp(260px, var(--grid-width), 60%);
+  }
+  .objects-side {
+    grid-column: 1 / -1;
+  }
+  .objects-side > .fold {
+    display: none;
   }
   .objects-choices {
-    grid-column: 1 / -1;
+    width: 100%;
     flex-flow: row wrap;
     align-items: end;
     max-height: 40vh;
@@ -135,6 +160,9 @@
   }
   .objects-diagram {
     height: 380px;
+  }
+  .objects-grid > .splitter {
+    display: none;
   }
   .objects-grid {
     border: 0;

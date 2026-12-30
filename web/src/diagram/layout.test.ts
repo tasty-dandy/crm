@@ -40,9 +40,25 @@ test("tables of a column never overlap", () => {
 });
 
 test("links take the shortest way round the tables", () => {
-  expect(sidesOf(link("accounts", "types"), TABLES)).toEqual(["right", "left"]);
-  expect(sidesOf(link("addresses", "accounts"), TABLES)).toEqual(["left", "right"]);
-  expect(sidesOf(link("addresses", "types"), TABLES)).toEqual(["right", "right"]);
-  expect(sidesOf(link("accounts", "contacts"), TABLES)).toEqual(["bottom", "top"]);
-  expect(sidesOf(link("contacts", "accounts"), TABLES)).toEqual(["top", "bottom"]);
+  const boxes = new Map(
+    [...positionsOf(TABLES)].map(([key, position]) => {
+      const height = heightOf(TABLES.find((one) => one.key === key)!);
+      return [key, { ...position, height }];
+    }),
+  );
+  const type = { ...link("addresses", "types"), from: { table: "addresses", field: "0" } };
+  expect(sidesOf(link("accounts", "types"), boxes)).toEqual(["right", "left"]);
+  expect(sidesOf(link("addresses", "accounts"), boxes)).toEqual(["left", "right"]);
+  expect(sidesOf(type, boxes)).toEqual(["right", "right"]);
+  expect(sidesOf(link("accounts", "contacts"), boxes)).toEqual(["bottom", "top"]);
+  expect(sidesOf(link("contacts", "accounts"), boxes)).toEqual(["top", "bottom"]);
+
+  // They follow the tables that are moved.
+  boxes.set("types", { ...boxes.get("types")!, x: -400 });
+  expect(sidesOf(type, boxes)).toEqual(["left", "right"]);
+  boxes.set("contacts", { ...boxes.get("contacts")!, x: 600 });
+  expect(sidesOf(link("contacts", "accounts"), boxes)).toEqual(["left", "right"]);
+  // One over the other.
+  boxes.set("contacts", { ...boxes.get("accounts")! });
+  expect(sidesOf(link("contacts", "accounts"), boxes)).toEqual(["right", "right"]);
 });

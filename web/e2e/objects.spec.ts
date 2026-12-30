@@ -74,6 +74,134 @@ test("going through an object with the keyboard", async ({ page, company }) => {
   await expect(size).toHaveText(fitted);
 });
 
+test("arranging the tables of the diagram", async ({ page, company }) => {
+  const admin = await company.admin();
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await admin.open(page, "objets");
+  const diagram = page.getByRole("region", { name: "Diagramme de l'objet Compte" });
+  const title = (name: string) => diagram.getByRole("button", { name, exact: true });
+  const NAMES = ["Comptes, Objet", "Contacts, Objet", "Adresses, Table liée"];
+  const places = async () => {
+    const boxes = await Promise.all(NAMES.map((name) => title(name).boundingBox()));
+    return boxes.map((box) => ({ x: Math.round(box!.x), y: Math.round(box!.y) }));
+  };
+  const drag = async (from: { x: number; y: number }, dx: number, dy: number) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    // Moves nothing yet: only tells a drag from a click.
+    await page.mouse.move(from.x + 5, from.y);
+    await page.mouse.move(from.x + 5 + dx, from.y + dy, { steps: 5 });
+    await page.mouse.up();
+  };
+  /** Which tables moved, by how much. */
+  const moves = async (before: { x: number; y: number }[]) =>
+    (await places()).map(({ x, y }, index) => [x - before[index]!.x, y - before[index]!.y]);
+  const chosen = diagram.locator(".dg-chosen");
+  await expect(chosen).toHaveCount(1);
+  const url = page.url();
+
+  // Only the one dragged, although another one is chosen.
+  let before = await places();
+  // On a field: a table is dragged from anywhere. Too close to an edge, the diagram would move.
+  const at = (index: number) => ({ x: before[index]!.x + 20, y: before[index]!.y + 60 });
+  await drag(at(2), 60, 40);
+  expect(await moves(before)).toEqual([[0, 0], [0, 0], [60, 40]]);
+  expect(page.url()).toBe(url);
+
+  // With Shift, another one goes with it, and nothing opens.
+  await title(NAMES[2]!).click();
+  await expect(page).toHaveURL(/addresses$/);
+  await title(NAMES[1]!).click({ modifiers: ["Shift"] });
+  await expect(chosen).toHaveCount(2);
+  await expect(page).toHaveURL(/addresses$/);
+  before = await places();
+  await drag(at(1), 30, 20);
+  expect(await moves(before)).toEqual([[0, 0], [30, 20], [30, 20]]);
+  await title(NAMES[1]!).click({ modifiers: ["Shift"] });
+  await expect(chosen).toHaveCount(1);
+
+  // The lasso takes what it touches, and opens none of the links.
+  before = await places();
+  const corner = { x: before[0]!.x - 12, y: before[0]!.y + 100 };
+  await drag(corner, 40, before[1]!.y + 20 - corner.y);
+  await expect(chosen).toHaveCount(2);
+  await expect(page).toHaveURL(/addresses$/);
+  await drag(at(0), 25, 15);
+  expect(await moves(before)).toEqual([[25, 15], [25, 15], [0, 0]]);
+
+  // A click comes back to a single one.
+  await title(NAMES[0]!).click();
+  await expect(chosen).toHaveCount(1);
+  before = await places();
+  await drag(at(0), -25, 0);
+  expect(await moves(before)).toEqual([[-25, 0], [0, 0], [0, 0]]);
+
+  // The links are still tied, and the one chosen shows both of its ends.
+  await expect(diagram.locator(".react-flow__edge")).toHaveCount(4);
+  await diagram.getByRole("button", { name: "Comptes → Secteurs d'activité" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(diagram.locator(".dg-tied")).toHaveText([/^Secteur/, "Secteurs d'activité"]);
+
+  await diagram.getByRole("button", { name: "Centrer sur la sélection" }).click();
+  await expect(title("Secteurs d'activité, Liste de valeurs")).toBeInViewport({ ratio: 1 });
+  await diagram.getByRole("button", { name: "Tout voir" }).click();
+  for (const table of await diagram.getByRole("group").all()) {
+    await expect(table).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("the width of the grid is chosen, and kept", async ({ page, company }) => {
+  const admin = await company.admin();
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await admin.open(page, "objets");
+  const bar = page.getByRole("separator", { name: "Largeur de la grille" });
+  const width = async () => Math.round((await page.locator(".objects-grid").boundingBox())!.width);
+  expect(await width()).toBe(300);
+  const place = (await bar.boundingBox())!;
+  await page.mouse.move(place.x + 5, 200);
+  await page.mouse.down();
+  await page.mouse.move(place.x - 145, 200, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(width).toBe(450);
+  await bar.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(width).toBe(430);
+  await page.reload();
+  await expect(bar).toHaveAttribute("aria-valuenow", "430");
+  expect(await width()).toBe(430);
+  await bar.dblclick();
+  await expect.poll(width).toBe(300);
+});
+
+test("the menu and the list of objects are hidden, and stay so", async ({ page, company }) => {
+  const admin = await company.admin();
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await admin.open(page, "objets");
+  const menu = page.getByRole("navigation", { name: "Menu principal" });
+  const choices = page.getByRole("navigation", { name: "Ses objets" });
+  const diagram = page.locator(".objects-diagram");
+  const { width } = (await diagram.boundingBox())!;
+  await page.getByRole("button", { name: "Masquer le menu" }).click();
+  await expect(menu).toBeHidden();
+  await page.getByRole("button", { name: "Masquer la liste des objets" }).click();
+  await expect(choices).toBeHidden();
+  await expect.poll(async () => (await diagram.boundingBox())!.width).toBe(width + 232 + 176);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Afficher la liste des objets" })).toBeVisible();
+  await expect(menu).toBeHidden();
+  await expect(choices).toBeHidden();
+
+  // On a phone both are above the rest, and always there.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(menu).toBeVisible();
+  await expect(choices).toBeVisible();
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.getByRole("button", { name: "Afficher le menu" }).click();
+  await expect(menu).toBeVisible();
+  await page.getByRole("button", { name: "Afficher la liste des objets" }).click();
+  await expect(choices).toBeVisible();
+});
+
 test("on a phone, the grid is below the diagram", async ({ page, company }) => {
   const admin = await company.admin();
   await page.setViewportSize({ width: 390, height: 844 });

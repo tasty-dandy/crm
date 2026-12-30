@@ -13,11 +13,30 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   useReactFlow,
+  useUpdateNodeInternals,
   useViewportStore,
 } from "@xyflow/react";
-import { createContext, type KeyboardEvent, useContext, useEffect, useMemo, useRef } from "react";
-import { heightOf, positionsOf, type Side, sidesOf, WIDTH, widthOf } from "./layout.ts";
+import {
+  createContext,
+  type KeyboardEvent,
+  type MouseEvent,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  heightOf,
+  type Point,
+  positionsOf,
+  type Side,
+  sidesOf,
+  WIDTH,
+  widthOf,
+} from "./layout.ts";
 import type { DiagramLink, DiagramProps, DiagramTable, Selection } from "./types.ts";
 import "@xyflow/react/dist/base.css";
 import "./diagram.css";
@@ -25,6 +44,10 @@ import "./diagram.css";
 /** Below, nothing can be read: the rest is reached by moving the diagram. */
 const SMALLEST = 0.75;
 const MARGIN = 16;
+/** Above the buttons and the legend. */
+const AROUND = { top: "16px", right: "24px", bottom: "64px", left: "24px" } as const;
+/** In pixels. Below, the hand only shook during a click. */
+const MOVED = 4;
 
 const POSITIONS: Record<Side, Position> = {
   left: Position.Left,
@@ -34,16 +57,26 @@ const POSITIONS: Record<Side, Position> = {
 };
 /** Where a link is tied: a side of a field, or of the table itself. */
 const tie = (side: Side, field = "") => `${side} ${field}`;
+/** The line of a table that a link leaves or reaches. Without a field, its title. */
+const lineOf = (table: string, field = "") => `${table} ${field}`;
 
 /** Id of the text telling how to go through a table. */
 const HELP = "dg-help";
 
-type TableNode = Node<{ table: DiagramTable; ties: string[] }, "table">;
+type TableNode = Node<{ table: DiagramTable; tied: string[] }, "table">;
 type LinkEdge = Edge<{ link: DiagramLink; round: boolean }, "link">;
 
-const Shared = createContext<Pick<DiagramProps, "selected" | "onSelect"> | null>(null);
+interface SharedProps extends Pick<DiagramProps, "selected"> {
+  /** The lines at both ends of the link chosen. */
+  linked: string[];
+  onChoose: (selection: Selection, event: MouseEvent) => void;
+}
+const Shared = createContext<SharedProps | null>(null);
 
-/** Tables and what links them, to look at and to choose from. Moves nothing itself. */
+/**
+ * Tables and what links them, to look at, to choose from and to arrange.
+ * Where the tables are moved to is forgotten with the diagram.
+ */
 export function Diagram(props: DiagramProps) {
   return (
     <ReactFlowProvider>
@@ -58,33 +91,64 @@ function Canvas({ tables, links, selected, onSelect, legend, texts, locale }: Di
   const width = useViewportStore((state) => state.width);
   const whole = widthOf(tables);
 
-  const nodes = useMemo(() => {
+  const [moved, setMoved] = useState<ReadonlyMap<string, Point>>(new Map());
+  const boxes = useMemo(() => {
     const positions = positionsOf(tables);
-    const ties = links.flatMap((link) => {
-      const [start, end] = sidesOf(link, tables);
-      return [
-        { table: link.from.table, id: tie(start, link.from.field) },
-        { table: link.to, id: tie(end) },
-      ];
-    });
-    return tables.map((table): TableNode => {
-      const own = ties.filter((one) => one.table === table.key).map(({ id }) => id);
-      return {
-        id: table.key,
-        type: "table",
-        position: positions.get(table.key)!,
-        width: WIDTH,
-        height: heightOf(table),
-        data: { table, ties: [...new Set(own)] },
-      };
-    });
-  }, [tables, links]);
+    return new Map(
+      tables.map((table) => {
+        const { key } = table;
+        return [key, { ...(moved.get(key) ?? positions.get(key)!), height: heightOf(table) }];
+      }),
+    );
+  }, [tables, moved]);
 
   const selectedLink = selected?.kind === "link" ? selected.link : null;
+  const selectedTable = selected && selected.kind !== "link" ? selected.table : null;
+  // The tables that move together. Empty: only the one chosen.
+  const [group, setGroup] = useState<ReadonlySet<string>>(new Set());
+  const together = useMemo(
+    () => (group.size || !selectedTable ? group : new Set([selectedTable])),
+    [group, selectedTable],
+  );
+  // Something else was chosen, here or in the rest of the screen.
+  const [before, setBefore] = useState(selected);
+  if (before !== selected) {
+    setBefore(selected);
+    if (!selectedTable || !group.has(selectedTable)) setGroup(new Set());
+  }
+  /** The lasso also takes the links of its tables: nobody chose them. */
+  const lasso = useRef(false);
+
+  const nodes = useMemo(
+    () =>
+      tables.map((table): TableNode => {
+        const { x, y, height } = boxes.get(table.key)!;
+        const tied = links.flatMap(({ from, to }) => [
+          ...(from.table === table.key ? [from.field ?? ""] : []),
+          ...(to === table.key ? [""] : []),
+        ]);
+        return {
+          id: table.key,
+          type: "table",
+          position: { x, y },
+          width: WIDTH,
+          height,
+          // Without it, the links are lost each time a table moves.
+          measured: { width: WIDTH, height },
+          selected: together.has(table.key),
+          data: { table, tied: [...new Set(tied)] },
+        };
+      }),
+    [tables, links, boxes, together],
+  );
+
+  // Where the links are tied is only read again when asked.
+  const readAgain = useUpdateNodeInternals();
+  useEffect(() => readAgain(tables.map(({ key }) => key)), [readAgain, tables, links]);
   const edges = useMemo(
     () =>
       links.map((link): LinkEdge => {
-        const [start, end] = sidesOf(link, tables);
+        const [start, end] = sidesOf(link, boxes);
         return {
           id: link.key,
           type: "link",
@@ -102,12 +166,15 @@ function Canvas({ tables, links, selected, onSelect, legend, texts, locale }: Di
           },
         };
       }),
-    [links, tables, selectedLink, texts],
+    [links, boxes, selectedLink, texts],
   );
 
   // As wide as possible, from the top: the first table is the one asked for.
+  // Then the place chosen by whoever looks at it is kept, whatever its width becomes.
+  const placed = useRef(0);
   useEffect(() => {
-    if (!width) return;
+    if (!width || placed.current === whole) return;
+    placed.current = whole;
     const zoom = Math.min(1, Math.max(SMALLEST, (width - 2 * MARGIN) / whole));
     const x = Math.max(MARGIN, (width - whole * zoom) / 2);
     void flow.setViewport({ x, y: MARGIN, zoom });
@@ -137,7 +204,21 @@ function Canvas({ tables, links, selected, onSelect, legend, texts, locale }: Di
     // oxlint-disable-next-line react/exhaustive-deps -- only when the choice changes
   }, [chosen, width]);
 
-  const shared = useMemo(() => ({ selected, onSelect }), [selected, onSelect]);
+  const link = links.find(({ key }) => key === selectedLink);
+  const shared = useMemo(
+    () => ({
+      selected,
+      linked: link ? [lineOf(link.from.table, link.from.field), lineOf(link.to)] : [],
+      onChoose(selection: Selection, event: MouseEvent) {
+        // Only adds the table to those that move together, or takes it out.
+        if (event.shiftKey || selection.kind === "link") return;
+        setGroup(new Set([selection.table]));
+        onSelect(selection);
+      },
+    }),
+    [selected, link, onSelect],
+  );
+  const focused = link ? [link.from.table, link.to] : [...together];
   return (
     <Shared value={shared}>
       {/* Only watches where the focus is. */}
@@ -160,8 +241,29 @@ function Canvas({ tables, links, selected, onSelect, legend, texts, locale }: Di
           edges={edges}
           nodeTypes={NODES}
           edgeTypes={EDGES}
+          onNodesChange={(changes) => {
+            const places = new Map(moved);
+            const chosen = new Set(together);
+            for (const change of changes) {
+              if (change.type === "position" && change.position) {
+                places.set(change.id, change.position);
+              } else if (change.type === "select") {
+                if (change.selected) chosen.add(change.id);
+                else chosen.delete(change.id);
+              }
+            }
+            setMoved(places);
+            setGroup(chosen);
+          }}
+          onSelectionStart={() => {
+            lasso.current = true;
+          }}
+          onSelectionEnd={() => {
+            lasso.current = false;
+          }}
           // Chosen with a click, or with the keyboard.
           onEdgesChange={(changes) => {
+            if (lasso.current) return;
             const chosen = links.find(({ key }) =>
               changes.getForEdge(key).some((change) => change.type === "select" && change.selected),
             );
@@ -169,13 +271,16 @@ function Canvas({ tables, links, selected, onSelect, legend, texts, locale }: Di
           }}
           // A link can end on any side.
           connectionMode={ConnectionMode.Loose}
-          nodesDraggable={false}
           nodesConnectable={false}
           nodesFocusable={false}
-          selectNodesOnDrag={false}
+          nodeDragThreshold={MOVED}
           deleteKeyCode={null}
+          // On the background, the main button draws a lasso and the others move the whole.
+          selectionOnDrag
+          selectionMode={SelectionMode.Partial}
+          panOnDrag={[1, 2]}
           selectionKeyCode={null}
-          multiSelectionKeyCode={null}
+          multiSelectionKeyCode="Shift"
           zoomOnDoubleClick={false}
           panOnScroll
           minZoom={0.4}
@@ -190,14 +295,19 @@ function Canvas({ tables, links, selected, onSelect, legend, texts, locale }: Di
               {legend}
             </Panel>
           )}
-          <Zoom texts={texts} locale={locale} />
+          <Zoom texts={texts} locale={locale} focused={focused} />
         </ReactFlow>
       </section>
     </Shared>
   );
 }
 
-function Zoom({ texts, locale }: Pick<DiagramProps, "texts" | "locale">) {
+interface ZoomProps extends Pick<DiagramProps, "texts" | "locale"> {
+  /** The tables to go to. */
+  focused: string[];
+}
+
+function Zoom({ texts, locale, focused }: ZoomProps) {
   const flow = useReactFlow();
   const zoom = useViewportStore((state) => state.transform[2]);
   const percent = zoom.toLocaleString(locale, { style: "percent" });
@@ -212,38 +322,69 @@ function Zoom({ texts, locale }: Pick<DiagramProps, "texts" | "locale">) {
       <button type="button" aria-label={texts.zoomIn} onClick={() => void flow.zoomIn()}>
         +
       </button>
+      <button
+        type="button"
+        aria-label={texts.fit}
+        title={texts.fit}
+        onClick={() => void flow.fitView({ padding: AROUND, maxZoom: 1 })}
+      >
+        <Shape path="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+      </button>
+      <button
+        type="button"
+        aria-label={texts.focus}
+        title={texts.focus}
+        disabled={focused.length === 0}
+        onClick={() => {
+          const nodes = focused.map((id) => ({ id }));
+          void flow.fitView({ nodes, padding: AROUND, maxZoom: 1 });
+        }}
+      >
+        <Shape path="M12 2v5M12 17v5M2 12h5M17 12h5M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10z" />
+      </button>
     </Panel>
+  );
+}
+
+function Shape({ path }: { path: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
+      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
   );
 }
 
 /** One stop of the Tab key for each table, then the arrows inside. */
 function onArrow(event: KeyboardEvent<HTMLElement>) {
+  // They act on the button, not on the place of the table.
+  if (/^(Arrow|Enter|Escape)/.test(event.key)) event.stopPropagation();
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (!step) return;
   const buttons = [...event.currentTarget.querySelectorAll("button")];
   const next = buttons[buttons.indexOf(event.target as HTMLButtonElement) + step];
   event.preventDefault();
-  event.stopPropagation();
   next?.focus();
 }
 
-function Table({ data: { table, ties } }: NodeProps<TableNode>) {
-  const { selected, onSelect } = useContext(Shared)!;
+function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>) {
+  const { selected, linked, onChoose } = useContext(Shared)!;
   const isSelected = (selection: Selection) =>
     JSON.stringify(selected) === JSON.stringify(selection);
   const own: Selection = { kind: "table", table: table.key };
-  const tied = (field: string, sides: Side[]) =>
-    ties
-      .filter((id) => sides.some((side) => id === tie(side, field)))
-      .map((id) => (
-        <Handle
-          key={id}
-          id={id}
-          type="source"
-          position={POSITIONS[id.split(" ")[0] as Side]}
-          isConnectable={false}
-        />
-      ));
+  const isLinked = (field?: string) =>
+    linked.includes(lineOf(table.key, field)) ? " dg-tied" : "";
+  // On every side: the links change sides when the tables move.
+  const ties = (field: string, sides: Side[]) =>
+    tied.includes(field) &&
+    sides.map((side) => (
+      <Handle
+        key={side}
+        id={tie(side, field)}
+        type="source"
+        position={POSITIONS[side]}
+        isConnectable={false}
+      />
+    ));
   return (
     // Its lines are the buttons: only the arrows are heard here.
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
@@ -251,21 +392,21 @@ function Table({ data: { table, ties } }: NodeProps<TableNode>) {
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- only the name of the table
       role="group"
       aria-label={table.label}
-      className={`dg-table dg-${table.tone}${isSelected(own) ? " dg-chosen" : ""}`}
+      className={`dg-table dg-${table.tone}${chosen ? " dg-chosen" : ""}`}
       onKeyDown={onArrow}
     >
       <div className="dg-line">
         <button
           type="button"
-          className="dg-title"
+          className={`dg-title${isLinked()}`}
           aria-label={table.label}
           aria-describedby={HELP}
           aria-pressed={isSelected(own)}
-          onClick={() => onSelect(own)}
+          onClick={(event) => onChoose(own, event)}
         >
           {table.title}
         </button>
-        {tied("", ["left", "right"])}
+        {ties("", ["left", "right"])}
       </div>
       {table.fields.map(({ key, label, detail, added }) => {
         const selection: Selection = { kind: "field", table: table.key, field: key };
@@ -273,19 +414,19 @@ function Table({ data: { table, ties } }: NodeProps<TableNode>) {
           <div key={key} className="dg-line">
             <button
               type="button"
-              className={`dg-field${added ? " dg-added" : ""}`}
+              className={`dg-field${added ? " dg-added" : ""}${isLinked(key)}`}
               tabIndex={-1}
               title={label}
               aria-pressed={isSelected(selection)}
-              onClick={() => onSelect(selection)}
+              onClick={(event) => onChoose(selection, event)}
             >
               <span className="dg-name">{label}</span> <span className="dg-detail">{detail}</span>
             </button>
-            {tied(key, ["left", "right"])}
+            {ties(key, ["left", "right"])}
           </div>
         );
       })}
-      {tied("", ["top", "bottom"])}
+      {ties("", ["top", "bottom"])}
     </div>
   );
 }

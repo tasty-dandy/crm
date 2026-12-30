@@ -14,6 +14,11 @@ const objects: Texts["objects"] = {
   zoomIn: "Ampliar",
   zoomOut: "Reducir",
   zoom: (percent) => `${percent}, volver al tamaño normal`,
+  fit: "Ver todo",
+  focus: "Centrar en la selección",
+  gridWidth: "Ancho de la cuadrícula",
+  hideChoices: "Ocultar la lista de objetos",
+  showChoices: "Mostrar la lista de objetos",
   choose: "Elegir",
 
   table: "Tabla",
@@ -81,7 +86,7 @@ const objects: Texts["objects"] = {
   many: (several) => `Sin límite de ${several}`,
   /** At the ends of a link. */
   one: "1",
-  manyShort: "varios",
+  manyShort: "n",
   removal: "Si se retira un valor",
   whenUsed: "Usado",
   isArchived: "Se archiva",
