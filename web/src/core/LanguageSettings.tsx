@@ -10,7 +10,7 @@ import { cultureName } from "../i18n/words.ts";
 import { Button, Checkbox, ErrorNote, SaveButton, Select } from "../ui/controls.tsx";
 import { cultureIn } from "./culture.ts";
 import { accessQuery } from "./queries.ts";
-import { SettingsLockNote, useSettingsLock } from "./SettingsLock.tsx";
+import { useSettingsLock } from "./SettingsLock.tsx";
 import { useTenant } from "./tenant.ts";
 
 /** The languages of the tenant: those its members can choose, and its own one. */
@@ -59,7 +59,6 @@ export function LanguageSettings({
     >
       <h2 id="languages">{t.core.languages}</h2>
       <p className="muted">{t.core.languagesHelp}</p>
-      {tenant.is_admin && <SettingsLockNote />}
       <fieldset>
         <legend>{t.core.openLanguages}</legend>
         <div className="languages">

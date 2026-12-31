@@ -1,0 +1,23 @@
+/** The dates that have an event leave. */
+.date-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.date-when {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.date-when > :last-child {
+  grid-column: 1 / -1;
+}
+.pg .date-time {
+  max-width: 120px;
+}
