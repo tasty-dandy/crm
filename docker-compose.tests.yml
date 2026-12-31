@@ -10,6 +10,8 @@ services:
       POSTGRES_PASSWORD: postgres
       # Hors du volume de l'image : la base disparaît avec le conteneur.
       PGDATA: /pgdata
+    # Des centaines de bases, avec leurs statistiques en mémoire partagée.
+    shm_size: 1gb
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crm -d crm"]
       interval: 2s

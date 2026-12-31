@@ -4,6 +4,9 @@ services:
   postgres:
     image: postgres:16
     restart: unless-stopped
+    # Une base par entreprise : leurs statistiques sont en mémoire partagée, et
+    # PostgreSQL s'arrête quand les 64 Mo par défaut sont pleins.
+    shm_size: 1gb
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à poser dans le .env}
       CRM_DATABASE_PASSWORD: ${CRM_DATABASE_PASSWORD:?à poser dans le .env}
