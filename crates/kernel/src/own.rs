@@ -231,6 +231,16 @@ pub(crate) async fn pages(tx: &mut TenantTx) -> Result<Vec<&'static OwnPage>> {
     Ok(own)
 }
 
+/// Those that only the history of the tenant knows.
+pub(crate) async fn former(tx: &mut TenantTx) -> Result<Vec<&'static ObjectType>> {
+    let settings = tx.settings();
+    let mut former = Vec::new();
+    for module in settings.modules() {
+        former.extend(module.former_objects(tx).await?);
+    }
+    Ok(former)
+}
+
 /// Those of the tenant, as they are now.
 pub(crate) async fn all(tx: &mut TenantTx) -> Result<Vec<&'static OwnObject>> {
     let settings = tx.settings();

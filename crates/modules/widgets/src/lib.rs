@@ -38,7 +38,7 @@ use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
-    Code, Db, Migration, Module, OwnPage, Result, SettingsState, SettingsTable, TenantTx,
+    Code, Db, Migration, Module, OwnPage, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 
 use forms::FORMS;
@@ -99,6 +99,7 @@ impl Module for Widgets {
                 SettingsTable::new(PAGES)
                     .in_modules(|all| crm_schemas::rows_told(all, PAGES, "module")),
                 SettingsTable::new(WIDGETS)
+                    .named_by(&["key"])
                     .also_in_modules(|all| crm_schemas::rows_in_modules(all, WIDGETS, "object")),
                 SettingsTable::new(LAYOUTS)
                     .also_in_modules(|all| crm_schemas::rows_in_modules(all, LAYOUTS, "screen")),
@@ -111,6 +112,19 @@ impl Module for Widgets {
         tx: &'a mut TenantTx,
     ) -> BoxFuture<'a, Result<Vec<&'static OwnPage>>> {
         Box::pin(pages::all(tx))
+    }
+
+    fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
+        pages::take_away(state, whole);
+    }
+
+    fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(async move {
+            let components = forms::with_standard(tx, self.components).await?;
+            let mut unsound = store::unsound(tx, &components).await?;
+            unsound.extend(layout::unsound(tx, &components).await?);
+            Ok(unsound)
+        })
     }
 
     fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {

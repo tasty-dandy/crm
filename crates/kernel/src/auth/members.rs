@@ -425,6 +425,18 @@ struct Role {
     scopes: Scopes,
 }
 
+fn is_known(known: &[Permission], name: &str) -> bool {
+    known.iter().any(|permission| permission.name() == name)
+}
+
+impl Role {
+    /// Without what it can do with what is archived: nobody can.
+    fn keep_to(&mut self, known: &[Permission]) {
+        self.permissions.retain(|name| is_known(known, name));
+        self.scopes.retain(|name, _| is_known(known, name));
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RoleInput {
@@ -466,14 +478,21 @@ impl RoleInput {
     }
 }
 
-async fn list_roles(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Role>>> {
+async fn list_roles(
+    State(db): State<Db>,
+    ctx: Context,
+    Extension(known): Permissions,
+    Extension(assignments): Assignments,
+) -> Result<Json<Vec<Role>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    let roles = sqlx::query_as(
+    let (known, _) = grantable(&mut tx, &known, &assignments).await?;
+    let mut roles: Vec<Role> = sqlx::query_as(
         "SELECT id, name, is_admin, is_default, permissions, scopes FROM kernel.roles
          ORDER BY is_admin DESC, is_default DESC, lower(name), id",
     )
     .fetch_all(tx.conn())
     .await?;
+    roles.iter_mut().for_each(|role| role.keep_to(&known));
     Ok(Json(roles))
 }
 
@@ -513,8 +532,32 @@ async fn update_role(
 ) -> Result<Json<Role>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     let (known, assignments) = grantable(&mut tx, &known, &assignments).await?;
-    let input = input.validated(&known, &assignments)?;
-    let role: Role = sqlx::query_as(
+    let mut input = input.validated(&known, &assignments)?;
+    // What it could do with what is archived comes back with it.
+    let hidden: Option<Role> = sqlx::query_as(
+        "SELECT id, name, is_admin, is_default, permissions, scopes FROM kernel.roles
+         WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(tx.conn())
+    .await?;
+    if let Some(Role {
+        permissions,
+        scopes,
+        ..
+    }) = hidden
+    {
+        let is_hidden = |name: &String| !is_known(&known, name);
+        input
+            .permissions
+            .extend(permissions.into_iter().filter(is_hidden));
+        input.permissions.sort();
+        let scopes = scopes.into_iter();
+        input
+            .scopes
+            .extend(scopes.filter(|(name, _)| is_hidden(name)));
+    }
+    let mut role: Role = sqlx::query_as(
         "UPDATE kernel.roles SET name = $2, permissions = $3, scopes = $4 WHERE id = $1 AND NOT is_admin
                AND NOT is_default
          RETURNING id, name, is_admin, is_default, permissions, scopes",
@@ -529,6 +572,7 @@ async fn update_role(
     .ok_or(Error::NotFound)?;
     events::record(&mut tx, objects::ROLE_UPDATED, id).await?;
     tx.commit().await?;
+    role.keep_to(&known);
     Ok(Json(role))
 }
 

@@ -455,7 +455,7 @@ impl Journal {
     async fn open(db: &Db, ctx: &Context, catalogue: &Catalogue) -> Result<Self> {
         let mut company = db.begin(ctx, Permission::Admin).await?;
         Ok(Self {
-            catalogue: catalogue.of(&mut company).await?,
+            catalogue: catalogue.with_former(&mut company).await?,
             company,
             system: db.begin_system(ctx, Permission::Admin).await?,
         })

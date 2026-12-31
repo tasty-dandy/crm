@@ -7,6 +7,7 @@ import {
   useRef,
 } from "react";
 import { Link, useNavigate } from "react-router";
+import type { ModuleArchive } from "../../../api/types/ModuleArchive.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import { useTenant } from "../../../core/tenant.ts";
@@ -17,6 +18,8 @@ import { Select } from "../../../ui/controls.tsx";
 import { FoldButton, useFold } from "../../../ui/Fold.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
+import { useArchives } from "../queries.ts";
+import { pathToArchive } from "./archives.ts";
 import { objectsOf } from "./model.ts";
 import { NEW_OBJECT, newModulePath, pathTo, pathToModule, pathToNewObject } from "./place.ts";
 import type { Arrival } from "./scope.ts";
@@ -60,12 +63,15 @@ export function Side({
   structure,
   modules,
   module,
+  archived,
   children,
 }: {
   structure: Structure;
   modules: OwnModule[];
   /** Key of the one on the screen, `null` for a new one. */
   module: string | null;
+  /** The one on the screen, if it is archived. */
+  archived?: ModuleArchive | undefined;
   children: ReactNode;
 }) {
   const { can, path } = useTenant();
@@ -79,10 +85,16 @@ export function Side({
     const first = objectsOf(structure).find(({ block }) => block === key);
     return first ? [{ value: pathTo(first.object), label: ownName(names), key }] : [];
   });
+  const aside = (useArchives().data ?? [])
+    .filter(({ kind }) => kind === "module")
+    .map((one) => ({ value: pathToArchive(one), label: named(one.labels), key: `- ${one.key}` }))
+    .toSorted((a, b) => a.label.localeCompare(b.label, culture));
+  const shown = archived ? `- ${archived.key}` : module;
   const options = [
     ...blocks,
     ...own,
-    ...(module === null || can("schemas.create_modules")
+    ...aside.map((one) => ({ ...one, group: t.removal.archives })),
+    ...((module === null && !archived) || can("schemas.create_modules")
       ? [{ value: newModulePath, label: `＋ ${t.modules.add}`, key: null }]
       : []),
   ];
@@ -92,7 +104,7 @@ export function Side({
         <h1>{t.objects.title}</h1>
         <Select
           label={t.objects.module}
-          value={options.find(({ key }) => key === module)?.value ?? ""}
+          value={options.find(({ key }) => key === shown)?.value ?? ""}
           options={options}
           onChange={(to) => void navigate(path(to))}
         />
@@ -108,6 +120,7 @@ export function Side({
   );
 }
 
+const ARCHIVED = "objects-archived";
 const OPENING: Arrival = { opening: true };
 
 /** The objects of a module, and what makes another one in those of the tenant. */
@@ -120,12 +133,15 @@ export function ItsObjects({
   structure: Structure;
   modules: OwnModule[];
   module: string | null;
-  /** The one on the screen: the name of an object, or `NEW_OBJECT`. */
+  /** The one on the screen: the name of an object, `NEW_OBJECT`, or where an archived one is. */
   current: string | null;
 }) {
   const { can, path } = useTenant();
   const objects = objectsOf(structure).filter(({ block }) => block === module);
   const own = module !== null && modules.some(({ key }) => key === module);
+  const archives = (useArchives().data ?? []).filter(
+    (one) => one.kind !== "module" && one.module === module,
+  );
   return (
     <nav aria-label={t.objects.itsObjects}>
       <h2>{t.objects.itsObjects}</h2>
@@ -154,6 +170,25 @@ export function ItsObjects({
           </li>
         )}
       </ul>
+      {archives.length > 0 && (
+        <>
+          <h2 id={ARCHIVED} className="objects-archived">
+            {t.removal.archives}
+          </h2>
+          <ul aria-labelledby={ARCHIVED}>
+            {archives.map((one) => {
+              const to = pathToArchive(one);
+              return (
+                <li key={to}>
+                  <Link to={path(to)} aria-current={to === current ? "true" : undefined}>
+                    {capital(named(one.labels))}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
     </nav>
   );
 }

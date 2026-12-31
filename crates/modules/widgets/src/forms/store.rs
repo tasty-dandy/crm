@@ -27,7 +27,8 @@ const COLUMNS: &str = "id, module, key, labels, places, rights, fingerprint,
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Form>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM widgets.forms ORDER BY module, id"
+        "SELECT {COLUMNS} FROM widgets.forms
+         WHERE NOT schemas.is_archived('m_' || module || '.') ORDER BY module, id"
     )))
     .fetch_all(tx.conn())
     .await?)
@@ -35,7 +36,8 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<Form>> {
 
 pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Form> {
     sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM widgets.forms WHERE id = $1"
+        "SELECT {COLUMNS} FROM widgets.forms
+         WHERE id = $1 AND NOT schemas.is_archived('m_' || module || '.')"
     )))
     .bind(id)
     .fetch_optional(tx.conn())

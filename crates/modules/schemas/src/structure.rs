@@ -22,9 +22,9 @@ use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType, Schema};
 use crate::reference::REFERENCE;
 use crate::table::Inner;
-use crate::{Table, linked, lists, norms, own};
+use crate::{Table, linked, lists, norms, own, wholes};
 
-const SCHEMAS: &str = "schemas.schemas";
+pub const SCHEMAS: &str = "schemas.schemas";
 pub const FIELDS: &str = "schemas.fields";
 
 /// Longest name in PostgreSQL. All those made here are ASCII.
@@ -418,6 +418,11 @@ pub fn restructure(
     before: &SettingsState,
     after: &SettingsState,
 ) -> Vec<String> {
+    if let Some(left) = wholes::without_replaced(before, after) {
+        let mut all = restructure(tables, before, &left);
+        all.extend(restructure(tables, &left, after));
+        return all;
+    }
     let mut all = own::made(before, after);
     all.extend(linked::made(tables, before, after));
     let tables = own::tables_in(tables, &[before, after]);
@@ -428,6 +433,7 @@ pub fn restructure(
     ));
     all.extend(linked::gone(before, after));
     all.extend(own::gone(before, after));
+    all.extend(wholes::emptied_schemas(before, after));
     all
 }
 
@@ -748,8 +754,7 @@ pub fn removals(
     let tables = own::tables_in(tables, &[after]);
     let (old, new) = (Properties::of(before), Properties::of(after));
     let rows = before.get(FIELDS).map_or(&[][..], Vec::as_slice);
-    let mut removals = own::removals(before, after);
-    removals.extend(linked::removals(before, after));
+    let mut removals = wholes::removals(before, after);
     for field in &old.fields {
         if new.field(field.id).is_some() {
             continue;
@@ -829,8 +834,9 @@ fn values_gone(
 }
 
 /// Gives the settings of a former version the form that the migrations 0005,
-/// 0008, 0011, 0013 and 0014 gave to the tables.
+/// 0008, 0011, 0013, 0014 and 0015 gave to the tables.
 pub fn upgrade(state: &mut SettingsState) {
+    wholes::upgrade(state);
     for row in state.get_mut(FIELDS).into_iter().flatten() {
         let Some(field) = row.as_object_mut() else {
             continue;

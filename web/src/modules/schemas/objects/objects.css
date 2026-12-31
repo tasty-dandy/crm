@@ -312,3 +312,22 @@
 .objects-data > output:empty {
   position: absolute;
 }
+/* What is archived. */
+.objects-choices .objects-archived {
+  margin-top: 16px;
+}
+.objects-look {
+  padding: 16px 24px;
+}
+.objects-going {
+  display: grid;
+  gap: 6px;
+}
+.objects-going > div {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 12px;
+}
+.objects-going dt {
+  color: var(--muted);
+}

@@ -1,9 +1,11 @@
+import type { Labels } from "../../api/types/Labels.ts";
+import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import forms from "./forms.ts";
-import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import { capital, enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "The server is not answering. Check your connection, then try again.",
@@ -56,6 +58,21 @@ const patternProblems: Record<PatternProblem, string> = {
 };
 
 const day = (date: string) => (date === "today" ? "today" : calendarDate(date));
+
+/** What leads from a module to another one. */
+function thing(use: ModuleUse): string {
+  if ("field" in use) return `the field “${named(use.field)}”`;
+  if ("table" in use) return `the table “${named(use.table)}”`;
+  if ("page" in use) return `the page “${named(use.page)}”`;
+  if ("guard" in use) return `the guard “${named(use.guard)}”`;
+  if ("screen" in use) return `the screen “${named(use.screen)}”`;
+  return `the widget “${named(use.widget)}”`;
+}
+
+const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
+
+/** Without a name, that of the program. */
+const owner = (by: Labels | null) => (by ? `the module “${named(by)}”` : "the base module");
 
 export const reasons: ReasonTexts = {
   required: "Please fill this in.",
@@ -242,8 +259,10 @@ export const reasons: ReasonTexts = {
   too_many_levels: ({ max }) => `The hierarchy has ${max} levels at most.`,
   last_value: "At least one value must remain.",
 
-  module_key_taken: ({ key, name }) =>
-    `The key “${key}” is already that of the module “${named(name)}”. Change the name in English.`,
+  module_key_taken: ({ key, name, archived }) =>
+    archived
+      ? "An archived module already has this key. Restore it, or choose another English name."
+      : `The key “${key}” is already that of the module “${named(name)}”. Change the name in English.`,
   module_key_reserved: ({ key }) =>
     `The key “${key}” is reserved for the CRM. Change the name in English.`,
   module_exists: ({ name }) => `A module is already called “${name}”: choose another name.`,
@@ -259,22 +278,25 @@ export const reasons: ReasonTexts = {
     const through = enumeration(between);
     return `“${from}” already needs “${to}”, through ${through}. Two modules cannot need each other.`;
   },
-  module_in_use: ({ by, uses }) => {
-    const things = enumeration(
-      uses.map((use) =>
-        "field" in use
-          ? `the field “${named(use.field)}”`
-          : "table" in use
-            ? `the table “${named(use.table)}”`
-            : "page" in use
-              ? `the page “${named(use.page)}”`
-              : `the widget “${named(use.widget)}”`,
-      ),
-    );
-    return `“${named(by)}” still uses this module: ${things}. Remove that first.`;
+  module_in_use: ({ by, uses }) =>
+    `“${named(by)}” still uses this module: ${things(uses)}. Remove that first.`,
+  module_archived: "This module is archived: restore it first.",
+  module_needed: ({ by, archived, uses }) => {
+    if (archived) {
+      return `The module “${named(by)}”, archived too, needs this one. Delete it for good first.`;
+    }
+    return uses.length > 0
+      ? `The module “${named(by)}” needs this one: ${things(uses)}. Delete “${named(by)}” first, or remove that, then untick this module in “Needs”.`
+      : `The module “${named(by)}” needs this one. Delete “${named(by)}” first, or untick this module in “Needs”.`;
   },
-  object_key_taken: ({ key, name }) =>
-    `The key “${key}” is already that of the object “${named(name)}”. Change the name in English.`,
+  guard_needed: ({ guard, by, used }) =>
+    `The guard “${named(guard)}” would go too, but ${owner(by)} uses it: ${thing(used)}. Remove it from there first.`,
+  object_needed: ({ by, used }) =>
+    `${capital(owner(by))} still uses it: ${thing(used)}. Remove that link first.`,
+  object_key_taken: ({ key, name, archived }) =>
+    archived
+      ? "An archived object already has this key. Restore it, or choose another English name."
+      : `The key “${key}” is already that of the object “${named(name)}”. Change the name in English.`,
   object_key_reserved: ({ key }) =>
     `The key “${key}” is reserved for the CRM. Change the name in English.`,
   object_exists: ({ name }) => `An object is already called “${name}”: choose another name.`,

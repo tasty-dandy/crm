@@ -28,12 +28,14 @@ mod upgrades;
 pub mod uses;
 
 pub use assignment::{Assignment, IN_CHARGE, check_in_charge};
-pub use auth::{Context, Permission};
+pub use auth::{Context, Permission, actor_name};
 pub use db::{Db, TenantTx};
 pub use environments::{
-    Code, CodeRight, CopiedTable, Correction, Delivered, DeliveredField, Delivery, Held, Kept,
-    Mask, Removal, SettingsState, SettingsTable, check_batch, check_code, finish_deletions,
-    finish_updates, keep_finishing_deletions, keep_finishing_updates, quoted,
+    Code, CodeRight, CopiedTable, Correction, Delivered, DeliveredField, Delivery, Emptied, Held,
+    HeldRows, Kept, Mask, Removal, SettingAction, SettingChange, SettingsState, SettingsTable,
+    Whole, change_settings, check_batch, check_code, check_settings, describe_settings,
+    finish_deletions, finish_updates, keep_finishing_deletions, keep_finishing_updates,
+    module_with, quoted, settings_now, settings_without,
 };
 pub use error::{Error, Result};
 pub use migrate::Migration;

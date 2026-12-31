@@ -252,6 +252,20 @@ pub async fn person(tx: &mut TenantTx, ctx: &Context) -> Result<Option<Person>> 
     Ok(Some(Person { name, email, team }))
 }
 
+/// Name of who did something, as the events tell it. `None` if no person did.
+pub async fn actor_name(tx: &mut TenantTx, actor: &str) -> Result<Option<String>> {
+    let id = actor.strip_prefix("user:").and_then(|id| id.parse().ok());
+    let Some(id): Option<Uuid> = id else {
+        return Ok(None);
+    };
+    Ok(
+        sqlx::query_scalar("SELECT name FROM system.users WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&tx.system)
+            .await?,
+    )
+}
+
 /// How many invitations wait with a profile.
 pub(crate) async fn waiting_invitations(tx: &mut SystemTx, profile: Uuid) -> Result<i64> {
     Ok(sqlx::query_scalar(

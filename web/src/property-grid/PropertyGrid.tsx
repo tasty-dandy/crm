@@ -8,6 +8,7 @@ export function PropertyGrid({
   subject,
   title,
   kind,
+  about,
   notice,
   groups,
   properties,
@@ -54,6 +55,7 @@ export function PropertyGrid({
           {title}
         </h2>
       </header>
+      {about && <div className="pg-notice pg-state">{about}</div>}
       {/* Always there: a screen reader only tells what changes inside. */}
       <output>
         {notice && <span className={`pg-notice pg-${notice.tone}`}>{notice.text}</span>}

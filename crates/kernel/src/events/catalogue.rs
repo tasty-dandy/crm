@@ -288,6 +288,18 @@ impl Catalogue {
         Ok(all)
     }
 
+    /// The same, with those that the tenant no longer has: what happened to them
+    /// stays in the journal.
+    pub(crate) async fn with_former(&self, tx: &mut TenantTx) -> Result<Self> {
+        let mut all = self.of(tx).await?;
+        for former in own::former(tx).await? {
+            if all.object(former.name).is_none() {
+                all.objects.push(former);
+            }
+        }
+        Ok(all)
+    }
+
     pub(crate) fn blocks(&self) -> &[Block] {
         &self.blocks
     }

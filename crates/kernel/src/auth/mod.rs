@@ -43,13 +43,13 @@ pub(crate) use moves::{bring_up, drop_spares, make_room, settle};
 pub(crate) use new_tenant::{Copy, Creation, Failure, abandon, retry, see_to_it};
 pub use new_tenant::{NewTenant, finish_creations, keep_finishing_creations};
 pub(crate) use new_tenant::{address_of, is_being_made};
-pub(crate) use objects::{OBJECTS, TENANT_CLOSED, TENANT_VERSION_CHANGED};
+pub(crate) use objects::{OBJECTS, ROLE_UPDATED, TENANT_CLOSED, TENANT_VERSION_CHANGED};
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
     NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,
     set_crm_administrator, set_slug,
 };
-pub use profiles::{Person, check_profile, own_profile, person};
+pub use profiles::{Person, actor_name, check_profile, own_profile, person};
 pub(crate) use profiles::{move_invitations, waiting_invitations};
 pub(crate) use providers::routes as provider_routes;
 pub(crate) use servers::{probe, sizes_by_server};

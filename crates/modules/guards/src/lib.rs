@@ -30,7 +30,9 @@ mod store;
 use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::uses::{Setting, Usage};
-use crm_kernel::{Db, Migration, Module, Permission, Result, SettingsTable, TenantTx};
+use crm_kernel::{
+    Db, Migration, Module, Permission, Result, SettingsState, SettingsTable, TenantTx, Whole,
+};
 
 pub use information::{Catalogue, Information, Kind, Link, Place, Property, Via, find, read};
 pub use query::{Filter, Subject};
@@ -80,8 +82,19 @@ impl Module for Guards {
     fn settings(&self) -> &'static [SettingsTable] {
         const {
             &[SettingsTable::new(TABLE)
+                .named_by(&["key"])
                 .also_in_modules(|all| crm_schemas::rows_in_modules(all, TABLE, "object"))]
         }
+    }
+
+    fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
+        if let Some(guards) = state.get_mut(TABLE) {
+            guards.retain(|guard| !guard["object"].as_str().is_some_and(|name| whole.has(name)));
+        }
+    }
+
+    fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(store::unsound(tx))
     }
 
     fn uses<'a>(

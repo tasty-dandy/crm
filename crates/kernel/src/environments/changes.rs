@@ -35,7 +35,7 @@ pub struct Change {
     pub action: Action,
     /// Type of the object, or of the one that it belongs to: `schema` for a
     /// property.
-    object: &'static str,
+    pub object: &'static str,
     /// What it is.
     names: Names,
     /// Its name, as it is now if it still exists.

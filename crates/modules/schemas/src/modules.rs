@@ -10,6 +10,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
+use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Labels, Language};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::structure::{Block, MODULE};
@@ -30,7 +31,7 @@ use crate::own::{self, OBJECTS, Object};
 use crate::reach::block_of;
 use crate::reason::ModuleUse;
 use crate::structure::Properties;
-use crate::{CREATE_MODULES, Reason, Table, WRITE, linked, links, objects, reach, store};
+use crate::{CREATE_MODULES, Reason, Table, WRITE, linked, links, objects, reach, store, wholes};
 
 /// Full name of the table.
 pub const MODULES: &str = "schemas.modules";
@@ -59,12 +60,22 @@ struct Module {
     /// Keys of the modules whose objects it can use, sorted: others of the
     /// tenant, or a block of the program.
     needs: Vec<String>,
+    /// It is put aside: see `wholes`. Nothing changes in it, and it is told apart
+    /// from the others.
+    #[serde(skip)]
+    archived_at: Option<DateTime<Utc>>,
 }
 
 /// Everyone sees them: their objects are for everyone.
 async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Module>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    Ok(Json(find_all(&mut tx).await?))
+    Ok(Json(present(&find_all(&mut tx).await?)))
+}
+
+/// Those that others can need.
+fn present(all: &[Module]) -> Vec<Module> {
+    let all = all.iter().filter(|module| module.archived_at.is_none());
+    all.cloned().collect()
 }
 
 async fn find_all(tx: &mut TenantTx) -> Result<Vec<Module>> {
@@ -142,7 +153,8 @@ async fn add(
     check_key(&db, &key, &others)?;
     let blocks = db.blocks();
     check_labels(&mut tx, &input.labels, &blocks, None).await?;
-    let modules = Modules::new(&others, &blocks);
+    let present = present(&others);
+    let modules = Modules::new(&present, &blocks);
     // Nothing needs it yet, unless it is asked to need itself.
     modules.check_needs(&key, &input.labels, &input.needs)?;
     let module: Module = sqlx::query_as(
@@ -173,11 +185,14 @@ async fn update(
     let all = find_all(&mut tx).await?;
     let before = all.iter().find(|module| module.key == key);
     let before = before.ok_or(Error::NotFound)?;
+    if before.archived_at.is_some() {
+        return Err(Error::conflict(Reason::ModuleArchived));
+    }
     let blocks = db.blocks();
     // One named before the program had the same name can still be changed.
     let changed = input.labels.changed_from(&before.labels);
     check_labels(&mut tx, &changed, &blocks, Some(&key)).await?;
-    Modules::new(&all, &blocks).check_needs(&key, &before.labels, &input.needs)?;
+    Modules::new(&present(&all), &blocks).check_needs(&key, &before.labels, &input.needs)?;
     for needed in before.needs.iter().filter(|key| !input.needs.contains(key)) {
         let uses = uses_of(&mut tx, before, needed).await?;
         if !uses.is_empty() {
@@ -203,14 +218,18 @@ async fn update(
     Ok(Json(module))
 }
 
-/// Refuses a module that is not one of the tenant.
+/// Refuses a module that is not one of the tenant, or that is archived.
 pub async fn check_exists(tx: &mut TenantTx, key: &str) -> Result<()> {
-    let known: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT FROM schemas.modules WHERE key = $1)")
+    let archived: Option<bool> =
+        sqlx::query_scalar("SELECT archived_at IS NOT NULL FROM schemas.modules WHERE key = $1")
             .bind(key)
-            .fetch_one(tx.conn())
+            .fetch_optional(tx.conn())
             .await?;
-    if known { Ok(()) } else { Err(Error::NotFound) }
+    match archived {
+        None => Err(Error::NotFound),
+        Some(true) => Err(Error::conflict(Reason::ModuleArchived)),
+        Some(false) => Ok(()),
+    }
 }
 
 /// What a module of the tenant needs. Nothing if there is no such module.
@@ -264,7 +283,7 @@ async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec
     choices.sort_by_key(|field| (field.schema_id, field.position, field.id));
     let labels = choices.into_iter().map(|field| field.labels.clone());
     let mut found: Vec<_> = labels.map(ModuleUse::Field).collect();
-    let linked = linked::find_all(tx).await?.into_iter();
+    let linked = linked::find_every(tx).await?.into_iter();
     let linked = linked.filter(|one| one.module == module.key && block_of(&one.object) == needed);
     found.extend(linked.map(|one| ModuleUse::Table(one.labels)));
     let need = Setting {
@@ -281,6 +300,25 @@ async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec
     Ok(found)
 }
 
+/// Refuses to do without a module that another one needs, even archived. Tells
+/// what for.
+pub async fn check_unneeded(tx: &mut TenantTx, key: &str) -> Result<()> {
+    let all = find_all(tx).await?;
+    // Something can be done about those that are not archived.
+    let (archived, present): (Vec<_>, Vec<_>) = all
+        .iter()
+        .filter(|module| module.needs.iter().any(|needed| needed == key))
+        .partition(|module| module.archived_at.is_some());
+    let Some(module) = present.into_iter().chain(archived).next() else {
+        return Ok(());
+    };
+    Err(Error::conflict(Reason::ModuleNeeded {
+        by: module.labels.clone(),
+        archived: module.archived_at.is_some(),
+        uses: uses_of(tx, module, key).await?,
+    }))
+}
+
 /// The refusal is told next to the module that is asked for.
 fn on_need(error: Error, needed: &str) -> Error {
     error.on(format!("needs.{needed}"))
@@ -294,8 +332,11 @@ fn check_key(db: &Db, key: &str, others: &[Module]) -> Result<()> {
     } else if !is_key(key) || !key.starts_with(|c: char| c.is_ascii_lowercase()) {
         Error::invalid(Reason::KeyFormat)
     } else if let Some(other) = others.iter().find(|module| module.key == key) {
-        let (key, name) = (key.to_owned(), other.labels.clone());
-        Error::conflict(Reason::ModuleKeyTaken { key, name })
+        Error::conflict(Reason::ModuleKeyTaken {
+            key: key.to_owned(),
+            name: other.labels.clone(),
+            archived: other.archived_at.is_some(),
+        })
     } else if db.is_reserved(key) {
         let key = key.to_owned();
         Error::conflict(Reason::ModuleKeyReserved { key })
@@ -305,8 +346,9 @@ fn check_key(db: &Db, key: &str, others: &[Module]) -> Result<()> {
     Err(refused.on("key"))
 }
 
-/// Two modules never have the same name, in the same language.
-async fn check_labels(
+/// Two modules never have the same name, in the same language. One that comes back
+/// is checked then.
+pub async fn check_labels(
     tx: &mut TenantTx,
     labels: &Labels,
     blocks: &[Block],
@@ -315,7 +357,8 @@ async fn check_labels(
     let blocks: Vec<_> = blocks.iter().map(|block| block.names).collect();
     let taken: Option<(String, String)> = sqlx::query_as(
         "SELECT language, theirs.value
-         FROM (SELECT labels FROM schemas.modules WHERE key IS DISTINCT FROM $2
+         FROM (SELECT labels FROM schemas.modules
+               WHERE key IS DISTINCT FROM $2 AND archived_at IS NULL
                UNION ALL SELECT jsonb_array_elements($3)) others,
              jsonb_each_text(others.labels) theirs (language, value)
          JOIN jsonb_each_text($1) ours (language, value) USING (language)
@@ -406,8 +449,18 @@ impl<'a> Modules<'a> {
     }
 }
 
-/// Refuses settings where a module lacks another one that it needs.
+/// Refuses settings where a module lacks another one that it needs. What people
+/// see cannot need what is archived either.
 pub fn check(tables: &'static [Table], settings: &SettingsState, blocks: &[Block]) -> Result<()> {
+    check_all(tables, settings, blocks)?;
+    let present = wholes::present(settings);
+    match present == *settings {
+        true => Ok(()),
+        false => check_all(tables, &present, blocks),
+    }
+}
+
+fn check_all(tables: &'static [Table], settings: &SettingsState, blocks: &[Block]) -> Result<()> {
     let own = modules_in(settings)?;
     let modules = Modules::new(&own, blocks);
     for module in &own {

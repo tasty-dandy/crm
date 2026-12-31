@@ -18,9 +18,12 @@ use crate::{Filter, GUARD, Reason, Subject, objects};
 
 const COLUMNS: &str = "id, key, object, other, labels, definition";
 
+const SHOWN: &str = "NOT schemas.is_archived(object)";
+
+/// Not those of what is archived: nobody can use them.
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Guard>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM guards.guards ORDER BY id"
+        "SELECT {COLUMNS} FROM guards.guards WHERE {SHOWN} ORDER BY id"
     )))
     .fetch_all(tx.conn())
     .await?)
@@ -28,7 +31,7 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<Guard>> {
 
 pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Guard> {
     sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM guards.guards WHERE id = $1"
+        "SELECT {COLUMNS} FROM guards.guards WHERE id = $1 AND {SHOWN}"
     )))
     .bind(id)
     .fetch_optional(tx.conn())
@@ -38,7 +41,7 @@ pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Guard> {
 
 async fn find(tx: &mut TenantTx, key: &str) -> Result<Option<Guard>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM guards.guards WHERE key = $1"
+        "SELECT {COLUMNS} FROM guards.guards WHERE key = $1 AND {SHOWN}"
     )))
     .bind(key)
     .fetch_optional(tx.conn())
@@ -64,6 +67,24 @@ pub async fn details(tx: &mut TenantTx, guards: Vec<Guard>) -> Result<Vec<GuardD
         });
     }
     Ok(details)
+}
+
+/// Those that cannot be used as they are.
+pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
+    let catalogue = Catalogue::load_with_values(tx).await?;
+    let mut unsound = Vec::new();
+    for guard in all(tx).await? {
+        let mut definition = guard.definition.0.clone();
+        let other = guard.other.as_deref();
+        if check::check(&catalogue, &guard.object, other, &mut definition).is_err() {
+            unsound.push(Usage {
+                object: GUARD,
+                id: guard.id,
+                labels: guard.labels,
+            });
+        }
+    }
+    Ok(unsound)
 }
 
 fn setting(key: &str) -> Setting<'_> {
@@ -111,7 +132,13 @@ pub async fn create(tx: &mut TenantTx, input: GuardInput) -> Result<Guard> {
         if !crm_schemas::is_key(key) {
             return Err(Error::invalid(Reason::GuardKeyFormat).on("key"));
         }
-        if find(tx, key).await?.is_some() {
+        // One that is archived keeps its key.
+        let taken: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM guards.guards WHERE key = $1)")
+                .bind(key)
+                .fetch_one(tx.conn())
+                .await?;
+        if taken {
             let key = key.clone();
             return Err(Error::conflict(Reason::GuardKeyTaken { key }).on("key"));
         }
@@ -325,7 +352,7 @@ pub async fn check_all(tx: &mut TenantTx, object: &str, guards: &[(String, &str)
 
 async fn find_all(tx: &mut TenantTx, keys: &[String]) -> Result<HashMap<String, Guard>> {
     let guards: Vec<Guard> = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM guards.guards WHERE key = ANY ($1)"
+        "SELECT {COLUMNS} FROM guards.guards WHERE key = ANY ($1) AND {SHOWN}"
     )))
     .bind(keys)
     .fetch_all(tx.conn())

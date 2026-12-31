@@ -7,10 +7,12 @@ use ts_rs::TS;
 
 use super::profiles;
 use super::settings::{Settings, SettingsState, literal};
+use super::wholes::Whole;
+use crate::culture::Labels;
 use crate::{Result, TenantTx};
 
 /// Column that tells since when a row is put aside.
-const ARCHIVED: &str = "archived_at";
+pub(super) const ARCHIVED: &str = "archived_at";
 
 /// What becomes of the records if such a setting really goes away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -21,6 +23,8 @@ pub enum Held {
     Value,
     /// What has it is deleted, and the rest of the record stays.
     Part,
+    /// The records themselves, or the rows of a table linked to some.
+    Records,
     /// People, who get the profile that every tenant has for its members.
     Profile,
 }
@@ -38,6 +42,25 @@ pub struct Removal {
     pub(super) keep: Option<Vec<Kept>>,
     /// What to do to the records before it goes.
     pub(super) erase: Vec<String>,
+    /// All that goes with it, for a module or what it is made of.
+    pub(super) whole: Option<Whole>,
+    /// The tables that are erased with it.
+    pub(super) tables: Vec<Emptied>,
+    /// It was put aside already: someone wants it gone for good.
+    pub(super) archived: bool,
+}
+
+/// A table whose rows go away.
+#[derive(Debug)]
+pub struct Emptied {
+    /// Its full name.
+    pub table: String,
+    /// Several of its rows, as people know them.
+    pub labels: Labels,
+    /// A single one, if that has a name.
+    pub one: Option<Labels>,
+    /// It was put aside before the rest, and does not come back with it.
+    pub apart: bool,
 }
 
 /// A setting that the records do not allow yet: someone corrects them first.
@@ -96,6 +119,9 @@ impl Removal {
             used: Vec::new(),
             keep: None,
             erase: Vec::new(),
+            whole: None,
+            tables: Vec::new(),
+            archived: !row[ARCHIVED].is_null() && held == Held::Records,
         })
     }
 
@@ -108,6 +134,18 @@ impl Removal {
     /// A statement that takes it away from the records.
     pub fn erase(mut self, statement: String) -> Self {
         self.erase.push(statement);
+        self
+    }
+
+    /// It goes with all that is in it, and these tables. It can be put aside
+    /// unless it is already.
+    pub fn whole(mut self, whole: Whole, tables: Vec<Emptied>) -> Self {
+        for one in &tables {
+            self.used
+                .push(format!("SELECT count(*) FROM {}", one.table));
+        }
+        self.whole = Some(whole);
+        self.tables = tables;
         self
     }
 
