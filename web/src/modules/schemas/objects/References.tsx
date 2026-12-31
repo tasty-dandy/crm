@@ -363,7 +363,7 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
             <>
               {/* What is refused in a row is told in it. */}
               {!isInRow(save.error) && <OtherError error={save.error} properties={properties} />}
-              <Button type="submit" primary busy={save.isPending}>
+              <Button type="submit" primary busy={save.isPending} idle={one !== null && !typed}>
                 {one ? t.common.save : t.common.add}
               </Button>
               {one ? (

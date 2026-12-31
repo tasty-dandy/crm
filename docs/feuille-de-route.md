@@ -184,7 +184,6 @@ Trois niveaux, reliés par un même numéro d'opération :
 - **Sans le droit de modifier** : les boutons restent visibles mais grisés, avec une explication.
 - **Connexion** : une adresse par entreprise, comme `/norelia`, ou `norelia.yoops.org` quand un host commun est réglé.
 - **Deux personnes sur la même fiche** : la seconde voit ce qui a changé et garde sa saisie, rien n'est écrasé.
-
-**Reste à dessiner** : le choix du groupe d'une société. Il passe encore par l'API.
+- **Compte parent** : il se cherche par son nom en modifiant un compte. Un compte ne peut être rattaché ni à lui-même, ni à un compte qui dépend déjà de lui.
 
 **Pas encore étudié** : l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, l'obligation de passer par le service de connexion de l'entreprise, l'effacement d'une personne (RGPD), la durée de conservation de l'historique, l'hébergement et les sauvegardes.

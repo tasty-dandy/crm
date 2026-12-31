@@ -42,8 +42,8 @@ const accounts: Texts["accounts"] = {
   bravo: "Complimenti!",
   nowCustomer: (name) => `${name} è ora un Suo cliente.`,
   customerAgain: (name) => `${name} è di nuovo un Suo cliente.`,
-  seeGroup: "Vedi il gruppo",
-  hiddenGroup: "Un gruppo che Lei non vede",
+  seeParent: "Vedi l'azienda madre",
+  hiddenParent: "Un'azienda che Lei non vede",
 
   addAddress: "Aggiungi un indirizzo",
   editAddress: "Modifica l'indirizzo",

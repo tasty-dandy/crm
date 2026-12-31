@@ -461,6 +461,7 @@ export function AddedFieldGrid({
                   primary
                   locked={locked}
                   busy={save.isPending}
+                  idle={!typed}
                 >
                   {t.common.save}
                 </Button>

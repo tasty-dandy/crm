@@ -20,7 +20,7 @@ import {
 } from "../records/RecordPage.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
-import { GroupLink } from "./GroupLink.tsx";
+import { ParentLink } from "./ParentLink.tsx";
 import { useIndustryNames } from "./industries.ts";
 import { ACCOUNTS } from "./kind.ts";
 import { inputOf } from "./queries.ts";
@@ -138,7 +138,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
               icon="building"
               color="orange"
               label={labels.parent_id}
-              value={<GroupLink id={account.parent_id} />}
+              value={<ParentLink id={account.parent_id} />}
             />
           )}
         </dl>

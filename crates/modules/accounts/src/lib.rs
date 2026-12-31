@@ -134,11 +134,11 @@ pub const TABLE: Table = Table {
         Column {
             key: "parent_id",
             names: Names {
-                fr: "Groupe",
-                en: "Group",
-                es: "Grupo",
-                de: "Konzern",
-                it: "Gruppo",
+                fr: "Compte parent",
+                en: "Parent account",
+                es: "Cuenta principal",
+                de: "Übergeordnete Firma",
+                it: "Azienda madre",
             },
         },
         Column {

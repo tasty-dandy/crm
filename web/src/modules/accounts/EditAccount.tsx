@@ -1,15 +1,19 @@
+import type { Account } from "../../api/types/Account.ts";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import { useCountryName } from "../../core/countries.ts";
 import { Select } from "../../ui/controls.tsx";
 import { EditRecord, type FormTools } from "../records/EditRecord.tsx";
+import { type Choice, Picker } from "../records/Picker.tsx";
 import { useMemberNames, useOwnerOptions } from "../records/owner.tsx";
 import { ownWords } from "./changes.ts";
 import { CountrySelect } from "./CountrySelect.tsx";
-import { GroupLink } from "./GroupLink.tsx";
+import { isHidden } from "./ParentLink.tsx";
 import { useIndustries, useIndustryNames } from "./industries.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
 import { type AccountField, ACCOUNTS, offFormat, statusOptions } from "./kind.ts";
+import { useAccount } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
+import { tableName } from "../../i18n/names.ts";
 
 export function EditAccount() {
   const member = useMemberNames();
@@ -70,13 +74,51 @@ function Fields({ base, draft, set, text, problem }: FormTools<AccountField, Acc
       />
       {number("registration_number")}
       {number("vat_number")}
-      {base.parent_id && (
-        <p>
-          {labels.parent_id}
-          {t.common.colon}
-          <GroupLink id={base.parent_id} />
-        </p>
-      )}
+      <ParentPicker
+        account={base.id}
+        value={draft.parent_id}
+        onChange={(parent) => set("parent_id", parent)}
+        error={problem("parent_id")}
+      />
     </>
+  );
+}
+
+/** Finds the account that this one is under. */
+function ParentPicker({
+  account,
+  value,
+  onChange,
+  error,
+}: {
+  account: string;
+  value: string;
+  onChange: (id: string) => void;
+  error: string | null;
+}) {
+  const industry = useIndustryNames().full;
+  const parent = useAccount(value);
+  const choiceOf = ({ id, name, industry: key }: Account): Choice => ({
+    id,
+    name,
+    note: key && industry(key),
+  });
+  const chosen = (): Choice => {
+    if (parent.data) return choiceOf(parent.data);
+    return { id: value, name: isHidden(parent.error) ? t.accounts.hiddenParent : t.links.reading };
+  };
+  return (
+    <Picker<Account>
+      kind={ACCOUNTS}
+      label={ACCOUNTS.labels.parent_id}
+      optional
+      search={t.links.search(tableName(ACCOUNTS.name))}
+      noMatch={t.links.noMatch}
+      except={account}
+      choiceOf={choiceOf}
+      value={value ? chosen() : null}
+      onChange={(choice) => onChange(choice?.id ?? "")}
+      error={error}
+    />
   );
 }

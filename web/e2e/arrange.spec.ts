@@ -234,13 +234,13 @@ test("l'arbre cherche même dans les branches fermées", async ({ company, page 
   await expect(grid(page).getByText("Contacts : 2, pour Brasserie du Quai")).toBeVisible();
 
   // It goes to contacts, whatever the way: here those of the companies of the group.
-  await relation(page, /^Comptes du groupe/).focus();
+  await relation(page, /^Comptes rattachés/).focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
   await page.locator('[role="treeitem"][aria-level="3"]', { hasText: /^Contacts/ }).click();
   await press(grid(page), "Continuer");
   await expect(
-    grid(page).getByRole("button", { name: "Compte › Comptes du groupe · Compte › Contacts" }),
+    grid(page).getByRole("button", { name: "Compte › Comptes rattachés · Compte › Contacts" }),
   ).toBeVisible();
   await expect(card(page, "Équipe").getByRole("listitem")).toHaveCount(0);
 });
