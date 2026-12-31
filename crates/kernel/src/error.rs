@@ -140,6 +140,16 @@ impl Error {
         self
     }
 
+    /// The part of the request that is refused, if it is only one.
+    pub fn field(&self) -> Option<&str> {
+        match self {
+            Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) => {
+                refusal.field.as_deref()
+            }
+            _ => None,
+        }
+    }
+
     /// Says where in the request the refused part is, e.g. `emails[0]`.
     pub fn within(mut self, parent: &str) -> Self {
         if let Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) =

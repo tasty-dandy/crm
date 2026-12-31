@@ -2,8 +2,9 @@
 import type { Texts } from "../index.ts";
 
 const services: Texts["services"] = {
-  itsServices: "I suoi servizi",
-  none: "Nessun servizio.",
+  title: "Servizi",
+  byCrm: "Proposto dal CRM",
+  byModule: (module) => `Proposto dal modulo «${module}»`,
   create: "Nuovo servizio",
   submit: "Creare il servizio",
   kind: (module) => `Servizio del modulo «${module}»`,
@@ -13,8 +14,9 @@ const services: Texts["services"] = {
   toFix: "Corregga ciò che è in rosso.",
 
   given: "1. Che cosa gli si dà",
-  givenHelp: "Ogni testo da fornire quando si chiama il servizio, come «Testo cercato».",
-  addInput: "Aggiungere un testo da fornire",
+  givenHelp: "Ogni informazione da fornire quando si chiama il servizio, come «Testo cercato».",
+  addInput: "Aggiungere un'informazione da fornire",
+  type: "Tipo",
   unnamed: "Senza nome",
   sent: "2. Che cosa invia il CRM",
   sentHelp: "È il server del CRM a chiamare il sito, mai il Suo browser.",

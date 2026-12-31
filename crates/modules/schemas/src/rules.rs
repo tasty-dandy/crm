@@ -79,7 +79,8 @@ impl Norm {
         }
     }
 
-    fn refusal(&self) -> Reason {
+    /// Why a value is refused, in the words of whoever wrote the norm.
+    pub fn refusal(&self) -> Reason {
         Reason::OffNorm {
             messages: self.messages.clone(),
             example: self.example.clone(),

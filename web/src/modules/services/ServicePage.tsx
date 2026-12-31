@@ -232,7 +232,7 @@ function Editing({
     { onDone: () => setTrial(null) },
   );
   // As it is saved, how it goes is kept with it. Otherwise it is only tried.
-  const attempt = useServiceChange<Record<string, string>, ServiceTrial>(
+  const attempt = useServiceChange<Record<string, unknown>, ServiceTrial>(
     (api, inputs) =>
       service && !changed && !accessKey
         ? api("POST", `${serviceAddress(service.id)}/try`, inputs)
@@ -528,7 +528,8 @@ function Editing({
             <Trial
               settings={settings}
               trial={trial}
-              busy={attempt.isPending}
+              // What it calls is only known once this is saved.
+              busy={attempt.isPending || setLive.isPending}
               // Nothing is about a value: it is told here.
               error={attempt.error && !inside && !tried ? attempt.error : null}
               problem={problem}

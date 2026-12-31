@@ -463,6 +463,8 @@ export const reasons: ReasonTexts = {
   unknown_input: ({ key }) => `Der Dienst bekommt kein „${key}“.`,
   unknown_output: ({ key }) => `Der Dienst behält kein „${key}“.`,
   unknown_service: "Diesen Dienst gibt es nicht mehr.",
+  context_missing: "Wählen Sie zuerst, womit der Dienst arbeitet.",
+  context_unknown: "Das, womit der Dienst arbeitet, gibt es nicht oder nicht mehr.",
   service_changed: "Jemand hat diesen Dienst gerade geändert",
   service_in_use: ({ used_by }) => `Dieser Dienst wird verwendet: ${uses(used_by)}.`,
   service_needed: ({ used_by }) => `Dieser Dienst könnte Folgendes nicht mehr ausfüllen: ${uses(used_by)}.`,

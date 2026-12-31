@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::events::EventType;
+use crm_kernel::records::{self, Values};
 use crm_kernel::{Context, Error, Reason, Result, TenantTx, check_in_charge, events, history};
 use crm_schemas::Own;
 use serde_json::{Map, Value};
@@ -13,11 +14,17 @@ const COLUMNS: &str = "id, name, assigned_user_id, version, created_at, updated_
 
 /// The object with these keys, among those of the tenant.
 pub async fn object(tx: &mut TenantTx, module: &str, key: &str) -> Result<&'static Own> {
-    let own = crm_schemas::own_objects(tx).await?;
     let name = format!("{}{module}:{key}", crm_kernel::OWN_PREFIX);
-    let mut own = own.into_iter();
-    own.find(|own| own.object.object.name == name)
-        .ok_or(Error::NotFound)
+    named(tx, &name).await?.ok_or(Error::NotFound)
+}
+
+/// The same with the name of its type of record. `None` for one of the program.
+pub async fn named(tx: &mut TenantTx, name: &str) -> Result<Option<&'static Own>> {
+    if !name.starts_with(crm_kernel::OWN_PREFIX) {
+        return Ok(None);
+    }
+    let own = crm_schemas::own_objects(tx).await?;
+    Ok(own.into_iter().find(|own| own.object.object.name == name))
 }
 
 /// What happens to the records of an object, in the order it tells them.
@@ -240,6 +247,29 @@ pub async fn update(
         .await?;
     tell(tx, own, What::Updated, id).await?;
     told(tx, own, record, extended).await
+}
+
+/// Adds a record, or changes some fields of one: see [`crm_kernel::records`].
+pub async fn write_values(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    id: Option<Uuid>,
+    values: &Values,
+) -> Result<Uuid> {
+    let Some(id) = id else {
+        let made = create(tx, own, records::input(values)?).await?;
+        return Ok(made.record.id);
+    };
+    let record = get(tx, own, id).await?;
+    let definition = own.table.definition(tx).await?;
+    let current = Input {
+        name: record.name,
+        assigned_user_id: record.assigned_user_id,
+        extended: own.table.read(tx, id, definition.as_ref()).await?,
+    };
+    let input = records::input_over(&current, values)?;
+    update(tx, own, id, record.version, input).await?;
+    Ok(id)
 }
 
 /// Gives back to a record the name and the values that its module has for it.

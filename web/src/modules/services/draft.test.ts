@@ -3,13 +3,16 @@ import type { Service } from "../../api/types/Service.ts";
 import {
   definitionOf,
   EMPTY,
+  givenAs,
   keysOf,
+  NEW_INPUT,
   offered,
   outputFrom,
   pathOf,
   resultText,
   samplesOf,
   settingsOf,
+  takesOneText,
   siteOf,
   written,
 } from "./draft.ts";
@@ -44,8 +47,8 @@ describe("a service while someone sets it", () => {
     const settings = settingsOf(service);
     const added = [
       ...settings.inputs,
-      { id: 1, key: null, labels: { en: "Searched text" } },
-      { id: 2, key: null, labels: { fr: "Ville" } },
+      { ...NEW_INPUT, id: 1, labels: { en: "Searched text" } },
+      { ...NEW_INPUT, id: 2, labels: { fr: "Ville" } },
     ];
     expect(keysOf(added)).toEqual(["searched_text", "searched_text_2", ""]);
     const sent = [{ id: 0, place: "query" as const, name: "c", input: 2, text: "" }];
@@ -54,6 +57,30 @@ describe("a service while someone sets it", () => {
     expect(tried.inputs[2]).toEqual({ key: "unnamed_2", labels: { fr: "Ville" } });
     expect(tried.inputs[1]!.labels.fr).toBe("searched_text_2");
     expect(tried.sent[0]!.value).toEqual({ input: "unnamed_2" });
+  });
+
+  test("tells the type, the norm and what is required, and nothing when there is none", () => {
+    const labels = { fr: "Téléphone" };
+    const inputs = [
+      { key: "phone", labels, required: true, norm: "phone" },
+      { key: "count", labels, type: "number" as const },
+      { key: "text", labels },
+    ];
+    const settings = settingsOf({ ...service, definition: { ...service.definition, inputs, sent: [] } });
+    expect(settings.inputs[0]).toMatchObject({ type: "text", required: true, norm: "phone" });
+    expect(definitionOf(settings, same).inputs).toEqual(inputs);
+    expect(givenAs("number", "2,5")).toBe(2.5);
+    expect(givenAs("boolean", "")).toBeNull();
+    expect(givenAs("boolean", "false")).toBe(false);
+    expect(givenAs("text", "12")).toBe("12");
+  });
+
+  test("fills in a table only when all that it takes is one text", () => {
+    const input = { key: "text", labels: { fr: "Texte" } };
+    expect(takesOneText({ inputs: [input] })).toBe(true);
+    expect(takesOneText({ inputs: [{ ...input, type: "number" }] })).toBe(false);
+    expect(takesOneText({ inputs: [input, { ...input, key: "other" }] })).toBe(false);
+    expect(takesOneText({ inputs: [] })).toBe(false);
   });
 
   test("keeps what is chosen in an answer, without what came of it", () => {

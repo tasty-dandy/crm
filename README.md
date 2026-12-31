@@ -15,7 +15,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
-| `crates/modules/services` | Les services extérieurs que chaque entreprise décrit dans ses modules, sans code, et les tables qu'ils remplissent |
+| `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise décrit dans ses modules, sans code, avec les tables qu'ils remplissent |
 | `crates/modules/workflows` | Les workflows que chaque entreprise règle dans ses modules, sans code, et les fiches qui les suivent étape par étape. Moteur : `urban-workflow` |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
@@ -564,9 +564,28 @@ D'autres fichiers se déposent à côté et s'importent par leur nom (`import �
 - **En production, seul le code accepté tourne.** À la mise en production, un administrateur lit chaque code nouveau ou changé et l'accepte : `code` dans `GET /api/environments/{id}/update`, `accepted` (l'empreinte de chaque forme) dans le `POST`. Sans cela, le serveur refuse (`code_not_accepted`). L'accord est gardé avec la personne, la date et la version. Si le code de la base n'a plus l'empreinte acceptée, il ne part plus vers le navigateur.
 - **Un module du CRM** peut faire accepter autre chose de la même façon : `Module::code` le donne. Les services extérieurs le font pour ce qui sort (`sends`).
 
+### Services
+
+Tout service a la même base, qu'il soit proposé par le CRM ou par un module de l'entreprise : un nom, le contexte qu'il attend, les champs à remplir, une exécution, et s'il peut être défait avec le reste. Ce qui appelle un service ne connaît que cette base (`crates/modules/services/src/base.rs`).
+
+1. `crm_services::find(tx, nom)` donne le service, `offers(tx, module)` tous ceux qu'un module peut appeler.
+2. `offer.fields(tx, contexte)` donne les champs : clé, noms, type, obligatoire, norme. Un service sans contexte répond toujours les mêmes.
+3. `offer.prepare(tx, contexte, valeurs)` contrôle tout avant d'agir. Un refus nomme `context.object`, `context.field` ou `inputs.{clé}`.
+4. `call.run(tx)` exécute un service du CRM dans la transaction reçue : s'il échoue, rien de lui n'y reste. `call.send(db, caller, ctx)` appelle un site, sans transaction ouverte. `call.undoable()` dit lequel des deux.
+
+| Service du CRM | Contexte | Champs |
+|---|---|---|
+| `crm:create_record` « Créer une fiche » | `object` : `account`, `m_support:ticket`… | Ceux de l'objet, lus au moment où on les demande : `name`, `extended.priority`… |
+| `crm:fill_field` « Remplir un champ » | `object` et `field` | `record`, `value` |
+| `crm:assign_owner` « Désigner un responsable » | `object` | `record`, `user` |
+
+Un service du CRM ne contrôle pas les droits de la personne : `call.needs()` dit la permission qu'il faudrait pour le faire à la main, et celui qui appelle décide. Pour écrire, il demande au module de l'objet (`Module::write_record`), qui applique ses propres règles.
+
+`GET /api/services/offers?module=` liste les services et qui les propose, `GET /api/services/offers/{nom}/fields?object=…&field=…` leurs champs. Les deux demandent `schemas.write`.
+
 ### Services extérieurs
 
-Un service est un appel à un autre site (chercher une adresse, envoyer un SMS), décrit sans code dans un module de l'entreprise : « Modules », puis « Ses services ». On dit ce qu'on lui donne, ce que le CRM envoie, puis on choisit ce qu'on garde de la réponse, que « Essayer » montre.
+Un service extérieur est un appel à un autre site (chercher une adresse, envoyer un SMS), décrit sans code dans un module de l'entreprise : « Modules », puis « Services ». On dit ce qu'on lui donne (texte, nombre, date, oui ou non, obligatoire ou pas, avec une norme pour un texte), ce que le CRM envoie, puis on choisit ce qu'on garde de la réponse, que « Essayer » montre.
 
 Il sert à deux choses : remplir ce qu'on saisit dans une table (groupe « Remplir avec un service » de la table, dans « Modules »), et être appelé par une forme avec du code qui l'a coché.
 
@@ -586,7 +605,7 @@ Il sert à deux choses : remplir ce qu'on saisit dans une table (groupe « Rempl
 - **Chaque valeur est écrite pour sa place** : adresse, en-tête, JSON ou formulaire. Elle ne peut pas en sortir.
 - **La clé d'accès** est chiffrée avec `CRM_SECRET_KEY`, dans la base système. Elle n'est ni dans git, ni dans une copie, ni dans l'historique ou le journal, ni dans une réponse. Elle ne part que vers le site pour lequel elle a été donnée : si l'adresse change de site, il en faut une autre.
 - **Depuis un environnement de test**, un service qui « envoie ou modifie » rend sa réponse d'exemple, sauf si quelqu'un coche « Appeler le vrai service depuis ce test ». Cette case ne se copie pas.
-- **En production, seul ce qui a été accepté part.** L'administrateur voit le site et les informations envoyées, et accepte, par le même mécanisme que le code des formes. Tout changement de ce qui est envoyé le redemande ; ce qu'on garde de la réponse et les noms, non. Sans clé d'accès, le service attend : ses réglages le disent.
+- **En production, seul ce qui a été accepté part.** L'administrateur voit le site et les informations envoyées, et accepte, par le même mécanisme que le code des formes. Tout changement de ce qui est envoyé le redemande ; ce qu'on garde de la réponse, les noms, ce qui est obligatoire et les normes, non. Sans clé d'accès, le service attend : ses réglages le disent.
 - **Pour remplir une table**, un service « lit seulement » et reçoit un seul texte. Ce qu'il trouve n'est que proposé : la personne corrige, puis enregistre avec ses droits et les normes des champs. S'il échoue, elle saisit à la main, et qui règle le service voit pourquoi et depuis quand.
 - **À portée de son module**, comme les formes : une table ou une forme prend les services de son module et de ceux de son « A besoin de ». Un service part, s'archive et revient avec son module.
 
@@ -778,6 +797,7 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seules.
 
 - **dev** : GitHub prévient Komodo, et le serveur construit l'image lui-même (`docker-compose.build.yml`), sans passer par GitHub Actions. La première fois prend environ 7 minutes, puis seul ce qui a changé est recompilé (profil `quick` de `Cargo.toml`) : de 15 secondes à un peu plus d'une minute. Si elle ne se construit pas, la version en place continue de tourner. Le code est livré sans attendre la CI : un test rouge se corrige après.
+- **Tests de dev** : chaque push lance aussi la suite complète sur une autre machine (`deploy/tests/`), sans retarder la livraison. Un échec ouvre une issue `tests-en-echec`, que Claude corrige sur `dev` (`deploy/tests/correction.md`). Sur les PR vers `dev`, GitHub Actions ne joue que la partie rapide, en deux minutes environ : format, clippy, lint, build des écrans et tous les tests sans base de données. Ceux qui ont besoin d'une base ou d'un navigateur attendent `dev`. Il joue la suite complète sur `main` et sur les PR qui y vont.
 - **uat** : GitHub Actions construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer.
 
 - **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change. Cette Action sert à plusieurs projets, et ses arguments enregistrés peuvent viser un autre dépôt. Ceux du CRM pour dev :

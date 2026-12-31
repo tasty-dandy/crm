@@ -5,6 +5,7 @@ use axum::extract::State;
 use axum::routing::get;
 use axum::{Extension, Router, middleware};
 use sqlx::PgPool;
+use uuid::Uuid;
 
 use crate::auth::{self, Oidc};
 use crate::conditions::{Asked, Condition};
@@ -19,7 +20,7 @@ use crate::{
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage, OwnPart},
-    records::{self, RecordType, Relation},
+    records::{self, RecordType, Relation, Values},
     screens::{self, Screen, ScreenType, Supplied},
     standard::{self, Follower},
     structure::{self, Block, Structure},
@@ -109,6 +110,20 @@ pub trait Module: Send + Sync {
     /// follow one finds it here.
     fn relations(&self) -> &'static [Relation] {
         &[]
+    }
+
+    /// Adds a record of this type, or changes the one with this id, for whoever works
+    /// with any type of record: see [`records::create`]. Gives its id. `None` from the
+    /// modules that do not have this type.
+    fn write_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Option<Uuid>,
+        values: &'a Values,
+    ) -> BoxFuture<'a, crate::Result<Option<Uuid>>> {
+        let _ = (tx, object, id, values);
+        Box::pin(async { Ok(None) })
     }
 
     /// Its tables of records that follow those of any type: see [`Follower`].

@@ -10,6 +10,7 @@ use serde::Deserialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::base::{self, Field, Given, Offer};
 use crate::call::{self, Inputs};
 use crate::model::{
     FillInput, FillView, Proposal, Service, ServiceDraft, ServiceInput, ServiceTrial, ServiceView,
@@ -26,6 +27,8 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
     Router::new()
         .route("/", get(all).post(create))
         .route("/try", post(try_draft))
+        .route("/offers", get(offers))
+        .route("/offers/{name}/fields", get(fields))
         .route("/fills", get(every_fill))
         .route("/fills/{target}", put(fill).delete(empty))
         .route("/fills/{target}/search", post(search))
@@ -38,6 +41,34 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
 async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Service>>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     Ok(Json(store::all(&mut tx).await?))
+}
+
+#[derive(Deserialize)]
+struct By {
+    /// Key of a module: only the services that it can call.
+    module: Option<String>,
+}
+
+/// Every service and who proposes it, for whoever sets what calls them.
+async fn offers(
+    State(db): State<Db>,
+    ctx: Context,
+    Query(By { module }): Query<By>,
+) -> Result<Json<Vec<Offer>>> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    Ok(Json(base::offers(&mut tx, module.as_deref()).await?))
+}
+
+/// What a service asks for in this context: `?object=account`.
+async fn fields(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(name): Path<String>,
+    Query(given): Query<Given>,
+) -> Result<Json<Vec<Field>>> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let offer = base::find(&mut tx, &name).await?;
+    Ok(Json(offer.fields(&mut tx, &given).await?))
 }
 
 async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<ServiceView> {
@@ -125,8 +156,9 @@ async fn try_draft(
     if let Some(id) = draft.service {
         store::get(&mut tx, id).await?;
     }
-    drop(tx);
     let definition = draft.definition.drafted(language)?;
+    store::check_norms(&mut tx, &definition).await?;
+    drop(tx);
     definition.check_address(&caller).await?;
     let typed = draft.access_key.filter(|key| !key.trim().is_empty());
     let typed = typed
@@ -262,7 +294,7 @@ async fn search(
     // Nothing is kept waiting while the site answers.
     drop(tx);
     let input = service.definition.inputs.first().ok_or(Error::NotFound)?;
-    let inputs = Inputs::from([(input.key.clone(), text.trim().to_owned())]);
+    let inputs = Inputs::from_iter([(input.key.clone(), text.trim().into())]);
     let found = call::call(&db, &caller, &ctx, &service, &inputs).await?;
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     Ok(Json(fills::proposals(&mut tx, tables, &fill, found).await?))
