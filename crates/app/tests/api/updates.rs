@@ -52,8 +52,29 @@ pub fn used(shown: &Value) -> Vec<(String, i64, Value)> {
     used
 }
 
-/// Everything but the budget goes away from this copy.
-pub async fn change(recette: &Client) {
+/// Takes values away from a copy, as the programs that deleted them did: their
+/// versions can still have to be applied.
+pub async fn erase(pool: &PgPool, copy: &str, names: &[&str]) {
+    let mut tx = inside(pool, copy).await.begin().await.unwrap();
+    sqlx::query(
+        "SELECT set_config('app.actor', 'migration', true),
+                set_config('app.operation_id', gen_random_uuid()::text, true)",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let gone = "DELETE FROM schemas.list_values WHERE labels ->> 'fr' = ANY ($1)";
+    let gone = sqlx::query(gone)
+        .bind(names)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(gone.rows_affected(), names.len() as u64);
+    tx.commit().await.unwrap();
+}
+
+/// Everything but the budget goes away from this copy, called « Recette ».
+pub async fn change(pool: &PgPool, recette: &Client) {
     open(recette).await;
     let accounts = schema(recette).await;
     add_field(recette, &accounts, "budget", "Budget annuel", "number").await;
@@ -77,15 +98,7 @@ pub async fn change(recette: &Client) {
             _ => {}
         }
     }
-    for list in ["/accounts/industries", "/accounts/address-types"] {
-        let all = recette.ok("GET", list, Value::Null).await;
-        for one in all.as_array().unwrap() {
-            if ["Bâtiment", "Usine"].contains(&one["labels"]["fr"].as_str().unwrap()) {
-                let one = format!("{list}/{}", one["id"].as_str().unwrap());
-                recette.ok("DELETE", &one, Value::Null).await;
-            }
-        }
-    }
+    erase(pool, "Recette", &["Bâtiment", "Usine"]).await;
     let made = json!({ "name": "Budget annuel" });
     recette.ok("POST", CLOSE, made).await;
 }
@@ -135,7 +148,7 @@ async fn what_was_tried_goes_to_production(pool: PgPool) {
     let base = copy["version"]["number"].as_i64().unwrap();
     let answer = claire.send("GET", &update, Value::Null).await;
     assert_eq!(reason(&answer), (409, "nothing_to_apply"));
-    change(&recette).await;
+    change(&pool, &recette).await;
     let durand = durand(claire).await;
 
     let shown = claire.ok("GET", &update, Value::Null).await;
@@ -234,7 +247,7 @@ async fn a_failure_changes_nothing(pool: PgPool) {
     let recette = norelia.within(&copy);
     let update = update_of(&copy);
     let base = copy["version"]["number"].as_i64().unwrap();
-    change(&recette).await;
+    change(&pool, &recette).await;
     let before = settings(claire).await;
     let production = inside(&pool, "Norélia").await;
     // Something that the CRM does not know needs the column that goes.
@@ -438,7 +451,7 @@ async fn a_copy_left_behind_takes_the_last_version(pool: PgPool) {
 
     // Someone tries an account there, with settings that go away elsewhere.
     let durand = durand(&late).await;
-    change(&recette).await;
+    change(&pool, &recette).await;
     let answer = late.send("POST", BATCH, Value::Null).await;
     assert_eq!(reason(&answer), (409, "copy_behind"));
     // The only one that has them can go: they are not lost.
@@ -485,7 +498,7 @@ async fn a_copy_that_stops_half_way_works_again(pool: PgPool) {
     let essais = norelia.copy(norelia.input("Essais")).await;
     let late = norelia.within(&essais);
     let base = copy["version"]["number"].as_i64().unwrap();
-    change(&norelia.within(&copy)).await;
+    change(&pool, &norelia.within(&copy)).await;
     let essais_db = inside(&pool, "Essais").await;
     sqlx::raw_sql("CREATE VIEW public.report AS SELECT x_headcount FROM accounts.accounts")
         .execute(&essais_db)

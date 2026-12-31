@@ -49,7 +49,7 @@ use crm_kernel::{
 
 pub use definition::Definition;
 pub use linked::{OWNER as LINKED_OWNER, OwnTable, all as linked_tables, linked_to};
-pub use lists::{Listed, VALUES, ValueEvents, ValueList, listed, trees, value_keys};
+pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
     MODULES, begin as begin_module, check_exists as check_module, needs_in, needs_of,
@@ -169,6 +169,10 @@ impl Module for Schemas {
             Migration {
                 version: 15,
                 sql: include_str!("../migrations/0015_archived.sql"),
+            },
+            Migration {
+                version: 16,
+                sql: include_str!("../migrations/0016_withdrawn_values.sql"),
             },
         ]
     }

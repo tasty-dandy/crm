@@ -63,7 +63,7 @@ function Page({ kind, record, at, schemas }: RecordProps<OwnDetail> & { kind: Ow
         screen={kind.name}
         record={id}
         past={at !== null}
-        supplied={{ ...supplied, ...ownWidgets({ kind, record, at, schemas }) }}
+        supplied={{ ...supplied, ...ownWidgets({ kind, record, at, schemas, frozen: state.frozen }) }}
       />
     </>
   );

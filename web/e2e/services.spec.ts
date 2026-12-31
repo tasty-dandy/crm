@@ -58,7 +58,8 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   // What it is given, then what is sent.
   await page.goto(`${recette}/objets/nos-modules/postal`);
   await itsServices(page).getByRole("link", { name: "Nouveau service" }).click(SLOW);
-  await gridOf(page).getByLabel("Nom", { exact: true }).first().fill("Trouver une adresse", SLOW);
+  await expect(gridOf(page).getByRole("heading", { name: "Nouveau service" })).toBeVisible(SLOW);
+  await gridOf(page).getByLabel("Nom", { exact: true }).first().fill("Trouver une adresse");
   await gridOf(page).getByLabel("Nom en anglais", { exact: true }).first().fill("Find an address");
   await expect(gridOf(page).getByText("find_an_address", { exact: true })).toBeVisible();
   const given = page.getByRole("region", { name: "1. Ce qu'on lui donne" });

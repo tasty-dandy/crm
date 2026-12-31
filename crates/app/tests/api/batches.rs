@@ -202,14 +202,16 @@ async fn settings_change_while_records_wait(pool: PgPool) {
         "/accounts/industries/{}",
         industries[0]["id"].as_str().unwrap()
     );
-    recette.ok("DELETE", &building, Value::Null).await;
+    recette
+        .ok("POST", &format!("{building}/archive"), Value::Null)
+        .await;
     let shown = recette.ok("GET", BATCH, Value::Null).await;
     let expected = [
         "added Rôle Ventes",
         "changed Propriété Salariés (Effectif)",
         "added Propriété Budget annuel",
         "added Propriété Quai",
-        "removed Secteur d'activité Bâtiment",
+        "changed Secteur d'activité Bâtiment",
     ];
     let mut found = lines(&shown);
     found.sort();

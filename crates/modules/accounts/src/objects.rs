@@ -1,9 +1,11 @@
 //! What the events of this module are about.
 
 use crm_kernel::culture::Names;
-use crm_kernel::events::names::{ARCHIVED, CREATED, DELETED, REORDERED, RESTORED, UPDATED};
+use crm_kernel::events::names::{
+    ARCHIVED, CREATED, DELETED, PUT_BACK, REORDERED, RESTORED, UPDATED, WITHDRAWN,
+};
 use crm_kernel::events::{Column, EventType, ObjectType, Part};
-use crm_schemas::ValueEvents;
+use crm_schemas::{ValueEvents, WITHDRAWN_ON};
 
 use crate::{ACCOUNT, ADDRESS_TYPES, ADDRESSES, INDUSTRIES, TABLE};
 
@@ -21,8 +23,8 @@ pub const INDUSTRY_EVENTS: ValueEvents = [
     EventType::declared("industry.added", CREATED, &[]),
     EventType::declared("industry.updated", UPDATED, &[]),
     EventType::declared("industry.reordered", REORDERED, &[]),
-    EventType::declared("industry.archived", ARCHIVED, &[]),
-    EventType::declared("industry.restored", RESTORED, &[]),
+    EventType::declared("industry.archived", WITHDRAWN, &[]),
+    EventType::declared("industry.restored", PUT_BACK, &[]),
     EventType::declared("industry.deleted", DELETED, &[]),
 ];
 
@@ -102,4 +104,5 @@ const INDUSTRY: &[Column] = &[
         key: "position",
         names: Names::new("Rang", "Position", "Posición", "Position", "Posizione"),
     },
+    WITHDRAWN_ON,
 ];

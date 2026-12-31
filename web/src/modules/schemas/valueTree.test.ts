@@ -1,10 +1,18 @@
 import { expect, test } from "vitest";
 import type { ListValueDetail } from "../../api/types/ListValueDetail.ts";
-import { keyOptions, valueOptions, parentOptions, pathName } from "./valueTree.ts";
+import {
+  isKeyWithdrawn,
+  isWithdrawn,
+  keyOptions,
+  parentOptions,
+  pathName,
+  valueOptions,
+  withdrawnBranch,
+} from "./valueTree.ts";
 
 function industry(id: string, parent_id: string | null, archived = false): ListValueDetail {
   const archived_at = archived ? "2026-12-28T00:00:00Z" : null;
-  return { id, key: `key_${id}`, parent_id, labels: { fr: id }, position: 0, archived_at, used: false };
+  return { id, key: `key_${id}`, parent_id, labels: { fr: id }, position: 0, archived_at, archived_by: null };
 }
 const all = [
   industry("Bar", "Restauration"),
@@ -25,9 +33,25 @@ test("industries are offered in the order of the tree, with their path", () => {
   ];
   expect(labels()).toEqual(active);
   expect(labels("Bar")).toEqual(active);
-  // Below an archived one: only for the account that has it.
+  // Below a withdrawn one: only for the account that has it.
   expect(labels("Charbon")).toEqual([...active, "Mines › Charbon"]);
   expect(pathName(all, "deleted")).toBe("");
+});
+
+test("what is below a withdrawn one is withdrawn too", () => {
+  const gone = all.filter(({ id }) => isWithdrawn(all, id)).map(({ id }) => id);
+  expect(gone).toEqual(["Mines", "Charbon"]);
+  expect(withdrawnBranch(all).map(({ id }) => id)).toEqual(gone);
+  expect(isKeyWithdrawn(all, "key_Charbon")).toBe(true);
+  expect(isKeyWithdrawn(all, "key_Bar")).toBe(false);
+  // Erased by a former version of the program: the record still has it.
+  expect(isKeyWithdrawn(all, "erased")).toBe(true);
+});
+
+test("the present value is shown but not offered once it is withdrawn", () => {
+  const charbon = { value: "key_Charbon", label: "Mines › Charbon", withdrawn: true };
+  expect(keyOptions(all, "key_Charbon").at(-1)).toEqual(charbon);
+  expect(keyOptions(all, "key_Bar").some(({ withdrawn }) => withdrawn)).toBe(false);
 });
 
 test("a record gets the key of what is chosen", () => {

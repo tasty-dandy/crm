@@ -253,12 +253,10 @@ export const reasons: ReasonTexts = {
   list_used: "Un campo usa esta lista: no se puede eliminar.",
   duplicate_value: "Este valor ya está elegido.",
   unknown_value: "Este valor no existe.",
-  value_archived: "Este valor está archivado, o situado en uno archivado.",
+  value_archived: "Este valor se retiró de la lista, solo o con el que lo contiene.",
   value_key_format: "Clave: minúsculas sin acentos, cifras o guiones bajos.",
-  value_exists: ({ name, archived }) =>
-    `«${name}» ya existe en esta lista.${archived ? " Este valor está archivado: restáurelo." : ""}`,
-  value_used: "Hay fichas que usan este valor: archívelo.",
-  value_not_empty: "Este valor contiene otros: muévalos o elimínelos primero.",
+  value_exists: ({ name, withdrawn }) =>
+    `«${name}» ${withdrawn ? "se retiró de esta lista: repóngalo." : "ya existe en esta lista."}`,
   value_in_itself: "Un valor no puede situarse en sí mismo.",
   too_many_levels: ({ max }) => `La jerarquía tiene ${max} niveles como máximo.`,
   last_value: "Debe quedar al menos un valor.",

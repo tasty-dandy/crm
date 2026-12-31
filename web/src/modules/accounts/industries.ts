@@ -4,7 +4,7 @@ import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { listKey } from "../schemas/typeLists.ts";
-import { pathName } from "../schemas/valueTree.ts";
+import { isKeyWithdrawn, pathName } from "../schemas/valueTree.ts";
 
 const INDUSTRIES = "/accounts/industries";
 
@@ -15,6 +15,12 @@ export function useIndustries() {
     queryKey: listKey(tenant.id, INDUSTRIES),
     queryFn: () => api<ListValueDetail[]>("GET", INDUSTRIES),
   });
+}
+
+/** Whether an industry was withdrawn, by key. */
+export function useWithdrawnIndustry(): (key: string) => boolean {
+  const { data } = useIndustries();
+  return (key) => data !== undefined && isKeyWithdrawn(data, key);
 }
 
 /** Names of the industries, by key: alone, or with those they are a part of. */

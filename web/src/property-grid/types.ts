@@ -8,6 +8,8 @@ export interface Choice {
   label: string;
   /** Title of the part of a drop-down list that it is in. Those of a same part follow each other. */
   group?: string;
+  /** Only shown while it is the value: it cannot be chosen. */
+  withdrawn?: true;
 }
 
 /** What an input of the screen's own needs, to be tied to its label and its error. */

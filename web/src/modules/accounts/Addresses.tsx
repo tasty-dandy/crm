@@ -6,8 +6,9 @@ import { useCountries, useCountryName } from "../../core/countries.ts";
 import { countryOptions } from "../../core/countryList.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Button, Dialog, ErrorNote, Select, TextInput } from "../../ui/controls.tsx";
-import { typeOptions, useTypeNames, useTypes } from "../schemas/typeLists.ts";
-import { AddedInputs, AddedLines, isAboutAdded } from "../records/Added.tsx";
+import { typeOptions, useTypeNames, useTypes, useWithdrawnTypes } from "../schemas/typeLists.ts";
+import { ToChange } from "../schemas/Withdrawn.tsx";
+import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
 import { RemoveRow, RowsCard } from "../records/Rows.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
@@ -28,6 +29,7 @@ interface Props {
 
 export function Addresses({ account, frozen, locked, schemas }: Props) {
   const typeName = useTypeNames(ADDRESS_TYPES);
+  const withdrawn = useWithdrawnTypes(ADDRESS_TYPES);
   const countryName = useCountryName();
   const { tenant } = useTenant();
   return (
@@ -44,8 +46,14 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
       frozen={frozen}
       locked={locked}
       look={(address) => ({
-        above: typeName(address.kind),
+        above: (
+          <>
+            {typeName(address.kind)}
+            {withdrawn(address.kind) && <ToChange />}
+          </>
+        ),
         name: address.line1,
+        toChange: withdrawn(address.kind) || hasWithdrawn(ADDRESSES, address.extended, schemas),
         below: (
           <>
             {address.line2 && <span>{address.line2}</span>}

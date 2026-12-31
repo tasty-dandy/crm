@@ -64,26 +64,61 @@ test("choosing the tree of industries of the company", async ({ page, company })
   await page.getByLabel("Secteur").selectOption("Commerce");
   await expect(page.getByText("Aucun compte ne correspond")).toBeVisible();
 
-  // Archived with what is below it, but kept by the account.
+  // Withdrawn with what is below it, but kept by the account.
   await page.getByRole("link", { name: "Modules" }).click();
   await list.click();
   await expect(values.filter({ hasText: "Bar" })).toContainText("1 compte");
   await grid.getByRole("button", { name: "Bâtiment" }).click();
-  await grid.getByRole("button", { name: "Supprimer" }).click();
-  await dialog.getByRole("button", { name: "Supprimer la valeur" }).click();
-  await expect(grid.getByText("La valeur « Bâtiment » est supprimée.")).toBeVisible();
-  await grid.getByRole("button", { name: "Hôtels et restaurants" }).click();
   await expect(grid.getByRole("button", { name: "Supprimer" })).toHaveCount(0);
-  await grid.getByRole("button", { name: "Archiver" }).click();
-  await expect(grid.getByRole("button", { name: "Restaurer" })).toBeVisible();
+  await grid.getByRole("button", { name: "Retirer" }).click();
+  await expect(dialog.getByText("Aucune fiche ne l'a.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Retirer" }).click();
+  await expect(grid.getByText("« Bâtiment » est retirée.")).toBeVisible();
   await list.click();
-  await expect(grid.getByRole("button", { name: "Valeurs archivées" })).toBeVisible();
-  await page.goto(`/${company.slug}/comptes/${id}/modifier`);
-  await expect(page.getByLabel("Secteur").getByRole("option")).toHaveText([
-    "Sans secteur",
-    "Commerce",
-    "Hôtels et restaurants › Bar",
+  await grid.getByRole("button", { name: "Hôtels et restaurants" }).click();
+  await grid.getByRole("button", { name: "Retirer" }).click();
+  await expect(dialog).toContainText(
+    "Ce qu'elle contient ne sera plus proposé non plus : « Bar ».",
+  );
+  await expect(dialog).toContainText("Fiches concernées, avec ce qu'elle contient : 1 compte.");
+  await expect(dialog).toContainText(
+    "Remettre « Hôtels et restaurants » remettra aussi ce qu'elle contient.",
+  );
+  await dialog.getByRole("button", { name: "Retirer" }).click();
+  await expect(grid.getByRole("button", { name: "Remettre" })).toBeVisible();
+  await list.click();
+  await expect(grid.getByRole("button", { name: "Valeurs (1)" })).toBeVisible();
+  await expect(grid.getByRole("button", { name: "Valeurs retirées" })).toBeVisible();
+  await expect(values).toHaveText([
+    /^Commerce/,
+    /^Hôtels et restaurantsInutilisée$/,
+    /^Hôtels et restaurants › Bar1 compte$/,
+    /^Bâtiment/,
   ]);
+
+  // The account that has the lower one is to change, and is only offered what is left.
+  await page.goto(`/${company.slug}/comptes/${id}`);
+  const industry = page.locator(".fact", { hasText: "Secteur" });
+  await expect(industry).toContainText("Hôtels et restaurants › Bar À changer");
+  await industry.getByRole("button", { name: "Choisir une autre valeur" }).click();
+  const choice = dialog.getByLabel("Secteur");
+  await expect(choice.locator("option:not([hidden])")).toHaveText(["Sans secteur", "Commerce"]);
+  await expect(dialog.getByText("Cette valeur n'est plus proposée.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Annuler" }).click();
+
+  // The lower one only comes back with the one that contains it.
+  await page.goto(`/${company.slug}/objets/account/tables/accounts.industries`);
+  await grid.getByRole("button", { name: "Hôtels et restaurants › Bar" }).click();
+  await expect(grid).toContainText("Elle fait partie de « Hôtels et restaurants », qui est retirée.");
+  await expect(grid.getByRole("button", { name: "Remettre" })).toHaveCount(0);
+  await grid.getByRole("button", { name: "Ouvrir Hôtels et restaurants" }).click();
+  await grid.getByRole("button", { name: "Remettre" }).click();
+  await expect(
+    grid.getByText("« Hôtels et restaurants » est de nouveau proposée dans les fiches."),
+  ).toBeVisible();
+  await page.goto(`/${company.slug}/comptes/${id}`);
+  await expect(industry).toContainText("Hôtels et restaurants › Bar");
+  await expect(page.getByText("À changer")).toHaveCount(0);
 });
 
 test("only administrators change the industries", async ({ page, company }) => {

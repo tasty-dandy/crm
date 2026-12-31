@@ -83,7 +83,7 @@ async fn each_tenant_has_its_own_list(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_used_type_is_archived_and_another_deleted(pool: PgPool) {
+async fn a_type_is_withdrawn_and_one_always_remains(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
     let client = client(&db, &app, "Tenant").await;
@@ -91,7 +91,6 @@ async fn a_used_type_is_archived_and_another_deleted(pool: PgPool) {
     let addresses = format!("{account}/addresses");
     let kept = client.ok("POST", &addresses, address("billing")).await;
     let billing = path(&client, "billing").await;
-    assert_eq!(client.status("DELETE", &billing, Value::Null).await, 409);
     client
         .ok("POST", &format!("{billing}/archive"), Value::Null)
         .await;
@@ -106,8 +105,9 @@ async fn a_used_type_is_archived_and_another_deleted(pool: PgPool) {
     let same = json!({ "labels": { "fr": "Facturation" } });
     assert_eq!(client.status("POST", TYPES, same).await, 409);
 
-    // Used no more: it can go, and the past still reads.
-    client.ok("DELETE", &billing, Value::Null).await;
+    // Used no more: it stays, and the past still reads.
+    let status = client.status("DELETE", &billing, Value::Null).await;
+    assert_eq!(status, 405);
     let events = client
         .ok("GET", &format!("{account}/history"), Value::Null)
         .await;
@@ -124,10 +124,12 @@ async fn a_used_type_is_archived_and_another_deleted(pool: PgPool) {
 
     // One always remains.
     let other = path(&client, "other").await;
-    client.ok("DELETE", &other, Value::Null).await;
+    client
+        .ok("POST", &format!("{other}/archive"), Value::Null)
+        .await;
     let last = path(&client, "shipping").await;
     let archive = format!("{last}/archive");
     assert_eq!(client.status("POST", &archive, Value::Null).await, 409);
     client.ok("DELETE", &kept, Value::Null).await;
-    assert_eq!(client.status("DELETE", &last, Value::Null).await, 409);
+    assert_eq!(client.status("POST", &archive, Value::Null).await, 409);
 }

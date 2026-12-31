@@ -256,8 +256,8 @@ function Input({ property, value, onChange, control, texts }: InputProps) {
   );
 }
 
-const option = ({ value, label }: Choice) => (
-  <option key={value} value={value}>
+const option = ({ value, label, withdrawn }: Choice) => (
+  <option key={value} value={value} hidden={withdrawn} disabled={withdrawn}>
     {label}
   </option>
 );

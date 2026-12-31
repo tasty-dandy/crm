@@ -46,6 +46,11 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByLabel("Plusieurs").selectOption("Oui");
   await page.getByRole("button", { name: "Créer le champ" }).click();
   await expect(page.getByText("Le champ « Marques » est créé.")).toBeVisible();
+  await page.goto(`${HOME}/norelia/objets`);
+  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await nameIt(page, "Quai", "Dock");
+  await page.getByRole("button", { name: "Créer le champ" }).click();
+  await expect(page.getByText("Le champ « Quai » est créé.")).toBeVisible();
   await page.goto(`${HOME}/norelia/reglages`);
   await page.getByRole("link", { name: "Environnements" }).click();
   await expect(page.getByText("Sans version")).toBeVisible();
@@ -110,6 +115,7 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Aciéries Durand" })).toBeVisible();
   await page.getByRole("link", { name: "Modifier", exact: true }).click();
   await page.getByLabel("Secteur").selectOption("Bâtiment");
+  await page.getByLabel("Quai").fill("Quai 3");
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
   await expect(page.getByRole("button", { name: "Enregistrer la fiche" })).toHaveCount(0);
 
@@ -191,10 +197,10 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Aciéries Durand" })).toBeVisible();
   await expect(page.getByText("Saisie en pause.")).toHaveCount(0);
 
-  // A sector that an account of the production has goes away too.
+  // A field that an account of the production has goes away, and its sector is withdrawn.
   await page.getByRole("link", { name: "Aciéries Durand" }).click();
   await page.getByRole("link", { name: "Modifier", exact: true }).click();
-  await page.getByLabel("Secteur").selectOption("Sans secteur");
+  await page.getByLabel("Quai").fill("");
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
   await expect(page.getByRole("button", { name: "Enregistrer la fiche" })).toHaveCount(0);
   await page.goto(`${HOME}/norelia-recette/reglages/environnements`);
@@ -203,21 +209,25 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByText("Rien n'a encore changé.")).toBeVisible();
   await page.goto(`${HOME}/norelia-recette/objets/account/tables/accounts.industries`);
   await page.getByRole("button", { name: "Bâtiment" }).click();
-  await page.getByRole("button", { name: "Supprimer", exact: true }).click();
-  await page.getByRole("button", { name: "Supprimer la valeur" }).click();
-  await expect(page.getByText("La valeur « Bâtiment » est supprimée.")).toBeVisible();
+  await page.getByRole("button", { name: "Retirer", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Retirer", exact: true }).click();
+  await expect(page.getByText("« Bâtiment » est retirée.")).toBeVisible();
   await page.goto(`${HOME}/norelia-recette/objets`);
+  await page.getByRole("button", { name: "Quai Texte" }).click();
+  await page.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await page.getByRole("button", { name: "Supprimer le champ" }).click();
+  await expect(page.getByText("Le champ « Quai » est supprimé.")).toBeVisible();
   await page.getByRole("button", { name: "Marques Texte" }).click();
   await page.getByLabel("Plusieurs").selectOption("Non");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
   await page.getByRole("link", { name: "Voir les changements" }).click();
   await page.getByRole("button", { name: "J'ai fini de modifier" }).click();
-  await page.getByLabel("Qu'avez-vous changé ?").fill("Sans secteur");
+  await page.getByLabel("Qu'avez-vous changé ?").fill("Sans quai");
   await page.getByRole("button", { name: "Enregistrer la version" }).click();
   await expect(page.getByText("La version 3 est enregistrée.")).toBeVisible();
 
-  // Then the production gets it all, after saying what becomes of the sector,
+  // Then the production gets it all, after saying what becomes of the field,
   // and once an account has a single value where there can be no more.
   const edit = async () => {
     await page.goto(`${HOME}/norelia/comptes`);
@@ -239,7 +249,7 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByRole("link", { name: /^v3\s*Recette/ }).click();
   await expect(page.getByText("Production est en v1. Elle passera en v3.")).toBeVisible();
   await page.getByRole("link", { name: "Passer Production en v3" }).click();
-  await expect(page.getByRole("heading", { name: "Mettre « Sans secteur » en production" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Mettre « Sans quai » en production" })).toBeVisible();
   await expect(page.getByText("Rôle : Comptabilité")).toBeVisible();
   await expect(page.getByText("Utilisé par 1 fiche : que faire ?")).toBeVisible();
   await expect(page.getByText("1 fiche a plusieurs valeurs : corrigez-les d'abord.")).toBeVisible();
@@ -261,7 +271,11 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByText("Comptabilité")).toBeVisible();
   await page.goto(`${HOME}/norelia/comptes`);
   await expect(page.getByRole("link", { name: "Aciéries Durand" })).toBeVisible();
-  await expect(page.getByText("Bâtiment")).toHaveCount(0);
+  // The account keeps its sector, that the version does not offer any more.
+  await expect(page.getByRole("option", { name: "Bâtiment" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Aciéries Durand" }).click();
+  await expect(page.locator(".fact", { hasText: "Secteur" })).toContainText("Bâtiment À changer");
+  await expect(page.getByText("Quai", { exact: true })).toHaveCount(0);
 
   await page.goto(`${HOME}/?choix`);
   await expect(page.getByRole("link", { name: /Recette\s*Copie de Norélia/ })).toBeVisible();
@@ -288,14 +302,14 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   // The one left behind takes the last version, and goes on from there.
   await page.goto(`${HOME}/norelia-essais/reglages/environnements`);
   await page.getByRole("link", { name: /^v1\s*Essais/ }).click();
-  await expect(page.getByText("Elle est en v1. La dernière version est la v3 · Sans secteur.")).toBeVisible();
+  await expect(page.getByText("Elle est en v1. La dernière version est la v3 · Sans quai.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Modifier les réglages" })).toHaveCount(0);
   await page.getByRole("button", { name: "Passer cette copie en v3" }).click();
   await expect(page.getByText("Cette copie est maintenant en v3.")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("button", { name: "Modifier les réglages" })).toBeVisible();
   await page.goto(`${HOME}/norelia-essais/comptes`);
   await expect(page.getByRole("link", { name: "Aciéries Durand" })).toBeVisible();
-  await expect(page.getByText("Bâtiment")).toHaveCount(0);
+  await expect(page.getByRole("option", { name: "Bâtiment" })).toHaveCount(0);
 
   // Finally, the production goes back to how it was before, and forth again.
   await page.goto(`${HOME}/norelia/comptes/nouveau`);
@@ -304,7 +318,7 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Forges du Lac" })).toBeVisible();
   await page.goto(`${HOME}/norelia/reglages/environnements`);
   await page.getByRole("link", { name: /^v3\s*Production/ }).click();
-  await expect(page.getByText("Avant la version 3 « Sans secteur »")).toBeVisible();
+  await expect(page.getByText("Avant la version 3 « Sans quai »")).toBeVisible();
   await page.getByRole("button", { name: "Revenir à cette sauvegarde" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("1 compte. Travail de 1 personne.")).toBeVisible();

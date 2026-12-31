@@ -14,8 +14,25 @@ import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
-import { Button, LinkButton, useUnsavedChanges } from "../../../ui/controls.tsx";
-import { activeBranch, activeChildrenOf, childrenOf, parentOptions, pathName, pathOf } from "../valueTree.ts";
+import {
+  Button,
+  Dialog,
+  ErrorNote,
+  LinkButton,
+  Loading,
+  useUnsavedChanges,
+} from "../../../ui/controls.tsx";
+import { dayOf, list } from "../../../ui/format.ts";
+import {
+  activeBranch,
+  activeChildrenOf,
+  childrenOf,
+  isWithdrawn,
+  parentOptions,
+  pathName,
+  pathOf,
+  withdrawnBranch,
+} from "../valueTree.ts";
 import { valueKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
 import { CancelButton, useArrivals } from "./FieldGrid.tsx";
@@ -52,7 +69,7 @@ import { shortKey, useModuleName } from "./TableGrid.tsx";
 
 interface ListProps {
   table: StructureTable;
-  /** All of them, archived ones included. */
+  /** All of them, withdrawn ones included. */
   values: ListValueDetail[];
 }
 
@@ -60,29 +77,44 @@ interface ListProps {
 const usersOf = ({ links }: Scope, table: StructureTable) =>
   links.filter(({ from, to }) => to === table.key && from !== table.key);
 
-/** « 12 adresses », by id of value. */
+/** « 12 comptes et 3 contacts », and how many they are. */
+interface Records {
+  text: string;
+  count: number;
+}
+
+/** The records that have a value: by itself, or with what it contains. `null` until known. */
 function useUses(table: StructureTable) {
   const { scope } = useObject();
-  const { data } = useValueUses(table.values!.path);
-  // Those of the tenant tell even the archived fields.
-  const users = isOwn(table)
-    ? listUsers(scope, table.key).map((user) => user.table)
-    : usersOf(scope, table).map(({ from }) => tableOf(scope, from));
-  return ({ id }: ListValueDetail) => {
-    if (!data) return "";
-    const count = data[id] ?? 0;
-    if (count === 0) return t.objects.unused;
-    // The records of several tables have no name in common.
-    return users.length === 1 && users[0] ? countOf(count, users[0]) : String(count);
+  const { data, error } = useValueUses(table.values!.path);
+  const { tables } = scope.structure;
+  const records = (value: ListValueDetail, of: "count" | "with_parts"): Records | null => {
+    if (!data) return null;
+    // It can only be there for what it contains.
+    const uses = (data[value.id] ?? []).filter((use) => use[of] > 0);
+    const texts = uses.map((use) => {
+      const found = tables.find(({ key }) => key === use.table);
+      return found ? countOf(use[of], found) : t.records.items(use[of]);
+    });
+    return { text: list(texts), count: uses.reduce((sum, use) => sum + use[of], 0) };
+  };
+  return {
+    records,
+    error,
+    /** At the end of a line. */
+    detail: (value: ListValueDetail) => {
+      const found = records(value, "count");
+      return found && (found.text || t.objects.unused);
+    },
   };
 }
 
-/** The values of a list, then those put aside. */
+/** The values of a list, then those withdrawn. */
 function useValueGroups({ table, values }: ListProps): Group[] {
   const { arrival, open } = useObject();
-  const usesOf = useUses(table);
+  const { detail } = useUses(table);
   const active = activeBranch(values);
-  const archived = values.filter((value) => value.archived_at);
+  const withdrawn = withdrawnBranch(values);
   const onOpen = (value: string) => open({ kind: "value", table: table.key, value });
   return [
     {
@@ -92,7 +124,7 @@ function useValueGroups({ table, values }: ListProps): Group[] {
         items: active.map((value) => ({
           key: value.id,
           label: named(value.labels),
-          detail: usesOf(value),
+          detail: detail(value) ?? "",
           level: pathOf(values, value.id).length - 1,
           highlighted: value.id === arrival.added,
         })),
@@ -100,16 +132,16 @@ function useValueGroups({ table, values }: ListProps): Group[] {
         onOpen,
       },
     },
-    ...(archived.length > 0
+    ...(withdrawn.length > 0
       ? [
           {
-            key: "archived",
-            label: t.objects.archivedValues,
+            key: "withdrawn",
+            label: t.objects.withdrawnValues,
             rows: {
-              items: archived.map((value) => ({
+              items: withdrawn.map((value) => ({
                 key: value.id,
                 label: pathName(values, value.id),
-                detail: usesOf(value),
+                detail: detail(value) ?? "",
               })),
               empty: "",
               onOpen,
@@ -424,17 +456,18 @@ const orderOf = (values: string[], { parent }: Draft): ListValueOrder => ({
 /** A value that exists. */
 export function ValueGrid({ table, values, value }: ListProps & { value: ListValueDetail }) {
   const { tenant, api } = useTenant();
-  const { scope, arrival, open } = useObject();
+  const { arrival, open } = useObject();
   const lock = useListLock(table);
-  const usesOf = useUses(table);
+  const uses = useUses(table);
   const locked = Boolean(lock);
   const { path: list, tree } = table.values!;
-  const archived = value.archived_at !== null;
-  const frozen = locked || archived;
-  const children = childrenOf(values, value.id);
+  // The highest one that contains it and was withdrawn: it brings back what it contains.
+  const above = pathOf(values, value.id).find(({ id, archived_at }) => archived_at && id !== value.id);
+  const withdrawn = isWithdrawn(values, value.id);
+  const frozen = locked || withdrawn;
   const siblings = activeChildrenOf(values, value.parent_id);
   // What the CRM has a type for always needs one of them.
-  const last = !tree && !isOwn(table) && !archived && siblings.length === 1;
+  const last = !tree && !isOwn(table) && !withdrawn && siblings.length === 1;
 
   const saved: Draft = {
     labels: value.labels,
@@ -443,10 +476,9 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
   };
   const [typed, setTyped] = useState<Draft | null>(null);
   const [done, setDone] = useState(arrival.notice ?? null);
-  const [deleting, setDeleting] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   const draft = typed ?? saved;
   const leaving = useUnsavedChanges(typed !== null);
-  const goTo = useArrivals(leaving.leave);
   const url = `${list}/${value.id}`;
   const save = useValueChange(
     list,
@@ -465,23 +497,21 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
       setDone(t.objects.saved);
     },
   );
-  const setArchived = useValueChange(
+  const withdraw = useValueChange(
     list,
-    (to: "archive" | "restore") => api("POST", `${url}/${to}`),
+    () => api("POST", `${url}/archive`),
     () => {
       setTyped(null);
-      setDone(null);
+      setWithdrawing(false);
+      setDone(t.objects.valueWithdrawn(named(value.labels)));
     },
   );
-  const { object } = scope.main;
-  const remove = useValueChange(list, async () => {
-    await api("DELETE", url);
-    // Before the list is read again: this value is not there any more.
-    leaving.release();
-    goTo(pathTo(object, { kind: "table", table: table.key }), {
-      notice: t.objects.valueDeleted(named(value.labels)),
-    });
-  });
+  const putBack = useValueChange(
+    list,
+    () => api("POST", `${url}/restore`),
+    () => setDone(t.objects.valuePutBack(named(value.labels))),
+  );
+  const records = uses.records(value, "count");
 
   const properties: Property[] = [
     ...nameProperties(tenant, frozen, t.objects.renameHelp),
@@ -502,21 +532,18 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
     ...translations(tenant),
     { key: "usage", label: t.objects.usage },
   ];
-  const deleteButton = !value.used && children.length === 0 && (
-    <Button locked={locked} idle={last} onClick={() => setDeleting(true)}>
-      {t.common.delete}
-    </Button>
-  );
   return (
     <>
       <Grid
         subject={value.id}
-        kind={t.objects.valueOf(ownName(table.names))}
-        title={named(value.labels)}
-        lock={lock}
-        warning={
-          archived ? (tree ? t.objects.branchArchived : t.objects.valueArchived) : undefined
+        kind={
+          withdrawn
+            ? t.objects.withdrawnValueOf(ownName(table.names))
+            : t.objects.valueOf(ownName(table.names))
         }
+        title={named(value.labels)}
+        {...(withdrawn && { about: whyWithdrawn(value, above) })}
+        lock={lock}
         done={done}
         groups={groups}
         properties={properties}
@@ -524,7 +551,10 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
           ...draftValues(draft),
           key: value.key,
           list: ownName(table.names),
-          uses: usesOf(value),
+          uses:
+            withdrawn && records && records.count > 0
+              ? t.objects.stillHave(records.text, records.count)
+              : uses.detail(value),
         }}
         onChange={(key, entered) => {
           setTyped(changed(draft, values, key, entered, value.id));
@@ -534,21 +564,25 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
         {...(!frozen && { onSubmit: () => !save.isPending && save.mutate(draft) })}
         footer={
           <>
-            <OtherError error={save.error ?? setArchived.error} properties={properties} />
+            <OtherError error={save.error ?? putBack.error} properties={properties} />
             {last && <p className="help">{t.objects.keepOne}</p>}
-            {archived ? (
-              <>
-                <Button
-                  writes
-                  primary
-                  locked={locked}
-                  busy={setArchived.isPending}
-                  onClick={() => setArchived.mutate("restore")}
-                >
-                  {t.common.restore}
-                </Button>
-                {deleteButton}
-              </>
+            {above ? (
+              <Button
+                primary
+                onClick={() => open({ kind: "value", table: table.key, value: above.id })}
+              >
+                {t.objects.open(named(above.labels))}
+              </Button>
+            ) : withdrawn ? (
+              <Button
+                writes
+                primary
+                locked={locked}
+                busy={putBack.isPending}
+                onClick={() => putBack.mutate(undefined)}
+              >
+                {t.objects.putBack}
+              </Button>
             ) : (
               <>
                 <Button
@@ -568,49 +602,99 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
                     {t.objects.addValueIn(named(value.labels))}
                   </Button>
                 )}
-                {deleteButton || (
-                  <Button
-                    writes
-                    locked={locked}
-                    idle={last}
-                    busy={setArchived.isPending}
-                    onClick={() => setArchived.mutate("archive")}
-                  >
-                    {t.common.archive}
-                  </Button>
-                )}
+                <Button writes locked={locked} idle={last} onClick={() => setWithdrawing(true)}>
+                  {t.objects.withdraw}
+                </Button>
               </>
             )}
           </>
         }
       />
-      {deleting && (
-        <Deletion
-          name={named(value.labels)}
-          what={t.objects.deleteValue}
-          error={remove.error}
-          busy={remove.isPending}
-          onConfirm={() => remove.mutate(undefined)}
-          {...(!archived && {
-            onArchive: () => {
-              setDeleting(false);
-              setArchived.mutate("archive");
-            },
-          })}
-          onClose={() => setDeleting(false)}
-        >
-          {t.objects.valueUnused}
-        </Deletion>
+      {withdrawing && (
+        <Withdrawal
+          {...{ table, values, value }}
+          error={withdraw.error}
+          busy={withdraw.isPending}
+          onConfirm={() => withdraw.mutate(undefined)}
+          onClose={() => setWithdrawing(false)}
+        />
       )}
       {leaving.dialog}
     </>
   );
 }
 
+/** « Retirée le 30 décembre par Claire Morvan. » `above`: the one it went with. */
+function whyWithdrawn(value: ListValueDetail, above: ListValueDetail | undefined): string {
+  const alone =
+    value.archived_at && t.objects.withdrawnOn(dayOf(value.archived_at), value.archived_by);
+  if (!above) return alone ?? "";
+  const name = named(above.labels);
+  // Withdrawn by itself before, it stays so when the other comes back.
+  const then = alone ? t.objects.comesBackAfter(name) : t.objects.comesBackWith(name);
+  return [alone, t.objects.inWithdrawn(name), then].filter(Boolean).join(" ");
+}
+
+/** How many names are told. */
+const TOLD = 5;
+
+/** Asks before a value is withdrawn, telling the records that have it. */
+function Withdrawal({
+  table,
+  values,
+  value,
+  error,
+  busy,
+  onConfirm,
+  onClose,
+}: ListProps & {
+  value: ListValueDetail;
+  error: unknown;
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const uses = useUses(table);
+  const name = named(value.labels);
+  const parts = activeBranch(values, value.id).map(({ labels }) => t.records.quoted(named(labels)));
+  const told = parts.length > TOLD ? parts.slice(0, TOLD - 1) : parts;
+  const others = parts.length - told.length;
+  const records = uses.records(value, parts.length > 0 ? "with_parts" : "count");
+  return (
+    <Dialog title={t.objects.withdrawing(name)} onClose={onClose}>
+      <p>
+        {t.objects.offeredNoMore}{" "}
+        {parts.length > 0 &&
+          t.objects.partsToo(list([...told, ...(others > 0 ? [t.objects.others(others)] : [])]))}
+      </p>
+      {records ? (
+        <p>
+          {records.count === 0
+            ? t.objects.onNoRecord
+            : parts.length > 0
+              ? t.objects.partsKeptOn(records.text)
+              : t.objects.keptOn(records.text, records.count)}
+        </p>
+      ) : (
+        !uses.error && <Loading />
+      )}
+      {parts.length > 0 && <p>{t.objects.partsBack(name)}</p>}
+      <ErrorNote error={error ?? uses.error} />
+      <div className="row">
+        <Button primary busy={busy} idle={!records} onClick={onConfirm}>
+          {t.objects.withdraw}
+        </Button>
+        <Button onClick={onClose}>{t.common.cancel}</Button>
+      </div>
+    </Dialog>
+  );
+}
+
 /** A value to add to a list. `parent`: the one that it is a part of. */
 export function NewValueGrid({ table, values, parent }: ListProps & { parent: string | null }) {
   const { tenant, api } = useTenant();
-  const { scope } = useObject();
+  const { scope, open } = useObject();
+  const uses = useUses(table);
   const lock = useListLock(table);
   const locked = Boolean(lock);
   const { path: list, tree } = table.values!;
@@ -649,6 +733,25 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
       });
     },
   );
+  const reason = add.error instanceof ApiError ? add.error.reason : null;
+  // The one that was withdrawn is put back rather than made twice.
+  const known =
+    reason?.reason === "value_exists" && values.find(({ id }) => id === reason.withdrawn);
+  const still = known && uses.records(known, "count");
+  const putBack = useValueChange(
+    list,
+    async (known: ListValueDetail) => {
+      await api("POST", `${list}/${known.id}/restore`);
+      return known;
+    },
+    (known) => {
+      leaving.release();
+      goTo(pathTo(object, { kind: "table", table: table.key }), {
+        notice: t.objects.valuePutBack(named(known.labels)),
+        added: known.id,
+      });
+    },
+  );
   const properties = [
     ...newNameProperties(tenant, locked),
     {
@@ -668,6 +771,15 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
         kind={ownName(table.names)}
         title={t.objects.newValue}
         lock={lock}
+        warning={
+          known &&
+          [
+            t.objects.valueWithdrawn(named(known.labels)),
+            still && still.count > 0 && `${t.objects.stillHave(still.text, still.count)}.`,
+          ]
+            .filter(Boolean)
+            .join(" ")
+        }
         groups={[{ key: "general", label: t.objects.general }, ...newTranslations(tenant)]}
         properties={properties}
         values={{ ...draftValues(draft), key }}
@@ -676,15 +788,36 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
           if (property === "key") setTypedKey(String(entered ?? "") || null);
           else setDraft(changed(draft, values, property, entered));
           setTouched(true);
+          if (add.error) add.reset();
         }}
         errors={errorsOf(add.error, properties)}
         onSubmit={() => !add.isPending && !locked && add.mutate(draft)}
         footer={
           <>
-            <OtherError error={add.error} properties={properties} />
-            <Button type="submit" primary locked={locked} busy={add.isPending}>
-              {t.common.add}
-            </Button>
+            <OtherError error={putBack.error ?? add.error} properties={properties} />
+            {!known ? (
+              <Button type="submit" primary locked={locked} busy={add.isPending}>
+                {t.common.add}
+              </Button>
+            ) : pathOf(values, known.id).some((one) => one.archived_at && one !== known) ? (
+              // It only comes back with the one that contains it.
+              <Button
+                primary
+                onClick={() => open({ kind: "value", table: table.key, value: known.id })}
+              >
+                {t.objects.open(named(known.labels))}
+              </Button>
+            ) : (
+              <Button
+                writes
+                primary
+                locked={locked}
+                busy={putBack.isPending}
+                onClick={() => putBack.mutate(known)}
+              >
+                {t.objects.putBackThis(named(known.labels))}
+              </Button>
+            )}
             <CancelButton
               to={
                 parent

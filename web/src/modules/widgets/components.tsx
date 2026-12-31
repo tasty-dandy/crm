@@ -14,7 +14,8 @@ import { elapsed, monthOf } from "../../ui/format.ts";
 import { Avatar } from "../../ui/tiles.tsx";
 import { type DrawingProps, Nothing } from "./drawing.tsx";
 import { Rail } from "./Rail.tsx";
-import { useValueText } from "./values.ts";
+import { ToChange } from "../schemas/Withdrawn.tsx";
+import { useValueText, useWithdrawnValue } from "./values.ts";
 
 type Rows = Extract<WidgetData, { type: "rows" }>;
 
@@ -78,6 +79,7 @@ function Figure({ columns, rows }: RowsProps) {
 
 function Details({ columns, rows }: RowsProps) {
   const text = useValueText();
+  const withdrawn = useWithdrawnValue();
   const values = rows[0]?.values;
   if (!values) return <Nothing />;
   return (
@@ -89,6 +91,7 @@ function Details({ columns, rows }: RowsProps) {
             {text(column, values[index]) || (
               <span className="plain muted">{t.common.notFilled}</span>
             )}
+            {withdrawn(column, values[index]) && <ToChange />}
           </dd>
         </div>
       ))}

@@ -97,10 +97,13 @@ test("a field, its new list and its values", async ({ page, company }) => {
   await grid.getByRole("button", { name: "Enregistrer" }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
   await expect(grid.getByRole("button", { name: "Supprimer" })).toHaveCount(0);
-  await grid.getByRole("button", { name: "Archiver" }).click();
-  await expect(grid.getByText("Valeur archivée")).toBeVisible();
+  await grid.getByRole("button", { name: "Retirer" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Retirer" }).click();
+  await expect(grid.getByText("« Salon professionnel » est retirée.")).toBeVisible();
   await page.goto(`/${company.slug}/comptes/${id}`);
-  await expect(page.locator("dd", { hasText: "Salon professionnel, Site web" })).toBeVisible();
+  await expect(
+    page.locator("dd", { hasText: "Salon professionnel À changer, Site web" }),
+  ).toBeVisible();
 
   // A single answer is refused while a record has several.
   await page.goto(`/${company.slug}/objets`);
@@ -116,7 +119,7 @@ test("a field, its new list and its values", async ({ page, company }) => {
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
   expect((await saved()).extended).toEqual({ contact_source: "web" });
   await page.goto(`/${company.slug}/comptes/${id}/modifier`);
-  // The archived one is not offered any more.
+  // The withdrawn one is not offered any more.
   await expect(page.getByLabel(/^Origine du contact/).getByRole("option")).toHaveCount(3);
   await page.getByLabel(/^Origine du contact/).selectOption("Appel");
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
