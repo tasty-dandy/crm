@@ -13,6 +13,7 @@ import {
   ErrorNote,
   LoadFailure,
   Loading,
+  SaveButton,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
@@ -256,9 +257,7 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
         <output className="banner good">{t.core.settingsSaved}</output>
       )}
       <div className="row">
-        <Button type="submit" primary busy={save.isPending} idle={!changed}>
-          {t.common.save}
-        </Button>
+        <SaveButton changed={changed} busy={save.isPending} />
         <Button
           idle={!changed}
           onClick={() => {

@@ -23,6 +23,7 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
@@ -461,9 +462,13 @@ function Editing({
               ) : (
                 <>
                   <Others texts={others} />
-                  <Button type="submit" primary busy={save.isPending}>
-                    {service ? t.common.save : t.services.submit}
-                  </Button>
+                  {service ? (
+                    <SaveButton changed={changed || Boolean(accessKey)} busy={save.isPending} />
+                  ) : (
+                    <Button type="submit" primary busy={save.isPending}>
+                      {t.services.submit}
+                    </Button>
+                  )}
                   {service ? (
                     <Button onClick={() => setQuestion({ type: "delete" })}>
                       {t.common.delete}

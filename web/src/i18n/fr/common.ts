@@ -12,6 +12,8 @@ export default {
   member: "Membre",
 
   save: "Enregistrer",
+  /** On the button itself, while there is nothing to save. */
+  isSaved: "Enregistré",
   cancel: "Annuler",
   close: "Fermer",
   edit: "Modifier",

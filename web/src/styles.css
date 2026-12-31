@@ -326,6 +326,13 @@ ul.steps {
   color: #4a5369;
   cursor: not-allowed;
 }
+.button.saved,
+.button.saved:hover {
+  border-color: transparent;
+  background: #ddf3e5;
+  color: #145c32;
+  cursor: default;
+}
 .button[aria-busy] {
   cursor: progress;
 }

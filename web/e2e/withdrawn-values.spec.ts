@@ -56,7 +56,7 @@ test("a value is withdrawn, then put back", async ({ page, company }) => {
   );
   // Nothing is done until then.
   await button(dialog, "Annuler").click();
-  await expect(button(grid, "Enregistrer")).toBeVisible();
+  await expect(button(grid, "Enregistré")).toBeVisible();
   await button(grid, "Retirer").click();
   await button(dialog, "Retirer").click();
   await expect(grid.getByText("« Annuaire » est retirée.")).toBeVisible();
