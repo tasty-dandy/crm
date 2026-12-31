@@ -5,7 +5,10 @@ import type { TextPart } from "../../api/types/TextPart.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowAction } from "../../api/types/WorkflowAction.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
+import type { WorkflowBound } from "../../api/types/WorkflowBound.ts";
 import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
+import type { WorkflowQuantity } from "../../api/types/WorkflowQuantity.ts";
+import type { WorkflowRecords } from "../../api/types/WorkflowRecords.ts";
 import { changeDraft, changeOf, type DraftChange } from "./change.ts";
 
 export interface DraftStart {
@@ -18,9 +21,26 @@ export interface DraftStart {
   guard: string | null;
 }
 
+/** What a way waits for, among the records of the workflow. */
+export interface DraftRecords {
+  object: string;
+  /** Key of a guard, without which all of them count. */
+  filter: string | null;
+  /** `null`: only the total matters. */
+  quantity: WorkflowQuantity | null;
+  least: number | null;
+  /** Key of the guard that they meet. */
+  guard: string | null;
+  /** What is added up. Empty without any total. */
+  field: string;
+  is: WorkflowBound;
+  value: number | null;
+}
+
 export interface DraftWay {
   id: number;
-  by: "button" | "event";
+  /** `records`: by itself, once they are ready. */
+  by: "button" | "event" | "records";
   button: Labels;
   confirm: boolean;
   question: TextPart[];
@@ -29,6 +49,7 @@ export interface DraftWay {
   event: string;
   change: DraftChange | null;
   guard: string | null;
+  records: DraftRecords | null;
   otherwise: Labels;
   /** `id` of a step. `null` until it is chosen. */
   to: number | null;
@@ -87,6 +108,17 @@ export const newStep = (steps: DraftStep[]): DraftStep => ({
   actions: { enter: [], exit: [] },
 });
 
+export const newRecords = (object: string): DraftRecords => ({
+  object,
+  filter: null,
+  quantity: "all",
+  least: null,
+  guard: null,
+  field: "",
+  is: "at_least",
+  value: null,
+});
+
 export const newWay = (ways: DraftWay[], more: Partial<DraftWay> = {}): DraftWay => ({
   id: nextId(ways),
   by: "event",
@@ -97,6 +129,7 @@ export const newWay = (ways: DraftWay[], more: Partial<DraftWay> = {}): DraftWay
   event: "",
   change: null,
   guard: null,
+  records: null,
   otherwise: {},
   to: null,
   ...more,
@@ -130,6 +163,29 @@ const sentActions = (actions: DraftAction[]): WorkflowAction[] =>
     values,
   }));
 
+const recordsDraft = ({ object, filter, count, total }: WorkflowRecords): DraftRecords => ({
+  object,
+  filter,
+  quantity: count?.quantity ?? null,
+  least: count?.least ?? null,
+  guard: count?.guard ?? null,
+  field: total?.field ?? "",
+  is: total?.is ?? "at_least",
+  value: total?.value ?? null,
+});
+
+function recordsOf(records: DraftRecords): WorkflowRecords {
+  const { object, filter, quantity, least, guard, field, is, value } = records;
+  const many = quantity === "at_least" && least !== null && Number.isInteger(least) && least > 0;
+  return {
+    object,
+    filter,
+    count: quantity && { quantity, least: many ? least : null, guard: guard ?? "" },
+    // The server asks for one of them.
+    total: field || quantity === null ? { field, is, value } : null,
+  };
+}
+
 export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "definition">): WorkflowDraft {
   const { multiple, starts, steps } = definition;
   return {
@@ -147,9 +203,9 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
       saved: true,
       labels,
       fields,
-      ways: transitions.map(({ event, change, button, guard, otherwise, to }, id) => ({
+      ways: transitions.map(({ event, change, button, guard, records, otherwise, to }, id) => ({
         id,
-        by: button ? "button" : "event",
+        by: button ? "button" : event ? "event" : "records",
         button: button?.labels ?? {},
         confirm: button?.confirm ?? false,
         question: button?.question ?? [],
@@ -157,6 +213,7 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
         event: event ?? "",
         change: change ? changeDraft(change) : null,
         guard,
+        records: records ? recordsDraft(records) : null,
         otherwise: otherwise ?? {},
         to: steps.findIndex((step) => step.key === to),
       })),
@@ -164,6 +221,10 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
     })),
   };
 }
+
+/** The records already tell what is missing: nothing has to be added. */
+const hasText = (otherwise: Labels, records: DraftRecords | null) =>
+  records !== null && Object.values(otherwise).some((text) => text?.trim());
 
 /** What the server knows. It tells what is missing. */
 const buttonOf = ({
@@ -192,12 +253,13 @@ export function definitionOf({ multiple, starts, steps }: WorkflowDraft): Workfl
       fields,
       actions: sentActions(actions.enter),
       ...(actions.exit.length > 0 && { exit_actions: sentActions(actions.exit) }),
-      transitions: ways.map(({ by, event, change, guard, otherwise, to, ...way }) => ({
+      transitions: ways.map(({ by, event, change, guard, records, otherwise, to, ...way }) => ({
         event: by === "event" && event ? event : null,
         ...(by === "event" && change && { change: changeOf(change) }),
         button: by === "button" ? buttonOf(way) : null,
         guard,
-        otherwise: guard === null ? null : otherwise,
+        ...(records && { records: recordsOf(records) }),
+        otherwise: guard === null && !hasText(otherwise, records) ? null : otherwise,
         to: steps.find(({ id }) => id === to)?.key ?? "",
       })),
     })),

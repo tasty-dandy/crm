@@ -515,6 +515,7 @@ export const reasons: ReasonTexts = {
   step_changed: "La scheda ha cambiato fase nel frattempo. Ecco a che punto è.",
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "La condizione di questo passaggio non è soddisfatta.",
+  record_not_counted: "Questo workflow non attende nessuna scheda di questo oggetto.",
   followed_archived: "Questa scheda è archiviata: non avanza più. La ripristini prima.",
   action_key_taken: ({ key }) => `La chiave «${key}» è già quella di un'altra azione.`,
   action_not_undoable: "Questo servizio esce dal CRM: nulla potrebbe annullarlo se un'altra azione non riuscisse.",

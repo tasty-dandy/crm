@@ -1,5 +1,5 @@
 /** The steps that records go through. */
-import { enumeration, plural } from "../words.ts";
+import { enumeration, number, plural } from "../words.ts";
 
 export default {
   title: "Workflows",
@@ -58,6 +58,73 @@ export default {
   condition: "Si (facultatif)",
   noCondition: "Toujours",
   ifMet: (what: string, guard: string) => `${what}, si « ${guard} »`,
+  /** What a way waits for, among the records of the workflow. */
+  records: {
+    title: "Fiches du workflow à attendre",
+    help: "Celles que ses actions ont créées, et celles ajoutées à la main depuis la fiche suivie. Une fiche archivée ne compte plus.",
+    nothing: "Aucune : ne rien attendre",
+    whenReady: "Tout seul, dès que les fiches attendues sont prêtes",
+    /** `what`: what is expected of them. */
+    ready: (what: string) => `Dès que les fiches sont prêtes (${what})`,
+    waiting: (way: string, what: string) => `${way}, une fois les fiches prêtes (${what})`,
+    filter: "Lesquelles compter",
+    noFilter: "Toutes, sans filtre",
+    quantity: "Combien",
+    quantities: {
+      all: "Toutes",
+      at_least: "Au moins…",
+      none: "Aucune",
+      any: "Peu importe : seul le total compte",
+    },
+    allHelp: "Sans aucune fiche, la condition n'est pas remplie.",
+    least: "Nombre de fiches",
+    guard: "Remplissent",
+    chooseGuard: "Choisir un guard",
+    guardHelp: (object: string) => `Un guard sur l'objet « ${object} » : le workflow l'applique à chacune de ses fiches, puis compte.`,
+    total: "Total du champ (facultatif)",
+    noTotal: "Pas de total",
+    totalHelp: "La somme de ce champ sur ces fiches. Un champ vide n'ajoute rien.",
+    is: "Ce total est",
+    bounds: {
+      at_least: "au moins",
+      above: "plus que",
+      equal: "égal à",
+      below: "moins que",
+      at_most: "au plus",
+    },
+    value: "Valeur à comparer",
+    /** In the diagram: « Ticket : toutes « Est clôturé » ». */
+    of: (object: string, parts: string[]) => `${object} : ${parts.join(", ")}`,
+    counts: {
+      all: (guard: string) => `toutes « ${guard} »`,
+      none: (guard: string) => `aucune « ${guard} »`,
+      at_least: (guard: string, least: string) => `au moins ${least} « ${guard} »`,
+    },
+    totalIs: (field: string, is: string, value: string) => `total de « ${field} » ${is} ${value}`,
+
+    /** On the page of a record. */
+    ofWorkflow: (names: string) => `${names} de ce workflow`,
+    met: (guard: string) => `✓ ${guard}`,
+    notYet: "Pas encore",
+    progress: (met: number, all: number, guard: string) =>
+      `${number(met)} sur ${number(all)} ${met > 1 ? "remplissent" : "remplit"} « ${guard} ».`,
+    expected: {
+      all: "Il les faut toutes.",
+      none: "Il n'en faut aucune.",
+      at_least: (least: number) => `Il en faut au moins ${number(least)}.`,
+    },
+    /** All of them are needed, and there are none. */
+    noneYet: (guard: string) => `Aucune fiche pour l'instant. Il en faut au moins une, et toutes doivent remplir « ${guard} ».`,
+    noRecord: "Aucune fiche pour l'instant.",
+    sum: (field: string, sum: string, is: string, value: string) => `Total de « ${field} » : ${sum}. Il doit être ${is} ${value}.`,
+    sumHidden: (field: string, is: string, value: string) =>
+      `Le total de « ${field} » doit être ${is} ${value}. Il n'est pas affiché : vous ne voyez pas toutes ces fiches.`,
+    hidden: (count: number) => `${plural(count, "fiche", "fiches")} que vous ne voyez pas.`,
+    others: (count: number) => `Et ${plural(count, "autre fiche", "autres fiches")}.`,
+    add: (object: string) => `Ajouter une fiche « ${object} »`,
+    adding: "Une fois créée, cette fiche comptera parmi celles du workflow, et vous y reviendrez.",
+    madeNotAdded: "La fiche est créée, mais elle n'est pas encore dans le workflow. Validez de nouveau : elle ne sera pas créée deux fois.",
+  },
   multiple: "Peut être créé plusieurs fois sur une même fiche",
   multipleHelp: "Sinon, il ne redémarre qu'une fois fini.",
 
@@ -240,5 +307,7 @@ export default {
     already: (step: string) => `Il est déjà en cours, à l'étape « ${step} ».`,
     event: (event: string) => `Évènement : ${event}`,
     button: (button: string) => `Bouton « ${button} »`,
+    records: (object: string) => `Fiches du workflow prêtes : ${object}`,
+    added: (workflow: string) => `a ajouté une fiche au workflow « ${workflow} »`,
   },
 };

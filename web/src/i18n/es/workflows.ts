@@ -1,6 +1,6 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
-import { enumeration, plural } from "../words.ts";
+import { enumeration, number, plural } from "../words.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflows",
@@ -56,6 +56,68 @@ const workflows: Texts["workflows"] = {
   condition: "Si (opcional)",
   noCondition: "Siempre",
   ifMet: (what, guard) => `${what}, si «${guard}»`,
+  records: {
+    title: "Fichas del workflow que esperar",
+    help: "Las que crearon sus acciones y las añadidas a mano desde la ficha seguida. Una ficha archivada ya no cuenta.",
+    nothing: "Ninguna: no esperar nada",
+    whenReady: "Solo, en cuanto las fichas esperadas estén listas",
+    ready: (what) => `En cuanto las fichas estén listas (${what})`,
+    waiting: (way, what) => `${way}, una vez listas las fichas (${what})`,
+    filter: "Cuáles contar",
+    noFilter: "Todas, sin filtro",
+    quantity: "Cuántas",
+    quantities: {
+      all: "Todas",
+      at_least: "Al menos…",
+      none: "Ninguna",
+      any: "Da igual: solo cuenta el total",
+    },
+    allHelp: "Sin ninguna ficha, la condición no se cumple.",
+    least: "Número de fichas",
+    guard: "Cumplen",
+    chooseGuard: "Elegir un guard",
+    guardHelp: (object) => `Un guard sobre el objeto «${object}»: el workflow lo aplica a cada una de sus fichas y luego cuenta.`,
+    total: "Total del campo (opcional)",
+    noTotal: "Sin total",
+    totalHelp: "La suma de este campo en estas fichas. Un campo vacío no añade nada.",
+    is: "Este total es",
+    bounds: {
+      at_least: "al menos",
+      above: "más de",
+      equal: "igual a",
+      below: "menos de",
+      at_most: "como máximo",
+    },
+    value: "Valor con el que comparar",
+    of: (object, parts) => `${object}: ${parts.join(", ")}`,
+    counts: {
+      all: (guard) => `todas «${guard}»`,
+      none: (guard) => `ninguna «${guard}»`,
+      at_least: (guard, least) => `al menos ${least} «${guard}»`,
+    },
+    totalIs: (field, is, value) => `total de «${field}» ${is} ${value}`,
+
+    ofWorkflow: (names) => `${names} de este workflow`,
+    met: (guard) => `✓ ${guard}`,
+    notYet: "Todavía no",
+    progress: (met, all, guard) =>
+      `${number(met)} de ${number(all)} ${met === 1 ? "cumple" : "cumplen"} «${guard}».`,
+    expected: {
+      all: "Hacen falta todas.",
+      none: "No debe haber ninguna.",
+      at_least: (least) => `Hacen falta al menos ${number(least)}.`,
+    },
+    noneYet: (guard) => `Ninguna ficha por ahora. Hace falta al menos una, y todas deben cumplir «${guard}».`,
+    noRecord: "Ninguna ficha por ahora.",
+    sum: (field, sum, is, value) => `Total de «${field}»: ${sum}. Debe ser ${is} ${value}.`,
+    sumHidden: (field, is, value) =>
+      `El total de «${field}» debe ser ${is} ${value}. No se muestra: usted no ve todas estas fichas.`,
+    hidden: (count) => `${plural(count, "ficha", "fichas")} que usted no ve.`,
+    others: (count) => `Y ${plural(count, "otra ficha", "otras fichas")}.`,
+    add: (object) => `Añadir una ficha «${object}»`,
+    adding: "Una vez creada, esta ficha contará entre las del workflow y usted volverá allí.",
+    madeNotAdded: "La ficha está creada, pero todavía no está en el workflow. Valide de nuevo: no se creará dos veces.",
+  },
   multiple: "Se puede crear varias veces en una misma ficha",
   multipleHelp: "Si no, solo vuelve a empezar una vez terminado.",
 
@@ -231,6 +293,8 @@ const workflows: Texts["workflows"] = {
     already: (step) => `Ya está en curso, en la etapa «${step}».`,
     event: (event) => `Evento: ${event}`,
     button: (button) => `Botón «${button}»`,
+    records: (object) => `Fichas del workflow listas: ${object}`,
+    added: (workflow) => `ha añadido una ficha al workflow «${workflow}»`,
   },
 };
 

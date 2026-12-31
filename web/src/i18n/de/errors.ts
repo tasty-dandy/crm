@@ -521,6 +521,7 @@ export const reasons: ReasonTexts = {
   step_changed: "Der Eintrag hat inzwischen den Schritt gewechselt. Hier sehen Sie, wo er steht.",
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Die Bedingung für diesen Übergang ist nicht erfüllt.",
+  record_not_counted: "Dieser Workflow wartet auf keinen Eintrag dieses Objekts.",
   followed_archived: "Dieser Eintrag ist archiviert: Er geht nicht mehr weiter. Stellen Sie ihn zuerst wieder her.",
   action_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einer anderen Aktion.`,
   action_not_undoable: "Dieser Dienst verlässt das CRM: Nichts könnte ihn rückgängig machen, wenn eine andere Aktion fehlschlägt.",

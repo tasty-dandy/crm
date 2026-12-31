@@ -258,8 +258,9 @@ fn is_empty(fill: &Fill) -> bool {
     }
 }
 
-/// Either an event or a button.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Either an event or a button. With neither, the record advances by itself, as soon as
+/// the records of the workflow are as expected.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "WorkflowTransition")]
 pub struct Transition {
@@ -274,6 +275,11 @@ pub struct Transition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub change: Option<Change>,
+    /// What the records of the workflow must be. Not kept when there is none: the
+    /// versions made before it existed stay the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub records: Option<Records>,
     /// What people read as long as it does not.
     #[serde(default)]
     pub otherwise: Option<Labels>,
@@ -298,6 +304,102 @@ pub struct Button {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<Uuid>>")]
     pub roles: Vec<Uuid>,
+}
+
+/// What is expected of the records that a workflow made for the one that follows it, or
+/// that people added there. Those that are archived do not count. How many there are, or
+/// what they add up to: at least one of them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WorkflowRecords")]
+pub struct Records {
+    /// Their type.
+    pub object: String,
+    /// Key of the guard that tells which ones count. All of them without any.
+    #[serde(default)]
+    pub filter: Option<String>,
+    #[serde(default)]
+    pub count: Option<Count>,
+    #[serde(default)]
+    pub total: Option<Total>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WorkflowCount")]
+pub struct Count {
+    pub quantity: Quantity,
+    /// Only with [`Quantity::AtLeast`].
+    #[serde(default)]
+    pub least: Option<u32>,
+    /// Key of the guard that they meet.
+    pub guard: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "WorkflowQuantity")]
+pub enum Quantity {
+    /// There is at least one.
+    All,
+    None,
+    AtLeast,
+}
+
+/// The sum of a field. A record where it is empty adds nothing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WorkflowTotal")]
+pub struct Total {
+    /// Key of an information of these records, as in the guards.
+    pub field: String,
+    pub is: Bound,
+    /// Never empty once it is saved.
+    pub value: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "WorkflowBound")]
+pub enum Bound {
+    AtLeast,
+    Above,
+    Equal,
+    Below,
+    AtMost,
+}
+
+impl Bound {
+    pub fn sql(self) -> &'static str {
+        match self {
+            Self::AtLeast => ">=",
+            Self::Above => ">",
+            Self::Equal => "=",
+            Self::Below => "<",
+            Self::AtMost => "<=",
+        }
+    }
+}
+
+impl Count {
+    /// Whether this is so for `met` records among `all`.
+    pub fn is_met(&self, met: i64, all: i64) -> bool {
+        match self.quantity {
+            Quantity::All => all > 0 && met == all,
+            Quantity::None => met == 0,
+            Quantity::AtLeast => met >= self.least.unwrap_or(1).into(),
+        }
+    }
+}
+
+/// A guard that a workflow relies on.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Relied<'a> {
+    /// Where it is.
+    pub path: String,
+    /// Type of the records that it is about. None for those that follow the workflow.
+    pub object: Option<&'a str>,
+    pub key: &'a str,
 }
 
 impl Definition {
@@ -393,8 +495,8 @@ impl Definition {
         self.steps.iter().find(|step| step.key == key)
     }
 
-    /// Every guard, with where it is.
-    pub fn guards(&self) -> impl Iterator<Item = (String, &str)> {
+    /// Every guard.
+    pub fn guards(&self) -> impl Iterator<Item = Relied<'_>> {
         let starts = self.starts.iter().enumerate();
         let starts = starts.filter_map(|(place, start)| {
             Some((format!("starts[{place}].guard"), start.guard.as_deref()?))
@@ -407,7 +509,32 @@ impl Definition {
             let all = own.into_iter().chain(action.guards());
             all.map(move |(place, key)| (format!("{path}.{place}"), key))
         });
-        starts.chain(transitions).chain(actions)
+        let own = starts.chain(transitions).chain(actions);
+        let own = own.map(|(path, key)| Relied {
+            path,
+            object: None,
+            key,
+        });
+        own.chain(self.records().flat_map(|(path, records)| {
+            let filter = records.filter.as_deref().map(|key| ("filter", key));
+            let count = records.count.as_ref();
+            let count = count.map(|count| ("count.guard", count.guard.as_str()));
+            filter
+                .into_iter()
+                .chain(count)
+                .map(move |(place, key)| Relied {
+                    path: format!("{path}.{place}"),
+                    object: Some(&records.object),
+                    key,
+                })
+        }))
+    }
+
+    /// What is expected of the records of the workflow, each with where it is.
+    pub fn records(&self) -> impl Iterator<Item = (String, &Records)> {
+        self.transitions().filter_map(|(path, transition)| {
+            Some((format!("{path}.records"), transition.records.as_ref()?))
+        })
     }
 
     /// Every action, with where it is.
@@ -560,13 +687,51 @@ impl Change {
     }
 }
 
+impl Records {
+    fn validate(&mut self, path: &str) -> Result<()> {
+        let required = |place: &str| Error::invalid(Common::Required).on(format!("{path}.{place}"));
+        if self.object.is_empty() {
+            return Err(required("object"));
+        }
+        self.filter = self.filter.take().filter(|key| !key.is_empty());
+        if self.count.is_none() && self.total.is_none() {
+            return Err(required("count.quantity"));
+        }
+        if let Some(count) = &mut self.count {
+            if count.quantity != Quantity::AtLeast {
+                count.least = None;
+            } else if !count.least.is_some_and(|least| least > 0) {
+                return Err(required("count.least"));
+            }
+            if count.guard.is_empty() {
+                return Err(required("count.guard"));
+            }
+        }
+        if let Some(total) = &self.total {
+            if total.field.is_empty() {
+                return Err(required("total.field"));
+            }
+            if total.value.is_none() {
+                return Err(required("total.value"));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Transition {
+    /// Nobody does anything: the record advances once those of the workflow are ready.
+    pub fn is_automatic(&self) -> bool {
+        self.event.is_none() && self.button.is_none()
+    }
+
     fn validate(&mut self, path: &str, reference: Language) -> Result<()> {
         if self.event.as_deref() == Some("") {
             self.event = None;
         }
         match (&self.event, &mut self.button) {
             (Some(_), None) => {}
+            (None, None) if self.records.is_some() => {}
             (None, Some(button)) => {
                 let labels = std::mem::take(&mut button.labels);
                 let path = format!("{path}.button");
@@ -583,20 +748,24 @@ impl Transition {
             }
         }
         match &mut self.change {
-            Some(_) if self.button.is_some() => self.change = None,
+            Some(_) if self.event.is_none() => self.change = None,
             Some(change) => change.validate(&format!("{path}.change"))?,
             None => {}
         }
-        if self.guard.is_none() {
+        if let Some(records) = &mut self.records {
+            records.validate(&format!("{path}.records"))?;
+        }
+        if self.guard.is_none() && self.records.is_none() {
             self.otherwise = None;
             return Ok(());
         }
-        // People wonder why a button does nothing. Nobody waits for an event.
+        // People wonder why a button does nothing. Nobody waits for an event, and the
+        // records that are missing are told anyway.
         let otherwise = self.otherwise.take();
         let typed = otherwise
             .as_ref()
             .is_some_and(|one| one.iter().any(|(_, text)| !text.trim().is_empty()));
-        if self.button.is_some() || typed {
+        if self.button.is_some() && self.guard.is_some() || typed {
             let labels = otherwise.unwrap_or_default();
             self.otherwise = Some(labels.validated(&format!("{path}.otherwise"), reference)?);
         }
@@ -715,6 +884,105 @@ mod tests {
             "steps[0].transitions[0].otherwise.fr",
             "required",
         );
+    }
+
+    fn with_records(records: Value) -> impl Fn(&mut Value) {
+        move |w| w["steps"][1]["transitions"][0] = json!({ "records": records, "to": "closed" })
+    }
+
+    fn count(quantity: &str, least: Value) -> Value {
+        json!({ "object": "contact",
+                "count": { "quantity": quantity, "least": least, "guard": "done" } })
+    }
+
+    #[test]
+    fn a_condition_on_the_records_is_enough_to_advance() {
+        let mut definition = workflow();
+        with_records(count("all", 3.into()))(&mut definition);
+        let transition = &mut definition["steps"][1]["transitions"][0];
+        transition["records"]["filter"] = "".into();
+        transition["change"] = json!({ "field": "status" });
+        let definition = validated(definition).unwrap();
+        let transition = &definition.steps[1].transitions[0];
+        assert!(transition.is_automatic());
+        assert_eq!(transition.change, None);
+        let records = transition.records.as_ref().unwrap();
+        assert_eq!(records.filter, None);
+        // It says nothing for all of them.
+        assert_eq!(records.count.as_ref().unwrap().least, None);
+        let place = "steps[1].transitions[0].records.count.guard".to_owned();
+        let expected = Relied {
+            path: place,
+            object: Some("contact"),
+            key: "done",
+        };
+        assert_eq!(definition.guards().collect::<Vec<_>>(), [expected]);
+        assert_eq!(definition.records().count(), 1);
+
+        // Versions made before there was any are still the same.
+        let without = serde_json::to_value(validated(workflow()).unwrap()).unwrap();
+        assert_eq!(
+            without["steps"][1]["transitions"][0].get("records"),
+            None,
+            "{without}"
+        );
+    }
+
+    #[test]
+    fn a_condition_on_the_records_tells_what_it_lacks() {
+        let nothing = json!({ "object": "contact" });
+        let mut unnamed = count("all", Value::Null);
+        unnamed["object"] = "".into();
+        let mut unmet = count("all", Value::Null);
+        unmet["count"]["guard"] = "".into();
+        let total =
+            json!({ "object": "contact", "total": { "field": "", "is": "above", "value": 0 } });
+        for (records, place) in [
+            (unnamed, "object"),
+            (nothing, "count.quantity"),
+            (count("at_least", Value::Null), "count.least"),
+            (count("at_least", 0.into()), "count.least"),
+            (unmet, "count.guard"),
+            (total, "total.field"),
+        ] {
+            let place = format!("steps[1].transitions[0].records.{place}");
+            assert_refused(with_records(records), &place, "required");
+        }
+    }
+
+    #[test]
+    fn a_button_that_waits_for_records_needs_no_sentence() {
+        let mut definition = workflow();
+        let way = &mut definition["steps"][0]["transitions"][0];
+        way["records"] = count("all", Value::Null);
+        let done = validated(definition.clone()).unwrap();
+        assert_eq!(done.steps[0].transitions[0].otherwise, None);
+        let way = &mut definition["steps"][0]["transitions"][0];
+        way["otherwise"] = json!({ "fr": " Il reste des tickets. " });
+        let done = validated(definition).unwrap();
+        let told = done.steps[0].transitions[0].otherwise.as_ref().unwrap();
+        assert_eq!(told.get(Language::Fr), Some("Il reste des tickets."));
+    }
+
+    #[test]
+    fn all_of_no_record_is_not_enough() {
+        let of = |quantity, least| Count {
+            quantity,
+            least,
+            guard: "done".to_owned(),
+        };
+        for (count, met, all, expected) in [
+            (of(Quantity::All, None), 0, 0, false),
+            (of(Quantity::All, None), 2, 3, false),
+            (of(Quantity::All, None), 3, 3, true),
+            (of(Quantity::None, None), 0, 0, true),
+            (of(Quantity::None, None), 0, 3, true),
+            (of(Quantity::None, None), 1, 3, false),
+            (of(Quantity::AtLeast, Some(2)), 1, 3, false),
+            (of(Quantity::AtLeast, Some(2)), 2, 3, true),
+        ] {
+            assert_eq!(count.is_met(met, all), expected, "{count:?} {met}/{all}");
+        }
     }
 
     #[test]

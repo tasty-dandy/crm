@@ -3,6 +3,7 @@
 #   conteneurs   passages interrompus, qui fausseraient le suivant (machine)
 #   cache        cache de construction de Docker, au-delà de 5 Go (machine)
 #   bases        bases créées par les tests (conteneur des tests)
+#   finies       celles des tests déjà réussis, pendant que d'autres tournent
 #   compilation  fichiers compilés, au-delà de 6 Go (conteneur des tests)
 # Jamais `docker volume prune -a` ni `docker system prune --volumes` : ils
 # effaceraient les données d'une application arrêtée.
@@ -18,11 +19,23 @@ case "${1:-}" in
     # Le plus récent est gardé. L'ancien nom de l'option, pour un Docker ancien.
     docker builder prune -f --max-used-space 5gb \
       || docker builder prune -f --keep-storage 5gb
+    # Ce qui reste, dans le journal du déploiement.
+    docker system df
     ;;
   bases)
     psql "$DATABASE_URL" -qAt -c "SELECT format('DROP DATABASE IF EXISTS %I WITH (FORCE);', datname)
         FROM pg_database JOIN pg_roles ON pg_roles.oid = datdba
         WHERE rolname = current_user AND datname <> current_database()" \
+      | psql "$DATABASE_URL" -q
+    ;;
+  finies)
+    # Un test réussi supprime sa base, mais pas celles de ses sociétés, dont le
+    # commentaire est « crm <base du test> <id> ». Sans base du test, plus
+    # personne ne s'en sert. Une base refusée part au tour suivant.
+    psql "$DATABASE_URL" -qAt -c "SELECT format('DROP DATABASE IF EXISTS %I WITH (FORCE);', datname)
+        FROM (SELECT datname, shobj_description(oid, 'pg_database') AS mark FROM pg_database) AS made
+        WHERE starts_with(mark, 'crm _sqlx_test_')
+          AND NOT EXISTS (SELECT FROM pg_database WHERE datname = split_part(mark, ' ', 2))" \
       | psql "$DATABASE_URL" -q
     ;;
   compilation)
@@ -32,7 +45,7 @@ case "${1:-}" in
     if [ "$size" -gt 6144 ]; then find /src/target -mindepth 1 -delete; fi
     ;;
   *)
-    echo "usage : clean.sh conteneurs|cache|bases|compilation" >&2
+    echo "usage : clean.sh conteneurs|cache|bases|finies|compilation" >&2
     exit 2
     ;;
 esac

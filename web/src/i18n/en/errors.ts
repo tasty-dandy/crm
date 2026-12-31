@@ -518,6 +518,7 @@ export const reasons: ReasonTexts = {
   step_changed: "The record has changed step in the meantime. This is where it is now.",
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "The condition to go on is not met.",
+  record_not_counted: "This workflow waits for no record of this object.",
   followed_archived: "This record is archived: it no longer moves forward. Restore it first.",
   action_key_taken: ({ key }) => `The key “${key}” is already that of another action.`,
   action_not_undoable: "This service goes outside the CRM: nothing could undo it if another action failed.",

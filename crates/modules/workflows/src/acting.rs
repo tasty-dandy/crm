@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, TimeDelta, Utc};
 use crm_guards::{Catalogue, Subject};
 use crm_kernel::culture::Labels;
+use crm_kernel::records::RecordType;
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, events};
 use crm_presets::{Composed, Fill, Part, Row, Since};
 use crm_services::{Field, Inputs, Offer};
@@ -18,6 +19,7 @@ use uuid::Uuid;
 
 use crate::Reason;
 use crate::composing::{self, Origin, Piece, StepFact, Writer};
+use crate::counting;
 use crate::engine::Move;
 use crate::following::ADVANCING;
 use crate::model::{Action, Definition, Moment, Step, copied};
@@ -34,7 +36,7 @@ pub struct Named {
     pub id: Uuid,
 }
 
-/// A record that the workflow added. Its name is not told: not everyone sees it.
+/// A record of the workflow. Its name is not told: not everyone sees it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, rename = "WorkflowRecord")]
 pub struct Made {
@@ -44,6 +46,17 @@ pub struct Made {
     pub labels: Labels,
     /// Name of its table in the schemas: where the screens read what it is called.
     pub target: Option<String>,
+}
+
+impl Made {
+    pub fn new(kind: &RecordType, id: Uuid) -> Self {
+        Self {
+            object: kind.object.name.to_owned(),
+            id,
+            labels: kind.object.names.into(),
+            target: (kind.object.properties.as_ref()).map(|one| one.target.to_owned()),
+        }
+    }
 }
 
 /// By key of the action: the last record that each one added.
@@ -113,12 +126,7 @@ impl Going<'_> {
             if let (Some(object), Some(id)) = (action.makes(), id) {
                 let record = self.catalogue.record(object).map_err(Error::conflict)?;
                 made.insert(action.key.clone(), id);
-                added.push(Made {
-                    object: object.to_owned(),
-                    id,
-                    labels: record.object.names.into(),
-                    target: (record.object.properties.as_ref()).map(|one| one.target.to_owned()),
-                });
+                added.push(Made::new(record, id));
             }
         }
         if added.is_empty() {
@@ -137,6 +145,7 @@ impl Going<'_> {
             .iter()
             .map(|one| (one.object.as_str(), one.id))
             .collect();
+        counting::attach(tx, self.instance, &about, self.at).await?;
         events::record_about(tx, RECORDS_MADE, self.instance, &about).await
     }
 

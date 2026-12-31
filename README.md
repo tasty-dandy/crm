@@ -628,6 +628,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | `GET /api/workflows/with_guard/{key}` | Les workflows dont des fiches en cours regardent ce guard |
 | `GET /api/workflows/records/{object}/{id}` | Ce que suit une fiche : ses étapes, et les boutons que la personne peut utiliser |
 | `POST /api/workflows/instances/{id}/press` | Cliquer sur un bouton : `transition`, avec `step` et `entered_at` tels qu'ils ont été montrés. Refusé (`step_changed`) si la fiche a avancé depuis |
+| `POST /api/workflows/instances/{id}/records` | Ajouter une fiche (`object`, `id`) à celles du workflow. Demande le droit de modifier la fiche suivie et de voir l'autre. Refusé (`record_not_counted`) si aucun passage n'attend de fiche de cet objet |
 | `GET /api/workflows/relations/{object}` | Les fiches reliées à celle qui suit un workflow, dont une action peut se servir |
 | `POST /api/workflows/failures/{id}/retry` | Réessayer ce qu'un évènement n'a pas pu faire. Demande le droit de modifier la fiche |
 | `POST /api/workflows/compose/{object}/{id}` | Essayer un texte sur une fiche : `fill`, `step` (nom de l'étape), `into` (le champ à remplir). Ne change rien. Répond avec les droits de la personne : ce qu'elle ne peut pas lire est signalé (`hidden`), jamais montré |
@@ -639,6 +640,9 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 - **Le résultat** est écrit dans la langue de référence de l'entreprise, libellés et dates compris. S'il est trop long pour le champ, l'action échoue et le dit : rien n'est coupé.
 - **Tout ou rien** : si une action échoue, rien n'est enregistré et la fiche reste à son étape. Après un clic, la personne lit pourquoi. Après un évènement, l'échec est gardé sur la fiche, où on peut réessayer.
 - **Les actions ne dépendent pas des droits de la personne.** L'historique d'une fiche créée dit de quel workflow elle vient.
+- **Attendre des fiches.** Un passage peut attendre des fiches du workflow (`records`) : celles que ses actions ont créées et celles ajoutées depuis la fiche suivie. On règle leur objet, lesquelles compter (`filter`, un guard), combien doivent remplir un guard (`count` : `all`, `none` ou `at_least`) et le total d'un champ nombre (`total`). « Toutes » n'est pas rempli tant qu'il n'y en a aucune. Une fiche archivée ne compte plus.
+- **Sans évènement ni bouton**, un passage qui attend des fiches se fait tout seul dès qu'elles sont prêtes. Le workflow les regarde de nouveau quand l'une d'elles change, ou quand la fiche suivie change ; pas quand change une autre fiche que leur guard lit par un lien.
+- **Le compte est le même pour tout le monde.** Une fiche que la personne ne voit pas est comptée sans être nommée, et le total n'est alors pas montré.
 - **Un workflow qui se relance lui-même** est arrêté à la quatrième fois (`workflow_loop`), et le dit.
 
 `<objet>.updated`, dans un départ ou un passage, peut préciser ce qui a changé : `change` (`field`, puis `from` et `to`, facultatifs). « Statut passe de Prospect à Client » ne réagit qu'à ce passage ; sans `from`, « devient Client » ; sans `to`, « n'est plus Prospect » ; sans aucun des deux, tout changement du champ. Dans une liste à plusieurs valeurs, `from` est une valeur qui part et `to` une valeur qui arrive. Les liaisons et les groupes ne se précisent pas, et d'une personne on sait seulement qu'elle change. Un champ attendu ainsi ne se supprime pas (`setting_used`).

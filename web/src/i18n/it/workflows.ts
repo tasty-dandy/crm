@@ -1,6 +1,6 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
-import { enumeration, plural } from "../words.ts";
+import { enumeration, number, plural } from "../words.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflow",
@@ -56,6 +56,68 @@ const workflows: Texts["workflows"] = {
   condition: "Se (facoltativo)",
   noCondition: "Sempre",
   ifMet: (what, guard) => `${what}, se «${guard}»`,
+  records: {
+    title: "Schede del workflow da attendere",
+    help: "Quelle create dalle sue azioni e quelle aggiunte a mano dalla scheda seguita. Una scheda archiviata non conta più.",
+    nothing: "Nessuna: non attendere nulla",
+    whenReady: "Da solo, appena le schede attese sono pronte",
+    ready: (what) => `Appena le schede sono pronte (${what})`,
+    waiting: (way, what) => `${way}, una volta pronte le schede (${what})`,
+    filter: "Quali contare",
+    noFilter: "Tutte, senza filtro",
+    quantity: "Quante",
+    quantities: {
+      all: "Tutte",
+      at_least: "Almeno…",
+      none: "Nessuna",
+      any: "Non importa: conta solo il totale",
+    },
+    allHelp: "Senza alcuna scheda, la condizione non è soddisfatta.",
+    least: "Numero di schede",
+    guard: "Soddisfano",
+    chooseGuard: "Scegliere un guard",
+    guardHelp: (object) => `Un guard sull'oggetto «${object}»: il workflow lo applica a ciascuna delle sue schede, poi conta.`,
+    total: "Totale del campo (facoltativo)",
+    noTotal: "Nessun totale",
+    totalHelp: "La somma di questo campo su queste schede. Un campo vuoto non aggiunge nulla.",
+    is: "Questo totale è",
+    bounds: {
+      at_least: "almeno",
+      above: "più di",
+      equal: "uguale a",
+      below: "meno di",
+      at_most: "al massimo",
+    },
+    value: "Valore da confrontare",
+    of: (object, parts) => `${object}: ${parts.join(", ")}`,
+    counts: {
+      all: (guard) => `tutte «${guard}»`,
+      none: (guard) => `nessuna «${guard}»`,
+      at_least: (guard, least) => `almeno ${least} «${guard}»`,
+    },
+    totalIs: (field, is, value) => `totale di «${field}» ${is} ${value}`,
+
+    ofWorkflow: (names) => `${names} di questo workflow`,
+    met: (guard) => `✓ ${guard}`,
+    notYet: "Non ancora",
+    progress: (met, all, guard) =>
+      `${number(met)} su ${number(all)} ${met === 1 ? "soddisfa" : "soddisfano"} «${guard}».`,
+    expected: {
+      all: "Servono tutte.",
+      none: "Non deve essercene nessuna.",
+      at_least: (least) => `Ne servono almeno ${number(least)}.`,
+    },
+    noneYet: (guard) => `Nessuna scheda per ora. Ne serve almeno una, e tutte devono soddisfare «${guard}».`,
+    noRecord: "Nessuna scheda per ora.",
+    sum: (field, sum, is, value) => `Totale di «${field}»: ${sum}. Deve essere ${is} ${value}.`,
+    sumHidden: (field, is, value) =>
+      `Il totale di «${field}» deve essere ${is} ${value}. Non è mostrato: lei non vede tutte queste schede.`,
+    hidden: (count) => `${plural(count, "scheda", "schede")} che lei non vede.`,
+    others: (count) => `E ${plural(count, "altra scheda", "altre schede")}.`,
+    add: (object) => `Aggiungere una scheda «${object}»`,
+    adding: "Una volta creata, questa scheda conterà tra quelle del workflow e lei vi tornerà.",
+    madeNotAdded: "La scheda è creata, ma non è ancora nel workflow. Confermi di nuovo: non sarà creata due volte.",
+  },
   multiple: "Può essere creato più volte sulla stessa scheda",
   multipleHelp: "Altrimenti riparte solo una volta finito.",
 
@@ -231,6 +293,8 @@ const workflows: Texts["workflows"] = {
     already: (step) => `È già in corso, alla fase «${step}».`,
     event: (event) => `Evento: ${event}`,
     button: (button) => `Pulsante «${button}»`,
+    records: (object) => `Schede del workflow pronte: ${object}`,
+    added: (workflow) => `ha aggiunto una scheda al workflow «${workflow}»`,
   },
 };
 

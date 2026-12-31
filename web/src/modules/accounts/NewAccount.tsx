@@ -26,6 +26,8 @@ import { labelOf } from "../records/kind.ts";
 import { useOwnerOptions } from "../records/owner.tsx";
 import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
+import { AddingNote } from "../workflows/AddingNote.tsx";
+import { useAdding } from "../workflows/adding.ts";
 import { CountrySelect } from "./CountrySelect.tsx";
 import { ACCOUNTS, statusOptions } from "./kind.ts";
 import { useIndustries } from "./industries.ts";
@@ -84,9 +86,11 @@ function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: Availa
   const owners = useOwnerOptions(ACCOUNTS, user.id);
   const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(start.typed, form);
+  const adding = useAdding(ACCOUNTS.one);
   const create = useAccountChange(
-    (input: AccountInput) => api<ExtendedAccount>("POST", "/accounts", input),
-    (account) => unsaved.leave(path(`comptes/${account.id}`), { replace: true }),
+    (input: AccountInput) =>
+      adding.create(() => api<ExtendedAccount>("POST", "/accounts", input)),
+    (account) => unsaved.leave(adding.back ?? path(`comptes/${account.id}`), { replace: true }),
     unsaved.release,
   );
   useFocusOnRefusal(create.error, form);
@@ -114,6 +118,7 @@ function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: Availa
       }}
     >
       {locked && <RecordLockNote what={t.accounts.toCreate} />}
+      <AddingNote adding={adding} />
       {start.choice}
       <TextInput
         label={labels.name}
@@ -180,7 +185,7 @@ function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: Availa
         <Button type="submit" primary locked={locked} busy={create.isPending}>
           {t.accounts.create}
         </Button>
-        <LinkButton to={path("comptes")}>{t.common.cancel}</LinkButton>
+        <LinkButton to={adding.back ?? path("comptes")}>{t.common.cancel}</LinkButton>
       </div>
       {unsaved.dialog}
     </form>

@@ -1,6 +1,6 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
-import { enumeration, plural } from "../words.ts";
+import { enumeration, number, plural } from "../words.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflows",
@@ -56,6 +56,68 @@ const workflows: Texts["workflows"] = {
   condition: "If (optional)",
   noCondition: "Always",
   ifMet: (what, guard) => `${what}, if “${guard}”`,
+  records: {
+    title: "Records of the workflow to wait for",
+    help: "Those that its actions created, and those added by hand from the followed record. An archived record no longer counts.",
+    nothing: "None: do not wait",
+    whenReady: "By itself, as soon as the expected records are ready",
+    ready: (what) => `As soon as the records are ready (${what})`,
+    waiting: (way, what) => `${way}, once the records are ready (${what})`,
+    filter: "Which ones to count",
+    noFilter: "All, no filter",
+    quantity: "How many",
+    quantities: {
+      all: "All",
+      at_least: "At least…",
+      none: "None",
+      any: "Any number: only the total matters",
+    },
+    allHelp: "Without any record, the condition is not met.",
+    least: "Number of records",
+    guard: "Meet",
+    chooseGuard: "Choose a guard",
+    guardHelp: (object) => `A guard on the object “${object}”: the workflow applies it to each of its records, then counts.`,
+    total: "Total of the field (optional)",
+    noTotal: "No total",
+    totalHelp: "The sum of this field over these records. An empty field adds nothing.",
+    is: "This total is",
+    bounds: {
+      at_least: "at least",
+      above: "more than",
+      equal: "equal to",
+      below: "less than",
+      at_most: "at most",
+    },
+    value: "Value to compare with",
+    of: (object, parts) => `${object}: ${parts.join(", ")}`,
+    counts: {
+      all: (guard) => `all “${guard}”`,
+      none: (guard) => `none “${guard}”`,
+      at_least: (guard, least) => `at least ${least} “${guard}”`,
+    },
+    totalIs: (field, is, value) => `total of “${field}” ${is} ${value}`,
+
+    ofWorkflow: (names) => `${names} of this workflow`,
+    met: (guard) => `✓ ${guard}`,
+    notYet: "Not yet",
+    progress: (met, all, guard) =>
+      `${number(met)} of ${number(all)} ${met === 1 ? "meets" : "meet"} “${guard}”.`,
+    expected: {
+      all: "All of them must.",
+      none: "None of them must.",
+      at_least: (least) => `At least ${number(least)} must.`,
+    },
+    noneYet: (guard) => `No record yet. At least one is needed, and all must meet “${guard}”.`,
+    noRecord: "No record yet.",
+    sum: (field, sum, is, value) => `Total of “${field}”: ${sum}. It must be ${is} ${value}.`,
+    sumHidden: (field, is, value) =>
+      `The total of “${field}” must be ${is} ${value}. It is not shown: you do not see all these records.`,
+    hidden: (count) => `${plural(count, "record", "records")} that you do not see.`,
+    others: (count) => `And ${plural(count, "other record", "other records")}.`,
+    add: (object) => `Add a record “${object}”`,
+    adding: "Once created, this record will count among those of the workflow, and you will go back there.",
+    madeNotAdded: "The record is created, but it is not in the workflow yet. Submit again: it will not be created twice.",
+  },
   multiple: "Can be created several times on the same record",
   multipleHelp: "Otherwise, it only starts again once finished.",
 
@@ -231,6 +293,8 @@ const workflows: Texts["workflows"] = {
     already: (step) => `It is already in progress, at the step “${step}”.`,
     event: (event) => `Event: ${event}`,
     button: (button) => `Button “${button}”`,
+    records: (object) => `Records of the workflow ready: ${object}`,
+    added: (workflow) => `added a record to the workflow “${workflow}”`,
   },
 };
 

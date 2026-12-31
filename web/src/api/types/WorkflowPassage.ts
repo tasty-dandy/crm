@@ -21,6 +21,6 @@ to: Labels, by: WorkflowTrigger,
  */
 at: string, 
 /**
- * The records that its actions added then, in order.
+ * The records that its actions added then, in order, or the one that someone did.
  */
 made?: Array<WorkflowRecord>, };

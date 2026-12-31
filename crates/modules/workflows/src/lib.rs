@@ -13,11 +13,15 @@
 //!   the rights of the person. All of them are done and the record advances, or none is.
 //! - A value can be a text with holes, or the one that a guard chooses: see
 //!   [`composing`].
+//! - A step can wait for the records of the workflow: those that its actions made, and
+//!   those that people added. See [`counting`]. It then goes on by a button, an event, or
+//!   by itself.
 //! - Events have records start and advance a moment later, like all that reacts to
 //!   them. A button does at once.
 
 mod acting;
 mod composing;
+mod counting;
 mod engine;
 mod following;
 mod model;
@@ -49,6 +53,7 @@ const WORKFLOWS: &str = "workflows.workflows";
 const VERSIONS: &str = "workflows.versions";
 const INSTANCES: &str = "workflows.instances";
 const FAILURES: &str = "workflows.failures";
+const RECORDS: &str = "workflows.records";
 
 /// Columns of what follows a record with the type of what it follows, and its id.
 const TO: (&str, &str) = ("object", "record_id");
@@ -94,6 +99,10 @@ impl Module for Workflows {
                 version: 2,
                 sql: include_str!("../migrations/0002_actions.sql"),
             },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_records.sql"),
+            },
         ]
     }
 
@@ -111,6 +120,11 @@ impl Module for Workflows {
             Follower {
                 object: objects::FAILURE,
                 table: FAILURES,
+                to: TO,
+            },
+            Follower {
+                object: objects::RECORD,
+                table: RECORDS,
                 to: TO,
             },
         ]
@@ -160,6 +174,7 @@ impl Module for Workflows {
             CopiedTable::new(VERSIONS),
             CopiedTable::new(INSTANCES).following(TO.0, TO.1),
             CopiedTable::new(FAILURES).following(TO.0, TO.1),
+            CopiedTable::new(RECORDS).following(TO.0, TO.1),
         ]
     }
 

@@ -21,6 +21,8 @@ pub enum Trigger<'a> {
     Event(&'a str),
     /// Rank of its transition among those of the step.
     Button(usize),
+    /// Nobody did anything: its records are ready.
+    Records,
 }
 
 /// Name of the script. The records follow versions, not names.
@@ -43,6 +45,10 @@ fn event(definition: &Definition, name: &str) -> Option<String> {
 
 fn button(step: &str, transition: usize) -> String {
     format!("b_{transition}_{step}")
+}
+
+fn records(step: &str) -> String {
+    format!("r_{step}")
 }
 
 /// Where a record goes, and what is done on the way.
@@ -92,10 +98,11 @@ fn script(definition: &Definition) -> String {
         for (rank, one) in step.transitions.iter().enumerate() {
             let name = match &one.event {
                 Some(name) => event(definition, name).unwrap_or_default(),
+                None if one.is_automatic() => records(&step.key),
                 None => button(&step.key, rank),
             };
             let transition = Transition {
-                when: match one.guard.is_some() || one.change.is_some() {
+                when: match one.guard.is_some() || one.change.is_some() || one.records.is_some() {
                     true => format!("{MET}({RULE} = '{rank}')"),
                     false => String::new(),
                 },
@@ -257,6 +264,7 @@ pub fn advance(
     let name = match trigger {
         Trigger::Event(name) => event(definition, name),
         Trigger::Button(rank) => Some(button(step, rank)),
+        Trigger::Records => Some(records(step)),
     };
     let Some(name) = name else {
         return Ok(None);
@@ -324,6 +332,30 @@ mod tests {
         assert_eq!(go("on", changed, &[3]).as_deref(), Some("end_2"));
         let made = Trigger::Event("m_x:deal.created");
         assert_eq!(go("on", made, &[]).as_deref(), Some("end_2"));
+    }
+
+    #[test]
+    fn it_goes_on_by_itself_once_the_records_are_ready() {
+        let mut definition = serde_json::to_value(definition()).unwrap();
+        let ways = definition["steps"][1]["transitions"].as_array_mut();
+        let ways = ways.unwrap();
+        let first = ways.len();
+        for to in ["state", "end_2"] {
+            ways.push(json!({ "to": to, "records": { "object": "contact" } }));
+        }
+        let definition: Definition = serde_json::from_value(definition).unwrap();
+        let go = |step, trigger, met: &[usize]| {
+            let moved = advance(&definition, step, trigger, met).unwrap();
+            moved.map(|moved| moved.to)
+        };
+        let ready = Trigger::Records;
+        assert_eq!(go("on", ready, &[]), None);
+        assert_eq!(go("on", ready, &[first]).as_deref(), Some("state"));
+        assert_eq!(go("on", ready, &[first + 1]).as_deref(), Some("end_2"));
+        assert_eq!(go("state", ready, &[0]), None);
+        // An event does not have it go on.
+        let updated = Trigger::Event("account.updated");
+        assert_eq!(go("on", updated, &[first]), None);
     }
 
     #[test]

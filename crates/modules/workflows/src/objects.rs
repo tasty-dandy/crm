@@ -5,12 +5,14 @@ use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::structure::MODULE;
 
-use crate::{FAILURES, INSTANCES, WORKFLOW, WORKFLOWS};
+use crate::{FAILURES, INSTANCES, RECORDS, WORKFLOW, WORKFLOWS};
 
 /// A record that follows a workflow.
 pub const INSTANCE: &str = "workflow_instance";
 /// What a workflow could not do for a record.
 pub const FAILURE: &str = "workflow_failure";
+/// A record of a workflow, that it made or that someone added there.
+pub const RECORD: &str = "workflow_record";
 
 crm_kernel::declare_events! { WORKFLOW_EVENTS:
     WORKFLOW_CREATED = "workflow.created", CREATED;
@@ -47,6 +49,13 @@ crm_kernel::declare_events! { INSTANCE_EVENTS:
         "Von einem Workflow erstellte Einträge",
         "Schede create da un workflow",
     );
+    RECORD_ADDED = "workflow_instance.record_added", Names::new(
+        "Fiche ajoutée à un workflow",
+        "Record added to a workflow",
+        "Ficha añadida a un workflow",
+        "Eintrag zu einem Workflow hinzugefügt",
+        "Scheda aggiunta a un workflow",
+    );
 }
 
 crm_kernel::declare_events! { FAILURE_EVENTS:
@@ -61,7 +70,7 @@ crm_kernel::declare_events! { FAILURE_EVENTS:
 
 const OBJECT: Names = Names::new("Porte sur", "About", "Trata de", "Betrifft", "Riguarda");
 
-pub static OBJECTS: [ObjectType; 3] = [
+pub static OBJECTS: [ObjectType; 4] = [
     ObjectType {
         name: WORKFLOW,
         names: Names::new("Workflow", "Workflow", "Workflow", "Workflow", "Workflow"),
@@ -236,5 +245,41 @@ pub static OBJECTS: [ObjectType; 3] = [
         parts: &[],
         properties: None,
         events: FAILURE_EVENTS,
+    },
+    ObjectType {
+        name: RECORD,
+        names: Names::new(
+            "Fiche d'un workflow",
+            "Record of a workflow",
+            "Ficha de un workflow",
+            "Eintrag eines Workflows",
+            "Scheda di un workflow",
+        ),
+        table: RECORDS,
+        list: None,
+        id: "id",
+        title: &["object"],
+        links: &[],
+        fields: &[
+            Column {
+                key: "object",
+                names: OBJECT,
+            },
+            Column {
+                key: "added_at",
+                names: Names::new(
+                    "Ajoutée le",
+                    "Added",
+                    "Añadida el",
+                    "Hinzugefügt",
+                    "Aggiunta il",
+                ),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        // Those of the record in the workflow tell it.
+        events: &[],
     },
 ];

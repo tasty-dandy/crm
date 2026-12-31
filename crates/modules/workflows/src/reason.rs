@@ -57,6 +57,8 @@ pub enum Reason {
     ConditionUnmet {
         otherwise: Option<Labels>,
     },
+    /// The workflow waits for no record of this type.
+    RecordNotCounted,
     /// An archived record stays at its step.
     FollowedArchived,
     ActionKeyTaken {
