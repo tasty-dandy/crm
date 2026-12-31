@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
+import { opened } from "./families.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -108,7 +109,8 @@ test("entering a step makes a delivery, then a ticket linked to it", async ({ br
   page.on("pageerror", (error) => failures.push(error.message));
   const recette = `${HOME}/${copy.slug}`;
   await page.goto(`${recette}/objets/nos-modules/support`);
-  await page.getByRole("link", { name: "Installation", exact: true }).click(SLOW);
+  const its = await opened(page, "Workflows");
+  await its.getByRole("link", { name: "Installation", exact: true }).click(SLOW);
   await steps(page).getByRole("button", { name: /^En cours/ }).click(SLOW);
 
   // A ticket. What it needs is told before anything is saved.
