@@ -1,14 +1,16 @@
 import type { Account } from "../../api/types/Account.ts";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
+import { useCountryName } from "../../core/countries.ts";
 import { Select } from "../../ui/controls.tsx";
 import { EditRecord, type FormTools } from "../records/EditRecord.tsx";
 import { type Choice, Picker } from "../records/Picker.tsx";
 import { useMemberNames, useOwnerOptions } from "../records/owner.tsx";
 import { ownWords } from "./changes.ts";
+import { CountrySelect } from "./CountrySelect.tsx";
 import { isHidden } from "./ParentLink.tsx";
 import { useIndustries, useIndustryNames } from "./industries.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
-import { type AccountField, ACCOUNTS, statusOptions } from "./kind.ts";
+import { type AccountField, ACCOUNTS, offFormat, statusOptions } from "./kind.ts";
 import { useAccount } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
 import { tableName } from "../../i18n/names.ts";
@@ -16,11 +18,12 @@ import { tableName } from "../../i18n/names.ts";
 export function EditAccount() {
   const member = useMemberNames();
   const industry = useIndustryNames().full;
+  const country = useCountryName();
   return (
     <EditRecord<AccountField, AccountDetail>
       kind={ACCOUNTS}
       nameOf={(account) => account.name}
-      own={ownWords({ member, industry })}
+      own={ownWords({ member, industry, country })}
     >
       {(form) => <Fields {...form} />}
     </EditRecord>
@@ -31,6 +34,11 @@ function Fields({ base, draft, set, text, problem }: FormTools<AccountField, Acc
   const owners = useOwnerOptions(ACCOUNTS, base.assigned_user_id);
   const industries = useIndustries().data;
   const { labels } = ACCOUNTS;
+  const number = (key: "registration_number" | "vat_number") => {
+    const same = draft[key] === base[key] && draft.country === base.country;
+    const off = same && base.off_format.includes(key);
+    return text(key, off ? offFormat(key, base.country) : undefined);
+  };
   return (
     <>
       {text("name")}
@@ -59,8 +67,13 @@ function Fields({ base, draft, set, text, problem }: FormTools<AccountField, Acc
         error={problem("industry")}
       />
       {text("website")}
-      {text("registration_number")}
-      {text("vat_number")}
+      <CountrySelect
+        value={draft.country}
+        onChange={(country) => set("country", country)}
+        error={problem("country")}
+      />
+      {number("registration_number")}
+      {number("vat_number")}
       <ParentPicker
         account={base.id}
         value={draft.parent_id}

@@ -2,6 +2,7 @@ use crm_kernel::culture::{Labels, Names};
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::formats;
 use crate::rules::PatternProblem;
 
 /// What a module has that leads to another one.
@@ -233,6 +234,15 @@ pub enum Reason {
     OffNorm {
         messages: Labels,
         example: String,
+    },
+    /// Not as the country writes it.
+    OffFormat {
+        country: formats::Country,
+        kind: formats::Kind,
+        fault: formats::Fault,
+        /// The value was there already: its country is what changed.
+        kept: bool,
+        example: &'static str,
     },
     /// Too much time was needed to check all the values.
     NormTooSlow,

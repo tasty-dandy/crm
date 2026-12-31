@@ -215,17 +215,17 @@ static VAT_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-fn fixed(pattern: &str) -> Regex {
+pub(crate) fn fixed(pattern: &str) -> Regex {
     compile(pattern).expect("a right expression")
 }
 
-fn digits(text: &str, count: usize) -> Option<Vec<u32>> {
+pub(crate) fn digits(text: &str, count: usize) -> Option<Vec<u32>> {
     let digits: Option<Vec<_>> = text.chars().map(|c| c.to_digit(10)).collect();
     digits.filter(|digits| digits.len() == count)
 }
 
 /// The algorithm of Luhn: every other digit is doubled, from the last one.
-fn is_checked(digits: &[u32]) -> bool {
+pub(crate) fn is_checked(digits: &[u32]) -> bool {
     let doubled = digits.iter().rev().enumerate().map(|(i, digit)| {
         let n = if i % 2 == 1 { digit * 2 } else { *digit };
         n / 10 + n % 10
@@ -233,7 +233,7 @@ fn is_checked(digits: &[u32]) -> bool {
     doubled.sum::<u32>() % 10 == 0
 }
 
-fn is_siren(text: &str) -> bool {
+pub(crate) fn is_siren(text: &str) -> bool {
     digits(text, 9).is_some_and(|digits| is_checked(&digits))
 }
 

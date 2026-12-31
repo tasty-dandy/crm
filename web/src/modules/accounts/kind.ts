@@ -1,3 +1,5 @@
+import type { FormatCountry } from "../../api/types/FormatCountry.ts";
+import type { FormatKind } from "../../api/types/FormatKind.ts";
 import type { Status } from "../../api/types/Status.ts";
 import { t } from "../../i18n/index.ts";
 import { columnNames } from "../../i18n/names.ts";
@@ -17,11 +19,24 @@ const FIELDS = [
   "assigned_user_id",
   "industry",
   "website",
+  "country",
   "registration_number",
   "vat_number",
   "parent_id",
 ] as const;
 export type AccountField = (typeof FIELDS)[number];
+
+/** What the country calls the number of a company. */
+function registrationNumber(country: unknown): string | undefined {
+  const names: Partial<Record<string, string>> = t.formats.registrationNumber;
+  return names[String(country)];
+}
+
+/** Tells that a value which stays is not as its country writes it. */
+export function offFormat(kind: FormatKind, country: string | null): string | undefined {
+  const written = t.formats.written[kind][country as FormatCountry];
+  return written && t.formats.notOne(written[0]);
+}
 
 export const ACCOUNTS: RecordKind<AccountField> = {
   name: "accounts",
@@ -33,6 +48,8 @@ export const ACCOUNTS: RecordKind<AccountField> = {
   get labels() {
     return columnNames("accounts", FIELDS);
   },
+  labelIn: (key, { country }) =>
+    key === "registration_number" ? registrationNumber(country) : undefined,
   required: ["name", "status"],
   opaque: ["parent_id"],
   get texts() {

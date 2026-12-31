@@ -5,8 +5,9 @@ import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
+import formats from "./formats.ts";
 import forms from "./forms.ts";
-import { capital, enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import { capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "The server is not answering. Check your connection, then try again.",
@@ -336,6 +337,7 @@ export const reasons: ReasonTexts = {
   pattern_too_big: "This rule is too heavy to check. Write it in a simpler way.",
   example_refused: "The example does not respect the rule.",
   off_norm: ({ messages, example }) => `${sentence(named(messages))} Example: ${example}`,
+  off_format: (refusal) => offFormat(refusal, formats),
   norm_too_slow: "This record has too many values to check at once. Save them in several steps.",
   number_out_of_range: ({ min, max }) =>
     min === null

@@ -44,7 +44,7 @@ test("a text becomes a reference to an object, pointed at in the diagram", async
   await expect(to).toHaveValue("contacts");
   // Any line of the table will do.
   await pick.click();
-  await tableOf("Comptes, Objet").getByRole("button", { name: /^SIREN/ }).click();
+  await tableOf("Comptes, Objet").getByRole("button", { name: /^Numéro d'entreprise/ }).click();
   await expect(to).toHaveValue("accounts");
   await save.click();
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible();

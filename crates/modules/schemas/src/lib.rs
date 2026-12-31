@@ -10,11 +10,13 @@
 //!
 //! The lists of values that tenants change are here too, those of the modules
 //! and those they make for their properties: see [`ValueList`]. So are the norms
-//! that the values of a property have to respect: see `rules`. The modules that
+//! that the values of a property have to respect: see `rules`. What each country
+//! asks of the numbers of a company and of a postal code is in [`formats`]. The modules that
 //! tenants make are in `modules`, and their objects in `own`: these have
 //! properties like the others.
 
 mod definition;
+pub mod formats;
 mod layouts;
 mod linked;
 mod linked_routes;
