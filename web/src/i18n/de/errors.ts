@@ -72,6 +72,7 @@ function thing(use: ModuleUse): string {
   if ("form" in use) return `die Form „${named(use.form)}“`;
   if ("fill" in use) return `das Ausfüllen von „${named(use.fill)}“`;
   if ("workflow" in use) return `den Workflow „${named(use.workflow)}“`;
+  if ("date_rule" in use) return `das Datum „${named(use.date_rule)}“ eines Ereignisses`;
   return `das Widget „${named(use.widget)}“`;
 }
 
@@ -488,6 +489,15 @@ export const reasons: ReasonTexts = {
   workflow_key_taken: ({ key, name }) =>
     `Der Schlüssel „${key}“ gehört bereits zum Workflow „${named(name)}“ dieses Moduls.`,
   workflow_exists: ({ name }) => `Dieses Modul hat schon einen Workflow „${name}“.`,
+  date_rule_changed: ({ by }) => `${by ?? "Jemand"} hat dieses Datum gerade geändert. Laden Sie die Seite neu.`,
+  unknown_date: "Dieses Datumsfeld gibt es für diese Art von Datensatz nicht oder nicht mehr.",
+  invalid_time: "Geben Sie eine Uhrzeit ein, zum Beispiel 08:00.",
+  no_address_there: "Keine Firma ist auf diese Weise mit dieser Art von Datensatz verknüpft.",
+  date_out_of_reach: ({ module }) =>
+    `Dieses Modul gibt nicht an, dass es das Modul „${module}“ benötigt, das diese Datensätze mitbringt.`,
+  unknown_event_field: "Das Ereignis hat dieses Feld nicht.",
+  date_value_unsuited: "Diese Information passt nicht zu diesem Feld des Ereignisses.",
+  unknown_timezone: "Diese Zeitzone gibt es nicht.",
   workflow_changed: ({ by }) => `${by ?? "Jemand"} hat diesen Workflow gerade geändert`,
   start_missing: "Fügen Sie mindestens einen Start hinzu.",
   step_missing: "Fügen Sie mindestens einen Schritt hinzu.",

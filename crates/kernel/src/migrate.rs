@@ -204,6 +204,10 @@ const TENANT: &[Migration] = &[
         version: 15,
         sql: include_str!("../migrations/company/0015_previous_event.sql"),
     },
+    Migration {
+        version: 16,
+        sql: include_str!("../migrations/company/0016_timezone.sql"),
+    },
 ];
 
 /// Last step of the schema that the kernel has in the database of a tenant.
@@ -249,8 +253,9 @@ pub(crate) async fn tenant(
             .execute(&mut *tx)
             .await?;
         apply(&mut tx, "kernel", name, module.migrations()).await?;
-        check_tables(&mut tx, name).await?;
-        check_guards(&mut tx, name, module.unlocked()).await?;
+        check_tables(&mut tx, name, module.derived()).await?;
+        let unlocked = [module.unlocked(), module.derived()].concat();
+        check_guards(&mut tx, name, &unlocked).await?;
         standard::check_tables(&mut tx, module.as_ref()).await?;
     }
     Ok(tx.commit().await?)
@@ -318,7 +323,11 @@ async fn apply(
 }
 
 /// Refuses a module that forgot `kernel.track_table` on one of its tables.
-async fn check_tables(tx: &mut PgConnection, module: &'static str) -> Result<(), RegistryError> {
+async fn check_tables(
+    tx: &mut PgConnection,
+    module: &'static str,
+    derived: &[&str],
+) -> Result<(), RegistryError> {
     let tables: Vec<(String, bool)> = sqlx::query_as(
         "SELECT c.relname::text,
                 -- History tables are append-only instead of being tracked.
@@ -327,9 +336,11 @@ async fn check_tables(tx: &mut PgConnection, module: &'static str) -> Result<(),
                           AND t.tgname IN ('track_change', 'append_only')
                           AND p.pronamespace = 'kernel'::regnamespace)
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')",
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')
+           AND n.nspname || '.' || c.relname <> ALL ($2)",
     )
     .bind(module)
+    .bind(derived)
     .fetch_all(&mut *tx)
     .await?;
     for (table, tracked) in tables {

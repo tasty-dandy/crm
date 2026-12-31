@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 crm-kernel = { path = "crates/kernel" }
+crm-agenda = { path = "crates/modules/agenda" }
 crm-accounts = { path = "crates/modules/accounts" }
 crm-contacts = { path = "crates/modules/contacts" }
 crm-guards = { path = "crates/modules/guards" }
@@ -28,6 +29,7 @@ base64 = "0.22"
 chacha20poly1305 = "0.11"
 calendarium = { version = "0.6", default-features = false }
 chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
 clap = { version = "4", features = ["derive", "env"] }
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

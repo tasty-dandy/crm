@@ -44,6 +44,7 @@ pub fn routes(permissions: Vec<Permission>, assignments: Vec<&'static Assignment
         .route("/permissions", get(list_permissions))
         .route("/tenant", put(tenant::update))
         .route("/tenant/cultures", put(tenant::update_cultures))
+        .route("/tenant/timezone", put(tenant::update_timezone))
         .layer(Extension(Arc::<[Permission]>::from(permissions)))
         .layer(Extension(Arc::<[&'static Assignment]>::from(assignments)))
 }

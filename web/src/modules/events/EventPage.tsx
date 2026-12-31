@@ -11,6 +11,8 @@ import {
 import type { BusinessEvent } from "../../api/types/BusinessEvent.ts";
 import type { BusinessEventInput } from "../../api/types/BusinessEventInput.ts";
 import type { BusinessEventUpdate } from "../../api/types/BusinessEventUpdate.ts";
+import type { DateRule } from "../../api/types/DateRule.ts";
+import type { GuardDetail } from "../../api/types/GuardDetail.ts";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { Names } from "../../api/types/Names.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
@@ -19,7 +21,6 @@ import type { StructureTable } from "../../api/types/StructureTable.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { UnknownPage } from "../../core/TenantShell.tsx";
-import { Uses } from "../../core/Uses.tsx";
 import { culture, t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import type { Property, Value } from "../../property-grid/index.ts";
@@ -61,7 +62,10 @@ import { activeOnly } from "../schemas/values.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { lastModule } from "../schemas/objects/lastModule.ts";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
-import { eventPath, EVENTS, eventsPath } from "./address.ts";
+import { useGuards } from "../guards/queries.ts";
+import { eventPath, EVENTS, eventsPath, NEW_DATE, withoutDate } from "./address.ts";
+import { Around, DatePanel, useDateRules } from "./DateRules.tsx";
+import { DeparturesOf } from "./Departures.tsx";
 import { EVENTS_API, useApplicationEvents } from "./queries.ts";
 import "../widgets/build/build.css";
 
@@ -230,7 +234,10 @@ function Making({ modules, structure, first }: Data & { first: string }) {
 /** An event, and one of its fields beside if the address names it. */
 export function EditEvent() {
   const { data, waiting } = useData();
-  const { "*": rest = "" } = useParams();
+  const rules = useDateRules();
+  const guards = useGuards();
+  const { "*": address = "" } = useParams();
+  const { rest, date } = withoutDate(address);
   const { path } = useTenant();
   const { state } = useLocation();
   if (!data) return waiting;
@@ -249,7 +256,26 @@ export function EditEvent() {
     }
     return <UnknownPage />;
   }
-  return <Editing {...data} key={event.id} event={event} place={place} />;
+  if (!rules.data || !guards.data) {
+    const failed = [rules, guards].find(({ error }) => error);
+    return failed ? (
+      <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
+    ) : (
+      <Loading />
+    );
+  }
+  const its = rules.data.filter((rule) => rule.event === event.key);
+  return (
+    <Editing
+      {...data}
+      key={event.id}
+      event={event}
+      place={place}
+      date={date}
+      rules={its}
+      guards={guards.data}
+    />
+  );
 }
 
 /** Whatever the language: the names of an event are those that the company gave. */
@@ -265,7 +291,17 @@ function Editing({
   lists,
   event,
   place,
-}: Data & { event: BusinessEvent; place: Place }) {
+  date,
+  rules,
+  guards,
+}: Data & {
+  event: BusinessEvent;
+  place: Place;
+  /** The id of the one that is open beside, if one is. */
+  date: string | null;
+  rules: DateRule[];
+  guards: GuardDetail[];
+}) {
   const { path } = useTenant();
   const navigate = useNavigate();
   const { state, pathname } = useLocation();
@@ -322,7 +358,11 @@ function Editing({
   if (!module || !schema || (place.kind === "field" && !field)) return <UnknownPage />;
   const adding = place.kind === "newField";
   if (!field && !adding && place.kind !== "table") return <UnknownPage />;
-  const beside = field ? (
+  const rule = rules.find(({ id }) => id === date);
+  if (date && ((date !== NEW_DATE && !rule) || place.kind !== "table")) return <UnknownPage />;
+  const beside = date ? (
+    <DatePanel key={date} event={event} rule={rule ?? null} schema={schema} guards={guards} />
+  ) : field ? (
     <AddedFieldGrid key={field.id} table={table} field={field} used={false} />
   ) : adding ? (
     <NewFieldGrid table={table} group={undefined} />
@@ -337,7 +377,7 @@ function Editing({
         <div className="building stack">
           <BackLink to={path(eventsPath)}>{t.events.title}</BackLink>
           <div className="card">
-            {/* Going to a field leaves it, as any other page. */}
+            {/* Going to a field or to a date leaves it, as any other page. */}
             <Settings key={pathname} event={event} module={module} notice={!beside} />
           </div>
           <section className="card stack" aria-label={t.events.itsFields}>
@@ -369,6 +409,8 @@ function Editing({
               </div>
             )}
           </section>
+          <Around event={event} rules={rules} open={date} />
+          {rule && <DeparturesOf key={rule.id} rule={rule} guards={guards} />}
         </div>
       </Layout>
     </CurrentObject>
@@ -409,28 +451,10 @@ function Settings({
     leaving.release();
     leaving.leave(path(eventsPath), { replace: true });
   });
-  const uses = (key: "sent_by" | "heard_by", label: string, none: string): Property => ({
-    key,
-    label,
-    group: "uses",
-    type: "custom",
-    render: ({ id }) =>
-      event[key].length > 0 ? (
-        <div id={id}>
-          <Uses uses={event[key]} />
-        </div>
-      ) : (
-        <span id={id} className="muted">
-          {none}
-        </span>
-      ),
-  });
   const properties: Property[] = [
     ...nameProperties(tenant, readOnly),
     keyProperty(),
     { key: "module", label: t.objects.module, group: "general", type: "text", readOnly: true },
-    uses("sent_by", t.events.sentBy, t.events.unused),
-    uses("heard_by", t.events.heardBy, t.events.nobody),
   ];
   const onChange = (property: string, value: Value) => {
     const changed = renamed(labels, property, value);
@@ -451,7 +475,6 @@ function Settings({
         groups={[
           { key: "general", label: t.objects.general },
           ...translations(tenant),
-          { key: "uses", label: t.objects.usage },
         ]}
         properties={properties}
         values={{ ...nameValues(labels), key: event.key, module: named(module.labels) }}

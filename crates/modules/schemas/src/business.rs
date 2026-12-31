@@ -17,7 +17,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 use crm_kernel::culture::{self, Labels, Names};
-use crm_kernel::events::{self, BUSINESS, ModuleTold, SentEvent, SentField};
+use crm_kernel::events::{self, BUSINESS, Due, ModuleTold, SentEvent, SentField};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{
@@ -65,7 +65,7 @@ pub struct BusinessEvent {
 
 impl BusinessEvent {
     /// Its name in the schemas. Neither an object nor a table can have such a one.
-    fn target(&self) -> String {
+    pub fn target(&self) -> String {
         format!("{OWN_PREFIX}{}.{BUSINESS}:{}", self.module, self.key)
     }
 
@@ -430,12 +430,44 @@ pub struct Sending<'a> {
 /// checked here, whatever sends it: a refusal names the field, `extended.wished_date`,
 /// and nothing is recorded. Returns the id of the event in the journal.
 pub async fn send(tx: &mut TenantTx, sending: Sending<'_>) -> Result<Uuid> {
+    let content = content(tx, &sending).await?;
+    events::send(tx, sending.key, sending.record, &content).await
+}
+
+/// The same for one that a rule planned about a record: what was planned goes away.
+pub async fn depart(
+    tx: &mut TenantTx,
+    due: &Due,
+    object: &str,
+    sending: Sending<'_>,
+) -> Result<()> {
+    let record = Some((object, due.object_id));
+    let content = content(tx, &Sending { record, ..sending }).await?;
+    events::depart(tx, due, object, &content).await
+}
+
+/// An event with its fields, for what lets people choose them. `None` if there is none
+/// with this key.
+pub async fn event_with_fields(
+    tx: &mut TenantTx,
+    key: &str,
+) -> Result<Option<(BusinessEvent, Definition)>> {
+    let mut all = all(tx).await?.into_iter();
+    let Some(event) = all.find(|event| event.key == key) else {
+        return Ok(None);
+    };
+    let definition = store::for_target(tx, &event.target()).await?;
+    Ok(definition.map(|definition| (event, definition)))
+}
+
+/// What the journal keeps of it, once checked.
+async fn content(tx: &mut TenantTx, sending: &Sending<'_>) -> Result<SentEvent> {
     let Sending {
         key,
         by,
         record,
         values,
-    } = sending;
+    } = *sending;
     let mut all = all(tx).await?.into_iter();
     let event = all.find(|event| event.key == key);
     let event = event.ok_or_else(|| Error::invalid(Reason::UnknownBusinessEvent).on("event"))?;
@@ -463,14 +495,13 @@ pub async fn send(tx: &mut TenantTx, sending: Sending<'_>) -> Result<Uuid> {
             chosen: chosen(tx, field, values.get(&field.key)).await?,
         });
     }
-    let content = SentEvent {
+    Ok(SentEvent {
         labels: event.labels,
         module: told(tx, &event.module).await?,
         sent_by: told(tx, by).await?,
         fields,
         values,
-    };
-    events::send(tx, key, record, &content).await
+    })
 }
 
 async fn told(tx: &mut TenantTx, module: &str) -> Result<ModuleTold> {

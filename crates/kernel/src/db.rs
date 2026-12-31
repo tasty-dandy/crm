@@ -20,6 +20,7 @@ use crate::own::{self, OwnObject};
 use crate::records::RecordType;
 use crate::screens::ScreenType;
 use crate::structure::Block;
+use crate::timezone::Located;
 use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, migrate};
 
 /// An unused connection is closed after this time.
@@ -654,6 +655,13 @@ impl TenantTx {
         Ok(all
             .map(|one| own::screen_with(one, &records, &parts))
             .collect())
+    }
+
+    /// The types of record that are somewhere, in all the modules.
+    pub fn located(&self) -> Vec<&'static Located> {
+        let settings = self.db.settings();
+        let located = settings.modules().iter().flat_map(|one| one.located());
+        located.collect()
     }
 
     pub(crate) fn settings(&self) -> Settings {

@@ -293,6 +293,8 @@ struct Membership {
     cultures: Vec<Culture>,
     /// Its reference: the names it gives always exist in that language.
     culture: Culture,
+    /// IANA name of that of the tenant.
+    timezone: String,
     /// Chosen by the person, and maybe closed since.
     own_culture: Option<Culture>,
 }
@@ -314,7 +316,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     let mut tx = db.begin(&context, Permission::Member).await?;
     let mut membership: Membership = sqlx::query_as(
         "SELECT p.name AS profile_name, p.builtin AS profile_builtin, r.is_admin, r.permissions,
-                r.scopes, s.cultures, s.culture, m.culture AS own_culture
+                r.scopes, s.cultures, s.culture, s.timezone, m.culture AS own_culture
          FROM kernel.settings s, kernel.members m
               JOIN kernel.profiles p ON p.id = m.profile_id
               JOIN kernel.roles r ON r.id = p.role_id

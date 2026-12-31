@@ -20,6 +20,7 @@ use crm_kernel::events::{BoxFuture, Column, ObjectType};
 use crm_kernel::records::{Relation, Values};
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::Structure;
+use crm_kernel::timezone::Located;
 use crm_kernel::{
     Assignment, CopiedTable, Db, Held, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
     Result, SettingsState, TenantTx,
@@ -307,6 +308,18 @@ impl Module for Accounts {
 
     fn relations(&self) -> &'static [Relation] {
         structure::RELATIONS
+    }
+
+    /// Where its main address is.
+    fn located(&self) -> &'static [Located] {
+        &[Located {
+            object: "account",
+            table: ADDRESSES.name,
+            owner: "account_id",
+            country: "country",
+            postal_code: "postal_code",
+            is_main: "is_primary",
+        }]
     }
 
     fn write_record<'a>(

@@ -26,6 +26,7 @@ pub mod services;
 mod standard;
 pub mod structure;
 pub mod text;
+pub mod timezone;
 mod upgrades;
 pub mod uses;
 
