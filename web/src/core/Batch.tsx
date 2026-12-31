@@ -17,6 +17,7 @@ import {
   LoadFailure,
   Loading,
   TextInput,
+  useAnyUnsaved,
 } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
 import { lookOf, titleIn, told } from "./events.ts";
@@ -167,10 +168,7 @@ function Opened({ onEnd }: { onEnd: (made: NewVersion | null) => void }) {
   const { tenant, api } = useTenant();
   const refresh = useRefreshAccess();
   const [ending, setEnding] = useState<"close" | "abandon" | null>(null);
-  const changes = useQuery({
-    queryKey: [tenant.id, "settings-changes"],
-    queryFn: () => api<SettingsChanges | null>("GET", BATCH),
-  });
+  const changes = useSettingsChanges();
   const stop = useAction({
     mutationFn: () => api("DELETE", BATCH),
     onSuccess: () => onEnd(null),
@@ -228,6 +226,73 @@ function Opened({ onEnd }: { onEnd: (made: NewVersion | null) => void }) {
         </Dialog>
       )}
     </section>
+  );
+}
+
+/** What changed since someone started to change the settings of this copy. */
+function useSettingsChanges() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "settings-changes"],
+    queryFn: () => api<SettingsChanges | null>("GET", BATCH),
+  });
+}
+
+/** Ends the changes from any page. `onEnd`: `null` when there was none. */
+export function EndBatch({
+  onEnd,
+  onClose,
+}: {
+  onEnd: (made: NewVersion | null) => void;
+  onClose: () => void;
+}) {
+  const texts = t.environments;
+  const { api } = useTenant();
+  const refresh = useRefreshAccess();
+  const unsaved = useAnyUnsaved();
+  const { data, error, refetch, isFetching } = useSettingsChanges();
+  const stop = useAction({
+    mutationFn: () => api("DELETE", BATCH),
+    onSuccess: () => onEnd(null),
+    onSettled: refresh,
+  });
+  // They would be lost: the page can only be read once this is over.
+  if (unsaved) {
+    return (
+      <Dialog title={texts.doneChanging} onClose={onClose}>
+        <p>{texts.saveBefore}</p>
+        <div className="row">
+          <Button primary onClick={onClose}>
+            {t.common.keepTyping}
+          </Button>
+        </div>
+      </Dialog>
+    );
+  }
+  // What was known may be older than the last change.
+  if (!data || isFetching) {
+    return (
+      <Dialog title={texts.doneChanging} onClose={onClose}>
+        {error && !isFetching ? (
+          <LoadFailure error={error} retry={() => void refetch()} />
+        ) : (
+          <Loading />
+        )}
+      </Dialog>
+    );
+  }
+  if (data.changes.length > 0) return <Close onEnd={onEnd} onClose={onClose} />;
+  return (
+    <Dialog title={texts.doneChanging} onClose={onClose}>
+      <p>{texts.noChangeYet}</p>
+      <ErrorNote error={stop.error} />
+      <div className="row">
+        <Button onClick={onClose}>{t.common.cancel}</Button>
+        <Button primary busy={stop.isPending} onClick={() => stop.mutate()}>
+          {texts.stopChanging}
+        </Button>
+      </div>
+    </Dialog>
   );
 }
 

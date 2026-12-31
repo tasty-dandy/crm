@@ -25,6 +25,8 @@ const pages: Texts["pages"] = {
     list: "Un elenco di schede",
     title: "Niente: un titolo del menu",
   },
+  /** The page of the records of an object. */
+  ofRecord: (name) => `Scheda «${name}»`,
   titleShort: "titolo",
   addTitle: "Nuovo titolo del menu",
   createTitle: "Creare il titolo",

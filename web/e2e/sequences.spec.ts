@@ -1,0 +1,136 @@
+import type { Page } from "@playwright/test";
+import { expect, nameIt, test } from "./company.ts";
+import { startGit } from "./git.ts";
+import { copiesOn } from "./norelia.ts";
+import { startEmpty } from "./server.ts";
+
+// A CRM of its own: the others do not contact this machine.
+const ADDRESS = "127.0.0.1:3187";
+const HOME = `http://${ADDRESS}`;
+// On a slow computer, the diagram makes a page long to come.
+const SLOW = { timeout: 30_000 };
+
+let stop: () => void;
+let git: Awaited<ReturnType<typeof startGit>>;
+
+test.beforeAll(async () => {
+  git = await startGit();
+  stop = await startEmpty("sequences", ADDRESS, {
+    CRM_PUBLIC_URL: HOME,
+    CRM_SECRET_KEY: "ab".repeat(32),
+    CRM_OIDC_ALLOW_PRIVATE_NETWORK: "true",
+  });
+});
+
+test.afterAll(() => {
+  stop();
+  git.stop();
+});
+
+const { norelia, pageOf } = copiesOn(HOME, () => git);
+
+const gridOf = (page: Page) => page.locator(".pg");
+const button = (page: Page, name: string) =>
+  gridOf(page).getByRole("button", { name, exact: true });
+const radio = (page: Page, name: string) => gridOf(page).getByRole("radio", { name, exact: true });
+const its = (page: Page) => page.getByRole("navigation", { name: "Pages", exact: true });
+const band = (page: Page) => page.locator(".banner.copy");
+
+test("going from one screen to the other never loses the place", async ({ browser }) => {
+  test.slow();
+  const { claire, copy, token } = await norelia();
+  const inCopy = <T>(method: string, path: string, body?: unknown) =>
+    claire<T>(copy.id, method, path, body);
+  await inCopy("POST", "/environments/batch");
+  const sales = { labels: { fr: "Ventes" }, descriptions: {} };
+  await inCopy("POST", "/schemas/modules", { key: "sales", needs: [], ...sales });
+  await inCopy("POST", "/schemas/modules/sales/objects", {
+    key: "deal",
+    labels: { fr: "Opportunité" },
+    plurals: { fr: "Opportunités" },
+  });
+  await inCopy("POST", "/environments/batch/close", { name: "Ventes" });
+  const recette = `${HOME}/${copy.slug}`;
+  const page = await pageOf(browser, token);
+
+  // The settings start to change where someone is.
+  const roles = `${recette}/reglages/roles`;
+  await page.goto(roles);
+  await page.getByRole("button", { name: "Modifier les réglages" }).click(SLOW);
+  await expect(page.getByRole("link", { name: "Créer un rôle" })).toBeVisible();
+  await expect(page).toHaveURL(roles);
+  // They end there too, when nothing changed.
+  await band(page).getByRole("button", { name: "J'ai fini de modifier" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Rien n'a encore changé.");
+  await page.getByRole("button", { name: "Arrêter de modifier" }).click();
+  await expect(band(page)).toContainText("Rien n'a changé : pas de nouvelle version.");
+  await expect(page).toHaveURL(roles);
+  await page.getByRole("button", { name: "Modifier les réglages" }).click();
+  await expect(band(page)).toContainText("en cours de modification");
+
+  // The page of the records of an own object is with the pages of its module. None is needed.
+  const module = `${recette}/objets/nos-modules/sales`;
+  await page.goto(module);
+  await its(page).getByRole("link", { name: "Fiche « Opportunité »" }).click(SLOW);
+  await expect(page).toHaveURL(/\/personnaliser\/m_sales/);
+  await expect(page.getByRole("button", { name: "Régler « Section sans nom »" }).first()).toBeVisible(
+    SLOW,
+  );
+  await expect(its(page).getByRole("link", { name: "Fiche « Opportunité »" })).toBeVisible();
+  const composed = page.url();
+
+  // Each step of a widget is one step back.
+  await page.getByRole("button", { name: "Régler « Section sans nom »" }).first().click();
+  await button(page, "Widget").click();
+  await button(page, "Nouveau widget").click();
+  await radio(page, "Chiffre").check(SLOW);
+  await button(page, "Continuer").click();
+  await expect(radio(page, "Opportunité")).toBeVisible();
+  await page.goBack();
+  await expect(radio(page, "Chiffre")).toBeChecked();
+  await button(page, "Continuer").click();
+  await button(page, "Retour").click();
+  await expect(radio(page, "Chiffre")).toBeChecked();
+  await button(page, "Continuer").click();
+  await radio(page, "Opportunité").check();
+  await button(page, "Continuer").click();
+  await nameIt(page, "Total", "Total");
+  // What is typed is not lost without a word.
+  await page.goBack();
+  const leaving = page.getByRole("dialog", { name: "Quitter sans enregistrer ?" });
+  await expect(leaving.getByRole("button")).toHaveText([
+    "Continuer la saisie",
+    "Quitter sans enregistrer",
+  ]);
+  await leaving.getByRole("button", { name: "Continuer la saisie" }).click();
+  // Neither by ending the changes.
+  await band(page).getByRole("button", { name: "J'ai fini de modifier" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Enregistrez ou annulez d'abord");
+  await page.getByRole("button", { name: "Continuer la saisie" }).click();
+  await expect(gridOf(page).getByLabel("Nom", { exact: true })).toHaveValue("Total");
+  // On the way, a guard: the steps are still there.
+  await gridOf(page).getByRole("button", { name: "Nouveau guard" }).click();
+  await expect(page).toHaveURL(/guards\/nouveau/);
+  await gridOf(page).getByRole("link", { name: "Annuler" }).click();
+  await expect(gridOf(page).getByLabel("Nom", { exact: true })).toHaveValue("Total");
+  await gridOf(page).getByLabel("Valeur", { exact: true }).selectOption("Nombre de fiches");
+  await button(page, "Créer et revenir à la fiche").click();
+  await expect(page).toHaveURL(composed);
+  await expect(page.locator(".arrange-widget", { hasText: "Total" })).toBeVisible(SLOW);
+  await page.locator(".arrange-bar").getByRole("button", { name: "Enregistrer", exact: true }).click();
+  const saving = page.locator(".arrange-bar").getByRole("button", { name: "Enregistrer", exact: true });
+  await expect(saving).toHaveCount(0, SLOW);
+
+  // Its steps are over: nothing leads back to them.
+  await page.goBack();
+  await expect(page).not.toHaveURL(/widgets\/nouveau/);
+
+  // The version is saved without leaving the page either.
+  await page.goto(module);
+  await band(page).getByRole("button", { name: "J'ai fini de modifier" }).click(SLOW);
+  await page.getByLabel("Qu'avez-vous changé ?").fill("Total");
+  await page.getByRole("button", { name: "Enregistrer la version" }).click();
+  await expect(band(page)).toContainText("La version 3 est enregistrée.");
+  await expect(page).toHaveURL(module);
+  await page.close();
+});
