@@ -19,10 +19,11 @@ import {
   usePageTitle,
   useUnsavedChanges,
 } from "../ui/controls.tsx";
-import { moment } from "../ui/format.ts";
+import { calendarDate, moment } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import {
   environmentName,
+  expiryOf,
   ENVIRONMENTS_PAGE,
   pageOf,
   REPOSITORY_PAGE,
@@ -223,7 +224,12 @@ function Repository({ repository }: { repository: GitRepository }) {
     mutationFn: () => api<GitRepository>("POST", "/environments/repository/check"),
     onSettled: useRefresh(),
   });
-  const { url, checked_at, problem } = repository;
+  const { url, checked_at, problem, key_expires_on } = repository;
+  const expiry = key_expires_on ? expiryOf(key_expires_on) : null;
+  const expires =
+    key_expires_on &&
+    (expiry === "past" ? texts.keyExpired : texts.keyExpires)(calendarDate(key_expires_on));
+  const warns = !problem && (expiry === "past" || expiry === "soon");
   return (
     <section className="card stack">
       <h2>{texts.repository}</h2>
@@ -236,16 +242,27 @@ function Repository({ repository }: { repository: GitRepository }) {
           </div>
         </div>
       )}
+      {warns && (
+        <div role="alert" className="banner warm">
+          <div className="lines">
+            <strong>{expires}</strong>
+            <span>{texts.replaceKey}</span>
+          </div>
+        </div>
+      )}
       <div className="row apart">
         <span className="lines grow sentence">
-          <span>{url.replace(/^https:\/\//, "").replace(/\.git$/, "")}</span>
+          <a href={url} target="_blank" rel="noreferrer">
+            {url.replace(/^https:\/\//, "").replace(/\.git$/, "")}
+          </a>
           <span className="muted">{texts.checkedOn(moment(checked_at))}</span>
+          {expires && !warns && <span className="muted">{expires}</span>}
         </span>
         <span className="row">
           <Button writes busy={check.isPending} onClick={() => check.mutate()}>
             {texts.check}
           </Button>
-          <LinkButton writes primary={Boolean(problem)} to={path(REPOSITORY_PAGE)}>
+          <LinkButton writes primary={Boolean(problem) || warns} to={path(REPOSITORY_PAGE)}>
             {t.common.edit}
           </LinkButton>
         </span>
@@ -274,6 +291,7 @@ function Form({ repository }: { repository: GitRepository | null }) {
     url: repository?.url ?? "",
     username: repository?.username ?? "",
     key: "",
+    key_expires_on: repository?.key_expires_on ?? "",
   });
   const [typed, setTyped] = useState(initial);
   const unsaved = useUnsavedChanges(JSON.stringify(typed) !== JSON.stringify(initial));
@@ -300,7 +318,11 @@ function Form({ repository }: { repository: GitRepository | null }) {
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
-          save.mutate({ ...typed, key: typed.key || null });
+          save.mutate({
+            ...typed,
+            key: typed.key || null,
+            key_expires_on: typed.key_expires_on || null,
+          });
         }}
       >
         <TextInput
@@ -316,6 +338,25 @@ function Form({ repository }: { repository: GitRepository | null }) {
           required={!linked}
           autoComplete="new-password"
           {...input("key")}
+          onChange={(key) =>
+            setTyped((typed) => ({
+              ...typed,
+              key,
+              // The date of the former key says nothing of a new one.
+              key_expires_on:
+                !typed.key && typed.key_expires_on === initial.key_expires_on
+                  ? ""
+                  : typed.key_expires_on,
+            }))
+          }
+        />
+        <TextInput
+          label={texts.keyExpiry}
+          optional
+          type="date"
+          max="9999-12-31"
+          help={texts.keyExpiryHelp}
+          {...input("key_expires_on")}
         />
         <TextInput
           label={texts.username}

@@ -14,7 +14,8 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::model::{
-    Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput, check_multiple,
+    Field, FieldInput, FieldType, FieldUpdate, ListInput, Schema, SchemaInput, check_choice,
+    check_multiple,
 };
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
@@ -301,17 +302,7 @@ pub async fn add_field(
         let name = input.labels.get(language).unwrap_or(&input.key).to_owned();
         input.nested_schema_id = Some(create(tx, SchemaInput { name }).await?.id);
     }
-    if let Some(list) = input.new_list {
-        // In the module that has the field, if there is only one.
-        let modules = reach::modules(&before).remove(&schema_id);
-        let module = match Vec::from_iter(modules.into_iter().flatten())[..] {
-            [module] if module != reach::BASE => Some(module),
-            _ => None,
-        };
-        input.list = Some(lists::create(tx, list, module).await?);
-    } else if let Some(list) = &input.list {
-        check_list(tx, list).await?;
-    }
+    input.list = choose_list(tx, &before, schema_id, input.list, input.new_list).await?;
     if let Some(target) = &input.target {
         links::check_field(tables, table, target)?;
     }
@@ -351,6 +342,29 @@ pub async fn add_field(
     modules::check_reach(tx).await?;
     events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
+}
+
+/// The key of the list that a field is to have, made now if it is a new one.
+async fn choose_list(
+    tx: &mut TenantTx,
+    before: &Properties,
+    schema_id: Uuid,
+    list: Option<String>,
+    new_list: Option<ListInput>,
+) -> Result<Option<String>> {
+    if let Some(new_list) = new_list {
+        // In the module that has the field, if there is only one.
+        let modules = reach::modules(before).remove(&schema_id);
+        let module = match Vec::from_iter(modules.into_iter().flatten())[..] {
+            [module] if module != reach::BASE => Some(module),
+            _ => None,
+        };
+        return Ok(Some(lists::create(tx, new_list, module).await?));
+    }
+    if let Some(list) = &list {
+        check_list(tx, list).await?;
+    }
+    Ok(list)
 }
 
 /// A name for the column or the table of a property, that no other ever had:
@@ -747,6 +761,84 @@ pub async fn delete_field(
     Ok(())
 }
 
+/// Another type for a field, or another list or object.
+struct Kind {
+    field_type: FieldType,
+    list: Option<String>,
+    target: Option<String>,
+}
+
+impl Kind {
+    /// `None` if the field stays as it is.
+    fn asked(input: &FieldUpdate, before: &Field) -> Result<Option<Self>> {
+        let given = [&input.list, &input.target].iter().any(|one| one.is_some());
+        if input.field_type.is_none() && !given && input.new_list.is_none() {
+            return Ok(None);
+        }
+        let field_type = input.field_type.unwrap_or(before.field_type);
+        let lists = [input.list.is_some(), input.new_list.is_some()];
+        check_choice(field_type, lists, input.target.is_some())?;
+        let same = (field_type, &input.list, &input.target)
+            == (before.field_type, &before.list, &before.target);
+        if same {
+            return Ok(None);
+        }
+        if [field_type, before.field_type].contains(&FieldType::Object) {
+            return Err(Error::invalid(Reason::GroupStays).on("type"));
+        }
+        Ok(Some(Self {
+            field_type,
+            list: input.list.clone(),
+            target: input.target.clone(),
+        }))
+    }
+}
+
+/// What a field becomes with another type. Refused while anything has a value for
+/// it, or relies on it: a guard compares texts, and not dates.
+async fn change_kind(
+    tx: &mut TenantTx,
+    tables: &[&Table],
+    properties: &Properties,
+    before: &Field,
+    kind: Kind,
+    new_list: Option<ListInput>,
+) -> Result<Field> {
+    let table = lock(tx, tables, before.schema_id).await?;
+    for table in tables {
+        if !properties.places(table, before.id).is_empty() {
+            lock_records(tx, table).await?;
+        }
+    }
+    if let Some(table) = table {
+        let property = Setting {
+            kind: "schema.field",
+            within: table.target,
+            key: &before.key,
+        };
+        uses::check_none(tx, property).await?;
+    }
+    let referred = reference::uses_of_field(tx, before.id).await?.any > 0;
+    if referred || !used_fields(tx, tables, Some(before.id)).await?.is_empty() {
+        return Err(Error::conflict(Reason::TypeInUse).on("type"));
+    }
+    if let Some(target) = &kind.target {
+        links::check_field(tables, table, target)?;
+    }
+    let list = choose_list(tx, properties, before.schema_id, kind.list, new_list).await?;
+    let column_name = match table {
+        Some(_) => Some(new_column(tx, &before.key).await?),
+        None => None,
+    };
+    Ok(Field {
+        field_type: kind.field_type,
+        list,
+        target: kind.target,
+        column_name,
+        ..before.clone()
+    })
+}
+
 pub async fn update_field(
     tx: &mut TenantTx,
     tables: &[&Table],
@@ -755,19 +847,23 @@ pub async fn update_field(
     input: FieldUpdate,
 ) -> Result<Field> {
     let language = culture::reference(tx).await?.language();
-    let labels = input.labels.validated("labels", language)?;
     let properties = start_change(tx).await?;
     let mut fields = properties.fields.iter();
     let before = fields
         .find(|field| field.id == id && field.schema_id == schema_id)
         .ok_or(Error::NotFound)?;
-    check_multiple(before.field_type, input.multiple)?;
+    let kind = Kind::asked(&input, before)?;
+    let labels = input.labels.validated("labels", language)?;
+    let field_type = kind
+        .as_ref()
+        .map_or(before.field_type, |kind| kind.field_type);
+    check_multiple(field_type, input.multiple)?;
     let (norm, mut minimum, mut maximum) = (input.norm, input.minimum, input.maximum);
-    if norm.is_some() && before.field_type != FieldType::Text {
+    if norm.is_some() && field_type != FieldType::Text {
         return Err(Error::invalid(Reason::RuleMismatch).on("norm"));
     }
     norms::check(tx, norm.as_deref()).await?;
-    rules::clean_limits(before.field_type, &mut minimum, &mut maximum)?;
+    rules::clean_limits(field_type, &mut minimum, &mut maximum)?;
     // A day to come when it was set may be over: the rest can still be changed.
     if (&minimum, &maximum) != (&before.minimum, &before.maximum) {
         rules::check_order(&minimum, &maximum)?;
@@ -778,10 +874,15 @@ pub async fn update_field(
         let table = lock(tx, tables, schema_id).await?;
         check_labels(tx, table, schema_id, &changed, Some(id)).await?;
     }
+    let now = match kind {
+        Some(kind) => change_kind(tx, tables, &properties, before, kind, input.new_list).await?,
+        None => before.clone(),
+    };
     let field: Field = sqlx::query_as(
         "UPDATE schemas.fields
          SET labels = $2, required = $3, position = $4, multiple = $5,
-             norm = $6, minimum = $7, maximum = $8
+             norm = $6, minimum = $7, maximum = $8,
+             type = $9, list = $10, target = $11, column_name = $12
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -792,12 +893,19 @@ pub async fn update_field(
     .bind(norm)
     .bind(minimum)
     .bind(maximum)
+    .bind(now.field_type)
+    .bind(&now.list)
+    .bind(&now.target)
+    .bind(&now.column_name)
     .fetch_one(tx.conn())
     .await?;
     if !input.multiple {
         check_single(tx, tables, &properties, id).await?;
     }
     restructure(tx, tables, &properties).await?;
+    if !before.keeps_values(&field) {
+        modules::check_reach(tx).await?;
+    }
     events::record(tx, objects::FIELD_UPDATED, schema_id).await?;
     Ok(field)
 }

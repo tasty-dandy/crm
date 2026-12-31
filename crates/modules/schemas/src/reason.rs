@@ -57,9 +57,12 @@ pub enum Reason {
     NestedOnlyInGroups,
     /// This type of property needs an object, and no other has any.
     LinkMismatch,
-    /// Only the objects and the tables of the modules of the tenant lead to
-    /// others, and not from inside a group.
+    /// Nothing leads to an object from inside a group.
     LinkNotHere,
+    /// Something has a value for this field, that another type would lose.
+    TypeInUse,
+    /// A group of fields stays one, and nothing else becomes one.
+    GroupStays,
     /// It cannot lead to several records.
     SingleLink,
     UnknownSchema,

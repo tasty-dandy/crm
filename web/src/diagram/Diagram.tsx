@@ -32,7 +32,7 @@ import {
   framed,
   heightOf,
   type Point,
-  positionsOf,
+  startOf,
   type Side,
   sidesOf,
   WIDTH,
@@ -76,6 +76,8 @@ interface SharedProps extends Pick<DiagramProps, "selected"> {
   /** The lines at both ends of the link chosen. */
   linked: string[];
   onChoose: (selection: Selection, event: MouseEvent) => void;
+  /** The only tables that can be chosen now, if one is to be pointed at. */
+  pickable: string[] | undefined;
 }
 const Shared = createContext<SharedProps | null>(null);
 
@@ -96,6 +98,7 @@ function Canvas({
   links,
   selected,
   onSelect,
+  picking,
   places,
   onMove,
   onTidy,
@@ -119,13 +122,7 @@ function Canvas({
   const isKept = tables.some(({ key }) => places?.[key]);
   const arranged = isKept || moved.size > 0;
   /** Where the tables are before anyone moves them here. */
-  const start = useMemo(() => {
-    const positions = [...positionsOf(tables)];
-    return new Map(
-      // Those kept before there were anchors go to the nearest one.
-      positions.map(([key, position]) => [key, places?.[key] ? anchored(places[key]) : position]),
-    );
-  }, [tables, places]);
+  const start = useMemo(() => startOf(tables, places), [tables, places]);
   const boxes = useMemo(() => {
     return new Map(
       tables.map((table) => {
@@ -245,14 +242,20 @@ function Canvas({
     () => ({
       selected,
       linked: link ? [lineOf(link.from.table, link.from.field), lineOf(link.to)] : [],
+      pickable: picking?.tables,
       onChoose(selection: Selection, event: MouseEvent) {
+        if (picking) {
+          const table = selection.kind === "link" ? "" : selection.table;
+          if (picking.tables.includes(table)) picking.onPick(table);
+          return;
+        }
         // Only adds the table to those that move together, or takes it out.
         if (event.shiftKey || selection.kind === "link") return;
         setGroup(new Set([selection.table]));
         onSelect(selection);
       },
     }),
-    [selected, link, onSelect],
+    [selected, link, onSelect, picking],
   );
   const focused = link ? [link.from.table, link.to] : [...together];
   return (
@@ -261,7 +264,7 @@ function Canvas({
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <section
         ref={frame}
-        className="dg"
+        className={picking ? "dg dg-picking" : "dg"}
         aria-label={texts.title}
         onFocus={({ target }) => {
           if (target.closest(".react-flow__viewport") && target.matches(":focus-visible")) {
@@ -311,7 +314,7 @@ function Canvas({
           }}
           // Chosen with a click, or with the keyboard.
           onEdgesChange={(changes) => {
-            if (lasso.current) return;
+            if (lasso.current || picking) return;
             const chosen = links.find(({ key }) =>
               changes.getForEdge(key).some((change) => change.type === "select" && change.selected),
             );
@@ -440,7 +443,8 @@ function onArrow(event: KeyboardEvent<HTMLElement>) {
 }
 
 function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>) {
-  const { selected, linked, onChoose } = useContext(Shared)!;
+  const { selected, linked, onChoose, pickable } = useContext(Shared)!;
+  const isOut = pickable !== undefined && !pickable.includes(table.key);
   const isSelected = (selection: Selection) =>
     JSON.stringify(selected) === JSON.stringify(selection);
   const own: Selection = { kind: "table", table: table.key };
@@ -465,7 +469,7 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- only the name of the table
       role="group"
       aria-label={table.label}
-      className={`dg-table dg-${table.tone}${table.dotted ? " dg-dotted" : ""}${chosen ? " dg-chosen" : ""}`}
+      className={`dg-table dg-${table.tone}${table.dotted ? " dg-dotted" : ""}${chosen ? " dg-chosen" : ""}${isOut ? " dg-out" : ""}`}
       onKeyDown={onArrow}
     >
       <div className="dg-line">
@@ -475,6 +479,7 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
           aria-label={table.label}
           aria-describedby={HELP}
           aria-pressed={isSelected(own)}
+          aria-disabled={isOut || undefined}
           onClick={(event) => onChoose(own, event)}
         >
           {table.title}
@@ -491,6 +496,7 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
               tabIndex={-1}
               title={label}
               aria-pressed={isSelected(selection)}
+              aria-disabled={isOut || undefined}
               onClick={(event) => onChoose(selection, event)}
             >
               <span className="dg-name">{label}</span> <span className="dg-detail">{detail}</span>

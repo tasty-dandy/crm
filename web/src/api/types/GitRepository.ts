@@ -4,7 +4,11 @@ import type { KernelReason } from "./KernelReason";
 /**
  * The key is never shown again.
  */
-export type GitRepository = { url: string, username: string | null, checked_at: string, 
+export type GitRepository = { url: string, username: string | null, 
+/**
+ * As the administrator typed it: a git service does not tell.
+ */
+key_expires_on: string | null, checked_at: string, 
 /**
  * Reason why the CRM could not write there the last time it was checked.
  */

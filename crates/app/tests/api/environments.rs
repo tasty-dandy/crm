@@ -105,11 +105,15 @@ async fn a_repository_is_linked_once_the_crm_can_write_there(pool: PgPool) {
     let input = json!({ "url": linked["url"], "username": null, "key": "new" });
     let changed = client.ok("PUT", REPOSITORY, input).await;
     assert_eq!(changed["problem"], Value::Null);
-    // The key stays when it is not typed again.
-    let input = json!({ "url": linked["url"], "username": null, "key": null });
+    assert_eq!(changed["key_expires_on"], Value::Null);
+    // The key stays when it is not typed again, and its last day is kept.
+    let input = json!({
+        "url": linked["url"], "username": null, "key": null, "key_expires_on": "2027-01-30",
+    });
     client.ok("PUT", REPOSITORY, input).await;
     let checked = client.ok("POST", CHECK, Value::Null).await;
     assert_eq!(checked["problem"], Value::Null);
+    assert_eq!(checked["key_expires_on"], "2027-01-30");
 
     // It never goes to an address it was not given for.
     let input = json!({ "url": git.repository("other").await, "username": null, "key": null });

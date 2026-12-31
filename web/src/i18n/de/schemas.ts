@@ -15,7 +15,8 @@ const schemas: Texts["schemas"] = {
   groupDeletedToo: "Die Felder dieser Gruppe werden ebenfalls gelöscht.",
 
   example: "Beispiel: Umsatz",
-  typeHelp: "Der Typ kann später nicht mehr geändert werden.",
+  typeHelp: "Der Typ kann geändert werden, solange kein Eintrag einen Wert in diesem Feld hat.",
+  typeInUse: "Einträge haben bereits einen Wert in diesem Feld: Der Typ kann nicht mehr geändert werden.",
   groupExample:
     "Beispiel: Standorte mit Ort und Fläche. Die Felder wählen Sie direkt im Anschluss.",
   repeatable: "In einem Eintrag wiederholbar",

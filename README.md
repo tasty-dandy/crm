@@ -348,7 +348,7 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
 | `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `labels`, `type`, `multiple`, `required`, `list` ou `new_list`, `norm`, `minimum`, `maximum`, `nested_schema_id`, `position` |
-| `PUT /api/schemas/{id}/fields/{id}` | Modifier `labels`, `multiple`, `required`, `norm`, `minimum`, `maximum`, `position`. Une norme ou une limite absente est retirée |
+| `PUT /api/schemas/{id}/fields/{id}` | Modifier `labels`, `multiple`, `required`, `norm`, `minimum`, `maximum`, `position`. Une norme ou une limite absente est retirée. Avec `type` (et `list`, `new_list` ou `target`) : changer de type. Sans lui, le type reste |
 | `DELETE /api/schemas/{id}/fields/{id}` | Supprimer une propriété qu'aucune fiche n'utilise |
 | `PUT /api/schemas/{id}/order` | Ranger les propriétés : la liste de leurs identifiants, dans l'ordre voulu |
 | `POST …/archive`, `…/restore` | Archiver, restaurer un schéma ou une propriété |
@@ -373,7 +373,7 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `GET /api/schemas/layouts` | Où les tables des diagrammes ont été déplacées, par objet. La même place pour toute l'entreprise. Ouvert à chaque membre |
 | `PUT /api/schemas/layouts/{objet}` | Déplacer des tables : `{ "accounts.accounts": { "x": 40, "y": 0 } }`. Celles qui ne sont pas données ne bougent pas. Possible même quand les réglages sont verrouillés, et hors des versions : une copie démarre avec celle de sa source. Demande le droit sur les propriétés, comme tout remettre en place avec `DELETE` |
 
-Types : `text`, `number`, `boolean`, `date`, `list` (une valeur d'une liste : `list` est la clé d'une liste existante, comme `accounts.industries` ; `new_list`, comme `{ "key": "sources", "labels": { "fr": "Origines" }, "tree": false }`, en crée une avec la propriété ; sans `key`, sa clé vient de son nom) et `object` (un groupe de champs, décrit par un autre schéma, créé avec la propriété si `nested_schema_id` est absent). Avec `multiple`, la valeur est une liste.
+Types : `text`, `number`, `boolean`, `date`, `list` (une valeur d'une liste : `list` est la clé d'une liste existante, comme `accounts.industries` ; `new_list`, comme `{ "key": "sources", "labels": { "fr": "Origines" }, "tree": false }`, en crée une avec la propriété ; sans `key`, sa clé vient de son nom), `link` (une fiche d'un autre objet : `target` dit lequel, comme `accounts`) et `object` (un groupe de champs, décrit par un autre schéma, créé avec la propriété si `nested_schema_id` est absent). Avec `multiple`, la valeur est une liste.
 
 Un compte donne ses valeurs dans `extended` :
 
@@ -384,7 +384,8 @@ Un compte donne ses valeurs dans `extended` :
 
 - Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville` dans `field`.
 - **Les clés sont en anglais** : une entreprise dont la langue de référence n'est pas l'anglais donne aussi un nom anglais à chaque champ, liste ou valeur qu'elle crée dans « Modules ». La clé en vient, et l'écran la montre avant de créer. Ce nom sert de traduction si l'entreprise a ouvert l'anglais, sinon seulement à la clé. Le CRM ne vérifie pas que le mot est anglais, et l'API prend la clé qu'on lui donne.
-- La clé, le type et la structure d'une propriété ne changent plus après sa création. Pour en changer, archiver la propriété et en créer une autre.
+- La clé d'une propriété ne change plus après sa création.
+- **Son type change tant qu'aucune fiche n'a de valeur**, et que ni un guard, ni un preset, ni un widget ne s'en sert. Sa liste, ou l'objet où mène un lien, suit la même règle. Sinon, c'est refusé (`type_in_use` s'il y a des valeurs) : archiver la propriété et en créer une autre. Un groupe reste un groupe, et rien n'en devient un. Si la production a déjà des valeurs, la mise en production dit combien seront perdues avant de les effacer.
 - « Plusieurs » (`multiple`) change dans les deux sens, et les valeurs suivent. Revenir à une seule valeur est refusé tant que des fiches en ont plusieurs : la réponse dit combien (`several_values`).
 - Une propriété « Liste de valeurs » donne et reçoit des clés : `"origine": "salon"`, ou `["salon", "site_web"]` avec `multiple`. La clé d'une valeur se choisit à sa création, puis ne change plus : la renommer ou la traduire ne touche aucune fiche. Plusieurs propriétés peuvent utiliser la même liste.
 - Une liste a aussi une clé qui ne change jamais, et un nom qu'aucune autre liste ne porte, celles du CRM comprises. Supprimer la dernière propriété qui l'utilise ne supprime pas la liste.
@@ -625,7 +626,7 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 - **Qui le voit** : l'administrateur seul au départ. Il l'ouvre ensuite aux rôles de son choix, avec les mêmes portées que pour les comptes.
 - **Listes de valeurs** : un champ choisit parmi les listes de son module et celles des modules cochés dans « A besoin de », le module de base compris. Décocher un module dont une liste sert est refusé (`list_out_of_reach`).
 - **Tables liées** : une entreprise lie une table à un objet de son module, ou à un objet du module de base si son module l'a coché dans « A besoin de ». La table est toujours dans le module de l'entreprise : `m_sales.deal__lines`, ou `m_sales.base__accounts__contracts` pour un compte. Celles du CRM ne changent pas. Elle suit le standard « Table liée » : les droits et l'historique sont ceux de la fiche.
-- **Liens** : un champ de type « Lien vers un objet » (`link`) mène d'un objet ou d'une table liée du module vers un objet du même module ou d'un module coché dans « A besoin de ». Jamais l'inverse : un objet du CRM ne mène pas vers celui d'une entreprise. La colonne garde l'id de la fiche, sans clé étrangère : le programme vérifie qu'elle existe, qu'on peut la voir et qu'elle n'est pas archivée. Son nom ne part qu'à ceux qui ont le droit de la voir. Une copie prend aussi les fiches visées, et une donnée de référence ne mène qu'à une autre donnée de référence.
+- **Liens** : un champ de type « Lien vers un objet » (`link`) mène d'un objet ou d'une table liée du module vers un objet du même module ou d'un module coché dans « A besoin de ». Les comptes et les contacts mènent aussi l'un vers l'autre, ou vers eux-mêmes : un compte et son compte parent. Jamais l'inverse : un objet du CRM ne mène pas vers celui d'une entreprise. Un groupe de champs ne contient pas de lien. L'objet se choisit dans « Vers », ou d'un clic dans le diagramme. La colonne garde l'id de la fiche, sans clé étrangère : le programme vérifie qu'elle existe, qu'on peut la voir et qu'elle n'est pas archivée. Son nom ne part qu'à ceux qui ont le droit de la voir. Une copie prend aussi les fiches visées, et une donnée de référence ne mène qu'à une autre donnée de référence.
 - **Guards, widgets, presets, journal, « qui reprend ? », copies** : rien à ajouter, ils lisent les objets de l'entreprise en cours. Une copie reçoit les 1 000 dernières fiches, avec un nom inventé, sans responsable ni texte libre.
 
 | Adresse | Rôle |

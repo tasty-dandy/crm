@@ -71,6 +71,10 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await link.click();
   await expect(page.getByRole("heading", { name: "Dépôt git" })).toBeVisible();
   await expect(page.getByText("Vérifié : À l'instant.")).toBeVisible();
+  // The address kept is the one that answers.
+  const repository = page.locator(`a[href="${git.state.address}.git"]`);
+  await expect(repository).toBeVisible();
+  await expect(repository).toHaveAttribute("target", "_blank");
   await expect(page.getByText("Premiers réglages")).toBeVisible();
   await expect(page.getByText("En attente d'envoi vers le dépôt git")).toBeVisible();
   git.state.full = false;
@@ -87,8 +91,19 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Modifier le dépôt git" })).toBeVisible();
   await expect(key).toHaveValue("");
   await key.fill("nouvelle");
+  const expiry = page.getByLabel("Date d'expiration de la clé");
+  await expiry.fill("2020-01-30");
+  await page.getByRole("button", { name: "Vérifier et enregistrer" }).click();
+  await expect(page.getByRole("alert")).toContainText("La clé a expiré le 30 janvier 2020.");
+  // The date of the former key goes with it.
+  await page.getByRole("link", { name: "Modifier" }).click();
+  await expect(expiry).toHaveValue("2020-01-30");
+  await key.fill("nouvelle");
+  await expect(expiry).toHaveValue("");
+  await expiry.fill("2090-01-30");
   await page.getByRole("button", { name: "Vérifier et enregistrer" }).click();
   await expect(page.getByRole("heading", { name: "Dépôt git" })).toBeVisible();
+  await expect(page.getByText("La clé expire le 30 janvier 2090.")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 
   // Copies are given by the administrator of the CRM.

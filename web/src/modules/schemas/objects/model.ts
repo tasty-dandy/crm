@@ -25,6 +25,8 @@ export interface Scope {
   tables: StructureTable[];
   /** Between these tables, and from one of them to itself. */
   links: StructureLink[];
+  /** Objects only shown for a while, to point at one of them. */
+  passing?: StructureTable[];
   /** What some of these links hold: drawn in the table that they start from. */
   relations: StructureTable[];
 }
@@ -268,6 +270,15 @@ export function inText(names: Names): string {
 export const countOf = (count: number, { one, names }: StructureTable) =>
   t.objects.count(count, inText(one), inText(names));
 
+/** With all the objects that a field can lead to, even those that nothing links yet. */
+export function withTargets(scope: Scope, targets: string[]): Scope {
+  const passing = objectsOf(scope.structure).filter(
+    (table) =>
+      table.target && targets.includes(table.target) && !scope.tables.some(({ key }) => key === table.key),
+  );
+  return { ...scope, tables: [...scope.tables, ...passing], passing };
+}
+
 export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: DiagramLink[] } {
   const kinds = {
     object: t.objects.object,
@@ -287,6 +298,7 @@ export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: Diagra
         ...(isElsewhere(scope, table) ? [t.links.ofAnother] : []),
       ].join(", "),
       ...(isElsewhere(scope, table) && { dotted: true }),
+      ...(scope.passing?.includes(table) && { passing: true }),
       column: table.kind === "object" || scope.tables.length === 1 ? "left" : "right",
       fields: [
         ...nativeFields(scope, table).map(({ field }) => ({
@@ -303,17 +315,15 @@ export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: Diagra
       ],
     }),
   );
-  const links = scope.links
-    .filter(({ from, to }) => from !== to)
-    .map(
-      (link): DiagramLink => ({
-        key: link.key,
-        label: linkName(scope, link),
-        from: { table: link.from, ...(link.field && { field: link.field }) },
-        to: link.to,
-        ends: [t.objects.manyShort, isMany(scope, link) ? t.objects.manyShort : t.objects.one],
-      }),
-    );
+  const links = scope.links.map(
+    (link): DiagramLink => ({
+      key: link.key,
+      label: linkName(scope, link),
+      from: { table: link.from, ...(link.field && { field: link.field }) },
+      to: link.to,
+      ends: [t.objects.manyShort, isMany(scope, link) ? t.objects.manyShort : t.objects.one],
+    }),
+  );
   return { tables, links };
 }
 

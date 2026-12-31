@@ -18,6 +18,7 @@ import {
   scopeOf,
   selectionOf,
   tableOf,
+  withTargets,
 } from "./model.ts";
 
 afterEach(() => load("fr-FR"));
@@ -124,9 +125,9 @@ test("an object comes with what is linked to it", () => {
     ["Adresses", "right"],
     ["Types", "right"],
   ]);
-  // Neither the link of a table with itself, nor those of the other object.
-  expect(links.map(({ key }) => key)).toEqual(["part", "type", "jobs"]);
-  expect(links[2]!.ends).toEqual(["n", "n"]);
+  // With the one that the object has with itself, but none of the other object.
+  expect(links.map(({ key }) => key)).toEqual(["parent", "part", "type", "jobs"]);
+  expect(links[3]!.ends).toEqual(["n", "n"]);
   // What an archived field was is not in the records any more.
   expect(tables[0]!.fields.map(({ label }) => label)).toEqual(["Nom", "size", "sites"]);
   expect(tables[1]!.fields.map(({ label }) => label)).toEqual(["Nom", "Fonction"]);
@@ -308,10 +309,19 @@ test("a link of an added field leads to an object, dotted when it is that of ano
   };
   expect(drawn("m_sales:deal")).toEqual({
     tables: [["Opportunités", false], ["Comptes", true]],
-    // Not the one to itself.
-    links: [["account", ACCOUNTS, "n", "1"]],
+    links: [
+      ["account", ACCOUNTS, "n", "1"],
+      ["before", "m_sales.deal", "n", "1"],
+    ],
     details: ["Texte", "Compte", "Opportunité"],
   });
+  // To point at an object that nothing links yet, it is there for a while.
+  const alone = scopeOf(structure, SCHEMAS, [], "m_sales:deal", () => true)!;
+  const pointed = diagramOf(withTargets(alone, ["accounts", "m_sales.deal"]));
+  expect(pointed.tables.map(({ key, passing }) => [key, passing ?? false])).toEqual([
+    ["m_sales.deal", false],
+    [ACCOUNTS, true],
+  ]);
   // Seen from the account too, whose own tables are not dotted.
   const { tables } = drawn("account");
   expect(tables).toContainEqual(["Opportunités", true]);

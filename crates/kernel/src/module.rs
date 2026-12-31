@@ -259,6 +259,14 @@ pub trait Module: Send + Sync {
         Vec::new()
     }
 
+    /// The records that those of other modules lead to, through what this one
+    /// lets the tenant add to their tables: only who each row belongs to and
+    /// where it leads.
+    fn copied_links(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        let _ = settings;
+        Vec::new()
+    }
+
     /// Its parts that react to events, its own or those of others.
     fn listeners(&self) -> Vec<Arc<dyn Listener>> {
         Vec::new()

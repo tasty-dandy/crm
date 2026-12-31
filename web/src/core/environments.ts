@@ -24,3 +24,15 @@ export const numberOf = (one: Environment | undefined) => one?.version?.number ?
 /** Whether this copy has settings that the production does not have yet. */
 export const isAhead = (copy: Environment, { environments }: Environments) =>
   copy.open && !copy.batch && numberOf(copy) > numberOf(environments[0]);
+
+/** Long enough to have a new key made by whoever may. */
+const WARNED_DAYS = 14;
+
+/** Where a calendar date is: the last day of a key is still a good one. */
+export function expiryOf(date: string, now = new Date()): "past" | "soon" | "later" {
+  const [year, month, day] = date.split("-").map(Number);
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = (Date.UTC(year!, month! - 1, day) - today) / 86_400_000;
+  if (days < 0) return "past";
+  return days <= WARNED_DAYS ? "soon" : "later";
+}

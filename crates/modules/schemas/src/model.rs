@@ -54,7 +54,8 @@ pub struct Field {
     pub key: String,
     /// Column of the records that holds its value, or name of the table that
     /// holds its values: a change in the history bears this name. None inside a
-    /// structure. Never changes.
+    /// structure. Another one when the type changes: the history still holds the
+    /// values of the former one.
     pub column_name: Option<String>,
     /// Name shown to people.
     #[sqlx(json)]
@@ -67,7 +68,7 @@ pub struct Field {
     pub required: bool,
     /// Key of the list whose values can be chosen.
     pub list: Option<String>,
-    /// Name of the object that a link leads to. Never changes.
+    /// Name of the object that a link leads to.
     pub target: Option<String>,
     /// Key of the norm that a text respects.
     pub norm: Option<String>,
@@ -96,6 +97,12 @@ impl FieldType {
 }
 
 impl Field {
+    /// Whether the values of this field, as it was, are still those of the
+    /// other, as it is now. If not, none of them stays.
+    pub fn keeps_values(&self, now: &Self) -> bool {
+        (self.field_type, &self.list, &self.target) == (now.field_type, &now.list, &now.target)
+    }
+
     /// Where the values of a property of the records of this table are when there
     /// can be several: one row for each, with its record in `parent_id` and the
     /// value in `value`. `None` for a single value, a column of the records.
@@ -178,13 +185,8 @@ impl FieldInput {
             return Err(Error::invalid(Reason::KeyFormat).on("key"));
         }
         self.labels = self.labels.validated("labels", reference)?;
-        let lists = usize::from(self.list.is_some()) + usize::from(self.new_list.is_some());
-        if lists != usize::from(self.field_type == FieldType::List) {
-            return Err(Error::invalid(Reason::ListMismatch).on("list"));
-        }
-        if self.target.is_some() != (self.field_type == FieldType::Link) {
-            return Err(Error::invalid(Reason::LinkMismatch).on("target"));
-        }
+        let lists = [self.list.is_some(), self.new_list.is_some()];
+        check_choice(self.field_type, lists, self.target.is_some())?;
         check_multiple(self.field_type, self.multiple)?;
         if self.field_type != FieldType::Object && self.nested_schema_id.is_some() {
             return Err(Error::invalid(Reason::NestedOnlyInGroups).on("nested_schema_id"));
@@ -198,6 +200,19 @@ impl FieldInput {
     }
 }
 
+/// A list needs one of values, existing or new, and a link an object. No other
+/// type has any.
+pub fn check_choice(field_type: FieldType, lists: [bool; 2], target: bool) -> Result<()> {
+    let lists = lists.into_iter().filter(|given| *given).count();
+    if lists != usize::from(field_type == FieldType::List) {
+        return Err(Error::invalid(Reason::ListMismatch).on("list"));
+    }
+    if target != (field_type == FieldType::Link) {
+        return Err(Error::invalid(Reason::LinkMismatch).on("target"));
+    }
+    Ok(())
+}
+
 /// A link only leads to one record.
 pub fn check_multiple(field_type: FieldType, multiple: bool) -> Result<()> {
     if multiple && field_type == FieldType::Link {
@@ -206,13 +221,24 @@ pub fn check_multiple(field_type: FieldType, multiple: bool) -> Result<()> {
     Ok(())
 }
 
-/// What may change once a field exists. Its key, type and structure may not:
-/// the values already stored would lose their meaning.
+/// What may change once a field exists. Its key may not. Its type, with its list
+/// or its object, only does while nothing has a value for it.
 #[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct FieldUpdate {
     pub labels: Labels,
+    /// As it is by default, with its list or its object.
+    #[serde(rename = "type")]
+    #[ts(optional = nullable)]
+    pub field_type: Option<FieldType>,
+    /// With a type: as for a new field.
+    #[ts(optional = nullable)]
+    pub list: Option<String>,
+    #[ts(optional = nullable)]
+    pub new_list: Option<ListInput>,
+    #[ts(optional = nullable)]
+    pub target: Option<String>,
     /// Back to a single value only if no record has several.
     pub multiple: bool,
     pub required: bool,

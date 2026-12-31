@@ -2,7 +2,8 @@
 export default {
   /** In the settings. */
   to: "Vers",
-  neverChanges: "L'objet ne pourra plus changer ensuite.",
+  pick: "Choisir dans le diagramme",
+  picking: "Cliquez dans le diagramme sur l'objet vers lequel mène ce champ.",
   missing: "Un objet manque ? Son module n'est pas coché dans « A besoin de ».",
   chooseModules: "Choisir les modules nécessaires",
   saveAndReturn: "Enregistrer et revenir au champ",
