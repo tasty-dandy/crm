@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::{
     Context, Error, Reason as Common, Result, TenantTx, check_in_charge, countries, events, history,
 };
+use crm_schemas::formats::{Kind, Written};
 use serde_json::Map;
 use uuid::Uuid;
 
@@ -13,7 +14,8 @@ use crate::model::{
 use crate::{ADDRESS_TYPES, ADDRESSES, INDUSTRIES, READ, Reason, Status, TABLE, objects};
 
 /// Columns of an [`Account`]. Never `*`: tenants add columns to the table.
-const COLUMNS: &str = "id, name, status, registration_number, vat_number, website, industry,
+const COLUMNS: &str =
+    "id, name, status, country, registration_number, vat_number, website, industry,
     parent_id, assigned_user_id, version, created_at, updated_at, archived_at";
 
 /// The accounts that the person sees. `$n` are those of `TenantTx::owners_seen`.
@@ -95,7 +97,8 @@ pub async fn list(
     const MATCHES: &str = concat!(
         "FROM accounts.accounts
          WHERE ($1::text IS NULL OR strpos(lower(name), lower($1)) > 0
-                OR strpos(lower(registration_number), lower($1)) > 0)
+                OR strpos(translate(lower(registration_number), ' .-/', ''),
+                          NULLIF(translate(lower($1), ' .-/', ''), '')) > 0)
            AND ($2::text IS NULL OR status = $2)
            AND (archived_at IS NOT NULL) = $3
            AND ($4::uuid IS NULL OR assigned_user_id = $4)
@@ -147,11 +150,46 @@ pub async fn list(
     Ok((items, total))
 }
 
+/// Refuses a number or a postal code that is not as its country writes it,
+/// unless the record already has it. `before`: what it has now.
+fn formatted(
+    kind: Kind,
+    value: Option<&str>,
+    country: Option<&str>,
+    before: Option<Written>,
+) -> Result<Option<String>> {
+    let written = Written { value, country };
+    let checked = written.check(kind, before);
+    checked.map_err(|reason| Error::invalid(reason).on(kind.column()))
+}
+
+/// Its country, and its two numbers as this country writes them.
+async fn check_numbers(
+    tx: &TenantTx,
+    input: &mut AccountInput,
+    before: Option<&Account>,
+) -> Result<()> {
+    let country = input.country.as_deref();
+    if let Some(country) = country {
+        countries::check(tx, "country", country).await?;
+    }
+    let mut were = before.map(Account::numbers).into_iter().flatten();
+    for (kind, value) in [
+        (Kind::RegistrationNumber, &mut input.registration_number),
+        (Kind::VatNumber, &mut input.vat_number),
+    ] {
+        let was = were.next().map(|(_, number)| number);
+        *value = formatted(kind, value.as_deref(), country, was)?;
+    }
+    Ok(())
+}
+
 pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAccount> {
-    let input = input.validated()?;
+    let mut input = input.validated()?;
     let id = Uuid::now_v7();
     check_parent(tx, id, input.parent_id, None).await?;
     check_in_charge(tx, READ, input.assigned_user_id, None).await?;
+    check_numbers(tx, &mut input, None).await?;
     if let Some(industry) = &input.industry {
         INDUSTRIES.check(tx, industry, None).await?;
     }
@@ -159,13 +197,14 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
     let account: Account = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.accounts
-             (id, name, status, registration_number, vat_number, website, industry, parent_id,
-              assigned_user_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {COLUMNS}"
+             (id, name, status, country, registration_number, vat_number, website, industry,
+              parent_id, assigned_user_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING {COLUMNS}"
     )))
     .bind(id)
     .bind(input.name)
     .bind(input.status)
+    .bind(input.country)
     .bind(input.registration_number)
     .bind(input.vat_number)
     .bind(input.website)
@@ -178,7 +217,7 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
         .save(tx, id, definition.as_ref(), &extended, &Map::new())
         .await?;
     events::record(tx, objects::ACCOUNT_CREATED, id).await?;
-    Ok(ExtendedAccount { account, extended })
+    Ok(ExtendedAccount::new(account, extended))
 }
 
 /// Replaces all editable fields, provided nobody changed the account since
@@ -190,13 +229,14 @@ pub async fn update(
     input: AccountInput,
 ) -> Result<ExtendedAccount> {
     let conflict = || Error::conflict(Common::RecordChanged);
-    let input = input.validated()?;
+    let mut input = input.validated()?;
     let before = get(tx, id).await?;
     if before.version != version {
         return Err(conflict());
     }
     check_parent(tx, id, input.parent_id, before.parent_id).await?;
     check_in_charge(tx, READ, input.assigned_user_id, before.assigned_user_id).await?;
+    check_numbers(tx, &mut input, Some(&before)).await?;
     if let Some(industry) = &input.industry {
         INDUSTRIES
             .check(tx, industry, before.industry.as_deref())
@@ -206,16 +246,13 @@ pub async fn update(
     let current = TABLE.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
     if input.matches(&before) && extended == current {
-        return Ok(ExtendedAccount {
-            account: before,
-            extended,
-        });
+        return Ok(ExtendedAccount::new(before, extended));
     }
     // The version is checked again: someone else may have saved meanwhile.
     let account: Account = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.accounts
-         SET name = $3, status = $4, registration_number = $5, vat_number = $6, website = $7,
-             industry = $8, parent_id = $9, assigned_user_id = $10,
+         SET name = $3, status = $4, country = $5, registration_number = $6, vat_number = $7,
+             website = $8, industry = $9, parent_id = $10, assigned_user_id = $11,
              version = version + 1, updated_at = now()
          WHERE id = $1 AND version = $2 RETURNING {COLUMNS}"
     )))
@@ -223,6 +260,7 @@ pub async fn update(
     .bind(version)
     .bind(input.name)
     .bind(input.status)
+    .bind(input.country)
     .bind(input.registration_number)
     .bind(input.vat_number)
     .bind(input.website)
@@ -236,7 +274,7 @@ pub async fn update(
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
     events::record(tx, objects::ACCOUNT_UPDATED, id).await?;
-    Ok(ExtendedAccount { account, extended })
+    Ok(ExtendedAccount::new(account, extended))
 }
 
 /// Archives or restores an account. Does nothing if already in that state.
@@ -270,7 +308,7 @@ pub async fn get_extended(tx: &mut TenantTx, id: Uuid) -> Result<ExtendedAccount
     let account = get(tx, id).await?;
     let definition = TABLE.definition(tx).await?;
     let extended = TABLE.read(tx, id, definition.as_ref()).await?;
-    Ok(ExtendedAccount { account, extended })
+    Ok(ExtendedAccount::new(account, extended))
 }
 
 /// The whole record as it was at a past time, for those who see it now.
@@ -286,10 +324,10 @@ pub async fn get_at(
     let addresses = ADDRESSES.rows_at(tx, id, at).await?;
     let addresses = addresses
         .into_iter()
-        .map(|(address, extended)| ExtendedAddress { address, extended })
+        .map(|(address, extended)| ExtendedAddress::new(address, extended))
         .collect();
     let extended = TABLE.read_at(tx, id, at).await?;
-    Ok((ExtendedAccount { account, extended }, addresses))
+    Ok((ExtendedAccount::new(account, extended), addresses))
 }
 
 /// The parent must exist and not be the account itself or one of its
@@ -339,9 +377,9 @@ pub async fn addresses(tx: &mut TenantTx, account_id: Uuid) -> Result<Vec<Extend
     .await?;
     let ids: Vec<Uuid> = addresses.iter().map(|address| address.id).collect();
     let mut values = ADDRESSES.read_all(tx, &ids, definition.as_ref()).await?;
-    let addresses = addresses.into_iter().map(|address| ExtendedAddress {
-        extended: values.remove(&address.id).unwrap_or_default(),
-        address,
+    let addresses = addresses.into_iter().map(|address| {
+        let extended = values.remove(&address.id).unwrap_or_default();
+        ExtendedAddress::new(address, extended)
     });
     Ok(addresses.collect())
 }
@@ -355,6 +393,8 @@ pub async fn add_address(
     get(tx, account_id).await?;
     ADDRESS_TYPES.check(tx, &input.kind, None).await?;
     countries::check(tx, "country", &input.country).await?;
+    let code = input.postal_code.as_deref();
+    let postal_code = formatted(Kind::PostalCode, code, Some(&input.country), None)?;
     let definition = ADDRESSES.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -367,7 +407,7 @@ pub async fn add_address(
     .bind(input.kind)
     .bind(input.line1)
     .bind(input.line2)
-    .bind(input.postal_code)
+    .bind(postal_code)
     .bind(input.city)
     .bind(input.country)
     .fetch_one(tx.conn())
@@ -376,7 +416,7 @@ pub async fn add_address(
         .save(tx, address.id, definition.as_ref(), &extended, &Map::new())
         .await?;
     events::record(tx, objects::ADDRESS_ADDED, account_id).await?;
-    Ok(ExtendedAddress { address, extended })
+    Ok(ExtendedAddress::new(address, extended))
 }
 
 pub async fn update_address(
@@ -387,16 +427,26 @@ pub async fn update_address(
 ) -> Result<ExtendedAddress> {
     let input = input.validated()?;
     get(tx, account_id).await?;
-    let kind: String = sqlx::query_scalar(
-        "SELECT kind FROM accounts.addresses WHERE id = $1 AND account_id = $2 FOR UPDATE",
-    )
+    let before: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ADDRESS_COLUMNS} FROM accounts.addresses
+         WHERE id = $1 AND account_id = $2 FOR UPDATE"
+    )))
     .bind(id)
     .bind(account_id)
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)?;
-    ADDRESS_TYPES.check(tx, &input.kind, Some(&kind)).await?;
+    ADDRESS_TYPES
+        .check(tx, &input.kind, Some(&before.kind))
+        .await?;
     countries::check(tx, "country", &input.country).await?;
+    let code = input.postal_code.as_deref();
+    let postal_code = formatted(
+        Kind::PostalCode,
+        code,
+        Some(&input.country),
+        Some(before.postal()),
+    )?;
     let definition = ADDRESSES.definition(tx).await?;
     let current = ADDRESSES.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
@@ -410,7 +460,7 @@ pub async fn update_address(
     .bind(input.kind)
     .bind(input.line1)
     .bind(input.line2)
-    .bind(input.postal_code)
+    .bind(postal_code)
     .bind(input.city)
     .bind(input.country)
     .fetch_optional(tx.conn())
@@ -420,7 +470,7 @@ pub async fn update_address(
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
     events::record(tx, objects::ADDRESS_UPDATED, account_id).await?;
-    Ok(ExtendedAddress { address, extended })
+    Ok(ExtendedAddress::new(address, extended))
 }
 
 pub async fn remove_address(tx: &mut TenantTx, account_id: Uuid, id: Uuid) -> Result<()> {

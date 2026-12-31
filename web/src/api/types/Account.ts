@@ -3,6 +3,10 @@ import type { Status } from "./Status";
 
 export type Account = { id: string, name: string, status: Status, 
 /**
+ * Tells how the two numbers below are written. Two-letter ISO 3166 code.
+ */
+country: string | null, 
+/**
  * Official company number (SIREN in France).
  */
 registration_number: string | null, vat_number: string | null, website: string | null, 

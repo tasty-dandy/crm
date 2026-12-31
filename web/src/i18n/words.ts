@@ -3,6 +3,8 @@ import type { AccountsReason } from "../api/types/AccountsReason.ts";
 import type { PERMISSIONS } from "../api/types/catalogue.ts";
 import type { ContactsReason } from "../api/types/ContactsReason.ts";
 import type { ErrorCode } from "../api/types/ErrorCode.ts";
+import type { FormatCountry } from "../api/types/FormatCountry.ts";
+import type { FormatKind } from "../api/types/FormatKind.ts";
 import type { GuardsReason } from "../api/types/GuardsReason.ts";
 import type { KernelReason } from "../api/types/KernelReason.ts";
 import type { PresetsReason } from "../api/types/PresetsReason.ts";
@@ -35,6 +37,29 @@ export type ReasonTexts = {
     ? string
     : (details: Details<Name>) => string;
 };
+
+export interface FormatTexts {
+  /** Name of the field, by country. */
+  registrationNumber: Record<FormatCountry, string>;
+  /** « un SIREN », then « a 9 chiffres ». */
+  written: Record<FormatKind, Record<FormatCountry, [name: string, rule: string]>>;
+  checkDigit: string;
+  example: (example: string) => string;
+  /** A value that was there before its country. */
+  correct: string;
+  /** `name`: « un SIREN ». */
+  notOne: (name: string) => string;
+}
+
+/** Why a value is not as its country writes it. */
+export function offFormat(
+  { country, kind, fault, kept, example }: Details<"off_format">,
+  texts: FormatTexts,
+): string {
+  const [name, rule] = texts.written[kind][country];
+  const why = fault === "check_digit" ? texts.checkDigit : `${capital(name)} ${rule}.`;
+  return [why, texts.example(example), ...(kept ? [texts.correct] : [])].join(" ");
+}
 
 /** What went wrong, when the server gives no reason or did not answer. */
 export type Failure = ErrorCode | "unreachable" | "unreadable" | "unfinished";

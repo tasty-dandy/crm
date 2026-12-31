@@ -21,7 +21,7 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { authorOf, differences, same } from "./changes.ts";
 import { draftOf, inputOf, isTouched, merge, type RecordDraft } from "./form.ts";
-import { type AnyRecord, apiOf, propertiesOf, type RecordKind, type Words } from "./kind.ts";
+import { type AnyRecord, apiOf, labelOf, propertiesOf, type RecordKind, type Words } from "./kind.ts";
 import { RecordLockNote, useRecordLock } from "./lock.tsx";
 import { useRecord, useSave } from "./queries.ts";
 import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
@@ -36,7 +36,7 @@ export interface FormTools<Key extends string, Detail> {
   draft: RecordDraft<Key>;
   set: (key: Key, value: string) => void;
   /** A line of text, with its label and its error. */
-  text: (key: Key, type?: string) => ReactNode;
+  text: (key: Key, help?: string) => ReactNode;
   problem: (key: Key) => string | null;
 }
 
@@ -139,10 +139,10 @@ function Form<Key extends string, Detail extends AnyRecord>({
 
   const set = (key: Key, value: string) => setDraft({ ...draft, [key]: value });
   const problem = (key: Key) => problemOf(save.error, key);
-  const text = (key: Key, type = "text") => (
+  const text = (key: Key, help?: string) => (
     <TextInput
-      label={kind.labels[key]}
-      type={type}
+      label={labelOf(kind, key, draft)}
+      help={help}
       optional={!kind.required.includes(key)}
       required={kind.required.includes(key)}
       value={draft[key]}
@@ -204,7 +204,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
           />
         </section>
       )}
-      {!clash && <Refusal kind={kind} error={save.error} fields={fields} />}
+      {!clash && <Refusal kind={kind} error={save.error} fields={fields} record={draft} />}
       <ErrorNote error={compare.error} />
       {conflict && <p>{t.records.mergeFirst}</p>}
       <div className="row">
