@@ -92,6 +92,13 @@ const arrange: Texts["arrange"] = {
   movedOnScreen: (name, place, count) =>
     `«${name}»: posto ${number(place)} di ${number(count)} sulla scheda.`,
   noFurther: "Non può andare oltre.",
+  renameHelp: "Doppio clic per rinominare",
+  widthOf: (name) => `Larghezza di «${name}»`,
+  addWidgetTo: (name) => `Aggiungere un widget in «${name}»`,
+  undone: "Ultima modifica annullata.",
+  redone: "Modifica ripristinata.",
+  nothingToUndo: "Niente da annullare.",
+  nothingToRedo: "Niente da ripristinare.",
   removing: (name) => `Togliere «${name}»?`,
   removingHelp: (names, count) =>
     count > 1
@@ -116,7 +123,6 @@ const arrange: Texts["arrange"] = {
   },
   next: "Continuare",
   addHere: "Aggiungere alla scheda",
-  chooseWidget: "Scelga un widget.",
   deleteWidget: "Eliminare il widget",
 
   data: "Dati",

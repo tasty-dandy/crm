@@ -144,7 +144,7 @@ test("a module brings its widgets, which leave the screens and come back with it
   await page.getByRole("link", { name: "Personnaliser la fiche" }).click(SLOW);
   await page.getByRole("button", { name: "Section", exact: true }).first().click(SLOW);
   await button(page, "Widget").click();
-  await expect(gridOf(page).getByRole("radiogroup", { name: "Opportunités" })).toContainText(
+  await expect(gridOf(page).getByRole("list", { name: "Opportunités" })).toContainText(
     "Montant en cours",
   );
   await button(page, "Nouveau widget").click();
@@ -275,8 +275,7 @@ test("a module brings its widgets, which leave the screens and come back with it
   await page.getByRole("link", { name: "Personnaliser la fiche" }).click(SLOW);
   await page.getByRole("button", { name: SECTION }).first().click(SLOW);
   await button(page, "Widget").click();
-  await radio(page, /^Réclamations ouvertes/).check();
-  await button(page, "Ajouter à la fiche").click();
+  await gridOf(page).getByRole("button", { name: /^Réclamations ouvertes/ }).click();
   await bar(page, "Enregistrer").click();
   await expect(page.locator(".arrange-bar")).toHaveCount(0, SLOW);
   await page.goto(`${recette}/objets/archives/sales`);

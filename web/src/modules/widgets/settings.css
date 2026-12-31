@@ -37,13 +37,21 @@
   border: 0;
 }
 .arrange-cards {
+  list-style: none;
   display: grid;
   gap: 8px;
 }
 .arrange-cards.two {
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
 }
-.arrange-cards label {
+.arrange-cards button {
+  width: 100%;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.arrange-cards :is(label, button) {
   position: relative;
   display: flex;
   align-items: center;
@@ -63,7 +71,7 @@
   opacity: 0;
   cursor: pointer;
 }
-.arrange-cards label:hover {
+.arrange-cards :is(label, button):hover {
   background: var(--band);
 }
 .arrange-cards label:has(:checked) {
@@ -144,7 +152,7 @@
   flex-basis: 100%;
 }
 /* The name on the left, the form on the right, or below when they are long. */
-.arrange-cards.known label > span {
+.arrange-cards.known :is(label, button) > span {
   display: flex;
   flex-wrap: wrap;
   flex: 1;
