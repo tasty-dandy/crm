@@ -12,7 +12,7 @@ use crate::lists::{LISTS, OWN_FIELDS, VALUES, ValueEvents};
 use crate::modules::MODULES;
 use crate::norms::NORMS;
 use crate::own::OBJECTS as OWN_OBJECTS;
-use crate::reference;
+use crate::{linked, reference};
 
 crm_kernel::declare_events! { EVENTS:
     SCHEMA_CREATED = "schema.created", CREATED;
@@ -44,8 +44,9 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 8] =
-    [MODULE, OBJECT, REFERENCE, SCHEMA, LIST, VALUE, NORM, LAYOUT];
+pub static OBJECTS: [ObjectType; 9] = [
+    MODULE, OBJECT, LINKED, REFERENCE, SCHEMA, LIST, VALUE, NORM, LAYOUT,
+];
 
 crm_kernel::declare_events! { MODULE_EVENTS:
     MODULE_CREATED = "module.created", CREATED;
@@ -135,6 +136,50 @@ const OBJECT: ObjectType = ObjectType {
     events: OBJECT_EVENTS,
 };
 
+crm_kernel::declare_events! { LINKED_EVENTS:
+    LINKED_CREATED = "linked_table.created", CREATED;
+    LINKED_UPDATED = "linked_table.updated", RENAMED;
+}
+
+/// One that the tenant linked to an object.
+const LINKED: ObjectType = ObjectType {
+    name: "linked_table",
+    names: Names::new(
+        "Table liée",
+        "Linked table",
+        "Tabla vinculada",
+        "Verknüpfte Tabelle",
+        "Tabella collegata",
+    ),
+    table: linked::LINKED,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[("module", structure::MODULE)],
+    fields: &[
+        Column {
+            key: "module",
+            names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
+        },
+        Column {
+            key: "object",
+            names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
+        },
+        Column {
+            key: "key",
+            names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+        },
+        Column {
+            key: "labels",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: LINKED_EVENTS,
+};
+
 /// A record that a module of the tenant brings with it.
 const REFERENCE: ObjectType = ObjectType {
     name: "reference_record",
@@ -162,6 +207,16 @@ const REFERENCE: ObjectType = ObjectType {
         Column {
             key: "extended",
             names: Names::new("Valeurs", "Values", "Valores", "Werte", "Valori"),
+        },
+        Column {
+            key: "linked",
+            names: Names::new(
+                "Tables liées",
+                "Linked tables",
+                "Tablas vinculadas",
+                "Verknüpfte Tabellen",
+                "Tabelle collegate",
+            ),
         },
     ],
     archivable: false,

@@ -3,11 +3,15 @@ import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property } from "../../../property-grid/index.ts";
-import { Button } from "../../../ui/controls.tsx";
+import { useTenant } from "../../../core/tenant.ts";
+import { Button, LinkButton } from "../../../ui/controls.tsx";
+import { useOwnModules } from "../queries.ts";
+import { AddTableButton } from "./LinkedGrid.tsx";
 import { Grid, useFieldLock } from "./Grid.tsx";
 import {
   addedFields,
   addedType,
+  isElsewhere,
   isMany,
   nativeFields,
   ownerOf,
@@ -15,16 +19,26 @@ import {
   type Scope,
   tableOf,
 } from "./model.ts";
-import type { Place } from "./place.ts";
+import { pathTo, type Place } from "./place.ts";
 import { useObject } from "./scope.ts";
 
 /** « accounts » rather than « accounts.accounts ». */
 export const shortKey = (key: string) => key.slice(key.indexOf(".") + 1);
 
-export const blockName = ({ structure }: Scope, { block }: StructureTable): string => {
+/** One of the CRM, or one that the tenant made. */
+export function useModuleName({ block }: StructureTable): string {
+  const { structure } = useObject().scope;
+  const own = useOwnModules().data?.find(({ key }) => key === block);
   const names: Names | undefined = structure.blocks.find(({ key }) => key === block)?.names;
-  return names ? ownName(names) : block;
-};
+  return names ? ownName(names) : own ? named(own.labels) : block;
+}
+
+/** Why the fields of a table cannot be changed here, if they cannot. */
+export function useTableLock(table: StructureTable) {
+  const { scope } = useObject();
+  const lock = useFieldLock();
+  return isElsewhere(scope, table) ? t.links.elsewhere : lock;
+}
 
 /** What leads to other tables, or comes from them. */
 export function linksGroup(
@@ -43,7 +57,7 @@ export function linksGroup(
           key: link.key,
           label: linkLabel(scope, table, link.from === table.key ? link.to : link.from, link.field),
           detail:
-            link.from === table.key && !isMany(scope, link) ? t.objects.one : t.objects.several,
+            link.from === table.key && !isMany(scope, link) ? t.objects.one : t.objects.manyShort,
         })),
         empty: "",
         onOpen: (link) => open({ kind: "link", link }),
@@ -56,9 +70,12 @@ export function linksGroup(
 export function TableGrid({ table }: { table: StructureTable }) {
   const { scope, arrival, open } = useObject();
   const extendable = table.target !== null;
-  const fieldLock = useFieldLock();
-  const lock = extendable && fieldLock;
+  const { path } = useTenant();
+  const tableLock = useTableLock(table);
+  const elsewhere = isElsewhere(scope, table);
+  const lock = (extendable || elsewhere) && tableLock;
   const owner = ownerOf(scope, table);
+  const module = useModuleName(table);
   const readOnly = { readOnly: true, type: "text" } as const;
   const properties: Property[] = [
     { key: "key", label: t.objects.key, group: "general", ...readOnly },
@@ -95,13 +112,24 @@ export function TableGrid({ table }: { table: StructureTable }) {
         key: shortKey(table.key),
         standard: table.kind === "part" ? t.objects.part : t.objects.object,
         object: ownName((owner ?? table).one),
-        module: blockName(scope, table),
+        module,
         // The server refuses a table whose changes are not kept.
         history: true,
         native: nativeFields(scope, table).length,
         added: addedFields(scope, table).length,
       }}
-      footer={extendable && <AddFieldButton table={table} />}
+      footer={
+        elsewhere ? (
+          <LinkButton to={path(pathTo(table.object))}>
+            {t.objects.open(ownName(table.names))}
+          </LinkButton>
+        ) : extendable && (
+          <>
+            <AddFieldButton table={table} />
+            <AddTableButton table={table} />
+          </>
+        )
+      }
     />
   );
 }
@@ -122,7 +150,7 @@ export function archivedGroup(
         items: archived.map((field) => ({
           key: field.id,
           label: named(field.labels),
-          detail: addedType(field.type),
+          detail: addedType(scope, field),
         })),
         empty: "",
         onOpen: (field: string) => open({ kind: "field", table: table.key, field }),
@@ -133,7 +161,7 @@ export function archivedGroup(
 
 export function AddFieldButton({ table }: { table: StructureTable }) {
   const { open } = useObject();
-  const locked = Boolean(useFieldLock());
+  const locked = Boolean(useTableLock(table));
   return (
     <Button
       writes

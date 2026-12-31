@@ -8,4 +8,8 @@ export type DeliveredVersion = { name: string, extended: { [key in string]: Json
 /**
  * Whether people changed the record: it stays so whatever the module says.
  */
-changed: boolean, };
+changed: boolean, 
+/**
+ * Keys of the linked tables where its rows are no longer the same.
+ */
+changed_tables: Array<string>, };

@@ -7,6 +7,7 @@ export default {
     date: "Date",
     boolean: "Oui ou non",
     list: "Liste de valeurs",
+    link: "Lien vers un objet",
     object: "Groupe de champs",
   },
 

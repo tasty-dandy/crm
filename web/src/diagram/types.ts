@@ -18,6 +18,8 @@ export interface DiagramTable {
   key: string;
   title: string;
   tone: Tone;
+  /** Drawn with a dotted border: it is only shown. */
+  dotted?: boolean;
   /** For those who do not see its colour, e.g. "Liste de valeurs : Types d'adresse". */
   label: string;
   /** Tables of a same column are one above the other, in the order given. */

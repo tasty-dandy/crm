@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::model::is_key;
 use crate::own::{self, MAX_LENGTH, Object};
-use crate::{Reason, modules, objects, store};
+use crate::{Reason, linked, modules, objects, store};
 
 /// Next to those of the modules.
 pub fn routes() -> Router<Db> {
@@ -78,6 +78,12 @@ async fn add(
     let input = input.validated(&mut tx).await?;
     let others = own::find_all(&mut tx).await?;
     check_key(&module, &key, &others)?;
+    // A table linked to another object may have the name that its own would.
+    let table = own::name_of_table(&module, &key);
+    let linked = linked::find_all(&mut tx).await?;
+    if linked.iter().any(|one| one.table() == table) {
+        return Err(Error::conflict(Reason::ObjectKeyReserved { key }).on("key"));
+    }
     check_names(&mut tx, &module, &input, None).await?;
     let object: Object = sqlx::query_as(
         "INSERT INTO schemas.objects (id, module, key, labels, plurals)

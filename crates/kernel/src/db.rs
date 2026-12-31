@@ -12,7 +12,7 @@ use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::auth::Sight;
+use crate::auth::{Rights, Sight};
 use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
@@ -278,6 +278,7 @@ impl Db {
             tx,
             _seat: seat,
             tenant_id: ctx.tenant_id,
+            rights: ctx.rights.clone(),
             sight: ctx.sight.clone(),
             system: self.0.system.clone(),
             looks: self.0.looks.clone(),
@@ -598,6 +599,7 @@ pub struct TenantTx {
     /// After the transaction, for its connection to be given back first.
     _seat: Option<Seat>,
     tenant_id: Uuid,
+    rights: Rights,
     sight: Sight,
     /// For the reference data that the kernel checks on behalf of modules.
     pub(crate) system: PgPool,
@@ -614,26 +616,39 @@ impl TenantTx {
         self.tenant_id
     }
 
+    /// Whether whoever asks has a permission, for what depends on the records
+    /// that it is about.
+    pub fn allows(&self, permission: Permission) -> bool {
+        self.rights.allows(permission)
+    }
+
     /// Every type of record, for what works with any of them: those of the
     /// installed modules, then those of the tenant.
     pub async fn records(&mut self) -> Result<Arc<[RecordType]>> {
         let own = own::all(self).await?;
+        let parts = own::parts(self).await?;
         let known = &self.db.0.content.records;
-        if own.is_empty() {
+        if own.is_empty() && parts.is_empty() {
             return Ok(known.clone());
         }
         let own = own.into_iter().map(OwnObject::record);
-        Ok(known.iter().cloned().chain(own).collect())
+        let all = known.iter().cloned().chain(own);
+        Ok(all.map(|one| own::record_with(one, &parts)).collect())
     }
 
     /// Every screen that a tenant arranges, in the same order.
     pub async fn screens(&mut self) -> Result<Arc<[ScreenType]>> {
         let own = own::screens(self).await?;
-        let known = &self.db.0.content.screens;
-        if own.is_empty() {
-            return Ok(known.clone());
+        let parts = own::parts(self).await?;
+        let known = self.db.0.content.screens.clone();
+        if own.is_empty() && parts.is_empty() {
+            return Ok(known);
         }
-        Ok(known.iter().cloned().chain(own).collect())
+        let records = self.records().await?;
+        let all = known.iter().cloned().chain(own);
+        Ok(all
+            .map(|one| own::screen_with(one, &records, &parts))
+            .collect())
     }
 
     pub(crate) fn settings(&self) -> Settings {

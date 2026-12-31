@@ -33,7 +33,8 @@ import { PropertyGrid } from "../property-grid/index.ts";
   côte), `check` (une case à cocher sur sa propre ligne, avec un `detail` sous son nom) et
   `custom`, dont l'écran dessine lui-même la saisie.
 - Un texte peut avoir plusieurs lignes (`multiline`) ou s'écrire en chasse fixe (`code`), et
-  `status` dit sous une valeur ce que l'écran en a trouvé. Les choix d'une liste déroulante se
+  `status` dit sous une valeur ce que l'écran en a trouvé. Une `action` propose, sous l'aide,
+  d'aller régler ce qui manque. Les choix d'une liste déroulante se
   rangent sous des titres (`group`).
 - Un groupe peut contenir des lignes à ouvrir (`rows`), comme les valeurs d'une liste, et dire
   à quoi il sert (`help`).

@@ -263,7 +263,7 @@ export function NewNormGrid() {
       leaving.release();
       const name = named(labels);
       if (typing) {
-        goTo(pathTo(object, typing.place), {
+        goTo(pathTo(typing.object, typing.place), {
           notice: t.norms.created(name),
           typing: { ...typing, draft: { ...typing.draft, norm }, changed: true },
         });

@@ -1,7 +1,7 @@
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
-import { named, tableName, titleText } from "../names.ts";
+import { named, tableName, titleText, ownName } from "../names.ts";
 import forms from "./forms.ts";
 import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
@@ -205,6 +205,9 @@ export const reasons: ReasonTexts = {
   table_busy: "An diesen Einträgen wird gerade gearbeitet. Versuchen Sie es gleich noch einmal.",
   too_many_properties: "Diese Tabelle hat die maximale Anzahl an Eigenschaften erreicht.",
   nested_only_in_groups: "Nur eine Feldgruppe kann andere Felder enthalten.",
+  link_mismatch: "Wählen Sie das Objekt, zu dem dieses Feld führt.",
+  link_not_here: "Nur die Objekte und Tabellen Ihrer Module können mit einem Objekt verknüpft werden, und nicht in einer Feldgruppe.",
+  single_link: "Eine Verknüpfung führt nur zu einem Eintrag.",
   unknown_schema: "Diese Feldgruppe gibt es nicht.",
   schema_in_itself: "Eine Gruppe kann sich nicht selbst enthalten.",
   table_schema: "Die Felder einer Tabelle können nicht als Gruppe dienen.",
@@ -217,6 +220,10 @@ export const reasons: ReasonTexts = {
   boolean_expected: "Ja oder Nein wird erwartet.",
   date_expected: "Ein Datum wird erwartet.",
   group_expected: "Eine Feldgruppe wird erwartet.",
+  unknown_record: "Diesen Eintrag gibt es nicht, oder Sie dürfen ihn nicht sehen.",
+  linked_record_archived: "Dieser Eintrag ist archiviert: Wählen Sie einen anderen.",
+  not_reference: "Wählen Sie mit dem Modul gelieferte Daten.",
+  reference_linked: ({ name }) => `„${name}“ ist mit diesen Daten verknüpft. Entfernen Sie das zuerst.`,
 
   unknown_account: "Diese Firma gibt es nicht.",
   group_in_itself: "Eine Firma kann nicht zu ihrem eigenen Konzern gehören.",
@@ -272,6 +279,17 @@ export const reasons: ReasonTexts = {
   object_key_reserved: ({ key }) =>
     `Der Schlüssel „${key}“ ist dem CRM vorbehalten. Ändern Sie den englischen Namen.`,
   object_exists: ({ name }) => `Ein Objekt heißt bereits „${name}“: Wählen Sie einen anderen Namen.`,
+  unknown_object: "Dieses Objekt gibt es nicht mehr.",
+  object_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "Dieses Objekt gehört zum Basismodul: Kreuzen Sie es unter „Benötigt“ an."
+      : `Dieses Objekt gehört zu einem anderen Modul mit dem Schlüssel „${module}“.`,
+  table_key_taken: ({ key, name }) =>
+    name
+      ? `Der Schlüssel „${key}“ gehört in diesem Objekt bereits zu „${ownName(name)}“. Ändern Sie den englischen Namen.`
+      : `Der Schlüssel „${key}“ ist dem CRM vorbehalten. Ändern Sie den englischen Namen.`,
+  table_exists: ({ name }) => `Eine Tabelle dieses Objekts heißt bereits „${name}“: Wählen Sie einen anderen Namen.`,
+  archived_record: "Dieser Eintrag ist archiviert: Stellen Sie ihn wieder her, um ihn zu ändern.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `Das Feld „${named(name)}“ verwendet eine Liste des Basismoduls: Kreuzen Sie es unter „Benötigt“ an.`

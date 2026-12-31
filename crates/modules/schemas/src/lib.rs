@@ -16,6 +16,9 @@
 
 mod definition;
 mod layouts;
+mod linked;
+mod linked_routes;
+mod links;
 mod lists;
 mod model;
 mod modules;
@@ -38,11 +41,12 @@ use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::structure::Block;
 use crm_kernel::{
-    CopiedTable, Correction, Db, Delivery, Migration, Module, OwnObject, Permission, Removal,
-    Result, SettingsState, SettingsTable, TenantTx,
+    CopiedTable, Correction, Db, Delivery, Migration, Module, OwnObject, OwnPart, Permission,
+    Removal, Result, SettingsState, SettingsTable, TenantTx,
 };
 
 pub use definition::Definition;
+pub use linked::{OWNER as LINKED_OWNER, OwnTable, all as linked_tables, linked_to};
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
@@ -54,7 +58,7 @@ pub use own::{
 };
 pub use reach::{BASE, block_of, told as rows_told};
 pub use reason::{ModuleUse, Reason};
-pub use reference::{Reference, delivered, same_values};
+pub use reference::{Original, delivered, same_values, take_back_rows};
 pub use store::{fields_by_target, off_rule};
 pub use table::{Inner, Table};
 pub use values::validate;
@@ -73,11 +77,13 @@ pub struct Schemas {
 
 /// What makes a module of the tenant is told apart: see `reach`. The
 /// norms are for all of them.
-const SETTINGS: [SettingsTable; 8] = [
+const SETTINGS: [SettingsTable; 9] = [
     SettingsTable::new(modules::MODULES)
         .in_modules(|settings| reach::told(settings, modules::MODULES, "key")),
     SettingsTable::new(own::OBJECTS)
         .in_modules(|settings| reach::told(settings, own::OBJECTS, "module")),
+    SettingsTable::new(linked::LINKED)
+        .in_modules(|settings| reach::told(settings, linked::LINKED, "module")),
     SettingsTable::new("schemas.schemas").also_in_modules(reach::schemas_in),
     // The others come with the modules.
     SettingsTable::new(lists::LISTS)
@@ -144,6 +150,14 @@ impl Module for Schemas {
                 version: 12,
                 sql: include_str!("../migrations/0012_reference.sql"),
             },
+            Migration {
+                version: 13,
+                sql: include_str!("../migrations/0013_linked_tables.sql"),
+            },
+            Migration {
+                version: 14,
+                sql: include_str!("../migrations/0014_links.sql"),
+            },
         ]
     }
 
@@ -169,6 +183,16 @@ impl Module for Schemas {
         })
     }
 
+    fn own_parts<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, Result<Vec<&'static OwnPart>>> {
+        Box::pin(async {
+            let own = linked::all(tx, self.tables).await?.into_iter();
+            Ok(own.map(|own| &own.part).collect())
+        })
+    }
+
     fn settings(&self) -> &'static [SettingsTable] {
         &SETTINGS
     }
@@ -186,7 +210,9 @@ impl Module for Schemas {
     /// A copy starts with the diagrams as people know them, and with some records
     /// of the objects that the tenant made.
     fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
-        let mut tables = own::copied(settings);
+        let objects = own::objects(self.tables, settings);
+        let mut tables = own::copied(settings, &objects);
+        tables.extend(linked::copied(settings, &objects));
         tables.push(CopiedTable::new(layouts::LAYOUTS));
         tables
     }
@@ -213,7 +239,7 @@ impl Module for Schemas {
     }
 
     fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> Result<()> {
-        modules::check(settings, blocks)
+        modules::check(self.tables, settings, blocks)
     }
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {

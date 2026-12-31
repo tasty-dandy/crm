@@ -28,6 +28,7 @@ import {
   renamed,
   translations,
 } from "./Grid.tsx";
+import { AddTableButton } from "./LinkedGrid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { addedFields, nativeFields } from "./model.ts";
 import { useModuleLock } from "./ModuleGrid.tsx";
@@ -163,6 +164,7 @@ export function ObjectGrid({
               </>
             )}
             <AddFieldButton table={table} />
+            <AddTableButton table={table} />
           </>
         }
       />

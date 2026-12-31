@@ -52,7 +52,8 @@ pub struct Slot {
 }
 
 impl Slot {
-    /// `None` for a group: no single value to copy.
+    /// `None` for a group: no single value to copy. Nor for a link: the record
+    /// that it leads to is not in every environment that the preset goes to.
     pub fn of_property(field: &Field) -> Option<Self> {
         let kind = match field.field_type {
             FieldType::Text => Kind::Text,
@@ -60,7 +61,7 @@ impl Slot {
             FieldType::Boolean => Kind::Boolean,
             FieldType::Date => Kind::Date,
             FieldType::List => Kind::List,
-            FieldType::Object => return None,
+            FieldType::Link | FieldType::Object => return None,
         };
         Some(Self {
             kind,

@@ -66,6 +66,19 @@ export function normOf(field: Field, schemas: ExtendedSchema[]): Norm | undefine
   return schema?.norms.find(({ key }) => key === field.norm);
 }
 
+export const namesOf = (field: Field, schemas: ExtendedSchema[]) =>
+  schemas.find(({ id }) => id === field.schema_id)?.names;
+
+/** The record that a link leads to: see `LinkNames.get`. */
+export const linkedRecord = (field: Field, value: JsonValue, schemas: ExtendedSchema[]) =>
+  namesOf(field, schemas)?.get(field.target!, String(value));
+
+function linkText(field: Field, value: JsonValue, schemas: ExtendedSchema[]): string {
+  const record = linkedRecord(field, value, schemas);
+  if (!record) return record === null ? t.links.hidden : t.links.reading;
+  return record.archived ? t.links.archived(record.name) : record.name;
+}
+
 /** Name of a value of the list, even if it was withdrawn since. */
 function listText(field: Field, value: string, schemas: ExtendedSchema[]): string {
   const list = listOf(field, schemas);
@@ -141,6 +154,7 @@ export function valueText(field: Field, value: JsonValue, schemas: ExtendedSchem
   if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
   if (typeof value === "number") return number(value);
   if (field.type === "date" && typeof value === "string") return calendarDate(value);
+  if (field.type === "link") return linkText(field, value, schemas);
   if (field.type === "list") return listText(field, String(value), schemas);
   return String(value);
 }

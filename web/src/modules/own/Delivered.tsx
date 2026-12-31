@@ -4,6 +4,7 @@ import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { Button } from "../../ui/controls.tsx";
+import { useTablesOf } from "../linked/tables.ts";
 import { apiOf, propertiesOf } from "../records/kind.ts";
 import { useRecordChange } from "../records/queries.ts";
 import type { useRecordState } from "../records/RecordPage.tsx";
@@ -59,13 +60,14 @@ export function Changed({
 }) {
   const { production } = useTenant();
   const texts = t.reference;
+  const linked = useTablesOf(kind);
   if (!record.delivered?.changed) return null;
   return (
     <div className="banner plain">
       <div>
         <strong>{production ? texts.changedInCopy : texts.changed}</strong> {texts.ofModule}
         <ul>
-          {ofModule(record, propertiesOf(kind, schemas), schemas).map(({ key, label, text }) => (
+          {ofModule(record, propertiesOf(kind, schemas), schemas, linked).map(({ key, label, text }) => (
             <li key={key}>
               {label}
               {t.common.colon}

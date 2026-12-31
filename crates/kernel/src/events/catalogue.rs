@@ -180,7 +180,7 @@ impl ListKey {
 }
 
 /// A type of object that events are about, owned by one module.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct ObjectType {
     /// Start of the name of its events, e.g. `account`.
     pub name: &'static str,
@@ -208,7 +208,7 @@ pub struct ObjectType {
 }
 
 /// Rows of another table of the same module that belong to an object.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Part {
     /// Where its events tell them, e.g. `addresses`.
     pub field: &'static str,
@@ -228,7 +228,7 @@ pub struct Part {
 
 /// Custom properties of an object or of a [`Part`], told under `extended`. Each
 /// is a column of its table.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Properties {
     /// Name of the table for the module that manages them, e.g. `accounts`.
     pub target: &'static str,
@@ -274,11 +274,17 @@ impl Catalogue {
         Self { objects, blocks }
     }
 
-    /// With the types of record of a tenant.
+    /// With the types of record of a tenant, and what it linked to any of them.
     pub(crate) async fn of(&self, tx: &mut TenantTx) -> Result<Self> {
         let mut all = self.clone();
         let own = own::all(tx).await?.into_iter();
         all.objects.extend(own.map(|own| &own.object));
+        let parts = own::parts(tx).await?;
+        if !parts.is_empty() {
+            for object in &mut all.objects {
+                *object = own::object_with(object, &parts);
+            }
+        }
         Ok(all)
     }
 

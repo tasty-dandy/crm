@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Field } from "../../../api/types/Field.ts";
+import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { FieldInput } from "../../../api/types/FieldInput.ts";
 import type { FieldType } from "../../../api/types/FieldType.ts";
 import type { FieldUpdate } from "../../../api/types/FieldUpdate.ts";
@@ -31,7 +32,6 @@ import {
   OtherError,
   renamed,
   translations,
-  useFieldLock,
 } from "./Grid.tsx";
 import {
   addedType,
@@ -40,13 +40,16 @@ import {
   linkName,
   listsLeftBy,
   nativeType,
+  objectsOf,
+  type Scope,
   schemaOf,
   tableOf,
 } from "./model.ts";
-import { listsFor } from "./needs.ts";
+import { listsFor, reachOf } from "./needs.ts";
 import { englishName, keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
-import { pathTo, type Place } from "./place.ts";
+import { pathTo, pathToModule, type Place } from "./place.ts";
+import { useTableLock } from "./TableGrid.tsx";
 import { useFieldCounts } from "./queries.ts";
 import { useOffRules } from "./offRules.tsx";
 import {
@@ -157,7 +160,7 @@ export function AddedFieldGrid({
   const { tenant, production, api, can } = useTenant();
   const { scope, arrival, open } = useObject();
   const { schemas } = scope;
-  const lock = useFieldLock();
+  const lock = useTableLock(table);
   const locked = Boolean(lock);
   const archived = field.archived_at !== null;
   const frozen = locked || archived;
@@ -166,6 +169,7 @@ export function AddedFieldGrid({
   const counts = useFieldCounts(table.target, can(table.read)).data;
   const count = counts?.[field.id];
   const list = listOf(field, schemas);
+  const target = objectsOf(scope.structure).find((one) => one.target === field.target);
   const norms = useNorms().data ?? [];
   const offRules = useOffRules([{ field, table }]);
 
@@ -261,6 +265,18 @@ export function AddedFieldGrid({
           answersProperty(frozen),
         ]
       : []),
+    ...(target
+      ? [
+          {
+            key: "target",
+            label: t.links.to,
+            group: "general",
+            type: "text",
+            readOnly: true,
+            onOpen: () => open({ kind: "table", table: target.key }),
+          } as const,
+        ]
+      : []),
     {
       key: "home",
       label: group ? t.objects.group : t.objects.table,
@@ -290,7 +306,7 @@ export function AddedFieldGrid({
       required: true,
       readOnly: frozen,
     },
-    ...(field.type === "list"
+    ...(field.type === "list" || field.type === "link"
       ? []
       : [
           {
@@ -316,10 +332,10 @@ export function AddedFieldGrid({
   ];
   const nested = nestedFields(field, schemas);
   const rowsFor = (fields: Field[]) => ({
-    items: fields.map(({ id, labels, type }) => ({
-      key: id,
-      label: named(labels),
-      detail: addedType(type),
+    items: fields.map((one) => ({
+      key: one.id,
+      label: named(one.labels),
+      detail: addedType(scope, one),
     })),
     empty: t.objects.noField,
     onOpen: (id: string) => open({ kind: "field", table: table.key, field: id }),
@@ -344,7 +360,9 @@ export function AddedFieldGrid({
     if (key === "norm" && value === NEW_NORM) {
       leaving.release();
       const place: Place = { kind: "field", table: table.key, field: field.id };
-      goTo(pathTo(object, { kind: "newNorm" }), { typing: { place, draft, changed: typed !== null } });
+      goTo(pathTo(object, { kind: "newNorm" }), {
+        typing: { object, place, draft, changed: typed !== null },
+      });
       return;
     }
     const labels = renamed(draft.labels, key, value);
@@ -382,6 +400,7 @@ export function AddedFieldGrid({
           ...tried.values,
           multiple: list ? answersOf(draft.multiple) : draft.multiple,
           list: list ? named(list.labels) : null,
+          target: target ? ownName(target.one) : null,
           count:
             count !== undefined
               ? countOf(count, table)
@@ -488,6 +507,8 @@ interface NewDraft extends Rules {
   list: string;
   listLabels: Labels;
   tree: boolean;
+  /** The object that a link leads to. Empty until someone chooses. */
+  target: string;
   after: string;
 }
 
@@ -501,7 +522,7 @@ export function NewFieldGrid({
 }) {
   const { tenant, production, api } = useTenant();
   const { scope, arrival } = useObject();
-  const lock = useFieldLock();
+  const lock = useTableLock(table);
   const locked = Boolean(lock);
   const schema = group
     ? scope.schemas.find(({ id }) => id === group.nested_schema_id)
@@ -517,6 +538,7 @@ export function NewFieldGrid({
     list: "",
     listLabels: {},
     tree: false,
+    target: "",
     after: last,
     ...NO_RULES,
   };
@@ -528,6 +550,7 @@ export function NewFieldGrid({
   const lists = useLists().data;
   const modules = useOwnModules().data ?? [];
   const inReach = listsFor(lists ?? [], modules, table.block);
+  const isLink = draft.type === "link";
   const ownModule = modules.find(({ key }) => key === table.block);
   const leaving = useUnsavedChanges(typed !== null);
   const goTo = useArrivals(leaving.leave);
@@ -535,6 +558,7 @@ export function NewFieldGrid({
   const key = keyOf(draft.labels, schema?.fields.map((field) => field.key) ?? [], keyFor);
   const listKey = keyOf(draft.listLabels, lists?.map((list) => list.key) ?? [], listKeyFor);
   const { object } = scope.main;
+  const place: Place = { kind: "newField", table: table.key, group: group?.id ?? null };
   const add = useSchemaChange(
     async (entered: NewDraft) => {
       // First the names, before anything is made.
@@ -544,6 +568,7 @@ export function NewFieldGrid({
         type: entered.type,
         multiple: entered.multiple,
         required: entered.required,
+        target: isLink ? entered.target || null : null,
         list: isList && !newList ? entered.list || null : null,
         new_list: newList
           ? {
@@ -586,12 +611,13 @@ export function NewFieldGrid({
       label: t.common.type,
       group: "general",
       type: "choice",
-      choices: typeOptions(),
+      choices: typeOptions(ownModule !== undefined && !group),
       required: true,
       readOnly: locked,
       help: draft.type === "object" ? t.schemas.groupExample : t.schemas.typeHelp,
     },
     ...(isList ? listProperties() : []),
+    ...(isLink ? [targetProperty()] : []),
     {
       key: "after",
       label: t.objects.place,
@@ -609,7 +635,7 @@ export function NewFieldGrid({
       required: true,
       readOnly: locked,
     },
-    ...(isList
+    ...(isList || isLink
       ? []
       : [
           {
@@ -632,6 +658,25 @@ export function NewFieldGrid({
     }),
     ...tried.properties,
   ];
+  function targetProperty(): Property {
+    return {
+      key: "target",
+      label: t.links.to,
+      group: "general",
+      type: "choice",
+      required: true,
+      readOnly: locked,
+      choices: targetsOf(scope, modules, table.block),
+      ...(!locked && {
+        help: `${t.links.neverChanges} ${t.links.missing}`,
+        action: { label: t.links.chooseModules, onClick: chooseModules },
+      }),
+    };
+  }
+  function chooseModules() {
+    leaving.release();
+    goTo(pathToModule(table.block), { typing: { object, place, draft, changed: typed !== null } });
+  }
   function listProperties(): Property[] {
     const common = { group: "general", required: true, readOnly: locked } as const;
     return [
@@ -694,6 +739,7 @@ export function NewFieldGrid({
           ...tried.values,
           multiple: isList ? answersOf(draft.multiple) : draft.multiple,
           list: draft.list || null,
+          target: draft.target || null,
           ...nameValues(draft.listLabels, LIST_LABELS),
           [LIST_KEY]: listKey,
           tree: draft.tree,
@@ -702,8 +748,9 @@ export function NewFieldGrid({
           if (tried.onChange(property, value)) return;
           if (property === "norm" && value === NEW_NORM) {
             leaving.release();
-            const place: Place = { kind: "newField", table: table.key, group: group?.id ?? null };
-            goTo(pathTo(object, { kind: "newNorm" }), { typing: { place, draft, changed: typed !== null } });
+            goTo(pathTo(object, { kind: "newNorm" }), {
+        typing: { object, place, draft, changed: typed !== null },
+      });
             return;
           }
           const labels = renamed(draft.labels, property, value);
@@ -713,7 +760,7 @@ export function NewFieldGrid({
           else if (listLabels) change({ listLabels });
           else if (rules) change(rules);
           // What is asked of a text means nothing for a date.
-          else if (property === "type") change({ type: value as FieldType, ...NO_RULES });
+          else if (property === "type") change({ type: value as FieldType, multiple: false, ...NO_RULES });
           else if (property === "multiple") change({ multiple: value === true || value === SEVERAL });
           else change({ [property]: value });
         }}
@@ -739,6 +786,20 @@ export function NewFieldGrid({
       />
       {leaving.dialog}
     </>
+  );
+}
+
+/** The objects that a field of a module can lead to, by module: those that it needs come first. */
+function targetsOf({ structure }: Scope, modules: OwnModule[], module: string) {
+  const nameOf = (key: string) => {
+    const block = structure.blocks.find((one) => one.key === key);
+    const own = modules.find((one) => one.key === key);
+    return block ? ownName(block.names) : own ? named(own.labels) : key;
+  };
+  return reachOf(modules, module).flatMap((key) =>
+    objectsOf(structure)
+      .filter(({ block, target }) => block === key && target)
+      .map(({ target, one }) => ({ value: target!, label: ownName(one), group: nameOf(key) })),
   );
 }
 

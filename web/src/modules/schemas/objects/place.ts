@@ -12,6 +12,8 @@ export type Place =
   /** `norm`: its key. It belongs to no table: any object can show it. */
   | { kind: "norm"; norm: string }
   | { kind: "newNorm" }
+  /** A table to link to the object. */
+  | { kind: "newTable" }
   /** Of an object that the tenant made: what comes with its module. */
   | { kind: "references" }
   | { kind: "reference"; reference: string }
@@ -38,6 +40,7 @@ function partsOf(place: Place): string[] {
   if (place.kind === "link") return ["liaisons", place.link];
   if (place.kind === "norm") return ["normes", place.norm];
   if (place.kind === "newNorm") return ["nouvelle-norme"];
+  if (place.kind === "newTable") return ["nouvelle-table"];
   if (place.kind === "references") return ["donnees"];
   if (place.kind === "reference") return ["donnees", place.reference];
   if (place.kind === "newReference") return ["nouvelle-donnee"];
@@ -64,6 +67,7 @@ export function placeOf(rest: string, main: string): Place | null {
   if (what === "liaisons" && key && after.length === 0) return { kind: "link", link: key };
   if (what === "normes" && key && after.length === 0) return { kind: "norm", norm: key };
   if (what === "nouvelle-norme" && !key) return { kind: "newNorm" };
+  if (what === "nouvelle-table" && !key) return { kind: "newTable" };
   if (what === "nouvelle-donnee" && !key) return { kind: "newReference" };
   if (what === "donnees" && after.length === 0) {
     return key ? { kind: "reference", reference: key } : { kind: "references" };

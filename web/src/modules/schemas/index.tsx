@@ -4,8 +4,8 @@ import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named, tableName } from "../../i18n/names.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
-import { ownTableName } from "./keys.ts";
-import { useOwnObjects, useSchemas } from "./queries.ts";
+import { isOwnTarget, ownTableName } from "./keys.ts";
+import { useLinkedTables, useOwnObjects, useSchemas } from "./queries.ts";
 import { isObject, valueText } from "./values.ts";
 
 /** The diagram is heavy: it only comes with the screen that shows it. */
@@ -48,19 +48,37 @@ const looks: Record<string, ObjectLook> = {
   list_value: { icon: "tree", color: "orange", path: () => "objets" },
   object: { icon: "box", color: "orange", path: () => "objets" },
   reference_record: { icon: "box", color: "orange", path: () => "objets" },
+  linked_table: { icon: "tree", color: "orange", path: () => "objets" },
 };
 
 /** With the names of the objects that the tenant made. */
 function useLooks(): Record<string, ObjectLook> {
   const objects = useOwnObjects().data;
+  const linked = useLinkedTables().data;
+  const nameOf = (target: string) => {
+    const own = objects?.find((one) => target === ownTableName(one));
+    return own ? named(own.plurals) : tableName(target);
+  };
   return {
     ...looks,
+    linked_table: {
+      ...looks.linked_table!,
+      value: (field, value) => {
+        return field === "object" && typeof value === "string" ? nameOf(value) : undefined;
+      },
+    },
     schema: {
       ...looks.schema!,
+      value: (field, value, whole) =>
+        field === "target" && typeof value === "string"
+          ? nameOf(value)
+          : looks.schema!.value!(field, value, whole),
       owner: (owner) => {
         const { target, name } = owner as { target: string | null; name: string };
         const own = objects?.find((one) => target === ownTableName(one));
         if (own) return named(own.plurals);
+        const table = linked?.find((one) => one.table === target);
+        if (table) return named(table.labels);
         return target ? tableName(target) : name;
       },
     },
@@ -74,18 +92,29 @@ export const schemas: ScreenModule = {
   objects: looks,
   useObjects: () => {
     const schemas = useSchemas().data ?? [];
+    const tables = useLinkedTables().data ?? [];
     const looks = useLooks();
     return {
       ...looks,
       reference_record: {
         ...looks.reference_record!,
         value: (field, value) => {
+          if (field === "linked" && isObject(value)) {
+            const counts = Object.entries(value).map(([key, rows]) => {
+              const table = tables.find((one) => one.key === key);
+              const name = table ? named(table.labels) : key;
+              return name + t.common.colon + t.linked.rows(Array.isArray(rows) ? rows.length : 0);
+            });
+            return counts.join(", ");
+          }
           if (field !== "extended" || !isObject(value)) return undefined;
           // Nothing tells which object it is for: one that has all of these.
           const keys = Object.keys(value);
           const schema = schemas.find(
             ({ target, fields }) =>
-              target?.startsWith("m_") && keys.every((key) => fields.some((one) => one.key === key)),
+              // Not the lines of one, that have a target as well.
+              target && isOwnTarget(target) &&
+              !target.includes("__") && keys.every((key) => fields.some((one) => one.key === key)),
           );
           return schema?.fields
             .flatMap((one) => {

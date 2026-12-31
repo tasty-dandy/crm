@@ -276,6 +276,33 @@
   height: 1px;
   clip-path: inset(50%);
 }
+/* The name goes above the button when both are too long. */
+.objects-several .choice,
+.objects-rows .choice {
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px 12px;
+}
+.objects-several .choice .lines,
+.objects-rows .choice .lines {
+  flex-basis: max-content;
+}
+/* The lines that a record brings with it, one under the other: the grid is narrow. */
+.objects-rows,
+.objects-rows > fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.objects-rows > fieldset {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.objects-rows button {
+  align-self: flex-start;
+}
 @media (max-width: 800px) {
   .objects-middle > .objects-diagram {
     flex: none;

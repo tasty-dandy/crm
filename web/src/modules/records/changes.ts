@@ -5,7 +5,7 @@ import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
-import { type Values, valueText } from "../schemas/values.ts";
+import { activeOnly, type Values, valueText } from "../schemas/values.ts";
 import { type AnyRecord, fieldsOf, type RecordKind, type Words } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
@@ -125,6 +125,51 @@ function columnDifferences(
   ];
 }
 
+/** The rows of a table that an event is about, each as it was and as it became. */
+function rowsOf(event: Event, table: string): { id: string; before?: Values; after?: Values }[] {
+  const changes = event.changes.filter((change) => change.table_name === table);
+  return [...new Set(changes.map(({ row_id }) => row_id))].map((id) => ({
+    id,
+    ...rowOf<Values>({ ...event, changes: changes.filter(({ row_id }) => row_id === id) }, table),
+  }));
+}
+
+type RowChange = "added" | "changed" | "removed";
+
+/** What changed in the tables that the tenant linked to the record. */
+function linkedChanges(event: Event, { linked = [], schemas }: Words<never>) {
+  return linked.flatMap(({ table, labels }) => {
+    const fields = fieldsOf(table, schemas);
+    return rowsOf(event, table).map(({ before, after }) => {
+      const what: RowChange = !before ? "added" : after ? "changed" : "removed";
+      const row = (after ?? before)!;
+      const values = Object.fromEntries(
+        fields.map(({ key, column_name }) => [key, column_name ? row[column_name] : undefined]),
+      );
+      const details =
+        before && after
+          ? columnDifferences(before, after, { fields, schemas }).map(
+              ({ label, text }) => `${label}${t.common.colon}${text}`,
+            )
+          : [];
+      return { what, table: named(labels), row: rowText(fields, values, schemas), details };
+    });
+  });
+}
+
+/** Enough to know which one it is. */
+const TOLD = 3;
+
+/** What a row of such a table is known by: its first values. */
+export function rowText(fields: Field[], values: Values, schemas: ExtendedSchema[]): string {
+  const texts = activeOnly(fields).flatMap((field) => {
+    const value = values[field.key];
+    if (value === undefined || value === null || field.type === "object") return [];
+    return [shortened(valueText(field, value, schemas))];
+  });
+  return texts.slice(0, TOLD).join(", ") || t.linked.emptyRow;
+}
+
 const tableOf = ({ name, made }: RecordKind<string>) => made?.table ?? `${name}.${name}`;
 
 /** What changed in the record itself or in its properties. */
@@ -185,6 +230,19 @@ export function describeCommon<Key extends string>(
     case `${kind.one}.updated`: {
       const details = changedFields(kind, event, words).map(
         ({ label, text }) => `${label}${t.common.colon}${text}`,
+      );
+      const rows = linkedChanges(event, words as unknown as Words<never>);
+      const [only] = rows;
+      if (only && rows.length === 1 && details.length === 0) {
+        return {
+          icon: "tree",
+          color: "teal",
+          verb: t.linked.did[only.what](only.table),
+          details: [only.row, ...only.details],
+        };
+      }
+      details.push(
+        ...rows.map(({ what, table, row }) => t.linked.told[what](table) + t.common.colon + row),
       );
       return { icon: "pen", color: "purple", verb: t.records.updated, details };
     }

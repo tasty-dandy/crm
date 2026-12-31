@@ -8,6 +8,7 @@ const schemas: Texts["schemas"] = {
     date: "Datum",
     boolean: "Ja oder Nein",
     list: "Werteliste",
+    link: "Verknüpfung mit einem Objekt",
     object: "Feldgruppe",
   },
 

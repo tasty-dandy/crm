@@ -1,18 +1,45 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useSyncExternalStore } from "react";
 import { useTenant } from "../../core/tenant.ts";
+import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import type { Norm } from "../../api/types/Norm.ts";
 import type { OwnObject } from "../../api/types/OwnObject.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
 import { useAction } from "../../api/useAction.ts";
-import { extendedSchema } from "./schema.ts";
+import type { LinkedRecord } from "../../api/types/LinkedRecord.ts";
+import { type LinkNames, linkNames } from "./linkNames.ts";
+import { type ExtendedSchema, extendedSchema } from "./schema.ts";
 
-/** Every schema of the tenant, archived ones included: old values use them. */
+/** What links lead to, in the names of what is read. */
+export const LINKS = "links";
+
+/** They go with everything else that was read when someone else signs in. */
+function useLinkNames(): LinkNames {
+  const { tenant, api } = useTenant();
+  const made = () =>
+    linkNames((target, ids) =>
+      api<LinkedRecord[]>("GET", `/schemas/links/${target}?ids=${ids.join(",")}`),
+    );
+  return useQuery({
+    queryKey: [tenant.id, LINKS],
+    queryFn: made,
+    initialData: made,
+    staleTime: Infinity,
+  }).data;
+}
+
+/**
+ * Every schema of the tenant, archived ones included: old values use them. Whatever shows
+ * them is drawn again once the names of the records that links lead to are known.
+ */
 export function useSchemas() {
   const { tenant, api } = useTenant();
   const queryClient = useQueryClient();
-  return useQuery({
+  const names = useLinkNames();
+  const version = useSyncExternalStore(names.subscribe, names.version);
+  const query = useQuery({
     queryKey: [tenant.id, "schemas"],
     queryFn: async () => {
       const [lists, norms, active, archived] = await Promise.all([
@@ -24,6 +51,19 @@ export function useSchemas() {
       return [...active, ...archived].map((schema) => extendedSchema(schema, lists, norms));
     },
   });
+  const { data } = query;
+  const schemas = useMemo(
+    () => data && withNames(data, names),
+    // oxlint-disable-next-line react/exhaustive-deps -- the same names, but more of them
+    [data, names, version],
+  );
+  return { ...query, data: schemas } as typeof query;
+}
+
+function withNames(schemas: ExtendedSchema[], names: LinkNames): ExtendedSchema[] {
+  const links = ({ fields }: ExtendedSchema) => fields.some(({ type }) => type === "link");
+  if (!schemas.some(links)) return schemas;
+  return schemas.map((schema) => (links(schema) ? { ...schema, names } : schema));
 }
 
 const listsOf = (tenant: string, api: ReturnType<typeof useTenant>["api"]) => ({
@@ -63,6 +103,15 @@ export function useOwnObjects() {
   return useQuery({
     queryKey: [tenant.id, "schemas", "objects"],
     queryFn: () => api<OwnObject[]>("GET", "/schemas/objects"),
+  });
+}
+
+/** The tables that the modules of the tenant link to objects, its own or those of the CRM. */
+export function useLinkedTables() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "linked"],
+    queryFn: () => api<LinkedTable[]>("GET", "/schemas/linked_tables"),
   });
 }
 

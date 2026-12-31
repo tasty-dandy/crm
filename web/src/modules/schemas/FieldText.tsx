@@ -1,0 +1,49 @@
+import { useContext } from "react";
+import { Link } from "react-router";
+import type { Field } from "../../api/types/Field.ts";
+import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
+import { Modules } from "../../core/module.ts";
+import { useTenant } from "../../core/tenant.ts";
+import { ownObjectOf } from "./keys.ts";
+import type { ExtendedSchema } from "./schema.ts";
+import { linkedRecord, valueText } from "./values.ts";
+
+/** An object that links lead to, as its block shows it: its name, and where its records are. */
+export function useTarget(target: string) {
+  const { can } = useTenant();
+  const permission = `${ownObjectOf(target)}.read`;
+  const items = useContext(Modules).flatMap(({ menu }) => menu());
+  const item = items.find((one) => one.permission === permission);
+  return { label: item?.label ?? "", path: item && can(permission) ? item.path : null };
+}
+
+interface Props {
+  field: Field;
+  value: JsonValue;
+  schemas: ExtendedSchema[];
+}
+
+/** A value of a field. That of a link opens its record. */
+export function FieldText({ field, value, schemas }: Props) {
+  const text = valueText(field, value, schemas);
+  const record = field.type === "link" && linkedRecord(field, value, schemas);
+  return record ? (
+    <ToRecord target={field.target!} id={record.id}>
+      {text}
+    </ToRecord>
+  ) : (
+    text
+  );
+}
+
+function ToRecord({ target, id, children }: { target: string; id: string; children: string }) {
+  const { path } = useTenant();
+  const to = useTarget(target).path;
+  return to === null ? (
+    children
+  ) : (
+    <Link className="link" to={path(`${to}/${id}`)}>
+      {children}
+    </Link>
+  );
+}

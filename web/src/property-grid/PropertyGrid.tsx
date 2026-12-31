@@ -112,6 +112,8 @@ export function PropertyGrid({
     >
       {onSubmit ? (
         <form
+          // What is missing is told beside it, in the language of the person.
+          noValidate
           className="pg-content"
           onSubmit={(event) => {
             event.preventDefault();

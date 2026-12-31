@@ -60,8 +60,10 @@ export interface SuppliedProps {
   /** The record shown. */
   id: string;
   name: string;
-  /** Archived: nothing can be changed. */
+  /** Past or archived: nothing can be changed. */
   frozen: boolean;
+  /** Time at which it is shown, unless it is now. */
+  at: string | null;
 }
 
 export interface MenuItem {

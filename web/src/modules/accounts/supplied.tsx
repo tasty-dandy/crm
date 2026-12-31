@@ -9,6 +9,7 @@ import { OwnerCard, useMemberNames } from "../records/owner.tsx";
 import { useRecord } from "../records/queries.ts";
 import { RecordProperties, type RecordProps } from "../records/RecordPage.tsx";
 import { useSchemas } from "../schemas/queries.ts";
+import { useTablesOf } from "../linked/tables.ts";
 import { useTypeNames } from "../schemas/typeLists.ts";
 import { Addresses } from "./Addresses.tsx";
 import { describe, ownWords } from "./changes.ts";
@@ -39,7 +40,8 @@ function Changes({ record, at, schemas }: Props) {
   const industry = useIndustryNames().full;
   const addressType = useTypeNames(ADDRESS_TYPES);
   const own = ownWords({ member, industry });
-  const words = { schemas, fields: propertiesOf(ACCOUNTS, schemas), own };
+  const linked = useTablesOf(ACCOUNTS);
+  const words = { schemas, fields: propertiesOf(ACCOUNTS, schemas), linked, own };
   return (
     <History
       kind={ACCOUNTS}

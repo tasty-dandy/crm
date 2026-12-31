@@ -63,6 +63,7 @@ pub const TABLE: Table = Table {
         de: "Firmen",
         it: "Aziende",
     },
+    one: ACCOUNT,
     columns: &[
         Column {
             key: "name",
@@ -164,6 +165,7 @@ pub const ADDRESSES: Table = Table {
         "Adressen",
         "Indirizzi",
     ),
+    one: Names::new("Adresse", "Address", "Dirección", "Adresse", "Indirizzo"),
     columns: &[
         Column {
             key: "kind",
@@ -216,7 +218,7 @@ pub const ADDRESSES: Table = Table {
 ///
 /// Whole groups are taken one after the other, each account after its parent:
 /// wherever the list is cut, the parents of those taken are there.
-pub const COPIED: &str = "\
+const COPIED: &str = "\
     WITH RECURSIVE tree (id, path) AS (
         SELECT a.id, ARRAY[-extract(epoch FROM a.created_at)]
         FROM accounts.accounts a WHERE a.parent_id IS NULL
@@ -297,6 +299,7 @@ impl Module for Accounts {
             column: IN_CHARGE.key,
             changed: objects::ACCOUNT_UPDATED,
             read: READ,
+            write: WRITE,
         }]
     }
 
@@ -332,7 +335,8 @@ impl Module for Accounts {
     fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
         let mut tables = vec![
             CopiedTable::new("accounts.accounts")
-                .only(format!("accounts.accounts.id IN ({COPIED})"))
+                .records(COPIED)
+                .leads("parent_id", TABLE.name)
                 .mask(Mask::Empty(IN_CHARGE.key.to_owned())),
             CopiedTable::new(ADDRESSES.name),
         ];

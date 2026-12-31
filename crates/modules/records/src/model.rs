@@ -1,7 +1,9 @@
+use std::collections::BTreeSet;
+
 use chrono::{DateTime, Utc};
 use crm_kernel::Result;
 use crm_kernel::text::required;
-use crm_schemas::{Reference, same_values};
+use crm_schemas::{Original, same_values};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -41,19 +43,24 @@ pub struct Delivered {
     pub extended: Map<String, Value>,
     /// Whether people changed the record: it stays so whatever the module says.
     pub changed: bool,
+    /// Keys of the linked tables where its rows are no longer the same.
+    pub changed_tables: BTreeSet<String>,
 }
 
 impl Delivered {
-    pub fn of(reference: Reference, record: &Record, extended: &Map<String, Value>) -> Self {
-        let Reference {
+    pub fn of(original: Original, record: &Record, extended: &Map<String, Value>) -> Self {
+        let Original {
             name,
             extended: delivered,
-            ..
-        } = reference;
+            changed_tables,
+        } = original;
         Self {
-            changed: name != record.name || !same_values(&delivered, extended),
+            changed: name != record.name
+                || !same_values(&delivered, extended)
+                || !changed_tables.is_empty(),
             name,
             extended: delivered,
+            changed_tables,
         }
     }
 }

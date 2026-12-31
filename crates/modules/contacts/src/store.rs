@@ -87,7 +87,8 @@ pub async fn list(
 ) -> Result<(Vec<Contact>, i64)> {
     let only: Option<Vec<Uuid>> = match filter.off_rule {
         Some(field) => {
-            let tables = [&TABLE, &EMAIL_TABLE, &PHONE_TABLE, &LINKS];
+            let mut tables = vec![&TABLE, &EMAIL_TABLE, &PHONE_TABLE, &LINKS];
+            tables.extend(crm_schemas::linked_to(tx, &TABLE).await?);
             let (found, _) = crm_schemas::off_rule(tx, &tables, field, filter.archived).await?;
             Some(found.into_iter().collect())
         }

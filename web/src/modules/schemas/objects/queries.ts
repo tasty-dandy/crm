@@ -29,11 +29,13 @@ export function useFieldCounts(target: string | null, readable: boolean) {
 }
 
 /** What comes with its module, for an object that the tenant made. */
-export function useReferences({ module, key }: Pick<OwnObject, "module" | "key">) {
+/** None until the object is known. */
+export function useReferences(object: Pick<OwnObject, "module" | "key"> | undefined) {
   const { tenant, api } = useTenant();
   return useQuery({
-    queryKey: [tenant.id, "schemas", "reference", module, key],
-    queryFn: () => api<ReferenceRecord[]>("GET", referencesOf({ module, key })),
+    queryKey: [tenant.id, "schemas", "reference", object?.module, object?.key],
+    queryFn: () => api<ReferenceRecord[]>("GET", referencesOf(object!)),
+    enabled: object !== undefined,
   });
 }
 

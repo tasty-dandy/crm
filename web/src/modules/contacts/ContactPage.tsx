@@ -7,6 +7,8 @@ import { Button, Opener, usePageTitle } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Avatar, colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
+import { LinkedTables } from "../linked/LinkedRows.tsx";
+import { useTablesOf } from "../linked/tables.ts";
 import { AddedLines } from "../records/Added.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { rowOf } from "../records/changes.ts";
@@ -44,7 +46,8 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
   const state = useRecordState(CONTACTS, contact, at);
   const accountName = useAccountNames(contact);
   const own = ownWords({ member: useMemberNames() });
-  const words = { schemas, fields: propertiesOf(CONTACTS, schemas), own };
+  const linked = useTablesOf(CONTACTS);
+  const words = { schemas, fields: propertiesOf(CONTACTS, schemas), linked, own };
   const typeNames = useNames();
   return (
     <>
@@ -76,6 +79,14 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
           )}
           <RecordProperties kind={CONTACTS} record={contact} schemas={schemas} />
           <OwnerCard label={CONTACTS.labels.assigned_user_id} id={contact.assigned_user_id} />
+          <LinkedTables
+            kind={CONTACTS}
+            object={CONTACTS.one}
+            id={contact.id}
+            name={name}
+            frozen={state.frozen}
+            at={at}
+          />
         </div>
         <div className="narrow">
           <History

@@ -331,8 +331,9 @@ impl Added<'_> {
             FieldType::Boolean => Kind::Boolean,
             FieldType::Date => Kind::Date,
             FieldType::List => kind_of(self.trees, field.list.as_deref()?),
-            // Several values that go together: no single one to compare.
-            FieldType::Object => return None,
+            // Another record, or several values that go together: no single one
+            // to compare.
+            FieldType::Link | FieldType::Object => return None,
         };
         let place = match field.values_table(table) {
             Some(table) => Place::Rows {

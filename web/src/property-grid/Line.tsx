@@ -16,7 +16,7 @@ export function Line({ property, value, onChange, error, texts, locale }: Props)
   if (property.type === "check") {
     return <Check property={property} value={value} onChange={onChange} error={error} id={id} />;
   }
-  const { label, help, status, type } = property;
+  const { label, help, action, status, type } = property;
   const entered = type === "custom" || !property.readOnly;
   const control: Control = {
     id,
@@ -65,6 +65,11 @@ export function Line({ property, value, onChange, error, texts, locale }: Props)
           <p id={`${id}-help`} className="pg-help">
             {help}
           </p>
+        )}
+        {action && (
+          <button type="button" className="pg-link" onClick={action.onClick}>
+            {action.label}
+          </button>
         )}
       </div>
     </div>

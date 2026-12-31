@@ -1,7 +1,7 @@
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
-import { named, tableName, titleText } from "../names.ts";
+import { named, tableName, titleText, ownName } from "../names.ts";
 import forms from "./forms.ts";
 import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
@@ -204,6 +204,9 @@ export const reasons: ReasonTexts = {
   table_busy: "People are working on these records right now. Try again in a moment.",
   too_many_properties: "This table has reached its maximum number of properties.",
   nested_only_in_groups: "Only a group of fields can contain others.",
+  link_mismatch: "Choose the object that this field leads to.",
+  link_not_here: "Only the objects and the tables of your modules can have a link to an object, and not in a group of fields.",
+  single_link: "A link leads to a single record.",
   unknown_schema: "This group of fields does not exist.",
   schema_in_itself: "A group cannot contain itself.",
   table_schema: "The fields of a table cannot be used as a group.",
@@ -216,6 +219,10 @@ export const reasons: ReasonTexts = {
   boolean_expected: "Yes or no is expected.",
   date_expected: "A date is expected.",
   group_expected: "A group of fields is expected.",
+  unknown_record: "This record does not exist, or you cannot see it.",
+  linked_record_archived: "This record is archived: choose another one.",
+  not_reference: "Choose data delivered with the module.",
+  reference_linked: ({ name }) => `“${name}” has a link to this data. Remove it first.`,
 
   unknown_account: "This account does not exist.",
   group_in_itself: "An account cannot belong to its own group.",
@@ -271,6 +278,17 @@ export const reasons: ReasonTexts = {
   object_key_reserved: ({ key }) =>
     `The key “${key}” is reserved for the CRM. Change the name in English.`,
   object_exists: ({ name }) => `An object is already called “${name}”: choose another name.`,
+  unknown_object: "This object no longer exists.",
+  object_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "This object belongs to the base module: tick it in “Needs”."
+      : `This object belongs to another module, with the key “${module}”.`,
+  table_key_taken: ({ key, name }) =>
+    name
+      ? `The key “${key}” is already that of “${ownName(name)}”, in this object. Change the name in English.`
+      : `The key “${key}” is reserved for the CRM. Change the name in English.`,
+  table_exists: ({ name }) => `A table of this object is already called “${name}”: choose another name.`,
+  archived_record: "This record is archived: restore it to change it.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `The field “${named(name)}” uses a list of the base module: tick it in “Needs”.`

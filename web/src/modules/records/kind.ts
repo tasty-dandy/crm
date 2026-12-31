@@ -1,4 +1,5 @@
 import type { Field } from "../../api/types/Field.ts";
+import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { MenuItem } from "../../core/module.ts";
@@ -68,6 +69,8 @@ export interface Words<Key extends string> {
   schemas: ExtendedSchema[];
   /** Its properties, archived ones included. */
   fields: Field[];
+  /** The tables that the tenant linked to it. */
+  linked?: LinkedTable[];
   /** A value of one of its own fields, when it is not shown as it is. */
   own?: (key: Key, value: JsonValue) => string | undefined;
 }
@@ -93,7 +96,7 @@ export const targetOf = ({ name, made }: RecordKind<string>) => made?.table ?? n
 export const titleOf = ({ name, made }: RecordKind<string>) => made?.title ?? tableName(name);
 
 export const readOf = (kind: RecordKind<string>) => `${kind.name}.read`;
-export const writeOf = (kind: RecordKind<string>) => `${kind.name}.write`;
+export const writeOf = (kind: Pick<RecordKind<string>, "name">) => `${kind.name}.write`;
 export const archiveOf = (kind: RecordKind<string>) => `${kind.name}.archive`;
 
 export function menuItemOf(kind: RecordKind<string>): MenuItem {

@@ -1,7 +1,7 @@
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
-import { named, tableName, titleText } from "../names.ts";
+import { named, tableName, titleText, ownName } from "../names.ts";
 import forms from "./forms.ts";
 import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
@@ -202,6 +202,9 @@ export const reasons: ReasonTexts = {
   table_busy: "Alcune persone stanno lavorando su queste schede. Riprovi tra un istante.",
   too_many_properties: "Questa tabella ha raggiunto il numero massimo di proprietà.",
   nested_only_in_groups: "Solo un gruppo di campi può contenerne altri.",
+  link_mismatch: "Scelga l'oggetto a cui porta questo campo.",
+  link_not_here: "Solo gli oggetti e le tabelle dei suoi moduli possono avere un collegamento a un oggetto, e non in un gruppo di campi.",
+  single_link: "Un collegamento porta a una sola scheda.",
   unknown_schema: "Questo gruppo di campi non esiste.",
   schema_in_itself: "Un gruppo non può contenere se stesso.",
   table_schema: "I campi di una tabella non possono fare da gruppo.",
@@ -214,6 +217,10 @@ export const reasons: ReasonTexts = {
   boolean_expected: "Occorre sì o no.",
   date_expected: "Occorre una data.",
   group_expected: "Occorre un gruppo di campi.",
+  unknown_record: "Questa scheda non esiste, o lei non può vederla.",
+  linked_record_archived: "Questa scheda è archiviata: ne scelga un'altra.",
+  not_reference: "Scelga un dato fornito con il modulo.",
+  reference_linked: ({ name }) => `«${name}» ha un collegamento a questo dato. Prima lo rimuova.`,
 
   unknown_account: "Questa azienda non esiste.",
   group_in_itself: "Un'azienda non può far parte del proprio gruppo.",
@@ -269,6 +276,17 @@ export const reasons: ReasonTexts = {
   object_key_reserved: ({ key }) =>
     `La chiave «${key}» è riservata al CRM. Cambi il nome in inglese.`,
   object_exists: ({ name }) => `Esiste già un oggetto chiamato «${name}»: scelga un altro nome.`,
+  unknown_object: "Questo oggetto non esiste più.",
+  object_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "Questo oggetto è del modulo di base: lo selezioni in «Ha bisogno di»."
+      : `Questo oggetto è di un altro modulo, con chiave «${module}».`,
+  table_key_taken: ({ key, name }) =>
+    name
+      ? `La chiave «${key}» è già quella di «${ownName(name)}», in questo oggetto. Cambi il nome in inglese.`
+      : `La chiave «${key}» è riservata al CRM. Cambi il nome in inglese.`,
+  table_exists: ({ name }) => `Una tabella di questo oggetto si chiama già «${name}»: scelga un altro nome.`,
+  archived_record: "Questa scheda è archiviata: la ripristini per modificarla.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `Il campo «${named(name)}» usa un elenco del modulo di base: lo selezioni in «Ha bisogno di».`

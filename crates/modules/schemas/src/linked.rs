@@ -1,0 +1,383 @@
+//! The tables that the modules of each tenant link to an object: one of theirs,
+//! or one of a module of the program that they need. They follow the standard
+//! « Table liée », and what an account knows of its own is left as it is.
+//!
+//! As in `own`, the name of a table comes from [`Linked::table`] and nowhere
+//! else: what is made with it goes in SQL statements as it is.
+
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
+
+use crm_kernel::culture::{self, Labels, Language};
+use crm_kernel::events::{Column, Part};
+use crm_kernel::structure::{PartLook, PartTable};
+use crm_kernel::{
+    CopiedTable, Held, Mask, OWN_PREFIX, OwnPart, Removal, Result, SettingsState, TenantTx, quoted,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Table;
+use crate::own::{self, MAX_LENGTH, in_all_languages, lasting};
+
+/// Full name of the table.
+pub const LINKED: &str = "schemas.linked_tables";
+
+/// The column of a row that leads to its record.
+pub const OWNER: &str = "record_id";
+
+/// Between the object and the key, in the name of a table.
+const BETWEEN: &str = "__";
+
+/// Starts the name of a table linked to an object of the program.
+const PROGRAM: &str = "base";
+
+/// A table that the tenant linked to an object.
+#[derive(Clone, Debug, Deserialize, sqlx::FromRow)]
+pub struct Linked {
+    pub id: Uuid,
+    /// Key of the module that has it.
+    pub module: String,
+    /// Name of the object in the schemas: `accounts`, or `m_sales.deal`.
+    pub object: String,
+    pub key: String,
+    /// Several rows, as well as one of them.
+    #[sqlx(json)]
+    pub labels: Labels,
+}
+
+/// What everyone knows of one.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "LinkedTable")]
+pub struct Shown {
+    /// Key of the module that has it.
+    pub module: String,
+    /// Name of the object in the schemas: `accounts`, or `m_sales.deal`.
+    pub object: String,
+    /// Among all that the object has.
+    pub key: String,
+    /// Several rows, as well as one of them.
+    pub labels: Labels,
+    /// Its name, in the schemas and in the events.
+    pub table: String,
+}
+
+impl From<Linked> for Shown {
+    fn from(linked: Linked) -> Self {
+        Self {
+            table: linked.table().unwrap_or_default(),
+            module: linked.module,
+            object: linked.object,
+            key: linked.key,
+            labels: linked.labels,
+        }
+    }
+}
+
+/// A linked table of a tenant, for the kernel and for this module.
+#[derive(Debug)]
+pub struct OwnTable {
+    pub part: OwnPart,
+    pub table: Table,
+}
+
+impl Linked {
+    /// Full name of its table. `None` if its keys do not make one.
+    pub fn table(&self) -> Option<String> {
+        let Self { module, key, .. } = self;
+        let object = match self.object.split_once('.') {
+            // In the schema of the module already.
+            Some((schema, object)) => {
+                let own = schema.strip_prefix(OWN_PREFIX) == Some(module.as_str());
+                object_key(object).filter(|_| own)?.to_owned()
+            }
+            None => format!("{PROGRAM}{BETWEEN}{}", object_key(&self.object)?),
+        };
+        if !own::is_name(module, 60) || !own::is_name(key, MAX_LENGTH) {
+            return None;
+        }
+        let name = short(&object, key);
+        (!own::is_reserved(&name)).then(|| format!("{OWN_PREFIX}{module}.{name}"))
+    }
+
+    /// Always the same for the same one with the same names, as an object is.
+    /// `object` is the table that it is linked to.
+    fn told(&self, object: &Table, reference: Language) -> Option<&'static OwnTable> {
+        let known = Known {
+            table: self.table()?,
+            object: object.name.to_owned(),
+            labels: in_all_languages(&self.labels, reference),
+            owner: in_all_languages(&object.one.into(), reference),
+        };
+        // Nothing can be left half-written there.
+        let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(own) = told.get(&known) {
+            return Some(own);
+        }
+        let own: &'static OwnTable = Box::leak(Box::new(self.tell(object, &known)));
+        told.insert(known, own);
+        Some(own)
+    }
+
+    fn tell(&self, object: &Table, known: &Known) -> OwnTable {
+        let text = |text: &str| -> &'static str { Box::leak(text.to_owned().into_boxed_str()) };
+        let (name, names) = (text(&known.table), lasting(&known.labels));
+        let table = Table {
+            target: name,
+            names,
+            one: names,
+            columns: &[],
+            name,
+            object: object.name,
+            read: object.read,
+            owner: Some(Column {
+                key: OWNER,
+                names: object.one,
+            }),
+        };
+        let field = text(&self.key);
+        OwnTable {
+            part: OwnPart {
+                module: text(&self.module),
+                to: object.name,
+                part: Part {
+                    field,
+                    names,
+                    table: name,
+                    owner: OWNER,
+                    columns: &[],
+                    links: &[],
+                    properties: Some(table.properties()),
+                },
+                table: PartTable {
+                    field,
+                    fields: &[],
+                    look: PartLook::Table(names),
+                },
+            },
+            table,
+        }
+    }
+}
+
+fn object_key(key: &str) -> Option<&str> {
+    own::is_name(key, MAX_LENGTH).then_some(key)
+}
+
+/// A name that a table can have: a long one is cut, with a mark that tells it
+/// from the others.
+fn short(object: &str, key: &str) -> String {
+    let name = format!("{object}{BETWEEN}{key}");
+    if name.len() <= MAX_LENGTH {
+        return name;
+    }
+    let mark = Sha256::digest(format!("{object}.{key}"));
+    let mark: String = mark[..4].iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{}_{mark}", &name[..MAX_LENGTH - mark.len() - 1])
+}
+
+/// What tells a table from another, whatever the tenant.
+#[derive(PartialEq, Eq, Hash)]
+struct Known {
+    table: String,
+    object: String,
+    labels: [String; 5],
+    owner: [String; 5],
+}
+
+/// Those told so far: see that of the objects.
+static TOLD: LazyLock<Mutex<HashMap<Known, &'static OwnTable>>> = LazyLock::new(Mutex::default);
+
+/// Those of the tenant, the oldest first.
+pub async fn find_all(tx: &mut TenantTx) -> Result<Vec<Linked>> {
+    let all = sqlx::query_as("SELECT * FROM schemas.linked_tables ORDER BY id");
+    Ok(all.fetch_all(tx.conn()).await?)
+}
+
+/// The same, told to the program. `known` are the tables of the program.
+pub async fn all(tx: &mut TenantTx, known: &'static [Table]) -> Result<Vec<&'static OwnTable>> {
+    let linked = find_all(tx).await?;
+    if linked.is_empty() {
+        return Ok(Vec::new());
+    }
+    let objects = own::all(tx).await?.into_iter().map(|own| &own.table);
+    let objects: Vec<_> = known.iter().chain(objects).collect();
+    let reference = culture::reference(tx).await?.language();
+    Ok(tell(&linked, &objects, reference))
+}
+
+/// The tables linked to this object by the modules of the tenant.
+pub async fn linked_to(tx: &mut TenantTx, object: &Table) -> Result<Vec<&'static Table>> {
+    let linked = tell(&find_all(tx).await?, &[object], Language::En).into_iter();
+    Ok(linked.map(|own| &own.table).collect())
+}
+
+/// Without those whose object is not there.
+pub fn tell(linked: &[Linked], objects: &[&Table], reference: Language) -> Vec<&'static OwnTable> {
+    let told = linked.iter().filter_map(|one| {
+        let mut objects = objects.iter();
+        // Not that of a linked table.
+        let object = objects.find(|t| t.owner.is_none() && t.target == one.object)?;
+        one.told(object, reference)
+    });
+    told.collect()
+}
+
+/// Those of some settings, whose objects are among these tables.
+pub fn told(settings: &SettingsState, objects: &[&Table]) -> Vec<&'static OwnTable> {
+    tell(&rows(settings), objects, Language::En)
+}
+
+pub fn rows(settings: &SettingsState) -> Vec<Linked> {
+    let rows = settings.get(LINKED).into_iter().flatten();
+    rows.filter_map(|row| Linked::deserialize(row).ok())
+        .collect()
+}
+
+fn missing<'a>(from: &'a SettingsState, others: &SettingsState) -> Vec<(&'a Value, Linked)> {
+    let others = rows(others);
+    let rows = from.get(LINKED).into_iter().flatten();
+    let rows = rows.filter_map(|row| Some((row, Linked::deserialize(row).ok()?)));
+    rows.filter(|(_, one)| {
+        let same = |other: &Linked| {
+            other.module == one.module && other.object == one.object && other.key == one.key
+        };
+        !others.iter().any(same)
+    })
+    .collect()
+}
+
+/// The statements that make those that `before` does not have, once their
+/// objects are there. `known` are the tables of the program.
+pub fn made(known: &[Table], before: &SettingsState, after: &SettingsState) -> Vec<String> {
+    let made = missing(after, before).into_iter();
+    made.filter_map(|(_, one)| {
+        let mut known = known.iter().filter(|table| table.owner.is_none());
+        let object = match known.find(|table| table.target == one.object) {
+            Some(table) => table.name.to_owned(),
+            None => one.object.clone(),
+        };
+        Some(create(&one.table()?, &object))
+    })
+    .flatten()
+    .collect()
+}
+
+/// Those that take away the ones that `after` no longer has, before their
+/// objects.
+pub fn gone(before: &SettingsState, after: &SettingsState) -> Vec<String> {
+    let gone = missing(before, after).into_iter();
+    gone.filter_map(|(_, one)| one.table())
+        .flat_map(|table| own::take_away(&table))
+        .collect()
+}
+
+/// A table with only what the standard asks: the fields are added like those of
+/// any other.
+pub fn create(table: &str, object: &str) -> [String; 4] {
+    let (schema, _) = table.split_once('.').unwrap_or_default();
+    [
+        format!("CREATE SCHEMA IF NOT EXISTS {schema};"),
+        format!(
+            "CREATE TABLE {table} (
+ id uuid PRIMARY KEY,
+ {OWNER} uuid NOT NULL REFERENCES {object} (id)
+);"
+        ),
+        format!("CREATE INDEX ON {table} ({OWNER});"),
+        format!(
+            "SELECT kernel.track_table({0}, '{OWNER}'), kernel.guard_records({0});
+SELECT kernel.allow_inner({0});",
+            quoted(table)
+        ),
+    ]
+}
+
+/// Those that go away while records may have rows there. With its object, the
+/// records say it all.
+pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+    let objects = |settings: &SettingsState| -> Vec<String> {
+        let rows = settings.get(own::OBJECTS).into_iter().flatten();
+        let objects = rows.filter_map(|row| own::Object::deserialize(row).ok());
+        objects.filter_map(|object| object.table()).collect()
+    };
+    let (old, new) = (objects(before), objects(after));
+    let gone = missing(before, after).into_iter();
+    gone.filter(|(_, one)| !old.contains(&one.object) || new.contains(&one.object))
+        .filter_map(|(row, one)| {
+            let table = one.table()?;
+            let removal = Removal::new(row, Held::Part)?;
+            Some(removal.used(format!("SELECT count(DISTINCT {OWNER}) FROM {table}")))
+        })
+        .collect()
+}
+
+/// The rows of the records that a copy has. Nothing that was typed by hand: it
+/// could say something of a real person.
+pub fn copied(settings: &SettingsState, objects: &[&Table]) -> Vec<CopiedTable> {
+    let mut tables = Vec::new();
+    for OwnTable { table, .. } in told(settings, objects) {
+        let free = table.free_columns(settings).into_iter();
+        let rows = CopiedTable::new(table.name).part_of(OWNER, table.object);
+        let rows = free.fold(rows, |rows, column| rows.mask(Mask::Empty(column)));
+        tables.push(table.with_links(rows, settings, objects));
+        let inner = table.inner_tables(settings).into_iter();
+        let inner = inner.filter(|inner| !inner.free);
+        tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
+    }
+    tables
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table(module: &str, object: &str, key: &str) -> Option<String> {
+        let linked = Linked {
+            id: Uuid::nil(),
+            module: module.to_owned(),
+            object: object.to_owned(),
+            key: key.to_owned(),
+            labels: Labels::from_iter([(Language::Fr, "Lignes".to_owned())]),
+        };
+        linked.table()
+    }
+
+    #[test]
+    fn a_table_is_in_the_schema_of_its_module() {
+        let lines = table("sales", "m_sales.deal", "lines");
+        assert_eq!(lines.as_deref(), Some("m_sales.deal__lines"));
+        let contracts = table("sales", "accounts", "contracts");
+        assert_eq!(
+            contracts.as_deref(),
+            Some("m_sales.base__accounts__contracts")
+        );
+        for (module, object, key) in [
+            // Only that of the program, or of the same module.
+            ("sales", "m_support.ticket", "lines"),
+            ("sales", "accounts.addresses", "lines"),
+            ("sales", "m_sales.deal", "Lines"),
+            ("sales", "m_sales.deal; DROP", "lines"),
+            ("sales", "m_sales.deal", "history"),
+            ("sales", "", "lines"),
+            ("sales", "accounts", ""),
+        ] {
+            assert_eq!(table(module, object, key), None, "{object} {key}");
+        }
+    }
+
+    #[test]
+    fn long_names_stay_apart() {
+        let object = format!("m_sales.{}", "o".repeat(40));
+        let (one, other) = (
+            table("sales", &object, "lines").unwrap(),
+            table("sales", &object, "notes").unwrap(),
+        );
+        assert_ne!(one, other);
+        assert_eq!(one.len(), "m_sales.".len() + MAX_LENGTH);
+        assert_eq!(one, table("sales", &object, "lines").unwrap());
+    }
+}

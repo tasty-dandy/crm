@@ -8,7 +8,7 @@ const fields = [field("price", "Prix", "number"), field("unit", "Unité", "text"
 const extended = { price: 520, unit: "jour", old: "a" };
 
 test("only what the record says otherwise is told", () => {
-  const delivered = { name: "Formation", extended: { price: 450, unit: "jour", old: "b" }, changed: true };
+  const delivered = { name: "Formation", extended: { price: 450, unit: "jour", old: "b" }, changed: true, changed_tables: [] };
   expect(ofModule({ name: "Formation", extended, delivered }, fields, [])).toEqual([
     { key: "price", label: "Prix", text: "450" },
   ]);
@@ -20,7 +20,17 @@ test("only what the record says otherwise is told", () => {
 });
 
 test("nothing is told of a record that is as delivered", () => {
-  const delivered = { name: "Formation", extended, changed: false };
+  const delivered = { name: "Formation", extended, changed: false, changed_tables: [] };
   expect(ofModule({ name: "Formation", extended, delivered }, fields, [])).toEqual([]);
   expect(ofModule({ name: "Formation", extended, delivered: null }, fields, [])).toEqual([]);
+});
+
+test("the tables whose rows are others are told", () => {
+  const delivered = { name: "Formation", extended, changed: true, changed_tables: ["steps"] };
+  const table = (key: string, name: string) =>
+    ({ module: "shop", object: "m_shop.article", key, labels: { fr: name }, table: `m_shop.article__${key}` });
+  const tables = [table("steps", "Étapes"), table("prices", "Tarifs")];
+  expect(ofModule({ name: "Formation", extended, delivered }, fields, [], tables)).toEqual([
+    { key: "m_shop.article__steps", label: "Étapes", text: "d'autres lignes" },
+  ]);
 });

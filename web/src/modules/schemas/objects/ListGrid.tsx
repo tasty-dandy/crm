@@ -48,7 +48,7 @@ import { isOwn } from "./ownLists.ts";
 import { pathTo } from "./place.ts";
 import { useValueChange, useValueUses } from "./queries.ts";
 import { useObject } from "./scope.ts";
-import { blockName, shortKey } from "./TableGrid.tsx";
+import { shortKey, useModuleName } from "./TableGrid.tsx";
 
 interface ListProps {
   table: StructureTable;
@@ -149,6 +149,7 @@ function NativeListGrid({ table, values }: ListProps) {
   const { scope, arrival, open } = useObject();
   const lock = useListLock(table);
   const elsewhere = useElsewhere();
+  const module = useModuleName(table);
   const users = usersOf(scope, table);
   const valueGroups = useValueGroups({ table, values });
   return (
@@ -182,7 +183,7 @@ function NativeListGrid({ table, values }: ListProps) {
       ]}
       values={{
         key: shortKey(table.key),
-        module: blockName(scope, table),
+        module,
         tree: table.values!.tree,
         ...Object.fromEntries(
           users.map((link) => {

@@ -3,7 +3,7 @@ import type { Field } from "../../../api/types/Field.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import type { Property, Value } from "../../../property-grid/index.ts";
-import { expected } from "../ExtendedInput.tsx";
+import { expected } from "../expected.ts";
 import { readNumber, typedNumber } from "../numbers.ts";
 import type { ExtendedSchema } from "../schema.ts";
 import { type Draft, listOf } from "../values.ts";
@@ -12,9 +12,9 @@ import { keyOptions } from "../valueTree.ts";
 /** Before their keys, in the words of the server. */
 export const EXTENDED = "extended.";
 
-const isSimple = ({ type, multiple }: Field) => !multiple && type !== "object";
+const isSimple = ({ type, multiple }: Field) => !multiple && type !== "object" && type !== "link";
 
-/** `null` for what does not hold in a single input: several values, or a group. */
+/** `null` for what does not hold in a single input: several values, a group or a link. */
 export function propertyOf(
   field: Field,
   draft: Draft | undefined,

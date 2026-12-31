@@ -30,8 +30,9 @@ import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
 import { ItsForms } from "../../widgets/forms/ItsForms.tsx";
 import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
-import { useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
+import { useLinkedTables, useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
+import { LinkedGrid, NewLinkedGrid } from "./LinkedGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
 import { ItsObjects, Layout, Side } from "./Layout.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
@@ -39,6 +40,7 @@ import { ModulePage, NewModulePage } from "./ModulePages.tsx";
 import { NewNormGrid, NormGrid } from "./NormGrid.tsx";
 import {
   addedField,
+  isElsewhere,
   diagramOf,
   linkOf,
   listUsers,
@@ -194,6 +196,8 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
         return norms.some(({ key }) => key === place.norm);
       case "newNorm":
         return true;
+      case "newTable":
+        return whole!.main.target !== null && can("schemas.create_modules");
       case "references":
       case "reference":
       case "newReference":
@@ -409,9 +413,13 @@ function Made({ title, items, current, add }: MadeProps) {
 
 function Legend() {
   const { tenant } = useTenant();
+  const { scope } = useObject();
   return (
     <>
       <span className="dg-key">{t.objects.object}</span>
+      {scope.tables.some((table) => isElsewhere(scope, table)) && (
+        <span className="dg-key dg-dotted">{t.links.elsewhereShort}</span>
+      )}
       <span className="dg-key dg-linked">{t.objects.part}</span>
       <span className="dg-key dg-list">{t.objects.list}</span>
       <span className="dg-added">{t.objects.addedBy(tenant.name)}</span>
@@ -438,6 +446,7 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
     return <NormGrid norm={norms.find(({ key }) => key === place.norm)!} />;
   }
   if (place.kind === "newNorm") return <NewNormGrid />;
+  if (place.kind === "newTable") return <NewLinkedGrid modules={modules} />;
   if (place.kind === "references") return null;
   if (place.kind === "reference") return <ReferenceOf id={place.reference} />;
   if (place.kind === "newReference") return <ReferenceOf id={null} />;
@@ -469,15 +478,16 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
   }
 }
 
-/** An object can be named again when the tenant made it. */
+/** An object can be named again when the tenant made it, and so can a table that it linked. */
 function OwnOr({ table, modules }: { table: StructureTable; modules: OwnModule[] }) {
+  const { scope } = useObject();
   const object = useOwnObjects().data?.find((one) => ownTableName(one) === table.key);
-  const module = modules.find(({ key }) => key === object?.module);
-  return object && module ? (
-    <ObjectGrid table={table} object={object} module={module} />
-  ) : (
-    <TableGrid table={table} />
-  );
+  const linked = useLinkedTables().data?.find((one) => one.table === table.key);
+  const module = modules.find(({ key }) => key === (object ?? linked)?.module);
+  if (isElsewhere(scope, table)) return <TableGrid table={table} />;
+  if (module && object) return <ObjectGrid table={table} object={object} module={module} />;
+  if (module && linked) return <LinkedGrid table={table} linked={linked} module={module} />;
+  return <TableGrid table={table} />;
 }
 
 /** A list, or one of its values. */

@@ -21,9 +21,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::Table;
 use crate::model::is_key;
 use crate::reference::REFERENCE;
+use crate::{Table, linked};
 
 /// Full name of the table.
 pub const OBJECTS: &str = "schemas.objects";
@@ -77,7 +77,7 @@ pub fn is_reserved(key: &str) -> bool {
     key.starts_with(PROPERTIES) || ENDS.iter().any(|end| key.ends_with(end))
 }
 
-fn is_name(key: &str, max: usize) -> bool {
+pub fn is_name(key: &str, max: usize) -> bool {
     is_key(key) && key.len() <= max && key.starts_with(|c: char| c.is_ascii_lowercase())
 }
 
@@ -116,13 +116,17 @@ pub fn rows_in_modules(
     .collect()
 }
 
+/// Full name of the table of an object. `None` if these are not its keys.
+pub fn name_of_table(module: &str, key: &str) -> Option<String> {
+    // The schema has a prefix too, and PostgreSQL would cut a longer name.
+    (is_name(module, 60) && is_name(key, MAX_LENGTH) && !is_reserved(key))
+        .then(|| format!("{OWN_PREFIX}{module}.{key}"))
+}
+
 impl Object {
     /// Full name of its table. `None` if its keys are not those of an object.
     pub fn table(&self) -> Option<String> {
-        let Self { module, key, .. } = self;
-        // The schema has a prefix too, and PostgreSQL would cut a longer name.
-        (is_name(module, 60) && is_name(key, MAX_LENGTH) && !is_reserved(key))
-            .then(|| format!("{OWN_PREFIX}{module}.{key}"))
+        name_of_table(&self.module, &self.key)
     }
 
     /// Always the same for the same object with the same names. `reference` is
@@ -189,11 +193,8 @@ fn own(object: &Object, known: &Known) -> Own {
     let (one, several) = (lasting(&known.one), lasting(&known.several));
     let named = |what: &str| text(format!("{name}.{what}"));
     let read = Permission::new(named("read"));
-    let permissions = [
-        read,
-        Permission::needing(named("write"), read),
-        Permission::needing(named("archive"), read),
-    ];
+    let write = Permission::needing(named("write"), read);
+    let permissions = [read, write, Permission::needing(named("archive"), read)];
     let event = |what, names| EventType::declared(named(what), names, &[]);
     let updated = event("updated", UPDATED);
     let events: &'static [EventType] = Box::leak(Box::new([
@@ -205,6 +206,7 @@ fn own(object: &Object, known: &Known) -> Own {
     let table = Table {
         target: table_name,
         names: several,
+        one,
         columns: COLUMNS,
         name: table_name,
         object: table_name,
@@ -250,6 +252,7 @@ fn own(object: &Object, known: &Known) -> Own {
                 column: IN_CHARGE.key,
                 changed: updated,
                 read,
+                write,
             },
             permissions,
             screen: Screen {
@@ -304,11 +307,13 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<&'static Own>> {
     Ok(objects.iter().filter_map(|o| o.told(reference)).collect())
 }
 
-/// Every table with properties: those of the program, then those of the
-/// tenant.
+/// Every table with properties: those of the program, then the objects of the
+/// tenant and what it linked to any object.
 pub async fn tables(tx: &mut TenantTx, known: &'static [Table]) -> Result<Vec<&'static Table>> {
     let own = all(tx).await?.into_iter().map(|own| &own.table);
-    Ok(known.iter().chain(own).collect())
+    let linked = linked::all(tx, known).await?.into_iter();
+    let linked = linked.map(|own| &own.table);
+    Ok(known.iter().chain(own).chain(linked).collect())
 }
 
 /// Those of some settings.
@@ -321,12 +326,25 @@ fn told(settings: &SettingsState) -> Vec<&'static Own> {
 /// Every table with properties there is in one of these settings.
 pub fn tables_in(known: &'static [Table], settings: &[&SettingsState]) -> Vec<&'static Table> {
     let mut tables: Vec<_> = known.iter().collect();
-    for table in settings.iter().flat_map(|settings| told(settings)) {
-        if !tables.iter().any(|known| known.name == table.table.name) {
-            tables.push(&table.table);
+    let mut add = |table: &'static Table| {
+        if !tables.iter().any(|known| known.name == table.name) {
+            tables.push(table);
         }
+    };
+    let own = settings.iter().flat_map(|settings| told(settings));
+    own.for_each(|own| add(&own.table));
+    for settings in settings {
+        let linked = linked::told(settings, &objects(known, settings)).into_iter();
+        linked.for_each(|linked| add(&linked.table));
     }
     tables
+}
+
+/// The tables that something can be linked to in some settings.
+pub fn objects(known: &'static [Table], settings: &SettingsState) -> Vec<&'static Table> {
+    let own = told(settings).into_iter().map(|own| &own.table);
+    let known = known.iter().filter(|table| table.owner.is_none());
+    known.chain(own).collect()
 }
 
 fn missing<'a>(from: &'a SettingsState, others: &SettingsState) -> Vec<&'a serde_json::Value> {
@@ -356,14 +374,15 @@ pub fn made(before: &SettingsState, after: &SettingsState) -> Vec<String> {
 /// Those that take away the tables of the objects that `after` no longer has.
 pub fn gone(before: &SettingsState, after: &SettingsState) -> Vec<String> {
     let gone = names_of(missing(before, after));
-    gone.iter()
-        .flat_map(|table| {
-            [
-                format!("DROP TABLE {table}_history, {table};"),
-                format!("DROP FUNCTION {table}_inner(uuid);"),
-            ]
-        })
-        .collect()
+    gone.iter().flat_map(|table| take_away(table)).collect()
+}
+
+/// The statements that take away such a table, with all that goes with it.
+pub fn take_away(table: &str) -> [String; 2] {
+    [
+        format!("DROP TABLE {table}_history, {table};"),
+        format!("DROP FUNCTION {table}_inner(uuid);"),
+    ]
 }
 
 /// The same table as an account has, for what every object has.
@@ -409,22 +428,24 @@ pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
 /// say something of a real person. Nobody is in charge there. Those that came
 /// with a module are already in the copy, that gets them with its settings: they
 /// say nothing of anyone, and can be used to try the module.
-pub fn copied(settings: &SettingsState) -> Vec<CopiedTable> {
+pub fn copied(settings: &SettingsState, objects: &[&Table]) -> Vec<CopiedTable> {
     let mut tables = Vec::new();
     for own in told(settings) {
         let table = &own.table;
         let name = table.name;
         let mut records = CopiedTable::new(name)
+            .records(format!(
+                "SELECT id FROM {name} ORDER BY created_at DESC, id LIMIT 1000"
+            ))
             .only(format!(
-                "{name}.id IN (SELECT r.id FROM {name} r ORDER BY r.created_at DESC, r.id LIMIT 1000)
-                 AND {name}.id NOT IN (SELECT (h.data ->> 'record_id')::uuid FROM {REFERENCE}_history h)"
+                "{name}.id NOT IN (SELECT (h.data ->> 'record_id')::uuid FROM {REFERENCE}_history h)"
             ))
             .mask(Mask::Text(NAME.key))
             .mask(Mask::Empty(IN_CHARGE.key.to_owned()));
         for column in table.free_columns(settings) {
             records = records.mask(Mask::Empty(column));
         }
-        tables.push(records);
+        tables.push(table.with_links(records, settings, objects));
         let inner = table.inner_tables(settings).into_iter();
         let inner = inner.filter(|inner| !inner.free);
         tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));

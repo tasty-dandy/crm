@@ -370,7 +370,9 @@ impl Dispatcher {
         listener: &dyn Listener,
         delivery: &Delivery,
     ) -> Result<()> {
-        let event = occurrence::read(tx, &self.catalogue, delivery.event_id).await?;
+        // With what the tenant linked to the object.
+        let catalogue = self.catalogue.of(tx).await?;
+        let event = occurrence::read(tx, &catalogue, delivery.event_id).await?;
         listener.handle(tx, &event).await?;
         // What is only checked at the end must fail now, while it can be undone.
         run(tx, "SET CONSTRAINTS ALL IMMEDIATE").await

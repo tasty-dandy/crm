@@ -465,7 +465,7 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- only the name of the table
       role="group"
       aria-label={table.label}
-      className={`dg-table dg-${table.tone}${chosen ? " dg-chosen" : ""}`}
+      className={`dg-table dg-${table.tone}${table.dotted ? " dg-dotted" : ""}${chosen ? " dg-chosen" : ""}`}
       onKeyDown={onArrow}
     >
       <div className="dg-line">

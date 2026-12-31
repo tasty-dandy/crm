@@ -14,6 +14,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/presets` | Les presets : des valeurs de départ pour ce qu'on crée, données par le profil |
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
+| `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
@@ -586,6 +587,8 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 - **Ses noms techniques** : `m_sales:deal` pour son type d'objet, `m_sales:deal.read`, `.write` et `.archive` pour ses droits, `m_sales:deal.created`, `.updated`, `.archived` et `.restored` pour ses évènements.
 - **Qui le voit** : l'administrateur seul au départ. Il l'ouvre ensuite aux rôles de son choix, avec les mêmes portées que pour les comptes.
 - **Listes de valeurs** : un champ choisit parmi les listes de son module et celles des modules cochés dans « A besoin de », le module de base compris. Décocher un module dont une liste sert est refusé (`list_out_of_reach`).
+- **Tables liées** : une entreprise lie une table à un objet de son module, ou à un objet du module de base si son module l'a coché dans « A besoin de ». La table est toujours dans le module de l'entreprise : `m_sales.deal__lines`, ou `m_sales.base__accounts__contracts` pour un compte. Celles du CRM ne changent pas. Elle suit le standard « Table liée » : les droits et l'historique sont ceux de la fiche.
+- **Liens** : un champ de type « Lien vers un objet » (`link`) mène d'un objet ou d'une table liée du module vers un objet du même module ou d'un module coché dans « A besoin de ». Jamais l'inverse : un objet du CRM ne mène pas vers celui d'une entreprise. La colonne garde l'id de la fiche, sans clé étrangère : le programme vérifie qu'elle existe, qu'on peut la voir et qu'elle n'est pas archivée. Son nom ne part qu'à ceux qui ont le droit de la voir. Une copie prend aussi les fiches visées, et une donnée de référence ne mène qu'à une autre donnée de référence.
 - **Guards, widgets, presets, journal, « qui reprend ? », copies** : rien à ajouter, ils lisent les objets de l'entreprise en cours. Une copie reçoit les 1 000 dernières fiches, avec un nom inventé, sans responsable ni texte libre.
 
 | Adresse | Rôle |
@@ -596,12 +599,18 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 | `POST /api/records/{module}/{objet}/{id}/delivered` | Reprendre la version du module, avec la `version` lue. La fiche dit dans `delivered` ce que le module contient, et si elle a été changée depuis. `null` : elle ne vient pas du module |
 | `POST …/{id}/archive` et `…/{id}/restore` | Archiver, restaurer |
 | `GET …/{id}/history` | Son historique |
+| `GET /api/schemas/linked_tables` | Les tables liées de l'entreprise, avec leur nom complet (`table`) |
+| `POST /api/schemas/modules/{module}/linked_tables` | En créer une : `{ "object": "accounts", "key": "contracts", "labels": { "fr": "Contrats" } }`. `PUT …/{objet}/{clé}` la renomme |
+| `GET` et `POST /api/linked/{table}/{fiche}` | Ses lignes dans une fiche, aussi à une date passée (`?at=`), et en ajouter une : `{ "extended": { "number": "C-1" } }` |
+| `PUT` et `DELETE /api/linked/{table}/{fiche}/{id}` | Changer ou retirer une ligne |
+| `GET /api/schemas/links/{objet}?search=` | Les fiches à choisir pour un lien : 10 au plus, non archivées. `?ids=a,b` donne le nom de fiches déjà choisies, archivées comprises |
 
 Dans le code :
 
 - `crm_kernel::own` décrit un objet de l'entreprise (`OwnObject`). Ses noms viennent de clés vérifiées (`a-z`, `0-9`, `_`, 40 caractères au plus), jamais d'un texte tapé. Tout nom mis dans une requête est vérifié puis entre guillemets.
 - Un module qui parcourt les types d'objets doit y ajouter ceux de l'entreprise en cours, sinon il ne verra que ceux du programme.
 - Une donnée de référence est un réglage (`schemas.reference`), et `crm_schemas::reference` en fait des fiches dans la même transaction que les tables. Une fiche dont les valeurs ne sont plus celles que le module a livrées a été changée par quelqu'un : une nouvelle version n'y touche pas. Rien ne supprime jamais une fiche.
+- `crates/modules/linked` sert les lignes de toutes les tables liées par une entreprise. Il lit la fiche avec les droits de son objet (`Assignment`), et n'écrit jamais dans une fiche archivée. Une donnée de référence apporte ses lignes avec elle.
 - `crates/modules/records` sert toutes ces fiches, et `web/src/modules/own` leurs écrans : ce sont ceux des comptes et des contacts (`modules/records`), pas une copie. `useTenantPart` d'un `ScreenModule` donne les menus et les objets propres à l'entreprise.
 
 ## Ajouter un module

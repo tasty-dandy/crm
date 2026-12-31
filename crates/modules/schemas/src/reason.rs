@@ -1,4 +1,4 @@
-use crm_kernel::culture::Labels;
+use crm_kernel::culture::{Labels, Names};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -48,6 +48,13 @@ pub enum Reason {
     /// A property has it, maybe archived or in a group.
     ListUsed,
     NestedOnlyInGroups,
+    /// This type of property needs an object, and no other has any.
+    LinkMismatch,
+    /// Only the objects and the tables of the modules of the tenant lead to
+    /// others, and not from inside a group.
+    LinkNotHere,
+    /// It cannot lead to several records.
+    SingleLink,
     UnknownSchema,
     SchemaInItself,
     /// The schema of a table: its properties are archived instead.
@@ -64,6 +71,16 @@ pub enum Reason {
     BooleanExpected,
     DateExpected,
     GroupExpected,
+    /// None that the person sees among those of the object.
+    UnknownRecord,
+    /// It can no longer be chosen.
+    LinkedRecordArchived,
+    /// What comes with a module only leads to what comes with one.
+    NotReference,
+    /// Another one that comes with a module leads to it.
+    ReferenceLinked {
+        name: String,
+    },
     /// The same value of a list twice.
     DuplicateValue,
 
@@ -127,6 +144,25 @@ pub enum Reason {
     ObjectExists {
         name: String,
     },
+    UnknownObject,
+    /// A table can only be linked to an object of its module, or of one of the
+    /// program that this module needs. A field only leads to an object of its
+    /// module, or of one that this module needs.
+    ObjectOutOfReach {
+        /// Key of the module of the object.
+        module: String,
+    },
+    /// The object has something else with this key. `name` is how people know it.
+    TableKeyTaken {
+        key: String,
+        name: Option<Names>,
+    },
+    /// The object has another table with this name.
+    TableExists {
+        name: String,
+    },
+    /// Nothing changes in it until it is restored.
+    ArchivedRecord,
     /// A field has a list of a module that its own does not need.
     ListOutOfReach {
         name: Labels,

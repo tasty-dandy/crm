@@ -105,6 +105,7 @@ const fn column(key: &'static str) -> Column {
 
 pub const TABLE: Table = Table {
     target: "sites",
+    one: Names::new("Site", "Site", "Sitio", "Standort", "Sito"),
     names: NAMES,
     columns: &[
         column("name"),
@@ -177,6 +178,7 @@ impl Module for Sites {
                 column: IN_CHARGE.key,
                 changed: CREATED,
                 read: READ,
+                write: READ,
             }]
         }
     }

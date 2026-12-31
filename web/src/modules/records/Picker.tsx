@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import type { RecordKind } from "./kind.ts";
@@ -15,27 +15,25 @@ export interface Choice {
 
 const SHOWN = 6;
 
-/** Finds one record of a type, among all of them. */
-export function Picker<Item extends { id: string }>({
-  kind,
-  label,
-  optional,
-  search: searchLabel,
-  noMatch,
-  choiceOf,
-  value,
-  onChange,
-  error,
-}: {
-  kind: RecordKind<string>;
+interface Chosen {
   label: string;
   optional?: boolean;
-  search: string;
-  noMatch: string;
-  choiceOf: (item: Item) => Choice;
   value: Choice | null;
   onChange: (choice: Choice | null) => void;
   error?: string | null;
+}
+
+/** Finds one record of a type, among all of them. */
+export function Picker<Item extends { id: string }>({
+  kind,
+  search: searchLabel,
+  choiceOf,
+  ...props
+}: Chosen & {
+  kind: RecordKind<string>;
+  search: string;
+  noMatch: string;
+  choiceOf: (item: Item) => Choice;
 }) {
   const [search, setSearch] = useState("");
   const query = new URLSearchParams({ limit: String(SHOWN) });
@@ -43,11 +41,62 @@ export function Picker<Item extends { id: string }>({
   const found = useRecords<{ items: Item[]; total: number }>(
     kind,
     query.toString(),
-    value === null,
+    props.value === null,
   );
-  const choices = found.data?.items.map(choiceOf) ?? [];
   return (
-    <fieldset>
+    <Chooser
+      {...props}
+      search={search}
+      onSearch={setSearch}
+      searchLabel={searchLabel}
+      found={found}
+      choices={found.data?.items.map(choiceOf)}
+      more={(found.data?.total ?? 0) > SHOWN}
+    />
+  );
+}
+
+/** What is chosen, or what is found to choose from. */
+export function Chooser({
+  label,
+  optional,
+  search,
+  onSearch,
+  searchLabel,
+  noMatch,
+  found,
+  choices,
+  more = false,
+  value,
+  onChange,
+  error,
+}: Chosen & {
+  search: string;
+  onSearch: (search: string) => void;
+  searchLabel: string;
+  noMatch: string;
+  /** How the search goes. */
+  found: { error: unknown; isPlaceholderData: boolean; refetch: () => unknown };
+  /** None until they are read. */
+  choices: Choice[] | undefined;
+  /** Others match, that are not shown. */
+  more?: boolean;
+}) {
+  const box = useRef<HTMLFieldSetElement>(null);
+  // What had the focus goes away with each choice.
+  const moved = useRef(false);
+  const chosen = value?.id;
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    box.current?.querySelector<HTMLElement>(chosen ? "button" : "input")?.focus();
+  }, [chosen]);
+  function choose(choice: Choice | null) {
+    moved.current = true;
+    onChange(choice);
+  }
+  return (
+    <fieldset ref={box}>
       <legend>
         {label}
         {optional && <span className="optional"> {t.common.optional}</span>}
@@ -58,22 +107,22 @@ export function Picker<Item extends { id: string }>({
             <strong>{value.name}</strong>
             {value.note && <span className="muted">{value.note}</span>}
           </span>
-          <Button onClick={() => onChange(null)}>{t.common.change}</Button>
+          <Button onClick={() => choose(null)}>{t.common.change}</Button>
         </div>
       ) : (
         <>
-          <SearchBox label={searchLabel} value={search} onChange={setSearch} />
+          <SearchBox label={searchLabel} value={search} onChange={onSearch} />
           {found.error ? (
             <LoadFailure error={found.error} retry={() => void found.refetch()} />
-          ) : !found.data ? (
+          ) : !choices ? (
             <Loading />
           ) : choices.length === 0 ? (
-            <p className="muted">{noMatch}</p>
+            <output className="muted">{noMatch}</output>
           ) : (
             <ul className={`choices ${found.isPlaceholderData ? "stale" : ""}`}>
               {choices.map((choice) => (
                 <li key={choice.id}>
-                  <button type="button" className="choice" onClick={() => onChange(choice)}>
+                  <button type="button" className="choice" onClick={() => choose(choice)}>
                     <span className="lines grow">
                       <strong>{choice.name}</strong>
                       {choice.note && <span className="muted">{choice.note}</span>}
@@ -82,9 +131,7 @@ export function Picker<Item extends { id: string }>({
                   </button>
                 </li>
               ))}
-              {found.data.total > SHOWN && (
-                <li className="muted">{t.records.refineSearch}</li>
-              )}
+              {more && <li className="muted">{t.records.refineSearch}</li>}
             </ul>
           )}
         </>
