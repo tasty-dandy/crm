@@ -69,7 +69,7 @@ impl Module for Widgets {
     }
 
     fn dependencies(&self) -> &'static [&'static str] {
-        &["schemas", "guards"]
+        &["schemas", "guards", "services"]
     }
 
     fn migrations(&self) -> &'static [Migration] {
@@ -169,6 +169,7 @@ impl Module for Widgets {
             let mut uses = store::relying_on(tx, setting).await?;
             uses.extend(layout::relying_on(tx, setting).await?);
             uses.extend(pages::relying_on(tx, setting).await?);
+            uses.extend(forms::relying_on(tx, setting).await?);
             Ok(uses)
         })
     }

@@ -14,6 +14,7 @@ import { named } from "../../../i18n/names.ts";
 import { capital, languageName } from "../../../i18n/words.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor, ownObjectName } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
 import { useArrivals } from "./FieldGrid.tsx";
@@ -107,7 +108,9 @@ export function ObjectGrid({
       setDone(t.objects.saved);
     },
   );
+  const fill = useFillGroup(table);
   const properties: Property[] = [
+    ...fill.properties,
     ...withPlurals(nameProperties(tenant, locked), tenant, locked),
     { ...READ_ONLY, key: "key", label: t.objects.key },
     { ...READ_ONLY, key: "standard", label: t.objects.standard },
@@ -133,6 +136,7 @@ export function ObjectGrid({
           { key: "fields", label: t.objects.fields },
           ...linksGroup(scope, table, open),
           ...archivedGroup(scope, table, open),
+          ...fill.groups,
           ...translations(tenant),
         ]}
         properties={properties}

@@ -1,6 +1,7 @@
 import type { Labels } from "../../api/types/Labels.ts";
 import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
+import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
@@ -67,9 +68,12 @@ function thing(use: ModuleUse): string {
   if ("page" in use) return `la página «${named(use.page)}»`;
   if ("guard" in use) return `el guard «${named(use.guard)}»`;
   if ("screen" in use) return `la pantalla «${named(use.screen)}»`;
+  if ("form" in use) return `la forma «${named(use.form)}»`;
+  if ("fill" in use) return `el relleno de «${named(use.fill)}»`;
   return `el widget «${named(use.widget)}»`;
 }
 
+const uses = (all: Usage[]) => enumeration(all.map(({ labels }) => `«${named(labels)}»`));
 const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
 
 /** Without a name, that of the program. */
@@ -428,6 +432,40 @@ export const reasons: ReasonTexts = {
   action_refused: ({ action }) => `Esta forma no tiene derecho a hacer esto: ${named(action)}.`,
   code_not_accepted: ({ name }) => `El código de «${named(name)}» no está aceptado, o acaba de cambiar. Vuelva a leerlo.`,
   code_stopped: "Este widget está detenido: su código ha cambiado desde que se aceptó. Avise a un administrador.",
+
+  address_unreadable: "Esto no es una dirección web.",
+  address_not_secure: "Esta dirección no empieza por «https://»: lo que se envía podría leerse por el camino.",
+  address_not_public: "Esta dirección lleva a una red privada, o no existe. El CRM solo llama a sitios públicos.",
+  address_too_full: "Sin «?», «#» ni contraseña en la dirección: añada cada parámetro debajo, y la clave en «Acceso».",
+  placeholder_empty: ({ name }) => `Nada rellena «{${name}}»: añada una información que vaya en «Parte de la dirección».`,
+  placeholder_unknown: ({ name }) => `La dirección no tiene «{${name}}».`,
+  header_refused: ({ name }) => `La cabecera «${name}» no es posible: el CRM la escribe él mismo, o no es un nombre de cabecera.`,
+  body_refused: "Este método no envía cuerpo. Elija POST, PUT o PATCH.",
+  sent_twice: ({ name }) => `«${name}» ya se envía en el mismo lugar.`,
+  service_key_taken: ({ key }) => `Otro servicio de este módulo ya tiene la clave «${key}».`,
+  part_key_twice: ({ key }) => `La clave «${key}» se usa dos veces. Cambie el nombre en inglés.`,
+  too_many_parts: ({ max }) => `${number(max)} como máximo.`,
+  unknown_input: ({ key }) => `El servicio no recibe «${key}».`,
+  unknown_output: ({ key }) => `El servicio no guarda «${key}».`,
+  unknown_service: "Este servicio ya no existe.",
+  service_changed: "Alguien acaba de cambiar este servicio",
+  service_in_use: ({ used_by }) => `Este servicio lo usa: ${uses(used_by)}.`,
+  service_needed: ({ used_by }) => `Este servicio ya no podría rellenar ${uses(used_by)}.`,
+  service_unsuited: "Para rellenar una tabla, un servicio solo lee y recibe un único texto.",
+  service_out_of_reach: ({ by, module }) =>
+    module === "base"
+      ? `El módulo de clave «${by}» no ha marcado el módulo de base en «Necesita».`
+      : `El módulo de clave «${by}» no ha marcado el de clave «${module}» en «Necesita».`,
+  unknown_fill_target: "Un servicio no puede rellenar esta tabla.",
+  field_filled_twice: "Este campo ya recibe algo.",
+  service_silent: "El servicio no responde, o demasiado despacio.",
+  service_not_public: "La dirección del servicio ya no lleva a un sitio público.",
+  service_key_missing: "Falta la clave de acceso en este entorno.",
+  service_key_refused: "El servicio rechaza la clave de acceso.",
+  service_refuses: ({ status }) => `El servicio rechaza la petición (código ${status}).`,
+  service_too_large: "El servicio envía una respuesta demasiado grande.",
+  service_unreadable: "El servicio envía una respuesta que estos ajustes no saben leer.",
+  service_too_many_calls: "Demasiadas llamadas a servicios en poco tiempo. Espere un minuto.",
 
   preset_exists: ({ name }) => `El preset «${name}» ya existe para este objeto.`,
   unknown_preset_object: "Este objeto no puede tener presets.",

@@ -11,7 +11,29 @@ use openidconnect::reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use openidconnect::url::{Host, Url};
 use openidconnect::{AsyncHttpClient, HttpClientError, HttpRequest, HttpResponse, http, reqwest};
 
-const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+/// How long an answer takes at most, and how many bytes it has.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limits {
+    pub time: Duration,
+    pub size: usize,
+}
+
+impl Limits {
+    const USUAL: Self = Self {
+        time: Duration::from_secs(10),
+        size: 1024 * 1024,
+    };
+}
+
+/// A name that only leads to addresses of internal networks.
+#[derive(Debug, thiserror::Error)]
+#[error("no public address")]
+struct NotPublic;
+
+/// An answer that goes on for too long.
+#[derive(Debug, thiserror::Error)]
+#[error("response too large")]
+struct TooLarge;
 
 pub(crate) fn is_local_http(url: &Url) -> bool {
     url.scheme() == "http"
@@ -27,21 +49,57 @@ pub(crate) fn is_local_http(url: &Url) -> bool {
 #[derive(Clone)]
 pub(crate) struct Http {
     client: reqwest::Client,
+    max_size: usize,
     pub allow_private_network: bool,
+}
+
+/// Why nothing came.
+#[derive(Debug)]
+pub(crate) enum Unanswered {
+    NotPublic,
+    TooLarge,
+    Other(HttpClientError<reqwest::Error>),
+}
+
+impl From<HttpClientError<reqwest::Error>> for Unanswered {
+    fn from(error: HttpClientError<reqwest::Error>) -> Self {
+        let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&error);
+        while let Some(found) = cause {
+            if found.is::<NotPublic>() {
+                return Self::NotPublic;
+            }
+            cause = found.source();
+        }
+        Self::Other(error)
+    }
+}
+
+impl From<reqwest::Error> for Unanswered {
+    fn from(error: reqwest::Error) -> Self {
+        HttpClientError::from(Box::new(error)).into()
+    }
 }
 
 impl Http {
     /// Redirections are not followed: they are answers like others.
     pub fn new(allow_private_network: bool) -> std::result::Result<Self, reqwest::Error> {
+        Self::within(allow_private_network, Limits::USUAL)
+    }
+
+    pub fn within(
+        allow_private_network: bool,
+        limits: Limits,
+    ) -> std::result::Result<Self, reqwest::Error> {
         let mut client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(10));
+            .timeout(limits.time);
         if !allow_private_network {
             // A proxy would resolve names itself, without our check.
             client = client.no_proxy().dns_resolver(Arc::new(PublicOnly));
         }
         Ok(Self {
             client: client.build()?,
+            max_size: limits.size,
             allow_private_network,
         })
     }
@@ -59,23 +117,47 @@ impl Http {
         &self,
         request: HttpRequest,
     ) -> std::result::Result<HttpResponse, HttpClientError<reqwest::Error>> {
-        let request: reqwest::Request = request.try_into().map_err(Box::new)?;
+        self.ask(request).await.map_err(|error| match error {
+            Unanswered::Other(error) => error,
+            Unanswered::NotPublic => HttpClientError::Other(NotPublic.to_string()),
+            Unanswered::TooLarge => HttpClientError::Other(TooLarge.to_string()),
+        })
+    }
+
+    /// The same, for those who tell people why nothing came.
+    pub async fn ask(&self, request: HttpRequest) -> std::result::Result<HttpResponse, Unanswered> {
+        let request: reqwest::Request = request.try_into()?;
         if !self.allows(request.url()) {
-            return Err(HttpClientError::Other("address not allowed".to_owned()));
+            return Err(HttpClientError::Other("address not allowed".to_owned()).into());
         }
-        let mut response = self.client.execute(request).await.map_err(Box::new)?;
+        let mut response = self.client.execute(request).await?;
         let mut builder = http::Response::builder().status(response.status());
         for (name, value) in response.headers() {
             builder = builder.header(name, value);
         }
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(Box::new)? {
-            if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
-                return Err(HttpClientError::Other("response too large".to_owned()));
+        while let Some(chunk) = response.chunk().await? {
+            if body.len() + chunk.len() > self.max_size {
+                return Err(Unanswered::TooLarge);
             }
             body.extend_from_slice(&chunk);
         }
-        builder.body(body).map_err(HttpClientError::Http)
+        Ok(builder.body(body).map_err(HttpClientError::Http)?)
+    }
+
+    /// Whether a name leads somewhere else than to internal networks, for now. One
+    /// that leads nowhere may only be so for a moment.
+    pub async fn is_public(&self, name: &str) -> bool {
+        if self.allow_private_network {
+            return true;
+        }
+        match tokio::net::lookup_host((name, 0)).await {
+            Ok(found) => {
+                let mut found = found.peekable();
+                found.peek().is_none() || found.any(|address| is_public(address.ip()))
+            }
+            Err(_) => true,
+        }
     }
 }
 
@@ -101,7 +183,7 @@ impl Resolve for PublicOnly {
                 .filter(|address| is_public(address.ip()))
                 .collect();
             if found.is_empty() {
-                return Err("no public address".into());
+                return Err(NotPublic.into());
             }
             Ok(Box::new(found.into_iter()) as Addrs)
         })

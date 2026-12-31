@@ -148,6 +148,8 @@ fn used(usage: Usage) -> ModuleUse {
         "guard" => ModuleUse::Guard(usage.labels),
         "widget" => ModuleUse::Widget(usage.labels),
         "page" => ModuleUse::Page(usage.labels),
+        "form" => ModuleUse::Form(usage.labels),
+        "service_fill" => ModuleUse::Fill(usage.labels),
         _ => ModuleUse::Screen(usage.labels),
     }
 }

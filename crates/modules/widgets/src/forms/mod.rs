@@ -7,6 +7,8 @@
 //!   the page around, nor any network. It only gets the rows of its widget.
 //! - What it asks for besides goes through [`rights`]: ticked by who wrote it, then
 //!   checked with the rights of whoever looks at it.
+//! - Among them, the outside services that it ticked: the server calls them, and the
+//!   code sees neither their address nor their key.
 //! - In a production, only the code that an administrator accepted leaves the
 //!   server: see [`crm_kernel::check_code`].
 
@@ -19,7 +21,7 @@ mod store;
 
 pub use model::{FORMS, component_of, in_modules};
 pub use routes::routes;
-pub use store::{check_settings, code, with_standard};
+pub use store::{check_settings, code, relying_on, with_standard};
 
 /// Kind of a form among the settings that others use.
 pub const FORM: &str = "form";

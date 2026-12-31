@@ -15,6 +15,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
+| `crates/modules/services` | Les services extérieurs que chaque entreprise décrit dans ses modules, sans code, et les tables qu'ils remplissent |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
@@ -218,7 +219,7 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `POST /api/environments/batch/close` | Finir : `name` devient le nom de la nouvelle version. `number` est `null` si rien n'a changé |
 | `POST /api/environments/version` | Dans une copie : prendre la dernière version, faite dans une autre. La suite se lit dans `update` de `GET /api/environments` |
 | `GET /api/environments/{id}/update` | En production : ce que la version de cette copie y changerait. `used` : le réglage disparaît, mais des fiches l'ont |
-| `POST /api/environments/{id}/update` | La mettre en production : `version`, le numéro qui a été montré, et `choices`, `keep` ou `erase` pour chaque réglage utilisé (pour un module, un objet ou une table : archiver ou supprimer pour de bon, et la réponse est obligatoire). La suite se lit dans `update` de `GET /api/environments` |
+| `POST /api/environments/{id}/update` | La mettre en production : `version`, le numéro qui a été montré, et `choices`, `keep` ou `erase` pour chaque réglage utilisé (pour un module, un objet ou une table : archiver ou supprimer pour de bon, et la réponse est obligatoire). `accepted` : les codes et les envois acceptés. `keys` : les clés d'accès des services qui n'en ont pas encore ici. La suite se lit dans `update` de `GET /api/environments` |
 | `GET /api/environments/backups` | En production : les 5 dernières sauvegardes, avec la version ou le retour qui les a suivies |
 | `GET /api/environments/backups/{id}` | Ce que ferait un retour à cette sauvegarde. `lost` : combien de fiches ont changé depuis, par type |
 | `POST /api/environments/backups/{id}` | Y revenir. La suite se lit dans `update` de `GET /api/environments` |
@@ -525,6 +526,7 @@ Le fichier principal porte la clé de la forme (`funnel.ts`). Il donne une fois 
 | `rows[i].label` | La valeur de la place `label` : un texte comme il s'affiche dans le CRM, un nombre, `true`, une date `AAAA-MM-JJ`, ou `null` |
 | `text(row, "label")` | La même, toujours en texte, écrite pour la lecture : « 12 000 » |
 | `open(row)`, `create()`, `position()` | Ouvrir une fiche, en créer une, lire la position de l'appareil. Chacune donne une promesse, et `null` si c'est refusé |
+| `call("m_module:service", { texte })` | Faire appeler par le CRM un service coché pour la forme. Une promesse des résultats, ou `null` |
 | `bar(nom, valeur, couleur?)`, `line(nom, valeur)` | Une barre, une ligne. `.onClick(…)` en fait un bouton, qui marche au clavier |
 | `root` | L'élément à remplir pour tout autre dessin |
 
@@ -540,6 +542,7 @@ D'autres fichiers se déposent à côté et s'importent par leur nom (`import �
 | `POST /api/widgets/forms/preview` | Le code transformé et des données, sans rien enregistrer |
 | `GET /api/widgets/forms/{id}/code` | Le code transformé d'une forme. Ouvert à chaque membre. `code_stopped` si personne ne l'a accepté |
 | `POST /api/widgets/forms/{id}/action` | Demander si la forme, puis la personne, ont le droit de faire cette action |
+| `POST /api/widgets/forms/{id}/call` | Appeler un service coché pour la forme : `service`, `inputs`. Pour qui peut lire un objet d'un widget qui a cette forme |
 
 - **Le serveur n'exécute jamais ce code.** Il le relit et le transforme en JavaScript avec [oxc](https://oxc.rs), et refuse de l'enregistrer s'il a une erreur, avec sa ligne. Il ne vérifie pas les types.
 - **Dans le navigateur, le code tourne à part** : `web/public/form.html`, dans un cadre sans origine (`sandbox="allow-scripts"`). Il n'atteint ni la session, ni la page, ni internet : `crates/app/src/web.rs` donne à ce cadre des règles qui ferment tout. En développement, `npm run dev` ne donne pas ces règles : seul le vrai programme les applique.
@@ -547,7 +550,33 @@ D'autres fichiers se déposent à côté et s'importent par leur nom (`import �
 - **Ce qu'il demande** passe par la page, puis par le serveur, qui contrôle ce qui a été coché pour la forme et les droits de la personne. Ouvrir ou créer une fiche demande en plus que la personne soit dans le widget.
 - **S'il échoue ou ne répond plus**, son cadre le dit et propose de réessayer. Une boucle sans fin s'arrête après 2 secondes. Un code malveillant peut encore ralentir l'onglet : c'est pourquoi quelqu'un le lit avant la production.
 - **En production, seul le code accepté tourne.** À la mise en production, un administrateur lit chaque code nouveau ou changé et l'accepte : `code` dans `GET /api/environments/{id}/update`, `accepted` (l'empreinte de chaque forme) dans le `POST`. Sans cela, le serveur refuse (`code_not_accepted`). L'accord est gardé avec la personne, la date et la version. Si le code de la base n'a plus l'empreinte acceptée, il ne part plus vers le navigateur.
-- **Un module du CRM** peut faire accepter d'autres codes de la même façon : `Module::code` les donne.
+- **Un module du CRM** peut faire accepter autre chose de la même façon : `Module::code` le donne. Les services extérieurs le font pour ce qui sort (`sends`).
+
+### Services extérieurs
+
+Un service est un appel à un autre site (chercher une adresse, envoyer un SMS), décrit sans code dans un module de l'entreprise : « Modules », puis « Ses services ». On dit ce qu'on lui donne, ce que le CRM envoie, puis on choisit ce qu'on garde de la réponse, que « Essayer » montre.
+
+Il sert à deux choses : remplir ce qu'on saisit dans une table (groupe « Remplir avec un service » de la table, dans « Modules »), et être appelé par une forme avec du code qui l'a coché.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/services`, `GET …/{id}` | Les services, puis un seul avec ce qui l'utilise, son dernier échec et si sa clé est là (`has_key`), jamais la clé. Demande `schemas.write` |
+| `POST /api/services`, `PUT …/{id}?version=`, `DELETE …/{id}` | Écrire un service, dans une copie et un lot ouvert. Demande aussi `schemas.create_modules`. `service_in_use` dit où il sert : `confirmed` l'accepte |
+| `POST /api/services/try`, `POST …/{id}/try` | L'essayer, avant de l'enregistrer ou après |
+| `PUT /api/services/{id}/key`, `PUT …/{id}/live` | Pour cet environnement : sa clé d'accès, et s'il est vraiment appelé depuis un test. En production, la clé est donnée par un administrateur |
+| `GET /api/services/fills` | Les tables remplies par un service. Ouvert à chaque membre |
+| `PUT /api/services/fills/{table}`, `DELETE …` | Choisir le service d'une table, et quel champ reçoit quoi |
+| `POST /api/services/fills/{table}/search` | Ce que le service trouve pour `text`. Demande le droit de modifier l'objet de la table |
+
+- **Le serveur appelle, jamais le navigateur.** En `https` seulement, vers une adresse publique, contrôlée à chaque appel sur l'adresse réellement contactée. Une redirection est un refus. 5 secondes et 512 Kio au plus. Pour les essais, `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true` ouvre aussi le réseau interne, comme pour les services de connexion.
+- **Aucune transaction n'est ouverte** pendant qu'un site répond. Un module appelle par `crm_kernel::services::Caller`, seule sortie possible.
+- **Pas trop souvent** : 120 appels par minute et par personne, 600 par entreprise, 10 en même temps. Ces comptes sont en mémoire : ils repartent de zéro au redémarrage, et chaque programme a les siens.
+- **Chaque valeur est écrite pour sa place** : adresse, en-tête, JSON ou formulaire. Elle ne peut pas en sortir.
+- **La clé d'accès** est chiffrée avec `CRM_SECRET_KEY`, dans la base système. Elle n'est ni dans git, ni dans une copie, ni dans l'historique ou le journal, ni dans une réponse. Elle ne part que vers le site pour lequel elle a été donnée : si l'adresse change de site, il en faut une autre.
+- **Depuis un environnement de test**, un service qui « envoie ou modifie » rend sa réponse d'exemple, sauf si quelqu'un coche « Appeler le vrai service depuis ce test ». Cette case ne se copie pas.
+- **En production, seul ce qui a été accepté part.** L'administrateur voit le site et les informations envoyées, et accepte, par le même mécanisme que le code des formes. Tout changement de ce qui est envoyé le redemande ; ce qu'on garde de la réponse et les noms, non. Sans clé d'accès, le service attend : ses réglages le disent.
+- **Pour remplir une table**, un service « lit seulement » et reçoit un seul texte. Ce qu'il trouve n'est que proposé : la personne corrige, puis enregistre avec ses droits et les normes des champs. S'il échoue, elle saisit à la main, et qui règle le service voit pourquoi et depuis quand.
+- **À portée de son module**, comme les formes : une table ou une forme prend les services de son module et de ceux de son « A besoin de ». Un service part, s'archive et revient avec son module.
 
 ### Suivi des changements
 

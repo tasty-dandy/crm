@@ -9,7 +9,7 @@ use super::{objects, tenant_database};
 use crate::{Context, Db, Error, Permission, Result, events};
 
 /// All that is about a tenant alone, in an order that nothing refuses.
-const TABLES: [&str; 10] = [
+const TABLES: [&str; 13] = [
     "sessions",
     "oidc_flows",
     "unclaimed_identities",
@@ -20,6 +20,9 @@ const TABLES: [&str; 10] = [
     "invitations",
     "accesses",
     "former_slugs",
+    "service_failures",
+    "service_keys",
+    "service_access",
 ];
 
 /// Drops the database of a tenant being deleted, then forgets the tenant. Can

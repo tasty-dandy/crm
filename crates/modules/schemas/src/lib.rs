@@ -58,7 +58,7 @@ pub use own::{
     MAX_LENGTH as MAX_OBJECT_KEY, Own, all as own_objects, in_all_languages, lasting, module_of,
     rows_in_modules, tables,
 };
-pub use reach::{BASE, block_of, told as rows_told};
+pub use reach::{BASE, block_of, link, told as rows_told};
 pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
 pub use store::{fields_by_target, off_rule};

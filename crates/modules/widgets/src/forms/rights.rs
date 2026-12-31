@@ -31,34 +31,37 @@ impl Right {
     pub fn told(self) -> CodeRight {
         match self {
             Self::Open => CodeRight {
-                key: "open",
+                key: "open".to_owned(),
                 names: Names::new(
                     "Ouvrir une fiche",
                     "Open a record",
                     "Abrir una ficha",
                     "Einen Eintrag öffnen",
                     "Aprire una scheda",
-                ),
+                )
+                .into(),
             },
             Self::Create => CodeRight {
-                key: "create",
+                key: "create".to_owned(),
                 names: Names::new(
                     "Créer une fiche",
                     "Create a record",
                     "Crear una ficha",
                     "Einen Eintrag erstellen",
                     "Creare una scheda",
-                ),
+                )
+                .into(),
             },
             Self::Position => CodeRight {
-                key: "position",
+                key: "position".to_owned(),
                 names: Names::new(
                     "Lire la position de l'appareil",
                     "Read the location of the device",
                     "Leer la ubicación del dispositivo",
                     "Den Standort des Geräts lesen",
                     "Leggere la posizione del dispositivo",
-                ),
+                )
+                .into(),
             },
         }
     }
@@ -66,6 +69,24 @@ impl Right {
     pub fn of(key: &str) -> Option<Self> {
         ALL.into_iter().find(|right| right.told().key == key)
     }
+}
+
+/// In front of the full name of a service that a form may have called, among its
+/// rights.
+pub const SERVICE: &str = "service:";
+
+/// The service of a right, if it is for one.
+pub fn service_of(right: &str) -> Option<&str> {
+    right.strip_prefix(SERVICE)
+}
+
+/// What a form gives a service, by the keys of its inputs.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "FormCall")]
+pub struct Call {
+    pub service: String,
+    pub inputs: std::collections::BTreeMap<String, String>,
 }
 
 /// What a form asks for, on behalf of whoever looks at it.
@@ -94,7 +115,7 @@ pub async fn check(
         record,
     } = asked;
     if !rights.contains(action) {
-        let action = action.told().names.into();
+        let action = action.told().names;
         return Err(Error::forbidden(Reason::ActionRefused { action }));
     }
     let catalogue = Catalogue::load(tx).await?;

@@ -5,6 +5,7 @@
  */
 import interAddress from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { FormCall } from "../../../api/types/FormCall.ts";
 import type { FormCode } from "../../../api/types/FormCode.ts";
 import type { FormRight } from "../../../api/types/FormRight.ts";
 import { culture, t } from "../../../i18n/index.ts";
@@ -15,10 +16,7 @@ import { type Rows, rowsFor, themeOf } from "./shown.ts";
 import "./forms.css";
 
 /** What the code asks the page to do. `row`: the record to open, among those shown. */
-export interface Asked {
-  action: FormRight;
-  row: number | null;
-}
+export type Asked = { action: FormRight; row: number | null } | ({ action: "call" } & FormCall);
 
 type Failure =
   | { problem: "stuck" | "nothing" }
@@ -162,7 +160,8 @@ function Running({
           const asked = askedOf(message, latest.current.count);
           // Someone is in the frame: it does not take them elsewhere by itself.
           const inside = document.activeElement === element;
-          if (!asked || (asked.action !== "position" && !inside)) return answer(null);
+          const leaves = asked?.action === "open" || asked?.action === "create";
+          if (!asked || (leaves && !inside)) return answer(null);
           void latest.current.ask(asked).then(answer, () => answer(null));
         }
       }
@@ -223,9 +222,17 @@ function failureOf(message: unknown): Failure {
 const ACTIONS: readonly unknown[] = ["open", "create", "position"] satisfies FormRight[];
 
 function askedOf(message: unknown, count: number): Asked | null {
-  const { action, row } = message as Record<string, unknown>;
+  const { action, row, service, inputs } = message as Record<string, unknown>;
+  if (action === "call") return callOf(service, inputs);
   if (!ACTIONS.includes(action)) return null;
   if (action !== "open") return { action: action as FormRight, row: null };
   const known = Number.isInteger(row) && Number(row) >= 0 && Number(row) < count;
   return known ? { action, row: Number(row) } : null;
+}
+
+/** Only texts: the server says which ones the service takes. */
+function callOf(service: unknown, inputs: unknown): Asked | null {
+  if (typeof service !== "string" || typeof inputs !== "object" || inputs === null) return null;
+  const given = Object.entries(inputs).filter(([, value]) => typeof value === "string");
+  return { action: "call", service, inputs: Object.fromEntries(given) as Record<string, string> };
 }

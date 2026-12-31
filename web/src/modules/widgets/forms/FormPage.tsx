@@ -6,6 +6,7 @@ import type { FormInput } from "../../../api/types/FormInput.ts";
 import type { FormPlaceType } from "../../../api/types/FormPlaceType.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
+import type { Service } from "../../../api/types/Service.ts";
 import { ApiError } from "../../../api/error.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
@@ -25,6 +26,8 @@ import {
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
+import { ItsServices } from "../../services/ItsServices.tsx";
+import { fullName, useServices } from "../../services/queries.ts";
 import { objectKeyFor } from "../../schemas/keys.ts";
 import {
   Deletion,
@@ -41,6 +44,7 @@ import { ItsObjects, Layout, Side } from "../../schemas/objects/Layout.tsx";
 import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
 import { useModuleLock } from "../../schemas/objects/ModuleGrid.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
+import { reachOf } from "../../schemas/objects/needs.ts";
 import { pathToModule } from "../../schemas/objects/place.ts";
 import type { Arrival } from "../../schemas/objects/scope.ts";
 import { sorted } from "../arrange/editor.ts";
@@ -134,6 +138,7 @@ type Question =
 
 const PLACES = "places";
 const RIGHT = "rights.";
+const SERVICE = "services.";
 
 function Editing({
   data,
@@ -156,7 +161,7 @@ function Editing({
   const [first, setFirst] = useState<FormSettings>(() =>
     form
       ? settingsOf(form)
-      : { labels: {}, places: samples(languages), rights: [], main: STARTER, others: {} },
+      : { labels: {}, places: samples(languages), rights: [], services: [], main: STARTER, others: {} },
   );
   const [settings, setSettings] = useState(first);
   const [version, setVersion] = useState(form?.version ?? "");
@@ -167,6 +172,12 @@ function Editing({
   const name = named(settings.labels) || t.forms.create;
   usePageTitle(name);
   const places = placesOf(settings.places);
+  // Those of its module and of the modules that it needs, and any that it ticked.
+  const reached = (useServices().data ?? []).filter(
+    (one) =>
+      reachOf(data.modules, module.key).includes(one.module) ||
+      settings.services.includes(fullName(one)),
+  );
 
   const change = (more: Partial<FormSettings>) => {
     setSettings((now) => ({ ...now, ...more }));
@@ -180,7 +191,7 @@ function Editing({
 
   const save = useWidgetChange<boolean, FormDetail>(
     (api, confirmed) => {
-      const { labels, rights } = settings;
+      const { labels, rights, services } = settings;
       const input: FormInput = {
         module: module.key,
         key,
@@ -193,6 +204,7 @@ function Editing({
               : place.labels,
         })),
         rights,
+        services,
         files: filesOf(key, settings),
         ...(confirmed && { confirmed }),
       };
@@ -318,11 +330,23 @@ function Editing({
         ...(readOnly && { disabled: true }),
       }),
     ),
+    ...reached.map(
+      (service): Property => ({
+        key: SERVICE + fullName(service),
+        label: t.services.toCall(named(service.labels)),
+        group: "rights",
+        type: "check",
+        // How the code calls it.
+        detail: `call("${fullName(service)}", { ${inputsOf(service)} })`,
+        ...(readOnly && { disabled: true }),
+      }),
+    ),
   ];
   const values: Record<string, Value> = {
     ...nameValues(settings.labels),
     key: key || null,
     ...Object.fromEntries(RIGHTS.map((right) => [RIGHT + right, settings.rights.includes(right)])),
+    ...Object.fromEntries(settings.services.map((name) => [SERVICE + name, true])),
     ...Object.fromEntries(
       settings.places.flatMap(({ labels, type, required }, index) => {
         const prefix = `${PLACES}[${index}].`;
@@ -353,6 +377,11 @@ function Editing({
       );
       return change({ rights: ticked });
     }
+    if (property.startsWith(SERVICE)) {
+      const name = property.slice(SERVICE.length);
+      const others = settings.services.filter((one) => one !== name);
+      return change({ services: value === true ? [...others, name].toSorted() : others });
+    }
     const [, index, rest] = /^places\[(\d+)\]\.(.+)$/.exec(property) ?? [];
     const place = settings.places[Number(index)];
     if (!place || !rest) return;
@@ -375,6 +404,7 @@ function Editing({
             />
             <ItsWidgets structure={data.structure} module={module.key} />
             <ItsForms module={module.key} />
+            <ItsServices module={module.key} />
           </Side>
         }
         path={pathname}
@@ -394,7 +424,11 @@ function Editing({
                 label: named(labels) ? t.forms.place(named(labels)) : t.forms.newPlace,
                 index,
               })),
-              { key: "rights", label: t.forms.rights, help: t.forms.never },
+              {
+                key: "rights",
+                label: t.forms.rights,
+                help: reached.length > 0 ? `${t.forms.never} ${t.services.unseen}` : t.forms.never,
+              },
             ]}
             properties={properties}
             values={values}
@@ -445,6 +479,7 @@ function Editing({
               }}
               onPlug={(place, information) => setChosen({ ...chosen, [place]: information })}
               rights={settings.rights}
+              services={reached.filter((one) => settings.services.includes(fullName(one)))}
               shown={preview.data ?? null}
               why={whyNot()}
             />
@@ -500,6 +535,9 @@ function Editing({
     return preview.error ? messageOf(preview.error) : null;
   }
 }
+
+const inputsOf = ({ definition }: Service) =>
+  definition.inputs.map(({ key }) => `${key}: "…"`).join(", ");
 
 const pluggedIn = (plugs: ReturnType<typeof plugsFor>) =>
   Object.fromEntries(

@@ -3,8 +3,12 @@ use std::sync::Arc;
 
 use crm_guards::Catalogue;
 use crm_kernel::culture::{self, Labels};
+use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
-use crm_kernel::{Code, Context, Db, Error, Result, SettingsState, TenantTx, check_code, events};
+use crm_kernel::{
+    Code, CodeRight, Context, Db, Error, Result, SettingsState, TenantTx, check_code, events,
+};
+use crm_services::Service;
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::AssertSqlSafe;
@@ -16,13 +20,18 @@ use super::model::{
     self, FORMS, Form, FormDetail, FormInput, FormPlace, check_files, check_key, check_places,
     component_of, fingerprint, main_of,
 };
-use super::rights::Right;
+use super::rights::{Right, SERVICE, service_of};
 use super::{FORM, apart};
 use crate::component::Component;
 use crate::model::Widget;
 use crate::{Reason, WIDGET, check, objects, offer, store as widgets};
 
-const COLUMNS: &str = "id, module, key, labels, places, rights, fingerprint,
+/// The services are kept with the other rights.
+const COLUMNS: &str = "id, module, key, labels, places, fingerprint,
+     ARRAY(SELECT r FROM unnest(rights) WITH ORDINALITY u(r, i)
+           WHERE r NOT LIKE 'service:%' ORDER BY i) AS rights,
+     ARRAY(SELECT substring(r FROM 9) FROM unnest(rights) WITH ORDINALITY u(r, i)
+           WHERE r LIKE 'service:%' ORDER BY i) AS services,
      md5(concat_ws(' ', labels, places, rights, fingerprint)) AS version";
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Form>> {
@@ -94,7 +103,23 @@ pub async fn checked(tx: &mut TenantTx, input: FormInput) -> Result<FormInput> {
     let mut rights = input.rights;
     rights.sort();
     rights.dedup();
+    let mut services = input.services;
+    services.sort();
+    services.dedup();
+    let form = component_of(&input.module, &input.key);
+    for name in &services {
+        let refused = |error: Error| error.on("services");
+        if crm_services::named(tx, name).await?.is_none() {
+            return Err(refused(Error::invalid(
+                crm_services::Reason::UnknownService,
+            )));
+        }
+        crm_services::check_reach(tx, &form, name)
+            .await
+            .map_err(refused)?;
+    }
     Ok(FormInput {
+        services,
         labels: input.labels.validated("labels", language)?,
         places: check_places(input.places, language)?,
         rights,
@@ -102,12 +127,16 @@ pub async fn checked(tx: &mut TenantTx, input: FormInput) -> Result<FormInput> {
     })
 }
 
-fn keys(rights: &[Right]) -> Vec<&'static str> {
-    rights.iter().map(|right| right.told().key).collect()
+fn keys(rights: &[Right], services: &[String]) -> Vec<String> {
+    let rights = rights.iter().map(|right| right.told().key);
+    let services = services.iter().map(|name| format!("{SERVICE}{name}"));
+    rights.chain(services).collect()
 }
 
 /// `input` is checked.
 pub async fn create(tx: &mut TenantTx, input: FormInput) -> Result<Form> {
+    // The services that it ticked are not deleted meanwhile.
+    uses::lock(tx).await?;
     crm_schemas::check_module(tx, &input.module).await?;
     let same: Option<Json<Labels>> =
         sqlx::query_scalar("SELECT labels FROM widgets.forms WHERE module = $1 AND key = $2")
@@ -128,7 +157,7 @@ pub async fn create(tx: &mut TenantTx, input: FormInput) -> Result<Form> {
     .bind(&input.key)
     .bind(Json(&input.labels))
     .bind(Json(&input.places))
-    .bind(keys(&input.rights))
+    .bind(keys(&input.rights, &input.services))
     .bind(Json(&input.files))
     .bind(fingerprint(&input.files))
     .fetch_one(tx.conn())
@@ -156,7 +185,7 @@ pub async fn update(tx: &mut TenantTx, id: Uuid, version: &str, input: FormInput
     .bind(id)
     .bind(Json(&input.labels))
     .bind(Json(&input.places))
-    .bind(keys(&input.rights))
+    .bind(keys(&input.rights, &input.services))
     .bind(Json(&input.files))
     .bind(fingerprint(&input.files))
     .fetch_one(tx.conn())
@@ -239,13 +268,44 @@ pub async fn runnable(
         module: form.module.clone(),
         key: form.key.clone(),
         labels: form.labels.clone(),
-        rights: form.rights.clone(),
+        rights: keys(&[], &form.services)
+            .into_iter()
+            .chain(form.rights.clone())
+            .collect(),
         files,
         fingerprint: form.fingerprint.clone(),
     };
-    let code = kept.code(Labels::default());
+    let code = kept.code(Labels::default(), &HashMap::new());
     check_code(db, ctx, &code).await?;
     Ok((form, code.files))
+}
+
+/// A service that a form may have called, for someone who sees the records of a widget
+/// that has the form.
+pub async fn callable(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    form: &Form,
+    service: &str,
+) -> Result<Service> {
+    if !form.services.iter().any(|name| name == service) {
+        return Err(Error::NotFound);
+    }
+    let component = component_of(&form.module, &form.key);
+    let catalogue = Catalogue::load(tx).await?;
+    let widgets = widgets::all(tx).await?;
+    let mut widgets = widgets
+        .iter()
+        .filter(|widget| widget.component == component);
+    let seen = widgets.any(|widget| {
+        let record = catalogue.record(&widget.object).ok();
+        record.is_some_and(|record| ctx.require(crm_guards::read(record)).is_ok())
+    });
+    if !seen {
+        return Err(Error::NotFound);
+    }
+    let service = crm_services::named(tx, service).await?;
+    service.ok_or(Error::NotFound)
 }
 
 /// A row of the settings.
@@ -262,11 +322,19 @@ struct Kept {
 
 impl Kept {
     /// What is accepted is what is there: whatever the row says of it is not trusted.
-    fn code(self, module: Labels) -> Code {
-        let rights = self.rights.iter().filter_map(|key| Right::of(key));
+    /// `services`: their names, by their full ones.
+    fn code(self, module: Labels, services: &HashMap<String, Labels>) -> Code {
+        let right = |key: &String| match service_of(key) {
+            Some(service) => Some(CodeRight {
+                key: key.clone(),
+                names: services.get(service).cloned().unwrap_or_default(),
+            }),
+            None => Right::of(key).map(Right::told),
+        };
         Code {
             id: self.id,
-            rights: rights.map(Right::told).collect(),
+            rights: self.rights.iter().filter_map(right).collect(),
+            sends: None,
             fingerprint: fingerprint(&self.files),
             labels: self.labels,
             files: self.files,
@@ -290,12 +358,45 @@ fn modules(settings: &SettingsState) -> HashMap<String, Labels> {
     .collect()
 }
 
+/// Names of the services, by their full ones.
+fn services(settings: &SettingsState) -> Result<HashMap<String, Labels>> {
+    let services = crm_services::kept(settings)?.into_iter();
+    Ok(services
+        .map(|service| (service.name(), service.labels))
+        .collect())
+}
+
+/// The forms that say that they need a service, and those that are why a module needs
+/// another one.
+pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
+    if !matches!(setting.kind, crm_services::SERVICE | MODULE) {
+        return Ok(Vec::new());
+    }
+    let service = crm_services::name_of(setting.within, setting.key);
+    let relies = |form: &Form| {
+        let name = component_of(&form.module, &form.key);
+        let mut services = form.services.iter();
+        services.any(|one| match setting.kind {
+            MODULE => crm_services::relies(&name, one, setting),
+            _ => *one == service,
+        })
+    };
+    let forms = all(tx).await?.into_iter().filter(relies);
+    let usage = |form: Form| Usage {
+        object: FORM,
+        id: form.id,
+        labels: form.labels,
+    };
+    Ok(forms.map(usage).collect())
+}
+
 pub fn code(settings: &SettingsState) -> Result<Vec<Code>> {
     let modules = modules(settings);
+    let services = services(settings)?;
     let kept = kept(settings)?.into_iter();
     let code = kept.map(|form| {
         let module = modules.get(&form.module).cloned().unwrap_or_default();
-        form.code(module)
+        form.code(module, &services)
     });
     Ok(code.collect())
 }
@@ -303,6 +404,8 @@ pub fn code(settings: &SettingsState) -> Result<Vec<Code>> {
 /// Refuses forms that could not be what someone saved here.
 pub fn check_settings(settings: &SettingsState) -> Result<()> {
     let modules = modules(settings);
+    let services = services(settings)?;
+    let needs = crm_schemas::needs_in(settings)?;
     for form in kept(settings)? {
         if !modules.contains_key(&form.module) {
             return Err(Error::conflict(crm_schemas::Reason::NeededModuleMissing {
@@ -312,10 +415,23 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
         }
         check_key(&form.key)?;
         check_files(&form.files, &form.key)?;
-        let known = form.rights.iter().all(|key| Right::of(key).is_some());
+        let name = component_of(&form.module, &form.key);
+        for service in form.rights.iter().filter_map(|key| service_of(key)) {
+            if !services.contains_key(service) {
+                let error = Error::invalid(crm_services::Reason::UnknownService);
+                return Err(error.on("services"));
+            }
+            if let Some((by, module)) = crm_schemas::link(&name, service) {
+                let needed = needs.get(by).map(Vec::as_slice).unwrap_or_default();
+                if !needed.iter().any(|key| key == module) {
+                    return Err(crm_services::out_of_reach(by, module));
+                }
+            }
+        }
+        let known = |key: &String| service_of(key).is_some() || Right::of(key).is_some();
+        let known = form.rights.iter().all(known);
         if !known || fingerprint(&form.files) != form.fingerprint {
-            let key = component_of(&form.module, &form.key);
-            return Err(Error::Internal(format!("form {key} was altered")));
+            return Err(Error::Internal(format!("form {name} was altered")));
         }
     }
     Ok(())

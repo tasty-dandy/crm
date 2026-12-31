@@ -24,7 +24,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::changes::{self, Change};
-use super::code::{self, NewCode};
+use super::code::{self, MissingKey, NewCode};
 use super::copies::{self, Environments, check_production};
 use super::deliveries::{Delivery, WidgetDelivery};
 use super::profiles;
@@ -35,6 +35,7 @@ use super::{backups, batches, objects, repository, tools, versions};
 use crate::auth::{self, Oidc};
 use crate::db::SystemTx;
 use crate::http::{Json, Path};
+use crate::services;
 use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx, events};
 
 /// How long a screen waits for the end before showing that it goes on.
@@ -137,6 +138,8 @@ pub(super) struct SettingsUpdatePreview {
     changes: Vec<PlannedChange>,
     /// The code that is accepted by asking for the version.
     code: Vec<NewCode>,
+    /// The outside services that do nothing in the production until it has their key.
+    keys: Vec<MissingKey>,
     /// The records that come with it.
     deliveries: Vec<Delivery>,
     /// The widgets that come with it, by module.
@@ -328,6 +331,7 @@ pub(super) async fn preview(
     let mut used = used(&db, &mut system, &mut company, before, after).await?;
     let several = several(&db, &mut company, before, after).await?;
     let code = code::to_accept(&mut system, db.settings(), before, after).await?;
+    let keys = code::missing_keys(&db, &mut system, after).await?;
     let deliveries = db
         .settings()
         .deliveries(&mut company, before, after)
@@ -362,6 +366,7 @@ pub(super) async fn preview(
     Ok(Json(SettingsUpdatePreview {
         changes: changes.collect(),
         code,
+        keys,
         deliveries,
         widgets,
         from: versions.remove(&source.current),
@@ -390,6 +395,11 @@ pub(super) struct SettingsUpdateInput {
     #[serde(default)]
     #[ts(optional, as = "Option<BTreeMap<Uuid, String>>")]
     accepted: BTreeMap<Uuid, String>,
+    /// The keys to outside services, by the id of each one. Kept for the production
+    /// only, encrypted, and never shown again.
+    #[serde(default)]
+    #[ts(optional, as = "Option<BTreeMap<Uuid, String>>")]
+    keys: BTreeMap<Uuid, String>,
 }
 
 /// Starts putting the version of a copy in production. How it ended is in the
@@ -633,6 +643,7 @@ async fn prepare(
         system.turn_to(ctx.tenant_id).await?;
     }
     code::accept(&mut system, db.settings(), &state, &input.accepted, version).await?;
+    code::give_keys(db, &mut system, &state, &input.keys).await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO system.settings_updates (id, source_id, source, from_id, version_id, erased)
@@ -1086,6 +1097,8 @@ impl Running {
             let system = db.begin_system(&versions, Permission::Admin).await?;
             return self.close(system, Some(failure)).await;
         }
+        let gone = code::gone(db.settings(), &before, &after)?;
+        services::forget(db, &ctx, &gone).await?;
         let mut system = db.begin_system(&versions, Permission::Admin).await?;
         versions::give(&mut system, self.tenant_id, self.version_id).await?;
         move_invitations(db, &mut system, &before, &after).await?;

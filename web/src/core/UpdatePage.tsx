@@ -9,8 +9,10 @@ import type { SettingsUpdatePreview } from "../api/types/SettingsUpdatePreview.t
 import type { UsedSetting } from "../api/types/UsedSetting.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
-import { textOf } from "../i18n/messages.ts";
+import { problemOf, textOf } from "../i18n/messages.ts";
+import { named } from "../i18n/names.ts";
 import { heldText } from "../modules/schemas/held.ts";
+import { KeyMissing, ServiceAcceptance } from "../modules/services/ServiceAcceptance.tsx";
 import {
   BackLink,
   Button,
@@ -68,6 +70,8 @@ function Update({ copy }: { copy: Environment }) {
   /** Fingerprints of the code that someone accepted, by setting. */
   const [agreed, setAgreed] = useState<Record<string, string>>({});
   const [chosen, setChosen] = useState<Record<string, SettingChoice>>({});
+  /** Of the outside services, for this production only: they are never shown again. */
+  const [typedKeys, setTypedKeys] = useState<Record<string, string>>({});
   const start = useAction({
     mutationFn: (body: SettingsUpdateInput) => api<Environments>("POST", address, body),
     // Refused if something changed: what is shown is read again.
@@ -91,6 +95,21 @@ function Update({ copy }: { copy: Environment }) {
     // Another code came in since: it is not the one that was read.
     if (agreed[id] === fingerprint) accepted[id] = fingerprint;
   }
+  const missingKeys = preview.data?.keys ?? [];
+  const keys: Record<string, string> = {};
+  for (const { id } of missingKeys) {
+    const typed = typedKeys[id]?.trim();
+    if (typed) keys[id] = typed;
+  }
+  const keyFor = (id: string) => ({
+    value: typedKeys[id] ?? "",
+    onChange: (value: string) => setTypedKeys({ ...typedKeys, [id]: value }),
+    error: problemOf(start.error, `keys.${id}`),
+  });
+  const accept = (id: string, fingerprint: string) => (accepts: boolean) => {
+    const { [id]: _, ...rest } = agreed;
+    setAgreed({ ...rest, ...(accepts && { [id]: fingerprint }) });
+  };
   const toAccept = Object.keys(accepted).length < code.length;
   return (
     <>
@@ -136,17 +155,30 @@ function Update({ copy }: { copy: Environment }) {
           </section>
           <Deliveries deliveries={preview.data.deliveries} copy={environmentName(copy)} />
           <WidgetDeliveries deliveries={preview.data.widgets} />
-          {code.map((one) => (
-            <CodeAcceptance
-              key={`${one.id} ${one.fingerprint}`}
-              code={one}
-              accepted={one.id in accepted}
-              onAccept={(accept) => {
-                const { [one.id]: _, ...rest } = agreed;
-                setAgreed({ ...rest, ...(accept && { [one.id]: one.fingerprint }) });
-              }}
-            />
-          ))}
+          {code.map((one) =>
+            one.sends ? (
+              <ServiceAcceptance
+                key={`${one.id} ${one.fingerprint}`}
+                code={one}
+                sends={one.sends}
+                accepted={one.id in accepted}
+                onAccept={accept(one.id, one.fingerprint)}
+                typedKey={missingKeys.some(({ id }) => id === one.id) ? keyFor(one.id) : null}
+              />
+            ) : (
+              <CodeAcceptance
+                key={`${one.id} ${one.fingerprint}`}
+                code={one}
+                accepted={one.id in accepted}
+                onAccept={accept(one.id, one.fingerprint)}
+              />
+            ),
+          )}
+          {missingKeys
+            .filter(({ id }) => !code.some((one) => one.id === id))
+            .map(({ id, labels, site }) => (
+              <KeyMissing key={id} name={named(labels)} site={site} {...keyFor(id)} />
+            ))}
           <section className="card stack">
             <h2>{texts.whatHappens}</h2>
             <ol className="steps">
@@ -154,7 +186,11 @@ function Update({ copy }: { copy: Environment }) {
                 <li key={step}>{step}</li>
               ))}
             </ol>
-            {toAccept && <p className="muted">{t.forms.toAccept}</p>}
+            {toAccept && (
+              <p className="muted">
+                {code.some((one) => one.sends) ? t.services.toAccept : t.forms.toAccept}
+              </p>
+            )}
             <ErrorNote error={start.error} />
             <div className="row">
               <Button
@@ -162,7 +198,9 @@ function Update({ copy }: { copy: Environment }) {
                 writes
                 busy={start.isPending}
                 idle={missing || toAccept}
-                onClick={() => start.mutate({ version: preview.data.to.number, choices, accepted })}
+                onClick={() =>
+                  start.mutate({ version: preview.data.to.number, choices, accepted, keys })
+                }
               >
                 {texts.put}
               </Button>

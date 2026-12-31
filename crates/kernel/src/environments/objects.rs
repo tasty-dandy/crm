@@ -97,6 +97,71 @@ crate::declare_events! { CODE_EVENTS:
     );
 }
 
+crate::declare_events! { SERVICE_EVENTS:
+    SERVICE_KEY_GIVEN = "service_access.key_given", Names::new(
+        "Clé d'accès enregistrée",
+        "Access key saved",
+        "Clave de acceso guardada",
+        "Zugriffsschlüssel gespeichert",
+        "Chiave di accesso salvata",
+    );
+    SERVICE_CHANGED = "service_access.updated", UPDATED;
+    SERVICE_FORGOTTEN = "service_access.forgotten", Names::new(
+        "Accès supprimé",
+        "Access deleted",
+        "Acceso eliminado",
+        "Zugriff gelöscht",
+        "Accesso eliminato",
+    );
+}
+
+/// Never the key itself: it is in a table that nothing follows.
+const SERVICE: ObjectType = ObjectType {
+    name: "service_access",
+    names: Names::new(
+        "Accès à un service extérieur",
+        "Access to an outside service",
+        "Acceso a un servicio externo",
+        "Zugriff auf einen externen Dienst",
+        "Accesso a un servizio esterno",
+    ),
+    table: "system.service_access",
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "site",
+            names: Names::new("Site", "Site", "Sitio", "Website", "Sito"),
+        },
+        Column {
+            key: "key_at",
+            names: Names::new(
+                "Clé enregistrée le",
+                "Key saved on",
+                "Clave guardada el",
+                "Schlüssel gespeichert am",
+                "Chiave salvata il",
+            ),
+        },
+        Column {
+            key: "live",
+            names: Names::new(
+                "Vrais appels depuis le test",
+                "Real calls from the test",
+                "Llamadas reales desde la prueba",
+                "Echte Aufrufe aus dem Test",
+                "Chiamate reali dal test",
+            ),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: SERVICE_EVENTS,
+};
+
 const CODE: ObjectType = ObjectType {
     name: "accepted_code",
     names: Names::new(
@@ -209,9 +274,10 @@ const VERSION: ObjectType = ObjectType {
     events: VERSION_EVENTS,
 };
 
-pub(crate) static OBJECTS: [ObjectType; 5] = [
+pub(crate) static OBJECTS: [ObjectType; 6] = [
     VERSION,
     CODE,
+    SERVICE,
     BATCH,
     UPDATE,
     ObjectType {

@@ -7,7 +7,7 @@ export type FormInput = {
 /**
  * Neither the module nor the key ever changes.
  */
-module: string, key: string, labels: Labels, places: Array<FormPlace>, rights: Array<FormRight>, 
+module: string, key: string, labels: Labels, places: Array<FormPlace>, rights: Array<FormRight>, services?: Array<string>, 
 /**
  * The one named after its key comes first, and can import the others.
  */

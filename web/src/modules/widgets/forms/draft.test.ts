@@ -24,6 +24,7 @@ test("the code is the file named after the form, whatever its key becomes", () =
     labels: { fr: "Entonnoir" },
     places: [],
     rights: [],
+    services: [],
     fingerprint: "",
     version: "",
     files: { "funnel.ts": "main", "scale.js": "scale" },

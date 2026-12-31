@@ -571,6 +571,7 @@ dependencies = [
  "crm-presets",
  "crm-records",
  "crm-schemas",
+ "crm-services",
  "crm-widgets",
  "futures-util",
  "hex",
@@ -714,6 +715,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "crm-services"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "crm-kernel",
+ "crm-presets",
+ "crm-schemas",
+ "hex",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
 name = "crm-widgets"
 version = "0.1.0"
 dependencies = [
@@ -722,6 +741,7 @@ dependencies = [
  "crm-guards",
  "crm-kernel",
  "crm-schemas",
+ "crm-services",
  "hex",
  "oxc_allocator",
  "oxc_ast",

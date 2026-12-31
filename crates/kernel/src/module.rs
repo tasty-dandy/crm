@@ -3,13 +3,14 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::routing::get;
-use axum::{Router, middleware};
+use axum::{Extension, Router, middleware};
 use sqlx::PgPool;
 
 use crate::auth::{self, Oidc};
 use crate::db::Content;
 use crate::environments::Settings;
 use crate::events::{BoxFuture, Catalogue, Dispatcher, Listener, ObjectType};
+use crate::services::Caller;
 use crate::{
     Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
     Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery, countries,
@@ -584,6 +585,7 @@ impl Registry {
         let names = self.names();
         let (structure, catalogue) = (self.structure.clone(), self.catalogue.clone());
         let oidc = oidc.into();
+        let caller = Caller::new(&oidc);
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
             .route(
@@ -606,6 +608,8 @@ impl Registry {
         for module in &self.modules {
             api = api.nest(&format!("/{}", module.name()), module.routes());
         }
+        // What the modules call other sites with.
+        let api = api.layer(Extension(caller));
         let api = api.layer(middleware::from_fn_with_state(
             db.clone(),
             auth::authenticate,

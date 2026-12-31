@@ -13,6 +13,7 @@ import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { Button, LinkButton, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
 import { CancelButton, useArrivals } from "./FieldGrid.tsx";
@@ -73,7 +74,9 @@ export function LinkedGrid({
       setDone(t.objects.saved);
     },
   );
+  const fill = useFillGroup(table);
   const properties: Property[] = [
+    ...fill.properties,
     ...nameProperties(tenant, locked),
     { ...READ_ONLY, key: "key", label: t.objects.key },
     { ...READ_ONLY, key: "standard", label: t.objects.standard },
@@ -106,6 +109,7 @@ export function LinkedGrid({
           { key: "fields", label: t.objects.fields },
           ...linksGroup(scope, table, open),
           ...archivedGroup(scope, table, open),
+          ...fill.groups,
           ...translations(tenant),
         ]}
         properties={properties}

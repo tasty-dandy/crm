@@ -15,6 +15,10 @@ pub enum ModuleUse {
     Page(Labels),
     /// With one of its forms.
     Widget(Labels),
+    /// With one of its services.
+    Form(Labels),
+    /// Filled in with one of its services.
+    Fill(Labels),
     Guard(Labels),
     Screen(Labels),
 }

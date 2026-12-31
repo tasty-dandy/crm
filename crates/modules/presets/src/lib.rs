@@ -11,7 +11,7 @@
 //! [`model::Fill`]: a constant, or a copy of a
 //! source: the tenant, the person signed in, or the records that a new row belongs to (`source.rs`).
 
-mod fillable;
+pub mod fillable;
 mod model;
 mod objects;
 mod reason;
