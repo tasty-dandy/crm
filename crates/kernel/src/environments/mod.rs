@@ -3,6 +3,7 @@
 
 mod backups;
 mod batches;
+mod branches;
 mod changes;
 mod code;
 mod copied;
@@ -31,6 +32,8 @@ use crate::auth::Oidc;
 
 pub(crate) use batches::may_change;
 pub use batches::{check_batch, settings_since};
+pub(crate) use branches::start as start_branch;
+pub use branches::{keep_sending as keep_sending_branches, send_late as send_branches};
 pub use changes::{Action as SettingAction, Change as SettingChange};
 pub use code::{Code, CodeRight, Sends, check_code};
 pub use copied::{CopiedTable, Mask};

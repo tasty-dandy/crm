@@ -4,4 +4,8 @@ export type GitRepositoryInput = { url: string, username: string | null,
 /**
  * Unchanged if absent, which is only possible for the same address.
  */
-key: string | null, key_expires_on: string | null, };
+key: string | null, key_expires_on: string | null, 
+/**
+ * The one that follows the production. Unchanged if absent.
+ */
+branch: string | null, };

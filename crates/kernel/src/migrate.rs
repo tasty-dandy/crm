@@ -127,7 +127,11 @@ const SYSTEM: &[Migration] = &[
     },
     Migration {
         version: 29,
-        sql: include_str!("../migrations/system/0029_service_access.sql"),
+        sql: include_str!("../migrations/system/0029_git_branches.sql"),
+    },
+    Migration {
+        version: 30,
+        sql: include_str!("../migrations/system/0030_service_access.sql"),
     },
 ];
 

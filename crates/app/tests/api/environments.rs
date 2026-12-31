@@ -153,7 +153,10 @@ async fn a_repository_belongs_to_one_tenant(pool: PgPool) {
     }
 
     // Settings of someone else, that this CRM never heard of.
-    for (name, reference) in [("branch", "refs/heads/crm"), ("tag", "refs/tags/v3")] {
+    for (name, reference, reason) in [
+        ("branch", "refs/heads/crm", "repository_branch_used"),
+        ("tag", "refs/tags/v3", "repository_used"),
+    ] {
         let url = git.repository(name).await;
         let tree = git
             .git(name, &["hash-object", "-t", "tree", "-w", "/dev/null"])
@@ -165,7 +168,7 @@ async fn a_repository_belongs_to_one_tenant(pool: PgPool) {
         let (status, body) = second.send("PUT", REPOSITORY, input(&url)).await;
         assert_eq!(
             (status.as_u16(), &body["error"]["reason"]),
-            (409, &json!("repository_used"))
+            (409, &json!(reason))
         );
     }
     let shown = second.ok("GET", "/environments", Value::Null).await;
@@ -379,6 +382,20 @@ async fn a_version_waits_until_the_repository_takes_it(pool: PgPool) {
         assert_eq!(checked["problem"]["reason"], "repository_changed");
         assert_eq!(git.git("second", &["rev-parse", reference]).await, other);
         git.git("second", &["update-ref", reference, &commit]).await;
+    }
+    // The production takes another branch, and the former one stays.
+    for (branch, reason) in [
+        ("nos réglages", json!("repository_branch")),
+        ("main", Value::Null),
+    ] {
+        let input = json!({ "url": second, "username": null, "key": KEY, "branch": branch });
+        let (_, body) = client.send("PUT", REPOSITORY, input).await;
+        assert_eq!(body["error"]["reason"], reason, "{body}");
+    }
+    let shown = client.ok("GET", "/environments", Value::Null).await;
+    assert_eq!(shown["environments"][0]["branch"], "main");
+    for branch in ["main", "crm"] {
+        assert_eq!(git.git("second", &["rev-parse", branch]).await, commit);
     }
     // Only removed: put back.
     git.git("second", &["update-ref", "-d", "refs/tags/v1"])

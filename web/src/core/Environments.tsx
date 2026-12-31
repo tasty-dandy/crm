@@ -30,6 +30,7 @@ import {
   versionName,
 } from "./environments.ts";
 import { VersionTile } from "./EnvironmentTile.tsx";
+import { gitServiceOf } from "./gitServices.ts";
 import { profileQuery, useEnvironments, useRefresh, useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 import { UpdateNote } from "./Update.tsx";
@@ -276,14 +277,17 @@ export function RepositoryPage() {
   usePageTitle(t.environments.repository);
   const { path, production } = useTenant();
   if (production) return <Navigate to={path(ENVIRONMENTS_PAGE)} replace />;
-  return <WithEnvironments>{({ repository }) => <Form repository={repository} />}</WithEnvironments>;
+  return <WithEnvironments>{(all) => <Form all={all} />}</WithEnvironments>;
 }
 
 const CODE = { autoCapitalize: "none", autoComplete: "off", spellCheck: false };
 
-function Form({ repository }: { repository: GitRepository | null }) {
+/** That of the production, unless another one is typed. */
+const BRANCH = "crm";
+
+function Form({ all: { repository, environments } }: { all: Environments }) {
   const texts = t.environments;
-  const { api, path } = useTenant();
+  const { tenant, api, path } = useTenant();
   const refresh = useRefresh();
   // As it was when the form was opened.
   const [linked] = useState(repository !== null);
@@ -292,6 +296,7 @@ function Form({ repository }: { repository: GitRepository | null }) {
     username: repository?.username ?? "",
     key: "",
     key_expires_on: repository?.key_expires_on ?? "",
+    branch: (repository && environments[0]?.branch) ?? BRANCH,
   });
   const [typed, setTyped] = useState(initial);
   const unsaved = useUnsavedChanges(JSON.stringify(typed) !== JSON.stringify(initial));
@@ -309,6 +314,7 @@ function Form({ repository }: { repository: GitRepository | null }) {
     onChange: (value: string) => setTyped((typed) => ({ ...typed, [field]: value })),
     error: problemOf(save.error, field),
   });
+  const service = gitServiceOf(typed.url, tenant.name);
   const inPlace = Object.keys(typed).some((field) => problemOf(save.error, field));
   return (
     <section className="card stack edit">
@@ -332,6 +338,21 @@ function Form({ repository }: { repository: GitRepository | null }) {
           {...CODE}
           {...input("url")}
         />
+        <TextInput
+          label={texts.workBranch}
+          required
+          help={texts.workBranchHelp}
+          {...CODE}
+          {...input("branch")}
+        />
+        {service && (
+          <p className="lines">
+            <a href={service.keyPage} target="_blank" rel="noreferrer">
+              {texts.createKey(service.name)}
+            </a>
+            {service.name === "GitHub" && <span className="muted">{texts.createKeyHelp}</span>}
+          </p>
+        )}
         <PasswordInput
           label={texts.key}
           help={linked ? `${texts.keyKept} ${texts.keyHelp}` : texts.keyHelp}
