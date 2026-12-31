@@ -7,6 +7,7 @@ import { ContactPage } from "./ContactPage.tsx";
 import { EditContact } from "./EditContact.tsx";
 import { CONTACTS } from "./kind.ts";
 import { NewContact } from "./NewContact.tsx";
+import { supplied } from "./supplied.tsx";
 
 /** The people of the client companies. */
 export const contacts: ScreenModule = {
@@ -24,9 +25,10 @@ export const contacts: ScreenModule = {
       color: CONTACTS.color,
       path: (id) => `${CONTACTS.path}/${id}`,
       list: CONTACTS.path,
+      page: () => t.contacts.page,
     },
     email_type: { icon: "mail", color: "teal", path: () => "objets/contact/tables/contacts.email_types" },
     phone_type: { icon: "phone", color: "green", path: () => "objets/contact/tables/contacts.phone_types" },
   },
-  supplied: { "contacts.contacts": AccountContacts },
+  supplied: { "contacts.contacts": AccountContacts, ...supplied },
 };

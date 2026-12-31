@@ -89,7 +89,7 @@ function InModule({
               <ItsWidgets structure={structure} module={module} />
               <ItsForms module={module} />
               <ItsServices module={module} />
-              <ItsPages module={module} />
+              <ItsPages structure={structure} module={module} />
             </>
           )}
         </Side>

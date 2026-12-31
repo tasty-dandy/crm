@@ -52,11 +52,17 @@ interface Props {
   modules: OwnModule[];
 }
 
+/** Why something cannot be changed, and what to do about it. */
+export interface Lock {
+  why: ReactNode;
+  action: ReactNode;
+}
+
 /** Why modules cannot be changed here, if they cannot, and what to do about it. */
 export function useModuleLock(
   elsewhere = t.modules.elsewhere,
   notOpen = t.modules.notOpen,
-): { why: ReactNode; action: ReactNode } | null {
+): Lock | null {
   const { tenant, production, can } = useTenant();
   if (!can("schemas.create_modules")) {
     return {
@@ -68,12 +74,30 @@ export function useModuleLock(
       action: null,
     };
   }
-  if (!production) {
-    // Only administrators have this page.
-    return { why: elsewhere, action: tenant.is_admin && <EnvironmentsButton /> };
-  }
-  return tenant.settings_locked ? { why: notOpen, action: <OpenBatch /> } : null;
+  return !production || tenant.settings_locked
+    ? whereToChange(Boolean(production), tenant, elsewhere, notOpen)
+    : null;
 }
+
+/** The same for the page of a record: a production that keeps no version changes its own. */
+export function useScreenLock(): Lock | null {
+  const { tenant, production } = useTenant();
+  const { elsewhere, notOpen } = t.arrange;
+  return tenant.settings_locked
+    ? whereToChange(Boolean(production), tenant, elsewhere, notOpen)
+    : null;
+}
+
+const whereToChange = (
+  copy: boolean,
+  { is_admin, changes_settings }: TenantAccess,
+  elsewhere: string,
+  notOpen: string,
+): Lock =>
+  copy
+    ? { why: notOpen, action: changes_settings && <OpenBatch /> }
+    : // Only administrators have this page.
+      { why: elsewhere, action: is_admin && <EnvironmentsButton /> };
 
 function OpenBatch() {
   const open = useOpenBatch();

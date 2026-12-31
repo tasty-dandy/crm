@@ -33,18 +33,11 @@ const NAMES: Names = Names::new("Essai", "Test", "Prueba", "Test", "Prova");
 /// Only screens, as a module that nobody wrote yet would have.
 struct Screens(&'static [Screen], &'static [Supplied]);
 
-const SCREENS: &[Screen] = &[
-    Screen {
-        key: "contact",
-        names: NAMES,
-        object: Some("contact"),
-    },
-    Screen {
-        key: "home",
-        names: NAMES,
-        object: None,
-    },
-];
+const SCREENS: &[Screen] = &[Screen {
+    key: "home",
+    names: NAMES,
+    object: None,
+}];
 
 impl Module for Screens {
     fn name(&self) -> &'static str {

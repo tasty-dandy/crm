@@ -11,6 +11,12 @@ const contacts: Texts["contacts"] = {
     unknown: "Contact not found",
     unknownHelp: "Check the address, or look for the contact in the list.",
   },
+  /** Its page, for those who compose it. */
+  page: {
+    from: "A contact",
+    seenBy: "The roles that may see contacts.",
+    createFirst: "Create a contact to see the page with real data.",
+  },
   list: {
     search: "Search for a name, an email, a number",
     create: "New contact",

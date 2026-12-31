@@ -33,7 +33,25 @@ export default {
   quoted: (name: string) => `« ${name} »`,
   toFix: "Un réglage manque ou ne convient pas.",
 
-  screen: "Écran",
+  /** About the page itself, and where it cannot be composed. */
+  ofBase: "Page du module de base",
+  startsFrom: "Part de",
+  suppliedBy: "Fournie par",
+  byCrm: "Le CRM : elle se compose, mais ne se supprime pas",
+  sameForAll: "Toute l'entreprise voit la même disposition.",
+  layout: "Disposition",
+  asItCame: "C'est la fiche de départ.",
+  noLongerAsItCame: "Ce n'est plus la fiche de départ.",
+  changedByLabel: "Changée par",
+  changedAt: "Changée le",
+  arranged: "modifiée",
+  original: "de départ",
+  elsewhere: "Une fiche se compose dans un environnement de test, puis s'applique en production.",
+  notOpen: "Pour composer une fiche, commencez à modifier les réglages de cet environnement.",
+  createFirst: "Créez une première fiche pour la voir avec de vraies données.",
+  /** `names`: « Opportunités ». */
+  seenByRoles: (names: string) => `Les rôles qui ont le droit de voir : ${names}.`,
+
   section: "Section",
   unnamed: "Section sans nom",
   name: "Nom",

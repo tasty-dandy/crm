@@ -33,7 +33,25 @@ const arrange: Texts["arrange"] = {
   quoted: (name) => `«${name}»`,
   toFix: "Un'impostazione manca o non è adatta.",
 
-  screen: "Schermata",
+  /** About the page itself, and where it cannot be composed. */
+  ofBase: "Pagina del modulo di base",
+  startsFrom: "Parte da",
+  suppliedBy: "Fornita da",
+  byCrm: "Il CRM: si compone, ma non si elimina",
+  sameForAll: "Tutta l'azienda vede la stessa disposizione.",
+  layout: "Disposizione",
+  asItCame: "È la scheda iniziale.",
+  noLongerAsItCame: "Non è più la scheda iniziale.",
+  changedByLabel: "Modificata da",
+  changedAt: "Modificata il",
+  arranged: "modificata",
+  original: "iniziale",
+  elsewhere: "Una scheda si compone in un ambiente di prova, poi si applica in produzione.",
+  notOpen: "Per comporre una scheda, inizi a modificare le impostazioni di questo ambiente.",
+  createFirst: "Crei una prima scheda per vederla con dati reali.",
+  /** `names`: « Opportunités ». */
+  seenByRoles: (names) => `I ruoli che hanno il diritto di vedere: ${names}.`,
+
   section: "Sezione",
   unnamed: "Sezione senza nome",
   name: "Nome",

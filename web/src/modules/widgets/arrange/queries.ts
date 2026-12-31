@@ -29,7 +29,7 @@ function useRead<T>(name: string, address: string) {
   });
 }
 
-const useScreens = () => useRead<ArrangedScreen[]>("screens", "/widgets/screens");
+export const useScreens = () => useRead<ArrangedScreen[]>("screens", "/widgets/screens");
 export const useWidgets = () => useRead<WidgetDetail[]>("widgets", "/widgets");
 const useWidgetObjects = () => useRead<WidgetObject[]>("objects", "/widgets/objects");
 const useComponents = () => useRead<WidgetComponent[]>("components", "/widgets/components");

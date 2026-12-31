@@ -11,6 +11,12 @@ export default {
     unknown: "Contact introuvable",
     unknownHelp: "Vérifiez l'adresse, ou cherchez le contact dans la liste.",
   },
+  /** Its page, for those who compose it. */
+  page: {
+    from: "Un contact",
+    seenBy: "Les rôles qui ont le droit de voir les contacts.",
+    createFirst: "Créez un contact pour voir la fiche avec de vraies données.",
+  },
   list: {
     search: "Rechercher un nom, un e-mail, un numéro",
     create: "Nouveau contact",

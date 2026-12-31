@@ -11,6 +11,12 @@ export default {
     unknown: "Compte introuvable",
     unknownHelp: "Vérifiez l'adresse, ou cherchez le compte dans la liste.",
   },
+  /** Its page, for those who compose it. */
+  page: {
+    from: "Un compte",
+    seenBy: "Les rôles qui ont le droit de voir les comptes.",
+    createFirst: "Créez un compte pour voir la fiche avec de vraies données.",
+  },
   list: {
     search: "Rechercher un nom",
     create: "Nouveau compte",

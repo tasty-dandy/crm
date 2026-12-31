@@ -382,9 +382,9 @@ export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
           <>
             <ItsForms module={ownModule} />
             <ItsServices module={ownModule} />
-            <ItsPages module={ownModule} />
           </>
         )}
+        <ItsPages structure={structure} module={main.block} />
         <nav aria-label={`${t.guards.title}, ${t.presets.title}`} className="objects-lists">
           <ul>
             <li>
