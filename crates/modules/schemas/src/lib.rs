@@ -36,13 +36,15 @@ mod store;
 mod structure;
 mod table;
 mod values;
+mod wholes;
+mod wholes_routes;
 
 use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::structure::Block;
 use crm_kernel::{
     CopiedTable, Correction, Db, Delivery, Migration, Module, OwnObject, OwnPart, Permission,
-    Removal, Result, SettingsState, SettingsTable, TenantTx,
+    Removal, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 
 pub use definition::Definition;
@@ -62,6 +64,7 @@ pub use reference::{Original, delivered, same_values, take_back_rows};
 pub use store::{fields_by_target, off_rule};
 pub use table::{Inner, Table};
 pub use values::validate;
+pub use wholes_routes::hidden_tables;
 
 /// Definitions are visible to every member: forms need them.
 pub const WRITE: Permission = Permission::new("schemas.write");
@@ -79,14 +82,18 @@ pub struct Schemas {
 /// norms are for all of them.
 const SETTINGS: [SettingsTable; 9] = [
     SettingsTable::new(modules::MODULES)
+        .named_by(&["key"])
         .in_modules(|settings| reach::told(settings, modules::MODULES, "key")),
     SettingsTable::new(own::OBJECTS)
+        .named_by(&["module", "key"])
         .in_modules(|settings| reach::told(settings, own::OBJECTS, "module")),
     SettingsTable::new(linked::LINKED)
+        .named_by(&["module", "object", "key"])
         .in_modules(|settings| reach::told(settings, linked::LINKED, "module")),
     SettingsTable::new("schemas.schemas").also_in_modules(reach::schemas_in),
     // The others come with the modules.
     SettingsTable::new(lists::LISTS)
+        .named_by(&["key"])
         .only_rows("module IS NULL")
         .also_in_modules(|settings| reach::told(settings, lists::LISTS, "own_module")),
     SettingsTable::new(norms::NORMS).only_rows("module IS NULL"),
@@ -158,6 +165,10 @@ impl Module for Schemas {
                 version: 14,
                 sql: include_str!("../migrations/0014_links.sql"),
             },
+            Migration {
+                version: 15,
+                sql: include_str!("../migrations/0015_archived.sql"),
+            },
         ]
     }
 
@@ -210,6 +221,8 @@ impl Module for Schemas {
     /// A copy starts with the diagrams as people know them, and with some records
     /// of the objects that the tenant made.
     fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        // What is archived has no record there.
+        let settings = &wholes::present(settings);
         let objects = own::objects(self.tables, settings);
         let mut tables = own::copied(settings, &objects);
         tables.extend(linked::copied(settings, &objects));
@@ -240,6 +253,17 @@ impl Module for Schemas {
 
     fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> Result<()> {
         modules::check(self.tables, settings, blocks)
+    }
+
+    fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
+        wholes::take_away(state, whole);
+    }
+
+    fn former_objects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, Result<Vec<&'static ObjectType>>> {
+        Box::pin(own::former(tx))
     }
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {

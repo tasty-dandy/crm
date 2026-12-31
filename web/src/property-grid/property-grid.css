@@ -9,6 +9,7 @@
   --accent-soft: var(--pg-accent-soft, #e1e9fb);
   --border: var(--pg-border, #7f89a3);
   --error: var(--pg-error, #a3211b);
+  --about: var(--pg-about, #eef0f6);
   --success-ink: var(--pg-success-ink, #0b4a33);
   --success: var(--pg-success, #e1f3ea);
   --warning-ink: var(--pg-warning-ink, #5c3a00);
@@ -62,6 +63,9 @@
   margin: 0 16px 12px;
   padding: 8px 12px;
   border-radius: 10px;
+}
+.pg-state {
+  background: var(--about);
 }
 .pg-success {
   background: var(--success);

@@ -51,6 +51,8 @@ pub static OBJECTS: [ObjectType; 9] = [
 crm_kernel::declare_events! { MODULE_EVENTS:
     MODULE_CREATED = "module.created", CREATED;
     MODULE_UPDATED = "module.updated", UPDATED;
+    MODULE_DELETED = "module.deleted", DELETED;
+    MODULE_RESTORED = "module.restored", RESTORED;
 }
 
 /// One that the tenant made.
@@ -92,7 +94,7 @@ const MODULE: ObjectType = ObjectType {
             ),
         },
     ],
-    archivable: false,
+    archivable: true,
     parts: &[],
     properties: None,
     events: MODULE_EVENTS,
@@ -101,6 +103,8 @@ const MODULE: ObjectType = ObjectType {
 crm_kernel::declare_events! { OBJECT_EVENTS:
     OBJECT_CREATED = "object.created", CREATED;
     OBJECT_UPDATED = "object.updated", RENAMED;
+    OBJECT_DELETED = "object.deleted", DELETED;
+    OBJECT_RESTORED = "object.restored", RESTORED;
 }
 
 /// One that the tenant made in a module.
@@ -130,7 +134,7 @@ const OBJECT: ObjectType = ObjectType {
             names: Names::new("Au pluriel", "Plural", "En plural", "Plural", "Al plurale"),
         },
     ],
-    archivable: false,
+    archivable: true,
     parts: &[],
     properties: None,
     events: OBJECT_EVENTS,
@@ -139,6 +143,8 @@ const OBJECT: ObjectType = ObjectType {
 crm_kernel::declare_events! { LINKED_EVENTS:
     LINKED_CREATED = "linked_table.created", CREATED;
     LINKED_UPDATED = "linked_table.updated", RENAMED;
+    LINKED_DELETED = "linked_table.deleted", DELETED;
+    LINKED_RESTORED = "linked_table.restored", RESTORED;
 }
 
 /// One that the tenant linked to an object.
@@ -174,7 +180,7 @@ const LINKED: ObjectType = ObjectType {
             names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
         },
     ],
-    archivable: false,
+    archivable: true,
     parts: &[],
     properties: None,
     events: LINKED_EVENTS,

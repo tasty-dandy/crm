@@ -94,6 +94,8 @@ export interface PropertyGridProps {
   title: string;
   /** What the subject is, above its title. */
   kind?: string;
+  /** What the subject is now, above what is told about it. */
+  about?: string;
   notice?: { tone: "success" | "warning"; text: ReactNode };
   /** In the order they are shown. */
   groups: Group[];

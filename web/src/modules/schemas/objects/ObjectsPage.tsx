@@ -31,6 +31,7 @@ import { ItsForms } from "../../widgets/forms/ItsForms.tsx";
 import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
 import { useLinkedTables, useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
+import { ArchivePage } from "./Archives.tsx";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { LinkedGrid, NewLinkedGrid } from "./LinkedGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
@@ -56,7 +57,7 @@ import {
 } from "./model.ts";
 import { isOwn } from "./ownLists.ts";
 import { ObjectGrid } from "./ObjectGrid.tsx";
-import { NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
+import { ARCHIVES, NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
 import { References, ReferenceOf, Tabs } from "./References.tsx";
 import { useArrange, useLayouts, useStructure, useValues } from "./queries.ts";
 import { type Arrival, CurrentObject, useObject } from "./scope.ts";
@@ -107,6 +108,7 @@ export function ObjectsPage() {
     return <Navigate to={path(pathTo(objectsOf(data.structure)[0]!.object))} replace />;
   }
   if (object === NEW_MODULE) return <NewModulePage {...data} />;
+  if (object === ARCHIVES) return <ArchivePage {...data} />;
   if (object === OWN_MODULES) return <ModulePage {...data} />;
   return <ObjectPage key={object} object={object} {...data} />;
 }

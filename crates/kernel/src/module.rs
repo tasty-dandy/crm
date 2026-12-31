@@ -12,7 +12,8 @@ use crate::environments::Settings;
 use crate::events::{BoxFuture, Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{
     Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
-    Removal, SecretKey, SettingsState, SettingsTable, TenantTx, countries, environments, events,
+    Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, countries, environments,
+    events,
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage, OwnPart},
@@ -171,6 +172,29 @@ pub trait Module: Send + Sync {
     fn corrections(&self, before: &SettingsState, after: &SettingsState) -> Vec<Correction> {
         let _ = (before, after);
         Vec::new()
+    }
+
+    /// Takes out of these settings what goes away with something that the tenant
+    /// made, and leaves the others as if it had never been there.
+    fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
+        let _ = (state, whole);
+    }
+
+    /// Its settings that cannot be used as they are, though they are saved.
+    /// Something they relied on is not there.
+    fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<Vec<Usage>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The types of record that this tenant no longer has, or that are put aside:
+    /// only the history still speaks of them.
+    fn former_objects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<&'static ObjectType>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Refuses settings that cannot be used as they are, before they are put

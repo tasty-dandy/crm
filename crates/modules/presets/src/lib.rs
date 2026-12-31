@@ -20,10 +20,11 @@ mod source;
 mod store;
 
 use axum::Router;
-use crm_kernel::SettingsState;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::uses::{Setting, Usage};
-use crm_kernel::{Db, Migration, Module, Permission, Result, SettingsTable, TenantTx};
+use crm_kernel::{
+    Db, Migration, Module, Permission, Result, SettingsState, SettingsTable, TenantTx, Whole,
+};
 use crm_schemas::Table;
 
 pub use reason::Reason;
@@ -80,6 +81,15 @@ impl Module for Presets {
                     .also_in_modules(|all| crm_schemas::rows_in_modules(all, TABLE, "target")),
                 SettingsTable::new(OF_PROFILES),
             ]
+        }
+    }
+
+    fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
+        // The profiles that had one have a row with its target too.
+        for table in [TABLE, OF_PROFILES] {
+            if let Some(rows) = state.get_mut(table) {
+                rows.retain(|row| !row["target"].as_str().is_some_and(|name| whole.has(name)));
+            }
         }
     }
 

@@ -14,8 +14,8 @@ use crm_kernel::events::{Column, EventType, ObjectType};
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::{ObjectTable, Shown};
 use crm_kernel::{
-    Assignment, CopiedTable, Held, IN_CHARGE, Mask, OWN_PREFIX, OwnObject, Permission, Removal,
-    Result, SettingsState, TenantTx, quoted,
+    Assignment, CopiedTable, IN_CHARGE, Mask, OWN_PREFIX, OwnObject, Permission, Result,
+    SettingsState, TenantTx, quoted,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -290,8 +290,19 @@ fn own(object: &Object, known: &Known) -> Own {
     }
 }
 
-/// Those of the tenant, the oldest first.
+/// Those of the tenant, the oldest first. Not what is archived, alone or with its
+/// module: this is what hides it from the rest of the program.
 pub async fn find_all(tx: &mut TenantTx) -> Result<Vec<Object>> {
+    Ok(sqlx::query_as(
+        "SELECT * FROM schemas.objects
+         WHERE NOT schemas.is_archived('m_' || module || '.' || key) ORDER BY id",
+    )
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+/// The same with what is archived: its keys stay taken.
+pub async fn find_every(tx: &mut TenantTx) -> Result<Vec<Object>> {
     Ok(sqlx::query_as("SELECT * FROM schemas.objects ORDER BY id")
         .fetch_all(tx.conn())
         .await?)
@@ -305,6 +316,52 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<&'static Own>> {
     }
     let reference = culture::reference(tx).await?.language();
     Ok(objects.iter().filter_map(|o| o.told(reference)).collect())
+}
+
+/// The types of record that are archived, then those that are gone: what the
+/// history of the settings knows of these is their name.
+pub async fn former(tx: &mut TenantTx) -> Result<Vec<&'static ObjectType>> {
+    let mut all = find_every(tx).await?;
+    let known = all.len();
+    let gone: Vec<sqlx::types::Json<Object>> = sqlx::query_scalar(
+        "SELECT DISTINCT ON (h.data ->> 'module', h.data ->> 'key') h.data
+         FROM schemas.objects_history h
+         WHERE NOT EXISTS (SELECT FROM schemas.objects o
+                           WHERE o.module = h.data ->> 'module' AND o.key = h.data ->> 'key')
+         ORDER BY h.data ->> 'module', h.data ->> 'key', h.tracking_id DESC",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    all.extend(gone.into_iter().map(|object| object.0));
+    let reference = culture::reference(tx).await?.language();
+    let told = all.iter().enumerate().filter_map(|(i, object)| {
+        let own = object.told(reference)?;
+        Some(if i < known {
+            &own.object.object
+        } else {
+            without_table(&own.object.object)
+        })
+    });
+    Ok(told.collect())
+}
+
+/// The same type of record once its table is gone: nothing is left to read there.
+fn without_table(object: &'static ObjectType) -> &'static ObjectType {
+    static GONE: LazyLock<Mutex<HashMap<usize, &'static ObjectType>>> =
+        LazyLock::new(Mutex::default);
+    // Nothing can be left half-written there.
+    let mut gone = GONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let place = std::ptr::from_ref(object).addr();
+    gone.entry(place).or_insert_with(|| {
+        Box::leak(Box::new(ObjectType {
+            title: &[],
+            links: &[],
+            fields: &[],
+            archivable: false,
+            properties: None,
+            ..*object
+        }))
+    })
 }
 
 /// Every table with properties: those of the program, then the objects of the
@@ -411,17 +468,6 @@ SELECT kernel.allow_inner({0});",
             quoted(table)
         ),
     ]
-}
-
-/// The objects that go away while there may be records.
-pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
-    let gone = missing(before, after).into_iter();
-    gone.filter_map(|row| {
-        let table = Object::deserialize(row).ok()?.table()?;
-        let removal = Removal::new(row, Held::Part)?;
-        Some(removal.used(format!("SELECT count(*) FROM {table}")))
-    })
-    .collect()
 }
 
 /// The latest records of each object, without anything typed by hand: it could

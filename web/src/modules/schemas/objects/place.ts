@@ -28,6 +28,8 @@ export function pathTo(object: string, place?: Place): string {
 /** In the place of an object: no object has such a name. */
 export const OWN_MODULES = "nos-modules";
 export const NEW_MODULE = "nouveau-module";
+/** What is archived, of the modules that the tenant made. */
+export const ARCHIVES = "archives";
 
 /** Address of a module that the tenant made. */
 export const pathToModule = (key: string) => `objets/${OWN_MODULES}/${encodeURIComponent(key)}`;

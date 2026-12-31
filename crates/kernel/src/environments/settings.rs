@@ -32,6 +32,8 @@ pub struct SettingsTable {
     pub(super) only_modules: bool,
     /// Where the files that a row holds are.
     pub(super) files: Option<RowFiles>,
+    /// Two rows never have the same values in all of these columns.
+    pub(super) unique: &'static [&'static str],
 }
 
 /// A column that holds files: the content of each one, by name.
@@ -53,6 +55,7 @@ impl SettingsTable {
             module: None,
             only_modules: false,
             files: None,
+            unique: &[],
         }
     }
 
@@ -90,6 +93,7 @@ impl SettingsTable {
             module: None,
             only_modules: false,
             files: None,
+            unique: &[],
         }
     }
 
@@ -99,6 +103,12 @@ impl SettingsTable {
     /// lead elsewhere.
     pub const fn with_files(mut self, column: &'static str, folder: &'static str) -> Self {
         self.files = Some(RowFiles { column, folder });
+        self
+    }
+
+    /// What names a row: something that comes back finds these taken, or not.
+    pub const fn named_by(mut self, columns: &'static [&'static str]) -> Self {
+        self.unique = columns;
         self
     }
 
@@ -121,6 +131,7 @@ const KERNEL: [SettingsTable; 4] = [
         module: None,
         only_modules: false,
         files: None,
+        unique: &[],
     },
     SettingsTable::new(ROLES),
     SettingsTable::new(TEAMS),
@@ -255,8 +266,21 @@ impl Settings {
         after: &SettingsState,
         erase: &[String],
     ) -> String {
-        let nothing = SettingsState::new();
         let mut steps = vec![format!("SELECT kernel.start_version('v{version}');")];
+        steps.extend(self.steps(before, after, erase));
+        steps.push(format!("SELECT kernel.finish_version('v{version}');"));
+        steps.join("\n\n") + "\n"
+    }
+
+    /// The same, without what makes it a version.
+    pub(super) fn steps(
+        &self,
+        before: Option<&SettingsState>,
+        after: &SettingsState,
+        erase: &[String],
+    ) -> Vec<String> {
+        let nothing = SettingsState::new();
+        let mut steps = Vec::new();
         for module in self.0.iter() {
             steps.extend(module.restructure(before.unwrap_or(&nothing), after));
         }
@@ -301,8 +325,7 @@ impl Settings {
             };
             steps.extend(step);
         }
-        steps.push(format!("SELECT kernel.finish_version('v{version}');"));
-        steps.join("\n\n") + "\n"
+        steps
     }
 }
 

@@ -37,6 +37,7 @@ mod oidc;
 mod pages;
 mod presets;
 mod reference;
+mod removal;
 mod schemas;
 mod servers;
 mod setup;

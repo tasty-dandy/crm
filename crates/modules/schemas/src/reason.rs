@@ -15,6 +15,8 @@ pub enum ModuleUse {
     Page(Labels),
     /// With one of its forms.
     Widget(Labels),
+    Guard(Labels),
+    Screen(Labels),
 }
 
 /// Why this module refuses something, besides [`crm_kernel::Reason`].
@@ -108,6 +110,27 @@ pub enum Reason {
     ModuleKeyTaken {
         key: String,
         name: Labels,
+        archived: bool,
+    },
+    /// Nothing changes in it until it is restored.
+    ModuleArchived,
+    /// Another module needs it. It goes first, or no longer needs it.
+    ModuleNeeded {
+        by: Labels,
+        archived: bool,
+        uses: Vec<ModuleUse>,
+    },
+    /// Something else uses a guard that would go with it. Without a module, that
+    /// is on an object of the program.
+    GuardNeeded {
+        guard: Labels,
+        by: Option<Labels>,
+        used: ModuleUse,
+    },
+    /// The same for the object itself, or for a linked table.
+    ObjectNeeded {
+        by: Option<Labels>,
+        used: ModuleUse,
     },
     /// The program keeps it for itself.
     ModuleKeyReserved {
@@ -135,6 +158,7 @@ pub enum Reason {
     ObjectKeyTaken {
         key: String,
         name: Labels,
+        archived: bool,
     },
     /// Something else has a name made this way, or could.
     ObjectKeyReserved {

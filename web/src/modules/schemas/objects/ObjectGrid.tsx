@@ -34,6 +34,8 @@ import { addedFields, nativeFields } from "./model.ts";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { keyOf, namesToSend } from "./naming.ts";
 import { pathTo, pathToModule } from "./place.ts";
+import { RemoveButton } from "./Removal.tsx";
+import { SeeArchived } from "./SeeArchived.tsx";
 import { type Arrival, useObject } from "./scope.ts";
 import { AddFieldButton, archivedGroup, linksGroup, shortKey } from "./TableGrid.tsx";
 
@@ -165,6 +167,13 @@ export function ObjectGrid({
             )}
             <AddFieldButton table={table} />
             <AddTableButton table={table} />
+            {!lock && (
+              <RemoveButton
+                what={{ kind: "object", module: module.key, object: null, key: object.key }}
+                name={named(object.labels)}
+                to={pathToModule(module.key)}
+              />
+            )}
           </>
         }
       />
@@ -248,6 +257,12 @@ export function NewObjectGrid({ module }: { module: OwnModule }) {
             ) : (
               <>
                 <OtherError error={add.error} properties={properties} />
+                {asked === key && (
+                  <SeeArchived
+                    error={add.error}
+                    what={{ kind: "object", module: module.key, key }}
+                  />
+                )}
                 <Button type="submit" primary busy={add.isPending}>
                   {t.modules.createObject}
                 </Button>

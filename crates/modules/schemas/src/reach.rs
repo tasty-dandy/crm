@@ -68,7 +68,7 @@ pub fn modules(properties: &Properties) -> HashMap<Uuid, BTreeSet<&str>> {
 }
 
 /// A schema, and those of the groups inside it.
-fn within(properties: &Properties, root: Uuid) -> BTreeSet<Uuid> {
+pub fn within(properties: &Properties, root: Uuid) -> BTreeSet<Uuid> {
     let mut seen = BTreeSet::new();
     let mut left = vec![root];
     while let Some(schema) = left.pop() {

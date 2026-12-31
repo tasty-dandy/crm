@@ -662,7 +662,9 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ListView>>> 
     type Declared = (String, Jsonb<Labels>, bool, bool, Option<String>);
     let lists: Vec<Declared> = sqlx::query_as(
         "SELECT key, labels, tree, module IS NULL, own_module
-         FROM schemas.lists ORDER BY module, key",
+         FROM schemas.lists
+         WHERE own_module IS NULL OR NOT schemas.is_archived('m_' || own_module || '.')
+         ORDER BY module, key",
     )
     .fetch_all(tx.conn())
     .await?;

@@ -30,6 +30,7 @@ use super::deliveries::Delivery;
 use super::profiles;
 use super::removed::{self, Held, Removal};
 use super::settings::{SettingsState, literal};
+use super::wholes::{self, HeldRows, Mark};
 use super::{backups, batches, objects, repository, tools, versions};
 use crate::auth::{self, Oidc};
 use crate::db::SystemTx;
@@ -152,6 +153,9 @@ struct PlannedChange {
     /// have only one. Nothing can be done until they are corrected.
     #[ts(type = "number | null")]
     several: Option<i64>,
+    /// What comes back to the production, for a module or an object that was
+    /// archived.
+    back: Vec<HeldRows>,
 }
 
 #[derive(Serialize, TS)]
@@ -163,7 +167,21 @@ struct UsedSetting {
     #[ts(type = "number")]
     count: i64,
     held: Held,
-    /// Not if a new setting took its place.
+    /// Not if a new setting took its place, nor if it was archived already.
+    can_keep: bool,
+    /// It was, and someone wants it gone for good.
+    archived: bool,
+    /// The tables that go away with a module or an object, with what they have.
+    tables: Vec<HeldRows>,
+}
+
+/// A setting that goes away while something has it.
+struct Used {
+    removal: Removal,
+    /// How many records.
+    count: i64,
+    /// Of each of its tables, those that are empty left out.
+    tables: Vec<HeldRows>,
     can_keep: bool,
 }
 
@@ -216,7 +234,7 @@ async fn used(
     company: &mut TenantTx,
     before: &SettingsState,
     after: &SettingsState,
-) -> Result<Vec<(Removal, i64)>> {
+) -> Result<Vec<Used>> {
     let mut used = Vec::new();
     for removal in db.settings().removals(before, after) {
         let mut count = removed::count(company, &removal.used).await?;
@@ -225,9 +243,32 @@ async fn used(
             let id = removal.id.parse().map_err(|_| Error::NotFound)?;
             count += auth::waiting_invitations(system, id).await?;
         }
-        if count > 0 {
-            used.push((removal, count));
+        if count == 0 {
+            continue;
         }
+        let mut tables = Vec::new();
+        for (one, query) in removal.tables.iter().zip(&removal.used) {
+            let count = removed::count(company, std::slice::from_ref(query)).await?;
+            if count > 0 {
+                tables.push(HeldRows {
+                    table: one.table.clone(),
+                    labels: one.labels.clone(),
+                    one: one.one.clone(),
+                    count,
+                });
+            }
+        }
+        let can_keep = match &removal.whole {
+            _ if removal.archived => false,
+            Some(whole) => db.settings().can_return(before, after, whole),
+            None => removal.keep.is_some(),
+        };
+        used.push(Used {
+            removal,
+            count,
+            tables,
+            can_keep,
+        });
     }
     Ok(used)
 }
@@ -289,21 +330,29 @@ pub(super) async fn preview(
         .settings()
         .deliveries(&mut company, before, after)
         .await?;
+    let mut back = wholes::back(before, after);
     let mut versions = versions::all(&mut system).await?;
     let changes = changes::describe(db.settings(), before, after)?.into_iter();
     let changes = changes.map(|change| {
         let place = used
             .iter()
-            .position(|(removal, _)| change.row.as_str() == Some(&removal.id));
+            .position(|used| change.row.as_str() == Some(&used.removal.id));
         let used = place.map(|place| used.swap_remove(place));
         PlannedChange {
             several: change.row.as_str().and_then(|id| several.get(id).copied()),
-            used: used.map(|(removal, count)| UsedSetting {
-                id: removal.id,
-                count,
-                held: removal.held,
-                can_keep: removal.keep.is_some(),
+            used: used.map(|used| UsedSetting {
+                id: used.removal.id,
+                count: used.count,
+                held: used.removal.held,
+                can_keep: used.can_keep,
+                archived: used.removal.archived,
+                tables: used.tables,
             }),
+            back: change
+                .row
+                .as_str()
+                .and_then(|id| back.remove(id))
+                .unwrap_or_default(),
             change,
         }
     });
@@ -505,19 +554,47 @@ async fn prepare(
     db.settings().check(&source.after)?;
     check_several(db, &mut company, &source.before, &source.after).await?;
     let used = used(db, &mut system, &mut company, &source.before, &source.after).await?;
-    let (mut erased, mut kept) = (Vec::new(), Vec::new());
-    for (removal, _) in used {
-        match (input.choices.get(&removal.id), removal.keep) {
-            (Some(SettingChoice::Erase), _) => erased.push(removal.id),
-            (Some(SettingChoice::Keep), Some(rows)) => kept.extend(rows),
+    let (mut erased, mut kept, mut aside) = (Vec::new(), Vec::new(), Vec::new());
+    for used in used {
+        let Used {
+            mut removal,
+            can_keep,
+            tables,
+            ..
+        } = used;
+        match input.choices.get(&removal.id) {
+            Some(SettingChoice::Erase) => erased.push(removal.id),
+            Some(SettingChoice::Keep) if can_keep => {
+                kept.extend(removal.keep.take().into_iter().flatten());
+                aside.extend(removal.whole.take().map(|whole| (whole, removal, tables)));
+            }
             _ => return Err(Error::conflict(Reason::UsedSettings)),
         }
     }
     let mut state = source.after.clone();
-    let keeps = !kept.is_empty();
+    let keeps = !kept.is_empty() || !aside.is_empty();
     // As PostgreSQL writes it.
     let now = Utc::now().format("%Y-%m-%dT%H:%M:%S+00:00").to_string();
     removed::put_back(&mut state, kept, &now);
+    for (whole, removal, mut held) in aside {
+        // What was put aside before does not come back with it.
+        held.retain(|one| {
+            let mut tables = removal.tables.iter();
+            !tables.any(|table| table.table == one.table && table.apart)
+        });
+        let mark = Mark {
+            id: &removal.id,
+            at: &now,
+            by: &ctx.actor,
+            held: &held,
+        };
+        db.settings()
+            .put_aside(&mut state, &source.before, &whole, &mark);
+    }
+    if keeps {
+        // One that stays may need another that is erased.
+        db.settings().check(&state)?;
+    }
     profiles::check_admin(&mut company, &state).await?;
     drop(company);
     let mut version = source.version;
@@ -858,7 +935,9 @@ impl Running {
         let used = used(db, &mut system, &mut company, before, after).await?;
         drop((system, company));
         let chosen: Vec<String> = self.erased.iter().map(Uuid::to_string).collect();
-        if let Some((removal, _)) = used.iter().find(|(gone, _)| !chosen.contains(&gone.id)) {
+        if let Some(Used { removal, .. }) =
+            used.iter().find(|one| !chosen.contains(&one.removal.id))
+        {
             return Err(Failed {
                 failure: Failure::Used,
                 error: Error::Internal(format!("{} is used", removal.id)),

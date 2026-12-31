@@ -458,7 +458,7 @@ fn code(error: &sqlx::Error) -> Option<String> {
     Some(error.as_database_error()?.code()?.into_owned())
 }
 
-fn busy(error: sqlx::Error) -> Error {
+pub fn busy(error: sqlx::Error) -> Error {
     match code(&error).as_deref() {
         Some("55P03") => Error::conflict(Reason::TableBusy),
         _ => error.into(),
