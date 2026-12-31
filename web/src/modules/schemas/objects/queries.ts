@@ -3,6 +3,7 @@ import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
 import type { OwnObject } from "../../../api/types/OwnObject.ts";
 import type { ReferenceRecord } from "../../../api/types/ReferenceRecord.ts";
 import type { TablePlace } from "../../../api/types/TablePlace.ts";
+import type { ValueUse } from "../../../api/types/ValueUse.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import { useAction } from "../../../api/useAction.ts";
 import { useTenant } from "../../../core/tenant.ts";
@@ -43,7 +44,7 @@ export function useReferences(object: Pick<OwnObject, "module" | "key"> | undefi
 export const referencesOf = ({ module, key }: Pick<OwnObject, "module" | "key">) =>
   `/schemas/modules/${module}/objects/${key}/reference`;
 
-/** The values of a list, archived ones included. Those of a same parent are in order. */
+/** The values of a list, withdrawn ones included. Those of a same parent are in order. */
 export function useValues(url: string) {
   const { tenant, api } = useTenant();
   return useQuery({
@@ -52,12 +53,12 @@ export function useValues(url: string) {
   });
 }
 
-/** How many times each value is chosen, by id. */
+/** The records that have each value, by id. Those that none has are not there. */
 export function useValueUses(url: string) {
   const { tenant, api } = useTenant();
   return useQuery({
     queryKey: [...listKey(tenant.id, url), "uses"],
-    queryFn: () => api<Record<string, number>>("GET", `${url}/uses`),
+    queryFn: () => api<Record<string, ValueUse[]>>("GET", `${url}/uses`),
   });
 }
 

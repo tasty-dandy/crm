@@ -868,6 +868,11 @@ pub fn upgrade(state: &mut SettingsState) {
             list.entry("own_module").or_insert(Value::Null);
         }
     }
+    for row in state.get_mut(VALUES).into_iter().flatten() {
+        if let Some(value) = row.as_object_mut() {
+            value.entry("archived_by").or_insert(Value::Null);
+        }
+    }
 }
 
 /// The properties that are to have a single value.

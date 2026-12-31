@@ -58,5 +58,16 @@ const records: Texts["records"] = {
 
   items: (count) => plural(count, "elemento", "elementi"),
   staysInHistory: "Resterà visibile nella cronologia.",
+
+  toChange: "Da cambiare",
+  stillToChange: "da cambiare",
+  notOffered: "Questo valore non è più proposto.",
+  noLongerOffered: (names, count) =>
+    count === 1 ? `${names} non è più proposto.` : `${names} non sono più proposti.`,
+  quoted: (name) => `«${name}»`,
+  chooseAnother: "Scegli un altro valore",
+  chooseAnotherFor: (name) => `Scegli un altro valore: ${name}`,
+  mayStillSave: (fields, count) =>
+    `Può salvare. ${count === 1 ? "Resta" : "Restano"} da cambiare: ${fields}.`,
 };
 export default records;

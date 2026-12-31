@@ -219,9 +219,9 @@ async fn check_labels(
     }
 }
 
-/// The guards that rely on a property, or on a value of a list.
+/// The guards that rely on a property.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, PROPERTY | "list_value") {
+    if setting.kind != PROPERTY {
         return Ok(Vec::new());
     }
     let catalogue = Catalogue::load(tx).await?;
@@ -259,18 +259,12 @@ impl Search<'_> {
     /// they can be about.
     fn any(&self, object: &str, there: &[Information], conditions: &[Condition]) -> bool {
         conditions.iter().any(|condition| match condition {
-            Condition::Field {
-                field,
-                value,
-                other,
-                ..
-            } => {
+            Condition::Field { field, other, .. } => {
                 let theirs = self.other.zip(other.as_deref());
                 self.is_property(there, field)
                     || theirs.is_some_and(|(object, key)| {
                         self.is_property(self.catalogue.all_of(object), key)
                     })
-                    || self.is_value(there, field, value.as_ref())
             }
             Condition::Group { conditions, .. } => self.any(object, there, conditions),
             Condition::Related {
@@ -285,22 +279,9 @@ impl Search<'_> {
     fn is_property(&self, there: &[Information], key: &str) -> bool {
         let found = information::find(there, key).ok();
         let property = found.and_then(|information| information.property.as_ref());
-        self.setting.kind == PROPERTY
-            && property.is_some_and(|property| {
-                property.target == self.setting.within && property.key == self.setting.key
-            })
-    }
-
-    fn is_value(&self, there: &[Information], key: &str, value: Option<&Value>) -> bool {
-        let Ok(information) = information::find(there, key) else {
-            return false;
-        };
-        information.list.as_deref() == Some(self.setting.within)
-            && match value {
-                Some(Value::Array(keys)) => keys.iter().any(|key| key == self.setting.key),
-                Some(key) => key == self.setting.key,
-                None => false,
-            }
+        property.is_some_and(|property| {
+            property.target == self.setting.within && property.key == self.setting.key
+        })
     }
 }
 

@@ -112,12 +112,11 @@ async fn accounts_have_an_industry(pool: PgPool) {
     }
 
     let path = |id: &str| format!("{INDUSTRIES}/{id}");
-    for used in [&shops, &bars] {
-        assert_eq!(client.status("DELETE", &path(used), Value::Null).await, 409);
+    for one in [&shops, &bars, &other] {
+        assert_eq!(client.status("DELETE", &path(one), Value::Null).await, 405);
     }
-    client.ok("DELETE", &path(&other), Value::Null).await;
 
-    // Archived with what is below it: kept by the accounts, no longer given.
+    // Withdrawn with what is below it: kept by the accounts, no longer given.
     client
         .ok("POST", &format!("{}/archive", path(&shops)), Value::Null)
         .await;

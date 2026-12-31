@@ -63,7 +63,7 @@ const objects: Texts["objects"] = {
   itsFields: (count) => `Felder der Gruppe (${count})`,
   archivedFields: "Archivierte Felder",
   values: (count) => `Werte (${count})`,
-  archivedValues: "Archivierte Werte",
+  withdrawnValues: "Zurückgezogene Werte",
 
   key: "Schlüssel",
   history: "Verlauf",
@@ -98,10 +98,10 @@ const objects: Texts["objects"] = {
   one: "1",
   manyShort: "n",
   removal: "Wenn ein Wert entfernt wird",
-  whenUsed: "Verwendet",
-  isArchived: "Er wird archiviert",
-  whenUnused: "Nicht verwendet",
-  isDeleted: "Er wird gelöscht",
+  onLists: "In der Liste",
+  leftOut: "Er steht nicht mehr zur Auswahl",
+  onRecords: "In den Einträgen",
+  keptThere: "Er bleibt, mit „Zu ändern“",
   open: (name) => `${name} öffnen`,
 
   addField: "Feld hinzufügen",
@@ -119,13 +119,31 @@ const objects: Texts["objects"] = {
   addValueIn: (name) => `In ${name} hinzufügen`,
   newValue: "Neuer Wert",
   valueCreated: (name) => `„${name}“ wurde hinzugefügt. Der Wert kann jetzt in den Einträgen gewählt werden.`,
-  valueDeleted: (name) => `Der Wert „${name}“ wurde gelöscht.`,
-  deleteValue: "Wert löschen",
-  valueUnused: "Nichts verwendet ihn.",
-  valueArchived:
-    "Archivierter Wert: Er steht nicht mehr zur Auswahl, Einträge, die ihn haben, behalten ihn aber.",
-  branchArchived:
-    "Archivierter Wert: Er steht nicht mehr zur Auswahl, ebenso wenig, was er enthält. Einträge, die ihn haben, behalten ihn.",
+
+  withdraw: "Zurückziehen",
+  putBack: "Wieder aufnehmen",
+  putBackThis: (name) => `„${name}“ wieder aufnehmen`,
+  withdrawing: (name) => `„${name}“ zurückziehen?`,
+  offeredNoMore: "Er steht dann nicht mehr zur Auswahl.",
+  keptOn: (records, count) =>
+    count === 1
+      ? `${records} hat ihn und behält ihn: Der Eintrag zeigt dann, dass er zu ändern ist.`
+      : `${records} haben ihn und behalten ihn: Die Einträge zeigen dann, dass er zu ändern ist.`,
+  onNoRecord: "Kein Eintrag hat ihn.",
+  partsToo: (names) => `Was er enthält, steht dann auch nicht mehr zur Auswahl: ${names}.`,
+  others: (count) => plural(count, "weiterer Wert", "weitere Werte"),
+  partsKeptOn: (records) => `Betroffene Einträge, mit dem, was er enthält: ${records}.`,
+  partsBack: (name) => `Wird „${name}“ wieder aufgenommen, kommt auch zurück, was er enthält.`,
+  valueWithdrawn: (name) => `„${name}“ ist zurückgezogen.`,
+  valuePutBack: (name) => `„${name}“ steht in den Einträgen wieder zur Auswahl.`,
+  withdrawnValueOf: (list) => `${list} · zurückgezogener Wert`,
+  withdrawnOn: (day, person) =>
+    person ? `Am ${day} von ${person} zurückgezogen.` : `Am ${day} zurückgezogen.`,
+  inWithdrawn: (name) => `Er gehört zu „${name}“, und dieser Wert ist zurückgezogen.`,
+  comesBackWith: (name) => `Wird „${name}“ wieder aufgenommen, kommt er auch zurück.`,
+  comesBackAfter: (name) => `Nehmen Sie zuerst „${name}“ wieder auf.`,
+  stillHave: (records, count) => `${records} ${count === 1 ? "hat" : "haben"} ihn noch`,
+
   noValue: "Noch kein Wert.",
   renameHelp: "Der neue Name erscheint überall, wo dieser Wert verwendet wird.",
   moveHelp: "Was er enthält, zieht mit um.",

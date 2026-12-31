@@ -45,8 +45,8 @@ function ItsAccounts({ record, schemas, frozen }: Props) {
   );
 }
 
-const Properties = ({ record, schemas }: Props) => (
-  <RecordProperties kind={CONTACTS} record={record} schemas={schemas} />
+const Properties = ({ record, schemas, frozen }: Props) => (
+  <RecordProperties kind={CONTACTS} record={record} schemas={schemas} frozen={frozen} />
 );
 
 const Owner = ({ record }: Props) => (

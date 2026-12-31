@@ -163,11 +163,11 @@ async fn they_are_typed_with_the_module(pool: PgPool) {
         .iter()
         .find(|value| value["key"] == "month")
         .unwrap();
-    assert_eq!(month["used"], true);
-    let answer = recette
-        .send("DELETE", &format!("{values}/{}", id(month)), Value::Null)
-        .await;
-    assert_eq!(why(&answer), refusal(409, "-", "value_used"));
+    // The record that comes from it is not another one.
+    let uses = format!("{values}/uses");
+    let uses = recette.ok("GET", &uses, Value::Null).await;
+    let once = json!([{ "table": "m_sales.deal", "count": 1, "with_parts": 1 }]);
+    assert_eq!(uses, json!({ id(month): once }));
 
     // Changed in both places, until people change the record.
     let this = format!("{}/{}", path(), id(&made));

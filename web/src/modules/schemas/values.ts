@@ -7,7 +7,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
-import { pathName } from "./valueTree.ts";
+import { isKeyWithdrawn, pathName } from "./valueTree.ts";
 import { readNumber, typedNumber } from "./numbers.ts";
 
 /** What is being typed for a value: text, even for a number or a date. */
@@ -86,6 +86,28 @@ function listText(field: Field, value: string, schemas: ExtendedSchema[]): strin
   if (list && current) return pathName(list.values, current.id);
   const former = list?.former.find(({ key }) => key === value);
   return former ? named(former.labels) : value;
+}
+
+/**
+ * Names of the values that were withdrawn from their list since, wherever they are in this one.
+ * None in an archived field: nobody can choose another.
+ */
+export function withdrawnIn(
+  field: Field,
+  value: Draft | JsonValue | undefined,
+  schemas: ExtendedSchema[],
+): string[] {
+  if (value === undefined || value === null || value === "" || field.archived_at) return [];
+  if (Array.isArray(value)) return value.flatMap((item) => withdrawnIn(field, item, schemas));
+  if (field.type === "object" && typeof value === "object") {
+    return nestedFields(field, schemas).flatMap((nested) =>
+      withdrawnIn(nested, value[nested.key], schemas),
+    );
+  }
+  if (field.type !== "list") return [];
+  const list = listOf(field, schemas);
+  const key = String(value);
+  return list && isKeyWithdrawn(list.values, key) ? [listText(field, key, schemas)] : [];
 }
 
 /** The value typed, or nothing if it was left empty. */

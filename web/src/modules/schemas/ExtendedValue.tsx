@@ -1,8 +1,8 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
-import { FieldText } from "./FieldText.tsx";
 import type { ExtendedSchema } from "./schema.ts";
-import { isObject, nestedFields, type Values, valueText } from "./values.ts";
+import { isObject, nestedFields, type Values, valueText, withdrawnIn } from "./values.ts";
+import { MarkedText, ToChoose, WithMark } from "./Withdrawn.tsx";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 
@@ -10,10 +10,12 @@ interface Props {
   fields: Field[];
   values: Values;
   schemas: ExtendedSchema[];
+  /** Another value for a field whose own was withdrawn. Nothing for who cannot change it. */
+  onChoose?: ((field: Field) => void) | undefined;
 }
 
 /** The properties of a record. Archived ones only show if they have a value. */
-export function ExtendedValues({ fields, values, schemas }: Props) {
+export function ExtendedValues({ fields, values, schemas, onChoose }: Props) {
   return (
     <dl className="facts">
       {fields
@@ -23,6 +25,11 @@ export function ExtendedValues({ fields, values, schemas }: Props) {
             <dt>{named(field.labels)}</dt>
             <dd>
               <Value field={field} value={values[field.key]} schemas={schemas} />
+              <ToChoose
+                names={withdrawnIn(field, values[field.key], schemas)}
+                label={named(field.labels)}
+                onChoose={onChoose && (() => onChoose(field))}
+              />
             </dd>
           </div>
         ))}
@@ -43,7 +50,7 @@ function Value({
   if (field.type !== "object") {
     return (
       <span className="pre">
-        <FieldText {...{ field, value, schemas }} />
+        <MarkedText {...{ field, value, schemas }} />
       </span>
     );
   }
@@ -72,7 +79,13 @@ function Value({
                 const cell = row[column.key];
                 return (
                   <td key={column.id} className="pre">
-                    {cell === undefined ? "–" : valueText(column, cell, schemas)}
+                    {cell === undefined ? (
+                      "–"
+                    ) : (
+                      <WithMark field={column} value={cell} schemas={schemas}>
+                        {valueText(column, cell, schemas)}
+                      </WithMark>
+                    )}
                   </td>
                 );
               })}

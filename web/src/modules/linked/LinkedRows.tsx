@@ -10,7 +10,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { Button, Dialog, ErrorNote, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
-import { AddedInputs, AddedLines, isAboutAdded } from "../records/Added.tsx";
+import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
 import { rowText } from "../records/changes.ts";
 import { fieldsOf, type RecordKind } from "../records/kind.ts";
 import { useRecordLock } from "../records/lock.tsx";
@@ -19,7 +19,7 @@ import { RemoveRow, RowsCard } from "../records/Rows.tsx";
 import { ownObjectOf } from "../schemas/keys.ts";
 import { useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
-import { activeOnly, valuesOf } from "../schemas/values.ts";
+import { activeOnly, valuesOf, withdrawnIn } from "../schemas/values.ts";
 import { useTablesOf } from "./tables.ts";
 
 /** What its rows need to know of a type of record. */
@@ -93,10 +93,14 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
           ({ key, type }) => type !== "object" && (extended[key] ?? null) !== null,
         );
         const { [first?.key ?? ""]: _, ...rest } = extended;
-        // Unless it can be opened: the name opens the row.
-        const others = first?.type === "link" ? extended : rest;
+        // Unless it can be opened, as the name opens the row, or is to be changed.
+        const again =
+          first &&
+          (first.type === "link" || withdrawnIn(first, extended[first.key], known).length > 0);
+        const others = again ? extended : rest;
         return {
           name: rowText(first ? [first] : [], extended, known),
+          toChange: hasWithdrawn(table.table, extended, known),
           below: <AddedLines target={table.table} values={others} schemas={known} />,
         };
       }}

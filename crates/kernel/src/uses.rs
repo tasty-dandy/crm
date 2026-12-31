@@ -11,10 +11,9 @@ use crate::{Error, Reason, Result, TenantTx};
 /// A setting that others may rely on, under the names that never change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Setting<'a> {
-    /// Type of object: `list_value`, for instance. A property is a
-    /// `schema.field`.
+    /// Type of object: `guard`, for instance. A property is a `schema.field`.
     pub kind: &'a str,
-    /// What it is a part of: the table of a property, the list of a value.
+    /// What it is a part of: the table of a property, for instance.
     pub within: &'a str,
     pub key: &'a str,
 }

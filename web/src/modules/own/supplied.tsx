@@ -5,12 +5,12 @@ import { describeCommon } from "../records/changes.ts";
 import { History } from "../records/History.tsx";
 import { propertiesOf } from "../records/kind.ts";
 import { OwnerCard, useMemberNames } from "../records/owner.tsx";
-import { RecordProperties, type RecordProps } from "../records/RecordPage.tsx";
-import { drawn, ReadRecord } from "../records/supplied.tsx";
+import { RecordProperties } from "../records/RecordPage.tsx";
+import { drawn, type OwnProps, ReadRecord } from "../records/supplied.tsx";
 import type { OwnDetail, OwnKind } from "./kind.ts";
 import { useKinds } from "./queries.ts";
 
-type Props = RecordProps<OwnDetail> & { kind: OwnKind };
+type Props = OwnProps<OwnDetail> & { kind: OwnKind };
 
 const Owner = ({ kind, record }: Props) => (
   <OwnerCard label={kind.labels.assigned_user_id} id={record.assigned_user_id} />
@@ -52,12 +52,12 @@ export const ownWidgets = (props: Props) => drawn(OWN, props);
 export const supplied: Record<string, ComponentType<SuppliedProps>> = Object.fromEntries(
   Object.entries(OWN).map(([key, Widget]) => [
     key,
-    function Supplied({ object, id }: SuppliedProps) {
+    function Supplied({ object, id, frozen }: SuppliedProps) {
       const kind = useKinds().data?.find(({ name }) => name === object);
       if (!kind) return null;
       return (
         <ReadRecord<OwnDetail> kind={kind} id={id}>
-          {(props) => <Widget kind={kind} {...props} />}
+          {(props) => <Widget kind={kind} {...props} frozen={frozen} />}
         </ReadRecord>
       );
     },

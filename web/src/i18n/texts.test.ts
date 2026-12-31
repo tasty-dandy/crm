@@ -12,16 +12,16 @@ test("a refusal is told in the language of the screens", async () => {
   const refused = new ApiError(409, "conflict", "labels.fr", {
     reason: "value_exists",
     name: "Dépôt",
-    archived: true,
+    withdrawn: "019b0000-0000-7000-8000-000000000001",
   });
   expect(messageOf(refused)).toBe(
-    "« Dépôt » existe déjà dans cette liste. Cette valeur est archivée : restaurez-la.",
+    "« Dépôt » a été retirée de cette liste : remettez-la.",
   );
   expect(problemOf(refused, "labels.fr")).toBe(messageOf(refused));
   expect(problemOf(refused, "labels.en")).toBeNull();
   await load("en-GB");
   expect(messageOf(refused)).toBe(
-    "“Dépôt” already exists in this list. This value is archived: restore it.",
+    "“Dépôt” was withdrawn from this list: put it back.",
   );
   expect(messageOf(new Error("a bug"))).toBe("Something unexpected went wrong.");
 });

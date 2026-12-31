@@ -273,10 +273,10 @@ async fn what_a_preset_fills_is_archived_and_not_deleted(pool: PgPool) {
         schema.as_str().unwrap(),
         size.as_str().unwrap()
     );
+    let answer = admin.send("DELETE", &size, Value::Null).await;
+    assert_eq!(why(&answer), (409, "-", "setting_used"));
+    assert_eq!(answer.1["error"]["used_by"][0]["object"], "preset");
     for path in [&size, &trade] {
-        let answer = admin.send("DELETE", path, Value::Null).await;
-        assert_eq!(why(&answer), (409, "-", "setting_used"), "{path}");
-        assert_eq!(answer.1["error"]["used_by"][0]["object"], "preset");
         admin
             .ok("POST", &format!("{path}/archive"), Value::Null)
             .await;

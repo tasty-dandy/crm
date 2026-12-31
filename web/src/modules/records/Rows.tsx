@@ -10,6 +10,8 @@ export interface RowLook {
   above?: ReactNode;
   name: string;
   below?: ReactNode;
+  /** One of its values was withdrawn from its list since. */
+  toChange?: boolean;
 }
 
 interface Opened<Row> {
@@ -67,7 +69,7 @@ export function RowsCard<Row extends { id: string }>({
       ) : (
         <ul className="stack tight">
           {rows.map((row) => {
-            const { above, name, below } = look(row);
+            const { above, name, below, toChange } = look(row);
             return (
               <li key={row.id} className="row apart opens">
                 <span className="identity">
@@ -88,6 +90,15 @@ export function RowsCard<Row extends { id: string }>({
                 </span>
                 {!frozen && (
                   <span className="actions">
+                    {toChange && !locked && (
+                      <Button
+                        writes
+                        aria-label={t.records.chooseAnotherFor(name)}
+                        onClick={() => setOpen({ row })}
+                      >
+                        {t.records.chooseAnother}
+                      </Button>
+                    )}
                     <Button
                       aria-label={texts.removeThis(name)}
                       locked={locked}

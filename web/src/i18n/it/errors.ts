@@ -256,12 +256,10 @@ export const reasons: ReasonTexts = {
   list_used: "Un campo usa questo elenco: non si può eliminare.",
   duplicate_value: "Questo valore è già scelto.",
   unknown_value: "Questo valore non esiste.",
-  value_archived: "Questo valore è archiviato, o inserito in uno archiviato.",
+  value_archived: "Questo valore è stato ritirato dall'elenco, da solo o con quello che lo contiene.",
   value_key_format: "Chiave: minuscole senza accenti, cifre o trattini bassi.",
-  value_exists: ({ name, archived }) =>
-    `«${name}» esiste già in questo elenco.${archived ? " Questo valore è archiviato: lo ripristini." : ""}`,
-  value_used: "Alcune schede usano questo valore: lo archivi.",
-  value_not_empty: "Questo valore ne contiene altri: li sposti o li elimini prima.",
+  value_exists: ({ name, withdrawn }) =>
+    `«${name}» ${withdrawn ? "è stato ritirato da questo elenco: lo reinserisca." : "esiste già in questo elenco."}`,
   value_in_itself: "Un valore non può essere inserito in se stesso.",
   too_many_levels: ({ max }) => `La gerarchia ha al massimo ${max} livelli.`,
   last_value: "Deve restare almeno un valore.",
