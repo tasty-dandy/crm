@@ -29,6 +29,7 @@ import {
   modesOf,
   type Place,
   type Source,
+  SEND,
   sourcesOf,
 } from "./actions.ts";
 import { Cases, type Guards } from "./Cases.tsx";
@@ -99,10 +100,16 @@ export function ActionFields({
       fill.source === FOLLOWED
     );
   });
+  const sends = service === SEND;
+  const empty = () => {
+    if (sends) return t.buttons.leftEmpty;
+    return isOutside(service) ? texts.leftOut : texts.leftEmpty;
+  };
   const missing = shown.filter((field) => isMissing(field, action.values[field.key]));
   return (
     <section className="card stack" aria-labelledby={title}>
-      <h2 id={title}>{texts.fieldsTitle}</h2>
+      <h2 id={title}>{sends ? t.buttons.values : texts.fieldsTitle}</h2>
+      {sends && <p className="muted">{shown.length > 0 ? texts.sending.record : texts.sending.noFields}</p>}
       {missing.length > 0 && !readOnly && (
         <p className="error">{texts.missing(missing.map(({ labels }) => named(labels)))}</p>
       )}
@@ -120,7 +127,7 @@ export function ActionFields({
             insertables={insertables}
             guards={guards}
             readOnly={readOnly}
-            empty={isOutside(service) ? texts.leftOut : texts.leftEmpty}
+            empty={empty()}
             trying={example && { example, step, into: { service, context, field: field.key } }}
             onChange={(fill) => set(field.key, fill)}
             onLeave={(path, rank) => onLeave(path, field.key, rank)}

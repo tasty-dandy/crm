@@ -93,7 +93,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Between ${number(min)} and ${number(max)}.`,
   record_changed: "Someone else edited this record in the meantime.",
   list_changed: "The list changed in the meantime. Start again.",
-  chain_too_long: ({ max }) => `Too many reactions in a row: ${number(max)} at most.`,
+  chain_too_long: ({ max }) =>
+    `Too many reactions in a row: ${number(max)} at most. Check that no workflows keep starting one another.`,
   missing_permission: ({ permission }) =>
     // Those about the objects of a company have no name here.
     permission in permissions
@@ -545,8 +546,10 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Field “${field}”: ${why}`,
       nothingKept: "Nothing was saved.",
     }),
-  workflow_loop: ({ to }) =>
-    `The workflow keeps starting itself again: it was stopped before going back to the step “${named(to)}”. Add a condition to its start or to its actions.`,
+  workflow_loop: ({ to, with: others = [] }) =>
+    others.length > 0
+      ? `This workflow and ${enumeration(others.map((one) => `“${named(one)}”`))} keep starting one another: it was stopped before going back to the step “${named(to)}”. Add a condition to the start or to the actions of one of them.`
+      : `The workflow keeps starting itself again: it was stopped before going back to the step “${named(to)}”. Add a condition to its start or to its actions.`,
 
   preset_exists: ({ name }) => `The preset “${name}” already exists for this object.`,
   unknown_preset_object: "This object cannot have presets.",

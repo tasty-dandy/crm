@@ -229,3 +229,14 @@ it("calls an outside service on no record", () => {
   expect(called(sms, "account")).toEqual({ service: sms, context: {}, values: {} });
   expect([sms, CREATE, "crm:fill_field"].map(isOutside)).toEqual([true, false, false]);
 });
+
+it("sends an event from the record that follows the workflow", () => {
+  const target = "m_follow_up.event:installation_done";
+  const send = { ...create(0, "account"), ...called("crm:send_event", "account") };
+  expect(send.context).toEqual({ object: "account" });
+  expect(send.values).toEqual({ record: { mode: "link", source: "record" } });
+  expect(actionText(send, objects)).toBe("Déclencher « À choisir »");
+  const chosen = { ...send, context: { object: "account", event: target } };
+  const names = { [target]: { fr: "Installation terminée" } };
+  expect(actionText(chosen, objects, names)).toBe("Déclencher « Installation terminée »");
+});

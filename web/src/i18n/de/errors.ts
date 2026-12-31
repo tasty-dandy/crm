@@ -93,7 +93,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Zwischen ${number(min)} und ${number(max)}.`,
   record_changed: "Jemand anderes hat diesen Eintrag inzwischen geändert.",
   list_changed: "Die Liste hat sich inzwischen geändert. Beginnen Sie von vorn.",
-  chain_too_long: ({ max }) => `Zu viele Reaktionen hintereinander: höchstens ${number(max)}.`,
+  chain_too_long: ({ max }) =>
+    `Zu viele Reaktionen hintereinander: höchstens ${number(max)}. Prüfen Sie, ob Workflows sich gegenseitig immer wieder starten.`,
   missing_permission: ({ permission }) =>
     // Those about the objects of a company have no name here.
     permission in permissions
@@ -548,8 +549,10 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Feld „${field}“: ${why}`,
       nothingKept: "Es wurde nichts gespeichert.",
     }),
-  workflow_loop: ({ to }) =>
-    `Der Workflow startet sich endlos selbst: Er wurde angehalten, bevor er zum Schritt „${named(to)}“ zurückkehrt. Fügen Sie seinem Start oder seinen Aktionen eine Bedingung hinzu.`,
+  workflow_loop: ({ to, with: others = [] }) =>
+    others.length > 0
+      ? `Dieser Workflow und ${enumeration(others.map((one) => `„${named(one)}“`))} starten sich endlos gegenseitig: Er wurde angehalten, bevor er zum Schritt „${named(to)}“ zurückkehrt. Fügen Sie dem Start oder den Aktionen eines von ihnen eine Bedingung hinzu.`
+      : `Der Workflow startet sich endlos selbst: Er wurde angehalten, bevor er zum Schritt „${named(to)}“ zurückkehrt. Fügen Sie seinem Start oder seinen Aktionen eine Bedingung hinzu.`,
 
   preset_exists: ({ name }) => `Das Preset „${name}“ gibt es für dieses Objekt schon.`,
   unknown_preset_object: "Für dieses Objekt kann es keine Presets geben.",

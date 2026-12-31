@@ -188,12 +188,23 @@ export default {
     "crm:create_record": "Créer une fiche",
     "crm:fill_field": "Remplir un champ",
     "crm:assign_owner": "Désigner un responsable",
+    "crm:send_event": "Déclencher un évènement",
   } as Record<string, string>,
   recordNamed: (object: string, name: string) => `${object} « ${name} »`,
   does: {
     create: (what: string) => `Créer une fiche : ${what}`,
     fill: (field: string) => `Remplir « ${field} »`,
     assign: "Désigner un responsable",
+    send: (event: string) => `Déclencher « ${event} »`,
+  },
+  /** An action that sends an event of the company. */
+  sending: {
+    help: "Ceux de ce module et des modules dont il a besoin. Le choisir montre ses champs.",
+    title: "Ce que l'action déclenche",
+    sends: (event: string) => `Elle déclenche l'évènement « ${event} » depuis la fiche suivie.`,
+    unheard: "Rien n'écoute cet évènement pour le moment. L'action réussit quand même : il se voit dans l'historique de la fiche.",
+    record: "La fiche suivie est toujours transmise.",
+    noFields: "La fiche suivie est toujours transmise. Cet évènement n'a pas d'autre champ.",
   },
   fieldsTitle: "Ce que l'action remplit",
   missing: (fields: string[]) => `À régler avant d'enregistrer : ${enumeration(fields)}.`,
@@ -364,6 +375,9 @@ export default {
     refused: (workflow: string) => `n'a pas redémarré le workflow « ${workflow} »`,
     already: (step: string) => `Il est déjà en cours, à l'étape « ${step} ».`,
     event: (event: string) => `Évènement : ${event}`,
+    /** Of this event. */
+    sentBy: (workflow: string, step: string) => `Déclenché par le workflow « ${workflow} », en passant à « ${step} »`,
+    sent: (event: string) => `A déclenché « ${event} »`,
     button: (button: string) => `Bouton « ${button} »`,
     forced: (workflow: string, from: string, to: string) => `a forcé « ${workflow} » : ${from} → ${to}`,
     reason: (reason: string) => `Raison : ${reason}`,

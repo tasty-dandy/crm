@@ -181,12 +181,23 @@ const workflows: Texts["workflows"] = {
     "crm:create_record": "Crear una ficha",
     "crm:fill_field": "Rellenar un campo",
     "crm:assign_owner": "Asignar un responsable",
+    "crm:send_event": "Activar un evento",
   },
   recordNamed: (object, name) => `${object} «${name}»`,
   does: {
     create: (what) => `Crear una ficha: ${what}`,
     fill: (field) => `Rellenar «${field}»`,
     assign: "Asignar un responsable",
+    send: (event) => `Activar «${event}»`,
+  },
+  /** An action that sends an event of the company. */
+  sending: {
+    help: "Los de este módulo y de los módulos que necesita. Al elegirlo se muestran sus campos.",
+    title: "Lo que activa la acción",
+    sends: (event) => `Activa el evento «${event}» desde la ficha seguida.`,
+    unheard: "Nada escucha este evento por ahora. La acción se realiza igualmente: se ve en el historial de la ficha.",
+    record: "La ficha seguida siempre se transmite.",
+    noFields: "La ficha seguida siempre se transmite. Este evento no tiene otro campo.",
   },
   fieldsTitle: "Lo que rellena la acción",
   missing: (fields) => `Por ajustar antes de guardar: ${enumeration(fields)}.`,
@@ -350,6 +361,9 @@ const workflows: Texts["workflows"] = {
     refused: (workflow) => `no ha vuelto a iniciar el workflow «${workflow}»`,
     already: (step) => `Ya está en curso, en la etapa «${step}».`,
     event: (event) => `Evento: ${event}`,
+    /** Of this event. */
+    sentBy: (workflow, step) => `Activado por el workflow «${workflow}», al pasar a «${step}»`,
+    sent: (event) => `Ha activado «${event}»`,
     button: (button) => `Botón «${button}»`,
     forced: (workflow, from, to) => `ha forzado «${workflow}»: ${from} → ${to}`,
     reason: (reason) => `Motivo: ${reason}`,
