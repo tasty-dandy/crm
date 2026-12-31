@@ -36,7 +36,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{ListInput, ListUpdate, is_key};
-use crate::{Reason, WRITE, objects, store};
+use crate::{Reason, WRITE, objects, reference, store};
 
 /// Full name of the table of the values.
 pub const VALUES: &str = "schemas.list_values";
@@ -543,7 +543,11 @@ async fn used(tx: &mut TenantTx, list: &str) -> Result<HashMap<String, i64>> {
     )))
     .fetch_all(tx.conn())
     .await?;
-    Ok(counts.into_iter().collect())
+    let mut used: HashMap<_, _> = counts.into_iter().collect();
+    for (key, count) in reference::uses_of_list(tx, list).await? {
+        *used.entry(key).or_default() += count;
+    }
+    Ok(used)
 }
 
 async fn details(tx: &mut TenantTx, list: &str) -> Result<Vec<ListValueDetail>> {

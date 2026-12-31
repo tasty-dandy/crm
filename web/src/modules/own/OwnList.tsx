@@ -10,11 +10,12 @@ import { Owner, OwnerFilter } from "../records/owner.tsx";
 import { RecordList } from "../records/RecordList.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { activeOnly, valueText } from "../schemas/values.ts";
+import { Origin } from "./Delivered.tsx";
 import type { OwnKind } from "./kind.ts";
 
 /** With all the fields: nobody chooses the columns yet. */
 export function OwnList({ kind }: { kind: OwnKind }) {
-  const { path } = useTenant();
+  const { tenant, production, path } = useTenant();
   const schemas = useSchemas();
   const { labels } = kind;
   if (!schemas.data) {
@@ -30,6 +31,17 @@ export function OwnList({ kind }: { kind: OwnKind }) {
     <RecordList<ExtendedOwnRecord>
       kind={kind}
       wide
+      notice={
+        production && (
+          <p className="banner warm">
+            <span>
+              <strong>{t.modules.testEnvironment(tenant.name)}</strong>
+              {t.common.colon}
+              {t.reference.stays}
+            </span>
+          </p>
+        )
+      }
       filters={{ responsable: "assigned_user_id" }}
       controls={({ value, set }) => (
         <OwnerFilter
@@ -49,6 +61,8 @@ export function OwnList({ kind }: { kind: OwnKind }) {
       columns={[
         labels.name,
         ...added.map((field) => named(field.labels)),
+        // What goes to production, and what does not.
+        ...(production ? [t.reference.origin] : []),
         labels.assigned_user_id,
         texts.createdAt,
         texts.updatedAt,
@@ -69,6 +83,11 @@ export function OwnList({ kind }: { kind: OwnKind }) {
               </td>
             );
           })}
+          {production && (
+            <td data-label={t.reference.origin}>
+              <Origin record={record} />
+            </td>
+          )}
           <td>
             <Owner id={record.assigned_user_id} />
           </td>

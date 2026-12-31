@@ -136,6 +136,7 @@ test("an object made in a module is used at once like an account", async ({ brow
   await expect(page.getByRole("columnheader")).toHaveText([
     "Nom",
     "Montant",
+    "Origine",
     "Responsable",
     "Créée le",
     "Modifiée le",

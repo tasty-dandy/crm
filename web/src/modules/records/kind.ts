@@ -39,6 +39,8 @@ export interface RecordKind<Key extends string> {
     table: string;
     /** Several of them. */
     title: string;
+    /** Key of its module. */
+    module: string;
   };
   readonly texts: {
     edit: string;

@@ -251,7 +251,7 @@ function Simple({ field, label, draft, onChange, path, help, schemas, error }: P
 }
 
 /** What the field asks of its values, before anything is refused. */
-function expected(field: Field, schemas: ExtendedSchema[]): string | null {
+export function expected(field: Field, schemas: ExtendedSchema[]): string | null {
   const norm = normOf(field, schemas);
   if (norm) return t.norms.exampleIs(norm.example);
   const { type, minimum, maximum } = field;

@@ -20,6 +20,7 @@ pub fn routes() -> Router<Db> {
         .route("/{module}/{object}/{id}", get(detail).put(update))
         .route("/{module}/{object}/{id}/archive", post(archive))
         .route("/{module}/{object}/{id}/restore", post(restore))
+        .route("/{module}/{object}/{id}/delivered", post(take_back))
         .route("/{module}/{object}/{id}/history", get(history))
 }
 
@@ -156,6 +157,26 @@ async fn update(
 ) -> Result<Json<Extended>> {
     let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Write).await?;
     let record = store::update(&mut tx, own, id, body.version, body.record).await?;
+    tx.commit().await?;
+    Ok(Json(record))
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "OwnRecordTakenBack")]
+struct TakenBack {
+    version: i32,
+}
+
+/// The record is again what its module says.
+async fn take_back(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((module, object, id)): Path<One>,
+    Json(body): Json<TakenBack>,
+) -> Result<Json<Extended>> {
+    let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Write).await?;
+    let record = store::take_back(&mut tx, own, id, body.version).await?;
     tx.commit().await?;
     Ok(Json(record))
 }

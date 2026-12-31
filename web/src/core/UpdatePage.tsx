@@ -22,6 +22,7 @@ import {
 } from "../ui/controls.tsx";
 import { SettingChanges } from "./Batch.tsx";
 import { WithOne } from "./EnvironmentPage.tsx";
+import { Deliveries } from "./Deliveries.tsx";
 import {
   environmentName,
   ENVIRONMENTS_PAGE,
@@ -116,6 +117,7 @@ function Update({ copy }: { copy: Environment }) {
               <p className="muted">{texts.keptVersion}</p>
             )}
           </section>
+          <Deliveries deliveries={preview.data.deliveries} copy={environmentName(copy)} />
           <section className="card stack">
             <h2>{texts.whatHappens}</h2>
             <ol className="steps">

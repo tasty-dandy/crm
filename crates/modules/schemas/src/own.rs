@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use crate::Table;
 use crate::model::is_key;
+use crate::reference::REFERENCE;
 
 /// Full name of the table.
 pub const OBJECTS: &str = "schemas.objects";
@@ -405,7 +406,9 @@ pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
 }
 
 /// The latest records of each object, without anything typed by hand: it could
-/// say something of a real person. Nobody is in charge there.
+/// say something of a real person. Nobody is in charge there. Those that came
+/// with a module are already in the copy, that gets them with its settings: they
+/// say nothing of anyone, and can be used to try the module.
 pub fn copied(settings: &SettingsState) -> Vec<CopiedTable> {
     let mut tables = Vec::new();
     for own in told(settings) {
@@ -413,7 +416,8 @@ pub fn copied(settings: &SettingsState) -> Vec<CopiedTable> {
         let name = table.name;
         let mut records = CopiedTable::new(name)
             .only(format!(
-                "{name}.id IN (SELECT r.id FROM {name} r ORDER BY r.created_at DESC, r.id LIMIT 1000)"
+                "{name}.id IN (SELECT r.id FROM {name} r ORDER BY r.created_at DESC, r.id LIMIT 1000)
+                 AND {name}.id NOT IN (SELECT (h.data ->> 'record_id')::uuid FROM {REFERENCE}_history h)"
             ))
             .mask(Mask::Text(NAME.key))
             .mask(Mask::Empty(IN_CHARGE.key.to_owned()));

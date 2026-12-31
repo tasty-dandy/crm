@@ -41,6 +41,8 @@ interface Props<Item> {
   sorts?: { value: string; label: string }[];
   /** There can be more columns than the page has room for. */
   wide?: boolean;
+  /** To know about all of them. */
+  notice?: ReactNode;
   texts: {
     search: string;
     create: string;
@@ -65,6 +67,7 @@ export function RecordList<Item extends { id: string }>({
   row,
   sorts = [],
   wide = false,
+  notice,
   texts,
 }: Props<Item>) {
   const { path } = useTenant();
@@ -120,7 +123,12 @@ export function RecordList<Item extends { id: string }>({
       )}
     </div>
   );
-  const note = locked && <RecordLockNote what={kind.texts.toEdit} />;
+  const note = (
+    <>
+      {notice}
+      {locked && <RecordLockNote what={kind.texts.toEdit} />}
+    </>
+  );
   const otherList = archived ? (
     <Link to={path(kind.path)}>{texts.seeAll}</Link>
   ) : (

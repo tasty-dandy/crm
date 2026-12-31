@@ -25,6 +25,8 @@ mod own;
 mod own_routes;
 mod reach;
 mod reason;
+mod reference;
+mod reference_routes;
 mod routes;
 mod rules;
 mod store;
@@ -36,8 +38,8 @@ use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::structure::Block;
 use crm_kernel::{
-    CopiedTable, Correction, Db, Migration, Module, OwnObject, Permission, Removal, Result,
-    SettingsState, SettingsTable, TenantTx,
+    CopiedTable, Correction, Db, Delivery, Migration, Module, OwnObject, Permission, Removal,
+    Result, SettingsState, SettingsTable, TenantTx,
 };
 
 pub use definition::Definition;
@@ -50,6 +52,7 @@ pub use own::{
 };
 pub use reach::{block_of, told as rows_told};
 pub use reason::{ModuleUse, Reason};
+pub use reference::{Reference, delivered, same_values};
 pub use store::{fields_by_target, off_rule};
 pub use table::{Inner, Table};
 pub use values::validate;
@@ -68,7 +71,7 @@ pub struct Schemas {
 
 /// What makes a module of the tenant is told apart: see `reach`. The
 /// norms are for all of them.
-const SETTINGS: [SettingsTable; 7] = [
+const SETTINGS: [SettingsTable; 8] = [
     SettingsTable::new(modules::MODULES)
         .in_modules(|settings| reach::told(settings, modules::MODULES, "key")),
     SettingsTable::new(own::OBJECTS)
@@ -81,6 +84,7 @@ const SETTINGS: [SettingsTable; 7] = [
     SettingsTable::new(norms::NORMS).only_rows("module IS NULL"),
     SettingsTable::new("schemas.fields").also_in_modules(reach::fields_in),
     SettingsTable::of_lists(VALUES).also_in_modules(reach::values_in),
+    SettingsTable::new(reference::REFERENCE).in_modules(reach::references_in),
 ];
 
 impl Module for Schemas {
@@ -134,6 +138,10 @@ impl Module for Schemas {
                 version: 11,
                 sql: include_str!("../migrations/0011_objects.sql"),
             },
+            Migration {
+                version: 12,
+                sql: include_str!("../migrations/0012_reference.sql"),
+            },
         ]
     }
 
@@ -181,9 +189,21 @@ impl Module for Schemas {
         tables
     }
 
-    /// Each property of a table is one of its columns, or a table of its own.
+    /// Each property of a table is one of its columns, or a table of its own. Once
+    /// they are there, the reference data can be.
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
-        structure::restructure(self.tables, before, after)
+        let mut all = structure::restructure(self.tables, before, after);
+        all.extend(reference::deliver_version(before, after));
+        all
+    }
+
+    fn deliveries<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, Result<Vec<Delivery>>> {
+        Box::pin(reference::deliveries(tx, before, after))
     }
 
     fn corrections(&self, before: &SettingsState, after: &SettingsState) -> Vec<Correction> {
