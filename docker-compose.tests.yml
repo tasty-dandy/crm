@@ -35,9 +35,8 @@ services:
         condition: service_healthy
     environment:
       CI: "true"
-      # Pour demander une correction. Facultatifs : sans eux, rien ne part.
-      CLAUDE_FIRE_URL: ${CLAUDE_FIRE_URL:-}
-      CLAUDE_FIRE_TOKEN: ${CLAUDE_FIRE_TOKEN:-}
+      # Pour demander une correction. Facultatif : sans lui, rien ne part.
+      ISSUE_TOKEN: ${ISSUE_TOKEN:-}
       # Des fichiers compilés bien plus petits.
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
