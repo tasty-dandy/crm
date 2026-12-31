@@ -4,8 +4,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use crm_guards::Catalogue;
 use crm_kernel::culture::Labels;
+use crm_kernel::events::BUSINESS;
 use crm_kernel::http::{Json, Path};
-use crm_kernel::{Context, Db, Permission, Result, TenantTx};
+use crm_kernel::{Context, Db, OWN_PREFIX, Permission, Result, TenantTx};
 use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -106,11 +107,16 @@ async fn delete(
 struct WorkflowEvent {
     /// E.g. `account.created`.
     name: String,
-    /// Its type of record, then what it is called.
-    of: &'static str,
+    /// Its type of record, then what it is called. One that the tenant made has its module
+    /// instead.
+    of: String,
     object: Labels,
     labels: Labels,
-    /// The types of record that it is about: those that can start or advance with it.
+    /// Key of the module that brings it, when the tenant made it: it can be sent from any
+    /// record, which then starts or advances.
+    module: Option<String>,
+    /// The types of record that it is about: those that can start or advance with it. None
+    /// for one that the tenant made.
     about: Vec<&'static str>,
 }
 
@@ -122,16 +128,29 @@ async fn all_events(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Workf
         let events = object.events.iter();
         events.map(|event| WorkflowEvent {
             name: event.name().to_owned(),
-            of: object.name,
+            of: object.name.to_owned(),
             object: object.names.into(),
             labels: event.names().into(),
+            module: None,
             about: [object.name]
                 .into_iter()
                 .chain(event.related().iter().copied())
                 .collect(),
         })
     });
-    Ok(Json(events.collect()))
+    let mut events: Vec<_> = events.collect();
+    let modules = crm_schemas::module_names(&mut tx).await?;
+    for event in crm_schemas::business_events(&mut tx).await? {
+        events.push(WorkflowEvent {
+            name: format!("{BUSINESS}.{}", event.key),
+            of: format!("{OWN_PREFIX}{}.{BUSINESS}", event.module),
+            object: modules.get(&event.module).cloned().unwrap_or_default(),
+            labels: event.labels,
+            module: Some(event.module),
+            about: Vec::new(),
+        });
+    }
+    Ok(Json(events))
 }
 
 /// The workflows whose records in progress look at this guard.

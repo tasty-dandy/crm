@@ -38,6 +38,18 @@ pub enum Reason {
     /// The component has no records in order, no steps, or opens nothing.
     UnsuitedSetting,
     StepsNeeded,
+    /// A button has to say what it sends.
+    ButtonNeeded,
+    /// The field of the event cannot have this.
+    ButtonValueUnsuited,
+    /// What the settings of the button give to this field cannot be sent from this record.
+    ButtonValueRefused {
+        name: Labels,
+    },
+    /// The button is not for this record now, and what it says of it.
+    ConditionUnmet {
+        otherwise: Option<Labels>,
+    },
     StepCount {
         min: usize,
         max: usize,

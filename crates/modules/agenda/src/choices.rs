@@ -4,19 +4,17 @@
 
 use std::collections::HashMap;
 
-use crm_guards::{Catalogue, Information, Kind, Via};
+use crm_filling::copies::{self, SourceView, links};
+use crm_guards::{Catalogue, Information, Kind};
 use crm_kernel::culture::Labels;
-use crm_kernel::records::{EXTENDED, RecordType, Way};
+use crm_kernel::records::RecordType;
 use crm_kernel::timezone::Located;
 use crm_kernel::{Result, TenantTx};
-use crm_schemas::{BASE, BusinessEvent, Field, FieldType};
+use crm_schemas::{BASE, BusinessEvent, Field};
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::rule::Place;
-
-/// The record itself, as a source.
-const RECORD: &str = "record";
 
 /// A type of record, for a rule of an event.
 #[derive(Serialize, TS)]
@@ -50,45 +48,10 @@ struct PlaceView {
     one: Labels,
 }
 
-#[derive(Serialize, TS)]
-#[ts(export, rename = "DateSource")]
-struct SourceView {
-    /// `record.extended.amount`, `record.parent.fields.name`.
-    key: String,
-    /// Where it is: the record, or the link that leads there.
-    from: Labels,
-    labels: Labels,
-    /// The fields of the event that can have it, by key.
-    suits: Vec<String>,
-}
-
 /// The dates of a type of record: one value each, and no longer offered once archived.
 pub fn dates<'a>(catalogue: &'a Catalogue, object: &str) -> impl Iterator<Item = &'a Information> {
     let all = catalogue.all_of(object).iter();
     all.filter(|one| one.kind == Kind::Date && !one.several() && !one.of_link)
-}
-
-/// What leads to a single other record, by the key of the link: its type, and the column.
-fn links<'a>(
-    catalogue: &'a Catalogue,
-    object: &str,
-) -> impl Iterator<
-    Item = (
-        &'static str,
-        &'a crm_guards::Link,
-        &'static str,
-        &'static str,
-    ),
-> {
-    let ways = catalogue.ways(object);
-    ways.filter_map(|link| match link.via {
-        Via::Records {
-            object,
-            way: Way::Column(column),
-            ..
-        } => Some((link.key, link, object, column)),
-        _ => None,
-    })
 }
 
 /// The column that leads from a record to the one of a place. `None` for the record
@@ -108,77 +71,6 @@ pub fn column_to(
             Ok(Some(column))
         }
     }
-}
-
-/// Where a source is, and its key there: `record.parent.extended.region` is `region` of
-/// the properties of what `parent` leads to.
-pub struct Source<'a> {
-    pub link: Option<&'a str>,
-    /// As an information has it: `extended.region`.
-    pub key: &'a str,
-}
-
-pub fn source(key: &str) -> Option<Source<'_>> {
-    let (rest, field) = key.rsplit_once('.')?;
-    let (place, group) = rest.rsplit_once('.')?;
-    let key = match group {
-        "fields" => field,
-        EXTENDED => &key[place.len() + 1..],
-        _ => return None,
-    };
-    let link = match place.strip_prefix(RECORD)? {
-        "" => None,
-        link => Some(link.strip_prefix('.')?),
-    };
-    Some(Source { link, key })
-}
-
-fn source_key(link: Option<&str>, key: &str) -> String {
-    let place = link.map_or(RECORD.to_owned(), |link| format!("{RECORD}.{link}"));
-    match key.starts_with(&format!("{EXTENDED}.")) {
-        true => format!("{place}.{key}"),
-        false => format!("{place}.fields.{key}"),
-    }
-}
-
-/// The type of the record that a source is in, and the column that leads there.
-pub fn place_of(
-    catalogue: &Catalogue,
-    object: &str,
-    source: &Source<'_>,
-) -> Option<(String, Option<&'static str>)> {
-    match source.link {
-        None => Some((object.to_owned(), None)),
-        Some(link) => {
-            let mut links = links(catalogue, object);
-            let (_, _, to, column) = links.find(|(key, ..)| *key == link)?;
-            Some((to.to_owned(), Some(column)))
-        }
-    }
-}
-
-/// Whether a field of the event can have what an information holds.
-fn suits(field: &Field, there: &Information) -> bool {
-    let kind = match field.field_type {
-        FieldType::Text => there.kind == Kind::Text,
-        FieldType::Number => there.kind == Kind::Number,
-        FieldType::Boolean => there.kind == Kind::Boolean,
-        FieldType::Date => there.kind == Kind::Date,
-        FieldType::List => {
-            matches!(there.kind, Kind::List | Kind::Tree) && field.list == there.list
-        }
-        FieldType::Link | FieldType::Object => false,
-    };
-    kind && field.multiple == there.several() && !there.of_link
-}
-
-/// Whether what the settings name can go in this field.
-pub fn is_suited(catalogue: &Catalogue, object: &str, source_key: &str, field: &Field) -> bool {
-    let found = source(source_key).and_then(|source| {
-        let (object, _) = place_of(catalogue, object, &source)?;
-        crm_guards::find(catalogue.all_of(&object), source.key).ok()
-    });
-    found.is_some_and(|there| suits(field, there))
 }
 
 /// Whether the module of an event can use the records of this type.
@@ -243,26 +135,6 @@ fn view(
             link_labels: Some(link.labels.clone()),
             one: link.one.clone(),
         });
-    let mut sources = Vec::new();
-    let mut add = |link: Option<&str>, from: &Labels, of: &str| {
-        let known = catalogue.all_of(of).iter().filter(|there| !there.archived);
-        for there in known {
-            let fields = fields.iter().filter(|field| suits(field, there));
-            let suits: Vec<_> = fields.map(|field| field.key.clone()).collect();
-            if !suits.is_empty() {
-                sources.push(SourceView {
-                    key: source_key(link, &there.key),
-                    from: from.clone(),
-                    labels: there.labels.clone(),
-                    suits,
-                });
-            }
-        }
-    };
-    add(None, &one, object);
-    for (key, link, to, _) in &links {
-        add(Some(key), &link.labels, to);
-    }
     Object {
         object,
         dates: dates(catalogue, object)
@@ -273,39 +145,7 @@ fn view(
             })
             .collect(),
         places: own.into_iter().chain(linked).collect(),
-        sources,
+        sources: copies::all(catalogue, record, fields),
         one,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_source_says_where_it_is() {
-        for (key, link, field) in [
-            ("record.fields.name", None, "name"),
-            ("record.extended.amount", None, "extended.amount"),
-            ("record.parent.fields.name", Some("parent"), "name"),
-            (
-                "record.extended.customer.extended.region",
-                Some("extended.customer"),
-                "extended.region",
-            ),
-        ] {
-            let found = source(key).unwrap();
-            assert_eq!((found.link, found.key), (link, field), "{key}");
-            assert_eq!(source_key(link, field), key);
-        }
-        for wrong in [
-            "",
-            "record",
-            "record.name",
-            "made.x.fields.name",
-            "records.fields.x",
-        ] {
-            assert!(source(wrong).is_none(), "{wrong}");
-        }
     }
 }

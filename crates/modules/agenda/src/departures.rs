@@ -11,18 +11,19 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
+use crm_filling::copies;
 use crm_guards::{Catalogue, Subject};
 use crm_kernel::culture::Names;
 use crm_kernel::events::{self, BoxFuture, Due, Listener, Occurrence, Planned};
 use crm_kernel::timezone::{self, Located};
-use crm_kernel::{Error, Result, TenantTx};
+use crm_kernel::{Result, TenantTx};
 use crm_presets::Fill;
 use crm_schemas::Sending;
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
-use crate::choices::{self, source};
+use crate::choices;
 use crate::rule::{Found, Known, Leaving, Outcome, Rule, State, outcome};
 use crate::store::COLUMNS;
 
@@ -307,7 +308,6 @@ async fn values(
     rule: &Rule,
     id: Uuid,
 ) -> Result<Map<String, Value>> {
-    let ctx = tx.context().clone();
     let mut values = Map::new();
     for (field, fill) in &rule.values {
         let key = match fill {
@@ -315,33 +315,11 @@ async fn values(
                 values.insert(field.clone(), value.clone());
                 continue;
             }
-            Fill::Copy { source: key } => key,
+            Fill::Copy { source } => source,
             _ => continue,
         };
-        let Some(source) = source(key) else { continue };
-        let Some((object, column)) = choices::place_of(catalogue, &rule.object, &source) else {
-            continue;
-        };
-        let there = match column {
-            None => Some(id),
-            Some(column) => {
-                let record = catalogue.record(&rule.object).map_err(Error::conflict)?;
-                let sql = format!(
-                    "SELECT \"{column}\" FROM {} WHERE id = $1",
-                    record.object.table
-                );
-                sqlx::query_scalar(AssertSqlSafe(sql))
-                    .bind(id)
-                    .fetch_one(tx.conn())
-                    .await?
-            }
-        };
-        let (Some(there), Ok(record)) = (there, catalogue.record(&object)) else {
-            continue;
-        };
-        let row = crm_presets::row(tx, &ctx, record, there).await?;
-        if let Some(value) = row.as_ref().and_then(|row| row.value(source.key)) {
-            values.insert(field.clone(), value.clone());
+        if let Some(value) = copies::value(tx, catalogue, &rule.object, id, key).await? {
+            values.insert(field.clone(), value);
         }
     }
     Ok(values)

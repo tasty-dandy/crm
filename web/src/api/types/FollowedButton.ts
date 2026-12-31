@@ -7,6 +7,10 @@ export type FollowedButton = {
  */
 transition: number, labels: Labels, confirm: boolean, 
 /**
+ * What it asks then, about this record.
+ */
+question: string | null, 
+/**
  * Whether it does something now.
  */
 met: boolean, otherwise: Labels | null, };

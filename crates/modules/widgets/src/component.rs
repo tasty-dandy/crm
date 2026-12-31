@@ -48,6 +48,8 @@ pub enum Reading {
     Groups,
     /// Where a single record is among steps. Processes will come here too.
     Steps,
+    /// Nothing to show of the record: a click sends an event from it.
+    Button,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, TS)]
@@ -328,6 +330,15 @@ pub static STANDARD: LazyLock<Vec<Component>> = LazyLock::new(|| {
             key: "rail".into(),
             names: Names::new("Étapes", "Steps", "Pasos", "Schritte", "Passaggi").into(),
             reading: Reading::Steps,
+            places: vec![],
+            opens: false,
+            sorted: None,
+            form: None,
+        },
+        Component {
+            key: "button".into(),
+            names: Names::new("Bouton", "Button", "Botón", "Schaltfläche", "Pulsante").into(),
+            reading: Reading::Button,
             places: vec![],
             opens: false,
             sorted: None,

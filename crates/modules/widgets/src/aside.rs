@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::check::{self, Element};
 use crate::component::Component;
 use crate::model::{Arrangement, Aside, Item, Kept, Section, Spot, Width};
-use crate::{LAYOUTS, PAGES, WIDGETS, layout, model, pages, store};
+use crate::{LAYOUTS, PAGES, WIDGETS, layout, model, pages, reach, store};
 
 /// Starts the key of the widget that the program supplies for a linked table.
 const LINKED: &str = "linked.";
@@ -48,10 +48,12 @@ impl<'a> Gone<'a> {
         gone
     }
 
-    /// Whether the widget with this row goes with it: by its records, or its form.
+    /// Whether the widget with this row goes with it: by its records, its form,
+    /// or the event that it sends.
     pub fn is_widget(&self, widget: &Value) -> bool {
-        let mut names = ["object", "component"].into_iter();
-        names.any(|name| widget[name].as_str().is_some_and(|n| self.whole.has(n)))
+        let names = [widget["object"].as_str(), widget["component"].as_str()];
+        let mut names = names.into_iter().chain([reach::event_of(widget)]).flatten();
+        names.any(|name| self.whole.has(name))
     }
 
     fn has(&self, item: &Item) -> bool {
