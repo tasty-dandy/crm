@@ -14,12 +14,15 @@ import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { type Linked, pageAt } from "./address.ts";
 import { COMPONENTS } from "./components.tsx";
 import { FormDrawing } from "./forms/FormDrawing.tsx";
+import { ListOnPage } from "./ListOnPage.tsx";
 import { PageLinkText } from "./PageLinkText.tsx";
 import { type Shown, useScreenPage, useWidgetData } from "./queries.ts";
 import { openTab, TAB, withTab } from "./tabs.ts";
 import "./widgets.css";
 
 interface Props extends Shown {
+  /** Name of a page that the tenant made. */
+  name?: string;
   /** The record is shown as it was at some time. */
   past?: boolean;
   /** What the modules supply for this screen, by key. */
@@ -30,6 +33,7 @@ interface Props extends Shown {
 
 /** What each part of a screen needs to know of the whole. */
 interface Whole extends Shown {
+  name: string;
   supplied: Props["supplied"];
   asked: string[];
   /** Address of the screen with one more tab open. */
@@ -38,7 +42,7 @@ interface Whole extends Shown {
 }
 
 /** A screen as the tenant arranged it. */
-export function Screen({ screen, record, past = false, supplied, empty }: Props) {
+export function Screen({ screen, record, name = "", past = false, supplied, empty }: Props) {
   const page = useScreenPage({ screen, record }, past);
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -61,7 +65,10 @@ export function Screen({ screen, record, past = false, supplied, empty }: Props)
   // Whoever comes from elsewhere on the screen gets to the tab.
   const open = (tab: string) => void navigate(opened(tab), { state: { [TAB]: tab } });
   return (
-    <Sections sections={sections} whole={{ screen, record, supplied, asked, opened, open }} />
+    <Sections
+      sections={sections}
+      whole={{ screen, record, name, supplied, asked, opened, open }}
+    />
   );
 }
 
@@ -100,6 +107,14 @@ function Item({ item, whole }: { item: ItemView; whole: Whole }) {
     return (
       <div className="size-small">
         <ToPage link={item} />
+      </div>
+    );
+  }
+  // As wide as it can be.
+  if (item.type === "list") {
+    return (
+      <div>
+        <ListOnPage list={item} page={whole.name} />
       </div>
     );
   }

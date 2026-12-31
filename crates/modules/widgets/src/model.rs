@@ -211,6 +211,19 @@ pub enum Item {
         size: Size,
     },
     Link(PageLink),
+    List(RecordList),
+}
+
+/// All the records of a type, to search, to sort and to create. Only on a page: it
+/// starts from no record.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RecordList {
+    /// Among everything on the screen.
+    pub key: String,
+    /// Type of the records, that a tenant made.
+    pub object: String,
 }
 
 /// It opens another page, that the tenant made.
@@ -404,6 +417,7 @@ impl Item {
             Self::Widget(placed) => &placed.key,
             Self::Supplied { key, .. } => key,
             Self::Link(link) => &link.key,
+            Self::List(list) => &list.key,
         }
     }
 }

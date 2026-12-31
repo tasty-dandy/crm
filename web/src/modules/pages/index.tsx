@@ -1,6 +1,5 @@
 import { type ComponentType, lazy, Suspense, useMemo } from "react";
 import type { OwnPage } from "../../api/types/OwnPage.ts";
-import type { OwnPageKind } from "../../api/types/OwnPageKind.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named, ownName } from "../../i18n/names.ts";
@@ -19,6 +18,7 @@ const failed = (error: unknown) => ({
 });
 const Compose = lazy(() => load().then((page) => ({ default: page.ComposePage }), failed));
 const New = lazy(() => load().then((page) => ({ default: page.NewPage }), failed));
+const NewTitle = lazy(() => load().then((page) => ({ default: page.NewTitle }), failed));
 
 const shown = (Page: ComponentType) => (
   <Suspense fallback={<Loading />}>
@@ -75,7 +75,8 @@ export const pages: ScreenModule = {
       page: {
         ...look(data),
         value: (field, value) => {
-          if (field === "kind") return t.pages.kinds[value as OwnPageKind];
+          // A page could be a list, before a list was placed on it.
+          if (field === "kind") return t.pages.kinds[value as keyof typeof t.pages.kinds];
           return ["object", "under", "follows"].includes(field) ? nameOf(value) : undefined;
         },
       },
@@ -85,6 +86,7 @@ export const pages: ScreenModule = {
     { path: "pages/:module/:page", element: <SeenPage /> },
     // Under « Modules ».
     { path: "objets/nos-modules/:module/nouvelle-page", element: shown(New) },
+    { path: "objets/nos-modules/:module/nouveau-titre", element: shown(NewTitle) },
     { path: "objets/nos-modules/:module/pages/:page", element: shown(Compose) },
   ],
 };

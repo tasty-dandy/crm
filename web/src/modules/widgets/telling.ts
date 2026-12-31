@@ -216,6 +216,10 @@ export function tellLayout(
             const name = page ? named(page.names) : item.page;
             return one(t.pages.linkedTo(name), [item.labels && named(item.labels)], []);
           }
+          if (item.type === "list") {
+            const listed = names.objects.find(({ object }) => object === item.object);
+            return one(t.pages.listOf(listed ? named(listed.names) : item.object), [], []);
+          }
           const size = t.arrange.sizes[item.size];
           if (item.type === "supplied") return one(suppliedName(item.key), [size], []);
           const hidden = item.hide_when_empty
