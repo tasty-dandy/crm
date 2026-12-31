@@ -20,6 +20,8 @@ export interface DiagramTable {
   tone: Tone;
   /** Drawn with a dotted border: it is only shown. */
   dotted?: boolean;
+  /** Only there for a while: goes below the others, that stay where they are. */
+  passing?: boolean;
   /** For those who do not see its colour, e.g. "Liste de valeurs : Types d'adresse". */
   label: string;
   /** Tables of a same column are one above the other, in the order given. */
@@ -65,11 +67,19 @@ export interface DiagramTexts {
   tidy: string;
 }
 
+/** A table is to be pointed at: until then, nothing else is chosen. */
+export interface Picking {
+  /** Keys of those that can be. */
+  tables: string[];
+  onPick: (table: string) => void;
+}
+
 export interface DiagramProps {
   tables: DiagramTable[];
   links: DiagramLink[];
   selected: Selection | null;
   onSelect: (selection: Selection) => void;
+  picking?: Picking | undefined;
   /** Where tables were moved to, by key. The others have the place that the diagram gives them. */
   places?: Places;
   /** Where some tables were just moved to. Only this diagram knows it until `places` has it. */

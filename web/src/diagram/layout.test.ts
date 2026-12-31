@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { anchored, framed, GRID, heightOf, positionsOf, sidesOf, WIDTH } from "./layout.ts";
+import { anchored, framed, GRID, heightOf, positionsOf, sidesOf, startOf, WIDTH } from "./layout.ts";
 import type { DiagramLink, DiagramTable } from "./types.ts";
 
 const table = (key: string, column: "left" | "right", fields = 2): DiagramTable => ({
@@ -76,4 +76,17 @@ test("links take the shortest way round the tables", () => {
   // One over the other.
   boxes.set("contacts", { ...boxes.get("accounts")! });
   expect(sidesOf(link("contacts", "accounts"), boxes)).toEqual(["right", "right"]);
+});
+
+test("a table that is only passing goes below the others, that do not move", () => {
+  const places = { accounts: { x: 400, y: 101 }, addresses: { x: -160, y: 300 } };
+  const passing = ["deals", "quotes"].map((key) => ({ ...table(key, "left"), passing: true }));
+  const start = startOf([...TABLES, ...passing], places);
+  expect(start.get("accounts")).toEqual({ x: 400, y: 100 });
+  const without = startOf(TABLES, places);
+  for (const { key } of TABLES) expect(start.get(key)).toEqual(without.get(key));
+  const bottom = Math.max(...TABLES.map((one) => start.get(one.key)!.y + heightOf(one)));
+  expect(start.get("deals")!.x).toBe(-160);
+  expect(start.get("deals")!.y).toBeGreaterThan(bottom);
+  expect(start.get("quotes")!.x).toBeGreaterThan(start.get("deals")!.x + WIDTH);
 });

@@ -40,6 +40,27 @@ export function positionsOf(tables: DiagramTable[]): Map<string, Point> {
   );
 }
 
+/** The same with those that were moved. What is only passing goes below all the others. */
+export function startOf(tables: DiagramTable[], places: Record<string, Point> = {}): Map<string, Point> {
+  const staying = tables.filter(({ passing }) => !passing);
+  const start = new Map(
+    // Those kept before there were anchors go to the nearest one.
+    [...positionsOf(staying)].map(([key, position]) => [
+      key,
+      places[key] ? anchored(places[key]) : position,
+    ]),
+  );
+  const bottoms = staying.map((table) => start.get(table.key)!.y + heightOf(table));
+  const left = Math.min(...[...start.values()].map(({ x }) => x));
+  const below = anchored({ x: left, y: Math.max(...bottoms) + BETWEEN_TABLES });
+  tables
+    .filter(({ passing }) => passing)
+    .forEach(({ key }, index) => {
+      start.set(key, { x: below.x + index * (Math.ceil(WIDTH / GRID) + 2) * GRID, y: below.y });
+    });
+  return start;
+}
+
 /** Below, nothing can be read: the rest is reached by moving the diagram. */
 const SMALLEST = 0.75;
 
