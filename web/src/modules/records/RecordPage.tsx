@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/error.ts";
+import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { useTenant } from "../../core/tenant.ts";
 import {
@@ -15,12 +16,16 @@ import { moment } from "../../ui/format.ts";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
 import { type Color, IconTile } from "../../ui/tiles.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
+import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
+import { InThePast } from "../schemas/Withdrawn.tsx";
+import { ChooseAnother } from "./ChooseAnother.tsx";
 import { type AnyRecord, archiveOf, propertiesOf, type RecordKind, titleOf } from "./kind.ts";
 import { RecordLockNote, usePause, useRecordLock } from "./lock.tsx";
 import { useArchive, useRecord } from "./queries.ts";
 import { Refusal } from "./Refusal.tsx";
 import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 
 export interface RecordProps<Detail> {
   record: Detail;
@@ -50,7 +55,9 @@ export function RecordPage<Detail extends AnyRecord>({
     <div className="stack">
       <BackLink to={path(kind.path)}>{titleOf(kind)}</BackLink>
       {record.data && schemas.data ? (
-        children({ record: record.data, at, schemas: schemas.data })
+        <InThePast value={at !== null}>
+          {children({ record: record.data, at, schemas: schemas.data })}
+        </InThePast>
       ) : unknown ? (
         <div className="card centered">
           <h2>{kind.texts.unknown}</h2>
@@ -179,23 +186,54 @@ export function RecordProperties({
   kind,
   record,
   schemas,
+  frozen,
 }: {
   kind: RecordKind<string>;
   record: AnyRecord;
   schemas: ExtendedSchema[];
+  /** Past or archived: nothing can be changed. */
+  frozen: boolean;
 }) {
   const { tenant, path } = useTenant();
+  const locked = useRecordLock(kind);
   const fields = propertiesOf(kind, schemas);
+  /** Another value is being chosen there. */
+  const [choosing, setChoosing] = useState<Field | null>(null);
   return (
     <section className="card stack">
       <h2>{t.records.propertiesOf(tenant.name)}</h2>
       {fields.some((field) => !field.archived_at) ? (
-        <ExtendedValues fields={fields} values={record.extended} schemas={schemas} />
+        <ExtendedValues
+          fields={fields}
+          values={record.extended}
+          schemas={schemas}
+          onChoose={frozen || locked ? undefined : setChoosing}
+        />
       ) : (
         <p className="muted">
           {t.records.noProperties}{" "}
           <Link to={path(`objets/${kind.one}`)}>{t.records.seeProperties}</Link>
         </p>
+      )}
+      {choosing && (
+        <ChooseAnother
+          kind={kind}
+          record={record}
+          schemas={schemas}
+          label={named(choosing.labels)}
+          onClose={() => setChoosing(null)}
+        >
+          {({ draft, setExtended, error }) => (
+            <ExtendedInput
+              fields={[choosing]}
+              drafts={draft.extended}
+              onChange={setExtended}
+              schemas={schemas}
+              error={error}
+              path="extended"
+            />
+          )}
+        </ChooseAnother>
       )}
     </section>
   );

@@ -260,12 +260,12 @@ export const reasons: ReasonTexts = {
   list_used: "Ein Feld verwendet diese Liste: Sie kann nicht gelöscht werden.",
   duplicate_value: "Dieser Wert ist bereits ausgewählt.",
   unknown_value: "Diesen Wert gibt es nicht.",
-  value_archived: "Dieser Wert ist archiviert oder gehört zu einem archivierten.",
+  value_archived: "Dieser Wert wurde aus der Liste zurückgezogen, allein oder mit dem Wert, zu dem er gehört.",
   value_key_format: "Schlüssel: Kleinbuchstaben ohne Umlaute, Ziffern oder Unterstriche.",
-  value_exists: ({ name, archived }) =>
-    `„${name}“ gibt es in dieser Liste bereits.${archived ? " Dieser Wert ist archiviert: Stellen Sie ihn wieder her." : ""}`,
-  value_used: "Einträge verwenden diesen Wert: Archivieren Sie ihn.",
-  value_not_empty: "Dieser Wert enthält weitere: Verschieben oder löschen Sie diese zuerst.",
+  value_exists: ({ name, withdrawn }) =>
+    withdrawn
+      ? `„${name}“ wurde aus dieser Liste zurückgezogen: Nehmen Sie den Wert wieder auf.`
+      : `„${name}“ gibt es in dieser Liste bereits.`,
   value_in_itself: "Ein Wert kann nicht zu sich selbst gehören.",
   too_many_levels: ({ max }) => `Die Hierarchie hat höchstens ${max} Ebenen.`,
   last_value: "Mindestens ein Wert muss bleiben.",

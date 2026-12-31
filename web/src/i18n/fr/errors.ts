@@ -262,12 +262,10 @@ export const reasons: ReasonTexts = {
   list_used: "Un champ utilise cette liste : elle ne peut pas être supprimée.",
   duplicate_value: "Cette valeur est déjà choisie.",
   unknown_value: "Cette valeur n'existe pas.",
-  value_archived: "Cette valeur est archivée, ou placée dans une valeur archivée.",
+  value_archived: "Cette valeur a été retirée de la liste, seule ou avec celle qui la contient.",
   value_key_format: "Clé : des minuscules sans accent, des chiffres ou des tirets bas.",
-  value_exists: ({ name, archived }) =>
-    `« ${name} » existe déjà dans cette liste.${archived ? " Cette valeur est archivée : restaurez-la." : ""}`,
-  value_used: "Des fiches utilisent cette valeur : archivez-la.",
-  value_not_empty: "Cette valeur en contient d'autres : déplacez-les ou supprimez-les d'abord.",
+  value_exists: ({ name, withdrawn }) =>
+    `« ${name} » ${withdrawn ? "a été retirée de cette liste : remettez-la." : "existe déjà dans cette liste."}`,
   value_in_itself: "Une valeur ne peut pas être placée dans elle-même.",
   too_many_levels: ({ max }) => `La hiérarchie a ${max} niveaux au plus.`,
   last_value: "Il faut garder au moins une valeur.",

@@ -19,6 +19,7 @@ import {
 import { IconTile } from "../../ui/tiles.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
+import { withdrawnIn } from "../schemas/values.ts";
 import { authorOf, differences, same } from "./changes.ts";
 import { draftOf, inputOf, isTouched, merge, type RecordDraft } from "./form.ts";
 import { type AnyRecord, apiOf, labelOf, propertiesOf, type RecordKind, type Words } from "./kind.ts";
@@ -27,6 +28,7 @@ import { useRecord, useSave } from "./queries.ts";
 import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
+import { named } from "../../i18n/names.ts";
 import { list } from "../../ui/format.ts";
 
 /** What the own fields of a record are drawn with. */
@@ -44,6 +46,8 @@ interface Props<Key extends string, Detail> {
   kind: RecordKind<Key>;
   nameOf: (record: Detail) => string;
   own?: Words<Key>["own"];
+  /** Names of its own fields whose value was withdrawn from its list since. */
+  toChange?: (draft: RecordDraft<Key>) => string[];
   children: (tools: FormTools<Key, Detail>) => ReactNode;
 }
 
@@ -94,6 +98,7 @@ interface Conflict<Detail> {
 function Form<Key extends string, Detail extends AnyRecord>({
   kind,
   own,
+  toChange,
   children,
   initial,
   schemas,
@@ -136,6 +141,13 @@ function Form<Key extends string, Detail extends AnyRecord>({
   const locked = useRecordLock(kind);
   const busy = save.isPending || compare.isPending;
   const clash = isRefused(save.error, "record_changed");
+
+  const left = [
+    ...(toChange?.(draft) ?? []),
+    ...fields
+      .filter((field) => withdrawnIn(field, draft.extended[field.key], schemas).length > 0)
+      .map(({ labels }) => named(labels)),
+  ];
 
   const set = (key: Key, value: string) => setDraft({ ...draft, [key]: value });
   const problem = (key: Key) => problemOf(save.error, key);
@@ -207,6 +219,11 @@ function Form<Key extends string, Detail extends AnyRecord>({
       {!clash && <Refusal kind={kind} error={save.error} fields={fields} record={draft} />}
       <ErrorNote error={compare.error} />
       {conflict && <p>{t.records.mergeFirst}</p>}
+      {left.length > 0 && !locked && (
+        <p className="banner plain">
+          {t.records.mayStillSave(list(left.map(t.records.quoted)), left.length)}
+        </p>
+      )}
       <div className="row">
         <Button type="submit" primary locked={locked} idle={conflict !== null} busy={busy}>
           {t.records.saveRecord}

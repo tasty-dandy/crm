@@ -108,8 +108,8 @@ export function LinkGrid({ link }: { link: StructureLink }) {
   }
   if (isList) {
     properties.push(
-      { ...readOnly, key: "used", label: t.objects.whenUsed, group: "removal" },
-      { ...readOnly, key: "unused", label: t.objects.whenUnused, group: "removal" },
+      { ...readOnly, key: "list", label: t.objects.onLists, group: "removal" },
+      { ...readOnly, key: "records", label: t.objects.onRecords, group: "removal" },
     );
   }
   return (
@@ -162,8 +162,8 @@ export function LinkGrid({ link }: { link: StructureLink }) {
               : t.objects.oneAtMost(inText(to.one)),
           back: t.objects.many(inText(from.names)),
           required: link.required,
-          used: t.objects.isArchived,
-          unused: t.objects.isDeleted,
+          list: t.objects.leftOut,
+          records: t.objects.keptThere,
           ...guards.values,
         }}
         errors={errorsOf(save.error, properties)}

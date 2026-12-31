@@ -59,4 +59,16 @@ export default {
 
   items: (count: number) => plural(count, "élément", "éléments"),
   staysInHistory: "L'historique en garde la trace.",
+
+  /** On a value withdrawn from its list since. */
+  toChange: "À changer",
+  stillToChange: "à changer",
+  notOffered: "Cette valeur n'est plus proposée.",
+  noLongerOffered: (names: string, count: number) =>
+    count === 1 ? `${names} n'est plus proposée.` : `${names} ne sont plus proposées.`,
+  quoted: (name: string) => `« ${name} »`,
+  chooseAnother: "Choisir une autre valeur",
+  chooseAnotherFor: (name: string) => `Choisir une autre valeur : ${name}`,
+  mayStillSave: (fields: string, count: number) =>
+    `Vous pouvez enregistrer. ${fields} ${count === 1 ? "reste" : "restent"} à changer.`,
 };

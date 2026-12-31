@@ -499,17 +499,16 @@ pub async fn give(tx: &mut TenantTx, profile: Uuid, given: &[GivenPreset]) -> Re
     Ok(())
 }
 
-/// Kinds of what a preset relies on, among the settings that others use.
+/// Kind of a property among the settings that others use.
 const PROPERTY: &str = "schema.field";
-const VALUE: &str = "list_value";
 
-/// The presets that rely on a property, or on a value of a list.
+/// The presets that rely on a property.
 pub async fn relying_on(
     tx: &mut TenantTx,
     tables: &'static [Table],
     setting: &Setting<'_>,
 ) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, PROPERTY | VALUE) {
+    if setting.kind != PROPERTY {
         return Ok(Vec::new());
     }
     let presets = presets(tx).await?;
@@ -520,41 +519,22 @@ pub async fn relying_on(
     let properties = crm_schemas::fields_by_target(tx).await?;
     let records = tx.records().await?;
     let targets = fillable::all(&records, tables);
-    let is_it = |fill: &Fill| match fill {
-        Fill::Constant {
-            value: Value::Array(items),
-        } => items.iter().any(|item| item == setting.key),
-        Fill::Constant { value } => value == setting.key,
-        Fill::Copy { .. } => false,
-    };
     let relies = |preset: &Preset| {
         let mut targets = targets.iter();
         let target = targets.find(|target| target.table.target == preset.target);
-        if setting.kind == PROPERTY {
-            let filled =
-                preset.target == setting.within && preset.extended.contains_key(setting.key);
-            let sources = target.map(|target| source::all(&records, tables, &properties, target));
-            let copied = |fill: &Fill| match fill {
-                Fill::Constant { .. } => false,
-                Fill::Copy { source } => (sources.iter().flatten())
-                    .any(|one| one.key == *source && one.is_property(setting.within, setting.key)),
-            };
-            return filled
-                || preset
-                    .fields
-                    .values()
-                    .chain(preset.extended.values())
-                    .any(copied);
-        }
-        let own = target.into_iter().flat_map(|target| &target.fields);
-        let own = own
-            .filter(|field| field.list == Some(setting.within))
-            .filter_map(|field| preset.fields.get(field.key));
-        let added = properties.get(&preset.target).into_iter().flatten();
-        let added = added
-            .filter(|field| field.list.as_deref() == Some(setting.within))
-            .filter_map(|field| preset.extended.get(&field.key));
-        own.chain(added).any(is_it)
+        let filled = preset.target == setting.within && preset.extended.contains_key(setting.key);
+        let sources = target.map(|target| source::all(&records, tables, &properties, target));
+        let copied = |fill: &Fill| match fill {
+            Fill::Constant { .. } => false,
+            Fill::Copy { source } => (sources.iter().flatten())
+                .any(|one| one.key == *source && one.is_property(setting.within, setting.key)),
+        };
+        filled
+            || preset
+                .fields
+                .values()
+                .chain(preset.extended.values())
+                .any(copied)
     };
     let usage = |preset: Preset| Usage {
         object: PRESET,

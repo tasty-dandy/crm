@@ -4,7 +4,7 @@ import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { expected } from "./expected.ts";
 import { LinkInput } from "./LinkInput.tsx";
-import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText } from "./values.ts";
+import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText, withdrawnIn } from "./values.ts";
 import { keyOptions } from "./valueTree.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -134,9 +134,11 @@ function Several({ field, draft, onChange, path, schemas, error }: PropertyProps
         <ul className="chosen">
           {chosen.map((key) => {
             const text = valueText(field, key, schemas);
+            const withdrawn = withdrawnIn(field, key, schemas).length > 0;
             return (
-              <li key={key}>
+              <li key={key} className={withdrawn ? "to-change" : undefined}>
                 {text}
+                {withdrawn && ` · ${t.records.stillToChange}`}
                 <button
                   type="button"
                   aria-label={t.common.removeThis(text)}
@@ -230,12 +232,17 @@ function Simple({ field, label, draft, onChange, path, help, schemas, error }: P
         />
       );
     case "list": {
-      // A value withdrawn since stays on the record that has it.
-      const options = keyOptions(listOf(field, schemas)?.values ?? [], value);
+      const offered = keyOptions(listOf(field, schemas)?.values ?? []);
+      // Withdrawn since, it stays on the record that has it.
+      const [withdrawn] = withdrawnIn(field, value, schemas);
       return (
         <Select
           {...common}
-          options={[{ value: "", label: t.common.notFilled }, ...options]}
+          options={[
+            { value: "", label: t.common.notFilled },
+            ...offered,
+            ...(withdrawn ? [{ value, label: withdrawn, withdrawn: true as const }] : []),
+          ]}
         />
       );
     }

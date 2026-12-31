@@ -133,7 +133,7 @@ async fn a_production_goes_back_and_forth(pool: PgPool) {
     let default = profiles[1]["id"].clone();
     let gaelle = join(claire, "gaelle", &default).await;
     assert_eq!(gaelle.status("GET", BACKUPS, Value::Null).await, 403);
-    change(&recette).await;
+    change(&pool, &recette).await;
     put(claire, &copy, base + 1).await;
     let last_settings = settings(claire).await;
 
@@ -242,7 +242,7 @@ async fn a_return_that_fails_changes_nothing(pool: PgPool) {
     let (norelia, copy) = prepared(&db).await;
     let claire = &norelia.client;
     let base = copy["version"]["number"].as_i64().unwrap();
-    change(&norelia.within(&copy)).await;
+    change(&pool, &norelia.within(&copy)).await;
     put(claire, &copy, base + 1).await;
     claire.create("Forges", None).await;
     let backup = claire.ok("GET", BACKUPS, Value::Null).await[0].clone();

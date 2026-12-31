@@ -7,9 +7,9 @@ import { type Choice, Picker } from "../records/Picker.tsx";
 import { useMemberNames, useOwnerOptions } from "../records/owner.tsx";
 import { ownWords } from "./changes.ts";
 import { CountrySelect } from "./CountrySelect.tsx";
+import { IndustryInput } from "./IndustryInput.tsx";
 import { isHidden } from "./ParentLink.tsx";
-import { useIndustries, useIndustryNames } from "./industries.ts";
-import { keyOptions } from "../schemas/valueTree.ts";
+import { useIndustryNames, useWithdrawnIndustry } from "./industries.ts";
 import { type AccountField, ACCOUNTS, offFormat, statusOptions } from "./kind.ts";
 import { useAccount } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
@@ -18,12 +18,16 @@ import { tableName } from "../../i18n/names.ts";
 export function EditAccount() {
   const member = useMemberNames();
   const industry = useIndustryNames().full;
+  const withdrawn = useWithdrawnIndustry();
   const country = useCountryName();
   return (
     <EditRecord<AccountField, AccountDetail>
       kind={ACCOUNTS}
       nameOf={(account) => account.name}
       own={ownWords({ member, industry, country })}
+      toChange={({ industry }) =>
+        industry && withdrawn(industry) ? [ACCOUNTS.labels.industry] : []
+      }
     >
       {(form) => <Fields {...form} />}
     </EditRecord>
@@ -32,7 +36,6 @@ export function EditAccount() {
 
 function Fields({ base, draft, set, text, problem }: FormTools<AccountField, AccountDetail>) {
   const owners = useOwnerOptions(ACCOUNTS, base.assigned_user_id);
-  const industries = useIndustries().data;
   const { labels } = ACCOUNTS;
   const number = (key: "registration_number" | "vat_number") => {
     const same = draft[key] === base[key] && draft.country === base.country;
@@ -55,15 +58,10 @@ function Fields({ base, draft, set, text, problem }: FormTools<AccountField, Acc
         options={owners}
         error={problem("assigned_user_id")}
       />
-      <Select
-        label={labels.industry}
+      <IndustryInput
         value={draft.industry}
+        current={base.industry}
         onChange={(industry) => set("industry", industry)}
-        options={[
-          { value: "", label: t.accounts.noIndustry },
-          ...keyOptions(industries ?? [], base.industry),
-        ]}
-        help={industries?.length === 0 ? t.accounts.industries.noneYet : undefined}
         error={problem("industry")}
       />
       {text("website")}

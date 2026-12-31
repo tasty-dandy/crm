@@ -7,7 +7,7 @@ import { number } from "../../i18n/words.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { useMemberNames } from "../records/owner.tsx";
 import { useLists } from "../schemas/queries.ts";
-import { pathName } from "../schemas/valueTree.ts";
+import { isKeyWithdrawn, pathName } from "../schemas/valueTree.ts";
 
 export type ValueText = (column: WidgetColumn, value: JsonValue | undefined) => string;
 
@@ -42,5 +42,16 @@ export function useValueText(): ValueText {
     if (value === undefined || value === null) return "";
     const values = Array.isArray(value) ? value : [value];
     return values.map((item) => one(column, item)).join(", ");
+  };
+}
+
+/** Whether a value was withdrawn from its list since. */
+export function useWithdrawnValue(): (column: WidgetColumn, value: JsonValue | undefined) => boolean {
+  const lists = useLists().data;
+  return ({ list, kind }, value) => {
+    const known = lists?.find(({ key }) => key === list);
+    if (!known || kind === "choice" || value === undefined || value === null) return false;
+    const values = Array.isArray(value) ? value : [value];
+    return values.some((one) => isKeyWithdrawn(known.values, String(one)));
   };
 }

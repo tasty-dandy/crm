@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { keyFor, listKeyFor, valueKeyFor } from "./keys.ts";
-import { draftsOf, valuesOf, valueText } from "./values.ts";
+import { draftsOf, valuesOf, valueText, withdrawnIn } from "./values.ts";
 
 function field(key: string, type: Field["type"], more: Partial<Field> = {}): Field {
   return {
@@ -97,6 +97,23 @@ test("a value of a list is shown by its name, even deleted since", () => {
   expect(valueText(color, ["red", "dark", "blue"], [schema])).toBe("Rouge, Rouge › Foncé, Bleu");
   // The lists are not read yet.
   expect(valueText(color, ["red"], [])).toBe("red");
+
+  // Those withdrawn since are to change: what is not in the list any more is one of them.
+  const list = schema.lists[0]!;
+  const withdrawn = list.values.map((one) =>
+    one.key === "red" ? { ...one, archived_at: "2026-12-30T00:00:00Z" } : one,
+  );
+  const later = { ...schema, lists: [{ ...list, values: withdrawn }] };
+  expect(withdrawnIn(color, ["red", "dark"], [schema])).toEqual([]);
+  expect(withdrawnIn(color, ["blue"], [schema])).toEqual(["Bleu"]);
+  expect(withdrawnIn(color, ["red", "dark"], [later])).toEqual(["Rouge", "Rouge › Foncé"]);
+  expect(withdrawnIn(color, "", [later])).toEqual([]);
+  expect(withdrawnIn(color, ["red"], [])).toEqual([]);
+  // Nobody can choose another in an archived field.
+  expect(withdrawnIn({ ...color, archived_at: "2026-12-30T00:00:00Z" }, ["red"], [later])).toEqual([]);
+  // In a group too.
+  const group = field("paints", "object", { multiple: true, nested_schema_id: "s" });
+  expect(withdrawnIn(group, [{ color: ["red"] }], [later])).toEqual(["Rouge"]);
 });
 
 test("keys come from labels, and are never used twice", () => {

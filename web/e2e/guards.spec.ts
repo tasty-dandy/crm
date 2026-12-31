@@ -81,11 +81,12 @@ test("an administrator names conditions, and sees who meets them", async ({ page
   await add(page, "Retirer Guard : Client restaurateur");
   await expect(page.locator("tbody tr")).toHaveCount(3);
 
-  // An industry that it names stays.
+  // An industry that it names is never erased. Withdrawn, it still counts for the guard.
   const refused = await page.request.delete(`/api/accounts/industries/${commerce.id}`, {
     headers: { authorization: `Bearer ${claire.token}`, "x-tenant": company.id },
   });
-  expect(refused.status()).toBe(409);
+  expect(refused.status()).toBe(405);
+  await claire.api("POST", `/accounts/industries/${commerce.id}/archive`);
 
   await claire.open(page, "objets/guards");
   const line = page.getByRole("listitem").filter({ hasText: "Client restaurateur" });

@@ -884,7 +884,10 @@ async fn properties_of_linked_tables_count(pool: PgPool) {
     let mut values = values.as_array().unwrap().iter();
     let closed = values.find(|value| value["key"] == "ferme").unwrap();
     let closed = format!("/schemas/lists/jours/values/{}", id(closed));
-    for path in [&hours, &days, &closed] {
+    client
+        .ok("POST", &format!("{closed}/archive"), Value::Null)
+        .await;
+    for path in [&hours, &days] {
         let answer = client.send("DELETE", path, Value::Null).await;
         assert_eq!(why(&answer), (409, "-", "setting_used"), "{path}");
         assert_eq!(answer.1["error"]["used_by"][0]["id"], saved["id"]);
@@ -1534,7 +1537,9 @@ async fn what_a_guard_relies_on_stays(pool: PgPool) {
         .await;
     let used_by = json!([{ "object": "guard", "id": saved["id"],
                            "labels": { "fr": "Grand compte" } }]);
-    for path in [&size, &trade, &area] {
+    // A value of a list is never deleted, relied on or not.
+    assert_eq!(client.status("DELETE", &trade, Value::Null).await, 405);
+    for path in [&size, &area] {
         let answer = client.send("DELETE", path, Value::Null).await;
         assert_eq!(why(&answer), (409, "-", "setting_used"), "{path}");
         assert_eq!(answer.1["error"]["used_by"], used_by);
@@ -1577,9 +1582,7 @@ async fn what_a_guard_relies_on_stays(pool: PgPool) {
     );
 
     // Nothing relies on them any more.
-    for path in [&trade, &area] {
-        client.ok("DELETE", path, Value::Null).await;
-    }
+    client.ok("DELETE", &area, Value::Null).await;
 
     // A guard that something uses.
     let mut used = guard("Utilisé", all(json!([is("name", "filled", Value::Null)])));

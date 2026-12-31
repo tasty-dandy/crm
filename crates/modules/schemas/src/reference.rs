@@ -633,7 +633,7 @@ pub struct Uses {
 /// The reference data with a value for this field, in every group that has it.
 pub async fn uses_of_field(tx: &mut TenantTx, id: Uuid) -> Result<Uses> {
     let mut uses = Uses { any: 0, several: 0 };
-    each_value(tx, |_, field, value| {
+    each_value(tx, |_, _, field, value| {
         if field.id == id {
             uses.any += 1;
             uses.several += i64::from(value.as_array().is_some_and(|items| items.len() > 1));
@@ -643,17 +643,16 @@ pub async fn uses_of_field(tx: &mut TenantTx, id: Uuid) -> Result<Uses> {
     Ok(uses)
 }
 
-/// Keys of the values of a list that some reference data have, with how many
-/// times.
-pub async fn uses_of_list(tx: &mut TenantTx, list: &str) -> Result<HashMap<String, i64>> {
-    let mut uses = HashMap::new();
-    each_value(tx, |_, field, value| {
+/// The values of a list that the reference data have: the table of the record,
+/// its id, and the key of the value.
+pub async fn uses_of_list(tx: &mut TenantTx, list: &str) -> Result<Vec<(String, Uuid, String)>> {
+    let mut uses = Vec::new();
+    each_value(tx, |table, one, field, value| {
         if field.list.as_deref() == Some(list) {
-            let one = std::slice::from_ref(value);
-            let items = value.as_array().map_or(one, Vec::as_slice);
-            for key in items.iter().filter_map(Value::as_str) {
-                *uses.entry(key.to_owned()).or_default() += 1;
-            }
+            let single = std::slice::from_ref(value);
+            let items = value.as_array().map_or(single, Vec::as_slice);
+            let keys = items.iter().filter_map(Value::as_str);
+            uses.extend(keys.map(|key| (table.name.to_owned(), one.record_id, key.to_owned())));
         }
     })
     .await?;
@@ -664,7 +663,7 @@ pub async fn uses_of_list(tx: &mut TenantTx, list: &str) -> Result<HashMap<Strin
 pub async fn linked_to(tx: &mut TenantTx, reference: &Reference) -> Result<Option<String>> {
     let id = reference.record_id.to_string();
     let mut name = None;
-    each_value(tx, |one, field, value| {
+    each_value(tx, |_, one, field, value| {
         let leads = field.field_type == FieldType::Link && value.as_str() == Some(&id);
         if leads && one.id != reference.id {
             name = Some(one.name.clone());
@@ -674,9 +673,10 @@ pub async fn linked_to(tx: &mut TenantTx, reference: &Reference) -> Result<Optio
     Ok(name)
 }
 
+/// `told` also gets the table of the records of the object.
 async fn each_value(
     tx: &mut TenantTx,
-    mut told: impl FnMut(&Reference, &Field, &Value),
+    mut told: impl FnMut(&Table, &Reference, &Field, &Value),
 ) -> Result<()> {
     let content = Content::read(tx).await?;
     if content.references.is_empty() {
@@ -698,12 +698,13 @@ async fn each_value(
         for one in references.filter(|one| one.object_id == object) {
             if let Some(schema) = of {
                 walk(&properties, schema, &one.extended, &mut |f, v| {
-                    told(one, f, v)
+                    told(&own.table, one, f, v)
                 });
             }
             for (key, schema) in &linked {
                 for row in one.linked.get(*key).into_iter().flatten() {
-                    let mut told = |field: &Field, value: &Value| told(one, field, value);
+                    let mut told =
+                        |field: &Field, value: &Value| told(&own.table, one, field, value);
                     walk(&properties, *schema, &row.extended, &mut told);
                 }
             }

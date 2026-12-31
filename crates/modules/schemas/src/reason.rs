@@ -1,6 +1,7 @@
 use crm_kernel::culture::{Labels, Names};
 use serde::Serialize;
 use ts_rs::TS;
+use uuid::Uuid;
 
 use crate::formats;
 use crate::rules::PatternProblem;
@@ -103,12 +104,10 @@ pub enum Reason {
     /// Another one of the same parent has this name.
     ValueExists {
         name: String,
-        archived: bool,
+        /// Its id if it was withdrawn: it is put back rather than made again.
+        withdrawn: Option<Uuid>,
     },
-    ValueUsed,
-    /// There are others below it.
-    ValueNotEmpty,
-    /// Or inside one that is.
+    /// It was withdrawn, or is inside one that was.
     ValueArchived,
     UnknownValue,
     ValueInItself,
