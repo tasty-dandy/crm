@@ -46,7 +46,7 @@ import {
   withGuard,
 } from "./draft.ts";
 import { type Editor, EditorContext, type Panel, textsOf } from "./editor.ts";
-import { LinkGrid, namesInside, SectionGrid, SuppliedGrid, TabGrid, WholeGrid } from "./grids.tsx";
+import { LinkGrid, ListedGrid, namesInside, SectionGrid, SuppliedGrid, TabGrid, WholeGrid } from "./grids.tsx";
 import {
   type Arrangement,
   layoutPath,
@@ -674,6 +674,8 @@ function Panels({
       return <SuppliedGrid supplied={element.supplied} found={found} />;
     case "link":
       return <LinkGrid link={element.link} found={found} />;
+    case "list":
+      return <ListedGrid list={element.list} found={found} />;
   }
 }
 

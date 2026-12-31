@@ -66,6 +66,7 @@ impl<'a> Gone<'a> {
             }
             Item::Supplied { key, .. } => self.has_supplied(key),
             Item::Link(link) => self.pages.contains(&link.page),
+            Item::List(list) => self.whole.has(&list.object),
             Item::Section(_) => false,
         }
     }
@@ -166,7 +167,6 @@ pub fn take_away(state: &mut SettingsState, gone: &Gone<'_>) {
 /// was still there.
 pub fn put_aside(state: &mut SettingsState, before: &SettingsState, whole: &Whole) {
     let gone = Gone::of(before, whole);
-    // Nothing tells the program that a list is a part of its object.
     grant_permissions_again(state, before, |permission| gone.opens(permission));
     for layout in before.get(LAYOUTS).into_iter().flatten() {
         let screen = screen_of(layout);
@@ -221,6 +221,7 @@ fn add(layout: &mut Value, left: Vec<Aside>) {
             Element::Widget(placed) => there.push(placed.key.clone()),
             Element::Supplied(key) => there.push(key.to_owned()),
             Element::Link(link) => there.push(link.key.clone()),
+            Element::List(list) => there.push(list.key.clone()),
             Element::Tab(_) => {}
         },
     );
@@ -276,6 +277,7 @@ pub async fn come_back(tx: &mut TenantTx, components: &[Component]) -> Result<()
             Item::Link(link) => screens
                 .iter()
                 .any(|one| one.page.is_some() && one.screen.key == link.page),
+            Item::List(list) => catalogue.record(&list.object).is_ok(),
             Item::Section(_) => false,
         };
         let (back, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut whole.aside)
@@ -342,6 +344,7 @@ fn put_back(sections: &mut Vec<Section>, mut item: Item, spot: &Spot) {
             placed.tabs.retain(|_, tab| tabs.contains(tab));
         }
         Item::Link(link) => link.key = free(&link.key, &keys),
+        Item::List(list) => list.key = free(&list.key, &keys),
         Item::Section(_) | Item::Supplied { .. } => {}
     }
     let around = |section: &(String, Vec<String>)| {

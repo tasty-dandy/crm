@@ -19,6 +19,7 @@ import {
   componentOf,
   formInReach,
   inReach,
+  listedOn,
   objectsOn,
   pagesFrom,
   type Panel,
@@ -67,6 +68,7 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
   const known = data.widgets
     .filter((widget) => waysTo(data, widget).length > 0)
     .toSorted((a, b) => byName(named(a.labels), named(b.labels)));
+  const listed = listedOn(data);
   const supplied = data.screen.supplied.filter(({ key }) => draft.removed.includes(key));
   const blocks = [
     ...[
@@ -77,11 +79,19 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
     ].map(({ key, label }) => ({
       key,
       label,
-      cards: known
-        .filter(({ object }) => blockOf(data.structure, object) === key)
-        .map(({ key: widget, labels, component }) =>
-          card({ widget }, named(labels), named(componentOf(data, component).names)),
-        ),
+      cards: [
+        // There from the start: nobody has to make them.
+        ...listed
+          .filter(({ object }) => blockOf(data.structure, object) === key)
+          .map(({ object, names }) =>
+            card({ list: object }, t.pages.listOf(named(names)), t.pages.listDetail),
+          ),
+        ...known
+          .filter(({ object }) => blockOf(data.structure, object) === key)
+          .map(({ key: widget, labels, component }) =>
+            card({ widget }, named(labels), named(componentOf(data, component).names)),
+          ),
+      ],
     })),
     {
       key: "supplied",
@@ -111,7 +121,9 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
     const placed =
       "supplied" in choice
         ? withSupplied(draft, container, choice.supplied)
-        : withPlaced(data, draft, container, choice.widget);
+        : "list" in choice
+          ? withList(draft, container, choice.list)
+          : withPlaced(data, draft, container, choice.widget);
     // Someone deleted it meanwhile.
     if (!placed) return setPanel({ ...panel, choice: null });
     editor.setDraft(placed.draft);
@@ -171,6 +183,12 @@ function withSupplied(draft: Draft, container: string, key: string) {
   const sections = insert(draft.sections, container, { type: "supplied", supplied });
   const removed = draft.removed.filter((one) => one !== key);
   return { key, draft: { ...draft, sections, removed } };
+}
+
+function withList(draft: Draft, container: string, object: string) {
+  const list = { type: "list" as const, key: freeKey(draft.sections, "list"), object };
+  const sections = insert(draft.sections, container, { type: "list", list });
+  return { key: list.key, draft: { ...draft, sections } };
 }
 
 function withLink(draft: Draft, container: string, page: string) {

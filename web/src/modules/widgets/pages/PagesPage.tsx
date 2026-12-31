@@ -23,7 +23,7 @@ import {
   usePageTitle,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
-import { objectKeyFor, ownObjectName } from "../../schemas/keys.ts";
+import { objectKeyFor } from "../../schemas/keys.ts";
 import { useArrivals } from "../../schemas/objects/FieldGrid.tsx";
 import {
   errorsOf,
@@ -42,12 +42,11 @@ import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
 import { pathToModule } from "../../schemas/objects/place.ts";
 import { useStructure } from "../../schemas/objects/queries.ts";
 import type { Arrival } from "../../schemas/objects/scope.ts";
-import { useOwnModules, useOwnObjects } from "../../schemas/queries.ts";
-import { pageAt, pathToPage } from "../address.ts";
+import { useOwnModules } from "../../schemas/queries.ts";
+import { pathToNewTitle, pathToPage } from "../address.ts";
 import { Arranging } from "../arrange/ArrangePage.tsx";
 import { isPageChanged, pageDraftOf } from "../arrange/pageDraft.ts";
-import { PageGrid, useShown } from "../arrange/PageGrid.tsx";
-import { same } from "../definition.ts";
+import { PageGrid } from "../arrange/PageGrid.tsx";
 import { useArrangement, useOwnPages, useWidgetChange } from "../arrange/queries.ts";
 import { Shown } from "./Shown.tsx";
 import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
@@ -66,7 +65,7 @@ export function ComposePage() {
   return page.kind === "widgets" ? (
     <Composing key={page.id} page={page} reread={refetch} />
   ) : (
-    <Bare key={`${page.id} ${page.version}`} page={page} />
+    <Title key={`${page.id} ${page.version}`} page={page} />
   );
 }
 
@@ -104,10 +103,10 @@ function Composing({ page, reread }: { page: OwnPage; reread: () => Promise<unkn
   );
 }
 
-/** A list or a title: it has settings, and nothing to compose. */
-function Bare({ page }: { page: OwnPage }) {
+/** It has settings, and nothing to compose. */
+function Title({ page }: { page: OwnPage }) {
   usePageTitle(named(page.labels));
-  const { path, can } = useTenant();
+  const { path } = useTenant();
   const lock = useModuleLock(t.pages.elsewhere);
   const structure = useStructure();
   const modules = useOwnModules();
@@ -120,7 +119,6 @@ function Bare({ page }: { page: OwnPage }) {
     { onSaved: () => leaving.kept() },
   );
   const leaving = useUnsavedChanges(isPageChanged(draft, page), send);
-  const shows = useShown(page);
   function send() {
     setFailure({});
     save.mutate(
@@ -139,7 +137,6 @@ function Bare({ page }: { page: OwnPage }) {
     return <LoadFailure error={failed.error} retry={() => void failed.refetch()} />;
   }
   const name = named(draft.labels) || named(page.labels);
-  const isTitle = page.kind === "title";
   return (
     <Layout
       side={<ModuleSide structure={structure.data} modules={modules.data} module={page.module} />}
@@ -163,7 +160,7 @@ function Bare({ page }: { page: OwnPage }) {
         {!lock && (
           <div className="arrange-bar">
             <p>
-              <strong>{isTitle ? name : t.pages.titled(name)}</strong>
+              <strong>{name}</strong>
             </p>
             <div className="row">
               <LinkButton to={path(pathToModule(page.module))}>{t.common.cancel}</LinkButton>
@@ -176,13 +173,8 @@ function Bare({ page }: { page: OwnPage }) {
             {arrival?.notice && <span className="banner good">{arrival.notice}</span>}
           </output>
           <div className="card stack">
-            <h2>{shows}</h2>
-            <p>{isTitle ? t.pages.titleHelp : t.pages.listHelp}</p>
-            {!isTitle && can(page.read) && (
-              <p>
-                <Link to={path(pageAt(page.module, page.key))}>{t.pages.see}</Link>
-              </p>
-            )}
+            <h2>{t.pages.kinds.title}</h2>
+            <p>{t.pages.titleHelp}</p>
           </div>
         </div>
       </div>
@@ -220,8 +212,15 @@ function ReadPage({
   );
 }
 
-export function NewPage() {
-  usePageTitle(t.pages.add);
+export const NewPage = () => <Making kind="widgets" />;
+/** It only groups others in the menu: it is no page. */
+export const NewTitle = () => <Making kind="title" />;
+
+function Making({ kind }: { kind: OwnPageKind }) {
+  const { path } = useTenant();
+  const isTitle = kind === "title";
+  const name = isTitle ? t.pages.addTitle : t.pages.add;
+  usePageTitle(name);
   const { module: key } = useParams();
   const { pathname } = useLocation();
   const structure = useStructure();
@@ -237,13 +236,20 @@ export function NewPage() {
     <Layout
       side={<ModuleSide structure={structure.data} modules={modules.data} module={module.key} />}
       path={pathname}
-      grid={() => <NewPageGrid module={module} />}
+      grid={() => <NewPageGrid key={kind} module={module} kind={kind} />}
     >
       <div className="objects-diagram objects-empty">
         <p>
-          <strong>{t.pages.add}</strong>
+          <strong>{name}</strong>
         </p>
-        <p className="muted">{t.pages.intro}</p>
+        <p className="muted">{isTitle ? t.pages.titleHelp : t.pages.intro}</p>
+        {!isTitle && (
+          <p>
+            <Link className="link" to={path(pathToNewTitle(module.key))}>
+              {t.pages.addTitle}
+            </Link>
+          </p>
+        )}
       </div>
     </Layout>
   );
@@ -251,21 +257,17 @@ export function NewPage() {
 
 const CREATED: Record<OwnPageKind, () => string> = {
   widgets: () => t.pages.created,
-  list: () => t.pages.createdList,
   title: () => t.pages.createdTitle,
 };
 
-function NewPageGrid({ module }: { module: OwnModule }) {
+function NewPageGrid({ module, kind }: { module: OwnModule; kind: OwnPageKind }) {
+  const isTitle = kind === "title";
+  const title = isTitle ? t.pages.addTitle : t.pages.add;
   const { tenant, path } = useTenant();
   const navigate = useNavigate();
   const lock = useModuleLock(t.pages.elsewhere);
   const [labels, setLabels] = useState<Labels>({});
   const [inMenu, setInMenu] = useState(false);
-  /** Type of the records of a list, or what else it shows. */
-  const [shows, setShows] = useState<string>("widgets");
-  const objects = (useOwnObjects().data ?? []).filter((one) => one.module === module.key);
-  const listed = objects.find((one) => ownObjectName(one) === shows);
-  const kind: OwnPageKind = listed ? "list" : shows === "title" ? "title" : "widgets";
   const [touched, setTouched] = useState(false);
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(touched, toSave);
@@ -279,7 +281,6 @@ function NewPageGrid({ module }: { module: OwnModule }) {
         key,
         labels: namesToSend(tenant, names, LABELS),
         kind,
-        object: listed ? shows : null,
         in_menu: inMenu,
       };
       return api("POST", `/widgets/pages/${module.key}`, input);
@@ -294,24 +295,9 @@ function NewPageGrid({ module }: { module: OwnModule }) {
   const properties: Property[] = lock
     ? []
     : [
-        {
-          key: "object",
-          label: t.pages.shows,
-          group: "general",
-          type: "choice",
-          required: true,
-          choices: [
-            { value: "widgets", label: t.pages.kinds.widgets },
-            ...objects.map((one) => ({
-              value: ownObjectName(one),
-              label: t.pages.listOf(named(one.plurals)),
-            })),
-            { value: "title", label: t.pages.kinds.title },
-          ],
-        },
         ...newNameProperties(tenant, false),
         { ...READ_ONLY, key: "key", label: t.objects.key, help: t.objects.keyHelp },
-        ...(kind === "title"
+        ...(isTitle
           ? []
           : [
               {
@@ -335,9 +321,9 @@ function NewPageGrid({ module }: { module: OwnModule }) {
     <>
       <Grid
         form={toSave}
-        subject={lock ? "new page locked" : "new page"}
+        subject={`new ${isTitle ? "title" : "page"}${lock ? " locked" : ""}`}
         kind={t.pages.inModule(named(module.labels))}
-        title={t.pages.add}
+        title={title}
         lock={lock?.why}
         groups={
           lock
@@ -346,25 +332,16 @@ function NewPageGrid({ module }: { module: OwnModule }) {
                 {
                   key: "general",
                   label: t.objects.general,
-                  help: kind === "title" ? t.pages.titleHelp : t.pages.atFirst,
+                  help: isTitle ? t.pages.titleHelp : t.pages.atFirst,
                 },
-                ...(kind === "title" ? [] : [{ key: "menu", label: t.pages.menu }]),
+                ...(isTitle ? [] : [{ key: "menu", label: t.pages.menu }]),
                 ...newTranslations(tenant),
               ]
         }
         properties={properties}
-        values={{ ...nameValues(labels), object: shows, key, in_menu: inMenu }}
+        values={{ ...nameValues(labels), key, in_menu: inMenu }}
         onChange={(property, value) => {
           if (property === "in_menu") setInMenu(value === true);
-          else if (property === "object") {
-            const next = objects.find((one) => ownObjectName(one) === value);
-            setShows(String(value));
-            // The name of the records is a good start, unless someone typed another one.
-            const proposed = listed ? listed.plurals : {};
-            if (same(labels, proposed) || Object.values(labels).every((name) => !name)) {
-              setLabels(next ? next.plurals : {});
-            }
-          }
           else setLabels(renamed(labels, property, value) ?? labels);
           setTouched(true);
         }}
@@ -378,7 +355,7 @@ function NewPageGrid({ module }: { module: OwnModule }) {
               <>
                 <OtherError error={add.error} properties={properties} />
                 <Button type="submit" primary busy={add.isPending}>
-                  {t.pages.create}
+                  {isTitle ? t.pages.createTitle : t.pages.create}
                 </Button>
               </>
             )}

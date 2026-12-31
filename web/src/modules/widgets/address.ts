@@ -8,6 +8,8 @@ export const pathToPage = (module: string, key: string) =>
   `${pathToModule(module)}/pages/${encodeURIComponent(key)}`;
 /** Of the page that makes one. */
 export const pathToNewPage = (module: string) => `${pathToModule(module)}/nouvelle-page`;
+/** Of the one that makes a title of the menu. */
+export const pathToNewTitle = (module: string) => `${pathToModule(module)}/nouveau-titre`;
 /** Where it is seen, from the menu. */
 export const pageAt = (module: string, key: string) =>
   ["pages", module, key].map(encodeURIComponent).join("/");

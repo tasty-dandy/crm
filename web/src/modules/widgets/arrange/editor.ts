@@ -8,6 +8,7 @@ import { languagesOf } from "../../../core/languages.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
+import { isOwnTarget } from "../../schemas/keys.ts";
 import { type Node, rootOf, type Way } from "../tree/paths.ts";
 import type { Draft } from "./draft.ts";
 import type { Arrangement } from "./queries.ts";
@@ -26,8 +27,8 @@ export type Panel =
   /** Of a widget that is there, before it is changed. */
   | { type: "path"; key: string; way: Way };
 
-/** One that is set in « Modules », or one that a module supplies. */
-export type Choice = { widget: string } | { supplied: string };
+/** One that is set in « Modules », one that a module supplies, or the list of a type of record. */
+export type Choice = { widget: string } | { supplied: string } | { list: string };
 
 /** What the grids need to know, and to do. */
 export interface Editor {
@@ -104,6 +105,16 @@ export const pagesFrom = (data: Pick<Arrangement, "screen" | "screens" | "module
     .map(({ key, names }) => ({ value: key, label: named(names) }))
     .toSorted((a, b) => byName(a.label, b.label));
 };
+
+/** The types of record that a page can list: those that the tenant made. */
+export const listedOn = (
+  data: Pick<Arrangement, "screen" | "objects" | "modules" | "structure">,
+) =>
+  data.screen.module === null
+    ? []
+    : data.objects
+        .filter(({ object }) => isOwnTarget(object) && inReach(data, object))
+        .toSorted((a, b) => byName(named(a.names), named(b.names)));
 
 /** The types of record, without the ways to those that a screen cannot show. */
 export const objectsOn = (

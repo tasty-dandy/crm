@@ -66,23 +66,30 @@ test("the list of an object, a title of the menu, and a link from a page to anot
   const module = `${recette}/objets/nos-modules/sales`;
   const page = await pageOf(browser, all.token);
 
-  // Its name comes from the records.
+  // A page only asks for its name. The list is placed on it, like a widget.
   await page.goto(`${module}/nouvelle-page`);
   await shows(page, "Nouvelle page");
-  await typed(page, "Ce qu'elle montre").selectOption("La liste « Opportunités »");
-  await expect(typed(page, "Nom")).toHaveValue("Opportunités");
+  await expect(typed(page, "Ce qu'elle montre")).toHaveCount(0);
+  await nameIt(page, "Opportunités", "Deals");
   await button(page, "Créer la page").click();
-  await expect(page.getByText("La page est créée. Choisissez qui la voit.")).toBeVisible(SLOW);
-  await shows(page, "Opportunités");
-  await expect(page.locator(".arrange-add")).toHaveCount(0);
+  await expect(page.getByText("La page est créée.")).toBeVisible(SLOW);
+  await page.locator(".arrange-add").click();
+  await button(page, "Widget").click();
+  await gridOf(page).getByRole("radio", { name: /^La liste « Opportunités »/ }).check();
+  await button(page, "Ajouter à la page").click();
+  await shows(page, "La liste « Opportunités »");
+  await expect(page.locator(".arrange-screen").getByText("Nouvelle fiche").first()).toBeVisible(SLOW);
+  await bar(page, "Enregistrer").click();
+  await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await expect(menu(page).getByRole("link", { name: "Opportunités" })).toHaveCount(0);
 
-  // A title is always in the menu, with something under it.
+  // A title is no page: it is made apart. It is always in the menu, with something under it.
   await its(page).getByRole("link", { name: "Nouvelle page", exact: true }).click();
-  await typed(page, "Ce qu'elle montre").selectOption("Rien : un titre du menu");
+  await page.getByRole("link", { name: "Nouveau titre du menu", exact: true }).click();
+  await shows(page, "Nouveau titre du menu");
   await expect(typed(page, "Y figurer")).toHaveCount(0);
   await nameIt(page, "Ventes", "Selling");
-  await button(page, "Créer la page").click();
+  await button(page, "Créer le titre").click();
   await expect(page.getByText("Le titre est créé.")).toBeVisible(SLOW);
   await shows(page, "Ventes");
   await expect(typed(page, "Placée sous")).toHaveCount(0);
@@ -154,5 +161,16 @@ test("the list of an object, a title of the menu, and a link from a page to anot
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer le titre" }).click();
   await expect(branch(page)).toHaveCount(0, SLOW);
   await expect(menu(page).getByRole("link", { name: "Opportunités" })).toBeVisible();
+
+  // Its search is its own, in the address: there can be several lists on a page.
+  await inCopy("POST", "/environments/batch/close", { name: "Pages" });
+  await inCopy("POST", "/records/sales/deal", { name: "Usine", assigned_user_id: null });
+  await page.goto(`${recette}/pages/sales/deals`);
+  await expect(page.getByRole("link", { name: "Usine", exact: true })).toBeVisible(SLOW);
+  await page.getByRole("searchbox").fill("rien de tel");
+  await expect(page).toHaveURL(/list\.recherche=/);
+  await expect(page.getByRole("link", { name: "Usine", exact: true })).toHaveCount(0, SLOW);
+  await page.getByRole("button", { name: "Effacer les filtres" }).click();
+  await expect(page.getByRole("link", { name: "Usine", exact: true })).toBeVisible(SLOW);
   await page.close();
 });

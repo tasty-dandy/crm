@@ -90,6 +90,10 @@ impl Module for Widgets {
                 version: 4,
                 sql: include_str!("../migrations/0004_page_kinds.sql"),
             },
+            Migration {
+                version: 5,
+                sql: include_str!("../migrations/0005_lists_on_pages.sql"),
+            },
         ]
     }
 
@@ -119,6 +123,10 @@ impl Module for Widgets {
         tx: &'a mut TenantTx,
     ) -> BoxFuture<'a, Result<Vec<&'static OwnPage>>> {
         Box::pin(pages::all(tx))
+    }
+
+    fn upgrade_settings(&self, state: &mut SettingsState) {
+        pages::upgrade(state);
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {

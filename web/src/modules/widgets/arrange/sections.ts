@@ -17,6 +17,9 @@ export type Supplied = Extract<SectionItem, { type: "supplied" }>;
 /** To a page that the tenant made. */
 export type Linking = Extract<SectionItem, { type: "link" }>;
 
+/** All the records of a type. */
+export type Listing = Extract<SectionItem, { type: "list" }>;
+
 /** Key of the section or of the tab around. `null` for the screen itself. */
 export type Container = string | null;
 
@@ -25,7 +28,8 @@ export type Element =
   | { type: "tab"; tab: SectionTab }
   | { type: "widget"; placed: PlacedWidget }
   | { type: "supplied"; supplied: Supplied }
-  | { type: "link"; link: Linking };
+  | { type: "link"; link: Linking }
+  | { type: "list"; list: Listing };
 
 export interface Found {
   element: Element;
@@ -59,7 +63,9 @@ export function each(sections: Section[], visit: (key: string, found: Found) => 
             ? { type: "widget", placed: item }
             : item.type === "link"
               ? { type: "link", link: item }
-              : { type: "supplied", supplied: item };
+              : item.type === "list"
+                ? { type: "list", list: item }
+                : { type: "supplied", supplied: item };
         visit(item.key, { ...here, level, element });
       }
     });
@@ -152,6 +158,8 @@ function put(sections: Section[], container: Container, index: number, element: 
     list.splice(index, 0, element.supplied);
   } else if (inSection && element.type === "link") {
     list.splice(index, 0, element.link);
+  } else if (inSection && element.type === "list") {
+    list.splice(index, 0, element.list);
   }
 }
 
@@ -267,7 +275,7 @@ export function nudge(sections: Section[], key: string, by: Direction): Section[
   return move(sections, key, place, by === 1 ? 0 : last);
 }
 
-/** The widgets, what the modules supply and the links, in an element or in several. */
+/** The widgets, what the modules supply, the links and the lists, in an element or in several. */
 export function inside(sections: Section[], key: string): Element[] {
   const elements: Element[] = [];
   each(sections, (one, { element, around }) => {
