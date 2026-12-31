@@ -1,0 +1,36 @@
+# Stack `crm-dev` pour Komodo, livrée par l'Action `deploy-dev`.
+# Aucune valeur secrète ici. `[[NOM:TYPE]]` désigne une variable Komodo que
+# l'Action crée si elle manque et ne change plus, sauf INPUT :
+#   HEX-n      n octets aléatoires, en hexadécimal
+#   INPUT      valeur non secrète, passée en argument de l'Action
+
+[[stack]]
+description = "CRM modulaire multi-entreprises"
+
+[stack.config]
+server = "komodo1"
+repo = "tasty-dandy/crm"
+branch = "dev"
+# Le serveur construit l'image lui-même, puis remplace les conteneurs. Si elle ne
+# se construit pas, la version en place continue de tourner.
+file_paths = ["docker-compose.yml", "docker-compose.build.yml"]
+run_build = true
+# Rien à télécharger : l'image n'existe que sur le serveur.
+auto_pull = false
+poll_for_updates = false
+auto_update = false
+environment = """
+IMAGE_TAG = dev
+APP_PORT = 8530
+PUBLIC_URL = [[CRM_PUBLIC_URL:INPUT]]
+# Durables : la base est créée avec.
+POSTGRES_PASSWORD = [[CRM_POSTGRES_PASSWORD:HEX-24]]
+CRM_DATABASE_PASSWORD = [[CRM_DATABASE_PASSWORD:HEX-24]]
+# Durable : elle chiffre les secrets des services de connexion. 32 octets exactement.
+SECRET_KEY = [[CRM_SECRET_KEY:HEX-32]]
+"""
+
+# Adresse publique : deux NOMS de clés de `environment`, jamais des valeurs.
+[stack.public]
+url = "PUBLIC_URL"
+port = "APP_PORT"

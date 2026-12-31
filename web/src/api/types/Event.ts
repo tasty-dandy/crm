@@ -5,8 +5,14 @@ export type Event = { id: number, operation_id: string, occurred_at: string, act
 /**
  * Name of the person, when the actor is one.
  */
-actor_name: string | null, kind: string, 
+actor_name: string | null, 
 /**
- * Rows changed by the same operation, in order.
+ * Who was at the origin, when the actor is the system: it reacted to what
+ * they did.
+ */
+origin: string | null, origin_name: string | null, kind: string, 
+/**
+ * What the same operation changed in the record: its row and those of its
+ * parts, in order.
  */
 changes: Array<Change>, };

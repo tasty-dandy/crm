@@ -5,7 +5,7 @@ use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
 
-use crate::{Error, Result};
+use crate::{Error, Reason, Result};
 
 const MIN_LENGTH: usize = 12;
 const MAX_LENGTH: usize = 200;
@@ -20,9 +20,11 @@ pub fn check_strength(password: &str) -> Result<()> {
     if (MIN_LENGTH..=MAX_LENGTH).contains(&length) {
         Ok(())
     } else {
-        Err(Error::invalid(format!(
-            "password : entre {MIN_LENGTH} et {MAX_LENGTH} caractères"
-        )))
+        Err(Error::invalid(Reason::PasswordLength {
+            min: MIN_LENGTH,
+            max: MAX_LENGTH,
+        })
+        .on("password"))
     }
 }
 
@@ -53,12 +55,12 @@ pub async fn verify(
     // The attempt is counted before knowing its result, so that simultaneous
     // ones cannot exceed the limit.
     sqlx::query(
-        "DELETE FROM kernel.login_failures WHERE started_at < now() - interval '15 minutes'",
+        "DELETE FROM system.login_failures WHERE started_at < now() - interval '15 minutes'",
     )
     .execute(pool)
     .await?;
     let failures: i32 = sqlx::query_scalar(
-        "INSERT INTO kernel.login_failures AS f (email, failures) VALUES ($1, 1)
+        "INSERT INTO system.login_failures AS f (email, failures) VALUES ($1, 1)
          ON CONFLICT (email) DO UPDATE SET failures = LEAST(f.failures, 1000) + 1
          RETURNING failures",
     )
@@ -93,7 +95,7 @@ pub async fn verify(
     if !(known && matches) {
         return Err(wrong_credentials());
     }
-    sqlx::query("DELETE FROM kernel.login_failures WHERE email = $1")
+    sqlx::query("DELETE FROM system.login_failures WHERE email = $1")
         .bind(email)
         .execute(pool)
         .await?;
@@ -101,7 +103,7 @@ pub async fn verify(
 }
 
 fn wrong_credentials() -> Error {
-    Error::forbidden("e-mail ou mot de passe incorrect")
+    Error::forbidden(Reason::WrongCredentials)
 }
 
 async fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {

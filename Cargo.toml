@@ -12,23 +12,47 @@ publish = false
 [workspace.dependencies]
 crm-kernel = { path = "crates/kernel" }
 crm-accounts = { path = "crates/modules/accounts" }
+crm-contacts = { path = "crates/modules/contacts" }
+crm-guards = { path = "crates/modules/guards" }
+crm-presets = { path = "crates/modules/presets" }
+crm-linked = { path = "crates/modules/linked" }
+crm-records = { path = "crates/modules/records" }
+crm-services = { path = "crates/modules/services" }
 crm-schemas = { path = "crates/modules/schemas" }
+crm-widgets = { path = "crates/modules/widgets" }
 anyhow = "1"
 argon2 = "0.6"
 axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
 chacha20poly1305 = "0.11"
+calendarium = { version = "0.6", default-features = false }
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 openidconnect = "4"
+oxc_allocator = "0.139"
+oxc_ast = "0.139"
+oxc_ast_visit = "0.139"
+oxc_codegen = "0.139"
+oxc_diagnostics = "0.139"
+oxc_parser = "0.139"
+oxc_semantic = "0.139"
+oxc_span = "0.139"
+oxc_transformer = "0.139"
+percent-encoding = "2"
 rand = "0.10"
+regex = "1"
+regex-syntax = "0.8"
 rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha1 = "0.11"
 sha2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "migrate", "json", "uuid", "chrono"] }
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "signal", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 ts-rs = { version = "12", features = ["chrono-impl", "serde-json-impl", "uuid-impl"] }
@@ -37,3 +61,21 @@ uuid = { version = "1", features = ["v7", "serde"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# Tests connect to PostgreSQL all the time, and each password takes thousands of
+# hashes.
+# The image that the dev server builds for itself: the same program, compiled
+# faster. Only what changed is compiled again, and dependencies stay optimized.
+[profile.quick]
+inherits = "release"
+opt-level = 1
+incremental = true
+codegen-units = 256
+
+[profile.quick.package."*"]
+opt-level = 3
+
+[profile.dev.package]
+hmac.opt-level = 3
+sha2.opt-level = 3
+sqlx-postgres.opt-level = 3

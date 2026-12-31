@@ -1,0 +1,118 @@
+/** The fields that the tenant added to a row linked to a record: an address, an e-mail… */
+import { Fragment, useState } from "react";
+import type { Field } from "../../api/types/Field.ts";
+import { ApiError } from "../../api/error.ts";
+import { useTenant } from "../../core/tenant.ts";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
+import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { useSchemas } from "../schemas/queries.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
+import { activeOnly, type DraftObject, draftsOf, type Values, valuesOf, valueText, withdrawnIn } from "../schemas/values.ts";
+import { MarkedText, WithMark } from "../schemas/Withdrawn.tsx";
+import { fieldsOf } from "./kind.ts";
+
+/** What is typed for these fields, at the end of a form. `target`: their table. */
+export function useAdded(target: string, saved: Values = {}) {
+  // Already read by the page of the record.
+  const schemas = useSchemas().data ?? [];
+  const fields = activeOnly(fieldsOf(target, schemas));
+  const [drafts, setDrafts] = useState(() => draftsOf(fields, saved, schemas));
+  return {
+    extended: () => valuesOf(fields, drafts, schemas),
+    inputs: (error: unknown) => (
+      <AddedInputs
+        fields={fields}
+        drafts={drafts}
+        onChange={setDrafts}
+        schemas={schemas}
+        error={error}
+      />
+    ),
+  };
+}
+
+export function AddedInputs({
+  bare = false,
+  ...props
+}: {
+  /** Alone in the form: nothing to tell them from. */
+  bare?: boolean;
+  fields: Field[];
+  drafts: DraftObject;
+  onChange: (drafts: DraftObject) => void;
+  schemas: ExtendedSchema[];
+  /** Answer of the server. */
+  error: unknown;
+}) {
+  if (bare) return <ExtendedInput {...props} path="extended" />;
+  return (
+    props.fields.length > 0 && (
+      <Section>
+        <ExtendedInput {...props} path="extended" />
+      </Section>
+    )
+  );
+}
+
+function Section({ children }: { children: React.ReactNode }) {
+  const { tenant } = useTenant();
+  return (
+    <section className="added stack tight">
+      <h3>{t.records.fieldsOf(tenant.name)}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** Whether an answer of the server is shown under one of these fields. */
+export const isAboutAdded = (error: unknown) =>
+  error instanceof ApiError && Boolean(error.field?.startsWith("extended."));
+
+/** Whether one of them has a value withdrawn from its list since. */
+export const hasWithdrawn = (target: string, values: Values, schemas: ExtendedSchema[]) =>
+  fieldsOf(target, schemas).some((field) => withdrawnIn(field, values[field.key], schemas).length > 0);
+
+/** Those that are filled, under the row. */
+export function AddedLines({
+  target,
+  values,
+  schemas,
+}: {
+  target: string;
+  values: Values;
+  schemas: ExtendedSchema[];
+}) {
+  const filled = fieldsOf(target, schemas).filter(({ key }) => values[key] !== undefined);
+  return filled.map((field) => (
+    <span key={field.id} className="added-line">
+      <span className="muted">{named(field.labels)}</span> <Filled {...{ field, values, schemas }} />
+    </span>
+  ));
+}
+
+function Filled({ field, values, schemas }: { field: Field; values: Values; schemas: ExtendedSchema[] }) {
+  const value = values[field.key]!;
+  if (field.type !== "object" || !Array.isArray(value)) {
+    return (
+      <span className="pre">
+        <MarkedText {...{ field, value, schemas }} />
+      </span>
+    );
+  }
+  // Each one on its line, rather than how many there are.
+  return (
+    <span className="pre">
+      {value.map((item, index) => (
+        // Never reordered here, and without any identity of their own.
+        // oxlint-disable-next-line react/no-array-index-key
+        <Fragment key={index}>
+          {index > 0 && "\n"}
+          <WithMark field={field} value={item} schemas={schemas}>
+            {valueText(field, item, schemas)}
+          </WithMark>
+        </Fragment>
+      ))}
+    </span>
+  );
+}

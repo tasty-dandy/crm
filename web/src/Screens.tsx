@@ -1,0 +1,115 @@
+import { useMemo } from "react";
+import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
+import { RouterProvider } from "react-router/dom";
+import { Administration, ToAdministration } from "./core/Administration.tsx";
+import { CustomerAdmins } from "./core/CustomerAdmins.tsx";
+import { ChangesPage } from "./core/Changes.tsx";
+import { browserCulture } from "./core/culture.ts";
+import { CHANGES_PAGE } from "./core/environments.ts";
+import { EnvironmentPage, NewCopyPage } from "./core/EnvironmentPage.tsx";
+import { UpdatePage } from "./core/UpdatePage.tsx";
+import { EnvironmentsPage, RepositoryPage } from "./core/Environments.tsx";
+import { EventCatalogue } from "./core/EventCatalogue.tsx";
+import { Home } from "./core/Home.tsx";
+import { Invitation } from "./core/Invitation.tsx";
+import { Journal, JournalEntry } from "./core/Journal.tsx";
+import { Members } from "./core/Members.tsx";
+import { ProviderReturn } from "./core/oidc.tsx";
+import { NewProvider, ProviderPage } from "./core/ProviderForm.tsx";
+import { Providers } from "./core/Providers.tsx";
+import { Relay } from "./core/relay.tsx";
+import { NewProfile, ProfilePage, Profiles } from "./core/Profiles.tsx";
+import { NewTeam, TeamPage, Teams } from "./core/Teams.tsx";
+import { NewRole, RolePage, Roles } from "./core/Roles.tsx";
+import { Settings } from "./core/Settings.tsx";
+import { SignUp } from "./core/SignUp.tsx";
+import { usePlace } from "./core/site.ts";
+import { TenantSettings } from "./core/TenantSettings.tsx";
+import { FirstPage, TenantShell, UnknownPage } from "./core/TenantShell.tsx";
+import { WithCulture } from "./core/WithCulture.tsx";
+import { modules } from "./modules/index.ts";
+
+const tenantPages = {
+  element: <TenantShell modules={modules} />,
+  children: [
+    { index: true, element: <FirstPage /> },
+    ...modules.flatMap((module) => module.routes),
+    { path: CHANGES_PAGE, element: <ChangesPage /> },
+    {
+      path: "reglages",
+      element: <Settings />,
+      children: [
+        { index: true, element: <TenantSettings /> },
+        { path: "membres", element: <Members /> },
+        { path: "profils", element: <Profiles /> },
+        { path: "profils/nouveau", element: <NewProfile /> },
+        { path: "profils/:id", element: <ProfilePage /> },
+        { path: "roles", element: <Roles /> },
+        { path: "roles/nouveau", element: <NewRole /> },
+        { path: "roles/:id", element: <RolePage /> },
+        { path: "equipes", element: <Teams /> },
+        { path: "equipes/nouveau", element: <NewTeam /> },
+        { path: "equipes/:id", element: <TeamPage /> },
+        { path: "connexion", element: <Providers /> },
+        { path: "connexion/nouveau", element: <NewProvider /> },
+        { path: "connexion/:id", element: <ProviderPage /> },
+        { path: "environnements", element: <EnvironmentsPage /> },
+        { path: "environnements/depot", element: <RepositoryPage /> },
+        { path: "environnements/:id", element: <EnvironmentPage /> },
+        { path: "environnements/:id/copier", element: <NewCopyPage /> },
+        { path: "environnements/:id/production", element: <UpdatePage /> },
+        { path: "evenements", element: <Journal /> },
+        { path: "evenements/possibles", element: <EventCatalogue /> },
+        { path: "evenements/:id", element: <JournalEntry /> },
+      ],
+    },
+    { path: "*", element: <UnknownPage /> },
+  ],
+};
+const everywhere = [
+  { path: "/connexion/:providerId", element: <ProviderReturn /> },
+  { path: "/invitation", element: <Invitation /> },
+  { path: "/relais", element: <Relay /> },
+];
+/** Outside a tenant, in the language of the browser. */
+const inBrowserCulture = (children: RouteObject[]): RouteObject => ({
+  element: (
+    <WithCulture culture={browserCulture()}>
+      <Outlet />
+    </WithCulture>
+  ),
+  children,
+});
+const generalAddress = () => [
+  inBrowserCulture([
+    ...everywhere,
+    { path: "/", element: <Home /> },
+    { path: "/connexion", element: <Home /> },
+    { path: "/compte/:id", element: <Home /> },
+    { path: "/compte/:id/administrateurs", element: <CustomerAdmins /> },
+    { path: "/inscription", element: <SignUp /> },
+    { path: "/administration", element: <Administration page="site" /> },
+    { path: "/administration/pays", element: <Administration page="countries" /> },
+    { path: "/administration/comptes-clients", element: <Administration page="customers" /> },
+    { path: "/administration/comptes-clients/:id", element: <Administration page="customer" /> },
+    { path: "/administration/serveurs", element: <Administration page="servers" /> },
+    { path: "/administration/serveurs/nouveau", element: <Administration page="newServer" /> },
+    { path: "/administration/serveurs/:id", element: <Administration page="server" /> },
+    { path: "/administration/serveurs/:id/modifier", element: <Administration page="editServer" /> },
+  ]),
+  { path: "/:slug", ...tenantPages },
+];
+const ownAddress = () => [
+  inBrowserCulture([
+    ...everywhere,
+    { path: "/connexion", element: <Navigate to="/" replace /> },
+    { path: "/administration/*", element: <ToAdministration /> },
+  ]),
+  { path: "/", ...tenantPages },
+];
+
+export function Screens() {
+  const own = usePlace().slug !== null;
+  const router = useMemo(() => createBrowserRouter(own ? ownAddress() : generalAddress()), [own]);
+  return <RouterProvider router={router} />;
+}

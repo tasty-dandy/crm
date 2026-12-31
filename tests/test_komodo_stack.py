@@ -6,13 +6,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = {"dev": "crm.toml", "uat": "crm-uat.toml"}
+CHANNELS = ["dev", "uat"]
 PREFIXES = {"dev": "CRM_(?!UAT_)", "uat": "CRM_UAT_"}
 COMPOSE = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
 
 
 def stack(channel: str) -> dict:
-    text = (ROOT / "deploy/komodo" / FILES[channel]).read_text(encoding="utf-8")
+    text = (ROOT / "deploy/komodo" / f"{channel}.toml").read_text(encoding="utf-8")
     (only,) = tomllib.loads(text)["stack"]
     return only
 
@@ -25,12 +25,24 @@ def environment(channel: str) -> dict[str, str]:
 
 class KomodoStack(unittest.TestCase):
     def test_compose_and_environment_agree(self) -> None:
-        for channel in FILES:
+        for channel in CHANNELS:
             with self.subTest(channel):
                 provided = set(environment(channel))
                 self.assertLessEqual(set(re.findall(r"\$\{([A-Z0-9_]+):\?", COMPOSE)), provided)
                 # Une clé mal orthographiée serait ignorée en silence par compose.
                 self.assertLessEqual(provided, set(re.findall(r"\$\{([A-Z0-9_]+)", COMPOSE)))
+
+    def test_only_dev_builds_its_image(self) -> None:
+        dev, uat = stack("dev")["config"], stack("uat")["config"]
+        self.assertEqual(uat["file_paths"], ["docker-compose.yml"])
+        self.assertNotIn("run_build", uat)
+        self.assertEqual(dev["file_paths"], ["docker-compose.yml", "docker-compose.build.yml"])
+        self.assertTrue(dev["run_build"])
+        # L'image n'existe que sur le serveur : la chercher ailleurs échouerait.
+        for key in ["auto_pull", "poll_for_updates", "auto_update"]:
+            self.assertFalse(dev[key], key)
+        build = (ROOT / "docker-compose.build.yml").read_text(encoding="utf-8")
+        self.assertNotIn("ghcr.io", build)
 
     def test_secrets_are_references(self) -> None:
         for channel, prefix in PREFIXES.items():
@@ -40,7 +52,7 @@ class KomodoStack(unittest.TestCase):
                         self.assertRegex(value, rf"^\[\[{prefix}[A-Z0-9_]+:(HEX|BASE64)-\d+\]\]$")
 
     def test_public_section_names_existing_keys(self) -> None:
-        for channel in FILES:
+        for channel in CHANNELS:
             with self.subTest(channel):
                 public = stack(channel).get("public", {})
                 self.assertLessEqual(set(public.values()), set(environment(channel)))

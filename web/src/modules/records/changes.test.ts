@@ -1,0 +1,50 @@
+import { expect, test } from "vitest";
+import type { Change } from "../../api/types/Change.ts";
+import type { Event } from "../../api/types/Event.ts";
+import type { Field } from "../../api/types/Field.ts";
+import { describeCommon } from "./changes.ts";
+import type { RecordKind } from "./kind.ts";
+
+const TABLE = "m_sales.base__accounts__contracts";
+const field = (key: string, name: string) =>
+  ({ id: key, key, column_name: `x_${key}`, labels: { fr: name }, type: "text", multiple: false, archived_at: null }) as unknown as Field;
+const fields = [field("number", "Numéro"), field("place", "Lieu")];
+const words = {
+  fields: [],
+  own: {},
+  schemas: [{ id: "c", target: TABLE, name: "c", fields, lists: [], norms: [], created_at: "", archived_at: null }],
+  linked: [{ module: "sales", object: "accounts", key: "contracts", labels: { fr: "Contrats" }, table: TABLE }],
+};
+const kind = { name: "accounts", one: "account", labels: { name: "Nom" } } as unknown as RecordKind<string>;
+
+const change = (row_id: string, before: unknown, after: unknown, table_name = TABLE) =>
+  ({ table_name, row_id, action: "update", before, after }) as unknown as Change;
+const told = (...changes: Change[]) =>
+  describeCommon(kind, { kind: "account.updated", changes } as unknown as Event, words as never);
+
+test("a line that is added is told with its values", () => {
+  // The row, then its properties.
+  const empty = { id: "1", x_number: null, x_place: null };
+  const line = told(change("1", null, empty), change("1", empty, { ...empty, x_number: "C-1", x_place: "Brest" }));
+  expect(line.verb).toBe("a ajouté une ligne à « Contrats »");
+  expect(line.details).toEqual(["C-1, Brest"]);
+});
+
+test("a line that changes is told before and after", () => {
+  const line = told(change("1", { x_number: "C-1", x_place: "Brest" }, { x_number: "C-1", x_place: "Lyon" }));
+  expect(line.verb).toBe("a modifié une ligne de « Contrats »");
+  expect(line.details).toEqual(["C-1, Lyon", "Lieu : Brest → Lyon"]);
+});
+
+test("a line that is removed is still named, even when it was empty", () => {
+  expect(told(change("1", { x_number: "C-1", x_place: null }, null)).details).toEqual(["C-1"]);
+  expect(told(change("1", { x_number: null, x_place: null }, null)).details).toEqual(["Ligne vide"]);
+});
+
+test("several lines are told one by one", () => {
+  const line = told(
+    change("1", { x_number: "C-1", x_place: null }, null),
+    change("2", null, { x_number: "C-2", x_place: null }),
+  );
+  expect(line.details).toEqual(["Contrats, ligne retirée : C-1", "Contrats, ligne ajoutée : C-2"]);
+});

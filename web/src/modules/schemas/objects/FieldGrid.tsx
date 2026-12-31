@@ -1,0 +1,756 @@
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
+import type { Field } from "../../../api/types/Field.ts";
+import type { FieldInput } from "../../../api/types/FieldInput.ts";
+import type { FieldType } from "../../../api/types/FieldType.ts";
+import type { FieldUpdate } from "../../../api/types/FieldUpdate.ts";
+import type { Labels } from "../../../api/types/Labels.ts";
+import type { NativeField } from "../../../api/types/NativeField.ts";
+import type { Schema } from "../../../api/types/Schema.ts";
+import type { StructureLink } from "../../../api/types/StructureLink.ts";
+import type { StructureTable } from "../../../api/types/StructureTable.ts";
+import { useTenant } from "../../../core/tenant.ts";
+import { t } from "../../../i18n/index.ts";
+import { named, ownName } from "../../../i18n/names.ts";
+import type { Group, Property, Value } from "../../../property-grid/index.ts";
+import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { keyFor } from "../keys.ts";
+import { useNorms, useSchemaChange } from "../queries.ts";
+import { typeOptions } from "../types.ts";
+import { activeOnly, listOf, nestedFields } from "../values.ts";
+import {
+  Deletion,
+  errorsOf,
+  Grid,
+  LABELS,
+  nameProperties,
+  nameValues,
+  newNameProperties,
+  newTranslations,
+  OtherError,
+  renamed,
+  translations,
+} from "./Grid.tsx";
+import {
+  addedType,
+  countOf,
+  groupOf,
+  linkName,
+  listsLeftBy,
+  nativeType,
+  objectsOf,
+  schemaOf,
+  tableOf,
+} from "./model.ts";
+import { answersProperty, type KindDraft, kindOf, useKind } from "./kind.ts";
+import { keyOf, namesToSend } from "./naming.ts";
+import { placeAmong, placeOptions, reordered } from "./order.ts";
+import { pathTo, pathToModule, type Place } from "./place.ts";
+import { useTableLock } from "./TableGrid.tsx";
+import { useFieldCounts } from "./queries.ts";
+import { useOffRules } from "./offRules.tsx";
+import {
+  changedRules,
+  NEW_NORM,
+  NO_RULES,
+  ruleProperties,
+  type Rules,
+  rulesOf,
+  rulesToSend,
+  ruleValues,
+} from "./rules.ts";
+import { type Arrival, useObject } from "./scope.ts";
+import { useTry } from "./useTry.ts";
+
+/** A field of the CRM: there is nothing to change. */
+export function NativeFieldGrid({
+  table,
+  field,
+  link,
+}: {
+  table: StructureTable;
+  field: NativeField;
+  link: StructureLink | undefined;
+}) {
+  const { scope, open } = useObject();
+  const readOnly = { readOnly: true, type: "text" } as const;
+  const properties: Property[] = [
+    { ...readOnly, key: "key", label: t.objects.key, group: "general" },
+    { ...readOnly, key: "type", label: t.common.type, group: "general" },
+    {
+      ...readOnly,
+      key: "table",
+      label: t.objects.table,
+      group: "general",
+      onOpen: () => open({ kind: "table", table: table.key }),
+    },
+    { ...readOnly, key: "required", label: t.common.required, group: "entry", type: "boolean" },
+  ];
+  if (link) {
+    properties.splice(3, 0, {
+      ...readOnly,
+      key: "link",
+      label: t.objects.link,
+      group: "general",
+      onOpen: () => open({ kind: "link", link: link.key }),
+    });
+  }
+  return (
+    <Grid
+      subject={`${table.key} ${field.key}`}
+      kind={t.objects.nativeField}
+      title={ownName(field.names)}
+      groups={[
+        { key: "general", label: t.objects.general },
+        { key: "entry", label: t.objects.entry },
+      ]}
+      properties={properties}
+      values={{
+        key: field.key,
+        type: nativeType(field),
+        table: ownName(table.names),
+        link: link ? linkName(scope, link) : null,
+        required: field.required,
+      }}
+    />
+  );
+}
+
+/** What can be changed in a field that exists. */
+interface Draft extends Rules, KindDraft {
+  labels: Labels;
+  required: boolean;
+  /** What comes before it. */
+  after: string;
+}
+
+/** A field added by the tenant. */
+export function AddedFieldGrid({
+  table,
+  field,
+  used,
+}: {
+  table: StructureTable;
+  field: Field;
+  /** At least one record has a value for it. */
+  used: boolean;
+}) {
+  const { tenant, production, api, can } = useTenant();
+  const { scope, arrival, open } = useObject();
+  const { schemas } = scope;
+  const lock = useTableLock(table);
+  const locked = Boolean(lock);
+  const archived = field.archived_at !== null;
+  const frozen = locked || archived;
+  const group = groupOf(scope, field);
+  const siblings = activeOnly(schemas.find(({ id }) => id === field.schema_id)!.fields);
+  const counts = useFieldCounts(table.target, can(table.read)).data;
+  const count = counts?.[field.id];
+  const list = listOf(field, schemas);
+  const target = objectsOf(scope.structure).find((one) => one.target === field.target);
+  const norms = useNorms().data ?? [];
+  const offRules = useOffRules([{ field, table }]);
+
+  const saved: Draft = {
+    labels: field.labels,
+    required: field.required,
+    ...kindOf(field),
+    after: placeAmong(siblings, field.id),
+    ...rulesOf(field),
+  };
+  const [typed, setTyped] = useState(useReturned<Draft>());
+  const [done, setDone] = useState(arrival.notice ?? null);
+  const [deleting, setDeleting] = useState(false);
+  const draft = typed ?? saved;
+  const leaving = useUnsavedChanges(typed !== null);
+  function change(changes: Partial<Draft>) {
+    // What is pointed at in the diagram comes later than the rest.
+    setTyped((now) => ({ ...(now ?? saved), ...changes }));
+    setDone(null);
+  }
+  /** Another type would lose the values. */
+  const canTurn = !frozen && !used && field.type !== "object";
+
+  const tried = useTry(draft.norm && !frozen ? { norm: draft.norm } : null);
+  const place: Place = { kind: "field", table: table.key, field: field.id };
+  const kind = useKind({
+    table,
+    draft,
+    change,
+    locked: frozen,
+    onModules() {
+      leaving.release();
+      goTo(pathToModule(table.block), {
+        typing: { object, place, draft, changed: typed !== null },
+      });
+    },
+  });
+  const url = `/schemas/${field.schema_id}/fields/${field.id}`;
+  const save = useSchemaChange(
+    async (entered: Draft) => {
+      const { labels, required, multiple, after, ...rules } = entered;
+      const turned =
+        entered.type !== saved.type ||
+        entered.list !== saved.list ||
+        entered.target !== saved.target;
+      const input: FieldUpdate = {
+        labels,
+        required,
+        multiple,
+        ...(turned && kind.sent(entered)),
+        ...rulesToSend(rules),
+        position: field.position,
+      };
+      if (
+        turned ||
+        labels !== saved.labels ||
+        required !== saved.required ||
+        multiple !== saved.multiple ||
+        rules.norm !== saved.norm ||
+        rules.minimum !== saved.minimum ||
+        rules.maximum !== saved.maximum
+      ) {
+        await api("PUT", url, input);
+      }
+      if (after !== saved.after) {
+        const fields = reordered(siblings, field.id, after);
+        await api("PUT", `/schemas/${field.schema_id}/order`, { fields });
+      }
+    },
+    () => {
+      setTyped(null);
+      setDone(t.objects.saved);
+    },
+  );
+  const setArchived = useSchemaChange(
+    (to: "archive" | "restore") => api("POST", `${url}/${to}`),
+    () => {
+      setTyped(null);
+      setDone(null);
+    },
+  );
+  const home: Place = group
+    ? { kind: "field", table: table.key, field: group.id }
+    : { kind: "table", table: table.key };
+  const { object } = scope.main;
+  const goTo = useArrivals(leaving.leave);
+  const remove = useSchemaChange(async () => {
+    await api("DELETE", url);
+    // Before the fields are read again: this one is not there any more.
+    leaving.release();
+    const left = listsLeftBy(scope, field).map(({ labels }) =>
+      t.objects.listKept(named(labels), (production ?? tenant).name),
+    );
+    goTo(pathTo(object, home), {
+      notice: [t.objects.fieldDeleted(named(field.labels)), ...left].join(" "),
+    });
+  });
+
+  const properties: Property[] = [
+    ...nameProperties(tenant, frozen),
+    { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
+    {
+      key: "type",
+      label: t.common.type,
+      group: "general",
+      type: "choice",
+      choices: typeOptions({ links: !group, groups: !canTurn }),
+      required: true,
+      readOnly: !canTurn,
+      ...(field.type !== "object" &&
+        !frozen && { help: used ? t.schemas.typeInUse : t.schemas.typeHelp }),
+    },
+    // Once chosen, a list opens from here.
+    ...(draft.type !== field.type || (draft.type === "link" && canTurn) ? kind.properties : []),
+    ...(list && draft.type === "list"
+      ? [
+          {
+            key: "list",
+            label: t.objects.kinds.value,
+            group: "general",
+            type: "text",
+            readOnly: true,
+            // Not everybody can read those of the CRM.
+            ...((list.own || tableOf(scope, list.key)) && {
+              onOpen: () => open({ kind: "table", table: list.key }),
+            }),
+          } as const,
+          answersProperty(frozen),
+        ]
+      : []),
+    ...(target && !canTurn
+      ? [
+          {
+            key: "target",
+            label: t.links.to,
+            group: "general",
+            type: "text",
+            readOnly: true,
+            onOpen: () => open({ kind: "table", table: target.key }),
+          } as const,
+        ]
+      : []),
+    {
+      key: "home",
+      label: group ? t.objects.group : t.objects.table,
+      group: "general",
+      type: "text",
+      readOnly: true,
+      onOpen: () => open(home),
+    },
+    ...(archived
+      ? []
+      : [
+          {
+            key: "after",
+            label: t.objects.place,
+            group: "general",
+            type: "choice",
+            choices: placeOptions(siblings, field.id),
+            required: true,
+            readOnly: frozen,
+          } as const,
+        ]),
+    {
+      key: "required",
+      label: t.common.required,
+      group: "entry",
+      type: "boolean",
+      required: true,
+      readOnly: frozen,
+    },
+    ...(draft.type === "list" || draft.type === "link"
+      ? []
+      : [
+          {
+            key: "multiple",
+            label: t.objects.several,
+            group: "entry",
+            type: "boolean",
+            required: true,
+            readOnly: frozen,
+            help: field.type === "object" ? t.schemas.repeatable : t.schemas.several,
+          } as const,
+        ]),
+    ...ruleProperties({
+      type: draft.type,
+      rules: draft,
+      readOnly: frozen,
+      norms,
+      name: (production ?? tenant).name,
+      onOpen: (norm) => open({ kind: "norm", norm }),
+    }),
+    ...tried.properties,
+    { key: "count", label: t.objects.filledOn, group: "usage", type: "text", readOnly: true },
+  ];
+  const nested = nestedFields(field, schemas);
+  const rowsFor = (fields: Field[]) => ({
+    items: fields.map((one) => ({
+      key: one.id,
+      label: named(one.labels),
+      detail: addedType(scope, one),
+    })),
+    empty: t.objects.noField,
+    onOpen: (id: string) => open({ kind: "field", table: table.key, field: id }),
+  });
+  const own = activeOnly(nested);
+  const old = nested.filter((one) => one.archived_at);
+  const groups: Group[] = [
+    { key: "general", label: t.objects.general },
+    ...(field.type === "object"
+      ? [{ key: "own", label: t.objects.itsFields(String(own.length)), rows: rowsFor(own) }]
+      : []),
+    ...translations(tenant),
+    { key: "entry", label: t.objects.entry },
+    ...tried.groups,
+    ...(old.length > 0
+      ? [{ key: "old", label: t.objects.archivedFields, rows: rowsFor(old) }]
+      : []),
+    { key: "usage", label: t.objects.usage },
+  ];
+  const onChange = (key: string, value: Value) => {
+    if (tried.onChange(key, value)) return;
+    if (key === "norm" && value === NEW_NORM) {
+      leaving.release();
+      goTo(pathTo(object, { kind: "newNorm" }), {
+        typing: { object, place, draft, changed: typed !== null },
+      });
+      return;
+    }
+    const labels = renamed(draft.labels, key, value);
+    const rules = changedRules(draft.type, draft, key, value);
+    if (labels) change({ labels });
+    else if (rules) change(rules);
+    else if (key === "required") change({ required: value === true });
+    else if (key === "after") change({ after: String(value) });
+    else if (key === "type") {
+      // What is asked of a text means nothing for a date. Back to its own, it is as it was.
+      const type = value as FieldType;
+      change(
+        type === field.type
+          ? { ...kindOf(field), ...rulesOf(field) }
+          : { type, multiple: false, ...NO_RULES },
+      );
+    } else kind.onChange(key, value);
+  };
+  const deleteButton = !used && (
+    <Button locked={locked} onClick={() => setDeleting(true)}>
+      {t.common.delete}
+    </Button>
+  );
+  return (
+    <>
+      <Grid
+        subject={field.id}
+        kind={t.objects.addedBy(tenant.name)}
+        title={named(field.labels)}
+        lock={lock}
+        warning={archived ? t.objects.fieldArchived : offRules}
+        done={done}
+        groups={groups}
+        properties={properties}
+        values={{
+          ...nameValues(draft.labels),
+          key: field.key,
+          type: draft.type,
+          ...kind.values,
+          home: group ? named(group.labels) : ownName(table.names),
+          after: draft.after,
+          required: draft.required,
+          ...ruleValues(draft),
+          ...tried.values,
+          ...(list && draft.type === "list" && { list: named(list.labels) }),
+          ...(target && !canTurn && { target: ownName(target.one) }),
+          count:
+            count !== undefined
+              ? countOf(count, table)
+              : used
+                ? t.objects.somewhere
+                : t.objects.nowhere,
+        }}
+        onChange={onChange}
+        errors={errorsOf(save.error, properties)}
+        {...(!frozen && {
+          onSubmit: () => {
+            if (!save.isPending) save.mutate(draft);
+          },
+        })}
+        footer={
+          <>
+            <OtherError
+              error={save.error ?? setArchived.error}
+              properties={properties}
+            />
+            {archived ? (
+              <>
+                <Button
+                  writes
+                  primary
+                  locked={locked}
+                  busy={setArchived.isPending}
+                  onClick={() => setArchived.mutate("restore")}
+                >
+                  {t.common.restore}
+                </Button>
+                {deleteButton}
+              </>
+            ) : (
+              <>
+                <Button
+                  type={locked ? "button" : "submit"}
+                  primary
+                  locked={locked}
+                  busy={save.isPending}
+                  idle={!typed}
+                >
+                  {t.common.save}
+                </Button>
+                {field.type === "object" && (
+                  <Button
+                    writes
+                    locked={locked}
+                    onClick={() => open({ kind: "newField", table: table.key, group: field.id })}
+                  >
+                    {t.objects.addField}
+                  </Button>
+                )}
+                {deleteButton || (
+                  <Button
+                    writes
+                    locked={locked}
+                    busy={setArchived.isPending}
+                    onClick={() => setArchived.mutate("archive")}
+                  >
+                    {t.common.archive}
+                  </Button>
+                )}
+              </>
+            )}
+          </>
+        }
+      />
+      {deleting && (
+        <Deletion
+          name={named(field.labels)}
+          what={t.objects.deleteField}
+          error={remove.error}
+          busy={remove.isPending}
+          onConfirm={() => remove.mutate(undefined)}
+          {...(!archived && {
+            onArchive: () => {
+              setDeleting(false);
+              setArchived.mutate("archive");
+            },
+          })}
+          onClose={() => setDeleting(false)}
+        >
+          {t.objects.fieldUnused}
+          {field.type === "object" && ` ${t.schemas.groupDeletedToo}`}
+        </Deletion>
+      )}
+      {leaving.dialog}
+    </>
+  );
+}
+
+interface NewDraft extends Rules, KindDraft {
+  labels: Labels;
+  required: boolean;
+  after: string;
+}
+
+/** A field to add to a table, or to a group of fields. */
+export function NewFieldGrid({
+  table,
+  group,
+}: {
+  table: StructureTable;
+  group: Field | undefined;
+}) {
+  const { tenant, production, api } = useTenant();
+  const { scope, arrival } = useObject();
+  const lock = useTableLock(table);
+  const locked = Boolean(lock);
+  const schema = group
+    ? scope.schemas.find(({ id }) => id === group.nested_schema_id)
+    : schemaOf(scope, table);
+  const siblings = activeOnly(schema?.fields ?? []);
+  const last = placeAmong(siblings);
+  const [typed, setTyped] = useState(useReturned<NewDraft>());
+  const empty: NewDraft = {
+    labels: {},
+    type: "text",
+    multiple: false,
+    required: false,
+    list: "",
+    listLabels: {},
+    tree: false,
+    target: "",
+    after: last,
+    ...NO_RULES,
+  };
+  const draft = typed ?? empty;
+  // What is pointed at in the diagram comes later than the rest.
+  const change = (changes: Partial<NewDraft>) =>
+    setTyped((now) => ({ ...(now ?? empty), ...changes }));
+  const norms = useNorms().data ?? [];
+  const tried = useTry(draft.norm && !locked ? { norm: draft.norm } : null);
+  const leaving = useUnsavedChanges(typed !== null);
+  const goTo = useArrivals(leaving.leave);
+  const key = keyOf(draft.labels, schema?.fields.map((field) => field.key) ?? [], keyFor);
+  const { object } = scope.main;
+  const place: Place = { kind: "newField", table: table.key, group: group?.id ?? null };
+  const kind = useKind({
+    table,
+    draft,
+    change,
+    locked,
+    onModules() {
+      leaving.release();
+      goTo(pathToModule(table.block), {
+        typing: { object, place, draft, changed: typed !== null },
+      });
+    },
+  });
+  const add = useSchemaChange(
+    async (entered: NewDraft) => {
+      // First the names, before anything is made.
+      const input: FieldInput = {
+        key,
+        labels: namesToSend(tenant, entered.labels, LABELS),
+        ...kind.sent(entered),
+        multiple: entered.multiple,
+        required: entered.required,
+        ...rulesToSend(entered),
+        nested_schema_id: null,
+        position: null,
+      };
+      const id =
+        schema?.id ?? (await api<Schema>("PUT", `/schemas/tables/${table.target}`)).id;
+      const field = await api<Field>("POST", `/schemas/${id}/fields`, input);
+      if (draft.after !== last) {
+        const fields = reordered(siblings, field.id, draft.after);
+        await api("PUT", `/schemas/${id}/order`, { fields });
+      }
+      return field;
+    },
+    (field) => {
+      leaving.release();
+      if (kind.newList) {
+        goTo(pathTo(object, { kind: "table", table: field.list! }), {
+          notice: t.objects.listCreated,
+        });
+        return;
+      }
+      goTo(pathTo(object, { kind: "field", table: table.key, field: field.id }), {
+        notice: t.objects.fieldCreated(named(field.labels)),
+      });
+    },
+  );
+  const properties: Property[] = [
+    ...newNameProperties(tenant, locked, t.schemas.example),
+    { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
+    {
+      key: "type",
+      label: t.common.type,
+      group: "general",
+      type: "choice",
+      choices: typeOptions({ links: !group, groups: true }),
+      required: true,
+      readOnly: locked,
+      help: draft.type === "object" ? t.schemas.groupExample : t.schemas.typeHelp,
+    },
+    ...kind.properties,
+    {
+      key: "after",
+      label: t.objects.place,
+      group: "general",
+      type: "choice",
+      choices: placeOptions(siblings),
+      required: true,
+      readOnly: locked,
+    },
+    {
+      key: "required",
+      label: t.common.required,
+      group: "entry",
+      type: "boolean",
+      required: true,
+      readOnly: locked,
+    },
+    ...(draft.type === "list" || draft.type === "link"
+      ? []
+      : [
+          {
+            key: "multiple",
+            label: t.objects.several,
+            group: "entry",
+            type: "boolean",
+            required: true,
+            readOnly: locked,
+            help: draft.type === "object" ? t.schemas.repeatable : t.schemas.several,
+          } as const,
+        ]),
+    ...ruleProperties({
+      type: draft.type,
+      rules: draft,
+      readOnly: locked,
+      norms,
+      name: (production ?? tenant).name,
+      onOpen: () => {},
+    }),
+    ...tried.properties,
+  ];
+  return (
+    <>
+      <Grid
+        subject="new"
+        kind={group ? named(group.labels) : ownName(table.names)}
+        title={t.objects.newField}
+        lock={lock}
+        done={arrival.notice}
+        groups={[
+          { key: "general", label: t.objects.general },
+          ...newTranslations(tenant),
+          { key: "entry", label: t.objects.entry },
+          ...tried.groups,
+        ]}
+        properties={properties}
+        values={{
+          ...nameValues(draft.labels),
+          key,
+          type: draft.type,
+          after: draft.after,
+          required: draft.required,
+          ...ruleValues(draft),
+          ...tried.values,
+          ...kind.values,
+        }}
+        onChange={(property, value) => {
+          if (tried.onChange(property, value)) return;
+          if (property === "norm" && value === NEW_NORM) {
+            leaving.release();
+            goTo(pathTo(object, { kind: "newNorm" }), {
+              typing: { object, place, draft, changed: typed !== null },
+            });
+            return;
+          }
+          const labels = renamed(draft.labels, property, value);
+          const rules = changedRules(draft.type, draft, property, value);
+          if (labels) change({ labels });
+          else if (rules) change(rules);
+          // What is asked of a text means nothing for a date.
+          else if (property === "type") change({ type: value as FieldType, multiple: false, ...NO_RULES });
+          else if (!kind.onChange(property, value)) change({ [property]: value });
+        }}
+        errors={errorsOf(add.error, properties)}
+        onSubmit={() => {
+          if (!add.isPending && !locked) add.mutate(draft);
+        }}
+        footer={
+          <>
+            <OtherError error={add.error} properties={properties} />
+            <Button type="submit" primary locked={locked} busy={add.isPending}>
+              {t.objects.createField}
+            </Button>
+            <CancelButton
+              to={
+                group
+                  ? { kind: "field", table: table.key, field: group.id }
+                  : { kind: "table", table: table.key }
+              }
+            />
+          </>
+        }
+      />
+      {leaving.dialog}
+    </>
+  );
+}
+
+export function CancelButton({ to }: { to: Place }) {
+  const { open } = useObject();
+  return <Button onClick={() => open(to)}>{t.common.cancel}</Button>;
+}
+
+/** Goes to a page of this object, which tells what was just done. */
+export function useArrivals(leave: ReturnType<typeof useUnsavedChanges>["leave"]) {
+  const { path } = useTenant();
+  return (to: string, arrival: Arrival) => leave(path(to), { state: arrival });
+}
+
+/** What was typed in this field before a norm was made for it. */
+function useReturned<Draft>(): Draft | null {
+  const { arrival } = useObject();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [draft] = useState((arrival.typing?.draft ?? null) as Draft | null);
+  useEffect(() => {
+    if (!draft) return;
+    // Given once: it does not come back with the page, after it is saved.
+    const { typing: _, ...rest } = arrival;
+    void navigate(pathname, { replace: true, state: rest });
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, []);
+  return draft;
+}

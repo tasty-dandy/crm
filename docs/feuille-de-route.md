@@ -11,9 +11,9 @@ Ces deux logiciels sont sous licences AGPL et GPL, le nôtre sous licence MIT : 
 | **Module** | Un dossier de code, avec des fichiers JSON qui décrivent les objets, les écrans et les droits | Une classe par module, qui déclare ses droits, ses menus et ses tables. 97 classes dans le cœur | Un module Rust avec ses tables, ses règles et son API |
 | **Dépendances** | Un simple ordre de chargement entre modules | `depends` et `requiredby` : activer un module active ceux dont il a besoin | Dépendances déclarées et vérifiées au démarrage ✅ |
 | **Réagir à un changement** | Des *hooks* avant et après l'enregistrement | Des *triggers* nommés, comme `COMPANY_CREATE` | Des événements nommés, comme `account.created` ✅ |
-| **Propriétés personnalisées** | Une vraie colonne ajoutée à la table | Une table `societe_extrafields` à côté, avec une colonne par propriété | Une table de valeurs, une ligne par propriété ✅ |
+| **Propriétés personnalisées** | Une vraie colonne ajoutée à la table | Une table `societe_extrafields` à côté, avec une colonne par propriété | Une vraie colonne, dans la base de l'entreprise ✅ |
 | **Portée des propriétés** | Une définition par type d'objet | Une définition par type d'objet (`elementtype`) et par société | **Un schéma par table et par entreprise** ✅ |
-| **Plusieurs entreprises** | Non prévu : une installation par entreprise | Une colonne `entity`, avec un filtre à écrire dans chaque requête et un module complémentaire | Isolation faite par la base ✅ |
+| **Plusieurs entreprises** | Non prévu : une installation par entreprise | Une colonne `entity`, avec un filtre à écrire dans chaque requête et un module complémentaire | **Une base par entreprise**, et une base système commune ✅ |
 
 **Ce qu'on retient**
 
@@ -23,8 +23,8 @@ Ces deux logiciels sont sous licences AGPL et GPL, le nôtre sous licence MIT : 
 
 **Ce qu'on évite**
 
-- **Ajouter une colonne par propriété personnalisée.** Dans une base partagée, la propriété d'une entreprise modifierait la table de toutes les autres.
 - **Filtrer les entreprises à la main.** Un seul oubli suffit pour montrer les données d'un autre.
+- **Mettre toutes les entreprises dans une base.** La propriété de l'une modifierait la table de toutes les autres, et on ne pourrait ni copier, ni sauvegarder, ni déplacer une seule entreprise. C'était notre premier choix, abandonné le 28 décembre 2026.
 - **La table fourre-tout.** Dans Dolibarr, `societe` sert de client, de prospect et de fournisseur, et une opportunité est un projet avec une case cochée. C'est difficile à faire évoluer.
 
 ## 2. Les utilisateurs d'une entreprise
@@ -36,7 +36,10 @@ EspoCRM relie des utilisateurs, des équipes et des rôles. Dolibarr utilise des
 | Table | Contenu |
 |---|---|
 | `users` | La personne : nom, e-mail (unique), mot de passe chiffré |
-| `memberships` | Son accès à une entreprise : rôle, actif ou non |
+| `accesses` | Les entreprises où elle peut entrer |
+| `members` | Son profil dans une entreprise, dans la base de celle-ci |
+| `profiles` | Ce qu'un membre reçoit en une fois : un rôle, une équipe s'il en a une, des presets, et d'autres facettes plus tard |
+| `teams` | Les équipes de l'entreprise |
 | `roles` | Les droits déclarés par les modules, par exemple : voir, modifier, archiver les sociétés |
 | `invitations` | Les accès proposés, pas encore acceptés |
 | `oidc_providers` | Les services de connexion externes déclarés par l'entreprise |
@@ -46,8 +49,9 @@ EspoCRM relie des utilisateurs, des équipes et des rôles. Dolibarr utilise des
 Un comptable externe, par exemple, suit ainsi plusieurs entreprises avec un seul compte.
 
 - Connexion par e-mail et mot de passe, ou avec un service externe (OpenID Connect). Chaque entreprise déclare les siens, et ils n'ouvrent que cette entreprise.
-- La personne et ses connexions sont communes à toutes les entreprises. Ces tables appartiennent donc au noyau.
-- Les équipes, et le niveau « mon équipe », viendront quand le besoin apparaîtra.
+- La personne et ses connexions sont communes à toutes les entreprises. Ces tables appartiennent donc au noyau, dans la base système.
+- Une personne est dans l'équipe de son profil. Un rôle dit, par type de fiche, s'il les montre toutes, celles de l'équipe, ou seulement les siennes.
+- Un preset donne des valeurs de départ à ce qu'on crée. Il se construit à côté des objets, et c'est le profil qui dit qui peut s'en servir et lequel s'applique d'office. Il ne remplit que les formulaires : l'API n'en applique aucun.
 - Les jetons d'API restent, pour les connexions entre logiciels.
 
 ## 3. Accounts, Contacts, Leads, Opportunités
@@ -106,18 +110,17 @@ Trois niveaux, reliés par un même numéro d'opération :
 |---|---|---|
 | `kernel.events` | **Pourquoi ?** | Marie a modifié la société ACME |
 | `kernel.tracking` | **Quoi ?** | Table `accounts.accounts`, ligne `01a2…`, modification |
-| `accounts.accounts_history` | **Quel contenu ?** | L'état complet de la ligne après le changement |
-| `accounts.account_extended_values_history` | **Quel contenu ?** | L'état de la propriété après le changement |
+| `accounts.accounts_history` | **Quel contenu ?** | L'état complet de la ligne après le changement, propriétés comprises |
 
-`kernel.tracking` contient : numéro, entreprise, opération, date, auteur, table, identifiant de la ligne, action (ajout, modification, suppression).
+`kernel.tracking` contient : numéro, opération, date, auteur, table, identifiant de la ligne, action (ajout, modification, suppression).
 
 ### Les règles
 
 - **C'est la base qui écrit la trace**, pas le programme : on ne peut donc pas l'oublier.
 - **Tout ou rien** : le changement et sa trace sont enregistrés ensemble.
 - **Rien sans auteur** : une écriture sans opération connue est refusée.
-- **L'historique ne se modifie pas.** L'effacement RGPD demandera une procédure dédiée (étape 4).
-- **Aucune table oubliée** : le programme refuse de démarrer si une table de module n'est pas suivie, comme il le fait déjà pour l'isolation.
+- **L'historique ne se modifie pas.** L'effacement RGPD demandera une procédure dédiée, à venir.
+- **Aucune table oubliée** : une base d'entreprise ne s'ouvre pas si une table de module n'est pas suivie.
 - **Contenu en JSON** : ajouter une colonne à une table n'oblige pas à modifier son historique.
 
 ## 5. La feuille de route
@@ -128,16 +131,50 @@ Trois niveaux, reliés par un même numéro d'opération :
 | ✅ | **Étape 1 : suivi et schéma par table** | `tracking`, tables d'historique, un seul schéma par table et par entreprise | On peut afficher une fiche telle qu'elle était à une date donnée |
 | ✅ | **Étape 2 : utilisateurs** | Personnes, accès, rôles, connexion par mot de passe ou OpenID Connect, droits déclarés par module. Responsable sur Account. Suivi étendu aux tables du noyau (accès, jetons) | Chaque changement porte le nom d'une vraie personne |
 | ✅ | **Étape 3 : premiers écrans** | Connexion, liste et fiche des sociétés, historique, réglage des propriétés | Le CRM s'utilise sans passer par l'API |
-| 4 | **Contacts** | Contacts, liens avec les sociétés et rôles, effacement RGPD | Une société affiche ses contacts |
-| 5 | **Opportunités** | Pipelines, étapes, montants, tableau de suivi | On voit les ventes en cours et leur montant |
-| 6 | **Leads** | Leads, doublons, conversion | Un lead devient société, contact et opportunité en une action |
-| 7 | **Ensuite, selon le besoin** | Activités (appels, rendez-vous, tâches), recherche sur les propriétés, import et export, devis | À décider |
+| ✅ | **Étape 4 : contacts** | Contacts, liés à plusieurs comptes avec une fonction dans chacun. Le téléphone quitte le compte pour le contact, qui a autant d'e-mails et de téléphones que voulu, chacun avec un type choisi par l'administrateur. L'effacement RGPD viendra plus tard | Un compte affiche ses contacts |
+| ✅ | **Langues** | Écrans en français, anglais, espagnol, allemand et italien. L'administrateur choisit les cultures ouvertes à son entreprise | Chacun lit le CRM dans sa langue |
+| ✅ | **Secteurs d'activité** | Un arbre de secteurs et de sous-secteurs, réglé par l'administrateur, remplace le texte libre. Le filtre sur un secteur trouve aussi ses sous-secteurs | On retrouve tous les comptes d'un secteur |
+| ✅ | **Pays** | Un référentiel commun des pays (ISO2, ISO3), de leurs cultures (LCID) et de leurs langues. Le pays d'une adresse y est choisi | Aucune adresse n'a un pays inconnu |
+| ✅ | **Jours fériés** | Chaque pays est relié à son calendrier du package calendarium, qui calcule ses jours fériés | L'administrateur global voit les jours fériés d'un pays, année par année |
+| ✅ | **Évènements** | Un catalogue de ce qui peut arriver, transmis aux modules sans perte et dans l'ordre, avec sa cause et des rappels à une date | Un module peut réagir à ce qui se passe dans un autre |
+| ✅ | **Une base par entreprise** | Une base système et une base par entreprise. Les propriétés personnalisées deviennent de vraies colonnes. Départ d'une base neuve | Créer une entreprise crée sa base, et la panne de l'une ne gêne pas les autres |
+| ✅ | **Création interrompue** | Le CRM finit seul une création arrêtée en route. Après un échec, la personne réessaie ou abandonne | Un arrêt ou une panne ne laisse ni doublon, ni entreprise à moitié créée |
+| ✅ | **Listes de valeurs** | Types d'adresse, d'e-mail, de téléphone et secteurs d'activité dans une seule table. Chaque valeur a une clé qui ne change plus et un nom par langue | Ajouter une liste ne demande plus de nouvelle table |
+| ✅ | **Écran Modules** | Un module, ses objets, puis leurs tables, leurs listes et leurs liaisons dans un diagramme. Une grille de propriétés, dans son propre dossier et prête à en sortir, montre et règle ce qui est choisi. Les tables se déplacent, et leur place est la même pour toute l'entreprise. Il remplace l'écran « Propriétés » | On voit d'un coup d'œil comment les données sont rangées, et on les adapte au même endroit |
+| ✅ | **Champ relié à une liste** | Une propriété prend ses valeurs dans une liste, existante ou nouvelle, et la fiche en garde la clé. « Une seule » est une colonne, « Plusieurs » une sous-table, et on passe de l'une à l'autre. Le type « Choix » disparaît | Une société crée ses propres listes, et un rapport peut lire toutes les valeurs |
+| ✅ | **Champs des tables liées** | Les adresses, les e-mails, les téléphones et le lien entre un contact et un compte reçoivent des champs ajoutés, avec le même code que les objets | « Horaires de livraison » se remplit sur chaque adresse |
+| ✅ | **Normes et limites des champs** | Un champ « Texte » suit une norme du CRM (e-mail, SIRET, IBAN…) ou de la société (une regex, un exemple, un message). Un nombre et une date ont des limites. L'écran compte les fiches qui ne les respectent pas, sans les bloquer | « Référence contrat » n'accepte plus que `CT-2026-0042` |
+| ✅ | **Nouvelle norme depuis « Modules »** | Un bouton sous les normes de la société, sans passer par un champ | On prépare une norme avant de créer les champs qui la suivent |
+| ✅ | **Formats selon le pays** | Un compte a un pays, proposé d'après celui de la société. Il décide du format de son numéro d'entreprise et de son numéro de TVA ; celui d'une adresse décide de son code postal. Huit pays connus, rien n'est vérifié ailleurs, et une ancienne valeur reste | « 732 829 32 » est refusé comme SIREN, avec un exemple |
+| ✅ | **Créer un module** | Une personne qui en a le droit crée un module dans un environnement de test et dit de quels autres il a besoin. L'administrateur l'applique en production. | Une société range ses propres objets à part, sans toucher au module de base |
+| ✅ | **Créer un objet dans un module** | Un objet a sa table, son menu, sa liste, sa fiche, ses droits et son historique, comme un compte. Au départ, seul l'administrateur le voit. Ses champs utilisent les listes de son module et de ceux dont il a besoin | Une société suit ses opportunités sans attendre un développement |
+| ✅ | **Widgets et rangement des fiches** | Des widgets réglés par la société (chiffre, informations, liste, tableau, barres, chronologie, étapes), construits dans « Modules » sous les objets, avec un aperçu sur une vraie fiche. « Personnaliser la fiche » les place dans des sections et des onglets, et mène à « Modules » pour en créer un puis revenir | Une société change ce que montre la fiche Account sans développement |
+| ✅ | **Formes écrites par la société** | Une société écrit ses propres formes de widget en TypeScript, dans un module : le code, ses places et ce qu'il a le droit de faire, avec un aperçu. Il tourne dans un cadre isolé, sans accès à internet ni à la session. L'administrateur le lit et l'accepte à la mise en production, et seul ce code y tourne | Une société montre ses opportunités en entonnoir sans attendre le CRM |
+| ✅ | **Services extérieurs** | Dans un module, une société décrit sans code un appel à un autre site : ce qu'on lui donne, ce qui est envoyé, ce qu'on garde. Il remplit une table pendant la saisie, ou sert à une forme avec du code. Le CRM appelle, avec une clé propre à chaque environnement, et l'administrateur accepte ce qui sort à la mise en production | Une adresse se trouve en tapant quelques lettres, sans attendre un développement |
+| ✅ | **Composer une page dans un module** | Sous « Ses pages », une page qui ne part d'aucune fiche : on la crée, on y place les widgets du module et de ceux dont il a besoin, on choisit sa place dans le menu et les rôles qui la voient. Elle part en production avec son module | Une société a sa page « Suivi commercial » sans développement |
+| ✅ | **Livrer des widgets dans un module** | Un widget est rangé dans un module et arrive avec lui en production, où l'écran dit lesquels sont placés et lesquels restent à placer. Il peut suivre un champ de type lien. Le module retiré, il quitte les fiches ; rétabli, il y reprend sa place. Reste, avec l'import du module d'une autre société : garder les widgets que la société a changés | « Opportunités en cours » sur la fiche d'un compte |
+| ✅ | **Données de référence d'un module** | Dans « Modules », un objet a un onglet « Données de référence » : ces fiches arrivent en production avec le module. Celles saisies dans les pages du CRM d'un environnement de test y restent. Une nouvelle version ajoute et corrige, sans toucher aux fiches que la société a changées ou archivées | Un module « Boutique » arrive avec ses produits déjà remplis |
+| ✅ | **Tables liées d'une société** | Dans « Modules », une table se lie à un objet de la société, ou à un compte ou un contact depuis un module qui a coché le module de base. Ses lignes se saisissent dans la fiche, avec le même historique | Des « Lignes » sur une opportunité, des « Contrats » sur un compte |
+| ✅ | **Lien vers un objet** | Un champ d'un objet de la société mène à une fiche d'un autre objet, cherchée par son nom. S'il manque un objet, l'écran mène à « A besoin de » puis ramène au champ | Le « Compte » d'une opportunité, à ouvrir d'un clic |
+| ✅ | **Champ modifiable et référence** | Un champ ajouté change de nom, de contraintes, et de type tant qu'il est vide. Les comptes et les contacts ont aussi des liens vers un objet, à choisir dans une liste ou en cliquant dans le diagramme | Le compte parent d'une filiale |
+| ✅ | **Retirer et rétablir un module** | Un module, un objet ou une table liée se supprime dans un environnement de test, avec tout ce qui en dépend. À la mise en production, s'il y a des fiches, on choisit : archiver ou supprimer pour de bon. Ce qui est archivé se regarde et se rétablit, avec ses fiches et les droits des rôles | Une société se sépare d'un module sans rien perdre par erreur |
+| ✅ | **Retirer une valeur d'une liste** | Une valeur se retire, avec le nombre de fiches qui l'ont, et se remet. Elle n'est jamais effacée. Les fiches qui l'ont la gardent et disent « À changer », sans rien bloquer | Une société met ses listes à jour sans perdre ce que ses fiches disent |
+| 5 | **Initialisation d'une société** | Inscription, compte client et ressources, envoi d'e-mails, membres et rôles, mises à jour société par société, limite du total des connexions | Une personne s'inscrit, crée sa société et y fait venir ses collègues, sans aide technique |
+| 6 | **Modules et composants graphiques** | Revoir ce qu'est un module, où on le range et comment il s'ajoute. Une nouvelle société a de base les objets Account, Contact et Address. À cadrer | Un module s'ajoute à une société sans toucher aux autres |
+| 7 | **Environnements** | Copie d'une société, réglages dans git, mise en production | Un réglage est essayé sur une copie avant d'aller en production |
+| 8 | **Personnalisation des objets** | Propriétés, listes et arbres d'un objet, au même endroit | Une société adapte ses fiches sans développement |
+| ✅ | **Évènements et suivi** | Les écrans : journal et catalogue des évènements | On voit ce qui s'est passé dans le CRM, et pourquoi |
+| 10 | **Processus** | Un état associé à un objet, que les évènements font évoluer. Moteur : urban-workflow. À cadrer | Une fiche avance toute seule d'une étape à l'autre |
+| 11 | **Opportunities et Cases** | Deux nouveaux modules, qui s'ajoutent à l'existant : ils éprouvent l'étape 6 | On les ajoute à une société sans modifier Account ni Contact |
+| | **Ensuite, selon le besoin** | Leads, activités (appels, rendez-vous, tâches), recherche sur les propriétés, import et export, devis | À décider |
 
 **Pourquoi cet ordre**
 
 - **Le suivi d'abord** : un historique ne se rattrape pas, et chaque table créée ensuite en profitera automatiquement.
 - **Les utilisateurs avant les écrans** : sinon, il faudrait reprendre tous les écrans pour y ajouter la connexion.
-- **Les leads en dernier** : leur conversion crée une société, un contact et une opportunité, qui doivent déjà exister.
+- **Les modules avant les objets suivants** : Opportunities et Cases viennent s'ajouter à l'existant. Il faut donc savoir d'abord comment un module se range et s'intègre.
+- **Les étapes 5 à 11** : ordre choisi le 28 décembre 2026.
+- **Les leads après** : leur conversion crée une société, un contact et une opportunité, qui doivent déjà exister.
 - À partir de l'étape 4, chaque bloc est livré avec ses écrans.
 
 **Décisions pour les écrans (étape 3)**
@@ -146,9 +183,8 @@ Trois niveaux, reliés par un même numéro d'opération :
 - **Style** : ludique et bleu, avec des formes arrondies. Une couleur par secteur et par responsable, des confettis quand un prospect devient client.
 - **Après un enregistrement** : on reste sur la fiche.
 - **Sans le droit de modifier** : les boutons restent visibles mais grisés, avec une explication.
-- **Connexion** : une adresse par entreprise, comme `/norelia`.
+- **Connexion** : une adresse par entreprise, comme `/norelia`, ou `norelia.yoops.org` quand un host commun est réglé.
 - **Deux personnes sur la même fiche** : la seconde voit ce qui a changé et garde sa saisie, rien n'est écrasé.
+- **Compte parent** : il se cherche par son nom en modifiant un compte. Un compte ne peut être rattaché ni à lui-même, ni à un compte qui dépend déjà de lui.
 
-**Reste à dessiner** : les écrans d'administration (membres, rôles, services de connexion) et le choix du groupe d'une société. Ils passent encore par l'API.
-
-**Pas encore étudié** : l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, l'obligation de passer par le service de connexion de l'entreprise, la durée de conservation de l'historique, l'hébergement et les sauvegardes.
+**Pas encore étudié** : l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, l'obligation de passer par le service de connexion de l'entreprise, l'effacement d'une personne (RGPD), la durée de conservation de l'historique, l'hébergement et les sauvegardes.

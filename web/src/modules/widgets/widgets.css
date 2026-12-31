@@ -1,0 +1,258 @@
+/* Sections go by sixths. Each one measures itself: what is inside follows its
+   width, wherever it is. */
+.arranged {
+  container-type: inline-size;
+  min-width: 0;
+}
+.arranged > .top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+.arranged > .left {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 16px;
+}
+.arranged > .left > * {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+.arranged > .left > :is(.size-small, .size-medium, .size-large) {
+  display: grid;
+}
+@container (min-width: 480px) {
+  .arranged > .left > .size-small {
+    flex-basis: 200px;
+  }
+  .arranged > .left > .size-medium {
+    flex-basis: min(320px, 100%);
+  }
+  .arranged > .left > .size-large {
+    flex-basis: min(520px, 100%);
+  }
+}
+@container (min-width: 700px) {
+  .arranged > .top {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .arranged > .top > * {
+    grid-column: span 6;
+  }
+  .arranged > .top > .width-two_thirds {
+    grid-column: span 4;
+  }
+  .arranged > .top > .width-half {
+    grid-column: span 3;
+  }
+  .arranged > .top > .width-third {
+    grid-column: span 2;
+  }
+  .arranged > .left > .width-two_thirds {
+    flex-basis: calc((200% - 16px) / 3);
+  }
+  .arranged > .left > .width-half {
+    flex-basis: calc((100% - 16px) / 2);
+  }
+  .arranged > .left > .width-third {
+    flex-basis: calc((100% - 32px) / 3);
+  }
+}
+
+.widget {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.widget h2 {
+  min-width: 0;
+}
+.widget .opener:not(.button) {
+  color: var(--blue);
+  font-weight: 700;
+}
+.widget-number {
+  gap: 8px;
+}
+.widget-number h2 {
+  font-size: 18px;
+}
+.figure strong {
+  display: block;
+  font: 700 38px/1.2 var(--titles);
+}
+.figure span {
+  color: var(--muted);
+}
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 36px;
+}
+.details dt {
+  color: var(--muted);
+}
+.details dd {
+  font-weight: 600;
+}
+.widget .plain {
+  font-weight: 400;
+}
+.widget .aside {
+  min-width: 0;
+  text-align: right;
+}
+.widget-table th,
+.widget-table td {
+  padding: 12px 12px 12px 0;
+  text-align: left;
+}
+.widget-table thead th {
+  color: var(--muted);
+  font-weight: 400;
+}
+.bars {
+  display: grid;
+  gap: 14px;
+}
+.bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+}
+.bars progress {
+  grid-column: 1 / -1;
+  appearance: none;
+  width: 100%;
+  height: 12px;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--page);
+}
+.bars progress::-webkit-progress-bar {
+  background: var(--page);
+}
+.bars progress::-webkit-progress-value {
+  border-radius: 6px;
+  background: var(--blue);
+}
+.bars progress::-moz-progress-bar {
+  border-radius: 6px;
+  background: var(--blue);
+}
+.dates {
+  display: grid;
+  margin-left: 6px;
+  border-left: 2px solid var(--line);
+}
+.dates li {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 0 0 18px 22px;
+}
+.dates li:last-child {
+  padding-bottom: 0;
+}
+.dates li::before {
+  position: absolute;
+  top: 5px;
+  left: -8px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--blue);
+  content: "";
+}
+
+.path.rail {
+  flex: none;
+}
+/* A longer name gets more room. */
+.path.rail li {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 14px;
+  text-align: center;
+}
+.path.rail li:has(button) {
+  padding: 0;
+}
+.path.rail button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 14px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.path.rail button:hover {
+  text-decoration: underline;
+}
+
+/* Not enough room for the steps side by side. */
+@container (max-width: 640px) {
+  .path.rail {
+    flex-direction: column;
+  }
+  .path.rail li {
+    flex: none;
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .path.rail button {
+    justify-content: flex-start;
+  }
+}
+/* Each line becomes a block. */
+@container (max-width: 400px) {
+  .widget-table thead {
+    display: none;
+  }
+  .widget-table tr {
+    display: grid;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .widget-table tr:last-child {
+    border-bottom: 0;
+  }
+  .widget-table tr > * {
+    padding: 0;
+    border: 0;
+  }
+}
+@media (max-width: 800px) {
+  .figure strong {
+    display: inline;
+    font: inherit;
+    font-weight: 600;
+  }
+  .figure span {
+    color: inherit;
+    font-weight: 600;
+  }
+  .figure .more {
+    display: none;
+  }
+}
+
+/* The button that nobody can use for now, with why. */
+.customize-locked {
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 320px;
+  text-align: right;
+}

@@ -1,0 +1,33 @@
+import type { Texts } from "../index.ts";
+
+const schemas: Texts["schemas"] = {
+  toEdit: "Per modificare le proprietà",
+  types: {
+    text: "Testo",
+    number: "Numero",
+    date: "Data",
+    boolean: "Sì o no",
+    list: "Elenco di valori",
+    link: "Collegamento a un oggetto",
+    object: "Gruppo di campi",
+  },
+
+  groupDeletedToo: "Verranno eliminati anche i campi di questo gruppo.",
+
+  example: "Esempio: Fatturato",
+  typeHelp: "Il tipo può cambiare finché nessuna scheda ha un valore in questo campo.",
+  typeInUse: "Alcune schede hanno già un valore in questo campo: il tipo non può più cambiare.",
+  groupExample:
+    "Esempio: delle sedi, con una città e una superficie. Sceglierà i campi subito dopo.",
+  repeatable: "Ripetibile in una scheda",
+  several: "Più valori possibili",
+
+  addTo: (name) => `Aggiungi: ${name}`,
+  addRow: "Aggiungi una riga",
+  addValue: "Aggiungi un valore",
+  emptyList: "Elenco ancora vuoto",
+
+  /** Lists of types, such as those of the addresses. */
+  deletedType: "Tipo eliminato",
+};
+export default schemas;

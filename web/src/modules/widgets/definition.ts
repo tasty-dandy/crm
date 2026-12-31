@@ -1,0 +1,205 @@
+/** What a widget is, before it is saved or placed: its form, its object, and what it shows. */
+import type { Labels } from "../../api/types/Labels.ts";
+import type { WidgetComponent } from "../../api/types/WidgetComponent.ts";
+import type { WidgetDefinition } from "../../api/types/WidgetDefinition.ts";
+import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
+import type { WidgetInput } from "../../api/types/WidgetInput.ts";
+import type { WidgetPlace } from "../../api/types/WidgetPlace.ts";
+import type { WidgetPlug } from "../../api/types/WidgetPlug.ts";
+import type { Node } from "./tree/paths.ts";
+
+export type Settings = Omit<WidgetInput, "key">;
+
+export const settingsOf = ({ labels, component, object, definition }: Settings): Settings => ({
+  labels,
+  component,
+  object,
+  definition,
+});
+
+const isLeftOut = (key: string, value: unknown) =>
+  value === undefined || value === null || (value === false && key !== "in_order");
+
+/** In the same order whatever they come from, and without what is empty. */
+function ordered(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(ordered);
+  if (typeof value !== "object" || value === null) return value;
+  const entries = Object.entries(value)
+    .filter(([key, one]) => !isLeftOut(key, one))
+    .map(([key, one]) => [key, ordered(one)] as const)
+    .filter(([, one]) => !(typeof one === "object" && one && Object.keys(one).length === 0));
+  return Object.fromEntries(entries.toSorted(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+export const same = (a: unknown, b: unknown) =>
+  JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
+
+const NUMBERS = ["sum", "average"] as const;
+
+/** Whether an information goes in a place. */
+export const suits = (place: WidgetPlace, { kind }: WidgetInformation) =>
+  place.accepts.some((one) => one.type === "information" && one.kind === kind);
+
+export const accepts = (place: WidgetPlace, type: "calculation" | "text") =>
+  place.accepts.some((one) => one.type === type);
+
+/** Whether it only means something for a single record. */
+export const needsOne = ({ reading, places }: WidgetComponent) =>
+  reading === "steps" ||
+  (reading === "one" && !places.some((place) => accepts(place, "calculation")));
+
+/** The same for a widget that is set. */
+export const showsOne = ({ definition }: Pick<Settings, "definition">, component: WidgetComponent) =>
+  needsOne(component) ||
+  (component.reading === "one" &&
+    Object.values(definition.places ?? {}).flat().some(({ type }) => type === "information"));
+
+/**
+ * The ways that lead to what a widget shows, the best first: the shortest, but to several records
+ * for one that lists or counts them. `nodes`: all that can be reached, the shortest ways first.
+ */
+export function waysFor(
+  widget: Pick<Settings, "object" | "definition">,
+  component: WidgetComponent,
+  nodes: Node[],
+): Node[] {
+  const one = showsOne(widget, component);
+  const ways = nodes.filter(({ object, many }) => object === widget.object && !(one && many));
+  return one ? ways : ways.toSorted((a, b) => Number(b.many) - Number(a.many));
+}
+
+/** What can go in a place, written as a choice of a list. `many`: there are several records. */
+export function plugsFor(
+  place: WidgetPlace,
+  information: WidgetInformation[],
+  { reading }: WidgetComponent,
+  many: boolean,
+) {
+  const ofRecord = information.filter(
+    (one) => suits(place, one) && !(reading === "one" && many),
+  );
+  const numbers = accepts(place, "calculation")
+    ? information.filter(({ kind, several }) => kind === "number" && !several)
+    : [];
+  return {
+    information: ofRecord,
+    counts: accepts(place, "calculation"),
+    totals: numbers.flatMap((of) => NUMBERS.map((calculation) => ({ calculation, of }))),
+    text: accepts(place, "text"),
+  };
+}
+
+export const codeOf = (plug: WidgetPlug): string =>
+  plug.type === "information"
+    ? `information ${plug.key}`
+    : plug.type === "text"
+      ? "text"
+      : `${plug.calculation}${plug.of ? ` ${plug.of}` : ""}`;
+
+export function plugOf(code: string): WidgetPlug {
+  const [kind, key] = code.split(" ") as [string, string | undefined];
+  if (kind === "text") return { type: "text", labels: {} };
+  if (kind === "information") return { type: "information", key: key! };
+  const calculation = kind as "count" | "sum" | "average";
+  return { type: "calculation", calculation, ...(key && { of: key }) };
+}
+
+/** Texts, numbers and dates have an order that people expect. The same on the server. */
+export const sortable = ({ kind, several, archived }: WidgetInformation) =>
+  !several && !archived && ["text", "number", "date"].includes(kind);
+
+/**
+ * The settings that go on meaning something in another component: the places in common. `several`:
+ * its path leads to several records.
+ */
+export function reshaped(
+  definition: WidgetDefinition,
+  to: WidgetComponent,
+  information: WidgetInformation[],
+  several: boolean,
+): WidgetDefinition {
+  const many = to.reading === "many";
+  const fits = (place: WidgetPlace) => (plug: WidgetPlug) =>
+    plug.type === "information"
+      ? !(to.reading === "one" && several) &&
+        information.some((one) => one.key === plug.key && suits(place, one))
+      : accepts(place, plug.type);
+  const places = to.places.flatMap((place) => {
+    const kept = (definition.places?.[place.key] ?? []).filter(fits(place)).slice(0, place.most);
+    return kept.length > 0 ? [[place.key, kept] as const] : [];
+  });
+  const { guard, sort, limit, opens, steps } = definition;
+  return {
+    ...(guard && { guard }),
+    ...(many && sort && { sort }),
+    ...(many && limit && { limit }),
+    ...(to.opens && opens && { opens }),
+    ...(to.reading === "steps" && {
+      steps: steps ?? { type: "guards" as const, in_order: true, steps: [] },
+    }),
+    places: Object.fromEntries(places),
+  };
+}
+
+/** About other records: nothing of what it read is there any more. */
+export const emptied = ({ limit, opens }: WidgetDefinition): WidgetDefinition => ({
+  ...(limit && { limit }),
+  ...(opens && { opens }),
+});
+
+export const isEmptied = (definition: WidgetDefinition) =>
+  same(definition, emptied(definition));
+
+export const MIN_STEPS = 2;
+export const MAX_STEPS = 10;
+
+export type Problem = "title" | "place" | "steps" | "step" | "text";
+
+/** What is missing in a widget, by path on the server. */
+export function problemsOf(
+  { labels, definition }: Pick<Settings, "labels" | "definition">,
+  component: WidgetComponent,
+  own: keyof Labels,
+): Record<string, Problem> {
+  const problems: Record<string, Problem> = {};
+  if (!labels[own]?.trim()) problems[`labels.${own}`] = "title";
+  for (const place of component.places) {
+    const plugs = definition.places?.[place.key] ?? [];
+    if (plugs.length < place.least) problems[`definition.places.${place.key}`] = "place";
+    plugs.forEach((plug, index) => {
+      if (plug.type === "text" && !plug.labels[own]?.trim()) {
+        problems[`definition.places.${place.key}[${index}].labels.${own}`] = "text";
+      }
+    });
+  }
+  if (component.reading === "steps") {
+    const { steps } = definition;
+    if (!steps) problems["definition.steps"] = "steps";
+    else if (steps.type === "guards") {
+      if (steps.steps.length < MIN_STEPS) problems["definition.steps"] = "steps";
+      steps.steps.forEach(({ labels: names, guard }, index) => {
+        const path = `definition.steps.steps[${index}]`;
+        if (!names[own]?.trim()) problems[`${path}.labels.${own}`] = "text";
+        if (!guard) problems[`${path}.guard`] = "step";
+      });
+    }
+  }
+  return problems;
+}
+
+/** Where a guard goes: of the widget, or of one of its steps. */
+export type GuardPlace = { type: "widget" } | { type: "step"; step: string };
+
+export function withGuard(widget: Settings, place: GuardPlace, guard: string | null): Settings {
+  const { definition } = widget;
+  if (place.type === "widget") {
+    const { guard: _, ...rest } = definition;
+    return { ...widget, definition: { ...rest, ...(guard && { guard }) } };
+  }
+  const { steps } = definition;
+  if (steps?.type !== "guards") return widget;
+  const next = steps.steps.map((step) =>
+    step.key === place.step ? { ...step, guard: guard ?? "" } : step,
+  );
+  return { ...widget, definition: { ...definition, steps: { ...steps, steps: next } } };
+}

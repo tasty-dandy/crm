@@ -1,18 +1,27 @@
 import {
   type ButtonHTMLAttributes,
+  createContext,
   type InputHTMLAttributes,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useRef,
   useState,
 } from "react";
-import { Link, useBlocker } from "react-router";
-import { ApiError } from "../api/client.ts";
+import { Link, type NavigateOptions, useBlocker, useNavigate } from "react-router";
+import { t } from "../i18n/index.ts";
+import { messageOf } from "../i18n/messages.ts";
 import { Icon } from "./Icon.tsx";
 
 /** Id of the text explaining why some buttons are greyed. */
 export const LOCK_NOTE = "droits";
+
+/** Id of the text telling that nothing can be added or changed for now. */
+export const ENTRY_NOTE = "saisie";
+
+/** Whether nothing can be added or changed for now, whatever the rights. */
+export const EntryBlocked = createContext(false);
 
 interface Look {
   primary?: boolean;
@@ -20,27 +29,52 @@ interface Look {
   locked?: boolean;
 }
 
+interface Purpose {
+  /**
+   * Adds or changes something in the tenant, or leads there: greyed when
+   * entries are blocked. Always so for a button that submits a form.
+   */
+  writes?: boolean;
+}
+
+/** Id of the text that explains why it is greyed. */
+function useLock(locked: boolean | undefined, writes: boolean | undefined) {
+  const blocked = useContext(EntryBlocked);
+  return locked ? LOCK_NOTE : blocked && writes ? ENTRY_NOTE : undefined;
+}
+
 function look({ primary, locked }: Look) {
   return `button ${locked ? "locked" : primary ? "primary" : "secondary"}`;
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
-  Look & {
+  Look &
+  Purpose & {
     busy?: boolean;
     /** Has nothing to do for now. Keeps the focus, unlike `disabled`. */
     idle?: boolean;
   };
 
-export function Button({ primary, locked, busy, idle, onClick, className, ...rest }: ButtonProps) {
-  const inactive = locked || busy || idle;
+export function Button({
+  primary,
+  locked,
+  writes,
+  busy,
+  idle,
+  onClick,
+  className,
+  ...rest
+}: ButtonProps) {
+  const lock = useLock(locked, writes || rest.type === "submit");
+  const inactive = lock || busy || idle;
   return (
     <button
       type="button"
       {...rest}
-      className={`${look({ primary, locked: locked || idle })} ${className ?? ""}`}
-      aria-disabled={inactive || undefined}
+      className={`${look({ primary, locked: Boolean(lock) || idle })} ${className ?? ""}`}
+      aria-disabled={inactive ? true : undefined}
       aria-busy={busy || undefined}
-      aria-describedby={locked ? LOCK_NOTE : undefined}
+      aria-describedby={lock}
       onClick={(event) => {
         if (inactive) event.preventDefault();
         else onClick?.(event);
@@ -49,12 +83,62 @@ export function Button({ primary, locked, busy, idle, onClick, className, ...res
   );
 }
 
-export function LinkButton({ to, children, ...props }: Look & { to: string; children: ReactNode }) {
-  if (props.locked) return <Button locked>{children}</Button>;
+export function LinkButton({
+  to,
+  children,
+  "aria-label": label,
+  writes,
+  ...props
+}: Look & Purpose & { to: string; children: ReactNode; "aria-label"?: string }) {
+  if (useLock(props.locked, writes)) {
+    return (
+      <Button locked={props.locked} writes={writes} aria-label={label}>
+        {children}
+      </Button>
+    );
+  }
   return (
-    <Link className={look(props)} to={to}>
+    <Link className={look(props)} to={to} aria-label={label}>
       {children}
     </Link>
+  );
+}
+
+type Opened = { to: string; onOpen?: never } | { to?: never; onOpen: () => void };
+
+/**
+ * What a line of a list opens: a page (`to`), or a window (`onOpen`). Goes on
+ * the name of the line. The whole line, of class `opens`, then answers to a
+ * click, besides its own buttons and links.
+ */
+export function Opener({
+  to,
+  onOpen,
+  locked,
+  writes,
+  children,
+  "aria-label": label,
+}: Opened & Pick<Look, "locked"> & Purpose & { children: ReactNode; "aria-label"?: string }) {
+  const lock = useLock(locked, writes);
+  if (to !== undefined && !lock) {
+    return (
+      <Link className="opener" to={to} aria-label={label}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="opener"
+      aria-label={label}
+      aria-haspopup={onOpen && "dialog"}
+      aria-disabled={lock ? true : undefined}
+      aria-describedby={lock}
+      onClick={lock ? undefined : onOpen}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -73,6 +157,8 @@ interface LabeledProps {
   label: string;
   optional?: boolean;
   help?: string;
+  /** What to know about the value, which can stay as it is. */
+  warning?: string | undefined;
   error?: string | null;
   children: (attributes: {
     id: string;
@@ -82,14 +168,14 @@ interface LabeledProps {
 }
 
 /** A label, its control, and the help or error that goes with them. */
-export function Labeled({ label, optional, help, error, children }: LabeledProps) {
+export function Labeled({ label, optional, help, warning, error, children }: LabeledProps) {
   const id = useId();
-  const note = error ?? help;
+  const note = error ?? warning ?? help;
   return (
     <div className="field">
       <label htmlFor={id}>
         {label}
-        {optional && <span className="optional"> (facultatif)</span>}
+        {optional && <span className="optional"> {t.common.optional}</span>}
       </label>
       {children({
         id,
@@ -97,7 +183,7 @@ export function Labeled({ label, optional, help, error, children }: LabeledProps
         "aria-invalid": error ? true : undefined,
       })}
       {note && (
-        <span id={`${id}-note`} className={error ? "error" : "help"}>
+        <span id={`${id}-note`} className={error ? "error" : warning ? "warning" : "help"}>
           {note}
         </span>
       )}
@@ -139,8 +225,14 @@ export function PasswordInput({ label, help, error, value, onChange, ...rest }: 
             value={value}
             onChange={(event) => onChange(event.target.value)}
           />
-          <button type="button" className="link" onClick={() => setVisible(!visible)}>
-            {visible ? "Masquer" : "Afficher"}
+          <button
+            type="button"
+            className="reveal"
+            aria-label={visible ? t.common.hideTyping : t.common.showTyping}
+            title={visible ? t.common.hide : t.common.show}
+            onClick={() => setVisible(!visible)}
+          >
+            <Icon name={visible ? "eyeOff" : "eye"} size={20} />
           </button>
         </span>
       )}
@@ -151,19 +243,57 @@ export function PasswordInput({ label, help, error, value, onChange, ...rest }: 
 interface SelectProps extends Omit<LabeledProps, "children"> {
   value: string;
   onChange: (value: string) => void;
-  options: { value: string; label: string }[];
+  /** Those with the same `group`, one after the other, are under its name. */
+  options: SelectOption[];
+  disabled?: boolean;
 }
 
-export function Select({ value, onChange, options, ...labeled }: SelectProps) {
+interface SelectOption {
+  value: string;
+  label: string;
+  group?: string;
+  disabled?: boolean;
+  /** The present one, that is not offered any more. */
+  withdrawn?: true;
+}
+
+const toOption = ({ value, label, disabled, withdrawn }: SelectOption) => (
+  <option key={value} value={value} hidden={withdrawn} disabled={disabled || withdrawn}>
+    {label}
+  </option>
+);
+
+function grouped(options: SelectOption[]) {
+  const groups: { group: string | undefined; options: SelectOption[] }[] = [];
+  for (const option of options) {
+    const last = groups.at(-1);
+    if (last && last.group === option.group) last.options.push(option);
+    else groups.push({ group: option.group, options: [option] });
+  }
+  return groups;
+}
+
+export function Select({ value, onChange, options, disabled, ...labeled }: SelectProps) {
+  const withdrawn = options.some((option) => option.withdrawn && option.value === value);
   return (
-    <Labeled {...labeled}>
+    <Labeled {...labeled} warning={withdrawn ? t.records.notOffered : undefined}>
       {(attributes) => (
-        <select {...attributes} value={value} onChange={(event) => onChange(event.target.value)}>
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
+        <select
+          {...attributes}
+          className={withdrawn ? "to-change" : undefined}
+          disabled={disabled}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {grouped(options).map(({ group, options: those }) =>
+            group ? (
+              <optgroup key={group} label={group}>
+                {those.map(toOption)}
+              </optgroup>
+            ) : (
+              those.map(toOption)
+            ),
+          )}
         </select>
       )}
     </Labeled>
@@ -174,30 +304,107 @@ export function Checkbox({
   label,
   checked,
   onChange,
+  disabled,
+  help,
 }: {
-  label: string;
+  label: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  help?: string | undefined;
 }) {
-  return (
+  const id = useId();
+  const box = (
     <label className="checkbox">
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
+        aria-describedby={help && id}
         onChange={(event) => onChange(event.target.checked)}
       />
       {label}
     </label>
+  );
+  if (!help) return box;
+  return (
+    <div>
+      {box}
+      <p id={id} className="checkbox-help muted">
+        {help}
+      </p>
+    </div>
+  );
+}
+
+/** One choice among a few, all in sight. */
+export function Radios<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+  error,
+}: {
+  label: string;
+  value: T | null;
+  onChange: (value: T) => void;
+  /** With a `help`, each one is in a frame of its own. */
+  options: {
+    value: T;
+    label: ReactNode;
+    help?: string | undefined;
+    /** At the end of its frame. */
+    aside?: ReactNode;
+    disabled?: boolean;
+  }[];
+  error?: string | null;
+}) {
+  const name = useId();
+  const framed = options.some(({ help }) => help);
+  return (
+    <fieldset className="stack tight" aria-describedby={error ? `${name}-error` : undefined}>
+      <legend>{label}</legend>
+      {options.map((option) => (
+        <label key={option.value} className={framed ? "checkbox framed" : "checkbox"}>
+          <input
+            type="radio"
+            name={name}
+            checked={option.value === value}
+            disabled={option.disabled}
+            onChange={() => onChange(option.value)}
+          />
+          {framed ? (
+            <>
+              <span className="lines grow">
+                <strong>{option.label}</strong>
+                {option.help && <span className="muted">{option.help}</span>}
+              </span>
+              {option.aside}
+            </>
+          ) : (
+            option.label
+          )}
+        </label>
+      ))}
+      {error && (
+        <span id={`${name}-error`} className="error">
+          {error}
+        </span>
+      )}
+    </fieldset>
   );
 }
 
 /** Opens as soon as it is rendered; the parent removes it on close. */
 export function Dialog({
   title,
+  actions,
   onClose,
   children,
 }: {
   title: string;
+  /** Beside the title. */
+  actions?: ReactNode;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -217,7 +424,14 @@ export function Dialog({
         onClose();
       }}
     >
-      <h2 id={id}>{title}</h2>
+      {actions ? (
+        <div className="row apart">
+          <h2 id={id}>{title}</h2>
+          {actions}
+        </div>
+      ) : (
+        <h2 id={id}>{title}</h2>
+      )}
       {children}
     </dialog>
   );
@@ -232,43 +446,44 @@ export function ErrorNote({ error }: { error: unknown }) {
   );
 }
 
-/** What is wrong with a value, to show next to it. */
-export function problemOf(error: unknown, field: string): string | null {
-  return error instanceof ApiError && error.field === field ? error.message : null;
-}
-
-export function messageOf(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Un problème inattendu est survenu.";
-}
-
 /** Replaces a part of a page that could not be loaded. */
 export function LoadFailure({ error, retry }: { error: unknown; retry: () => void }) {
   return (
     <div role="alert" className="card centered">
-      <h2>Impossible d'afficher cette page</h2>
+      <h2>{t.common.notShown}</h2>
       <p className="muted">{messageOf(error)}</p>
-      <Button onClick={retry}>Réessayer</Button>
+      <Button onClick={retry}>{t.common.retry}</Button>
     </div>
   );
 }
 
 /** Only shows up if it lasts. */
 export function Loading() {
-  return (
-    <output className="loading">Chargement…</output>
-  );
+  return <output className="loading">{t.common.loading}</output>;
+}
+
+/** Instead of the usual ones. */
+interface LeavingTexts {
+  loses?: string;
+  stay?: string;
+  leave?: string;
 }
 
 /**
  * Asks before leaving a page whose changes would be lost. The page shows what
- * `dialog` holds, and calls `release` once they are saved.
+ * `dialog` holds, and calls `release` once they are saved. It then goes
+ * elsewhere with `leave`: someone who chose where to go meanwhile gets there.
  */
-export function useUnsavedChanges(changed: boolean) {
+export function useUnsavedChanges(changed: boolean, texts: LeavingTexts = {}) {
   const released = useRef(false);
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      changed && !released.current && currentLocation.pathname !== nextLocation.pathname,
-  );
+  const leaving = useRef(false);
+  const navigate = useNavigate();
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (currentLocation.pathname === nextLocation.pathname) return false;
+    if (changed && !released.current) return true;
+    leaving.current = true;
+    return false;
+  });
   useEffect(() => {
     if (!changed) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -277,14 +492,19 @@ export function useUnsavedChanges(changed: boolean) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed]);
+  const proceed = () => {
+    if (blocker.state !== "blocked") return;
+    leaving.current = true;
+    blocker.proceed();
+  };
   const dialog = blocker.state === "blocked" && (
-    <Dialog title="Quitter sans enregistrer ?" onClose={blocker.reset}>
-      <p>Vos changements seront perdus.</p>
+    <Dialog title={t.common.leaving} onClose={blocker.reset}>
+      <p>{texts.loses ?? t.common.leavingLoses}</p>
       <div className="row">
         <Button primary onClick={blocker.reset}>
-          Continuer la saisie
+          {texts.stay ?? t.common.keepTyping}
         </Button>
-        <Button onClick={blocker.proceed}>Quitter sans enregistrer</Button>
+        <Button onClick={proceed}>{texts.leave ?? t.common.leave}</Button>
       </div>
     </Dialog>
   );
@@ -292,6 +512,11 @@ export function useUnsavedChanges(changed: boolean) {
     dialog,
     release: () => {
       released.current = true;
+      // Asked to leave before the answer came: nothing is lost any more.
+      proceed();
+    },
+    leave: (to: string, options?: NavigateOptions) => {
+      if (!leaving.current) void navigate(to, options);
     },
   };
 }

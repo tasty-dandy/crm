@@ -1,103 +1,122 @@
-import { useMemo, useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
-import type { Address } from "../../api/types/Address.ts";
+import type { ExtendedAddress } from "../../api/types/ExtendedAddress.ts";
 import type { AddressInput } from "../../api/types/AddressInput.ts";
-import type { AddressKind } from "../../api/types/AddressKind.ts";
+import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
+import { useCountries, useCountryName } from "../../core/countries.ts";
+import { countryOptions } from "../../core/countryList.ts";
 import { useTenant } from "../../core/tenant.ts";
-import { Button, Dialog, ErrorNote, problemOf, Select, TextInput } from "../../ui/controls.tsx";
-import { countries, country } from "../../ui/format.ts";
-import { IconTile } from "../../ui/tiles.tsx";
-import { ADDRESS_KINDS } from "./labels.ts";
+import { Button, Dialog, ErrorNote, Select, TextInput } from "../../ui/controls.tsx";
+import { typeOptions, useTypeNames, useTypes, useWithdrawnTypes } from "../schemas/typeLists.ts";
+import { ToChange } from "../schemas/Withdrawn.tsx";
+import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
+import { RemoveRow, RowsCard } from "../records/Rows.tsx";
+import { useStart, WithPresets } from "../presets/useStart.tsx";
+import type { ExtendedSchema } from "../schemas/schema.ts";
+import { valuesOf } from "../schemas/values.ts";
+import { ADDRESS_TYPES, ADDRESSES, offFormat } from "./kind.ts";
 import { useAccountChange } from "./queries.ts";
+import { t } from "../../i18n/index.ts";
+import { problemOf } from "../../i18n/messages.ts";
+import { columnNames } from "../../i18n/names.ts";
 
 interface Props {
   account: AccountDetail;
   /** Past or archived: nothing can be done. */
   frozen: boolean;
   locked: boolean;
+  schemas: ExtendedSchema[];
 }
 
-export function Addresses({ account, frozen, locked }: Props) {
-  const [open, setOpen] = useState<{ address?: Address; removing?: boolean } | null>(null);
-  const close = () => setOpen(null);
+export function Addresses({ account, frozen, locked, schemas }: Props) {
+  const typeName = useTypeNames(ADDRESS_TYPES);
+  const withdrawn = useWithdrawnTypes(ADDRESS_TYPES);
+  const countryName = useCountryName();
+  const { tenant } = useTenant();
   return (
-    <section className="card stack">
-      <div className="row apart">
-        <h2>Adresses</h2>
-        {!frozen && (
-          <Button locked={locked} onClick={() => setOpen({})}>
-            Ajouter une adresse
-          </Button>
-        )}
-      </div>
-      {account.addresses.length === 0 ? (
-        <p className="muted">Aucune adresse.</p>
-      ) : (
-        <ul className="stack tight">
-          {account.addresses.map((address) => (
-            <li key={address.id} className="row apart">
-              <span className="identity">
-                <IconTile icon="pin" color="pink" />
-                <span className="lines">
-                  <span className="muted">{ADDRESS_KINDS[address.kind]}</span>
-                  <strong>{address.line1}</strong>
-                  {address.line2 && <span>{address.line2}</span>}
-                  <span>
-                    {address.postal_code} {address.city}
-                  </span>
-                  {address.country !== "FR" && <span>{country(address.country)}</span>}
-                </span>
-              </span>
-              {!frozen && (
-                <span className="actions">
-                  <Button
-                    aria-label={`Modifier l'adresse ${address.line1}`}
-                    locked={locked}
-                    onClick={() => setOpen({ address })}
-                  >
-                    Modifier
-                  </Button>
-                  <Button
-                    aria-label={`Retirer l'adresse ${address.line1}`}
-                    locked={locked}
-                    onClick={() => setOpen({ address, removing: true })}
-                  >
-                    Retirer
-                  </Button>
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+    <RowsCard<ExtendedAddress>
+      title={columnNames("accounts", ["addresses"]).addresses}
+      rows={account.addresses}
+      icon="pin"
+      color="pink"
+      texts={{
+        add: t.accounts.addAddress,
+        empty: t.accounts.noAddress,
+        removeThis: t.accounts.removeThisAddress,
+      }}
+      frozen={frozen}
+      locked={locked}
+      look={(address) => ({
+        above: (
+          <>
+            {typeName(address.kind)}
+            {withdrawn(address.kind) && <ToChange />}
+          </>
+        ),
+        name: address.line1,
+        toChange: withdrawn(address.kind) || hasWithdrawn(ADDRESSES, address.extended, schemas),
+        below: (
+          <>
+            {address.line2 && <span>{address.line2}</span>}
+            <span>
+              {address.postal_code} {address.city}
+            </span>
+            {address.country !== tenant.country && <span>{countryName(address.country)}</span>}
+            <AddedLines target={ADDRESSES} values={address.extended} schemas={schemas} />
+          </>
+        ),
+      })}
+      form={(address, close) => (
+        <WithPresets target={ADDRESSES} parent={account.id}>
+          {(presets) => (
+            <AddressForm
+              accountId={account.id}
+              address={address}
+              presets={address ? [] : presets}
+              schemas={schemas}
+              onClose={close}
+            />
+          )}
+        </WithPresets>
       )}
-      {open?.address && open.removing ? (
-        <RemoveAddress accountId={account.id} address={open.address} onClose={close} />
-      ) : (
-        open && <AddressForm accountId={account.id} address={open.address} onClose={close} />
+      removal={(address, close) => (
+        <RemoveAddress accountId={account.id} address={address} onClose={close} />
       )}
-    </section>
+    />
   );
 }
-
-const EMPTY = { kind: "billing", line1: "", line2: "", postal_code: "", city: "", country: "FR" };
 
 function AddressForm({
   accountId,
   address,
+  presets,
+  schemas,
   onClose,
 }: {
   accountId: string;
-  address: Address | undefined;
+  address: ExtendedAddress | undefined;
+  presets: AvailablePreset[];
+  schemas: ExtendedSchema[];
   onClose: () => void;
 }) {
-  const { api } = useTenant();
-  const countryOptions = useMemo(() => countries(), []);
-  const [draft, setDraft] = useState({
-    ...EMPTY,
-    ...address,
-    line2: address?.line2 ?? "",
-    postal_code: address?.postal_code ?? "",
+  const { api, tenant } = useTenant();
+  const start = useStart({
+    target: ADDRESSES,
+    schemas,
+    presets,
+    usual: {
+      kind: address?.kind ?? "",
+      line1: address?.line1 ?? "",
+      line2: address?.line2 ?? "",
+      postal_code: address?.postal_code ?? "",
+      city: address?.city ?? "",
+      country: address?.country ?? tenant.country,
+    },
+    saved: address?.extended,
   });
+  const { draft, set } = start;
+  const countries = countryOptions(useCountries().data ?? [], draft.country);
+  const types = typeOptions(useTypes(ADDRESS_TYPES).data ?? [], address?.kind);
+  const kind = draft.kind || (types[0]?.value ?? "");
   const save = useAccountChange(
     (input: AddressInput) =>
       address
@@ -105,55 +124,70 @@ function AddressForm({
         : api("POST", `/accounts/${accountId}/addresses`, input),
     onClose,
   );
+  const same = draft.postal_code === address?.postal_code && draft.country === address.country;
+  const off = same && address.off_format.includes("postal_code");
   const text = (key: "line1" | "line2" | "postal_code" | "city", label: string, optional = false) => (
     <TextInput
       label={label}
       optional={optional}
       required={!optional}
       value={draft[key]}
-      onChange={(value) => setDraft({ ...draft, [key]: value })}
+      onChange={(value) => set({ [key]: value })}
+      help={off && key === "postal_code" ? offFormat(key, address.country) : undefined}
       error={problemOf(save.error, key)}
     />
   );
   return (
-    <Dialog title={address ? "Modifier l'adresse" : "Ajouter une adresse"} onClose={onClose}>
+    <Dialog title={address ? t.accounts.editAddress : t.accounts.addAddress} onClose={onClose}>
       <form
+        noValidate
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
           if (save.isPending) return;
           save.mutate({
-            kind: draft.kind as AddressKind,
+            kind,
             line1: draft.line1,
             line2: draft.line2 || null,
             postal_code: draft.postal_code || null,
             city: draft.city,
             country: draft.country,
+            extended: valuesOf(start.properties, start.extended, schemas),
           });
         }}
       >
+        {start.choice}
         <Select
-          label="Utilisée pour"
-          value={draft.kind}
-          onChange={(kind) => setDraft({ ...draft, kind })}
-          options={Object.entries(ADDRESS_KINDS).map(([value, label]) => ({ value, label }))}
+          label={t.accounts.usedFor}
+          value={kind}
+          onChange={(value) => set({ kind: value })}
+          options={types}
+          error={problemOf(save.error, "kind")}
         />
-        {text("line1", "Adresse")}
-        {text("line2", "Complément", true)}
-        {text("postal_code", "Code postal", true)}
-        {text("city", "Ville")}
+        {text("line1", t.accounts.addressLine)}
+        {text("line2", t.accounts.addressMore, true)}
         <Select
-          label="Pays"
+          label={t.accounts.country}
           value={draft.country}
-          onChange={(value) => setDraft({ ...draft, country: value })}
-          options={countryOptions}
+          onChange={(value) => set({ country: value })}
+          options={countries}
+          error={problemOf(save.error, "country")}
         />
-        <ErrorNote error={save.error} />
+        {text("postal_code", t.accounts.postalCode, true)}
+        {text("city", t.accounts.city)}
+        <AddedInputs
+          fields={start.properties}
+          drafts={start.extended}
+          onChange={start.setExtended}
+          schemas={schemas}
+          error={save.error}
+        />
+        {!isAboutAdded(save.error) && <ErrorNote error={save.error} />}
         <div className="row">
           <Button type="submit" primary busy={save.isPending}>
-            Enregistrer l'adresse
+            {t.accounts.saveAddress}
           </Button>
-          <Button onClick={onClose}>Annuler</Button>
+          <Button onClick={onClose}>{t.common.cancel}</Button>
         </div>
       </form>
     </Dialog>
@@ -166,7 +200,7 @@ function RemoveAddress({
   onClose,
 }: {
   accountId: string;
-  address: Address;
+  address: ExtendedAddress;
   onClose: () => void;
 }) {
   const { api } = useTenant();
@@ -175,17 +209,13 @@ function RemoveAddress({
     onClose,
   );
   return (
-    <Dialog title="Retirer cette adresse ?" onClose={onClose}>
-      <p>
-        {address.line1}, {address.city}. Elle restera visible dans l'historique.
-      </p>
-      <ErrorNote error={remove.error} />
-      <div className="row">
-        <Button primary busy={remove.isPending} onClick={() => remove.mutate(undefined)}>
-          Retirer l'adresse
-        </Button>
-        <Button onClick={onClose}>Annuler</Button>
-      </div>
-    </Dialog>
+    <RemoveRow
+      title={t.accounts.removingAddress}
+      confirm={t.accounts.removeAddress}
+      remove={{ ...remove, mutate: () => remove.mutate(undefined) }}
+      onClose={onClose}
+    >
+      {address.line1}, {address.city}
+    </RemoveRow>
   );
 }

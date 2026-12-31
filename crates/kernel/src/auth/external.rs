@@ -5,24 +5,31 @@
 
 use std::sync::Arc;
 
+use axum::Extension;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::oidc::{Identity, Oidc};
+use super::access::check_access;
+use super::client_address::ClientAddress;
+use super::oidc::{Failure, Identity, Oidc, Provider};
 use super::sign_in::{
-    Account, Joining, NewIdentity, NewSession, Services, SignedIn, User, account_exists,
-    find_by_email, find_invitation, insert_identity, join, open_session,
+    Account, Invitation, Joining, NewIdentity, NewSession, PRODUCTION, Production, Services,
+    SignedIn, User, account_exists, find_by_email, find_invitation, insert_identity, join,
+    open_session, sign_in_with_password,
 };
-use super::{Context, Permission, hash_secret, is_active_member, new_secret, providers};
+use super::sign_up::count;
+use super::{Context, Permission, hash_secret, new_secret, objects, providers, site};
+use crate::db::SystemTx;
 use crate::http::{Json, Path};
-use crate::text::required;
-use crate::{Db, Error, Result, TenantTx, events};
+use crate::text::{normalized_email, required};
+use crate::{Db, Error, Reason, Result, events};
 
-pub async fn begin(db: &Db, tenant_id: Uuid) -> Result<TenantTx> {
+async fn begin(db: &Db, tenant_id: Uuid) -> Result<SystemTx> {
     let context = Context::unrestricted(tenant_id, "sign-in");
-    db.begin(&context, Permission::Member).await
+    db.begin_system(&context, Permission::Member).await
 }
 
 #[derive(Serialize, sqlx::FromRow, TS)]
@@ -39,7 +46,12 @@ pub struct SignInPage {
     id: Uuid,
     name: String,
     slug: String,
+    /// The one that it is a copy of, if it is one. Those who only use a
+    /// provider sign in there.
+    production: Option<Production>,
     providers: Vec<ProviderView>,
+    /// An e-mail address may be enough to tell which one someone uses.
+    by_email: bool,
 }
 
 pub async fn sign_in_page(
@@ -50,29 +62,126 @@ pub async fn sign_in_page(
     Ok(Json(find_sign_in_page(&db, &oidc, &slug).await?))
 }
 
+/// A former slug also finds the tenant: the answer bears the current one.
 pub async fn find_sign_in_page(db: &Db, oidc: &Oidc, slug: &str) -> Result<SignInPage> {
-    let (id, name, slug): (Uuid, String, String) =
-        sqlx::query_as("SELECT id, name, slug FROM kernel.tenants WHERE slug = lower($1)")
-            .bind(slug)
-            .fetch_optional(db.pool())
-            .await?
-            .ok_or(Error::NotFound)?;
-    let providers = if oidc.service().is_ok() {
+    let query = format!(
+        "SELECT t.id, t.name, t.slug, {PRODUCTION} FROM system.tenants t
+         WHERE t.state = 'open' AND t.id IN (
+             SELECT id FROM system.tenants WHERE slug = lower($1)
+             UNION ALL
+             SELECT tenant_id FROM system.former_slugs WHERE slug = lower($1))"
+    );
+    let (id, name, slug, production): (
+        Uuid,
+        String,
+        String,
+        Option<sqlx::types::Json<Production>>,
+    ) = sqlx::query_as(AssertSqlSafe(query))
+        .bind(slug)
+        .fetch_optional(db.system())
+        .await?
+        .ok_or(Error::NotFound)?;
+    let mut providers = Vec::new();
+    let mut by_email = false;
+    if oidc.service().is_ok() {
         let mut tx = begin(db, id).await?;
-        sqlx::query_as(
-            "SELECT id, name FROM kernel.oidc_providers WHERE active ORDER BY lower(name), id",
+        providers = sqlx::query_as(
+            "SELECT id, name FROM system.oidc_providers WHERE active ORDER BY lower(name), id",
         )
         .fetch_all(tx.conn())
-        .await?
-    } else {
-        Vec::new()
-    };
+        .await?;
+        by_email = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM system.oidc_providers WHERE active AND domains <> '{}')",
+        )
+        .fetch_one(tx.conn())
+        .await?;
+    }
     Ok(SignInPage {
         id,
         name,
         slug,
+        production: production.map(|production| production.0),
         providers,
+        by_email,
     })
+}
+
+/// Addresses that may be tried from the same place in a quarter of an hour. A
+/// whole office may come from the same.
+const MAX_FINDS: i32 = 300;
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct FindInput {
+    email: String,
+    /// The one whose sign-in page the person is on, if any.
+    tenant_id: Option<Uuid>,
+}
+
+/// Where someone signs in, told by their e-mail address.
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
+pub struct FoundProvider {
+    tenant_id: Uuid,
+    tenant: String,
+    provider_id: Uuid,
+    provider: String,
+}
+
+/// At the page of a tenant, its own providers count for anyone. Elsewhere, only
+/// those of the tenants of the person do: any other tenant could declare their
+/// domain, and have them sent to a page of its own that asks for a password.
+pub async fn find(
+    State(Services { db, oidc }): State<Services>,
+    address: Option<Extension<ClientAddress>>,
+    Json(input): Json<FindInput>,
+) -> Result<Json<Vec<FoundProvider>>> {
+    let email = normalized_email(&input.email)?;
+    if oidc.service().is_err() {
+        return Ok(Json(Vec::new()));
+    }
+    let address = address.map_or(ClientAddress::UNKNOWN, |Extension(address)| address);
+    count(db.system(), &format!("find {}", address.place()), MAX_FINDS).await?;
+    let tenants = match input.tenant_id {
+        Some(tenant_id) => vec![tenant_id],
+        None => tenants_of(&db, &email).await?,
+    };
+    let domain = email.rsplit('@').next().unwrap_or_default();
+    let mut found = Vec::new();
+    for tenant_id in tenants {
+        let mut tx = begin(&db, tenant_id).await?;
+        found.extend(
+            sqlx::query_as::<_, FoundProvider>(
+                "SELECT t.id AS tenant_id, t.name AS tenant, p.id AS provider_id,
+                        p.name AS provider
+                 FROM system.oidc_providers p JOIN system.tenants t ON t.id = p.tenant_id
+                 WHERE p.active AND $1 = ANY(p.domains) AND t.state = 'open'",
+            )
+            .bind(domain)
+            .fetch_all(tx.conn())
+            .await?,
+        );
+    }
+    Ok(Json(found))
+}
+
+/// Those that whoever has this address may enter.
+async fn tenants_of(db: &Db, email: &str) -> Result<Vec<Uuid>> {
+    let Some(found) = find_by_email(db, email).await? else {
+        return Ok(Vec::new());
+    };
+    let mut tx = db.system().begin().await?;
+    sqlx::query("SELECT set_config('app.signed_in_user', $1, true)")
+        .bind(found.user.id.to_string())
+        .execute(&mut *tx)
+        .await?;
+    Ok(sqlx::query_scalar(
+        "SELECT t.id FROM system.accesses a JOIN system.tenants t ON t.id = a.tenant_id
+         WHERE a.user_id = $1 ORDER BY lower(t.name), t.id",
+    )
+    .bind(found.user.id)
+    .fetch_all(&mut *tx)
+    .await?)
 }
 
 #[derive(Serialize, TS)]
@@ -91,6 +200,8 @@ pub struct StartInput {
     provider_id: Uuid,
     /// Secret of the invitation being accepted, if any.
     invitation: Option<String>,
+    /// Told to the provider, so that the person does not type it again.
+    email: Option<String>,
 }
 
 pub async fn start(
@@ -103,16 +214,18 @@ pub async fn start(
         check_same_tenant(invitation.tenant_id, input.tenant_id)?;
     }
     let provider = (input.tenant_id, input.provider_id);
-    start_flow(&services, provider, invitation_hash, None).await
+    let purpose = match invitation_hash {
+        Some(hash) => Purpose::Join(hash),
+        None => Purpose::Enter,
+    };
+    start_flow(&services, provider, purpose, input.email).await
 }
 
 fn check_same_tenant(invitation: Uuid, provider: Uuid) -> Result<()> {
     if invitation == provider {
         Ok(())
     } else {
-        Err(Error::invalid(
-            "invitation : elle vient d'une autre entreprise que le service de connexion",
-        ))
+        Err(Error::invalid(Reason::OtherTenantInvitation).on("invitation"))
     }
 }
 
@@ -128,41 +241,54 @@ pub async fn link(
     signed_in: SignedIn,
     Json(input): Json<LinkInput>,
 ) -> Result<Json<StartedFlow>> {
-    signed_in.check_tenant(input.tenant_id)?;
+    signed_in
+        .check_tenant(&services.db, input.tenant_id)
+        .await?;
     let user_id = signed_in.user.id;
-    check_member(&services.db, input.tenant_id, user_id).await?;
+    check_access(&services.db, input.tenant_id, user_id).await?;
     let provider = (input.tenant_id, input.provider_id);
-    start_flow(&services, provider, None, Some(user_id)).await
+    start_flow(&services, provider, Purpose::Link(user_id), None).await
 }
 
-async fn check_member(db: &Db, tenant_id: Uuid, user_id: Uuid) -> Result<()> {
-    if is_active_member(&mut begin(db, tenant_id).await?, user_id).await? {
-        Ok(())
-    } else {
-        Err(Error::forbidden("vous n'avez pas accès à cette entreprise"))
-    }
+/// What someone goes to a provider for.
+pub enum Purpose {
+    Enter,
+    /// Accepts the invitation whose secret has this hash.
+    Join(String),
+    /// Adds the provider to the account of this person.
+    Link(Uuid),
+    /// Tries the provider, for this actor.
+    Test(String),
 }
 
-async fn start_flow(
+pub async fn start_flow(
     Services { db, oidc }: &Services,
     (tenant_id, provider_id): (Uuid, Uuid),
-    invitation_hash: Option<String>,
-    link_user_id: Option<Uuid>,
+    purpose: Purpose,
+    email: Option<String>,
 ) -> Result<Json<StartedFlow>> {
     let service = oidc.service()?;
     let mut tx = begin(db, tenant_id).await?;
-    let provider = providers::find(&mut tx, service, provider_id).await?;
+    let testing = matches!(purpose, Purpose::Test(_));
+    let provider = providers::find(&mut tx, service, provider_id, testing).await?;
     drop(tx);
-    let started = service.start(&provider).await?;
+    let started = service.start(&provider, email).await?;
+    let (mut invitation_hash, mut link_user_id, mut tested_by) = (None, None, None);
+    match purpose {
+        Purpose::Enter => {}
+        Purpose::Join(hash) => invitation_hash = Some(hash),
+        Purpose::Link(user_id) => link_user_id = Some(user_id),
+        Purpose::Test(actor) => tested_by = Some(actor),
+    }
     let flow_token = new_secret("flw");
-    sqlx::query("DELETE FROM kernel.oidc_flows WHERE expires_at <= now()")
-        .execute(db.pool())
+    sqlx::query("DELETE FROM system.oidc_flows WHERE expires_at <= now()")
+        .execute(db.system())
         .await?;
     sqlx::query(
-        "INSERT INTO kernel.oidc_flows
+        "INSERT INTO system.oidc_flows
              (state_hash, flow_hash, tenant_id, provider_id, nonce, pkce_verifier,
-              invitation_hash, link_user_id, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + interval '10 minutes')",
+              invitation_hash, link_user_id, tested_by, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + interval '10 minutes')",
     )
     .bind(hash_secret(&started.state))
     .bind(hash_secret(&flow_token))
@@ -172,12 +298,47 @@ async fn start_flow(
     .bind(started.pkce_verifier)
     .bind(invitation_hash)
     .bind(link_user_id)
-    .execute(db.pool())
+    .bind(tested_by)
+    .execute(db.system())
     .await?;
     Ok(Json(StartedFlow {
         authorization_url: started.authorization_url,
         flow_token,
     }))
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct ReturnInput {
+    state: String,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct ReturnAddress {
+    origin: Option<String>,
+}
+
+/// Providers send people back to the general address. This tells at which one
+/// they started: the rest of the secrets are there.
+pub async fn return_address(
+    State(Services { db, oidc }): State<Services>,
+    Json(input): Json<ReturnInput>,
+) -> Result<Json<ReturnAddress>> {
+    let slug: String = sqlx::query_scalar(
+        "SELECT t.slug FROM system.oidc_flows f JOIN system.tenants t ON t.id = f.tenant_id
+         WHERE f.state_hash = $1 AND f.expires_at > now()",
+    )
+    .bind(hash_secret(&input.state))
+    .fetch_optional(db.system())
+    .await?
+    .ok_or_else(expired)?;
+    let origin = site::tenant_origin(&db, &oidc, &slug).await?;
+    Ok(Json(ReturnAddress { origin }))
+}
+
+fn expired() -> Error {
+    Error::invalid(Reason::SignInExpired)
 }
 
 #[derive(sqlx::FromRow)]
@@ -187,6 +348,7 @@ struct Flow {
     pkce_verifier: String,
     invitation_hash: Option<String>,
     link_user_id: Option<Uuid>,
+    tested_by: Option<String>,
 }
 
 #[derive(Deserialize, TS)]
@@ -209,6 +371,30 @@ pub enum Finished {
     Linked {
         linked: bool,
     },
+    /// Nothing else than what the provider said: no session, no link.
+    Tested {
+        tested: TestedIdentity,
+    },
+    /// Nobody has this identity yet.
+    Unclaimed {
+        unclaimed: Unclaimed,
+    },
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct TestedIdentity {
+    name: Option<String>,
+    email: Option<String>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct Unclaimed {
+    /// Proves the identity to [`claim`], for a while.
+    token: String,
+    provider: String,
+    email: Option<String>,
 }
 
 pub async fn finish(
@@ -218,36 +404,51 @@ pub async fn finish(
     let service = oidc.service()?;
     // Deleted at once: a flow can only be finished once.
     let flow: Flow = sqlx::query_as(
-        "DELETE FROM kernel.oidc_flows
+        "DELETE FROM system.oidc_flows
          WHERE state_hash = $1 AND flow_hash = $2 AND provider_id = $3 AND expires_at > now()
-         RETURNING tenant_id, nonce, pkce_verifier, invitation_hash, link_user_id",
+         RETURNING tenant_id, nonce, pkce_verifier, invitation_hash, link_user_id, tested_by",
     )
     .bind(hash_secret(&input.state))
     .bind(hash_secret(&input.flow_token))
     .bind(input.provider_id)
-    .fetch_optional(db.pool())
+    .fetch_optional(db.system())
     .await?
-    .ok_or_else(|| Error::invalid("connexion expirée, recommencez"))?;
+    .ok_or_else(expired)?;
 
     let mut tx = begin(&db, flow.tenant_id).await?;
-    let provider = providers::find(&mut tx, service, input.provider_id).await?;
+    let testing = flow.tested_by.is_some();
+    let provider = providers::find(&mut tx, service, input.provider_id, testing).await?;
     drop(tx);
     let identity = service
         .finish(&provider, input.code, flow.nonce, flow.pkce_verifier)
-        .await?;
+        .await;
+    if let Some(actor) = flow.tested_by {
+        let identity = identity.map_err(|failure| match failure {
+            Failure::Secret => Error::invalid(Reason::SecretRefused).on("client_secret"),
+            Failure::Other(error) => error,
+        })?;
+        providers::record_test(&db, flow.tenant_id, provider, actor).await?;
+        return Ok(Json(Finished::Tested {
+            tested: TestedIdentity {
+                name: identity.name,
+                email: identity.email,
+            },
+        }));
+    }
+    let identity = identity?;
     let known = find_by_identity(&db, flow.tenant_id, provider.id, &identity.subject).await?;
 
     if let Some(user_id) = flow.link_user_id {
-        check_member(&db, flow.tenant_id, user_id).await?;
+        check_access(&db, flow.tenant_id, user_id).await?;
         if known.is_none_or(|known| known.id != user_id) {
             let context = Context::unrestricted(flow.tenant_id, format!("user:{user_id}"));
-            let mut tx = db.begin(&context, Permission::Member).await?;
+            let mut tx = db.begin_system(&context, Permission::Member).await?;
             let identity = NewIdentity {
                 provider_id: provider.id,
                 subject: identity.subject,
             };
             insert_identity(&mut tx, user_id, &identity).await?;
-            events::record(&mut tx, "user.identity_linked", user_id).await?;
+            events::record_system(&mut tx, objects::ACCESS_IDENTITY_LINKED, user_id).await?;
             tx.commit().await?;
         }
         return Ok(Json(Finished::Linked { linked: true }));
@@ -262,22 +463,96 @@ pub async fn finish(
                 account: Account::Existing,
                 identity: None,
             },
-            None => joining(&db, &invitation.email, provider.id, identity).await?,
+            None => joining(&db, &invitation, provider.id, identity).await?,
         };
         join(&db, invitation, joining).await?
     } else {
         // Never matched by e-mail address: not all providers check them.
-        let user = known.ok_or_else(|| {
-            Error::forbidden(
-                "aucun compte n'est lié à cette identité : utilisez une invitation, \
-                 ou connectez-vous par mot de passe puis liez-la",
-            )
-        })?;
-        check_member(&db, flow.tenant_id, user.id).await?;
+        let Some(user) = known else {
+            let unclaimed = set_aside(&db, flow.tenant_id, provider, identity).await?;
+            return Ok(Json(Finished::Unclaimed { unclaimed }));
+        };
+        check_access(&db, flow.tenant_id, user.id).await?;
         user
     };
     let session = open_session(&db, user, Some((flow.tenant_id, provider.id))).await?;
     Ok(Json(Finished::SignedIn(session)))
+}
+
+/// Remembers an identity until someone proves which account is theirs.
+async fn set_aside(
+    db: &Db,
+    tenant_id: Uuid,
+    provider: Provider,
+    identity: Identity,
+) -> Result<Unclaimed> {
+    let token = new_secret("idt");
+    sqlx::query("DELETE FROM system.unclaimed_identities WHERE expires_at <= now()")
+        .execute(db.system())
+        .await?;
+    sqlx::query(
+        "INSERT INTO system.unclaimed_identities
+             (token_hash, tenant_id, provider_id, subject, expires_at)
+         VALUES ($1, $2, $3, $4, now() + interval '10 minutes')",
+    )
+    .bind(hash_secret(&token))
+    .bind(tenant_id)
+    .bind(provider.id)
+    .bind(identity.subject)
+    .execute(db.system())
+    .await?;
+    Ok(Unclaimed {
+        token,
+        provider: provider.name,
+        email: identity.email,
+    })
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct Claim {
+    token: String,
+    email: String,
+    password: String,
+}
+
+/// Links an identity to the account whose password is given, and enters. The
+/// password was used: the session is as wide as after signing in with it.
+pub async fn claim(
+    State(Services { db, .. }): State<Services>,
+    Json(input): Json<Claim>,
+) -> Result<Json<NewSession>> {
+    let token_hash = hash_secret(&input.token);
+    let tenant_id: Uuid = sqlx::query_scalar(
+        "SELECT tenant_id FROM system.unclaimed_identities
+         WHERE token_hash = $1 AND expires_at > now()",
+    )
+    .bind(&token_hash)
+    .fetch_optional(db.system())
+    .await?
+    .ok_or_else(expired)?;
+    let user = sign_in_with_password(&db, &input.email, &input.password).await?;
+    check_access(&db, tenant_id, user.id).await?;
+
+    let context = Context::unrestricted(tenant_id, format!("user:{}", user.id));
+    let mut tx = db.begin_system(&context, Permission::Member).await?;
+    let (provider_id, subject) = sqlx::query_as(
+        "DELETE FROM system.unclaimed_identities i USING system.oidc_providers p
+         WHERE i.token_hash = $1 AND i.expires_at > now() AND p.id = i.provider_id AND p.active
+         RETURNING i.provider_id, i.subject",
+    )
+    .bind(&token_hash)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or_else(expired)?;
+    let identity = NewIdentity {
+        provider_id,
+        subject,
+    };
+    insert_identity(&mut tx, user.id, &identity).await?;
+    events::record_system(&mut tx, objects::ACCESS_IDENTITY_LINKED, user.id).await?;
+    tx.commit().await?;
+    Ok(Json(open_session(&db, user, None).await?))
 }
 
 async fn find_by_identity(
@@ -289,7 +564,7 @@ async fn find_by_identity(
     let mut tx = begin(db, tenant_id).await?;
     Ok(sqlx::query_as(
         "SELECT u.id, u.email, u.name
-         FROM kernel.user_identities i JOIN kernel.users u ON u.id = i.user_id
+         FROM system.user_identities i JOIN system.users u ON u.id = i.user_id
          WHERE i.provider_id = $1 AND i.subject = $2",
     )
     .bind(provider_id)
@@ -301,23 +576,21 @@ async fn find_by_identity(
 /// Accepting an invitation with an identity seen for the first time.
 async fn joining(
     db: &Db,
-    invited_email: &str,
+    invitation: &Invitation,
     provider_id: Uuid,
     identity: Identity,
 ) -> Result<Joining> {
-    let email = invited_email.to_owned();
-    let (user, account) = match find_by_email(db, invited_email).await? {
+    let email = invitation.email.clone();
+    let (user, account) = match find_by_email(db, &email).await? {
         // Someone who only signs in with the providers of other tenants. No
         // password means that nobody can hold a session wider than one tenant,
         // so this gives nothing beyond the tenant that invites.
         Some(found) if found.password_hash.is_none() => {
             let same = identity
                 .email
-                .is_some_and(|email| email.trim().to_lowercase() == invited_email);
+                .is_some_and(|given| given.trim().to_lowercase() == email);
             if !same {
-                return Err(Error::forbidden(
-                    "connectez-vous avec l'adresse e-mail qui a reçu l'invitation",
-                ));
+                return Err(Error::forbidden(Reason::InvitedEmailExpected));
             }
             (found.user, Account::Existing)
         }
@@ -329,7 +602,7 @@ async fn joining(
                 .and_then(|name| required("name", name).ok())
                 .unwrap_or_else(|| email.clone());
             let user = User {
-                id: Uuid::now_v7(),
+                id: invitation.new_user_id(),
                 email,
                 name,
             };

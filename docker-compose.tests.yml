@@ -1,0 +1,52 @@
+# Stack crm-tests : toute la suite, sur une autre machine que celle de dev.
+services:
+  postgres:
+    image: crm-tests-base:local
+    build:
+      context: .
+      dockerfile: deploy/tests/Dockerfile
+      target: base
+    # Base jetable : écrire sur le disque à chaque opération ne sert à rien.
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    environment:
+      POSTGRES_PASSWORD: postgres
+      # Hors du volume de l'image : la base disparaît avec le conteneur.
+      PGDATA: /pgdata
+    # Des centaines de bases, avec leurs statistiques en mémoire partagée.
+    shm_size: 1gb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crm -d crm"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  tests:
+    image: crm-tests:local
+    build:
+      context: .
+      dockerfile: deploy/tests/Dockerfile
+      target: tests
+    # Les tests veulent la base sur 127.0.0.1.
+    network_mode: service:postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CI: "true"
+      # Des fichiers compilés bien plus petits.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      DATABASE_URL: postgres://crm:crm@localhost:5432/crm
+    shm_size: 1gb
+    volumes:
+      # Le code et ce qui est déjà compilé, gardés d'une fois à l'autre.
+      - src:/src
+      - cargo:/usr/local/cargo/registry
+      - npm:/root/.npm
+    # Au déploiement, ne fait rien : la suite est lancée par la Procedure Komodo.
+    command: ["true"]
+
+volumes:
+  src:
+  cargo:
+  npm:

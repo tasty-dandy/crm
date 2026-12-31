@@ -1,0 +1,65 @@
+import type { WidgetComponent } from "../../api/types/WidgetComponent.ts";
+import type { WidgetSize } from "../../api/types/WidgetSize.ts";
+import { languagesOf } from "../../core/languages.ts";
+import { useTenant } from "../../core/tenant.ts";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
+import { type Start, usePreview } from "./arrange/queries.ts";
+import { problemsOf, type Settings } from "./definition.ts";
+import type { Shown } from "./queries.ts";
+import { WidgetCard } from "./Screen.tsx";
+
+interface Props {
+  settings: Settings;
+  component: WidgetComponent;
+  /** What it is called until it has a name. */
+  name: string;
+  /** `null`: there is no record to show it with. */
+  shown: Shown | Start | null;
+  /** From this record to those of the widget. */
+  place: { path: string[]; from?: string };
+  size?: WidgetSize;
+}
+
+const nowhere = () => {};
+
+/** What a widget would show, saved or not. */
+export function WidgetPreview({ settings, component, name, shown, place, size = "medium" }: Props) {
+  const { tenant } = useTenant();
+  const [own] = languagesOf(tenant);
+  const { labels, object, definition } = settings;
+  const { path, from } = place;
+  const missing = Object.keys(problemsOf(settings, component, own)).some(
+    // Without a title, it shows the same things.
+    (problem) => problem.startsWith("definition"),
+  );
+  const draft = { component: component.key, object, definition, path, ...(from && { from }) };
+  const read = usePreview(shown, missing ? null : draft);
+  if (missing || !shown) {
+    return (
+      <section className="card stack">
+        <h2>{name}</h2>
+        <p className="muted">{missing ? t.arrange.notSet : t.arrange.noRecord}</p>
+      </section>
+    );
+  }
+  return (
+    // Nothing inside is for now, except to try again.
+    <div inert={!read.error}>
+      <WidgetCard
+        widget={{
+          key: "preview",
+          labels: named(labels) ? labels : { [own]: name },
+          component: component.key,
+          form: component.form?.id ?? null,
+          object,
+          opens: Boolean(definition.opens),
+          size,
+          tabs: {},
+        }}
+        data={read}
+        open={nowhere}
+      />
+    </div>
+  );
+}

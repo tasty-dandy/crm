@@ -1,0 +1,128 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
+import type { OwnObject } from "../../../api/types/OwnObject.ts";
+import type { ReferenceRecord } from "../../../api/types/ReferenceRecord.ts";
+import type { TablePlace } from "../../../api/types/TablePlace.ts";
+import type { ValueUse } from "../../../api/types/ValueUse.ts";
+import type { Structure } from "../../../api/types/Structure.ts";
+import { useAction } from "../../../api/useAction.ts";
+import { useTenant } from "../../../core/tenant.ts";
+import { listKey } from "../typeLists.ts";
+
+/** How the data of the CRM is arranged, with the objects that the tenant made. */
+export function useStructure() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    // Read again with the schemas: an object can be new.
+    queryKey: [tenant.id, "schemas", "structure"],
+    queryFn: () => api<Structure>("GET", "/structure"),
+  });
+}
+
+/** How many records have each added field, by id. `null`: they cannot be read. */
+export function useFieldCounts(target: string | null, readable: boolean) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "counts", target],
+    queryFn: () => api<Record<string, number>>("GET", `/schemas/tables/${target}/counts`),
+    enabled: target !== null && readable,
+  });
+}
+
+/** What comes with its module, for an object that the tenant made. */
+/** None until the object is known. */
+export function useReferences(object: Pick<OwnObject, "module" | "key"> | undefined) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "reference", object?.module, object?.key],
+    queryFn: () => api<ReferenceRecord[]>("GET", referencesOf(object!)),
+    enabled: object !== undefined,
+  });
+}
+
+/** Their address on the server. */
+export const referencesOf = ({ module, key }: Pick<OwnObject, "module" | "key">) =>
+  `/schemas/modules/${module}/objects/${key}/reference`;
+
+/** The values of a list, withdrawn ones included. Those of a same parent are in order. */
+export function useValues(url: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: listKey(tenant.id, url),
+    queryFn: () => api<ListValueDetail[]>("GET", url),
+  });
+}
+
+/** The records that have each value, by id. Those that none has are not there. */
+export function useValueUses(url: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [...listKey(tenant.id, url), "uses"],
+    queryFn: () => api<Record<string, ValueUse[]>>("GET", `${url}/uses`),
+  });
+}
+
+/** A change of a list, after which it is read again, even if refused. */
+export function useValueChange<Input, Output>(
+  url: string,
+  change: (input: Input) => Promise<Output>,
+  onDone?: (output: Output) => void,
+) {
+  const { tenant } = useTenant();
+  const queryClient = useQueryClient();
+  // The properties of the records are read with their lists.
+  const keys = [listKey(tenant.id, url), [tenant.id, "schemas"]];
+  const refresh = () =>
+    Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  return useAction({
+    mutationFn: change,
+    onSuccess: refresh,
+    onDone,
+    onError: () => void refresh(),
+  });
+}
+
+type Places = Record<string, TablePlace>;
+
+const layoutsKey = (tenant: string) => [tenant, "layouts"];
+
+/** Where the tables of each diagram were moved to, by name of the object. */
+export function useLayouts() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: layoutsKey(tenant.id),
+    queryFn: () => api<Record<string, Places>>("GET", "/schemas/layouts"),
+  });
+}
+
+/**
+ * Moves tables in the diagram of an object, for everyone. `null` puts all of them back. Shown
+ * at once: whoever moves one can take another without waiting.
+ */
+export function useArrange(object: string) {
+  const { tenant, api } = useTenant();
+  const queryClient = useQueryClient();
+  const queryKey = layoutsKey(tenant.id);
+  return useMutation({
+    mutationKey: queryKey,
+    // One after the other: the last place of a table is the right one.
+    scope: { id: queryKey.join(" ") },
+    mutationFn: (places: Places | null) =>
+      places
+        ? api<void>("PUT", `/schemas/layouts/${object}`, places)
+        : api<void>("DELETE", `/schemas/layouts/${object}`),
+    onMutate: async (places) => {
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<Record<string, Places>>(queryKey, (layouts = {}) => ({
+        ...layouts,
+        [object]: places ? { ...layouts[object], ...places } : {},
+      }));
+    },
+    // What someone else moved meanwhile, or what was refused. Not under the hand of whoever goes on.
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: queryKey }) === 1) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
+  });
+}

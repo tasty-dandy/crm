@@ -1,0 +1,73 @@
+import type { Texts } from "../index.ts";
+import { plural } from "../words.ts";
+
+const accounts: Texts["accounts"] = {
+  statuses: { prospect: "Cliente potencial", customer: "Cliente", inactive: "Inactivo" },
+  kind: {
+    edit: "Modificar la cuenta",
+    toEdit: "Para modificar las cuentas",
+    archived: "Cuenta archivada.",
+    nowArchived: "La cuenta está ahora archivada.",
+    nowRestored: "La cuenta se ha restaurado.",
+    unknown: "Cuenta no encontrada",
+    unknownHelp: "Compruebe la dirección o busque la cuenta en la lista.",
+  },
+  list: {
+    search: "Buscar un nombre",
+    create: "Nueva cuenta",
+    archived: "Cuentas archivadas",
+    noneArchived: "Ninguna cuenta archivada",
+    seeArchived: "Ver las cuentas archivadas",
+    seeAll: "Volver a las cuentas",
+    welcome: "Su primer cliente le espera",
+    welcomeHelp: "Añada una cuenta para empezar. Bastan unos pocos datos.",
+    noMatch: "Ninguna cuenta coincide",
+    noMatchHelp: "Pruebe con otro nombre o con menos filtros.",
+    count: (count) => plural(count, "cuenta", "cuentas"),
+  },
+  account: "Cuenta",
+  allStatuses: "Todos los estados",
+  allIndustries: "Todos los sectores",
+  noIndustry: "Sin sector",
+  lastChange: "Última modificación",
+
+  create: "Crear la cuenta",
+  toCreate: "Para crear una cuenta",
+  askedForEach: (tenant) => `${tenant} lo pide para cada cuenta.`,
+  restLater: "El resto se completa después, desde la ficha.",
+
+  progress: "Progreso",
+  makeCustomer: "Convertir en cliente",
+  makeCustomerAgain: "Volver a convertir en cliente",
+  bravo: "¡Enhorabuena!",
+  nowCustomer: (name) => `${name} ya es su cliente.`,
+  customerAgain: (name) => `${name} vuelve a ser su cliente.`,
+  seeParent: "Ver la cuenta principal",
+  hiddenParent: "Una cuenta que usted no ve",
+
+  addAddress: "Añadir una dirección",
+  editAddress: "Modificar la dirección",
+  removeThisAddress: (line) => `Quitar la dirección ${line}`,
+  noAddress: "Ninguna dirección",
+  usedFor: "Se usa para",
+  addressLine: "Dirección",
+  addressMore: "Complemento",
+  postalCode: "Código postal",
+  city: "Ciudad",
+  country: "País",
+  countryAtFirst: (tenant) => `Al principio, el de ${tenant}.`,
+  withoutCountry: "Sin país, no se comprueba nada.",
+  saveAddress: "Guardar la dirección",
+  removingAddress: "¿Quitar esta dirección?",
+  removeAddress: "Quitar la dirección",
+  addressAdded: "ha añadido una dirección",
+  addressUpdated: "ha modificado una dirección",
+  addressRemoved: "ha quitado una dirección",
+  statusChanged: "ha cambiado el estado",
+
+  industries: {
+    noneYet: "Ningún sector por ahora. Un administrador los crea en «Módulos».",
+    deleted: "Sector eliminado",
+  },
+};
+export default accounts;

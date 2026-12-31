@@ -1,0 +1,5 @@
+# Remplace ici le .dockerignore du dépôt, qui écarte les tests et .git.
+target
+web/dist
+web/node_modules
+web/test-results

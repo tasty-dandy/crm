@@ -1,0 +1,271 @@
+import type { Change } from "../../api/types/Change.ts";
+import type { Event } from "../../api/types/Event.ts";
+import type { Field } from "../../api/types/Field.ts";
+import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
+import type { IconName } from "../../ui/Icon.tsx";
+import type { Color } from "../../ui/tiles.tsx";
+import { activeOnly, type Values, valueText } from "../schemas/values.ts";
+import { type AnyRecord, fieldsOf, labelOf, type RecordKind, type Words } from "./kind.ts";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
+
+export interface Difference {
+  key: string;
+  label: string;
+  /** What changed, ready to be shown. */
+  text: string;
+}
+
+export function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const [left, right] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  return [...keys].every((key) => same(left[key], right[key]));
+}
+
+function shortened(text: string): string {
+  return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+}
+
+/** « before → after ». */
+export function arrow(before: string | null, after: string | null): string {
+  return `${shortened(before ?? t.records.empty)} → ${shortened(after ?? t.records.empty)}`;
+}
+
+function ownDifferences<Key extends string>(
+  kind: RecordKind<Key>,
+  before: Values,
+  after: Values,
+  words: Words<Key>,
+): Difference[] {
+  const text = (key: string, value: JsonValue | undefined) => {
+    if (value === undefined || value === null) return null;
+    return words.own?.(key as Key, value) ?? String(value);
+  };
+  return Object.keys(kind.labels)
+    .filter((key) => !same(before[key] ?? null, after[key] ?? null))
+    .map((key) => {
+      const label = labelOf(kind, key as Key, after);
+      if (kind.opaque?.includes(key as Key)) return { key, label, text: t.records.fieldChanged };
+      return { key, label, text: arrow(text(key, before[key]), text(key, after[key])) };
+    });
+}
+
+function propertyDifference(
+  field: Field | undefined,
+  before: JsonValue | undefined,
+  after: JsonValue | undefined,
+  schemas: ExtendedSchema[],
+): Difference {
+  if (!field) {
+    return { key: "", label: t.records.deletedProperty, text: t.records.fieldChanged };
+  }
+  const text = (value: JsonValue | undefined) =>
+    value === undefined || value === null ? null : valueText(field, value, schemas);
+  const [old, current] = [text(before), text(after)];
+  return {
+    key: `extended.${field.key}`,
+    label: named(field.labels),
+    // Two lists of the same length.
+    text: old === current ? t.records.contentChanged : arrow(old, current),
+  };
+}
+
+/** What changed between two readings of the same record. */
+export function differences<Key extends string>(
+  kind: RecordKind<Key>,
+  before: AnyRecord,
+  after: AnyRecord,
+  words: Words<Key>,
+): Difference[] {
+  const own = (record: AnyRecord) => record as unknown as Values;
+  return [
+    ...ownDifferences(kind, own(before), own(after), words),
+    ...words.fields
+      .filter(({ key }) => !same(before.extended[key], after.extended[key]))
+      .map((field) =>
+        propertyDifference(field, before.extended[field.key], after.extended[field.key], words.schemas),
+      ),
+  ];
+}
+
+export interface Line {
+  icon: IconName;
+  color: Color;
+  /** Follows the name of the author. */
+  verb: string;
+  details: string[];
+}
+
+/** Start of the names of the columns made for properties. */
+const PROPERTY = /^x_/;
+
+/** What changed in the columns of the properties. */
+function columnDifferences(
+  before: Values,
+  after: Values,
+  words: Pick<Words<never>, "fields" | "schemas">,
+): Difference[] {
+  const changed = (column: string) => !same(before[column] ?? null, after[column] ?? null);
+  const known = words.fields.filter(({ column_name }) => column_name && changed(column_name));
+  const names = words.fields.map((field) => field.column_name);
+  const deleted = Object.keys({ ...before, ...after }).filter(
+    (column) => PROPERTY.test(column) && !names.includes(column) && changed(column),
+  );
+  return [
+    ...known.map((field) => {
+      const column = field.column_name!;
+      return propertyDifference(field, before[column], after[column], words.schemas);
+    }),
+    ...deleted.map((column) =>
+      propertyDifference(undefined, before[column], after[column], words.schemas),
+    ),
+  ];
+}
+
+/** The rows of a table that an event is about, each as it was and as it became. */
+function rowsOf(event: Event, table: string): { id: string; before?: Values; after?: Values }[] {
+  const changes = event.changes.filter((change) => change.table_name === table);
+  return [...new Set(changes.map(({ row_id }) => row_id))].map((id) => ({
+    id,
+    ...rowOf<Values>({ ...event, changes: changes.filter(({ row_id }) => row_id === id) }, table),
+  }));
+}
+
+type RowChange = "added" | "changed" | "removed";
+
+/** What changed in the tables that the tenant linked to the record. */
+function linkedChanges(event: Event, { linked = [], schemas }: Words<never>) {
+  return linked.flatMap(({ table, labels }) => {
+    const fields = fieldsOf(table, schemas);
+    return rowsOf(event, table).map(({ before, after }) => {
+      const what: RowChange = !before ? "added" : after ? "changed" : "removed";
+      const row = (after ?? before)!;
+      const values = Object.fromEntries(
+        fields.map(({ key, column_name }) => [key, column_name ? row[column_name] : undefined]),
+      );
+      const details =
+        before && after
+          ? columnDifferences(before, after, { fields, schemas }).map(
+              ({ label, text }) => `${label}${t.common.colon}${text}`,
+            )
+          : [];
+      return { what, table: named(labels), row: rowText(fields, values, schemas), details };
+    });
+  });
+}
+
+/** Enough to know which one it is. */
+const TOLD = 3;
+
+/** What a row of such a table is known by: its first values. */
+export function rowText(fields: Field[], values: Values, schemas: ExtendedSchema[]): string {
+  const texts = activeOnly(fields).flatMap((field) => {
+    const value = values[field.key];
+    if (value === undefined || value === null || field.type === "object") return [];
+    return [shortened(valueText(field, value, schemas))];
+  });
+  return texts.slice(0, TOLD).join(", ") || t.linked.emptyRow;
+}
+
+const tableOf = ({ name, made }: RecordKind<string>) => made?.table ?? `${name}.${name}`;
+
+/** What changed in the record itself or in its properties. */
+export function changedFields<Key extends string>(
+  kind: RecordKind<Key>,
+  event: Event,
+  words: Words<Key>,
+): Difference[] {
+  return event.changes.flatMap((change: Change) => {
+    if (change.table_name !== tableOf(kind)) return [];
+    const before = (change.before ?? {}) as Values;
+    const after = (change.after ?? {}) as Values;
+    return [
+      ...ownDifferences(kind, before, after, words),
+      ...columnDifferences(before, after, words),
+    ];
+  });
+}
+
+/** The row of a table an event is about, as it became or as it was. */
+export function rowOf<Row>(event: Event, table: string): { before?: Row; after?: Row } {
+  const [first, ...others] = event.changes.filter((change) => change.table_name === table);
+  // Its own columns, then its properties: only what comes out of it is told.
+  const last = others.findLast((change) => change.row_id === first?.row_id) ?? first;
+  return {
+    before: (first?.before ?? undefined) as Row | undefined,
+    after: (last?.after ?? undefined) as Row | undefined,
+  };
+}
+
+/** What changed in the properties of a row linked to the record, one line each. */
+export function addedChanges(
+  event: Event,
+  table: string,
+  words: Pick<Words<never>, "schemas">,
+): string[] {
+  const { before, after } = rowOf<Values>(event, table);
+  if (!before || !after) return [];
+  const { schemas } = words;
+  return columnDifferences(before, after, { schemas, fields: fieldsOf(table, schemas) }).map(
+    ({ label, text }) => `${label}${t.common.colon}${text}`,
+  );
+}
+
+/** An event all types of record have, in plain words. */
+export function describeCommon<Key extends string>(
+  kind: RecordKind<Key>,
+  event: Event,
+  words: Words<Key>,
+): Line {
+  switch (event.kind) {
+    case `${kind.one}.created`:
+      return { icon: "plus", color: "blue", verb: t.records.created, details: [] };
+    case `${kind.one}.archived`:
+      return { icon: "box", color: "orange", verb: t.records.archived, details: [] };
+    case `${kind.one}.restored`:
+      return { icon: "undo", color: "green", verb: t.records.restored, details: [] };
+    case `${kind.one}.updated`: {
+      const details = changedFields(kind, event, words).map(
+        ({ label, text }) => `${label}${t.common.colon}${text}`,
+      );
+      const rows = linkedChanges(event, words as unknown as Words<never>);
+      const [only] = rows;
+      if (only && rows.length === 1 && details.length === 0) {
+        return {
+          icon: "tree",
+          color: "teal",
+          verb: t.linked.did[only.what](only.table),
+          details: [only.row, ...only.details],
+        };
+      }
+      details.push(
+        ...rows.map(({ what, table, row }) => t.linked.told[what](table) + t.common.colon + row),
+      );
+      return { icon: "pen", color: "purple", verb: t.records.updated, details };
+    }
+    default:
+      return { icon: "pen", color: "purple", verb: t.records.otherChange, details: [] };
+  }
+}
+
+/** Who did it: a person, or a program using the API. */
+export function authorOf(event: Pick<Event, "actor" | "actor_name">): string {
+  return actorName(event.actor, event.actor_name);
+}
+
+/** Who did what the system reacted to, if it did it. */
+export function originOf(event: Pick<Event, "origin" | "origin_name">): string | null {
+  return event.origin && actorName(event.origin, event.origin_name);
+}
+
+export function actorName(actor: string, name: string | null): string {
+  if (name) return name;
+  if (actor.startsWith("token:")) return actor.slice("token:".length);
+  if (actor === "migration") return t.records.byUpdate;
+  if (actor === "system" || actor.startsWith("system:")) return t.records.bySystem;
+  return t.records.bySupport;
+}

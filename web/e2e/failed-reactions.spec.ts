@@ -1,0 +1,29 @@
+import { type Company, expect, test } from "./company.ts";
+
+/** No module listens to events yet: one that failed is made up. */
+function fail(company: Company) {
+  company.sql(`
+    INSERT INTO kernel.deliveries (listener, event_id, object_id, attempts, set_aside_at, error)
+    SELECT 'sales.next', id, entity_id, 6, now(),
+           '{"code": "conflict", "reason": "record_changed"}'
+    FROM kernel.events WHERE kind = 'account.created'`);
+}
+
+test("a failed reaction is seen and tried again by an administrator", async ({
+  page,
+  company,
+}) => {
+  const admin = await company.admin();
+  await admin.account("Brasserie");
+  await admin.open(page, "reglages");
+  await expect(page.getByRole("form", { name: "Langues" })).toBeVisible();
+  const section = page.getByRole("region", { name: "Réactions en échec" });
+  await expect(section).toHaveCount(0);
+
+  fail(company);
+  await page.reload();
+  await expect(section).toContainText("Compte : Création");
+  await expect(section).toContainText("Quelqu'un d'autre a modifié cette fiche entre-temps.");
+  await section.getByRole("button", { name: "Réessayer" }).click();
+  await expect(section).toHaveCount(0);
+});

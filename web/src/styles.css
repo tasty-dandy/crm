@@ -58,6 +58,18 @@ ol,
 ul {
   list-style: none;
 }
+.code-editor {
+  overflow: clip;
+  border-radius: 12px;
+}
+.code-editor:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.bullets {
+  padding-left: 20px;
+  list-style: disc;
+}
 strong {
   font-weight: 600;
 }
@@ -79,6 +91,27 @@ a,
 }
 .icon {
   flex: none;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs a {
+  padding: 8px 0;
+  margin-bottom: -1px;
+  border-bottom: 3px solid transparent;
+  color: inherit;
+  text-decoration: none;
+}
+.tabs a:hover {
+  border-color: var(--line);
+}
+.tabs a[aria-current] {
+  border-color: var(--blue);
+  color: var(--blue);
+  font-weight: 700;
 }
 .muted {
   color: var(--muted);
@@ -112,6 +145,80 @@ a,
   justify-content: space-between;
   gap: 16px;
 }
+/* A long name wraps, rather than pushing its buttons to the next line. */
+.row.apart > .identity {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+/* Each level is shifted under the one it is a part of. */
+.tree,
+.tree li {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tree .tree {
+  margin-left: 6px;
+  padding-left: 18px;
+  border-left: 2px solid var(--line);
+}
+.tree .name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.under {
+  margin-left: 32px;
+}
+/* Each copy hangs from the one that it was made from. */
+.environments ul {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 0 0 22px;
+}
+.environments li {
+  position: relative;
+  padding-left: 22px;
+}
+.environments li::before,
+.environments li:not(:last-child)::after {
+  position: absolute;
+  top: -16px;
+  left: 0;
+  border-left: 2px solid var(--focus);
+  content: "";
+}
+.environments li::before {
+  width: 22px;
+  height: 64px;
+  border-bottom: 2px solid var(--focus);
+  border-bottom-left-radius: 12px;
+}
+.environments li:not(:last-child)::after {
+  bottom: 0;
+}
+.steps {
+  display: grid;
+  gap: 8px;
+  padding-left: 24px;
+  list-style: decimal;
+}
+ul.steps {
+  list-style: disc;
+}
+.versions > li {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.deliveries,
+.deliveries > li {
+  display: grid;
+  gap: 10px;
+}
+.deliveries > li {
+  gap: 2px;
+  justify-items: start;
+}
 .columns {
   display: flex;
   flex-wrap: wrap;
@@ -127,13 +234,6 @@ a,
   min-width: 0;
 }
 /* The list matters more than the form next to it. */
-.columns.with-form > .wide {
-  flex: 1 1 600px;
-}
-.columns.with-form > .narrow {
-  flex: 1 0 300px;
-  max-width: 100%;
-}
 .grow {
   flex: 1;
   min-width: 0;
@@ -146,6 +246,11 @@ a,
 }
 .card.stack {
   gap: 18px;
+}
+.card.failed {
+  border-color: #c98a6b;
+  background: #fbefe8;
+  color: #7a2e0e;
 }
 .edit {
   max-width: 640px;
@@ -262,6 +367,22 @@ legend {
   font-size: 14px;
   font-weight: 500;
 }
+/* A value withdrawn from its list since */
+.warning {
+  color: #7d3a06;
+  font-size: 14px;
+  font-weight: 500;
+}
+select.to-change:not([aria-invalid]) {
+  border: 2px solid var(--orange);
+}
+.to-choose {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 4px;
+}
 .checkbox {
   display: flex;
   align-items: center;
@@ -276,16 +397,109 @@ legend {
   margin: 0;
   accent-color: var(--blue);
 }
+.checkbox-help {
+  /* Under the label, not the box. */
+  margin-left: 30px;
+}
+.checkbox.framed {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.checkbox.framed:has(:checked) {
+  border-color: var(--blue);
+}
+.languages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 4px 16px;
+}
+.choice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.choice-row .names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+/* An input beside its type or its button. */
+.reach-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.reach-row select {
+  flex: 1 1 130px;
+  width: auto;
+}
+.reach-row input {
+  flex: 3 1 190px;
+  width: auto;
+  min-width: 0;
+}
+/* The button is beside the input, not over it: password managers put their own
+   icon at the end of the input. */
 .with-action {
-  position: relative;
-  display: block;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: #fff;
+}
+.with-action:has([aria-invalid]) {
+  border-color: #b3261e;
+}
+.with-action:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 .with-action input {
-  padding-right: 92px;
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  padding-right: 8px;
+  border: 0;
+  outline: 0;
 }
-.with-action .link {
-  position: absolute;
-  inset: 0 16px 0 auto;
+.reveal {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.reveal:hover {
+  color: var(--blue);
+}
+.around {
+  flex-wrap: wrap;
+  align-items: center;
+  overflow: hidden;
+}
+.around > span {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.around > span:first-child {
+  padding-left: 16px;
+}
+.around > span:last-child {
+  padding-right: 16px;
+}
+.around input {
+  flex: 1 1 120px;
+  padding-inline: 16px 2px;
+}
+.around span + input {
+  padding-inline: 2px 16px;
 }
 fieldset {
   display: flex;
@@ -317,6 +531,37 @@ legend {
   flex: 1 1 150px;
 }
 
+/* Values chosen in a list, each one with its button to take it back */
+.chosen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chosen li {
+  display: inline-flex;
+  align-items: center;
+  padding-left: 12px;
+  border-radius: 16px;
+  background: #e4ecfd;
+  font-size: 15px;
+}
+.chosen .to-change {
+  background: #ffebcf;
+  color: #7d3a06;
+}
+.chosen button {
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--blue);
+  cursor: pointer;
+}
+
 /* Banners */
 .banner {
   display: flex;
@@ -326,7 +571,7 @@ legend {
   padding: 14px 20px;
   border-radius: 20px;
 }
-.banner > span,
+.banner > span:not(.spinner),
 .banner > div {
   flex: 1 1 240px;
 }
@@ -338,6 +583,12 @@ legend {
   background: #ddf3e5;
   color: #145c32;
 }
+.banner.info {
+  background: var(--blue-soft);
+}
+.banner.plain {
+  background: #eef0f6;
+}
 .banner.dark {
   background: var(--ink);
   color: #fff;
@@ -347,8 +598,116 @@ legend {
   background: #fbefe8;
   color: #7a2e0e;
 }
+.banner.grave {
+  background: #fde2e0;
+  color: #8a1c13;
+}
+.banner.stop {
+  background: #b42318;
+  color: #fff;
+}
+.banner.copy {
+  background: var(--purple);
+  color: #fff;
+}
+.banner.stop a,
+.banner.copy a {
+  color: inherit;
+}
+.shell > main > .banner {
+  margin-bottom: 24px;
+}
 .banner ul {
   padding: 4px 0;
+}
+
+/* A line of a list, that opens something wherever it is clicked. */
+.opens {
+  position: relative;
+  isolation: isolate;
+}
+.opener:not(.button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.opener::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+/* The chevron stays at the end of the line, even when the buttons wrap. */
+.opens > :is(.actions, .row):last-child {
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.actions > .opener:not(.button) {
+  display: flex;
+}
+/* Its own buttons and links stay above. */
+.opens :is(a, button):not(.opener) {
+  position: relative;
+  z-index: 1;
+}
+.opener[aria-disabled]:not(.button) {
+  color: var(--muted);
+  cursor: default;
+}
+table .opener:not(.button) {
+  color: var(--blue);
+}
+li.opens:not(.card) {
+  padding: 8px 12px;
+  margin-inline: -12px;
+  border-radius: 14px;
+}
+.opens:not(.card):has(.opener:not([aria-disabled])):hover {
+  background: var(--page);
+}
+.card.opens:has(.opener:not([aria-disabled])):hover {
+  border-color: var(--focus);
+}
+.opener:focus-visible {
+  outline: 0;
+}
+.opens:has(.opener:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+/* On the left edge of a panel: wider than what is seen, to be taken easily. */
+.splitter {
+  position: absolute;
+  z-index: 2;
+  inset: 0 auto 0 -6px;
+  width: 11px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.splitter::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 18px);
+  left: 3px;
+  width: 5px;
+  height: 36px;
+  border-radius: 3px;
+  background: var(--border);
+}
+.splitter:is(:hover, .taken, :focus-visible)::after {
+  top: 0;
+  height: 100%;
+  border-radius: 0;
+  background: var(--focus);
+}
+.splitter:focus-visible {
+  outline: 0;
 }
 
 /* Colour tiles */
@@ -375,6 +734,9 @@ legend {
   height: 56px;
   border-radius: 17px;
 }
+.tile.round.large {
+  font-size: 20px;
+}
 .tile.letter {
   font-family: var(--titles);
   font-size: 18px;
@@ -387,6 +749,16 @@ legend {
 }
 .tile.round {
   border-radius: 50%;
+}
+.tile.version {
+  width: 64px;
+  height: 48px;
+  border-radius: 15px;
+  font-size: 18px;
+}
+.tile.version.none {
+  background: #e6e9f1;
+  color: #4a5369;
 }
 .tile.text {
   font-size: 13px;
@@ -427,9 +799,87 @@ legend {
   background: #ffebcf;
   color: #7d3a06;
 }
+.chip.to-change {
+  background: #ffebcf;
+  color: #7d3a06;
+  white-space: nowrap;
+}
 .chip.inactive {
   background: #e6e9f1;
   color: #4a5369;
+}
+.chip.module {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chip.grave {
+  background: #fde2e0;
+  color: #8a1c13;
+}
+.chip.stop {
+  background: #b42318;
+  color: #fff;
+}
+
+/* How full a disk is */
+.gauge {
+  height: 10px;
+  border-radius: 5px;
+  background: #e6e9f1;
+  overflow: hidden;
+}
+.lines > .gauge {
+  margin-top: 6px;
+}
+.gauge > span {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+}
+.gauge.full > span {
+  background: var(--orange);
+}
+.gauge.grave > span {
+  background: #b42318;
+}
+.server {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+}
+.server > :nth-child(1),
+.server > :nth-child(2) {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.halves {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+}
+.address-row {
+  display: flex;
+  gap: 12px;
+}
+.address-row > .port {
+  flex: 0 1 110px;
+}
+.databases > li {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.checks > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 /* Signing in */
@@ -497,14 +947,56 @@ legend {
   color: var(--ink);
   text-decoration: none;
 }
-.choice:hover {
+button.choice {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+:is(a, button).choice:hover {
   border-color: var(--focus);
+}
+.spinner {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--line);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .lines {
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* Rather than squeezed beside its buttons, above them. */
+.row > .lines.sentence {
+  flex-basis: 260px;
+}
+
+/* Fields that the tenant added to an address, an e-mail… */
+.added {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.added-line {
+  margin-top: 2px;
+  font-size: 14px;
+}
+.added-row {
+  margin: 8px 0 8px 12px;
 }
 
 /* Signed in */
@@ -524,6 +1016,43 @@ legend {
   padding: 20px 16px;
   background: #fff;
 }
+/* On a phone the menu is above, and always there. */
+@media (min-width: 801px) {
+  .shell > nav[hidden] {
+    display: none;
+  }
+}
+.fold {
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-left: 0;
+  border-radius: 0 12px 12px 0;
+  background: #fff;
+  color: var(--muted);
+  cursor: pointer;
+}
+.fold.right {
+  border-right: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 12px 0 0 12px;
+}
+.fold:hover {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+/* Over the margin of the page: takes no room. */
+.shell > .fold {
+  flex: none;
+  position: sticky;
+  top: calc(50vh - 22px);
+  align-self: flex-start;
+  margin-right: -20px;
+}
 .shell > main {
   flex: 1;
   min-width: 0;
@@ -540,6 +1069,16 @@ legend {
   color: var(--ink);
   font-weight: 600;
   text-decoration: none;
+}
+.switch > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.switch > summary::-webkit-details-marker {
+  display: none;
+}
+.switch > .menu {
+  margin-top: 8px;
 }
 .menu {
   display: flex;
@@ -564,11 +1103,31 @@ legend {
 .menu a[aria-current] {
   font-weight: 600;
 }
+.shell > nav > .person,
+.shell > nav > .language {
+  margin-top: auto;
+}
+.shell > nav > .language + .person {
+  margin-top: 0;
+}
+.language {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+.language select {
+  padding: 0 6px 0 10px;
+  font-size: 14px;
+}
+.language label {
+  padding: 0 10px;
+  color: var(--muted);
+}
 .person {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: auto;
   padding: 0 10px;
 }
 .person .link {
@@ -595,6 +1154,8 @@ legend {
 .filters > select {
   flex: 0 1 220px;
   width: auto;
+  /* Not as wide as its longest choice. */
+  min-width: 0;
 }
 .search {
   position: relative;
@@ -630,11 +1191,15 @@ table .button {
   white-space: nowrap;
 }
 .table-card .identity {
+  /* Most names whole, however many columns follow. */
+  min-width: 180px;
   overflow-wrap: anywhere;
 }
-.field-table th,
-.field-table td {
-  padding-inline: 12px;
+/* As many columns as fields: long texts are cut short of a page. */
+.table-card.scroll td {
+  min-width: 120px;
+  max-width: 320px;
+  overflow-wrap: anywhere;
 }
 thead th {
   color: var(--muted);
@@ -646,10 +1211,37 @@ tbody th {
 tbody tr:last-child > * {
   border-bottom: 0;
 }
+/* Boxes to tick, under what they allow. */
+.rights :is(th, td) {
+  padding-inline: 8px;
+}
+.rights :is(th, td):first-child {
+  padding-left: 0;
+}
+.rights tbody th {
+  font-weight: 600;
+}
+.rights :is(th, td):not(:first-child) {
+  text-align: center;
+}
+.rights .checkbox {
+  justify-content: center;
+}
 .inner-table {
   border: 1px solid var(--line);
   border-radius: 16px;
   overflow-x: auto;
+}
+summary {
+  color: var(--blue);
+  cursor: pointer;
+}
+details[open] > summary {
+  margin-bottom: 10px;
+}
+/* The rest of the line stays next to the title of what is open. */
+tr:has(> td > details[open]) > * {
+  vertical-align: top;
 }
 .identity {
   display: flex;
@@ -660,6 +1252,10 @@ tbody tr:last-child > * {
   font-size: 16px;
   font-weight: 600;
   text-decoration: none;
+}
+.identity .reach a {
+  font-size: inherit;
+  font-weight: 400;
 }
 .identity a:hover {
   text-decoration: underline;
@@ -672,9 +1268,6 @@ tbody tr:last-child > * {
 .actions {
   display: flex;
   gap: 6px;
-}
-.on-phone {
-  display: none;
 }
 .stale {
   opacity: 0.6;
@@ -776,6 +1369,69 @@ dd.plain {
 .timeline .link:hover {
   text-decoration: underline;
 }
+/* What happened */
+.events-filters select {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+.views .chip {
+  text-decoration: none;
+}
+.views .chip[aria-current] {
+  background: var(--blue);
+  color: #fff;
+}
+.day {
+  font-size: 1rem;
+}
+.card.events {
+  padding: 0;
+}
+.events > li {
+  padding: 14px 20px;
+}
+.events > li + li {
+  border-top: 1px solid var(--line);
+}
+.event {
+  display: grid;
+  grid-template-columns: 48px auto minmax(0, 3fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+.event-details {
+  padding: 16px 0 6px;
+}
+.events .event-details {
+  padding-left: 62px;
+}
+.event-details h3 {
+  margin-bottom: 8px;
+}
+.possible li {
+  border-top: 1px solid var(--line);
+}
+.possible-event {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) 130px auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 8px 12px;
+  margin-inline: -12px;
+  border-radius: 14px;
+}
+.event-content {
+  max-height: 420px;
+  overflow: auto;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--page);
+  font-size: 13px;
+}
+code {
+  overflow-wrap: anywhere;
+}
+
 dialog {
   width: min(520px, calc(100vw - 32px));
   padding: 28px;
@@ -823,6 +1479,9 @@ dialog::backdrop {
   .shell {
     flex-direction: column;
   }
+  .shell > .fold {
+    display: none;
+  }
   .shell > nav {
     position: static;
     flex-flow: row wrap;
@@ -837,14 +1496,33 @@ dialog::backdrop {
     order: 1;
     flex: 1 1 100%;
     flex-direction: row;
+    min-width: 0;
+    /* The outline of the focus stays whole. */
+    padding: 5px;
+    overflow-x: auto;
   }
   .menu a {
     flex: 1;
-    min-height: 44px;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 4px;
+    font-size: 13px;
+    text-align: center;
   }
-  .person {
+  .shell > nav > .person,
+  .shell > nav > .language {
     margin: 0;
     padding: 0;
+  }
+  .language {
+    order: 2;
+    flex: 1 1 100%;
+    flex-flow: row wrap;
+    align-items: center;
+  }
+  .language select {
+    flex: 1;
+    width: auto;
   }
   .shell > main {
     padding: 20px 16px 32px;
@@ -876,8 +1554,10 @@ dialog::backdrop {
   .table-card {
     padding: 0;
   }
-  .on-phone {
-    display: inline;
+  /* Four buttons on a line. */
+  .actions {
+    flex-wrap: wrap;
+    gap: 3px;
   }
   .table-card thead {
     display: none;
@@ -890,6 +1570,9 @@ dialog::backdrop {
     padding: 14px 16px;
     border-bottom: 1px solid var(--line);
   }
+  .table-card tr:has(> td > details[open]) {
+    align-items: flex-start;
+  }
   .table-card tr:last-child {
     border-bottom: 0;
   }
@@ -900,14 +1583,55 @@ dialog::backdrop {
   .table-card tr > th {
     flex: 1 1 100%;
   }
+  /* Without their column, some values need its name. */
+  .table-card.scroll td {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .table-card td[data-label]:empty {
+    display: none;
+  }
+  .table-card td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 13px;
+  }
+}
+@media (max-width: 800px) {
+  .event {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px 12px;
+  }
+  .event > time {
+    grid-column: 1 / -1;
+  }
+  .event > .author {
+    grid-area: 3 / 2;
+  }
+  .events .event-details {
+    padding-left: 0;
+  }
+  .possible-event {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .possible-event > :not(.opener) {
+    grid-column: 1;
+  }
+  .possible-event > .opener {
+    grid-area: 1 / 2 / span 3;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .confetti {
     display: none;
   }
+  .spinner {
+    animation-duration: 4s;
+  }
 }
 @media print {
-  .shell > nav {
+  .shell > :is(nav, .fold) {
     display: none;
   }
 }

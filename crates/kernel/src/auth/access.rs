@@ -7,11 +7,15 @@ use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::Response;
+use sqlx::types::Json;
 use uuid::Uuid;
 
-use super::hash_secret;
+use super::sight::{Scopes, Sight};
 use super::sign_in::check_session_tenant;
-use crate::{Db, Error, Result};
+use super::space::check_entry;
+use super::{hash_secret, objects};
+use crate::db::SystemTx;
+use crate::{Db, Error, Reason, Result, TenantTx, events};
 
 /// Header naming the tenant a signed-in person works on.
 const TENANT_HEADER: &str = "x-tenant";
@@ -25,17 +29,27 @@ pub enum Permission {
     /// Granted by roles, and to administrators.
     Grantable {
         name: &'static str,
-        label: &'static str,
+        /// Another one, without which it is of no use. Roles have both.
+        needs: Option<&'static str>,
     },
 }
 
 impl Permission {
-    /// `name` is `<module>.<action>`; `label` is shown to people.
-    pub const fn new(name: &'static str, label: &'static str) -> Self {
-        Self::Grantable { name, label }
+    /// `name` is `<module>.<action>`. Screens have a text for each.
+    pub const fn new(name: &'static str) -> Self {
+        Self::Grantable { name, needs: None }
     }
 
-    pub fn name(&self) -> &'static str {
+    /// The same, for what makes no sense without `needed`: nobody changes
+    /// records that they do not see.
+    pub const fn needing(name: &'static str, needed: Self) -> Self {
+        Self::Grantable {
+            name,
+            needs: Some(needed.name()),
+        }
+    }
+
+    pub const fn name(&self) -> &'static str {
         match self {
             Self::Member => "member",
             Self::Admin => "admin",
@@ -43,11 +57,10 @@ impl Permission {
         }
     }
 
-    pub(super) fn label(&self) -> &'static str {
+    pub const fn needs(&self) -> Option<&'static str> {
         match self {
-            Self::Member => "Être membre",
-            Self::Admin => "Administrer",
-            Self::Grantable { label, .. } => label,
+            Self::Member | Self::Admin => None,
+            Self::Grantable { needs, .. } => *needs,
         }
     }
 }
@@ -57,38 +70,59 @@ pub struct Context {
     pub(crate) tenant_id: Uuid,
     /// Recorded in the history of every change.
     pub(crate) actor: String,
-    access: Access,
+    pub(crate) rights: Rights,
+    pub(crate) sight: Sight,
 }
 
 #[derive(Clone, Debug)]
-enum Access {
+pub(crate) enum Rights {
     Everything,
     Granted(Arc<HashSet<String>>),
 }
 
+impl Rights {
+    pub fn allows(&self, permission: Permission) -> bool {
+        match (self, permission) {
+            (Self::Everything, _) | (_, Permission::Member) => true,
+            (Self::Granted(_), Permission::Admin) => false,
+            (Self::Granted(names), Permission::Grantable { name, .. }) => names.contains(name),
+        }
+    }
+}
+
 impl Context {
     /// Unrestricted access, for the kernel's own operations.
-    pub(super) fn unrestricted(tenant_id: Uuid, actor: impl Into<String>) -> Self {
+    pub(crate) fn unrestricted(tenant_id: Uuid, actor: impl Into<String>) -> Self {
         Self {
             tenant_id,
             actor: actor.into(),
-            access: Access::Everything,
+            rights: Rights::Everything,
+            sight: Sight::default(),
         }
     }
 
-    pub(crate) fn require(&self, permission: Permission) -> Result<()> {
-        let allowed = match (&self.access, permission) {
-            (Access::Everything, _) | (_, Permission::Member) => true,
-            (Access::Granted(_), Permission::Admin) => false,
-            (Access::Granted(names), Permission::Grantable { name, .. }) => names.contains(name),
-        };
-        if allowed {
+    /// The same person or program, with every right in another tenant.
+    pub(crate) fn of(&self, tenant_id: Uuid) -> Self {
+        Self::unrestricted(tenant_id, self.actor.clone())
+    }
+
+    /// `None` for an access token.
+    pub fn user_id(&self) -> Option<Uuid> {
+        self.actor.strip_prefix("user:")?.parse().ok()
+    }
+
+    pub fn allows(&self, permission: Permission) -> bool {
+        self.rights.allows(permission)
+    }
+
+    /// [`Db::begin`] already does it for one permission.
+    pub fn require(&self, permission: Permission) -> Result<()> {
+        if self.allows(permission) {
             Ok(())
         } else {
-            Err(Error::forbidden(format!(
-                "droit manquant : {}",
-                permission.label()
-            )))
+            Err(Error::forbidden(Reason::MissingPermission {
+                permission: permission.name(),
+            }))
         }
     }
 }
@@ -128,7 +162,7 @@ pub(crate) async fn authenticate(
                 .to_str()
                 .ok()
                 .and_then(|value| Uuid::parse_str(value).ok())
-                .ok_or_else(|| Error::invalid("X-Tenant : identifiant invalide"))?,
+                .ok_or_else(|| Error::invalid(Reason::InvalidTenant).on("X-Tenant"))?,
         ),
     };
     let context = if token.starts_with("crm_") {
@@ -136,19 +170,20 @@ pub(crate) async fn authenticate(
     } else {
         session(&db, token, tenant_id).await?
     };
+    check_entry(&db, context.tenant_id, request.method()).await?;
     request.extensions_mut().insert(context);
     Ok(next.run(request).await)
 }
 
 async fn api_token(db: &Db, token: &str, requested: Option<Uuid>) -> Result<Context> {
     let hash = hash_secret(token);
-    let mut tx = db.pool().begin().await?;
+    let mut tx = db.system().begin().await?;
     sqlx::query("SELECT set_config('app.presented_secret', $1, true)")
         .bind(&hash)
         .execute(&mut *tx)
         .await?;
     let (tenant_id, label): (Uuid, String) = sqlx::query_as(
-        "SELECT tenant_id, label FROM kernel.api_tokens
+        "SELECT tenant_id, label FROM system.api_tokens
          WHERE token_hash = $1 AND revoked_at IS NULL",
     )
     .bind(&hash)
@@ -156,47 +191,103 @@ async fn api_token(db: &Db, token: &str, requested: Option<Uuid>) -> Result<Cont
     .await?
     .ok_or(Error::Unauthorized)?;
     if requested.is_some_and(|requested| requested != tenant_id) {
-        return Err(Error::forbidden(
-            "ce jeton appartient à une autre entreprise",
-        ));
+        return Err(Error::forbidden(Reason::OtherTenantToken));
     }
     Ok(Context::unrestricted(tenant_id, format!("token:{label}")))
 }
 
 async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Context> {
-    let mut tx = db.pool().begin().await?;
+    let mut tx = db.system().begin().await?;
     let (user_id, only): (Uuid, Option<Uuid>) = sqlx::query_as(
-        "SELECT user_id, tenant_id FROM kernel.sessions WHERE token_hash = $1 AND expires_at > now()",
+        "SELECT user_id, tenant_id FROM system.sessions WHERE token_hash = $1 AND expires_at > now()",
     )
     .bind(hash_secret(token))
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::Unauthorized)?;
     let tenant_id =
-        tenant_id.ok_or_else(|| Error::invalid("X-Tenant : indiquez l'entreprise concernée"))?;
-    check_session_tenant(only, tenant_id)?;
+        tenant_id.ok_or_else(|| Error::invalid(Reason::MissingTenant).on("X-Tenant"))?;
+    drop(tx);
+    check_session_tenant(db, only, tenant_id).await?;
+    check_access(db, tenant_id, user_id).await?;
 
-    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-        .bind(tenant_id.to_string())
-        .execute(&mut *tx)
-        .await?;
-    // Read at each request: a change of role or a removal applies at once.
-    let (is_admin, permissions): (bool, Vec<String>) = sqlx::query_as(
-        "SELECT r.is_admin, r.permissions
-         FROM kernel.memberships m JOIN kernel.roles r ON r.id = m.role_id
+    let mut tx = begin_reading(db, tenant_id).await?;
+    // Read at each request: a change of profile or a removal applies at once.
+    let (is_admin, permissions, Json(scopes)): (bool, Vec<String>, Json<Scopes>) = sqlx::query_as(
+        "SELECT r.is_admin, r.permissions, r.scopes
+         FROM kernel.members m JOIN kernel.profiles p ON p.id = m.profile_id
+              JOIN kernel.roles r ON r.id = p.role_id
          WHERE m.user_id = $1 AND m.active",
     )
     .bind(user_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(tx.conn())
     .await?
-    .ok_or_else(|| Error::forbidden("vous n'avez pas accès à cette entreprise"))?;
+    .ok_or_else(no_access)?;
+    let sight = if is_admin {
+        Sight::default()
+    } else {
+        Sight::read(&mut tx, user_id, scopes).await?
+    };
     Ok(Context {
+        sight,
         tenant_id,
         actor: format!("user:{user_id}"),
-        access: if is_admin {
-            Access::Everything
+        rights: if is_admin {
+            Rights::Everything
         } else {
-            Access::Granted(Arc::new(permissions.into_iter().collect()))
+            Rights::Granted(Arc::new(permissions.into_iter().collect()))
         },
     })
+}
+
+/// To read what is needed to let someone in.
+pub(super) async fn begin_reading(db: &Db, tenant_id: Uuid) -> Result<TenantTx> {
+    let context = Context::unrestricted(tenant_id, "sign-in");
+    db.begin(&context, Permission::Member).await
+}
+
+pub(super) fn no_access() -> Error {
+    Error::forbidden(Reason::NoAccess)
+}
+
+/// Whether a person may enter a tenant. Their role there is in its database.
+pub(super) async fn check_access(db: &Db, tenant_id: Uuid, user_id: Uuid) -> Result<()> {
+    let context = Context::unrestricted(tenant_id, "sign-in");
+    let mut tx = db.begin_system(&context, Permission::Member).await?;
+    if has_access(&mut tx, user_id).await? {
+        Ok(())
+    } else {
+        Err(no_access())
+    }
+}
+
+pub(super) async fn has_access(tx: &mut SystemTx, user_id: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM system.accesses
+                        WHERE tenant_id = system.current_tenant() AND user_id = $1)",
+    )
+    .bind(user_id)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
+/// Lets a person in. They must already be a member in the database of the
+/// tenant: stopped in between, nobody enters without a role.
+pub(super) async fn grant(tx: &mut SystemTx, user_id: Uuid) -> Result<()> {
+    sqlx::query("INSERT INTO system.accesses (user_id) VALUES ($1) ON CONFLICT DO NOTHING")
+        .bind(user_id)
+        .execute(tx.conn())
+        .await?;
+    events::record_system(tx, objects::ACCESS_GRANTED, user_id).await
+}
+
+/// To do before anything in the database of the tenant.
+pub(super) async fn withdraw(tx: &mut SystemTx, user_id: Uuid) -> Result<()> {
+    sqlx::query(
+        "DELETE FROM system.accesses WHERE tenant_id = system.current_tenant() AND user_id = $1",
+    )
+    .bind(user_id)
+    .execute(tx.conn())
+    .await?;
+    events::record_system(tx, objects::ACCESS_WITHDRAWN, user_id).await
 }

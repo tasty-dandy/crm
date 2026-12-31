@@ -1,0 +1,434 @@
+//! What a widget shows, read in the database: only the records asked for, and
+//! totals that it works out by itself.
+
+use crm_guards::{Catalogue, Conditions, Kind};
+use crm_kernel::culture::Labels;
+use crm_kernel::{Context, Error, Result, TenantTx};
+use serde::Serialize;
+use serde_json::Value;
+use sqlx::AssertSqlSafe;
+use sqlx::types::Json;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::component::{Component, Reading, Sorted};
+use crate::model::{Calculation, Definition, Plug, Steps, Widget};
+use crate::offer::{self, Offer};
+use crate::path::Path;
+use crate::rail::{self, StepView};
+
+const SHOWN: u32 = 10;
+/// Groups shown, those with the most first.
+const MAX_GROUPS: u32 = 20;
+
+#[derive(Debug, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, rename = "WidgetData")]
+pub enum Data {
+    /// The values of records, of groups, or of a single record or total.
+    Rows {
+        columns: Vec<Column>,
+        rows: Vec<Row>,
+        /// All of them, shown or not.
+        #[ts(type = "number")]
+        total: i64,
+    },
+    /// No step if there is no record.
+    Steps { steps: Vec<StepView> },
+}
+
+/// What a value is.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "WidgetColumn")]
+pub struct Column {
+    /// Key of the place.
+    place: String,
+    /// Name of the information. None for a calculation.
+    labels: Option<Labels>,
+    kind: Kind,
+    /// Key of the list that has the name of the values.
+    list: Option<String>,
+    /// Those of the program.
+    choices: Vec<ChoiceView>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "WidgetChoice")]
+pub struct ChoiceView {
+    key: &'static str,
+    labels: Labels,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "WidgetRow")]
+pub struct Row {
+    /// Of the record. None for a group or a total.
+    id: Option<Uuid>,
+    /// One for each column, a list if there can be several.
+    #[ts(as = "Vec<Value>")]
+    values: Json<Vec<Value>>,
+}
+
+/// All that is needed to read a widget.
+pub struct Asked<'a> {
+    pub catalogue: &'a Catalogue,
+    pub ctx: &'a Context,
+    pub component: &'a Component,
+    pub widget: &'a Widget,
+    pub path: &'a Path<'a>,
+    /// The record of the screen.
+    pub from: Option<Uuid>,
+}
+
+/// What goes in a place, with what it is in SQL.
+struct Plugged<'a> {
+    place: &'a str,
+    plug: &'a Plug,
+    offer: Option<&'a Offer>,
+}
+
+type Broken = crm_guards::Reason;
+
+/// In the order of the places of the component.
+fn plugged<'a>(
+    component: &'a Component,
+    definition: &'a Definition,
+    offers: &'a [Offer],
+) -> std::result::Result<Vec<Plugged<'a>>, Broken> {
+    let mut found = Vec::new();
+    for place in &component.places {
+        for plug in definition.places.get(&place.key).into_iter().flatten() {
+            let key = match plug {
+                Plug::Information { key } => Some(key),
+                Plug::Calculation { of, .. } => of.as_ref(),
+                Plug::Text { .. } => None,
+            };
+            found.push(Plugged {
+                place: &place.key,
+                plug,
+                offer: key.map(|key| offer::find(offers, key)).transpose()?,
+            });
+        }
+    }
+    Ok(found)
+}
+
+impl Plugged<'_> {
+    fn column(&self) -> Column {
+        let information = self
+            .offer
+            .filter(|_| matches!(self.plug, Plug::Information { .. }));
+        let kind = match self.plug {
+            Plug::Calculation { .. } => Kind::Number,
+            _ => information.map_or(Kind::Text, |offer| offer.kind),
+        };
+        let choices = information.map_or(&[][..], |offer| offer.choices).iter();
+        Column {
+            place: self.place.to_owned(),
+            labels: match self.plug {
+                Plug::Text { labels } => Some(labels.clone()),
+                _ => information.map(|offer| offer.labels.clone()),
+            },
+            kind,
+            list: information.and_then(|offer| offer.list.clone()),
+            choices: choices
+                .map(|choice| ChoiceView {
+                    key: choice.key,
+                    labels: choice.names.into(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Of all the records found, or of a group of them.
+    fn total(&self) -> String {
+        let number = self.offer.and_then(|offer| offer.single("t"));
+        match (self.plug, number) {
+            (Plug::Calculation { calculation, .. }, number) => match (calculation, number) {
+                (Calculation::Sum, Some(number)) => format!("sum({number})"),
+                (Calculation::Average, Some(number)) => format!("round(avg({number}), 2)"),
+                (Calculation::Count, _) => "count(*)".to_owned(),
+                // The property can have several numbers since.
+                (_, None) => "NULL::numeric".to_owned(),
+            },
+            // There is a single record.
+            _ => format!("(jsonb_agg({})) -> 0", self.json()),
+        }
+    }
+
+    /// Of the record `t`.
+    fn json(&self) -> String {
+        match (self.plug, self.offer) {
+            (Plug::Information { .. }, Some(offer)) => offer.json("t"),
+            _ => "NULL::jsonb".to_owned(),
+        }
+    }
+}
+
+/// The records of a widget, called `t`: those that the person sees at the end of
+/// its path, and that meet its guard.
+pub fn records(
+    path: &Path,
+    from: Option<Uuid>,
+    widget: &Widget,
+    guards: &Conditions,
+) -> std::result::Result<Records, Broken> {
+    let mut conditions = path.records(from);
+    if let Some(key) = &widget.definition.guard {
+        let met = guards.sql(key, &widget.object, "t")?;
+        conditions = format!("{conditions} AND {met}");
+    }
+    Ok(Records {
+        table: path.table(),
+        conditions,
+    })
+}
+
+pub struct Records {
+    table: &'static str,
+    conditions: String,
+}
+
+impl Records {
+    /// What follows FROM.
+    fn all(&self) -> String {
+        format!("{} t WHERE {}", self.table, self.conditions)
+    }
+}
+
+/// Whether there is something to show, in SQL.
+pub fn filled(
+    component: &Component,
+    widget: &Widget,
+    offers: &[Offer],
+    records: &Records,
+) -> std::result::Result<String, Broken> {
+    let plugged = plugged(component, &widget.definition, offers)?;
+    let records = records.all();
+    let any_record = format!("EXISTS (SELECT FROM {records})");
+    if component.reading != Reading::One
+        || (plugged.iter()).any(|one| matches!(one.plug, Plug::Calculation { .. }))
+    {
+        return Ok(any_record);
+    }
+    // A record that says nothing of what is shown is as good as none.
+    let filled = plugged.iter().filter_map(|one| one.offer);
+    let filled: Vec<_> = filled.map(|offer| offer.filled("t")).collect();
+    Ok(match filled.is_empty() {
+        true => any_record,
+        false => format!(
+            "EXISTS (SELECT FROM {records} AND ({}))",
+            filled.join(" OR ")
+        ),
+    })
+}
+
+pub async fn read(tx: &mut TenantTx, asked: &Asked<'_>) -> Result<Data> {
+    let definition = &asked.widget.definition.0;
+    let offers = offer::along(asked.catalogue, asked.path, asked.from);
+    let guard: Vec<_> = definition.guard.iter().cloned().collect();
+    let (from, input) = {
+        let conditions = Conditions::load(tx, asked.ctx, asked.catalogue, &guard, 1).await?;
+        let records = records(asked.path, asked.from, asked.widget, &conditions);
+        let mut records = records.map_err(Error::conflict)?;
+        // Always there, for the parameter to be used.
+        records.conditions += " AND $1::jsonb IS NOT NULL";
+        (records, conditions.input())
+    };
+    if asked.component.reading == Reading::Steps {
+        let steps = steps(tx, asked, &offers, &from.all(), input).await?;
+        return Ok(Data::Steps { steps });
+    }
+    let plugged = plugged(asked.component, definition, &offers).map_err(Error::conflict)?;
+    let columns = plugged.iter().map(Plugged::column).collect();
+    let sql = match asked.component.reading {
+        Reading::Many => many(asked.component.sorted, definition, &plugged, &offers, &from)?,
+        Reading::Groups => groups(&plugged, &from)?,
+        _ => one(&plugged, &from.all()),
+    };
+    #[derive(sqlx::FromRow)]
+    struct Found {
+        #[sqlx(flatten)]
+        row: Row,
+        total: i64,
+    }
+    let found: Vec<Found> = sqlx::query_as(AssertSqlSafe(sql))
+        .bind(input)
+        .fetch_all(tx.conn())
+        .await?;
+    Ok(Data::Rows {
+        columns,
+        total: found.first().map_or(0, |found| found.total),
+        rows: found.into_iter().map(|found| found.row).collect(),
+    })
+}
+
+fn joined(parts: impl Iterator<Item = String>) -> String {
+    parts.collect::<Vec<_>>().join(", ")
+}
+
+/// Several records, in order. The other values are only read for those shown.
+fn many(
+    sorted: Option<Sorted>,
+    definition: &Definition,
+    plugged: &[Plugged],
+    offers: &[Offer],
+    records: &Records,
+) -> Result<String> {
+    let by_default = || {
+        let sorted = sorted?;
+        let one = plugged.iter().find(|one| one.place == sorted.place)?;
+        Some((one.offer?, sorted.descending))
+    };
+    let (offer, descending) = match &definition.sort {
+        Some(sort) => {
+            let offer = offer::find(offers, &sort.information).map_err(Error::conflict)?;
+            (Some(offer), sort.descending)
+        }
+        None => match by_default() {
+            Some((offer, descending)) => (Some(offer), descending),
+            // By its name: the first information of a type of record tells it.
+            None => (offers.first(), false),
+        },
+    };
+    let order = offer.and_then(|offer| {
+        let value = offer.single("t")?;
+        Some(match offer.kind {
+            Kind::Text => format!("lower({value})"),
+            _ => value,
+        })
+    });
+    let order = order.unwrap_or("NULL::text".to_owned());
+    let descending = if descending { "DESC" } else { "ASC" };
+    let limit = definition.limit.unwrap_or(SHOWN);
+    let values = joined(plugged.iter().map(Plugged::json));
+    let (table, from) = (records.table, records.all());
+    Ok(format!(
+        "SELECT t.id, jsonb_build_array({values}) AS values, p.total
+         FROM (SELECT t.id, {order} AS place, count(*) OVER () AS total FROM {from}
+               ORDER BY place {descending} NULLS LAST, t.id LIMIT {limit}) p
+         JOIN {table} t ON t.id = p.id
+         ORDER BY p.place {descending} NULLS LAST, t.id"
+    ))
+}
+
+/// One record, or totals of several.
+fn one(plugged: &[Plugged], from: &str) -> String {
+    let is_total = |one: &Plugged| matches!(one.plug, Plug::Calculation { .. });
+    if plugged.iter().any(is_total) {
+        let totals = joined(
+            plugged
+                .iter()
+                .map(|one| format!("to_jsonb({})", one.total())),
+        );
+        return format!(
+            "SELECT NULL::uuid AS id, jsonb_build_array({totals}) AS values, count(*) AS total
+             FROM {from}"
+        );
+    }
+    let values = joined(plugged.iter().map(Plugged::json));
+    format!(
+        "SELECT t.id, jsonb_build_array({values}) AS values, 1::bigint AS total
+         FROM {from} LIMIT 1"
+    )
+}
+
+/// The records by value of the first place.
+fn groups(plugged: &[Plugged], records: &Records) -> Result<String> {
+    let [group, value] = plugged else {
+        return Err(Error::Internal("groups need two places".to_owned()));
+    };
+    let offer = group.offer.ok_or(Error::Internal("no group".to_owned()))?;
+    // « Achats » and « achats » are the same.
+    let same = match offer.kind {
+        Kind::Text => "schemas.plain_label(g.v)",
+        _ => "g.v",
+    };
+    let Records { table, conditions } = records;
+    Ok(format!(
+        "SELECT NULL::uuid AS id, jsonb_build_array(name, value) AS values,
+                count(*) OVER () AS total
+         FROM (SELECT min(g.v) AS name, {} AS value FROM {table} t {}
+               WHERE {conditions} GROUP BY {same}) found
+         ORDER BY value DESC NULLS LAST, name NULLS LAST LIMIT {MAX_GROUPS}",
+        value.total(),
+        offer.each("t"),
+    ))
+}
+
+async fn steps(
+    tx: &mut TenantTx,
+    asked: &Asked<'_>,
+    offers: &[Offer],
+    from: &str,
+    input: Json<Value>,
+) -> Result<Vec<StepView>> {
+    let view = |(key, labels): (String, Labels), state| StepView { key, labels, state };
+    match &asked.widget.definition.steps {
+        None => Ok(Vec::new()),
+        Some(Steps::Guards { in_order, steps }) => {
+            let guards: Vec<_> = steps.iter().map(|step| step.guard.clone()).collect();
+            let (met, theirs) = {
+                let conditions =
+                    Conditions::load(tx, asked.ctx, asked.catalogue, &guards, 2).await?;
+                let object = &asked.widget.object;
+                let met: std::result::Result<Vec<_>, _> = guards
+                    .iter()
+                    .map(|guard| conditions.sql(guard, object, "t"))
+                    .collect();
+                (met.map_err(Error::conflict)?, conditions.input())
+            };
+            let sql = format!("SELECT ARRAY[{}] FROM {from} LIMIT 1", met.join(", "));
+            let met: Option<Vec<bool>> = sqlx::query_scalar(AssertSqlSafe(sql))
+                .bind(input)
+                .bind(theirs)
+                .fetch_optional(tx.conn())
+                .await?;
+            let Some(met) = met else {
+                return Ok(Vec::new());
+            };
+            let states = rail::of_conditions(&met, *in_order);
+            let steps = steps
+                .iter()
+                .map(|step| (step.key.clone(), step.labels.clone()));
+            Ok(steps
+                .zip(states)
+                .map(|(step, state)| view(step, state))
+                .collect())
+        }
+        Some(Steps::Choice { information }) => {
+            let offer = offer::find(offers, information).map_err(Error::conflict)?;
+            let value = offer.single("t").unwrap_or("NULL".to_owned());
+            let sql = format!("SELECT ({value})::text FROM {from} LIMIT 1");
+            let found: Option<Option<String>> = sqlx::query_scalar(AssertSqlSafe(sql))
+                .bind(input)
+                .fetch_optional(tx.conn())
+                .await?;
+            let Some(value) = found else {
+                return Ok(Vec::new());
+            };
+            let steps: Vec<(String, Labels)> = match &offer.list {
+                Some(list) => {
+                    let listed = crm_schemas::listed(tx, list).await?.into_iter();
+                    // One put away only stays where it is used.
+                    listed
+                        .filter(|one| !one.archived || value.as_ref() == Some(&one.key))
+                        .map(|one| (one.key, one.labels))
+                        .collect()
+                }
+                None => (offer.choices.iter())
+                    .map(|choice| (choice.key.to_owned(), choice.names.into()))
+                    .collect(),
+            };
+            let current = steps
+                .iter()
+                .position(|(key, _)| value.as_ref() == Some(key));
+            let states = rail::of_value(current, steps.len());
+            Ok(steps
+                .into_iter()
+                .zip(states)
+                .map(|(step, state)| view(step, state))
+                .collect())
+        }
+    }
+}

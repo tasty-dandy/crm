@@ -1,14 +1,32 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::extract::State;
 use axum::routing::get;
-use axum::{Router, middleware};
+use axum::{Extension, Router, middleware};
 use sqlx::PgPool;
 
 use crate::auth::{self, Oidc};
-use crate::{Db, Migration, Permission, http::Json, migrate};
+use crate::db::Content;
+use crate::environments::Settings;
+use crate::events::{BoxFuture, Catalogue, Dispatcher, Listener, ObjectType};
+use crate::services::Caller;
+use crate::{
+    Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
+    Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery, countries,
+    environments, events,
+    http::Json,
+    migrate,
+    own::{self, OwnObject, OwnPage, OwnPart},
+    records::{self, RecordType, Relation},
+    screens::{self, Screen, ScreenType, Supplied},
+    standard,
+    structure::{self, Block, Structure},
+    uses::{Setting, Usage},
+};
 
-/// A functional block of the system. A module owns the database schema that
-/// bears its name and is served under `/api/<name>`.
+/// A functional block of the system. A module owns the schema that bears its
+/// name in the database of each tenant, and is served under `/api/<name>`.
 ///
 /// To use another module, declare it in `dependencies` and call the public
 /// functions of its crate. Never query its tables directly.
@@ -28,18 +46,261 @@ pub trait Module: Send + Sync {
         &[]
     }
 
+    /// Those of its permissions that also let someone start and end changing the
+    /// settings of a copy. Nothing more: neither putting them in production, nor
+    /// changing what the other permissions protect.
+    fn batches(&self) -> &'static [Permission] {
+        &[]
+    }
+
+    /// Which of its records have a member in charge.
+    ///
+    /// Those who work on all the records need nothing more: a migration of the
+    /// module adds its permissions to the role that is `is_default`.
+    fn assignments(&self) -> &'static [Assignment] {
+        &[]
+    }
+
+    /// What its events are about, and all of them. No other module may use the
+    /// same names.
+    fn objects(&self) -> &'static [ObjectType] {
+        &[]
+    }
+
+    /// The types of record that this tenant made: what its events are about, its
+    /// permissions, its page and who is in charge are told with each one.
+    fn own_objects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<&'static OwnObject>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The tables that this tenant linked to types of record: theirs, or those of
+    /// the program.
+    fn own_parts<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<&'static OwnPart>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The pages that this tenant made.
+    fn own_pages<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<&'static OwnPage>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// How its objects are shown to those who add fields to them. The place of
+    /// each table of records there tells the standard it follows: an object, or
+    /// a table linked to one.
+    fn structure(&self) -> Option<Structure> {
+        None
+    }
+
+    /// The ways between records that go through its tables, whatever the modules
+    /// of these records. The only place where they are told: whatever needs to
+    /// follow one finds it here.
+    fn relations(&self) -> &'static [Relation] {
+        &[]
+    }
+
+    /// Its screens that each tenant arranges.
+    fn screens(&self) -> &'static [Screen] {
+        &[]
+    }
+
+    /// The widgets that it supplies, for its screens or those of others.
+    fn supplied(&self) -> &'static [Supplied] {
+        &[]
+    }
+
+    /// What it has that relies on a setting of another module. That one is not
+    /// deleted meanwhile.
+    fn uses<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, crate::Result<Vec<Usage>>> {
+        let _ = (tx, setting);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Its tables that hold settings: what a tenant tries apart, then puts in
+    /// production. A table comes after those it refers to.
+    ///
+    /// Never records, people nor secrets: settings go to a git repository.
+    /// A migration calls `kernel.guard_settings` for each one.
+    fn settings(&self) -> &'static [SettingsTable] {
+        &[]
+    }
+
+    /// Its tables that are written whatever is locked, by their full names: they
+    /// only tell how something is shown, and nobody's work depends on them.
+    /// They are neither settings nor records.
+    fn unlocked(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Gives the settings of a version, kept as they were then, the form that
+    /// its migrations have given to those of the tenants since. Does nothing to
+    /// those that have it already.
+    fn upgrade_settings(&self, state: &mut SettingsState) {
+        let _ = state;
+    }
+
+    /// Changes of the tables themselves that go with a change of settings, as
+    /// SQL statements, then what becomes of the records that come with these.
+    fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
+        let _ = (before, after);
+        Vec::new()
+    }
+
+    /// The settings that go away with such a change while records may still
+    /// have them. Whoever applies it chooses what becomes of each one.
+    fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+        let _ = (before, after);
+        Vec::new()
+    }
+
+    /// What such a change asks that the records do not allow yet. It is refused
+    /// until someone corrects them.
+    fn corrections(&self, before: &SettingsState, after: &SettingsState) -> Vec<Correction> {
+        let _ = (before, after);
+        Vec::new()
+    }
+
+    /// Takes out of these settings what goes away with something that the tenant
+    /// made, and leaves the others as if it had never been there.
+    fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
+        let _ = (state, whole);
+    }
+
+    /// The same for something that is archived, not gone: keeps what the others lost
+    /// with it, so that it can go back there. `state` has it already, marked, and
+    /// `before` is from when it was still there.
+    fn put_aside(&self, state: &mut SettingsState, before: &SettingsState, whole: &Whole) {
+        let _ = (state, before, whole);
+    }
+
+    /// Something is no longer archived: puts back in its other settings what
+    /// [`Module::put_aside`] kept of it.
+    fn come_back<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = tx;
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Its settings that cannot be used as they are, though they are saved.
+    /// Something they relied on is not there.
+    fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<Vec<Usage>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The types of record that this tenant no longer has, or that are put aside:
+    /// only the history still speaks of them.
+    fn former_objects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<&'static ObjectType>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Refuses settings that cannot be used as they are, before they are put
+    /// anywhere. `blocks` are the modules of the program, as people know them.
+    fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> crate::Result<()> {
+        let _ = (settings, blocks);
+        Ok(())
+    }
+
+    /// The code that the tenant wrote in these settings, for the screens. It only
+    /// goes in production once an administrator accepts it, and whatever gives it
+    /// to a browser calls [`check_code`](crate::check_code).
+    fn code(&self, settings: &SettingsState) -> crate::Result<Vec<Code>> {
+        let _ = settings;
+        Ok(Vec::new())
+    }
+
+    /// What such a change does to the records that come with the settings, for a
+    /// tenant that has those before. [`Module::restructure`] does it.
+    fn deliveries<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<Vec<Delivery>>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The widgets that such a change brings to the tenant with its modules, and
+    /// where they are.
+    fn widgets<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<Vec<WidgetDelivery>>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Which of its records go into a copy of a tenant with these settings, and
+    /// what is masked there. Nothing else leaves: a table of records that is not
+    /// here is empty in the copy.
+    fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        let _ = settings;
+        Vec::new()
+    }
+
+    /// The records that those of other modules lead to, through what this one
+    /// lets the tenant add to their tables: only who each row belongs to and
+    /// where it leads.
+    fn copied_links(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        let _ = settings;
+        Vec::new()
+    }
+
+    /// Its parts that react to events, its own or those of others.
+    fn listeners(&self) -> Vec<Arc<dyn Listener>> {
+        Vec::new()
+    }
+
     fn routes(&self) -> Router<Db>;
+}
+
+/// Whether a module could not have this name: it is one of PostgreSQL, or one
+/// that the kernel uses.
+pub(crate) fn is_reserved(name: &str) -> bool {
+    RESERVED.contains(&name)
+        || name.starts_with("pg_")
+        || name.starts_with(own::PREFIX)
+        || name == "information_schema"
 }
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 7] = [
+const RESERVED: [&str; 15] = [
     "auth",
+    "environments",
+    "events",
     "kernel",
     "modules",
     "permissions",
+    "profiles",
     "public",
+    "reference",
     "roles",
+    "structure",
+    "system",
+    "teams",
+    "tenant",
     "users",
 ];
 
@@ -49,6 +310,44 @@ pub enum RegistryError {
     InvalidName(&'static str),
     #[error("permission {0:?} is not named after its module")]
     InvalidPermission(&'static str),
+    #[error("type of object {0:?} is declared twice")]
+    DuplicateObject(&'static str),
+    #[error("event {0:?} is declared twice")]
+    DuplicateEvent(&'static str),
+    #[error("event {event:?} is not named after its object: {object}.<what happens>")]
+    InvalidEvent {
+        object: &'static str,
+        event: &'static str,
+    },
+    #[error("{from:?} leads to {object:?}, that no module declares")]
+    UnknownObject {
+        /// An event, or a type of object.
+        from: &'static str,
+        object: &'static str,
+    },
+    #[error("the structure shows {what:?} of {object:?}, that its module does not declare so")]
+    UnknownShown {
+        object: &'static str,
+        what: &'static str,
+    },
+    #[error("relation {relation:?} of {object:?} {why}")]
+    InvalidRelation {
+        object: &'static str,
+        relation: &'static str,
+        why: &'static str,
+    },
+    #[error("screen or supplied widget {key:?} {why}")]
+    InvalidScreen {
+        key: &'static str,
+        why: &'static str,
+    },
+    #[error("listener {0:?} is not named after its module, or exists twice")]
+    InvalidListener(&'static str),
+    #[error("listener {listener:?} wants event {event:?}, that no module declares")]
+    UnknownEvent {
+        listener: &'static str,
+        event: &'static str,
+    },
     #[error("module {0} is registered twice")]
     Duplicate(&'static str),
     #[error("module {module} needs module {dependency}, which is not registered")]
@@ -60,14 +359,31 @@ pub enum RegistryError {
     Cycle(Vec<&'static str>),
     #[error("migration {version} of module {module} was modified after being applied")]
     MigrationChanged { module: &'static str, version: i32 },
-    #[error("table {module}.{table} is not isolated by tenant: call kernel.protect_table")]
-    UnprotectedTable { module: &'static str, table: String },
     #[error("changes to table {module}.{table} are not tracked: call kernel.track_table")]
     UntrackedTable { module: &'static str, table: String },
+    #[error(
+        "table {module}.{table} can be written while locked: \
+         call kernel.guard_settings or kernel.guard_records, or tell it in unlocked()"
+    )]
+    UnguardedTable { module: &'static str, table: String },
+    #[error(
+        "table {0} follows no standard: show it in structure(), as an object or as a part of one"
+    )]
+    NoStandard(String),
+    #[error("table {table} is {standard}, but lacks {lacks}")]
+    Substandard {
+        table: &'static str,
+        standard: &'static str,
+        lacks: String,
+    },
+    #[error("nothing tells what the settings in {0} are: declare an object, or a part of one")]
+    UntoldSettings(&'static str),
     #[error(
         "the database role bypasses tenant isolation: use a role without SUPERUSER nor BYPASSRLS"
     )]
     PrivilegedRole,
+    #[error("the database role cannot create the database of a tenant: give it CREATEDB")]
+    CannotCreateDatabases,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -75,7 +391,14 @@ pub enum RegistryError {
 /// The set of installed modules, sorted so that each one comes after its
 /// dependencies.
 pub struct Registry {
-    modules: Vec<Box<dyn Module>>,
+    modules: Vec<Arc<dyn Module>>,
+    catalogue: Catalogue,
+    structure: structure::View,
+    records: Arc<[RecordType]>,
+    screens: Arc<[ScreenType]>,
+    listeners: Vec<Arc<dyn Listener>>,
+    backups: PathBuf,
+    connections: u32,
 }
 
 impl std::fmt::Debug for Registry {
@@ -91,7 +414,7 @@ impl Registry {
             let name = module.name();
             let well_formed =
                 !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
-            if !well_formed || RESERVED.contains(&name) || name.starts_with("pg_") {
+            if !well_formed || is_reserved(name) {
                 return Err(RegistryError::InvalidName(name));
             }
             for permission in module.permissions() {
@@ -113,7 +436,7 @@ impl Registry {
             }
         }
 
-        let mut modules: Vec<Box<dyn Module>> = Vec::with_capacity(pending.len());
+        let mut modules: Vec<Arc<dyn Module>> = Vec::with_capacity(pending.len());
         while !pending.is_empty() {
             let ready = pending.iter().position(|candidate| {
                 candidate
@@ -122,7 +445,7 @@ impl Registry {
                     .all(|dependency| modules.iter().any(|m| m.name() == *dependency))
             });
             match ready {
-                Some(index) => modules.push(pending.remove(index)),
+                Some(index) => modules.push(pending.remove(index).into()),
                 None => {
                     return Err(RegistryError::Cycle(
                         pending.iter().map(|m| m.name()).collect(),
@@ -130,45 +453,163 @@ impl Registry {
                 }
             }
         }
-        Ok(Self { modules })
+        let objects = auth::OBJECTS.iter().chain(&environments::OBJECTS);
+        let objects = objects.chain(modules.iter().flat_map(|m| m.objects()));
+        let catalogue = Catalogue::new(objects.collect(), Settings::new(modules.clone()).blocks());
+        check_events(&catalogue)?;
+        let told = modules
+            .iter()
+            .filter_map(|m| Some((m.structure()?, m.objects())));
+        let structure = structure::view(&told.collect::<Vec<_>>(), &catalogue)?;
+        for module in &modules {
+            standard::check(module.as_ref())?;
+        }
+        let records = records::of(&modules)?;
+        let screens = screens::of(&modules, &records)?;
+        let settings = Settings::new(modules.clone());
+        if let Some(table) = settings.untold() {
+            return Err(RegistryError::UntoldSettings(table));
+        }
+        let mut listeners: Vec<Arc<dyn Listener>> = Vec::new();
+        for module in &modules {
+            for listener in module.listeners() {
+                let name = listener.name();
+                let prefix = name.split_once('.').map(|(prefix, _)| prefix);
+                if prefix != Some(module.name()) || listeners.iter().any(|l| l.name() == name) {
+                    return Err(RegistryError::InvalidListener(name));
+                }
+                for event in listener.events() {
+                    // Those of the system database are not handed to anyone.
+                    let object = event.split_once('.').and_then(|(o, _)| catalogue.object(o));
+                    let common = object.is_none_or(|object| object.is_common());
+                    if common || catalogue.event(event).is_none() {
+                        return Err(RegistryError::UnknownEvent {
+                            listener: name,
+                            event,
+                        });
+                    }
+                }
+                listeners.push(listener);
+            }
+        }
+        Ok(Self {
+            modules,
+            catalogue,
+            structure,
+            records,
+            screens,
+            listeners,
+            backups: std::env::temp_dir().join("crm-backups"),
+            connections: 50,
+        })
+    }
+
+    /// Where databases are saved before their settings change. In the temporary
+    /// files otherwise, that do not last.
+    pub fn with_backups(mut self, folder: PathBuf) -> Self {
+        self.backups = folder;
+        self
+    }
+
+    /// Most connections to one server, with those to the system database. Those
+    /// that make, copy or measure a database, a few at most, come on top.
+    pub fn with_connections(mut self, most: u32) -> Self {
+        self.connections = most;
+        self
+    }
+
+    /// What can happen in the installed modules.
+    pub fn catalogue(&self) -> &Catalogue {
+        &self.catalogue
+    }
+
+    /// Hands events to the modules that listen, once started.
+    pub fn dispatcher(&self, db: Db) -> Dispatcher {
+        Dispatcher::new(db, self.catalogue.clone(), self.listeners.clone())
     }
 
     pub fn names(&self) -> Vec<&'static str> {
         self.modules.iter().map(|m| m.name()).collect()
     }
 
-    /// Checks that the database enforces tenant isolation, then brings its
-    /// schema up to date.
-    pub async fn prepare_database(&self, pool: &PgPool) -> Result<(), RegistryError> {
-        let privileged: bool = sqlx::query_scalar(
-            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user",
+    /// Permissions that roles can grant.
+    pub fn permissions(&self) -> Vec<Permission> {
+        let permissions = self.modules.iter().flat_map(|m| m.permissions());
+        permissions.copied().collect()
+    }
+
+    fn assignments(&self) -> Vec<&'static Assignment> {
+        self.modules.iter().flat_map(|m| m.assignments()).collect()
+    }
+
+    /// Checks that the system database is safe to use, and brings its schema
+    /// up to date. Those of the tenants are when they are first opened: one in
+    /// trouble does not prevent the others from working.
+    ///
+    /// Without the secret key, only the server of the system database can be used.
+    pub async fn open(
+        &self,
+        system: PgPool,
+        secret_key: Option<SecretKey>,
+    ) -> Result<Db, RegistryError> {
+        let (privileged, creator): (bool, bool) = sqlx::query_as(
+            "SELECT rolsuper OR rolbypassrls, rolcreatedb
+             FROM pg_roles WHERE rolname = current_user",
         )
-        .fetch_one(pool)
+        .fetch_one(&system)
         .await?;
         if privileged {
             return Err(RegistryError::PrivilegedRole);
         }
-        migrate::run(
-            pool,
-            self.modules.iter().map(|m| (m.name(), m.migrations())),
-        )
-        .await
+        if !creator {
+            return Err(RegistryError::CannotCreateDatabases);
+        }
+        migrate::system(&system).await?;
+        Ok(Db::new(
+            system,
+            secret_key,
+            self.backups.clone(),
+            self.connections,
+            Content {
+                settings: Settings::new(self.modules.clone()),
+                records: self.records.clone(),
+                screens: self.screens.clone(),
+                listeners: self.listeners.clone(),
+            },
+        ))
     }
 
     /// The whole HTTP API. Everything under `/api` requires authentication,
-    /// except signing in under `/api/auth`.
-    pub fn router(&self, pool: PgPool, oidc: Oidc) -> Router {
-        let db = Db::new(pool);
+    /// except signing in and installing under `/api/auth`.
+    pub fn router(&self, db: Db, oidc: impl Into<Arc<Oidc>>) -> Router {
         let names = self.names();
-        let oidc = Arc::new(oidc);
-        let permissions = self.modules.iter().flat_map(|m| m.permissions()).copied();
+        let (structure, catalogue) = (self.structure.clone(), self.catalogue.clone());
+        let oidc = oidc.into();
+        let caller = Caller::new(&oidc);
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
-            .merge(auth::member_routes(permissions.collect()))
-            .merge(auth::provider_routes(oidc.clone()));
+            .route(
+                "/structure",
+                get(async move |State(db): State<Db>, ctx: Context| {
+                    let mut tx = db.begin(&ctx, Permission::Member).await?;
+                    let own = own::all(&mut tx).await?;
+                    let parts = own::parts(&mut tx).await?;
+                    structure.with(&own, &parts, &catalogue).map(Json)
+                }),
+            )
+            .merge(auth::member_routes(self.permissions(), self.assignments()))
+            .merge(auth::provider_routes(oidc.clone()))
+            .merge(auth::site_routes(oidc.clone()))
+            .merge(environments::routes(oidc.clone()))
+            .merge(events::routes(
+                self.catalogue.clone(),
+                self.listeners.clone(),
+            ));
         for module in &self.modules {
             api = api.nest(&format!("/{}", module.name()), module.routes());
         }
+        // What the modules call other sites with.
+        let api = api.layer(Extension(caller));
         let api = api.layer(middleware::from_fn_with_state(
             db.clone(),
             auth::authenticate,
@@ -177,12 +618,55 @@ impl Registry {
             .route("/health", get(health))
             .nest("/api", api)
             .with_state(db.clone())
-            .nest("/api/auth", auth::sign_in_routes(db, oidc))
+            .nest("/api/reference", countries::routes(db.clone()))
+            .nest(
+                "/api/auth",
+                auth::sign_in_routes(db.clone(), oidc).merge(auth::setup_routes(db)),
+            )
     }
 }
 
-async fn health(axum::extract::State(db): axum::extract::State<Db>) -> crate::Result<&'static str> {
-    sqlx::query("SELECT 1").execute(db.pool()).await?;
+fn check_events(catalogue: &Catalogue) -> Result<(), RegistryError> {
+    for (i, object) in catalogue.objects().enumerate() {
+        if catalogue.objects().take(i).any(|o| o.name == object.name) {
+            return Err(RegistryError::DuplicateObject(object.name));
+        }
+        for (j, event) in object.events.iter().enumerate() {
+            let what = event.name().strip_prefix(object.name);
+            let what = what.and_then(|rest| rest.strip_prefix('.'));
+            if what.is_none_or(|what| what.is_empty() || what.contains('.')) {
+                return Err(RegistryError::InvalidEvent {
+                    object: object.name,
+                    event: event.name(),
+                });
+            }
+            if object.events[..j].iter().any(|e| e.name() == event.name()) {
+                return Err(RegistryError::DuplicateEvent(event.name()));
+            }
+            for &related in event.related {
+                if catalogue.object(related).is_none() {
+                    return Err(RegistryError::UnknownObject {
+                        from: event.name(),
+                        object: related,
+                    });
+                }
+            }
+        }
+        let links = object.parts.iter().map(|part| part.links);
+        for &(_, linked) in links.chain([object.links]).flatten() {
+            if catalogue.object(linked).is_none() {
+                return Err(RegistryError::UnknownObject {
+                    from: object.name,
+                    object: linked,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn health(State(db): State<Db>) -> crate::Result<&'static str> {
+    sqlx::query("SELECT 1").execute(db.system()).await?;
     Ok("ok")
 }
 
@@ -241,7 +725,7 @@ mod tests {
             registry(vec![Fake("a", &[]), Fake("a", &[])]),
             Err(RegistryError::Duplicate("a"))
         ));
-        for name in ["", "kernel", "users", "pg_x", "a; DROP"] {
+        for name in ["", "kernel", "users", "pg_x", "m_x", "a; DROP"] {
             assert!(matches!(
                 registry(vec![Fake(name, &[])]),
                 Err(RegistryError::InvalidName(_))

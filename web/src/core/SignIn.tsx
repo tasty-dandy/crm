@@ -1,21 +1,28 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError, request } from "../api/client.ts";
+import { Link } from "react-router";
+import { request } from "../api/client.ts";
+import { ApiError, isRefused } from "../api/error.ts";
 import { openSession } from "../api/session.ts";
 import type { Login } from "../api/types/Login.ts";
 import type { NewSession } from "../api/types/NewSession.ts";
+import type { SignInPage } from "../api/types/SignInPage.ts";
 import { useAction } from "../api/useAction.ts";
 import { Button, ErrorNote, LoadFailure, PasswordInput, TextInput, usePageTitle } from "../ui/controls.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { ProviderButtons } from "./oidc.tsx";
+import { useProviderByEmail } from "./ProviderByEmail.tsx";
+import { GeneralLink, Moved } from "./moves.tsx";
 import { profileQuery, signInPageQuery } from "./queries.ts";
+import { t } from "../i18n/index.ts";
 
 /** Remembers the session and who opened it. */
 export function useOpenSession() {
   const queryClient = useQueryClient();
-  return ({ token, user, tenants }: NewSession) => {
+  return (session: NewSession) => {
+    const { token, expires_at: _, ...profile } = session;
     queryClient.clear();
-    queryClient.setQueryData(profileQuery.queryKey, { user, tenants });
+    queryClient.setQueryData(profileQuery.queryKey, profile);
     openSession(token);
   };
 }
@@ -23,12 +30,12 @@ export function useOpenSession() {
 /** Sign-in page of a tenant, shown at the address the person asked for. */
 export function TenantSignIn({ slug }: { slug: string }) {
   const page = useQuery(signInPageQuery(slug));
-  usePageTitle(page.data?.name ?? "Connexion");
+  usePageTitle(page.data?.name ?? t.core.signIn);
   if (page.error instanceof ApiError && page.error.status === 404) {
     return (
-      <Entrance title="Adresse inconnue" intro="Aucune entreprise n'utilise cette adresse.">
+      <Entrance title={t.core.unknownAddress} intro={t.core.unknownAddressIntro}>
         <div className="stack tight">
-          <p>Vérifiez l'adresse que l'on vous a donnée, ou connectez-vous avec votre e-mail.</p>
+          <p>{t.core.unknownAddressHelp}</p>
           <PasswordSignIn />
         </div>
       </Entrance>
@@ -36,17 +43,26 @@ export function TenantSignIn({ slug }: { slug: string }) {
   }
   if (page.error) {
     return (
-      <Entrance title="CRM" intro="Connectez-vous pour retrouver vos sociétés clientes.">
+      <Entrance title="CRM" intro={t.core.signInIntro}>
         <LoadFailure error={page.error} retry={() => void page.refetch()} />
       </Entrance>
     );
   }
   if (!page.data) return null;
+  if (page.data.slug !== slug) return <Moved from={slug} to={page.data.slug} />;
   return (
-    <Entrance title={page.data.name} intro="Connectez-vous pour retrouver vos sociétés clientes.">
+    <Entrance title={page.data.name} intro={t.core.signInIntro}>
       <div className="stack tight">
-        <PasswordSignIn />
-        <ProviderButtons page={page.data} verb="Continuer avec" />
+        <PasswordSignIn page={page.data} />
+        {page.data.production && (
+          <p>
+            {t.environments.signInCopy}{" "}
+            <GeneralLink page={`/${page.data.production.slug}`}>
+              {t.environments.signInThere(page.data.production.name)}
+            </GeneralLink>
+          </p>
+        )}
+        <ProviderButtons page={page.data} verb={t.core.continueWith} />
         <LostPassword />
       </div>
     </Entrance>
@@ -55,14 +71,15 @@ export function TenantSignIn({ slug }: { slug: string }) {
 
 /** Sign-in page when the address names no tenant. */
 export function AnySignIn() {
-  usePageTitle("Connexion");
+  usePageTitle(t.core.signIn);
   return (
-    <Entrance title="Bienvenue" intro="Connectez-vous pour retrouver vos sociétés clientes.">
+    <Entrance title={t.core.welcome} intro={t.core.signInIntro}>
       <div className="stack tight">
         <PasswordSignIn />
-        <p className="muted">
-          Vous utilisez Google, Microsoft ou un autre service ? Ouvrez l'adresse de votre entreprise.
+        <p>
+          {t.core.newHere} <Link to="/inscription">{t.core.signUpLink}</Link>
         </p>
+        <p className="muted">{t.core.otherServices}</p>
         <LostPassword />
       </div>
     </Entrance>
@@ -70,18 +87,20 @@ export function AnySignIn() {
 }
 
 function LostPassword() {
-  return <p className="muted">Mot de passe perdu ? Contactez le support du CRM.</p>;
+  return <p className="muted">{t.core.lostPassword}</p>;
 }
 
-function PasswordSignIn() {
+/** `page` is that of the tenant whose address this is, if any. */
+function PasswordSignIn({ page = null }: { page?: SignInPage | null }) {
   const open = useOpenSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const provider = useProviderByEmail(page, password);
   const login = useAction({
     mutationFn: (body: Login) => request<NewSession>("POST", "/auth/login", { body }),
     onSuccess: open,
   });
-  const refused = login.error instanceof ApiError && login.error.status === 401;
+  const refused = isRefused(login.error, "wrong_credentials");
   return (
     <form
       className="stack tight"
@@ -92,28 +111,32 @@ function PasswordSignIn() {
     >
       {refused ? (
         <p role="alert" className="banner alert">
-          E-mail ou mot de passe incorrect. Après 10 essais, la connexion est bloquée 15 minutes.
+          {t.core.wrongPassword}
         </p>
       ) : (
         <ErrorNote error={login.error} />
       )}
       <TextInput
-        label="E-mail"
+        label={t.core.email}
         type="email"
         autoComplete="username"
         required
         value={email}
         onChange={setEmail}
+        onBlur={(event) => {
+          if (event.target.checkValidity()) provider.look(email);
+        }}
       />
+      {provider.note}
       <PasswordInput
-        label="Mot de passe"
+        label={t.core.password}
         autoComplete="current-password"
         required
         value={password}
         onChange={setPassword}
       />
       <Button type="submit" primary busy={login.isPending}>
-        Se connecter
+        {t.core.signInAction}
       </Button>
     </form>
   );

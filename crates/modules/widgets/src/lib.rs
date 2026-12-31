@@ -1,0 +1,180 @@
+//! Widgets: what each tenant puts on its screens, without any code.
+//!
+//! - A [`Component`] comes with the program: it draws something, and tells the
+//!   places where information goes. Nothing here knows any of them: a new one is
+//!   only added to the list given to [`Widgets`].
+//! - A tenant can write some too, in its modules: see `forms`.
+//! - A widget is a setting: a component, a type of record, and what goes in each
+//!   place. It does not know where it is shown.
+//! - A layout is a setting too: the sections of a screen, and the widgets in them.
+//!   Each has the relations to follow from the record of the screen.
+//! - A page is a screen that the tenant made in one of its modules: see `pages`.
+//!
+//! A module only declares its screens ([`crm_kernel::screens`]). What is read comes
+//! from what the modules declare of their records, through the catalogue that the
+//! guards already use: nothing is declared twice, and nobody writes a query.
+//!
+//! What a person may not see never leaves, at any step of a path: see `path.rs`.
+
+mod aside;
+mod check;
+mod component;
+mod data;
+mod delivered;
+mod forms;
+mod layout;
+mod model;
+mod objects;
+mod offer;
+mod page;
+mod pages;
+mod path;
+mod rail;
+mod reach;
+mod reason;
+mod routes;
+mod store;
+
+use axum::Router;
+use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::structure::Block;
+use crm_kernel::uses::{Setting, Usage};
+use crm_kernel::{
+    Code, Db, Migration, Module, OwnPage, Result, SettingsState, SettingsTable, TenantTx, Whole,
+    WidgetDelivery,
+};
+
+use forms::FORMS;
+
+pub use component::{Accepted, Component, FormOf, Place, Reading, STANDARD, Sorted};
+pub use reason::Reason;
+
+/// Kind of a widget among the settings that others use.
+pub const WIDGET: &str = "widget";
+
+pub use forms::FORM;
+
+const WIDGETS: &str = "widgets.widgets";
+const LAYOUTS: &str = "widgets.layouts";
+const PAGES: &str = "widgets.pages";
+
+pub struct Widgets {
+    /// What widgets are made with, in the order shown to people.
+    pub components: &'static [Component],
+}
+
+impl Module for Widgets {
+    fn name(&self) -> &'static str {
+        "widgets"
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["schemas", "guards", "services"]
+    }
+
+    fn migrations(&self) -> &'static [Migration] {
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_widgets.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_pages.sql"),
+            },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_forms.sql"),
+            },
+        ]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
+    }
+
+    fn settings(&self) -> &'static [SettingsTable] {
+        const {
+            &[
+                SettingsTable::new(FORMS)
+                    .in_modules(forms::in_modules)
+                    .with_files("files", "forms"),
+                SettingsTable::new(PAGES)
+                    .in_modules(|all| crm_schemas::rows_told(all, PAGES, "module")),
+                SettingsTable::new(WIDGETS)
+                    .named_by(&["key"])
+                    .also_in_modules(|all| crm_schemas::rows_in_modules(all, WIDGETS, "object")),
+                SettingsTable::new(LAYOUTS)
+                    .also_in_modules(|all| crm_schemas::rows_in_modules(all, LAYOUTS, "screen")),
+            ]
+        }
+    }
+
+    fn own_pages<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, Result<Vec<&'static OwnPage>>> {
+        Box::pin(pages::all(tx))
+    }
+
+    fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
+        pages::take_away(state, whole);
+    }
+
+    fn put_aside(&self, state: &mut SettingsState, before: &SettingsState, whole: &Whole) {
+        aside::put_aside(state, before, whole);
+    }
+
+    fn come_back<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let components = forms::with_standard(tx, self.components).await?;
+            aside::come_back(tx, &components).await
+        })
+    }
+
+    fn widgets<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, Result<Vec<WidgetDelivery>>> {
+        Box::pin(delivered::widgets(tx, before, after))
+    }
+
+    fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(async move {
+            let components = forms::with_standard(tx, self.components).await?;
+            let mut unsound = store::unsound(tx, &components).await?;
+            unsound.extend(layout::unsound(tx, &components).await?);
+            Ok(unsound)
+        })
+    }
+
+    fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
+        forms::check_settings(settings)?;
+        reach::check_settings(settings, &crm_schemas::needs_in(settings)?)?;
+        pages::check(settings)
+    }
+
+    fn code(&self, settings: &SettingsState) -> Result<Vec<Code>> {
+        forms::code(settings)
+    }
+
+    fn uses<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(async move {
+            let mut uses = store::relying_on(tx, setting).await?;
+            uses.extend(layout::relying_on(tx, setting).await?);
+            uses.extend(pages::relying_on(tx, setting).await?);
+            uses.extend(forms::relying_on(tx, setting).await?);
+            Ok(uses)
+        })
+    }
+
+    fn routes(&self) -> Router<Db> {
+        routes::routes(self.components)
+    }
+}

@@ -1,0 +1,431 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { type ReactNode, useContext, useId, useState } from "react";
+import { Link, NavLink, useParams, useSearchParams } from "react-router";
+import type { Author } from "../api/types/Author.ts";
+import type { EventObject } from "../api/types/EventObject.ts";
+import type { Handling } from "../api/types/Handling.ts";
+import type { JournalDetail } from "../api/types/JournalDetail.ts";
+import type { JournalEvent } from "../api/types/JournalEvent.ts";
+import { ApiError } from "../api/error.ts";
+import { t } from "../i18n/index.ts";
+import { ownName, titleText } from "../i18n/names.ts";
+import { actorName, authorOf, originOf } from "../modules/records/changes.ts";
+import { useSchemas } from "../modules/schemas/queries.ts";
+import { valueText } from "../modules/schemas/values.ts";
+import { BackLink, Button, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
+import { moment, timeOf, wholeDayOf } from "../ui/format.ts";
+import { Icon } from "../ui/Icon.tsx";
+import { IconTile } from "../ui/tiles.tsx";
+import { eventName, lookOf, nameOr, told } from "./events.ts";
+import { Modules, useTellingModules } from "./module.ts";
+import { useTenant } from "./tenant.ts";
+
+const PAGE = 50;
+const PERIODS = ["1", "7", "30", "90"];
+const USUAL = "7";
+const ALWAYS = "tout";
+/** Name of each filter in the address, and on the server. */
+const FILTERS = { objet: "object", evenement: "event", auteur: "actor" } as const;
+
+export function useEventCatalogue() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: ["event-catalogue", tenant.id],
+    queryFn: () => api<EventObject[]>("GET", "/events/catalogue"),
+    staleTime: Infinity,
+    enabled: tenant.is_admin,
+  });
+}
+
+/** Title and views of the events. Only for administrators. */
+export function EventViews({ children }: { children: ReactNode }) {
+  usePageTitle(t.journal.title);
+  const { tenant, path } = useTenant();
+  // The settings around already say whom they are for.
+  if (!tenant.is_admin) return null;
+  return (
+    <>
+      <nav className="row views" aria-label={t.journal.tabs}>
+        <NavLink className="chip" to={path("reglages/evenements")} end>
+          {t.journal.journal}
+        </NavLink>
+        <NavLink className="chip" to={path("reglages/evenements/possibles")}>
+          {t.journal.possible}
+        </NavLink>
+      </nav>
+      {children}
+    </>
+  );
+}
+
+/** All that happened, the latest first. The filters are kept in the address. */
+export function Journal() {
+  return (
+    <EventViews>
+      <Events />
+    </EventViews>
+  );
+}
+
+function Events() {
+  const { tenant, api } = useTenant();
+  const [params, setParams] = useSearchParams();
+  const catalogue = useEventCatalogue().data ?? [];
+  const authors = useQuery({
+    queryKey: [tenant.id, "events", "authors"],
+    queryFn: () => api<Author[]>("GET", "/events/authors"),
+  });
+  const asked = params.get("periode") ?? USUAL;
+  const period = asked === ALWAYS || PERIODS.includes(asked) ? asked : USUAL;
+  const query = new URLSearchParams({ limit: String(PAGE) });
+  for (const [name, server] of Object.entries(FILTERS)) {
+    const value = params.get(name);
+    if (value) query.set(server, value);
+  }
+  if (period !== ALWAYS) query.set("days", period);
+  const events = useInfiniteQuery({
+    queryKey: [tenant.id, "events", query.toString()],
+    queryFn: ({ pageParam }) => {
+      const page = new URLSearchParams(query);
+      if (pageParam) page.set("before", pageParam);
+      return api<JournalEvent[]>("GET", `/events?${page}`);
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => (page.length === PAGE ? page.at(-1)!.id : null),
+  });
+
+  const object = params.get("objet") ?? "";
+  const shown = object ? catalogue.filter(({ name }) => name === object) : catalogue;
+  const set = (name: string, value: string) =>
+    setParams((current) => {
+      if (value) current.set(name, value);
+      else current.delete(name);
+      const event = current.get("evenement");
+      if (name === "objet" && value && event && !event.startsWith(`${value}.`)) {
+        current.delete("evenement");
+      }
+      return current;
+    });
+  const select = (name: string, label: string, any: string, options: [string, string][]) => {
+    const value = params.get(name) ?? "";
+    // One that is no longer known still filters.
+    const known = !value || options.some(([option]) => option === value);
+    return (
+      <select aria-label={label} value={value} onChange={(event) => set(name, event.target.value)}>
+        <option value="">{any}</option>
+        {!known && <option value={value}>{value}</option>}
+        {options.map(([option, text]) => (
+          <option key={option} value={option}>
+            {text}
+          </option>
+        ))}
+      </select>
+    );
+  };
+  const all = events.data?.pages.flat();
+  return (
+    <>
+      <search className="row events-filters">
+        {select(
+          "objet",
+          t.journal.object,
+          t.journal.anyObject,
+          catalogue.map(({ name, names }) => [name, ownName(names)]),
+        )}
+        {select(
+          "evenement",
+          t.journal.event,
+          t.journal.anyEvent,
+          shown.flatMap((of) =>
+            of.events.map(({ name, names }): [string, string] => [
+              name,
+              object ? ownName(names) : `${ownName(of.names)}${t.common.colon}${ownName(names)}`,
+            ]),
+          ),
+        )}
+        {select(
+          "auteur",
+          t.journal.author,
+          t.journal.anyAuthor,
+          (authors.data ?? []).map(({ actor, name }) => [actor, actorName(actor, name)]),
+        )}
+        <select
+          aria-label={t.journal.period}
+          value={period}
+          onChange={(event) => set("periode", event.target.value)}
+        >
+          {PERIODS.map((days) => (
+            <option key={days} value={days}>
+              {days === "1" ? t.journal.today : t.journal.days(Number(days))}
+            </option>
+          ))}
+          <option value={ALWAYS}>{t.journal.always}</option>
+        </select>
+      </search>
+      {!all ? (
+        events.error ? (
+          <LoadFailure error={events.error} retry={() => void events.refetch()} />
+        ) : (
+          <Loading />
+        )
+      ) : all.length === 0 ? (
+        <div className="card centered">
+          <h2>{t.journal.none}</h2>
+          <p className="muted">{t.journal.noneHelp}</p>
+          <Button onClick={() => setParams({ periode: ALWAYS })}>{t.journal.clear}</Button>
+        </div>
+      ) : (
+        byDay(all).map(({ day, events }) => (
+          <section key={day} className="stack tight" aria-label={day}>
+            <h2 className="day">{day}</h2>
+            <ol className="card events">
+              {events.map((event) => (
+                <EventRow key={event.id} event={event} />
+              ))}
+            </ol>
+          </section>
+        ))
+      )}
+      {events.hasNextPage && (
+        <Button busy={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()}>
+          {t.journal.older}
+        </Button>
+      )}
+    </>
+  );
+}
+
+function byDay(events: JournalEvent[]) {
+  const days: { day: string; events: JournalEvent[] }[] = [];
+  for (const event of events) {
+    const day = wholeDayOf(event.occurred_at);
+    if (days.at(-1)?.day === day) days.at(-1)!.events.push(event);
+    else days.push({ day, events: [event] });
+  }
+  return days;
+}
+
+function State({ of }: { of: Handling | null }) {
+  if (!of) return <span className="chip customer">{t.journal.handled}</span>;
+  return <span className={`chip ${of === "failed" ? "stop" : "prospect"}`}>{t.journal[of]}</span>;
+}
+
+function EventRow({ event }: { event: JournalEvent }) {
+  const [open, setOpen] = useState(false);
+  const { path } = useTenant();
+  const look = lookOf(event.object_type, useContext(Modules));
+  const origin = originOf(event);
+  const details = useId();
+  const name = eventName(event);
+  return (
+    <li>
+      <div className="event opens">
+        <time dateTime={event.occurred_at}>{timeOf(event.occurred_at)}</time>
+        <IconTile icon={look.icon} color={look.color} />
+        <div className="lines">
+          <span>
+            <strong>{name}</strong> {event.handling && <State of={event.handling} />}
+          </span>
+          {event.title &&
+            (look.path ? (
+              <Link to={path(look.path(event.object_id))}>{titleText(event.title)}</Link>
+            ) : (
+              <span>{titleText(event.title)}</span>
+            ))}
+        </div>
+        <div className="lines author">
+          <span>{authorOf(event)}</span>
+          {origin && <small className="muted">{t.records.following(origin)}</small>}
+        </div>
+        <button
+          type="button"
+          className="button square opener"
+          aria-label={t.journal.open(name)}
+          aria-expanded={open}
+          aria-controls={details}
+          onClick={() => setOpen(!open)}
+        >
+          <Icon name={open ? "down" : "right"} />
+        </button>
+      </div>
+      <div id={details}>{open && <Details id={event.id} />}</div>
+    </li>
+  );
+}
+
+/** An event alone, at its own address. */
+export function JournalEntry() {
+  const { id } = useParams();
+  const { path } = useTenant();
+  return (
+    <EventViews>
+      <BackLink to={path("reglages/evenements")}>{t.journal.all}</BackLink>
+      <Entry key={id} id={id!} />
+    </EventViews>
+  );
+}
+
+function useDetail(id: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "events", "one", id],
+    queryFn: () => api<JournalDetail>("GET", `/events/${encodeURIComponent(id)}`),
+  });
+}
+
+function Entry({ id }: { id: string }) {
+  const { path } = useTenant();
+  const modules = useContext(Modules);
+  const detail = useDetail(id);
+  const event = detail.data;
+  if (!event) {
+    if (detail.error instanceof ApiError && [404, 422].includes(detail.error.status)) {
+      return <h2>{t.journal.unknown}</h2>;
+    }
+    return detail.error ? (
+      <LoadFailure error={detail.error} retry={() => void detail.refetch()} />
+    ) : (
+      <Loading />
+    );
+  }
+  const look = lookOf(event.object_type, modules);
+  const origin = originOf(event);
+  return (
+    <div className="card stack">
+      <div className="row">
+        <IconTile icon={look.icon} color={look.color} size="medium" />
+        <div className="lines">
+          <h2>{eventName(event)}</h2>
+          {event.title &&
+            (look.path ? (
+              <Link to={path(look.path(event.object_id))}>{titleText(event.title)}</Link>
+            ) : (
+              <span>{titleText(event.title)}</span>
+            ))}
+          <span className="muted">
+            <time dateTime={event.occurred_at}>{moment(event.occurred_at)}</time> · {authorOf(event)}
+            {origin && ` · ${t.records.following(origin)}`}
+          </span>
+        </div>
+      </div>
+      <Details id={id} />
+    </div>
+  );
+}
+
+function Related({ event, state }: { event: JournalEvent; state?: boolean }) {
+  const { path } = useTenant();
+  return (
+    <li className="row">
+      {state && <State of={event.handling} />}
+      <Link to={path(`reglages/evenements/${event.id}`)}>
+        {eventName(event)}
+        {event.title && `, ${titleText(event.title)}`}
+      </Link>
+    </li>
+  );
+}
+
+function Details({ id }: { id: string }) {
+  const detail = useDetail(id);
+  const schemas = useSchemas();
+  const modules = useTellingModules();
+  const event = detail.data;
+  const failure = detail.error ?? schemas.error;
+  if (!event || !schemas.data) {
+    return failure ? (
+      <LoadFailure
+        error={failure}
+        retry={() => {
+          void detail.refetch();
+          void schemas.refetch();
+        }}
+      />
+    ) : (
+      <Loading />
+    );
+  }
+  const look = lookOf(event.object_type, modules);
+  const whole = { title: event.title, fields: event.changes };
+  const changes = event.changes.map((change) =>
+    told(
+      change,
+      look,
+      schemas.data,
+      (field, value) => valueText(field, value, schemas.data),
+      whole,
+    ),
+  );
+  return (
+    <div className="stack tight event-details">
+      {event.cause && (
+        <section>
+          <h3>{t.journal.becauseOf}</h3>
+          <ul>
+            <Related event={event.cause} />
+          </ul>
+        </section>
+      )}
+      <section>
+        <h3>{t.journal.changed}</h3>
+        {changes.length === 0 ? (
+          <p className="muted">{t.journal.nothingChanged}</p>
+        ) : (
+          <div className="scroll">
+            <table className="inner-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t.journal.field}</th>
+                  <th scope="col">{t.journal.before}</th>
+                  <th scope="col">{t.journal.after}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {changes.map(({ label, before, after }, index) => (
+                  // Several rows of a same part have the same names.
+                  // oxlint-disable-next-line react/no-array-index-key
+                  <tr key={index}>
+                    <th scope="row">{label}</th>
+                    <td>{before ?? <span className="muted">{t.records.empty}</span>}</td>
+                    <td>{after ?? <span className="muted">{t.records.empty}</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <section>
+        <h3>{t.journal.ledTo}</h3>
+        {event.led_to.length + event.reactions.length === 0 ? (
+          <p className="muted">{t.journal.nothing}</p>
+        ) : (
+          <ul className="stack tight">
+            {event.reactions.map((reaction) => (
+              <li key={reaction.listener} className="row">
+                <State of={reaction.handling} />
+                {nameOr(reaction.listener_names, reaction.listener)}
+              </li>
+            ))}
+            {event.led_to.map((other) => (
+              <Related key={other.id} event={other} state />
+            ))}
+          </ul>
+        )}
+      </section>
+      <section>
+        <h3>{t.journal.stored}</h3>
+        <ul className="muted">
+          {event.tables.map(({ table, action, count }) => (
+            <li key={`${table} ${action}`}>
+              <code>{table}</code> {t.journal.rows[action as keyof typeof t.journal.rows](count)}
+            </li>
+          ))}
+          <li>
+            <code>{event.event}</code> · {t.journal.operation(event.operation_id)}
+          </li>
+        </ul>
+      </section>
+    </div>
+  );
+}

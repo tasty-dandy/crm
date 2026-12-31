@@ -1,0 +1,357 @@
+use chrono::{DateTime, Utc};
+use crm_kernel::events::EventType;
+use crm_kernel::{Context, Error, Reason, Result, TenantTx, check_in_charge, events, history};
+use crm_schemas::Own;
+use serde_json::{Map, Value};
+use sqlx::AssertSqlSafe;
+use uuid::Uuid;
+
+use crate::model::{Delivered, Extended, Input, Record};
+
+/// Columns of a [`Record`]. Never `*`: tenants add columns to the table.
+const COLUMNS: &str = "id, name, assigned_user_id, version, created_at, updated_at, archived_at";
+
+/// The object with these keys, among those of the tenant.
+pub async fn object(tx: &mut TenantTx, module: &str, key: &str) -> Result<&'static Own> {
+    let own = crm_schemas::own_objects(tx).await?;
+    let name = format!("{}{module}:{key}", crm_kernel::OWN_PREFIX);
+    let mut own = own.into_iter();
+    own.find(|own| own.object.object.name == name)
+        .ok_or(Error::NotFound)
+}
+
+/// What happens to the records of an object, in the order it tells them.
+#[derive(Clone, Copy)]
+enum What {
+    Created,
+    Updated,
+    Archived,
+    Restored,
+}
+
+async fn tell(tx: &mut TenantTx, own: &'static Own, what: What, id: Uuid) -> Result<()> {
+    let [created, updated, archived, restored] = own.object.object.events else {
+        return Err(Error::Internal("an object without its events".to_owned()));
+    };
+    let event: &EventType = match what {
+        What::Created => created,
+        What::Updated => updated,
+        What::Archived => archived,
+        What::Restored => restored,
+    };
+    events::record(tx, *event, id).await
+}
+
+fn owners(tx: &TenantTx, own: &'static Own) -> Option<Vec<Uuid>> {
+    tx.owners_seen(own.table.read)
+}
+
+/// Archived or not. Not found too if the person does not see it.
+pub async fn get(tx: &mut TenantTx, own: &'static Own, id: Uuid) -> Result<Record> {
+    let owners = owners(tx, own);
+    let found = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM {}
+         WHERE id = $1 AND ($2::uuid[] IS NULL OR assigned_user_id = ANY ($2))",
+        own.table.name
+    )))
+    .bind(id)
+    .bind(owners)
+    .fetch_optional(tx.conn())
+    .await?;
+    found.ok_or(Error::NotFound)
+}
+
+pub struct Filter {
+    pub search: Option<String>,
+    pub assigned_user_id: Option<Uuid>,
+    /// Only those with a value that does not respect what this property asks.
+    pub off_rule: Option<Uuid>,
+    /// Key of a guard that they meet, for the person who asks.
+    pub guard: Option<String>,
+    pub archived: bool,
+    pub sort: Sort,
+    pub descending: bool,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sort {
+    #[default]
+    Name,
+    CreatedAt,
+    UpdatedAt,
+}
+
+impl Sort {
+    fn sql(self) -> &'static str {
+        match self {
+            Self::Name => "lower(r.name)",
+            Self::CreatedAt => "r.created_at",
+            Self::UpdatedAt => "r.updated_at",
+        }
+    }
+}
+
+/// One page of records, and the total number of matches.
+pub async fn list(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    own: &'static Own,
+    filter: &Filter,
+) -> Result<(Vec<Extended>, i64)> {
+    let only: Option<Vec<Uuid>> = match filter.off_rule {
+        Some(field) => {
+            let mut tables = vec![&own.table];
+            tables.extend(crm_schemas::linked_to(tx, &own.table).await?);
+            let found = crm_schemas::off_rule(tx, &tables, field, filter.archived).await?;
+            Some(found.0.into_iter().collect())
+        }
+        None => None,
+    };
+    let owners = owners(tx, own);
+    let guard = match &filter.guard {
+        Some(key) => {
+            let filter = crm_guards::filter(tx, ctx, key, own.object.object.name, None, "r", 6);
+            filter.await.map_err(|error| error.on("guard"))?
+        }
+        None => crm_guards::Filter::none(6),
+    };
+    let matches = format!(
+        "FROM {} r
+         WHERE ($1::text IS NULL OR strpos(lower(r.name), lower($1)) > 0)
+           AND (r.archived_at IS NOT NULL) = $2
+           AND ($3::uuid IS NULL OR r.assigned_user_id = $3)
+           AND ($4::uuid[] IS NULL OR r.id = ANY ($4))
+           AND ($5::uuid[] IS NULL OR r.assigned_user_id = ANY ($5))
+           AND {}",
+        own.table.name, guard.sql
+    );
+    let total = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) {matches}")))
+        .bind(&filter.search)
+        .bind(filter.archived)
+        .bind(filter.assigned_user_id)
+        .bind(&only)
+        .bind(&owners)
+        .bind(&guard.input)
+        .fetch_one(tx.conn())
+        .await?;
+    let records: Vec<Record> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} {matches} ORDER BY {} {}, r.id LIMIT $7 OFFSET $8",
+        filter.sort.sql(),
+        if filter.descending { "DESC" } else { "ASC" }
+    )))
+    .bind(&filter.search)
+    .bind(filter.archived)
+    .bind(filter.assigned_user_id)
+    .bind(&only)
+    .bind(&owners)
+    .bind(&guard.input)
+    .bind(filter.limit)
+    .bind(filter.offset)
+    .fetch_all(tx.conn())
+    .await?;
+    let ids: Vec<Uuid> = records.iter().map(|record| record.id).collect();
+    let definition = own.table.definition(tx).await?;
+    let mut values = own.table.read_all(tx, &ids, definition.as_ref()).await?;
+    let mut delivered = crm_schemas::delivered(tx, own, &ids).await?;
+    let records = records.into_iter().map(|record| {
+        let extended = values.remove(&record.id).unwrap_or_default();
+        let delivered = delivered.remove(&record.id);
+        Extended {
+            delivered: delivered.map(|one| Delivered::of(one, &record, &extended)),
+            extended,
+            record,
+        }
+    });
+    Ok((records.collect(), total))
+}
+
+/// The same record, with what its module says of it.
+async fn told(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    record: Record,
+    extended: Map<String, Value>,
+) -> Result<Extended> {
+    let mut delivered = crm_schemas::delivered(tx, own, &[record.id]).await?;
+    let delivered = delivered.remove(&record.id);
+    Ok(Extended {
+        delivered: delivered.map(|one| Delivered::of(one, &record, &extended)),
+        record,
+        extended,
+    })
+}
+
+pub async fn create(tx: &mut TenantTx, own: &'static Own, input: Input) -> Result<Extended> {
+    let input = input.validated()?;
+    let id = Uuid::now_v7();
+    check_in_charge(tx, own.table.read, input.assigned_user_id, None).await?;
+    let definition = own.table.definition(tx).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    let record = sqlx::query_as(AssertSqlSafe(format!(
+        "INSERT INTO {} (id, name, assigned_user_id) VALUES ($1, $2, $3) RETURNING {COLUMNS}",
+        own.table.name
+    )))
+    .bind(id)
+    .bind(input.name)
+    .bind(input.assigned_user_id)
+    .fetch_one(tx.conn())
+    .await?;
+    own.table
+        .save(tx, id, definition.as_ref(), &extended, &Map::new())
+        .await?;
+    tell(tx, own, What::Created, id).await?;
+    told(tx, own, record, extended).await
+}
+
+/// Replaces all editable fields, provided nobody changed the record since the
+/// client read `version`. Does nothing if they are already as requested.
+pub async fn update(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    id: Uuid,
+    version: i32,
+    input: Input,
+) -> Result<Extended> {
+    let input = input.validated()?;
+    let before = get(tx, own, id).await?;
+    if before.version != version {
+        return Err(Error::conflict(Reason::RecordChanged));
+    }
+    check_in_charge(
+        tx,
+        own.table.read,
+        input.assigned_user_id,
+        before.assigned_user_id,
+    )
+    .await?;
+    let definition = own.table.definition(tx).await?;
+    let current = own.table.read(tx, id, definition.as_ref()).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
+    if input.matches(&before) && extended == current {
+        return told(tx, own, before, extended).await;
+    }
+    let (name, owner) = (input.name, input.assigned_user_id);
+    let record = write(tx, own, (id, version), &name, owner).await?;
+    own.table
+        .save(tx, id, definition.as_ref(), &extended, &current)
+        .await?;
+    tell(tx, own, What::Updated, id).await?;
+    told(tx, own, record, extended).await
+}
+
+/// Gives back to a record the name and the values that its module has for it.
+/// Nothing is asked of them: they were checked when they were typed. Whoever is
+/// in charge of it stays so.
+pub async fn take_back(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    id: Uuid,
+    version: i32,
+) -> Result<Extended> {
+    let before = get(tx, own, id).await?;
+    let definition = own.table.definition(tx).await?;
+    let mut delivered = crm_schemas::delivered(tx, own, &[id]).await?;
+    let delivered = delivered.remove(&id).ok_or(Error::NotFound)?;
+    if before.version != version {
+        return Err(Error::conflict(Reason::RecordChanged));
+    }
+    let current = own.table.read(tx, id, definition.as_ref()).await?;
+    if !Delivered::of(delivered.clone(), &before, &current).changed {
+        return told(tx, own, before, current).await;
+    }
+    let owner = before.assigned_user_id;
+    let record = write(tx, own, (id, version), &delivered.name, owner).await?;
+    let extended = delivered.extended;
+    own.table
+        .save(tx, id, definition.as_ref(), &extended, &current)
+        .await?;
+    crm_schemas::take_back_rows(tx, own, id).await?;
+    tell(tx, own, What::Updated, id).await?;
+    told(tx, own, record, extended).await
+}
+
+/// Changes what a record has of its own.
+async fn write(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    (id, version): (Uuid, i32),
+    name: &str,
+    owner: Option<Uuid>,
+) -> Result<Record> {
+    // The version is checked again: someone else may have saved meanwhile.
+    let changed = sqlx::query_as(AssertSqlSafe(format!(
+        "UPDATE {} SET name = $3, assigned_user_id = $4,
+             version = version + 1, updated_at = now()
+         WHERE id = $1 AND version = $2 RETURNING {COLUMNS}",
+        own.table.name
+    )))
+    .bind(id)
+    .bind(version)
+    .bind(name)
+    .bind(owner)
+    .fetch_optional(tx.conn())
+    .await?;
+    changed.ok_or_else(|| Error::conflict(Reason::RecordChanged))
+}
+
+/// Archives or restores a record. Does nothing if already in that state.
+pub async fn set_archived(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    id: Uuid,
+    archived: bool,
+) -> Result<Record> {
+    let owners = owners(tx, own);
+    let changed = sqlx::query_as(AssertSqlSafe(format!(
+        "UPDATE {}
+         SET archived_at = CASE WHEN $2 THEN now() END, version = version + 1, updated_at = now()
+         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2
+             AND ($3::uuid[] IS NULL OR assigned_user_id = ANY ($3))
+         RETURNING {COLUMNS}",
+        own.table.name
+    )))
+    .bind(id)
+    .bind(archived)
+    .bind(owners)
+    .fetch_optional(tx.conn())
+    .await?;
+    let Some(record) = changed else {
+        return get(tx, own, id).await;
+    };
+    let what = if archived {
+        What::Archived
+    } else {
+        What::Restored
+    };
+    tell(tx, own, what, id).await?;
+    Ok(record)
+}
+
+pub async fn get_extended(tx: &mut TenantTx, own: &'static Own, id: Uuid) -> Result<Extended> {
+    let record = get(tx, own, id).await?;
+    let definition = own.table.definition(tx).await?;
+    let extended = own.table.read(tx, id, definition.as_ref()).await?;
+    told(tx, own, record, extended).await
+}
+
+/// The whole record as it was at a past time, for those who see it now.
+pub async fn get_at(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    id: Uuid,
+    at: DateTime<Utc>,
+) -> Result<Extended> {
+    get(tx, own, id).await?;
+    let record = history::row_at(tx, own.table.name, id, at).await?;
+    let record = record.ok_or(Error::NotFound)?;
+    let extended = own.table.read_at(tx, id, at).await?;
+    // What the module says is about the record of today.
+    Ok(Extended {
+        record,
+        extended,
+        delivered: None,
+    })
+}

@@ -1,22 +1,35 @@
+import type { Status } from "../../api/types/Status.ts";
 import type { ScreenModule } from "../../core/module.ts";
+import { t } from "../../i18n/index.ts";
+import { menuItemOf } from "../records/kind.ts";
 import { AccountList } from "./AccountList.tsx";
 import { AccountPage } from "./AccountPage.tsx";
-import { AccountProperties } from "./AccountProperties.tsx";
 import { EditAccount } from "./EditAccount.tsx";
 import { NewAccount } from "./NewAccount.tsx";
-import { READ } from "./queries.ts";
+import { ACCOUNTS } from "./kind.ts";
+import { supplied } from "./supplied.tsx";
 
 /** Client companies. */
 export const accounts: ScreenModule = {
-  menu: [
-    { path: "societes", label: "Sociétés", icon: "building", color: "blue", permission: READ },
-    { path: "proprietes", label: "Propriétés", icon: "sliders", color: "purple" },
-  ],
+  menu: () => [menuItemOf(ACCOUNTS)],
   routes: [
-    { path: "societes", element: <AccountList /> },
-    { path: "societes/nouvelle", element: <NewAccount /> },
-    { path: "societes/:id", element: <AccountPage /> },
-    { path: "societes/:id/modifier", element: <EditAccount /> },
-    { path: "proprietes", element: <AccountProperties /> },
+    { path: "comptes", element: <AccountList /> },
+    { path: "comptes/nouveau", element: <NewAccount /> },
+    { path: "comptes/:id", element: <AccountPage /> },
+    { path: "comptes/:id/modifier", element: <EditAccount /> },
   ],
+  successor: { account: (count) => t.accounts.list.count(count) },
+  objects: {
+    account: {
+      icon: ACCOUNTS.icon,
+      color: ACCOUNTS.color,
+      path: (id) => `${ACCOUNTS.path}/${id}`,
+      list: ACCOUNTS.path,
+      value: (field, value) =>
+        field === "status" ? t.accounts.statuses[value as Status] : undefined,
+    },
+    industry: { icon: "tree", color: "green", path: () => "objets/account/tables/accounts.industries" },
+    address_type: { icon: "pin", color: "pink", path: () => "objets/account/tables/accounts.address_types" },
+  },
+  supplied,
 };

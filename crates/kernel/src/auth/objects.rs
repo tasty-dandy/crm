@@ -1,0 +1,472 @@
+//! What the events of the kernel are about.
+
+use crate::culture::Names;
+use crate::events::names::{CREATED, DELETED, RENAMED, UPDATED};
+use crate::events::{Column, ObjectType, Part};
+
+const REVOKED: Names = Names::new(
+    "Annulation",
+    "Revocation",
+    "Anulación",
+    "Widerruf",
+    "Revoca",
+);
+
+crate::declare_events! { USER_EVENTS:
+    USER_JOINED = "user.joined", Names::new(
+        "Arrivée",
+        "Arrival",
+        "Incorporación",
+        "Beitritt",
+        "Ingresso",
+    );
+    USER_LET_IN = "user.let_in", Names::new(
+        "Accès pris par un administrateur du compte client",
+        "Access taken by an administrator of the customer account",
+        "Acceso tomado por un administrador de la cuenta de cliente",
+        "Zugriff durch einen Administrator des Kundenkontos",
+        "Accesso ottenuto da un amministratore dell'account cliente",
+    );
+    USER_UPDATED = "user.updated", UPDATED;
+    USER_CULTURE_CHOSEN = "user.culture_chosen", Names::new(
+        "Choix de la langue",
+        "Choice of language",
+        "Elección del idioma",
+        "Sprachauswahl",
+        "Scelta della lingua",
+    );
+}
+
+crate::declare_events! { SETTINGS_EVENTS:
+    SETTINGS_CREATED = "settings.created", CREATED;
+    SETTINGS_CULTURES_CHANGED = "settings.cultures_changed", Names::new(
+        "Changement de langues",
+        "Change of languages",
+        "Cambio de idiomas",
+        "Änderung der Sprachen",
+        "Cambio di lingue",
+    );
+    // Written by the files of the versions.
+    _SETTINGS_APPLIED = "settings.applied", Names::new(
+        "Version des réglages appliquée",
+        "Version of the settings applied",
+        "Versión de los ajustes aplicada",
+        "Version der Einstellungen angewendet",
+        "Versione delle impostazioni applicata",
+    );
+    SETTINGS_RESTORED = "settings.restored", Names::new(
+        "Retour à une sauvegarde",
+        "Return to a backup",
+        "Vuelta a una copia de seguridad",
+        "Rückkehr zu einer Sicherung",
+        "Ritorno a un backup",
+    );
+}
+
+crate::declare_events! { TENANT_EVENTS:
+    TENANT_CREATED = "tenant.created", CREATED;
+    TENANT_OPENED = "tenant.opened", Names::new(
+        "Ouverture",
+        "Opening",
+        "Apertura",
+        "Eröffnung",
+        "Apertura",
+    );
+    TENANT_ABANDONED = "tenant.abandoned", Names::new(
+        "Création abandonnée",
+        "Creation given up",
+        "Creación abandonada",
+        "Erstellung abgebrochen",
+        "Creazione abbandonata",
+    );
+    TENANT_CLOSED = "tenant.closed", Names::new(
+        "Suppression demandée",
+        "Deletion requested",
+        "Eliminación solicitada",
+        "Löschung angefordert",
+        "Eliminazione richiesta",
+    );
+    TENANT_DELETED = "tenant.deleted", DELETED;
+    TENANT_MOVED = "tenant.moved", Names::new(
+        "Changement de base de données",
+        "Change of database",
+        "Cambio de base de datos",
+        "Wechsel der Datenbank",
+        "Cambio di database",
+    );
+    TENANT_ATTACHED = "tenant.attached", Names::new(
+        "Rattachement à un compte client",
+        "Attachment to a customer account",
+        "Vinculación a una cuenta de cliente",
+        "Zuordnung zu einem Kundenkonto",
+        "Collegamento a un account cliente",
+    );
+    TENANT_RENAMED = "tenant.renamed", RENAMED;
+    TENANT_VERSION_CHANGED = "tenant.version_changed", Names::new(
+        "Nouvelle version des réglages",
+        "New version of the settings",
+        "Nueva versión de los ajustes",
+        "Neue Version der Einstellungen",
+        "Nuova versione delle impostazioni",
+    );
+    TENANT_SLUG_CHANGED = "tenant.slug_changed", Names::new(
+        "Changement d'adresse",
+        "Change of address",
+        "Cambio de dirección",
+        "Adressänderung",
+        "Cambio di indirizzo",
+    );
+    TENANT_COUNTRY_CHANGED = "tenant.country_changed", Names::new(
+        "Changement de pays",
+        "Change of country",
+        "Cambio de país",
+        "Wechsel des Landes",
+        "Cambio di paese",
+    );
+}
+
+crate::declare_events! { ACCESS_EVENTS:
+    ACCESS_GRANTED = "access.granted", Names::new(
+        "Ouverture",
+        "Opening",
+        "Apertura",
+        "Freigabe",
+        "Apertura",
+    );
+    ACCESS_WITHDRAWN = "access.withdrawn", Names::new(
+        "Retrait",
+        "Withdrawal",
+        "Retirada",
+        "Entzug",
+        "Ritiro",
+    );
+    ACCESS_IDENTITY_LINKED = "access.identity_linked", Names::new(
+        "Ajout d'un service de connexion",
+        "Sign-in service added",
+        "Servicio de conexión añadido",
+        "Anmeldedienst hinzugefügt",
+        "Servizio di accesso aggiunto",
+    );
+}
+
+crate::declare_events! { ROLE_EVENTS:
+    ROLE_CREATED = "role.created", CREATED;
+    ROLE_UPDATED = "role.updated", UPDATED;
+    ROLE_DELETED = "role.deleted", DELETED;
+}
+
+crate::declare_events! { PROFILE_EVENTS:
+    PROFILE_CREATED = "profile.created", CREATED;
+    PROFILE_UPDATED = "profile.updated", UPDATED;
+    PROFILE_DELETED = "profile.deleted", DELETED;
+}
+
+crate::declare_events! { TEAM_EVENTS:
+    TEAM_CREATED = "team.created", CREATED;
+    TEAM_UPDATED = "team.updated", UPDATED;
+    TEAM_DELETED = "team.deleted", DELETED;
+}
+
+crate::declare_events! { INVITATION_EVENTS:
+    INVITATION_CREATED = "invitation.created", CREATED;
+    INVITATION_UPDATED = "invitation.updated", UPDATED;
+    INVITATION_REVOKED = "invitation.revoked", REVOKED;
+}
+
+crate::declare_events! { TOKEN_EVENTS:
+    TOKEN_CREATED = "token.created", CREATED;
+    TOKEN_REVOKED = "token.revoked", REVOKED;
+}
+
+crate::declare_events! { PROVIDER_EVENTS:
+    PROVIDER_CREATED = "oidc_provider.created", CREATED;
+    PROVIDER_UPDATED = "oidc_provider.updated", UPDATED;
+    PROVIDER_TESTED = "oidc_provider.tested", Names::new(
+        "Test réussi",
+        "Test passed",
+        "Prueba superada",
+        "Test bestanden",
+        "Test riuscito",
+    );
+}
+
+const NAME: Column = Column {
+    key: "name",
+    names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+};
+const CULTURE: Column = Column {
+    key: "culture",
+    names: Names::new("Langue", "Language", "Idioma", "Sprache", "Lingua"),
+};
+const CULTURES: Column = Column {
+    key: "cultures",
+    names: Names::new("Langues", "Languages", "Idiomas", "Sprachen", "Lingue"),
+};
+const SLUG: Column = Column {
+    key: "slug",
+    names: Names::new("Adresse", "Address", "Dirección", "Adresse", "Indirizzo"),
+};
+const COUNTRY: Column = Column {
+    key: "country",
+    names: Names::new("Pays", "Country", "País", "Land", "Paese"),
+};
+const ACTIVE: Column = Column {
+    key: "active",
+    names: Names::new("Actif", "Active", "Activo", "Aktiv", "Attivo"),
+};
+const ROLE: Column = Column {
+    key: "role_id",
+    names: Names::new("Rôle", "Role", "Rol", "Rolle", "Ruolo"),
+};
+const PROFILE: Column = Column {
+    key: "profile_id",
+    names: Names::new("Profil", "Profile", "Perfil", "Profil", "Profilo"),
+};
+const TEAM: Column = Column {
+    key: "team_id",
+    names: Names::new("Équipe", "Team", "Equipo", "Team", "Team"),
+};
+const PERMISSIONS: Column = Column {
+    key: "permissions",
+    names: Names::new("Droits", "Permissions", "Permisos", "Rechte", "Permessi"),
+};
+const SCOPES: Column = Column {
+    key: "scopes",
+    names: Names::new(
+        "Fiches vues",
+        "Records seen",
+        "Fichas visibles",
+        "Sichtbare Einträge",
+        "Schede visibili",
+    ),
+};
+const EMAIL: Column = Column {
+    key: "email",
+    names: Names::new("E-mail", "Email", "Correo electrónico", "E-Mail", "E-mail"),
+};
+const LABEL: Column = Column {
+    key: "label",
+    names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+};
+const ISSUER: Column = Column {
+    key: "issuer",
+    names: Names::new(
+        "Adresse du service",
+        "Address of the service",
+        "Dirección del servicio",
+        "Adresse des Dienstes",
+        "Indirizzo del servizio",
+    ),
+};
+const CLIENT_ID: Column = Column {
+    key: "client_id",
+    names: Names::new(
+        "Identifiant client",
+        "Client ID",
+        "Identificador de cliente",
+        "Client-ID",
+        "ID client",
+    ),
+};
+const IDENTITIES: Column = Column {
+    key: "identities",
+    names: Names::new(
+        "Services de connexion",
+        "Sign-in services",
+        "Servicios de conexión",
+        "Anmeldedienste",
+        "Servizi di accesso",
+    ),
+};
+const REVOKED_AT: Column = Column {
+    key: "revoked_at",
+    names: Names::new(
+        "Annulé le",
+        "Revoked on",
+        "Anulado el",
+        "Widerrufen am",
+        "Revocato il",
+    ),
+};
+
+/// The first ones are in the database of each tenant, the others in the system
+/// one.
+pub(crate) static OBJECTS: [ObjectType; 10] = [
+    ObjectType {
+        name: "user",
+        names: Names::new("Membre", "Member", "Miembro", "Mitglied", "Membro"),
+        table: "kernel.members",
+        list: None,
+        id: "user_id",
+        title: &["name"],
+        // They had a role of their own before the profiles: it is in the history.
+        links: &[("profile_id", "profile"), ("role_id", "role")],
+        fields: &[NAME, PROFILE, ROLE, ACTIVE, CULTURE],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: USER_EVENTS,
+    },
+    ObjectType {
+        name: "settings",
+        names: Names::new(
+            "Réglages",
+            "Settings",
+            "Ajustes",
+            "Einstellungen",
+            "Impostazioni",
+        ),
+        table: "kernel.settings",
+        list: None,
+        id: "id",
+        title: &[],
+        links: &[],
+        fields: &[CULTURE, CULTURES],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: SETTINGS_EVENTS,
+    },
+    ObjectType {
+        name: "role",
+        names: Names::new("Rôle", "Role", "Rol", "Rolle", "Ruolo"),
+        table: "kernel.roles",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[],
+        fields: &[NAME, PERMISSIONS, SCOPES],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: ROLE_EVENTS,
+    },
+    ObjectType {
+        name: "profile",
+        names: Names::new("Profil", "Profile", "Perfil", "Profil", "Profilo"),
+        table: "kernel.profiles",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[("role_id", "role"), ("team_id", "team")],
+        fields: &[NAME, ROLE, TEAM],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: PROFILE_EVENTS,
+    },
+    ObjectType {
+        name: "team",
+        names: Names::new("Équipe", "Team", "Equipo", "Team", "Team"),
+        table: "kernel.teams",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[],
+        fields: &[NAME],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: TEAM_EVENTS,
+    },
+    ObjectType {
+        name: "tenant",
+        names: Names::new("Entreprise", "Company", "Empresa", "Unternehmen", "Azienda"),
+        table: "system.tenants",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[],
+        fields: &[NAME, SLUG, COUNTRY],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: TENANT_EVENTS,
+    },
+    ObjectType {
+        name: "access",
+        names: Names::new("Accès", "Access", "Acceso", "Zugang", "Accesso"),
+        table: "system.accesses",
+        list: None,
+        id: "user_id",
+        title: &["user_id"],
+        links: &[("user_id", "user")],
+        fields: &[IDENTITIES],
+        archivable: false,
+        parts: &[Part {
+            field: "identities",
+            names: Names::new("Identité", "Identity", "Identidad", "Identität", "Identità"),
+            table: "system.user_identities",
+            owner: "user_id",
+            columns: &[Column {
+                key: "provider_id",
+                names: Names::new("Service", "Service", "Servicio", "Dienst", "Servizio"),
+            }],
+            links: &[("provider_id", "oidc_provider")],
+            properties: None,
+        }],
+        properties: None,
+        events: ACCESS_EVENTS,
+    },
+    ObjectType {
+        name: "invitation",
+        names: Names::new(
+            "Invitation",
+            "Invitation",
+            "Invitación",
+            "Einladung",
+            "Invito",
+        ),
+        table: "system.invitations",
+        list: None,
+        id: "id",
+        title: &["email"],
+        // As for the members.
+        links: &[("profile_id", "profile"), ("role_id", "role")],
+        fields: &[EMAIL, PROFILE, ROLE, REVOKED_AT],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: INVITATION_EVENTS,
+    },
+    ObjectType {
+        name: "token",
+        names: Names::new(
+            "Jeton d'accès",
+            "Access token",
+            "Token de acceso",
+            "Zugriffstoken",
+            "Token di accesso",
+        ),
+        table: "system.api_tokens",
+        list: None,
+        id: "id",
+        title: &["label"],
+        links: &[],
+        fields: &[LABEL, REVOKED_AT],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: TOKEN_EVENTS,
+    },
+    ObjectType {
+        name: "oidc_provider",
+        names: Names::new(
+            "Service de connexion",
+            "Sign-in service",
+            "Servicio de conexión",
+            "Anmeldedienst",
+            "Servizio di accesso",
+        ),
+        table: "system.oidc_providers",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[],
+        fields: &[NAME, ISSUER, CLIENT_ID, ACTIVE],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: PROVIDER_EVENTS,
+    },
+];

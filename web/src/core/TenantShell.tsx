@@ -1,103 +1,238 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useParams } from "react-router";
+import { ApiError } from "../api/error.ts";
 import { useToken } from "../api/session.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
-import { LoadFailure, usePageTitle } from "../ui/controls.tsx";
+import { EntryBlocked, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
-import type { MenuItem, ScreenModule } from "./module.ts";
-import { profileQuery } from "./queries.ts";
+import { MainMenu } from "./MainMenu.tsx";
+import { inOrder } from "./menu.ts";
+import { type MenuItem, Modules, type ScreenModule, useModules } from "./module.ts";
+import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
+import { accessQuery, profileQuery, signInPageQuery, useRefresh } from "./queries.ts";
 import { TenantSignIn } from "./SignIn.tsx";
+import { basePath, usePlace } from "./site.ts";
+import { CopyBand } from "./SettingsLock.tsx";
 import { SignOutButton } from "./SignOutButton.tsx";
+import { TenantSpaceNote } from "./SpaceNote.tsx";
 import { CurrentTenant, isAllowed, useTenant } from "./tenant.ts";
+import { t } from "../i18n/index.ts";
+import { browserCulture, cultureIn } from "./culture.ts";
+import { LanguageChoice } from "./LanguageChoice.tsx";
+import { WithCulture } from "./WithCulture.tsx";
+
+/** Between two looks at the rights, and at the space left. */
+const LOOK = 60_000;
+/** The same while nobody can write: it does not last. */
+const PAUSED = 3_000;
 
 /** Everything under the address of a tenant. */
 export function TenantShell({ modules }: { modules: ScreenModule[] }) {
-  const slug = useParams()["slug"]!.toLowerCase();
+  const place = usePlace();
+  const params = useParams();
   const token = useToken();
-  return token ? <SignedIn slug={slug} modules={modules} /> : <TenantSignIn slug={slug} />;
+  const slug = place.slug ?? params["slug"]!.toLowerCase();
+  if (!place.slug && place.site.host) return <ToOwnAddress slug={slug} />;
+  if (token) return <SignedIn slug={slug} modules={modules} />;
+  return (
+    <WithCulture culture={browserCulture()}>
+      <TenantSignIn slug={slug} />
+    </WithCulture>
+  );
 }
 
 function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) {
   const profile = useQuery(profileQuery);
   const user = profile.data?.user;
-  const tenant = profile.data?.tenants.find((tenant) => tenant.slug === slug);
-  const context = useMemo(() => (user && tenant ? { user, tenant } : null), [user, tenant]);
+  const known = profile.data?.tenants.find((tenant) => tenant.slug === slug);
+  const access = useQuery({
+    ...accessQuery(known?.id ?? ""),
+    enabled: Boolean(known),
+    refetchInterval: ({ state: { data } }) => (data?.updating ? PAUSED : LOOK),
+  });
+  // The list may still have a tenant that is gone since.
+  const refused = access.error instanceof ApiError && [403, 404].includes(access.error.status);
+  const { refetch } = profile;
+  useEffect(() => {
+    if (refused) void refetch();
+  }, [refused, refetch]);
+  const [last, setLast] = useState(known);
+  if (known && known !== last) setLast(known);
+  const tenant = known && access.data;
+  const production = known?.production ?? null;
+  const place = usePlace();
+  const base = basePath(place, slug);
+  const context = useMemo(
+    () => (user && tenant ? { user, tenant, production, base } : null),
+    [user, tenant, production, base],
+  );
   if (profile.error && !profile.data) {
     return (
-      <Entrance title="CRM" intro="Vos sociétés clientes, au même endroit.">
+      <Entrance title="CRM" intro={t.core.tagline}>
         <LoadFailure error={profile.error} retry={() => void profile.refetch()} />
       </Entrance>
     );
   }
   if (!user) return null;
-  if (!context) return <NoAccess />;
-  const menu = allowedMenu(modules, context.tenant);
+  if (!known) {
+    return (
+      <WithCulture culture={browserCulture()}>
+        <NoAccess slug={slug} copy={last?.slug === slug && last.production ? last.name : null} />
+      </WithCulture>
+    );
+  }
+  if (!context) {
+    if (!access.error) return null;
+    return (
+      <WithCulture culture={browserCulture()}>
+        <OutOfReach name={known.name} error={access.error} retry={() => void access.refetch()} />
+      </WithCulture>
+    );
+  }
   return (
     <CurrentTenant value={context}>
-      <div className="shell">
-        <nav aria-label="Menu principal">
-          <Link
-            className="tenant"
-            to="/"
-            state={{ choose: true }}
-            aria-label={`${context.tenant.name}, changer d'entreprise`}
-          >
-            <span aria-hidden="true" className="tile round small ink">
-              {context.tenant.name.charAt(0).toUpperCase()}
-            </span>
-            <span className="grow">{context.tenant.name}</span>
-            <Icon name="down" />
-          </Link>
-          <div className="menu">
-            {menu.map((item) => (
-              <NavLink key={item.path} to={`/${slug}/${item.path}`}>
-                <IconTile icon={item.icon} color={item.color} />
-                {item.label}
-              </NavLink>
-            ))}
-          </div>
-          <div className="person">
-            <Avatar name={user.name} size="medium" />
-            <span className="lines">
-              <strong>{user.name}</strong>
-              <SignOutButton />
-            </span>
-          </div>
-        </nav>
-        {/* Nothing of a tenant stays on screen when going to another one. */}
-        <main key={context.tenant.id}>
-          <Outlet />
-        </main>
-      </div>
+      {/* Nothing of a tenant stays on screen when going to another one. */}
+      <Shell key={context.tenant.id} modules={modules} />
     </CurrentTenant>
   );
 }
 
+function Shell({ modules }: { modules: ScreenModule[] }) {
+  const { tenant } = useTenant();
+  // Changing it reloads the page: what is being typed is never lost without a word.
+  const [shown] = useState(() => ({
+    culture: cultureIn(tenant, navigator.languages),
+    reference: tenant.culture,
+  }));
+  return (
+    <WithCulture {...shown}>
+      <Frame modules={modules} />
+    </WithCulture>
+  );
+}
+
+function Frame({ modules }: { modules: ScreenModule[] }) {
+  const { tenant, user, production, path } = useTenant();
+  const known = useModules(modules);
+  return (
+    <div className="shell">
+      <MainMenu label={t.core.mainMenu}>
+        <GeneralLink
+          page="/?choix"
+          className="tenant"
+          label={t.core.changeTenant(tenant.name)}
+        >
+          <span aria-hidden="true" className="tile round small ink">
+            {tenant.name.charAt(0).toUpperCase()}
+          </span>
+          <span className="lines grow">
+            {production && <span className="muted">{production.name}</span>}
+            <span>{tenant.name}</span>
+          </span>
+          <Icon name="down" />
+        </GeneralLink>
+        <div className="menu">
+          {allowedMenu(known, tenant).map((item) => (
+            <NavLink key={item.path} to={path(item.path)}>
+              <IconTile icon={item.icon} color={item.color} />
+              {item.label}
+            </NavLink>
+          ))}
+        </div>
+        <LanguageChoice />
+        <div className="person">
+          <Avatar name={user.name} size="medium" />
+          <span className="lines">
+            <strong>{user.name}</strong>
+            <SignOutButton />
+          </span>
+        </div>
+      </MainMenu>
+      <main>
+        <CopyBand />
+        <AfterUpdate />
+        <TenantSpaceNote />
+        <EntryBlocked value={tenant.space?.level === "blocked"}>
+          <Modules value={known}>
+            <Outlet />
+          </Modules>
+        </EntryBlocked>
+      </main>
+    </div>
+  );
+}
+
+const settings = (): MenuItem => ({
+  path: "reglages",
+  label: t.core.settings,
+  icon: "gear",
+  color: "teal",
+});
+
 function allowedMenu(modules: ScreenModule[], tenant: TenantAccess): MenuItem[] {
-  return modules
-    .flatMap((module) => module.menu)
-    .filter(({ permission }) => !permission || isAllowed(tenant, permission));
+  const ofAdministrators = tenant.is_admin ? [settings()] : [];
+  const items = [...modules.flatMap((module) => module.menu()), ...ofAdministrators];
+  return inOrder(items).filter(
+    ({ permission, hidden }) => !hidden && (!permission || isAllowed(tenant, permission)),
+  );
 }
 
 /** The address of the tenant alone leads to the first block of the menu. */
-export function FirstPage({ modules }: { modules: ScreenModule[] }) {
+export function FirstPage() {
   const { tenant, path } = useTenant();
+  const modules = useContext(Modules);
+  if (modules.some(({ waiting }) => waiting)) return <Loading />;
   const first = allowedMenu(modules, tenant)[0];
   return first ? <Navigate to={path(first.path)} replace /> : <UnknownPage />;
 }
 
-function NoAccess() {
-  usePageTitle("Accès impossible");
+/** This tenant cannot be opened for now: the others still can. */
+function OutOfReach({ name, error, retry }: { name: string; error: Error; retry: () => void }) {
+  usePageTitle(name);
   return (
-    <Entrance title="Accès impossible" intro="Votre connexion n'ouvre pas cette entreprise.">
+    <Entrance title={name} intro={t.core.tagline}>
       <div className="stack tight">
-        <p>Demandez une invitation à son administrateur, ou connectez-vous autrement.</p>
+        <LoadFailure error={error} retry={retry} />
         <div className="row apart">
-          <Link to="/">Voir mes entreprises</Link>
-          <SignOutButton label="Se connecter autrement" />
+          <GeneralLink page="/?choix">{t.core.seeMyTenants}</GeneralLink>
+          <SignOutButton />
+        </div>
+      </div>
+    </Entrance>
+  );
+}
+
+/** `copy` is the name of the copy that was there just before, if it was one. */
+function NoAccess({ slug, copy }: { slug: string; copy: string | null }) {
+  // Their company may have changed of address since.
+  const page = useQuery(signInPageQuery(slug));
+  const gone = page.error && copy;
+  usePageTitle(gone ? t.core.copyGone : t.core.noAccess);
+  if (page.isPending) return null;
+  if (page.data && page.data.slug !== slug) return <Moved from={slug} to={page.data.slug} />;
+  if (gone) {
+    return (
+      <Entrance title={t.core.copyGone} intro={t.core.copyGoneIntro(copy)}>
+        <div className="stack tight">
+          <p>{t.core.copyGoneHelp}</p>
+          <div className="row apart">
+            <GeneralLink page="/?choix">{t.core.seeMyTenants}</GeneralLink>
+            <SignOutButton />
+          </div>
+        </div>
+      </Entrance>
+    );
+  }
+  return (
+    <Entrance title={t.core.noAccess} intro={t.core.noAccessIntro}>
+      <div className="stack tight">
+        <p>{t.core.noAccessHelp}</p>
+        <div className="row apart">
+          <GeneralLink page="/?choix">{t.core.seeMyTenants}</GeneralLink>
+          <SignOutButton label={t.core.signInOtherwise} />
         </div>
       </div>
     </Entrance>
@@ -105,13 +240,25 @@ function NoAccess() {
 }
 
 export function UnknownPage() {
-  usePageTitle("Page introuvable");
-  const slug = useParams()["slug"];
+  usePageTitle(t.core.unknownPage);
+  const { path } = useTenant();
   return (
     <div className="card centered">
       <LetterTile name="?" color="purple" size="large" />
-      <h2>Cette page n'existe pas</h2>
-      <Link to={`/${slug ?? ""}`}>Revenir à l'accueil</Link>
+      <h2>{t.core.unknownPageTitle}</h2>
+      <Link to={path("")}>{t.core.backHome}</Link>
     </div>
   );
+}
+
+/** New settings in production: the forms are no longer the same. */
+function AfterUpdate() {
+  const { updating } = useTenant().tenant;
+  const refresh = useRefresh();
+  const before = useRef(updating);
+  useEffect(() => {
+    if (before.current && !updating) void refresh();
+    before.current = updating;
+  }, [updating, refresh]);
+  return null;
 }

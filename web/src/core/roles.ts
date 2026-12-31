@@ -1,0 +1,93 @@
+/** What a role allows, whatever the blocks installed: the server tells what there is. */
+import { useContext } from "react";
+import type { Grant } from "../api/types/Grant.ts";
+import type { Scope } from "../api/types/Scope.ts";
+import type { Role } from "../api/types/Role.ts";
+import { t } from "../i18n/index.ts";
+import { capital, type PermissionTexts } from "../i18n/words.ts";
+import { Modules, type ScreenModule } from "./module.ts";
+
+/** What can be done with every type of record, in the order of the columns. */
+export const ACTIONS = ["read", "write", "archive"] as const;
+type Action = (typeof ACTIONS)[number];
+
+export interface Rights {
+  /**
+   * One for each type of record: its name, the permission of each action, and
+   * whether a role can limit which ones are seen.
+   */
+  records: { name: string; grants: Partial<Record<Action, string>>; scoped: boolean }[];
+  /** The other permissions. */
+  others: { name: string; label: string; help?: string }[];
+}
+
+export function rightsOf(grants: Grant[], modules: ScreenModule[]): Rights {
+  const items = modules.flatMap(({ menu }) => menu());
+  const records = grants.flatMap(({ name: read, scoped }) => {
+    const item = items.find(({ permission }) => permission === read);
+    if (!item || !read.endsWith(".read")) return [];
+    const module = read.slice(0, -".read".length);
+    const known = ACTIONS.map((action) => [action, `${module}.${action}`] as const).filter(
+      ([, name]) => grants.some((grant) => grant.name === name),
+    );
+    return [{ name: item.label, grants: Object.fromEntries(known), scoped }];
+  });
+  const shown = new Set<string>(records.flatMap((record) => Object.values(record.grants)));
+  const others = grants
+    .filter(({ name }) => !shown.has(name))
+    .map(({ name }) => {
+      const help = t.permissionHelp[name as keyof PermissionTexts];
+      return {
+        name,
+        label: capital(t.permissions[name as keyof PermissionTexts] ?? name),
+        ...(help && { help }),
+      };
+    });
+  return { records, others };
+}
+
+export function useRights(grants: Grant[]): Rights {
+  return rightsOf(grants, useContext(Modules));
+}
+
+/** « Comptes : voir, créer et modifier. Contacts : tout (fiches de son équipe). » */
+export function summaryOf({ permissions, scopes }: Role, { records, others }: Rights): string {
+  const parts = records.flatMap(({ name, grants }) => {
+    const known = ACTIONS.filter((action) => grants[action]);
+    const given = known.filter((action) => permissions.includes(grants[action]!));
+    if (!given.length) return [];
+    const all = given.length > 1 && given.length === known.length;
+    const actions = all ? t.roles.everything : given.map((action) => t.roles[action]).join(", ");
+    const scope = scopes[grants.read ?? ""];
+    const limit = scope ? ` (${t.roles.limits[scope]})` : "";
+    return [name + t.common.colon + actions + limit];
+  });
+  for (const { name, label } of others) if (permissions.includes(name)) parts.push(label);
+  return parts.length ? parts.map((part) => `${part}.`).join(" ") : t.roles.nothing;
+}
+
+/** Gives or takes a permission, with those that go with it. */
+export function withPermission(
+  permissions: string[],
+  { name, given }: { name: string; given: boolean },
+  grants: Grant[],
+): string[] {
+  if (given) {
+    const needed = grants.find((grant) => grant.name === name)?.needs;
+    return [...new Set([...permissions, name, ...(needed ? [needed] : [])])];
+  }
+  const useless = grants.filter(({ needs }) => needs === name).map((grant) => grant.name);
+  return permissions.filter((one) => one !== name && !useless.includes(one));
+}
+
+export type Scopes = Role["scopes"];
+
+/** Which records are seen with a permission: `null` for all of them. */
+export function withScope(scopes: Scopes, permission: string, scope: Scope | null): Scopes {
+  const { [permission]: _, ...others } = scopes;
+  return scope ? { ...others, [permission]: scope } : others;
+}
+
+/** Without those that say nothing: their permission is not given. */
+export const usefulScopes = (scopes: Scopes, permissions: string[]): Scopes =>
+  Object.fromEntries(Object.entries(scopes).filter(([name]) => permissions.includes(name)));

@@ -1,91 +1,195 @@
-import { addProperty, expect, test } from "./company.ts";
+import { addProperty, expect, nameIt, test } from "./company.ts";
 
-test("adding properties, and filling them", async ({ page, company }) => {
+test("adding fields, and filling them", async ({ page, company }) => {
   const admin = await company.admin();
   const { id } = await admin.account("Brasserie");
-  await admin.open(page, "proprietes");
-  await expect(page.getByText("Aucune propriété pour l'instant")).toBeVisible();
-  const label = page.getByLabel("Nom");
-  const type = page.getByLabel("Type");
-  const add = page.getByRole("button", { name: "Ajouter la propriété" });
+  await admin.open(page, "objets");
+  const diagram = page.getByRole("region", { name: "Diagramme de l'objet Compte" });
+  const table = diagram.getByRole("button", { name: "Comptes, Objet" });
+  const label = page.getByLabel("Nom", { exact: true });
+  const type = page.getByLabel("Type", { exact: true });
+  const create = page.getByRole("button", { name: "Créer le champ" });
+  const save = page.getByRole("button", { name: "Enregistrer", exact: true });
+  const rows = diagram.getByRole("group", { name: "Comptes, Objet" }).getByRole("button");
 
+  await expect(table).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Ajouter un champ" }).click();
   await label.fill("Effectif");
+  await create.click();
+  const english = page.getByLabel("Nom en anglais", { exact: true });
+  await expect(english).toHaveAttribute("aria-invalid", "true");
+  await english.fill("Head count");
+  await expect(page.getByText("head_count", { exact: true })).toBeVisible();
   await type.selectOption("Nombre");
-  await add.click();
-  await expect(page.getByRole("row", { name: "Effectif" })).toContainText("Nombre");
+  await create.click();
+  await expect(page.getByText("Le champ « Effectif » est créé.")).toBeVisible();
+  await expect(diagram.getByRole("button", { name: "Effectif Nombre" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByText("0 compte", { exact: true })).toBeVisible();
 
-  await label.fill("Origine");
-  await type.selectOption("Choix dans une liste");
-  await page.getByLabel("Choix possibles").fill(" ");
-  await add.click();
-  await expect(page.getByLabel("Choix possibles")).toHaveAttribute("aria-invalid", "true");
-  await page.getByLabel("Choix possibles").fill("Salon\nSite web");
-  await add.click();
-  await expect(page.getByRole("row", { name: "Origine" })).toContainText("Choix : Salon, Site web");
+  await table.click();
+  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await nameIt(page, "Origine", "Origin");
+  await type.selectOption("Date");
+  // Placed before the other one.
+  await page.getByLabel("Place", { exact: true }).selectOption("En premier");
+  await create.click();
+  await expect(page.getByText("Le champ « Origine » est créé.")).toBeVisible();
+  await expect(rows.nth(10)).toContainText("Origine");
+  await expect(rows.nth(11)).toContainText("Effectif");
+  await page.getByLabel("Place", { exact: true }).selectOption("Après Effectif");
+  await save.click();
+  await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
+  await expect(rows.nth(11)).toContainText("Origine");
 
-  // Twice the same name.
-  await label.fill("Effectif");
-  await type.selectOption("Texte");
-  await add.click();
-  await expect(page.getByRole("row", { name: "Effectif" })).toHaveCount(2);
+  // Neither a field of the table itself, nor twice the same.
+  await table.click();
+  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await nameIt(page, "statut", "Status");
+  await create.click();
+  await expect(page.getByText("Le champ « Statut » existe déjà dans la table Comptes")).toBeVisible();
+  await expect(label).toHaveValue("statut");
+  await nameIt(page, "effectif", "Head count");
+  await create.click();
+  await expect(page.getByText("La propriété « Effectif » existe déjà")).toBeVisible();
+  // Nothing typed is lost without a word.
+  await diagram.getByRole("button", { name: "Origine Date" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Continuer la saisie" }).click();
+  await expect(label).toHaveValue("effectif");
+  await page.getByRole("button", { name: "Annuler" }).click();
+  await dialog.getByRole("button", { name: "Quitter sans enregistrer" }).click();
+  await expect(page.getByRole("heading", { name: "Comptes" })).toBeVisible();
 
-  await expect(page.getByRole("button", { name: "Monter Effectif" }).first()).toBeDisabled();
-  await page.getByRole("button", { name: "Monter Origine" }).click();
-  await expect(page.getByRole("row").nth(1)).toContainText("Origine");
-
-  await page.goto(`/${company.slug}/societes/${id}/modifier`);
-  await page.getByLabel("Origine").selectOption("Salon");
+  await page.goto(`/${company.slug}/comptes/${id}/modifier`);
+  await page.getByLabel("Origine").fill("2026-12-28");
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
-  await expect(page.getByText("Origine : vide → Salon")).toBeVisible();
+  await expect(page.getByText("Origine : vide → 28 décembre 2026")).toBeVisible();
 
-  // A choice withdrawn, then the property itself.
-  await page.getByRole("link", { name: "Propriétés" }).click();
-  await page.getByRole("button", { name: "Modifier Origine" }).click();
-  await page.getByRole("dialog").getByLabel("Choix possibles").fill("Site web");
-  await page.getByRole("button", { name: "Enregistrer" }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
-  await page.goto(`/${company.slug}/societes/${id}/modifier`);
-  await expect(page.getByLabel("Origine")).toHaveValue("Salon");
-  await page.getByLabel("Nom").fill("Brasserie du Quai");
-  await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
-  await expect(page.getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
-
-  await page.getByRole("link", { name: "Propriétés" }).click();
-  await page.getByRole("button", { name: "Modifier Origine" }).click();
+  // Archived when a record uses it, deleted otherwise.
+  await page.getByRole("link", { name: "Modules" }).click();
+  await diagram.getByRole("button", { name: "Effectif Nombre" }).click();
+  await expect(page.getByRole("button", { name: "Archiver" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await dialog.getByRole("button", { name: "Supprimer le champ" }).click();
+  await expect(page.getByText("Le champ « Effectif » est supprimé.")).toBeVisible();
+  await expect(diagram.getByRole("button", { name: "Effectif Nombre" })).toHaveCount(0);
+  await diagram.getByRole("button", { name: "Origine Date" }).click();
+  await expect(page.getByRole("button", { name: "Supprimer", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Archiver" }).click();
-  await expect(page.getByRole("heading", { name: "Propriétés archivées" })).toBeVisible();
-  await page.goto(`/${company.slug}/societes/${id}`);
-  await expect(page.getByText("Origine : vide → Salon")).toBeVisible();
+  await expect(page.getByText("Champ archivé")).toBeVisible();
+  await expect(diagram.getByRole("button", { name: "Origine Date" })).toHaveCount(0);
+  await page.goto(`/${company.slug}/comptes/${id}`);
+  await expect(page.getByText("Origine : vide → 28 décembre 2026")).toBeVisible();
   await expect(page.locator("dt", { hasText: "Origine" })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Modules" }).click();
+  await page.getByRole("button", { name: "Origine Date" }).click();
+  await page.getByRole("button", { name: "Restaurer" }).click();
+  await expect(diagram.getByRole("button", { name: "Origine Date" })).toBeVisible();
 });
 
-test("a structure repeated in a record", async ({ page, company }) => {
+test("a group of fields repeated in a record", async ({ page, company }) => {
   const admin = await company.admin();
-  await admin.open(page, "proprietes");
-  await page.getByRole("button", { name: "Nouvelle structure" }).click();
-  await page.getByRole("dialog").getByLabel("Nom").fill("Site");
-  await page.getByRole("button", { name: "Créer la structure" }).click();
-  await expect(page.getByRole("heading", { name: "Site", exact: true })).toBeVisible();
-  await page.getByLabel("Nom").fill("Ville");
-  await page.getByRole("button", { name: "Ajouter la propriété" }).click();
-  await expect(page.getByRole("row", { name: "Ville" })).toBeVisible();
+  const { id } = await admin.account("Brasserie");
+  await admin.open(page, "objets");
+  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await nameIt(page, "Sites");
+  await page.getByLabel("Type", { exact: true }).selectOption("Groupe de champs");
+  await page.getByLabel("Plusieurs").selectOption("Oui");
+  await page.getByRole("button", { name: "Créer le champ" }).click();
+  await expect(page.getByRole("heading", { name: "Sites", exact: true })).toBeVisible();
+  await expect(page.getByText("Aucun champ pour le moment.")).toBeVisible();
+  // The names of the table can be used again in the group.
+  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  // The grid of the group has a name too, and stays for an instant.
+  await expect(page.getByRole("heading", { name: "Nouveau champ" })).toBeVisible();
+  await nameIt(page, "Nom", "Name");
+  await page.getByRole("button", { name: "Créer le champ" }).click();
+  await expect(page.getByText("Le champ « Nom » est créé.")).toBeVisible();
+  // Its group stays shown in the diagram, and is one click away.
+  await expect(page.getByRole("button", { name: "Sites Groupe" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Sites", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Ses champs (1)" })).toBeVisible();
+  const group = page.url();
 
-  await page.locator("main").getByRole("link", { name: "Propriétés" }).click();
-  await expect(page.getByRole("heading", { name: "Propriétés des sociétés" })).toBeVisible();
-  await page.getByLabel("Nom").fill("Sites");
-  await page.getByLabel("Type").selectOption("Structure");
-  await page.getByLabel("Plusieurs valeurs possibles").check();
-  await page.getByRole("button", { name: "Ajouter la propriété" }).click();
-  await expect(page.getByRole("row", { name: "Sites" })).toContainText("Liste de « Site »");
-  await expect(page.getByText("Site : Ville")).toBeVisible();
+  await page.goto(`/${company.slug}/comptes/${id}/modifier`);
+  await page.getByRole("button", { name: "Ajouter : Sites" }).click();
+  await page.getByRole("group", { name: "Sites" }).getByLabel("Nom").fill("Lyon");
+  await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
+  await expect(page.getByRole("heading", { name: "Brasserie", exact: true })).toBeVisible();
+  await expect(page.getByText("Lyon").first()).toBeVisible();
+
+  // The address that this group had before.
+  await page.goto(`/${company.slug}/proprietes/groupes/${group.split("/").at(-1)}`);
+  await expect(page).toHaveURL(group);
+  await expect(page.getByRole("button", { name: "Archiver" })).toBeVisible();
+  await page.locator(".pg").getByRole("button", { name: "Nom Texte" }).click();
+  await expect(page.getByText("Au moins une fiche")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Archiver" })).toBeVisible();
 });
 
 test("reading only", async ({ page, company }) => {
   const admin = await company.admin();
-  await addProperty(admin, { key: "size", label: "Effectif", type: "number" });
+  await addProperty(admin, { key: "size", labels: { fr: "Effectif" }, type: "number" });
   const marc = await company.member(admin, "Marc Delage", ["accounts.read"]);
-  await marc.open(page, "proprietes");
+  await marc.open(page, "proprietes?table=contacts");
+  await expect(page).toHaveURL(/objets\/contact$/);
   await expect(page.getByText("Lecture seule.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Modifier Effectif" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Ajouter la propriété" })).toBeDisabled();
+  await page.getByRole("link", { name: "Compte", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Ajouter un champ" })).toBeDisabled();
+  await page.getByRole("button", { name: "Effectif Nombre" }).click();
+  await expect(page.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Supprimer" })).toBeDisabled();
+  await expect(page.locator(".pg").getByRole("textbox")).toHaveCount(0);
+  // Its lists are those of the contacts, which this person cannot see.
+  await page.getByRole("link", { name: "Contact", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Téléphones, Table liée" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Types de téléphone/ })).toHaveCount(0);
+});
+
+test("from several values to a single one, and back", async ({ page, company }) => {
+  const admin = await company.admin();
+  await addProperty(admin, {
+    key: "marques",
+    labels: { fr: "Marques" },
+    type: "text",
+    multiple: true,
+  });
+  const { id } = await admin.account("Brasserie", { extended: { marques: ["Quai", "Port"] } });
+  await admin.account("Forges", { extended: { marques: ["Forge"] } });
+  await admin.open(page, "objets");
+  const diagram = page.getByRole("region", { name: "Diagramme de l'objet Compte" });
+  const several = page.getByLabel("Plusieurs");
+  const save = page.getByRole("button", { name: "Enregistrer", exact: true });
+  await diagram.getByRole("button", { name: "Marques" }).click();
+  await several.selectOption("Non");
+  await save.click();
+  const refusal = page.getByText("1 fiche a plusieurs valeurs : corrigez-les d'abord.");
+  await expect(refusal).toBeVisible();
+  await expect(several).toHaveAttribute("aria-invalid", "true");
+  await expect(several).toHaveValue("false");
+
+  await admin.api("PUT", `/accounts/${id}`, {
+    version: 1,
+    account: { name: "Brasserie", status: "prospect", extended: { marques: ["Quai"] } },
+  });
+  await save.click();
+  await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
+  await expect(refusal).toHaveCount(0);
+  await expect(page.getByText("2 comptes", { exact: true })).toBeVisible();
+  const { extended } = await admin.api<{ extended: unknown }>("GET", `/accounts/${id}`);
+  expect(extended).toEqual({ marques: "Quai" });
+
+  await several.selectOption("Oui");
+  await save.click();
+  await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
+  await page.goto(`/${company.slug}/comptes/${id}`);
+  await expect(page.locator("dt", { hasText: "Marques" })).toBeVisible();
+  await expect(page.locator("dd", { hasText: "Quai" })).toBeVisible();
 });

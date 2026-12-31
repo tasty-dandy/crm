@@ -1,15 +1,25 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
+use crm_kernel::culture::{self, Labels};
 use crm_kernel::text::required;
-use crm_kernel::{Error, Result, TenantTx, events, history};
+use crm_kernel::uses::{self, Setting};
+use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
+use futures_util::TryStreamExt;
 use serde::Deserialize;
+use serde_json::Value;
+use sqlx::AssertSqlSafe;
+use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::Definition;
 use crate::model::{
-    Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput, validated_options,
+    Field, FieldInput, FieldType, FieldUpdate, ListInput, Schema, SchemaInput, check_choice,
+    check_multiple,
 };
+use crate::rules::{self, Budget, Rule, When};
+use crate::structure::{self, Place, Properties};
+use crate::{Definition, Reason, Table, links, lists, modules, norms, objects, reach, reference};
 
 /// The schema extending a type of record, if the tenant defined one.
 pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Definition>> {
@@ -28,39 +38,41 @@ async fn id_for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Uuid>> 
     )
 }
 
-/// Returns the schema extending a type of record, creating it if needed.
-pub async fn ensure(tx: &mut TenantTx, target: &str, name: &str) -> Result<Schema> {
+/// Returns the schema extending a table, creating it if needed.
+pub async fn ensure(tx: &mut TenantTx, table: &Table) -> Result<Schema> {
+    let language = culture::reference(tx).await?.language();
     let created: Option<Schema> = sqlx::query_as(
         "INSERT INTO schemas.schemas (id, target, name) VALUES ($1, $2, $3)
-         ON CONFLICT (tenant_id, target) DO NOTHING RETURNING *",
+         ON CONFLICT (target) DO NOTHING
+         RETURNING id, target, name, created_at, archived_at",
     )
     .bind(Uuid::now_v7())
-    .bind(target)
-    .bind(name)
+    .bind(table.target)
+    .bind(table.names.get(language))
     .fetch_optional(tx.conn())
     .await?;
     if let Some(schema) = created {
-        events::record(tx, "schema.created", schema.id).await?;
+        events::record(tx, objects::SCHEMA_CREATED, schema.id).await?;
         return Ok(schema);
     }
     Ok(
         sqlx::query_as("SELECT * FROM schemas.schemas WHERE target = $1")
-            .bind(target)
+            .bind(table.target)
             .fetch_one(tx.conn())
             .await?,
     )
 }
 
-/// Keys of the properties that were active at the given time, by field id.
-pub async fn active_keys_at(
+/// Keys of the properties that were active at the given time, by column.
+pub async fn active_columns_at(
     tx: &mut TenantTx,
     target: &str,
     at: DateTime<Utc>,
-) -> Result<HashMap<Uuid, String>> {
+) -> Result<HashMap<String, String>> {
     #[derive(Deserialize)]
     struct PastField {
-        id: Uuid,
         key: String,
+        column_name: Option<String>,
         archived_at: Option<DateTime<Utc>>,
     }
     let Some(schema_id) = id_for_target(tx, target).await? else {
@@ -71,7 +83,7 @@ pub async fn active_keys_at(
     Ok(fields
         .into_iter()
         .filter(|field| field.archived_at.is_none())
-        .map(|field| (field.id, field.key))
+        .filter_map(|field| Some((field.column_name?, field.key)))
         .collect())
 }
 
@@ -93,7 +105,29 @@ async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Definition>> {
     .bind(id)
     .fetch_all(tx.conn())
     .await?;
-    Ok(Some(Definition::new(schema, fields)))
+    let mut definition = Definition::new(schema, fields);
+    let lists = definition.lists();
+    if !lists.is_empty() {
+        // A value is withdrawn with the one it is a part of.
+        let values: Vec<(String, String, bool)> = sqlx::query_as(
+            "WITH RECURSIVE tree AS (
+                 SELECT id, list, key, archived_at IS NOT NULL AS archived
+                 FROM schemas.list_values WHERE list = ANY ($1) AND parent_id IS NULL
+                 UNION ALL
+                 SELECT v.id, v.list, v.key, t.archived OR v.archived_at IS NOT NULL
+                 FROM schemas.list_values v JOIN tree t ON v.parent_id = t.id
+             ) SELECT list, key, archived FROM tree",
+        )
+        .bind(lists)
+        .fetch_all(tx.conn())
+        .await?;
+        definition.set_values(values);
+    }
+    let norms = definition.norms();
+    if !norms.is_empty() {
+        definition.set_norms(norms::find(tx, &norms).await?);
+    }
+    Ok(Some(definition))
 }
 
 async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Schema>> {
@@ -128,6 +162,23 @@ pub async fn all_fields(tx: &mut TenantTx) -> Result<Vec<Field>> {
     )
 }
 
+/// The properties of each type of record, by target, archived ones included.
+/// Those of the groups are not told.
+pub async fn fields_by_target(tx: &mut TenantTx) -> Result<HashMap<String, Vec<Field>>> {
+    let targets: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, target FROM schemas.schemas WHERE target IS NOT NULL")
+            .fetch_all(tx.conn())
+            .await?;
+    let targets: HashMap<_, _> = targets.into_iter().collect();
+    let mut fields: HashMap<String, Vec<Field>> = HashMap::new();
+    for field in all_fields(tx).await? {
+        if let Some(target) = targets.get(&field.schema_id) {
+            fields.entry(target.clone()).or_default().push(field);
+        }
+    }
+    Ok(fields)
+}
+
 /// Puts the active fields in the given order. Archived ones keep their place.
 pub async fn reorder_fields(
     tx: &mut TenantTx,
@@ -145,9 +196,7 @@ pub async fn reorder_fields(
     expected.sort();
     given.sort();
     if given != expected {
-        return Err(Error::Conflict(
-            "les propriétés ont changé entre-temps, rechargez la page".to_owned(),
-        ));
+        return Err(Error::conflict(Common::ListChanged));
     }
     let moved = sqlx::query(
         "UPDATE schemas.fields f SET position = o.position::int - 1
@@ -160,7 +209,7 @@ pub async fn reorder_fields(
     .await?
     .rows_affected();
     if moved > 0 {
-        events::record(tx, "schema.fields_reordered", schema_id).await?;
+        events::record(tx, objects::FIELDS_REORDERED, schema_id).await?;
     }
     fields(tx, schema_id).await
 }
@@ -182,7 +231,7 @@ pub async fn create(tx: &mut TenantTx, input: SchemaInput) -> Result<Schema> {
             .bind(required("name", input.name)?)
             .fetch_one(tx.conn())
             .await?;
-    events::record(tx, "schema.created", schema.id).await?;
+    events::record(tx, objects::SCHEMA_CREATED, schema.id).await?;
     Ok(schema)
 }
 
@@ -194,16 +243,27 @@ pub async fn rename(tx: &mut TenantTx, id: Uuid, input: SchemaInput) -> Result<S
             .fetch_optional(tx.conn())
             .await?
             .ok_or(Error::NotFound)?;
-    events::record(tx, "schema.updated", id).await?;
+    events::record(tx, objects::SCHEMA_UPDATED, id).await?;
     Ok(schema)
+}
+
+/// Gives the schema of a table its name, if there is one with another.
+pub async fn name_again(tx: &mut TenantTx, target: &str, name: &str) -> Result<()> {
+    let Some(id) = id_for_target(tx, target).await? else {
+        return Ok(());
+    };
+    if get(tx, id).await?.name == name {
+        return Ok(());
+    }
+    let name = name.to_owned();
+    rename(tx, id, SchemaInput { name }).await?;
+    Ok(())
 }
 
 /// Archives or restores a schema. Does nothing if already in that state.
 pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<Schema> {
     if archived && get(tx, id).await?.target.is_some() {
-        return Err(Error::Conflict(
-            "ce schéma est celui d'une table : archivez plutôt ses propriétés".to_owned(),
-        ));
+        return Err(Error::conflict(Reason::TableSchema));
     }
     let changed: Option<Schema> = sqlx::query_as(
         "UPDATE schemas.schemas SET archived_at = CASE WHEN $2 THEN now() END
@@ -217,98 +277,665 @@ pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result
         return get(tx, id).await;
     };
     let kind = if archived {
-        "schema.archived"
+        objects::SCHEMA_ARCHIVED
     } else {
-        "schema.restored"
+        objects::SCHEMA_RESTORED
     };
     events::record(tx, kind, id).await?;
     Ok(schema)
 }
 
-pub async fn add_field(tx: &mut TenantTx, schema_id: Uuid, input: FieldInput) -> Result<Field> {
-    let input = input.validated()?;
-    get(tx, schema_id).await?;
+pub async fn add_field(
+    tx: &mut TenantTx,
+    tables: &[&Table],
+    schema_id: Uuid,
+    input: FieldInput,
+) -> Result<Field> {
+    let language = culture::reference(tx).await?.language();
+    let mut input = input.validated(language)?;
+    let before = start_change(tx).await?;
+    let table = lock(tx, tables, schema_id).await?;
+    check_labels(tx, table, schema_id, &input.labels, None).await?;
     if let Some(nested_id) = input.nested_schema_id {
         check_nesting(tx, schema_id, nested_id).await?;
+    } else if input.field_type == FieldType::Object {
+        let name = input.labels.get(language).unwrap_or(&input.key).to_owned();
+        input.nested_schema_id = Some(create(tx, SchemaInput { name }).await?.id);
     }
+    input.list = choose_list(tx, &before, schema_id, input.list, input.new_list).await?;
+    if let Some(target) = &input.target {
+        links::check_field(tables, table, target)?;
+    }
+    norms::check(tx, input.norm.as_deref()).await?;
+    let column_name = match table {
+        Some(_) => Some(new_column(tx, &input.key).await?),
+        None => None,
+    };
     let field: Field = sqlx::query_as(
         "INSERT INTO schemas.fields
-             (id, schema_id, key, label, type, multiple, required, options, nested_schema_id, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10,
+             (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
+              column_name, norm, minimum, maximum, target, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
-         ON CONFLICT (tenant_id, schema_id, key) DO NOTHING RETURNING *",
+         ON CONFLICT (schema_id, key) DO NOTHING RETURNING *",
     )
     .bind(Uuid::now_v7())
     .bind(schema_id)
     .bind(&input.key)
-    .bind(input.label)
+    .bind(Json(input.labels))
     .bind(input.field_type)
     .bind(input.multiple)
     .bind(input.required)
-    .bind(input.options)
+    .bind(input.list)
     .bind(input.nested_schema_id)
     .bind(input.position)
+    .bind(&column_name)
+    .bind(&input.norm)
+    .bind(&input.minimum)
+    .bind(&input.maximum)
+    .bind(&input.target)
     .fetch_optional(tx.conn())
     .await?
-    .ok_or_else(|| {
-        Error::Conflict(format!(
-            "la propriété « {} » existe déjà, peut-être archivée",
-            input.key
-        ))
-    })?;
-    events::record(tx, "schema.field_added", schema_id).await?;
+    .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
+    restructure(tx, tables, &before).await?;
+    modules::check_reach(tx).await?;
+    events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
+}
+
+/// The key of the list that a field is to have, made now if it is a new one.
+async fn choose_list(
+    tx: &mut TenantTx,
+    before: &Properties,
+    schema_id: Uuid,
+    list: Option<String>,
+    new_list: Option<ListInput>,
+) -> Result<Option<String>> {
+    if let Some(new_list) = new_list {
+        // In the module that has the field, if there is only one.
+        let modules = reach::modules(before).remove(&schema_id);
+        let module = match Vec::from_iter(modules.into_iter().flatten())[..] {
+            [module] if module != reach::BASE => Some(module),
+            _ => None,
+        };
+        return Ok(Some(lists::create(tx, new_list, module).await?));
+    }
+    if let Some(list) = &list {
+        check_list(tx, list).await?;
+    }
+    Ok(list)
+}
+
+/// A name for the column or the table of a property, that no other ever had:
+/// the history still holds the values of those deleted. The prefix keeps it
+/// apart from the columns of the modules, present and to come.
+async fn new_column(tx: &mut TenantTx, key: &str) -> Result<String> {
+    Ok(sqlx::query_scalar(
+        // At most 63 bytes, all of them ASCII.
+        "SELECT candidate FROM (
+             SELECT i, 'x_' || left($1, 54) || CASE WHEN i > 1 THEN '_' || i ELSE '' END
+                 AS candidate
+             FROM generate_series(1, 100000) i
+         ) candidates
+         WHERE NOT EXISTS (SELECT FROM schemas.fields_history
+                           WHERE data ->> 'column_name' = candidate)
+         ORDER BY i LIMIT 1",
+    )
+    .bind(key)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
+/// Every property as it is, once the other changes of their structure are over:
+/// each one looks at all the properties. Two additions could also form a loop
+/// together.
+async fn start_change(tx: &mut TenantTx) -> Result<Properties> {
+    lock_structure(tx).await?;
+    properties(tx).await
+}
+
+/// Until the end of the transaction, nobody else changes the properties, nor
+/// makes, renames or deletes a list.
+pub async fn lock_structure(tx: &mut TenantTx) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('schemas.structure', 0))")
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+pub async fn properties(tx: &mut TenantTx) -> Result<Properties> {
+    Ok(Properties {
+        schemas: sqlx::query_as("SELECT * FROM schemas.schemas")
+            .fetch_all(tx.conn())
+            .await?,
+        fields: all_fields(tx).await?,
+    })
+}
+
+/// Has the tables follow the properties, that were so before, once nobody is
+/// using the records. Everybody else waits behind, so it gives up quickly.
+async fn restructure(tx: &mut TenantTx, tables: &[&Table], before: &Properties) -> Result<()> {
+    let after = properties(tx).await?;
+    let changes = structure::changes(tables, before, &after);
+    if changes.is_empty() {
+        return Ok(());
+    }
+    run(tx, &changes).await
+}
+
+/// Changes the tables themselves.
+pub async fn run(tx: &mut TenantTx, changes: &[String]) -> Result<()> {
+    wait_shortly(tx).await?;
+    // The records cannot be changed while the settings are. Here, their values
+    // only go from one place to another.
+    let moving = async |tx: &mut TenantTx, what: &str| {
+        sqlx::query("SELECT set_config('app.settings_version', $1, true)")
+            .bind(what)
+            .execute(tx.conn())
+            .await
+    };
+    moving(tx, "properties").await?;
+    // Names only come from the code, or are in [a-z0-9_].
+    sqlx::raw_sql(AssertSqlSafe(changes.join("\n")))
+        .execute(tx.conn())
+        .await
+        .map_err(|error| match code(&error).as_deref() {
+            Some("54011") => Error::conflict(Reason::TooManyProperties),
+            _ => busy(error),
+        })?;
+    moving(tx, "").await?;
+    Ok(())
+}
+
+/// From now on, nobody can store anything in the records of this table.
+async fn lock_records(tx: &mut TenantTx, table: &Table) -> Result<()> {
+    wait_shortly(tx).await?;
+    sqlx::query(AssertSqlSafe(format!(
+        "LOCK TABLE {} IN ACCESS EXCLUSIVE MODE",
+        table.name
+    )))
+    .execute(tx.conn())
+    .await
+    .map_err(busy)?;
+    Ok(())
+}
+
+async fn wait_shortly(tx: &mut TenantTx) -> Result<()> {
+    sqlx::query("SET LOCAL lock_timeout = '3s'")
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+fn code(error: &sqlx::Error) -> Option<String> {
+    Some(error.as_database_error()?.code()?.into_owned())
+}
+
+pub fn busy(error: sqlx::Error) -> Error {
+    match code(&error).as_deref() {
+        Some("55P03") => Error::conflict(Reason::TableBusy),
+        _ => error.into(),
+    }
+}
+
+/// Makes the other changes of a schema wait. Returns the table it extends.
+async fn lock<'a>(
+    tx: &mut TenantTx,
+    tables: &[&'a Table],
+    schema_id: Uuid,
+) -> Result<Option<&'a Table>> {
+    let target: Option<String> =
+        sqlx::query_scalar("SELECT target FROM schemas.schemas WHERE id = $1 FOR UPDATE")
+            .bind(schema_id)
+            .fetch_optional(tx.conn())
+            .await?
+            .ok_or(Error::NotFound)?;
+    let mut tables = tables.iter().copied();
+    Ok(tables.find(|table| Some(table.target) == target.as_deref()))
+}
+
+/// Refuses a name already borne, in the same language, by the table itself or by another property,
+/// even archived.
+async fn check_labels(
+    tx: &mut TenantTx,
+    table: Option<&Table>,
+    schema_id: Uuid,
+    labels: &Labels,
+    except: Option<Uuid>,
+) -> Result<()> {
+    let columns: Vec<_> = table
+        .into_iter()
+        .flat_map(|table| table.columns.iter().chain(&table.owner))
+        .collect();
+    let taken: Option<(String, String)> = sqlx::query_as(
+        "SELECT language, theirs.value
+         FROM jsonb_array_elements($1) c, jsonb_each_text(c -> 'names') theirs (language, value)
+         JOIN jsonb_each_text($2) ours (language, value) USING (language)
+         WHERE schemas.plain_label(theirs.value) = schemas.plain_label(ours.value) LIMIT 1",
+    )
+    .bind(Json(columns))
+    .bind(Json(labels))
+    .fetch_optional(tx.conn())
+    .await?;
+    if let (Some((language, name)), Some(table)) = (taken, table) {
+        let table = table.target;
+        return Err(
+            Error::conflict(Reason::ColumnExists { name, table }).on(format!("labels.{language}"))
+        );
+    }
+    let taken: Option<(String, String, bool)> = sqlx::query_as(
+        "SELECT language, theirs.value, archived_at IS NOT NULL
+         FROM schemas.fields, jsonb_each_text(labels) theirs (language, value)
+         JOIN jsonb_each_text($3) ours (language, value) USING (language)
+         WHERE schema_id = $1 AND id IS DISTINCT FROM $2
+             AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
+         ORDER BY archived_at NULLS FIRST LIMIT 1",
+    )
+    .bind(schema_id)
+    .bind(except)
+    .bind(Json(labels))
+    .fetch_optional(tx.conn())
+    .await?;
+    match taken {
+        None => Ok(()),
+        Some((language, name, archived)) => {
+            let reason = Reason::PropertyExists { name, archived };
+            Err(Error::conflict(reason).on(format!("labels.{language}")))
+        }
+    }
 }
 
 /// A schema cannot contain itself, even through others.
 async fn check_nesting(tx: &mut TenantTx, schema_id: Uuid, nested_id: Uuid) -> Result<()> {
-    // Two simultaneous additions could form a loop together: one at a time.
-    let tenant_id = tx.tenant_id();
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('schemas.nesting:' || $1, 0))")
-        .bind(tenant_id.to_string())
-        .execute(tx.conn())
-        .await?;
     let nested = load(tx, nested_id)
         .await?
         .filter(|nested| nested.schema.archived_at.is_none())
-        .ok_or_else(|| Error::invalid("nested_schema_id : schéma introuvable ou archivé"))?;
+        .ok_or_else(|| Error::invalid(Reason::UnknownSchema).on("nested_schema_id"))?;
     if nested_id == schema_id || nested.contains(schema_id) {
-        return Err(Error::invalid(
-            "nested_schema_id : un schéma ne peut pas se contenir lui-même",
-        ));
+        return Err(Error::invalid(Reason::SchemaInItself).on("nested_schema_id"));
     }
     Ok(())
 }
 
-pub async fn update_field(
+async fn check_list(tx: &mut TenantTx, key: &str) -> Result<()> {
+    let known: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM schemas.lists WHERE key = $1)")
+            .bind(key)
+            .fetch_one(tx.conn())
+            .await?;
+    if !known {
+        return Err(Error::invalid(Reason::ListMismatch).on("list"));
+    }
+    Ok(())
+}
+
+/// Fields with a value in at least one record, among all of them or only one.
+pub async fn used_fields(
     tx: &mut TenantTx,
+    tables: &[&Table],
+    only: Option<Uuid>,
+) -> Result<Vec<Uuid>> {
+    let properties = properties(tx).await?;
+    let ids = properties.fields.iter().map(|field| field.id);
+    let mut checks = Vec::new();
+    for id in ids.filter(|id| only.is_none_or(|only| only == *id)) {
+        for place in tables.iter().flat_map(|table| properties.places(table, id)) {
+            let (table, filled) = (place.table(), place.filled("t"));
+            checks.push(format!(
+                "SELECT '{id}'::uuid WHERE EXISTS (SELECT FROM {table} t WHERE {filled})"
+            ));
+        }
+    }
+    if checks.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Names only come from the code, or are in [a-z0-9_].
+    Ok(sqlx::query_scalar(AssertSqlSafe(checks.join(" UNION ")))
+        .fetch_all(tx.conn())
+        .await?)
+}
+
+/// Number of records with a value for each field of a table.
+pub async fn counts(tx: &mut TenantTx, table: &Table) -> Result<HashMap<Uuid, i64>> {
+    let properties = properties(tx).await?;
+    let Some(schema) = id_for_target(tx, table.target).await? else {
+        return Ok(HashMap::new());
+    };
+    let fields = properties.fields.iter();
+    let places: Vec<(Uuid, Place)> = fields
+        .filter(|field| field.schema_id == schema)
+        .flat_map(|field| {
+            let places = properties.places(table, field.id).into_iter();
+            places.map(|place| (field.id, place))
+        })
+        .collect();
+    if places.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let counted: Vec<_> = places
+        .iter()
+        .map(|(_, place)| {
+            let filled = place.filled("t");
+            if place.is_column() {
+                format!("count(*) FILTER (WHERE {filled})")
+            } else {
+                format!("(SELECT count(DISTINCT parent_id) FROM {})", place.table())
+            }
+        })
+        .collect();
+    // Names only come from the code, or are in [a-z0-9_]. HAVING gives a single
+    // row even if none of these is about the columns.
+    let numbers: Vec<i64> = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT ARRAY[{}] FROM {} t HAVING true",
+        counted.join(", "),
+        table.name
+    )))
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(places.into_iter().map(|(id, _)| id).zip(numbers).collect())
+}
+
+/// Given to the norms to look at the values of all the records.
+const MAX_TIME: Duration = Duration::from_secs(2);
+/// Beyond, the other requests have their turn.
+const TURN: Duration = Duration::from_millis(10);
+
+/// The objects with a value that does not respect what this field asks, in one
+/// of these tables: they had it before. None if the field asks nothing, or is
+/// elsewhere. Also tells if there may be others, for want of time.
+pub async fn off_rule(
+    tx: &mut TenantTx,
+    tables: &[&Table],
+    field: Uuid,
+    archived: bool,
+) -> Result<(HashSet<Uuid>, bool)> {
+    let mut found = HashSet::new();
+    for table in tables {
+        table.hold(tx).await?;
+    }
+    let properties = properties(tx).await?;
+    let mut fields = properties.fields.iter();
+    let Some(field) = fields.find(|other| other.id == field) else {
+        return Ok((found, false));
+    };
+    let norms = match &field.norm {
+        Some(norm) => norms::find(tx, std::slice::from_ref(norm)).await?,
+        None => Vec::new(),
+    };
+    let Some(rule) = Rule::of(field, norms.first()) else {
+        return Ok((found, false));
+    };
+    let mut budget = Budget::new(MAX_TIME);
+    let mut turn = Instant::now();
+    for table in tables {
+        let Some(query) = properties.values(table, field.id) else {
+            continue;
+        };
+        // Names only come from the code, or are in [a-z0-9_].
+        let mut values = sqlx::query_as::<_, (Uuid, Value)>(AssertSqlSafe(query))
+            .bind(archived)
+            .fetch(tx.conn());
+        while let Some((id, value)) = values.try_next().await? {
+            if found.contains(&id) {
+                continue;
+            }
+            if budget.is_spent() {
+                return Ok((found, true));
+            }
+            if rule.check(&value, When::Before, &mut budget).is_err() {
+                found.insert(id);
+            }
+            if turn.elapsed() > TURN {
+                tokio::task::yield_now().await;
+                turn = Instant::now();
+            }
+        }
+    }
+    Ok((found, false))
+}
+
+/// Deletes a field that no record uses, with the structure made for it.
+pub async fn delete_field(
+    tx: &mut TenantTx,
+    tables: &[&Table],
     schema_id: Uuid,
     id: Uuid,
-    input: FieldUpdate,
-) -> Result<Field> {
-    let label = required("label", input.label)?;
-    let field_type: FieldType =
-        sqlx::query_scalar("SELECT type FROM schemas.fields WHERE id = $1 AND schema_id = $2")
+) -> Result<()> {
+    let before = start_change(tx).await?;
+    let target = lock(tx, tables, schema_id).await?.map(|table| table.target);
+    for table in tables {
+        if !before.places(table, id).is_empty() {
+            lock_records(tx, table).await?;
+        }
+    }
+    let field: Field =
+        sqlx::query_as("SELECT * FROM schemas.fields WHERE id = $1 AND schema_id = $2 FOR UPDATE")
             .bind(id)
             .bind(schema_id)
             .fetch_optional(tx.conn())
             .await?
             .ok_or(Error::NotFound)?;
-    let options = validated_options(field_type, input.options)?;
+    if let Some(target) = target {
+        let property = Setting {
+            kind: "schema.field",
+            within: target,
+            key: &field.key,
+        };
+        uses::check_none(tx, property).await?;
+    }
+    let referred = reference::uses_of_field(tx, id).await?.any > 0;
+    if referred || !used_fields(tx, tables, Some(id)).await?.is_empty() {
+        return Err(Error::conflict(Reason::PropertyUsed));
+    }
+    sqlx::query("DELETE FROM schemas.fields WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    restructure(tx, tables, &before).await?;
+    events::record(tx, objects::FIELD_DELETED, schema_id).await?;
+    let mut left: Vec<Uuid> = field.nested_schema_id.into_iter().collect();
+    while let Some(nested) = left.pop() {
+        let shared: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM schemas.fields WHERE nested_schema_id = $1)",
+        )
+        .bind(nested)
+        .fetch_one(tx.conn())
+        .await?;
+        if shared {
+            continue;
+        }
+        let inner: Vec<Option<Uuid>> = sqlx::query_scalar(
+            "DELETE FROM schemas.fields WHERE schema_id = $1 RETURNING nested_schema_id",
+        )
+        .bind(nested)
+        .fetch_all(tx.conn())
+        .await?;
+        left.extend(inner.into_iter().flatten());
+        sqlx::query("DELETE FROM schemas.schemas WHERE id = $1")
+            .bind(nested)
+            .execute(tx.conn())
+            .await?;
+        events::record(tx, objects::SCHEMA_DELETED, nested).await?;
+    }
+    Ok(())
+}
+
+/// Another type for a field, or another list or object.
+struct Kind {
+    field_type: FieldType,
+    list: Option<String>,
+    target: Option<String>,
+}
+
+impl Kind {
+    /// `None` if the field stays as it is.
+    fn asked(input: &FieldUpdate, before: &Field) -> Result<Option<Self>> {
+        let given = [&input.list, &input.target].iter().any(|one| one.is_some());
+        if input.field_type.is_none() && !given && input.new_list.is_none() {
+            return Ok(None);
+        }
+        let field_type = input.field_type.unwrap_or(before.field_type);
+        let lists = [input.list.is_some(), input.new_list.is_some()];
+        check_choice(field_type, lists, input.target.is_some())?;
+        let same = (field_type, &input.list, &input.target)
+            == (before.field_type, &before.list, &before.target);
+        if same {
+            return Ok(None);
+        }
+        if [field_type, before.field_type].contains(&FieldType::Object) {
+            return Err(Error::invalid(Reason::GroupStays).on("type"));
+        }
+        Ok(Some(Self {
+            field_type,
+            list: input.list.clone(),
+            target: input.target.clone(),
+        }))
+    }
+}
+
+/// What a field becomes with another type. Refused while anything has a value for
+/// it, or relies on it: a guard compares texts, and not dates.
+async fn change_kind(
+    tx: &mut TenantTx,
+    tables: &[&Table],
+    properties: &Properties,
+    before: &Field,
+    kind: Kind,
+    new_list: Option<ListInput>,
+) -> Result<Field> {
+    let table = lock(tx, tables, before.schema_id).await?;
+    for table in tables {
+        if !properties.places(table, before.id).is_empty() {
+            lock_records(tx, table).await?;
+        }
+    }
+    if let Some(table) = table {
+        let property = Setting {
+            kind: "schema.field",
+            within: table.target,
+            key: &before.key,
+        };
+        uses::check_none(tx, property).await?;
+    }
+    let referred = reference::uses_of_field(tx, before.id).await?.any > 0;
+    if referred || !used_fields(tx, tables, Some(before.id)).await?.is_empty() {
+        return Err(Error::conflict(Reason::TypeInUse).on("type"));
+    }
+    if let Some(target) = &kind.target {
+        links::check_field(tables, table, target)?;
+    }
+    let list = choose_list(tx, properties, before.schema_id, kind.list, new_list).await?;
+    let column_name = match table {
+        Some(_) => Some(new_column(tx, &before.key).await?),
+        None => None,
+    };
+    Ok(Field {
+        field_type: kind.field_type,
+        list,
+        target: kind.target,
+        column_name,
+        ..before.clone()
+    })
+}
+
+pub async fn update_field(
+    tx: &mut TenantTx,
+    tables: &[&Table],
+    schema_id: Uuid,
+    id: Uuid,
+    input: FieldUpdate,
+) -> Result<Field> {
+    let language = culture::reference(tx).await?.language();
+    let properties = start_change(tx).await?;
+    let mut fields = properties.fields.iter();
+    let before = fields
+        .find(|field| field.id == id && field.schema_id == schema_id)
+        .ok_or(Error::NotFound)?;
+    let kind = Kind::asked(&input, before)?;
+    let labels = input.labels.validated("labels", language)?;
+    let field_type = kind
+        .as_ref()
+        .map_or(before.field_type, |kind| kind.field_type);
+    check_multiple(field_type, input.multiple)?;
+    let (norm, mut minimum, mut maximum) = (input.norm, input.minimum, input.maximum);
+    if norm.is_some() && field_type != FieldType::Text {
+        return Err(Error::invalid(Reason::RuleMismatch).on("norm"));
+    }
+    norms::check(tx, norm.as_deref()).await?;
+    rules::clean_limits(field_type, &mut minimum, &mut maximum)?;
+    // A day to come when it was set may be over: the rest can still be changed.
+    if (&minimum, &maximum) != (&before.minimum, &before.maximum) {
+        rules::check_order(&minimum, &maximum)?;
+    }
+    // One named before the table had the same column can still be changed.
+    let changed = labels.changed_from(&before.labels);
+    if changed != Labels::default() {
+        let table = lock(tx, tables, schema_id).await?;
+        check_labels(tx, table, schema_id, &changed, Some(id)).await?;
+    }
+    let now = match kind {
+        Some(kind) => change_kind(tx, tables, &properties, before, kind, input.new_list).await?,
+        None => before.clone(),
+    };
     let field: Field = sqlx::query_as(
-        "UPDATE schemas.fields SET label = $2, required = $3, options = $4, position = $5
+        "UPDATE schemas.fields
+         SET labels = $2, required = $3, position = $4, multiple = $5,
+             norm = $6, minimum = $7, maximum = $8,
+             type = $9, list = $10, target = $11, column_name = $12
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
-    .bind(label)
+    .bind(Json(labels))
     .bind(input.required)
-    .bind(options)
     .bind(input.position)
+    .bind(input.multiple)
+    .bind(norm)
+    .bind(minimum)
+    .bind(maximum)
+    .bind(now.field_type)
+    .bind(&now.list)
+    .bind(&now.target)
+    .bind(&now.column_name)
     .fetch_one(tx.conn())
     .await?;
-    events::record(tx, "schema.field_updated", schema_id).await?;
+    if !input.multiple {
+        check_single(tx, tables, &properties, id).await?;
+    }
+    restructure(tx, tables, &properties).await?;
+    if !before.keeps_values(&field) {
+        modules::check_reach(tx).await?;
+    }
+    events::record(tx, objects::FIELD_UPDATED, schema_id).await?;
     Ok(field)
+}
+
+/// Refuses a single value for a field that had several, while a record does.
+async fn check_single(
+    tx: &mut TenantTx,
+    tables: &[&Table],
+    before: &Properties,
+    id: Uuid,
+) -> Result<()> {
+    if !before.fields.iter().any(|f| f.id == id && f.multiple) {
+        return Ok(());
+    }
+    let mut count = reference::uses_of_field(tx, id).await?.several;
+    for table in tables {
+        let Some(query) = before.several(table, id) else {
+            continue;
+        };
+        // Until the end, nobody gives another value to a record.
+        lock_records(tx, table).await?;
+        let found: i64 = sqlx::query_scalar(AssertSqlSafe(query))
+            .fetch_one(tx.conn())
+            .await?;
+        count += found;
+    }
+    if count > 0 {
+        return Err(Error::conflict(Common::SeveralValues { count }).on("multiple"));
+    }
+    Ok(())
 }
 
 /// Archives or restores a field. Stored values are kept in both cases.
@@ -330,9 +957,9 @@ pub async fn set_field_archived(
     .await?
     .ok_or(Error::NotFound)?;
     let kind = if archived {
-        "schema.field_archived"
+        objects::FIELD_ARCHIVED
     } else {
-        "schema.field_restored"
+        objects::FIELD_RESTORED
     };
     events::record(tx, kind, schema_id).await?;
     Ok(field)

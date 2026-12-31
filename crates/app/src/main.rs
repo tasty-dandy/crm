@@ -1,8 +1,13 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Context as _;
+use axum::http::HeaderName;
 use clap::{Parser, Subcommand};
 use crm_kernel::auth::{self, Oidc, OidcConfig};
+use crm_kernel::culture::Culture;
+use crm_kernel::{Db, SecretKey};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -12,6 +17,9 @@ struct Cli {
     /// Adresse de la base PostgreSQL
     #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
     database_url: String,
+    /// Clé qui chiffre les secrets enregistrés : 64 caractères hexadécimaux
+    #[arg(long, env = "CRM_SECRET_KEY", hide_env_values = true, global = true)]
+    secret_key: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
@@ -24,19 +32,23 @@ enum Command {
         listen: SocketAddr,
         /// Adresse publique du CRM, par exemple https://crm.exemple.fr.
         /// Active la connexion OpenID Connect, avec CRM_SECRET_KEY
-        #[arg(long, env = "CRM_PUBLIC_URL", requires = "secret_key")]
+        #[arg(long, env = "CRM_PUBLIC_URL")]
         public_url: Option<String>,
-        /// Clé qui chiffre les secrets enregistrés : 64 caractères hexadécimaux
-        #[arg(
-            long,
-            env = "CRM_SECRET_KEY",
-            hide_env_values = true,
-            requires = "public_url"
-        )]
-        secret_key: Option<String>,
         /// Autorise les services de connexion situés sur le réseau interne
         #[arg(long, env = "CRM_OIDC_ALLOW_PRIVATE_NETWORK")]
         oidc_allow_private_network: bool,
+        /// En-tête où le proxy placé devant le CRM écrit l'adresse du visiteur,
+        /// par exemple CF-Connecting-IP. À ne régler que derrière un proxy
+        #[arg(long, env = "CRM_CLIENT_ADDRESS_HEADER")]
+        client_address_header: Option<HeaderName>,
+        /// Dossier des sauvegardes faites avant chaque mise en production de réglages
+        #[arg(long, env = "CRM_BACKUPS", default_value = "backups")]
+        backups: PathBuf,
+        /// Nombre maximum de connexions à un même serveur PostgreSQL. À garder sous
+        /// son max_connections, 100 par défaut
+        #[arg(long, env = "CRM_CONNECTIONS", default_value_t = 50,
+              value_parser = clap::value_parser!(u32).range(20..))]
+        connections: u32,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant {
@@ -44,15 +56,35 @@ enum Command {
         /// Nom court dans l'adresse, par exemple « norelia ». Tiré du nom si absent
         #[arg(long)]
         slug: Option<String>,
+        /// Langue et usages de référence, par exemple fr-FR ou en-GB
+        #[arg(long, default_value = "fr-FR")]
+        culture: Culture,
     },
-    /// Change le nom court d'une entreprise. L'ancienne adresse ne marche plus
+    /// Montre où en est la base de chaque entreprise après une nouvelle version du CRM
+    ListTenants,
+    /// Met à jour la base des entreprises qui ne le sont pas, sans redémarrer le CRM
+    UpgradeTenants {
+        /// Une seule entreprise
+        tenant_id: Option<Uuid>,
+    },
+    /// Change le nom court d'une entreprise. L'ancienne adresse mène à la nouvelle
     SetSlug { tenant_id: Uuid, slug: String },
+    /// Règle le nom de domaine commun aux entreprises, sans vérifier qu'il mène au CRM.
+    /// Vide, il remet les entreprises à /nom-court
+    SetHost { host: String },
     /// Invite le premier administrateur d'une entreprise
     InviteAdmin { tenant_id: Uuid, email: String },
     /// Crée un jeton d'accès pour une entreprise (affiché une seule fois)
     CreateToken { tenant_id: Uuid, label: String },
     /// Désactive un jeton d'accès
     RevokeToken { tenant_id: Uuid, id: Uuid },
+    /// Permet à une personne d'administrer le CRM : serveurs, comptes clients, adresse du site
+    AllowAdministration {
+        email: String,
+        /// Retire ce droit
+        #[arg(long)]
+        revoke: bool,
+    },
     /// Donne un nouveau mot de passe à une personne et ferme ses sessions
     ResetPassword { email: String },
 }
@@ -67,23 +99,37 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cli = Cli::parse();
-    let registry = crm_app::registry()?;
+    let mut registry = crm_app::registry()?;
+    if let Command::Serve {
+        backups,
+        connections,
+        ..
+    } = &cli.command
+    {
+        registry = registry
+            .with_backups(backups.clone())
+            .with_connections(*connections);
+    }
     let pool = PgPool::connect(&cli.database_url)
         .await
         .context("connexion à la base impossible")?;
-    registry.prepare_database(&pool).await?;
+    let secret_key = (cli.secret_key.as_deref().map(SecretKey::new).transpose())
+        .context("CRM_SECRET_KEY invalide")?;
+    let db = registry.open(pool, secret_key.clone()).await?;
 
     match cli.command {
         Command::Serve {
             listen,
             public_url,
-            secret_key,
             oidc_allow_private_network,
+            client_address_header,
+            backups: _,
+            connections: _,
         } => {
-            let oidc = match public_url.zip(secret_key) {
-                Some((public_url, secret_key)) => Oidc::new(OidcConfig {
+            let oidc = match public_url {
+                Some(public_url) => Oidc::new(OidcConfig {
                     public_url,
-                    secret_key,
+                    secret_key: secret_key.context("CRM_PUBLIC_URL demande CRM_SECRET_KEY")?,
                     allow_private_network: oidc_allow_private_network,
                 })
                 .context("configuration OpenID Connect invalide")?,
@@ -91,32 +137,85 @@ async fn main() -> anyhow::Result<()> {
             };
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
-            axum::serve(listener, crm_app::router(&registry, pool, oidc))
+            let events = registry.dispatcher(db.clone()).start();
+            let oidc = Arc::new(oidc);
+            let creations = tokio::spawn(auth::keep_finishing_creations(db.clone()));
+            let updates = tokio::spawn(crm_kernel::keep_finishing_updates(db.clone()));
+            let deletions = tokio::spawn(crm_kernel::keep_finishing_deletions(db.clone()));
+            let branches =
+                tokio::spawn(crm_kernel::keep_sending_branches(db.clone(), oidc.clone()));
+            let host = tokio::spawn(auth::keep_checking_host(db.clone(), oidc.clone()));
+            let measures = tokio::spawn(auth::keep_measuring(db.clone()));
+            let router = crm_app::router(&registry, db, oidc);
+            let router = auth::with_client_address(router, client_address_header);
+            let service = router.into_make_service_with_connect_info::<SocketAddr>();
+            axum::serve(listener, service)
                 .with_graceful_shutdown(shutdown())
                 .await?;
+            // Half-way, the next program takes over.
+            creations.abort();
+            updates.abort();
+            deletions.abort();
+            branches.abort();
+            host.abort();
+            measures.abort();
+            events.stop().await;
         }
-        Command::CreateTenant { name, slug } => {
-            let tenant = auth::create_tenant(&pool, &name, slug.as_deref()).await?;
+        Command::CreateTenant {
+            name,
+            slug,
+            culture,
+        } => {
+            let tenant = auth::create_tenant(&db, &name, slug.as_deref(), culture).await?;
             println!("id       {}\nadresse  /{}", tenant.id, tenant.slug);
         }
-        Command::SetSlug { tenant_id, slug } => auth::set_slug(&pool, tenant_id, &slug).await?,
+        Command::ListTenants => {
+            show_tenants(&db, None).await?;
+        }
+        Command::UpgradeTenants { tenant_id } => {
+            crm_kernel::upgrade_tenants(&db, tenant_id).await?;
+            let late = show_tenants(&db, tenant_id).await?;
+            anyhow::ensure!(late == 0, "entreprises qui ne sont pas à jour : {late}");
+        }
+        Command::SetSlug { tenant_id, slug } => auth::set_slug(&db, tenant_id, &slug).await?,
+        Command::SetHost { host } => auth::set_host(&db, &host).await?,
         Command::CreateToken { tenant_id, label } => {
-            let token = auth::create_token(&pool, tenant_id, &label).await?;
+            let token = auth::create_token(&db, tenant_id, &label).await?;
             println!("id     {}\njeton  {}", token.id, token.secret);
         }
-        Command::RevokeToken { tenant_id, id } => auth::revoke_token(&pool, tenant_id, id).await?,
+        Command::RevokeToken { tenant_id, id } => auth::revoke_token(&db, tenant_id, id).await?,
         Command::InviteAdmin { tenant_id, email } => {
-            let token = auth::invite_administrator(&pool, tenant_id, &email).await?;
+            let token = auth::invite_administrator(&db, tenant_id, &email).await?;
             println!("jeton    {token}\nadresse  /invitation#{token}");
         }
+        Command::AllowAdministration { email, revoke } => {
+            auth::set_crm_administrator(&db, &email, !revoke).await?;
+        }
         Command::ResetPassword { email } => {
-            println!(
-                "mot de passe  {}",
-                auth::reset_password(&pool, &email).await?
-            );
+            println!("mot de passe  {}", auth::reset_password(&db, &email).await?);
         }
     }
     Ok(())
+}
+
+/// Returns how many are not up to date.
+async fn show_tenants(db: &Db, only: Option<Uuid>) -> anyhow::Result<usize> {
+    let mut tenants = crm_kernel::tenant_upgrades(db).await?;
+    tenants.retain(|tenant| only.is_none_or(|only| tenant.id == only));
+    for tenant in &tenants {
+        let version = match tenant.done {
+            Some(done) => format!("version {done} sur {}", tenant.expected),
+            None => "ne répond pas".into(),
+        };
+        println!(
+            "{}  {}\n    {} sur {}, {version}",
+            tenant.id, tenant.name, tenant.database, tenant.server
+        );
+        if let Some(error) = &tenant.error {
+            println!("    échec : {error}");
+        }
+    }
+    Ok(tenants.iter().filter(|t| !t.is_up_to_date()).count())
 }
 
 /// Resolves on Ctrl-C, or on SIGTERM as sent by container platforms.

@@ -1,0 +1,371 @@
+//! The values of the custom properties: see `structure` for where they are.
+
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+use crm_kernel::{Error, Result, TenantTx, history};
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+use sqlx::AssertSqlSafe;
+use sqlx::types::Json;
+use uuid::Uuid;
+
+use crate::structure::{Holder, Storage, type_of};
+use crate::{Definition, Field, Reason, Table, links, store};
+
+// The name of a `Table` only comes from literals in the code. Keys and columns
+// of the fields are made of [a-z0-9_]: see `FieldInput::validated`.
+impl Table {
+    /// The properties of these records, if the tenant defined some. None of
+    /// their columns goes away until the end of the transaction.
+    pub async fn definition(&self, tx: &mut TenantTx) -> Result<Option<Definition>> {
+        self.hold(tx).await?;
+        store::for_target(tx, self.target).await
+    }
+
+    /// None of its columns goes away until the end of the transaction.
+    pub(crate) async fn hold(&self, tx: &mut TenantTx) -> Result<()> {
+        sqlx::query(AssertSqlSafe(format!(
+            "LOCK TABLE {} IN ACCESS SHARE MODE",
+            self.name
+        )))
+        .execute(tx.conn())
+        .await?;
+        Ok(())
+    }
+
+    /// Values of the active properties of a record, by property key.
+    pub async fn read(
+        &self,
+        tx: &mut TenantTx,
+        id: Uuid,
+        definition: Option<&Definition>,
+    ) -> Result<Map<String, Value>> {
+        let mut all = self.read_all(tx, &[id], definition).await?;
+        match (definition, all.remove(&id)) {
+            (_, Some(values)) => Ok(values),
+            (Some(_), None) if named(definition).next().is_some() => Err(Error::NotFound),
+            _ => Ok(Map::new()),
+        }
+    }
+
+    /// The same for several records, by id.
+    pub async fn read_all(
+        &self,
+        tx: &mut TenantTx,
+        ids: &[Uuid],
+        definition: Option<&Definition>,
+    ) -> Result<HashMap<Uuid, Map<String, Value>>> {
+        let columns: Vec<String> = named(definition)
+            .map(|(field, name)| match Storage::of(field) {
+                Storage::Column => format!("t.\"{name}\" AS \"{}\"", field.key),
+                _ => format!("i.data -> '{name}' AS \"{}\"", field.key),
+            })
+            .collect();
+        if columns.is_empty() || ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows: Vec<(Uuid, Json<Map<String, Value>>)> = sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT t.id, (SELECT to_jsonb(r) FROM (SELECT {}) r)
+             FROM {name} t, LATERAL (SELECT {name}_inner(t.id) AS data) i WHERE t.id = ANY ($1)",
+            columns.join(", "),
+            name = self.name
+        )))
+        .bind(ids)
+        .fetch_all(tx.conn())
+        .await?;
+        let filled = |(id, Json(mut values)): (Uuid, Json<Map<String, Value>>)| {
+            values.retain(|_, value| !value.is_null());
+            (id, values)
+        };
+        Ok(rows.into_iter().map(filled).collect())
+    }
+
+    /// The same at a past time, with the properties of that time.
+    pub async fn read_at(
+        &self,
+        tx: &mut TenantTx,
+        id: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<Map<String, Value>> {
+        let keys = store::active_columns_at(tx, self.target, at).await?;
+        let row: Option<Map<String, Value>> = history::row_at(tx, self.name, id, at).await?;
+        Ok(row.map_or_else(Map::new, |row| told_at(&row, &keys)))
+    }
+
+    /// The rows of a linked table that a record had at a past time, sorted by
+    /// id, each with its values.
+    pub async fn rows_at<T: DeserializeOwned>(
+        &self,
+        tx: &mut TenantTx,
+        record: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<Vec<(T, Map<String, Value>)>> {
+        let Some(owner) = &self.owner else {
+            return Err(Error::Internal(format!("{} has no owner", self.name)));
+        };
+        let keys = store::active_columns_at(tx, self.target, at).await?;
+        let rows: Vec<Map<String, Value>> =
+            history::children_at(tx, self.name, owner.key, record, at).await?;
+        rows.into_iter()
+            .map(|row| {
+                let values = told_at(&row, &keys);
+                Ok((serde_json::from_value(row.into())?, values))
+            })
+            .collect()
+    }
+
+    /// Writes the values that differ from the current ones, and only those.
+    /// Values of archived properties are left untouched, so that restoring a
+    /// property brings them back.
+    pub async fn save(
+        &self,
+        tx: &mut TenantTx,
+        id: Uuid,
+        definition: Option<&Definition>,
+        extended: &Map<String, Value>,
+        current: &Map<String, Value>,
+    ) -> Result<()> {
+        let Some(definition) = definition else {
+            return Ok(());
+        };
+        links::check_values(tx, definition, extended, current).await?;
+        self.write(tx, id, definition, extended, current).await
+    }
+
+    /// The same for what comes with a module: whoever takes it back may not see
+    /// what it leads to.
+    pub(crate) async fn write(
+        &self,
+        tx: &mut TenantTx,
+        id: Uuid,
+        definition: &Definition,
+        extended: &Map<String, Value>,
+        current: &Map<String, Value>,
+    ) -> Result<()> {
+        let record = Holder::new(self, definition.schema.id);
+        let mut inner = Writing::default();
+        let mut columns = Vec::new();
+        for (field, name) in named(Some(definition)) {
+            if extended.get(&field.key) == current.get(&field.key) {
+                continue;
+            }
+            match Storage::of(field) {
+                Storage::Column => {
+                    columns.push(format!("\"{name}\" = {}", typed(field, "$2::jsonb")));
+                }
+                _ => {
+                    let parents = "SELECT $1::uuid AS parent_id, $2::jsonb AS item";
+                    inner.add(&record, field, definition, parents);
+                }
+            }
+        }
+        if columns.is_empty() && inner.0.is_empty() {
+            return Ok(());
+        }
+        // All at once: the history has a single change.
+        let parts = if inner.0.is_empty() {
+            String::new()
+        } else {
+            format!("WITH {} ", inner.0.join(", "))
+        };
+        let last = if columns.is_empty() {
+            "SELECT $1::uuid, $2::jsonb".to_owned()
+        } else {
+            format!(
+                "UPDATE {} SET {} WHERE id = $1",
+                self.name,
+                columns.join(", ")
+            )
+        };
+        sqlx::query(AssertSqlSafe(parts + &last))
+            .bind(id)
+            .bind(Json(extended))
+            .execute(tx.conn())
+            .await
+            // Someone has just deleted a value of a list.
+            .map_err(|error| match error.as_database_error() {
+                Some(cause) if cause.is_foreign_key_violation() => {
+                    Error::invalid(Reason::UnknownValue).on("extended")
+                }
+                _ => error.into(),
+            })?;
+        Ok(())
+    }
+}
+
+/// The values of the row of this table with this name, as [`Table::read`] gives
+/// them, in SQL.
+pub(crate) fn current(table: &Table, definition: Option<&Definition>, row: &str) -> String {
+    let columns: Vec<String> = named(definition)
+        .map(|(field, name)| match Storage::of(field) {
+            Storage::Column => format!("{row}.\"{name}\" AS \"{}\"", field.key),
+            _ => format!(
+                "{}_inner({row}.id) -> '{name}' AS \"{}\"",
+                table.name, field.key
+            ),
+        })
+        .collect();
+    if columns.is_empty() {
+        return "'{}'::jsonb".to_owned();
+    }
+    format!(
+        "(SELECT jsonb_strip_nulls(to_jsonb(c)) FROM (SELECT {}) c)",
+        columns.join(", ")
+    )
+}
+
+/// The statement that gives many records their name and all their values at
+/// once: those of the rows of `from`, by the columns `id`, `name` and
+/// `extended`. It has `is_new` for those that were just made. The rows of a linked table only have values: `from` tells
+/// their record.
+pub(crate) fn write_all(table: &Table, definition: Option<&Definition>, from: &str) -> String {
+    let mut inner = Writing::default();
+    let mut columns = match &table.owner {
+        Some(owner) => vec![format!("{0} = d.{0}", owner.key)],
+        None => vec![
+            "name = d.name".to_owned(),
+            "version = r.version + CASE WHEN d.is_new THEN 0 ELSE 1 END".to_owned(),
+            "updated_at = now()".to_owned(),
+        ],
+    };
+    if let Some(definition) = definition {
+        let record = Holder::new(table, definition.schema.id);
+        for (field, name) in named(Some(definition)) {
+            if Storage::of(field) == Storage::Column {
+                columns.push(format!("\"{name}\" = {}", typed(field, "d.extended")));
+            } else {
+                let parents = format!("SELECT id AS parent_id, extended AS item FROM {from}");
+                inner.add(&record, field, definition, &parents);
+            }
+        }
+    }
+    let parts = match inner.0.is_empty() {
+        true => String::new(),
+        false => format!("WITH {}\n", inner.0.join(",\n")),
+    };
+    format!(
+        "{parts}UPDATE {} r SET {}\nFROM {from} d WHERE r.id = d.id;",
+        table.name,
+        columns.join(", ")
+    )
+}
+
+/// The values in a past row, by property key. `keys` are those of the columns.
+fn told_at(row: &Map<String, Value>, keys: &HashMap<String, String>) -> Map<String, Value> {
+    let values = keys
+        .iter()
+        .filter_map(|(column, key)| Some((key.clone(), row.get(column)?.clone())));
+    values.filter(|(_, value)| !value.is_null()).collect()
+}
+
+/// The active properties, with the name of their column or of their table.
+fn named(definition: Option<&Definition>) -> impl Iterator<Item = (&Field, &str)> {
+    definition
+        .into_iter()
+        .flat_map(Definition::active_fields)
+        .filter_map(|field| Some((field, field.column_name.as_deref()?)))
+}
+
+/// Takes the value of a property from the JSON object `from`, NULL without one.
+fn typed(field: &Field, from: &str) -> String {
+    format!("({from} ->> '{}')::{}", field.key, type_of(field))
+}
+
+/// The parts of a query that writes values in inner tables, each one named to
+/// be read by others.
+#[derive(Default)]
+struct Writing(Vec<String>);
+
+impl Writing {
+    /// Makes the rows of a property those that the JSON object `item` asks for.
+    /// `parents` are the rows that have it: a query for `parent_id` and `item`.
+    fn add(&mut self, holder: &Holder, field: &Field, definition: &Definition, parents: &str) {
+        let Some(inner) = holder.table(field) else {
+            return;
+        };
+        let (table, key, n) = (inner.name(), &field.key, self.0.len());
+        let group = Storage::of(field) == Storage::Group;
+        // What there is to be, then what goes and what stays.
+        let items = match (group, field.multiple) {
+            (true, false) => format!(
+                "SELECT parent_id, 1 AS position, item -> '{key}' AS item
+                 FROM parents WHERE item -> '{key}' IS NOT NULL"
+            ),
+            (true, true) => format!(
+                "SELECT parent_id, rank::int AS position, one AS item
+                 FROM parents, jsonb_array_elements(parents.item -> '{key}')
+                     WITH ORDINALITY items (one, rank)"
+            ),
+            (false, _) => format!(
+                "SELECT parent_id, rank::int AS position, one::{} AS value
+                 FROM parents, jsonb_array_elements_text(parents.item -> '{key}')
+                     WITH ORDINALITY items (one, rank)",
+                type_of(field)
+            ),
+        };
+        self.0.push(format!(
+            "wanted{n} AS (WITH parents AS ({parents}) {items})"
+        ));
+        self.0.push(format!(
+            "gone{n} AS (
+                 DELETE FROM {table} t USING ({parents}) p WHERE t.parent_id = p.parent_id
+                     AND NOT EXISTS (SELECT FROM wanted{n} w
+                                     WHERE (w.parent_id, w.position) = (t.parent_id, t.position)))"
+        ));
+        if !group {
+            self.0.push(format!(
+                "kept{n} AS (
+                     INSERT INTO {table} AS t (parent_id, position, value)
+                     SELECT parent_id, position, value FROM wanted{n}
+                     ON CONFLICT (parent_id, position) DO UPDATE SET value = excluded.value
+                         WHERE t.value IS DISTINCT FROM excluded.value)"
+            ));
+            return;
+        }
+        let nested = definition.nested(field);
+        let (columns, others): (Vec<_>, Vec<_>) = nested
+            .iter()
+            .partition(|field| Storage::of(field) == Storage::Column);
+        let mut names = vec!["parent_id".to_owned(), "position".to_owned()];
+        let mut values = names.clone();
+        for field in columns {
+            names.extend(inner.column(field).map(|column| format!("\"{column}\"")));
+            values.push(typed(field, "item"));
+        }
+        let set: Vec<_> = names[1..]
+            .iter()
+            .map(|name| format!("{name} = excluded.{name}"))
+            .collect();
+        self.0.push(format!(
+            "kept{n} AS (
+                 INSERT INTO {table} ({}) SELECT {} FROM wanted{n}
+                 ON CONFLICT (parent_id, position) DO UPDATE SET {}
+                 RETURNING id, parent_id, position)",
+            names.join(", "),
+            values.join(", "),
+            set.join(", ")
+        ));
+        // A row that goes takes what it has with it.
+        let parents = format!(
+            "SELECT k.id AS parent_id, w.item
+             FROM kept{n} k JOIN wanted{n} w USING (parent_id, position)"
+        );
+        for field in others {
+            self.add(&inner, field, definition, &parents);
+        }
+    }
+}
+
+/// Checks the values sent for a record: see [`Definition::validate`].
+pub fn validate(
+    definition: Option<&Definition>,
+    values: &Map<String, Value>,
+    current: &Map<String, Value>,
+) -> Result<Map<String, Value>> {
+    match definition {
+        Some(definition) => definition.validate(values, current),
+        None if values.is_empty() => Ok(Map::new()),
+        None => Err(Error::invalid(Reason::NoCustomProperties).on("extended")),
+    }
+}

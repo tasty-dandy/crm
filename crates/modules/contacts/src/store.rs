@@ -1,0 +1,435 @@
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+use crm_kernel::text::optional;
+use crm_kernel::{
+    Context, Error, Reason as Common, Result, TenantTx, check_in_charge, events, history,
+};
+use serde::Deserialize;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::model::{
+    Contact, ContactAccount, ContactInput, Detail, ExtendedContact, LinkInput, LinkUpdate,
+    NewContact,
+};
+use crate::reach::{EMAILS, PHONES};
+use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, READ, Reason, TABLE, objects};
+
+/// Columns of a [`Contact`]. Never `*`: tenants add columns to the table.
+const COLUMNS: &str = "id, first_name, last_name, assigned_user_id, version, created_at,
+    updated_at, archived_at";
+
+/// Type of the other object given with some events.
+const ACCOUNT: &str = "account";
+
+/// The contacts that the person sees. `$n` are those of `TenantTx::owners_seen`.
+macro_rules! seen {
+    ($n:literal) => {
+        concat!(
+            "($",
+            $n,
+            "::uuid[] IS NULL OR assigned_user_id = ANY ($",
+            $n,
+            "))"
+        )
+    };
+}
+
+/// Not found too if the person does not see it.
+pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Contact> {
+    let owners = tx.owners_seen(READ);
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM contacts.contacts WHERE id = $1 AND {}",
+        seen!(2)
+    )))
+    .bind(id)
+    .bind(owners)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(Error::NotFound)
+}
+
+/// Makes the other changes of a contact wait until the end of the transaction.
+pub async fn lock(tx: &mut TenantTx, id: Uuid) -> Result<()> {
+    let owners = tx.owners_seen(READ);
+    let found = sqlx::query(concat!(
+        "SELECT FROM contacts.contacts WHERE id = $1 AND ",
+        seen!(2),
+        " FOR UPDATE"
+    ))
+    .bind(id)
+    .bind(owners)
+    .fetch_optional(tx.conn())
+    .await?;
+    found.map(|_| ()).ok_or(Error::NotFound)
+}
+
+pub struct Filter {
+    /// Part of the name, of the e-mail, or of a number whatever its spaces.
+    pub search: Option<String>,
+    pub account_id: Option<Uuid>,
+    pub assigned_user_id: Option<Uuid>,
+    /// Only those with a value that does not respect what this property asks.
+    pub off_rule: Option<Uuid>,
+    /// Key of a guard that they meet, for the person who asks.
+    pub guard: Option<String>,
+    pub archived: bool,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+/// One page of contacts sorted by name, and the total number of matches.
+pub async fn list(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    filter: &Filter,
+) -> Result<(Vec<Contact>, i64)> {
+    let only: Option<Vec<Uuid>> = match filter.off_rule {
+        Some(field) => {
+            let mut tables = vec![&TABLE, &EMAIL_TABLE, &PHONE_TABLE, &LINKS];
+            tables.extend(crm_schemas::linked_to(tx, &TABLE).await?);
+            let (found, _) = crm_schemas::off_rule(tx, &tables, field, filter.archived).await?;
+            Some(found.into_iter().collect())
+        }
+        None => None,
+    };
+    // Who works with an account that the person does not see is not told.
+    if let Some(account) = filter.account_id
+        && crm_accounts::find(tx, account).await?.is_none()
+    {
+        return Ok((Vec::new(), 0));
+    }
+    let owners = tx.owners_seen(READ);
+    const MATCHES: &str = concat!(
+        r"FROM contacts.contacts c
+         WHERE ($1::text IS NULL
+                OR strpos(lower(concat_ws(' ', first_name, last_name, first_name)), lower($1)) > 0
+                OR EXISTS (SELECT FROM contacts.emails e
+                           WHERE e.contact_id = c.id AND strpos(e.value, lower($1)) > 0)
+                OR ($1 ~ '^[0-9+(][0-9 .()/-]*[0-9]$'
+                    AND EXISTS (SELECT FROM contacts.phones p WHERE p.contact_id = c.id
+                        AND strpos(regexp_replace(p.value, '[ .()/-]', '', 'g'),
+                                   regexp_replace($1, '[ .()/-]', '', 'g')) > 0)))
+           AND ($2::uuid IS NULL OR EXISTS (
+                SELECT FROM contacts.links l WHERE l.contact_id = c.id AND l.account_id = $2))
+           AND (archived_at IS NOT NULL) = $3
+           AND ($4::uuid IS NULL OR assigned_user_id = $4)
+           AND ($5::uuid[] IS NULL OR id = ANY ($5))
+           AND ",
+        seen!(6)
+    );
+    let guard = match &filter.guard {
+        Some(key) => crm_guards::filter(tx, ctx, key, "contact", None, "c", 7)
+            .await
+            .map_err(|error| error.on("guard"))?,
+        None => crm_guards::Filter::none(7),
+    };
+    let matches = format!("{MATCHES} AND {}", guard.sql);
+    let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {matches}")))
+        .bind(&filter.search)
+        .bind(filter.account_id)
+        .bind(filter.archived)
+        .bind(filter.assigned_user_id)
+        .bind(&only)
+        .bind(&owners)
+        .bind(&guard.input)
+        .fetch_one(tx.conn())
+        .await?;
+    let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} {matches} ORDER BY lower(last_name), lower(first_name), id LIMIT $8 OFFSET $9"
+    )))
+    .bind(&filter.search)
+    .bind(filter.account_id)
+    .bind(filter.archived)
+    .bind(filter.assigned_user_id)
+    .bind(&only)
+    .bind(&owners)
+    .bind(&guard.input)
+    .bind(filter.limit)
+    .bind(filter.offset)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok((items, total))
+}
+
+#[derive(Deserialize, sqlx::FromRow)]
+struct Link {
+    id: Uuid,
+    contact_id: Uuid,
+    account_id: Uuid,
+    job_title: Option<String>,
+}
+
+/// Accounts of some contacts, sorted by name. Only those that the person sees.
+pub async fn accounts(
+    tx: &mut TenantTx,
+    contacts: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<ContactAccount>>> {
+    let definition = LINKS.definition(tx).await?;
+    let links: Vec<Link> = sqlx::query_as(
+        "SELECT id, contact_id, account_id, job_title FROM contacts.links WHERE contact_id = ANY($1)",
+    )
+    .bind(contacts)
+    .fetch_all(tx.conn())
+    .await?;
+    let ids: Vec<Uuid> = links.iter().map(|link| link.id).collect();
+    let mut values = LINKS.read_all(tx, &ids, definition.as_ref()).await?;
+    let links = links.into_iter().map(|link| {
+        let extended = values.remove(&link.id).unwrap_or_default();
+        (link, extended)
+    });
+    named(tx, links.collect()).await
+}
+
+/// `links` come with the values of their custom properties.
+async fn named(
+    tx: &mut TenantTx,
+    links: Vec<(Link, Map<String, Value>)>,
+) -> Result<HashMap<Uuid, Vec<ContactAccount>>> {
+    let ids: Vec<Uuid> = links.iter().map(|(link, _)| link.account_id).collect();
+    let names = crm_accounts::names(tx, &ids).await?;
+    let mut result: HashMap<Uuid, Vec<ContactAccount>> = HashMap::new();
+    for (link, extended) in links {
+        let Some(name) = names.get(&link.account_id) else {
+            continue;
+        };
+        result
+            .entry(link.contact_id)
+            .or_default()
+            .push(ContactAccount {
+                account_id: link.account_id,
+                name: name.clone(),
+                job_title: link.job_title,
+                extended,
+            });
+    }
+    for accounts in result.values_mut() {
+        accounts.sort_by_key(|account| (account.name.to_lowercase(), account.account_id));
+    }
+    Ok(result)
+}
+
+pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContact> {
+    let input = new.contact.validated()?;
+    let id = Uuid::now_v7();
+    check_in_charge(tx, READ, input.assigned_user_id, None).await?;
+    let definition = TABLE.definition(tx).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    let contact: Contact = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO contacts.contacts (id, first_name, last_name, assigned_user_id)
+         VALUES ($1, $2, $3, $4) RETURNING {COLUMNS}"
+    )))
+    .bind(id)
+    .bind(input.first_name)
+    .bind(input.last_name)
+    .bind(input.assigned_user_id)
+    .fetch_one(tx.conn())
+    .await?;
+    TABLE
+        .save(tx, id, definition.as_ref(), &extended, &Map::new())
+        .await?;
+    EMAILS.add_all(tx, id, new.emails).await?;
+    PHONES.add_all(tx, id, new.phones).await?;
+    let related: Vec<_> = new
+        .account
+        .iter()
+        .map(|link| (ACCOUNT, link.account_id))
+        .collect();
+    if let Some(link) = new.account {
+        insert_link(tx, id, link)
+            .await
+            .map_err(|error| error.within("account"))?;
+    }
+    events::record_about(tx, objects::CONTACT_CREATED, id, &related).await?;
+    Ok(ExtendedContact { contact, extended })
+}
+
+/// Replaces all editable fields, provided nobody changed the contact since
+/// the client read `version`. Does nothing if they are already as requested.
+pub async fn update(
+    tx: &mut TenantTx,
+    id: Uuid,
+    version: i32,
+    input: ContactInput,
+) -> Result<ExtendedContact> {
+    let conflict = || Error::conflict(Common::RecordChanged);
+    let input = input.validated()?;
+    let before = get(tx, id).await?;
+    if before.version != version {
+        return Err(conflict());
+    }
+    check_in_charge(tx, READ, input.assigned_user_id, before.assigned_user_id).await?;
+    let definition = TABLE.definition(tx).await?;
+    let current = TABLE.read(tx, id, definition.as_ref()).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
+    if input.matches(&before) && extended == current {
+        return Ok(ExtendedContact {
+            contact: before,
+            extended,
+        });
+    }
+    // The version is checked again: someone else may have saved meanwhile.
+    let contact: Contact = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE contacts.contacts
+         SET first_name = $3, last_name = $4, assigned_user_id = $5,
+             version = version + 1, updated_at = now()
+         WHERE id = $1 AND version = $2 RETURNING {COLUMNS}"
+    )))
+    .bind(id)
+    .bind(version)
+    .bind(input.first_name)
+    .bind(input.last_name)
+    .bind(input.assigned_user_id)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or_else(conflict)?;
+    TABLE
+        .save(tx, id, definition.as_ref(), &extended, &current)
+        .await?;
+    events::record(tx, objects::CONTACT_UPDATED, id).await?;
+    Ok(ExtendedContact { contact, extended })
+}
+
+/// Archives or restores a contact. Does nothing if already in that state.
+pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<Contact> {
+    let owners = tx.owners_seen(READ);
+    let changed: Option<Contact> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE contacts.contacts
+         SET archived_at = CASE WHEN $2 THEN now() END, version = version + 1, updated_at = now()
+         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2 AND {}
+         RETURNING {COLUMNS}",
+        seen!(3)
+    )))
+    .bind(id)
+    .bind(archived)
+    .bind(owners)
+    .fetch_optional(tx.conn())
+    .await?;
+    let Some(contact) = changed else {
+        return get(tx, id).await;
+    };
+    let kind = if archived {
+        objects::CONTACT_ARCHIVED
+    } else {
+        objects::CONTACT_RESTORED
+    };
+    events::record(tx, kind, id).await?;
+    Ok(contact)
+}
+
+pub async fn get_extended(tx: &mut TenantTx, id: Uuid) -> Result<ExtendedContact> {
+    let contact = get(tx, id).await?;
+    let definition = TABLE.definition(tx).await?;
+    let extended = TABLE.read(tx, id, definition.as_ref()).await?;
+    Ok(ExtendedContact { contact, extended })
+}
+
+/// The whole record as it was at a past time, for those who see it now. Accounts
+/// bear their current name.
+pub async fn get_at(tx: &mut TenantTx, id: Uuid, at: DateTime<Utc>) -> Result<Detail> {
+    get(tx, id).await?;
+    let contact = history::row_at(tx, "contacts.contacts", id, at)
+        .await?
+        .ok_or(Error::NotFound)?;
+    let extended = TABLE.read_at(tx, id, at).await?;
+    let links = LINKS.rows_at(tx, id, at).await?;
+    let accounts = named(tx, links).await?.remove(&id).unwrap_or_default();
+    Ok(Detail {
+        contact: ExtendedContact { contact, extended },
+        emails: EMAILS.at(tx, id, at).await?,
+        phones: PHONES.at(tx, id, at).await?,
+        accounts,
+    })
+}
+
+/// Links a contact to one more account.
+pub async fn link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
+    get(tx, id).await?;
+    let account = (ACCOUNT, input.account_id);
+    insert_link(tx, id, input).await?;
+    events::record_about(tx, objects::ACCOUNT_ADDED, id, &[account]).await
+}
+
+async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
+    let job_title = optional("job_title", input.job_title)?;
+    let definition = LINKS.definition(tx).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    if crm_accounts::find(tx, input.account_id).await?.is_none() {
+        return Err(Error::invalid(crm_accounts::Reason::UnknownAccount).on("account_id"));
+    }
+    let link_id = Uuid::now_v7();
+    let added = sqlx::query(
+        "INSERT INTO contacts.links (id, contact_id, account_id, job_title)
+         VALUES ($1, $2, $3, $4) ON CONFLICT (contact_id, account_id) DO NOTHING",
+    )
+    .bind(link_id)
+    .bind(id)
+    .bind(input.account_id)
+    .bind(job_title)
+    .execute(tx.conn())
+    .await?
+    .rows_affected();
+    if added == 0 {
+        return Err(Error::conflict(Reason::AlreadyLinked).on("account_id"));
+    }
+    LINKS
+        .save(tx, link_id, definition.as_ref(), &extended, &Map::new())
+        .await
+}
+
+/// A link is seen by those who see both ends.
+async fn check_link(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()> {
+    get(tx, id).await?;
+    let seen = crm_accounts::find(tx, account_id).await?;
+    seen.map(|_| ()).ok_or(Error::NotFound)
+}
+
+/// Changes the link of someone with an account. Does nothing if already so.
+pub async fn update_link(
+    tx: &mut TenantTx,
+    id: Uuid,
+    account_id: Uuid,
+    input: LinkUpdate,
+) -> Result<()> {
+    let job_title = optional("job_title", input.job_title)?;
+    check_link(tx, id, account_id).await?;
+    let (link_id, before): (Uuid, Option<String>) = sqlx::query_as(
+        "SELECT id, job_title FROM contacts.links WHERE contact_id = $1 AND account_id = $2 FOR UPDATE",
+    )
+    .bind(id)
+    .bind(account_id)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(Error::NotFound)?;
+    let definition = LINKS.definition(tx).await?;
+    let current = LINKS.read(tx, link_id, definition.as_ref()).await?;
+    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
+    if before == job_title && extended == current {
+        return Ok(());
+    }
+    sqlx::query("UPDATE contacts.links SET job_title = $2 WHERE id = $1")
+        .bind(link_id)
+        .bind(job_title)
+        .execute(tx.conn())
+        .await?;
+    LINKS
+        .save(tx, link_id, definition.as_ref(), &extended, &current)
+        .await?;
+    events::record_about(tx, objects::ACCOUNT_UPDATED, id, &[(ACCOUNT, account_id)]).await
+}
+
+pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()> {
+    check_link(tx, id, account_id).await?;
+    let removed =
+        sqlx::query("DELETE FROM contacts.links WHERE contact_id = $1 AND account_id = $2")
+            .bind(id)
+            .bind(account_id)
+            .execute(tx.conn())
+            .await?
+            .rows_affected();
+    if removed == 0 {
+        return Err(Error::NotFound);
+    }
+    events::record_about(tx, objects::ACCOUNT_REMOVED, id, &[(ACCOUNT, account_id)]).await
+}

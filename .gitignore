@@ -28,3 +28,10 @@ node_modules
 /web/dist
 /web/test-results
 /web/playwright-report
+
+# Sauvegardes faites avant chaque mise en production
+/backups
+
+# Compiled by Python
+__pycache__
+*.tsbuildinfo

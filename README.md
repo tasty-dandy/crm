@@ -10,9 +10,18 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 |---|---|
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
-| `crates/modules/accounts` | Les sociétés clientes : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
+| `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
+| `crates/modules/presets` | Les presets : des valeurs de départ pour ce qu'on crée, données par le profil |
+| `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
+| `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
+| `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
+| `crates/modules/services` | Les services extérieurs que chaque entreprise décrit dans ses modules, sans code, et les tables qu'ils remplissent |
+| `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
+| `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
 | `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
+| `web/src/property-grid` | La grille de propriétés, qui ne connaît rien du CRM et en sortira. Voir son `README.md` |
+| `web/src/diagram` | Le diagramme de tables et de liens, qui ne connaît rien du CRM non plus |
 
 ## Démarrer
 
@@ -31,28 +40,63 @@ export DATABASE_URL=postgres://crm:crm@localhost:5432/crm
 ```
 
 ```bash
-cargo run -- create-tenant "Mon entreprise"
-```
-
-```bash
-cargo run -- invite-admin <id-affiché> vous@exemple.fr
-```
-
-```bash
 cargo run -- serve
 ```
 
-La base se met à jour toute seule au démarrage. `invite-admin` affiche une adresse : l'ouvrir sur http://127.0.0.1:3000 pour créer votre compte.
+Les bases se mettent à jour toutes seules. Ouvrir ensuite http://127.0.0.1:3000 : tant que le CRM est vide, il propose de créer votre compte. Le premier visiteur devient l'administrateur général : créer son compte dès la mise en ligne.
+
+L'administrateur général règle les serveurs de bases et donne des ressources aux comptes clients. `allow-administration <e-mail>` donne ce droit à quelqu'un d'autre, `--revoke` le retire. Il ne vient d'aucun rôle, et n'ouvre aucune entreprise.
+
+Une entreprise se crée depuis un compte client, dans la limite de ses ressources : un serveur, un nombre d'entreprises et un espace, ou « sans limite ». Chacun crée le sien en s'inscrivant, l'administrateur général aussi s'il veut ses propres entreprises. Sa base va sur le serveur attribué.
+
+Plusieurs personnes peuvent administrer un compte client, et une personne peut en administrer plusieurs. On invite quelqu'un avec un lien à lui remettre soi-même : il sert une fois, pendant 7 jours, et n'ouvre un accès existant qu'avec son mot de passe. Un administrateur du compte client voit toutes ses entreprises sans y entrer d'office. Il peut s'en donner l'accès : l'évènement `user.let_in` l'écrit dans l'historique de l'entreprise. Retirer un administrateur annule aussi les invitations qu'il a faites, mais lui laisse ses accès aux entreprises. Le dernier ne peut pas être retiré.
+
+L'espace compte pour toutes les entreprises du compte client. À 85 %, ses administrateurs sont prévenus. À 100 %, il ne peut plus créer d'entreprise. À 110 %, plus rien ne peut être ajouté ni modifié dans ses entreprises : le serveur n'y accepte que `GET` et `DELETE`, pour tous les modules (`entry_blocked`). Une route qui ne change rien doit donc être un `GET`. Donner plus d'espace débloque aussitôt. Les bases sont mesurées toutes les deux minutes ; un serveur qui ne répond pas garde sa dernière mesure. Supprimer des fiches ne libère pas forcément d'espace : PostgreSQL garde la place pour la suite.
+
+Les copies, où l'on essaie des réglages, ont leurs propres ressources : les serveurs où elles peuvent aller, un nombre et un espace. Les seuils sont les mêmes, mais une copie trop grosse ne bloque que les copies, jamais les entreprises.
+
+En ligne de commande, sans compte client ni limite : `create-tenant "Mon entreprise"`, puis `invite-admin <id-affiché> vous@exemple.fr`, qui affiche l'adresse où créer le compte.
 
 Pour installer le CRM ailleurs, `cargo build --release` donne un seul fichier, `target/release/crm`, qui contient aussi les écrans.
 
-Chaque entreprise a un nom court dans l'adresse, par exemple `/norelia`. Il est tiré de son nom, ou choisi avec `--slug`. `set-slug <entreprise> <nom-court>` le change ; l'ancienne adresse ne marche alors plus.
+Chaque entreprise a un nom court dans l'adresse, par exemple `/norelia`. Il est tiré de son nom, ou choisi avec `--slug`. Son administrateur le change dans « Réglages », ou la commande `set-slug <entreprise> <nom-court>`. L'ancienne adresse mène à la nouvelle.
+
+### Une adresse par entreprise
+
+L'administrateur général peut régler un host commun, par exemple `yoops.org`, depuis « Administrer le CRM ». Chaque entreprise a alors sa propre adresse : `norelia.yoops.org`.
+
+- **Enregistrer ne bloque pas** : le host est gardé même s'il n'est pas prêt. Il est « en attente », et les entreprises gardent leur adresse. Le CRM vérifie chaque minute, en s'appelant lui-même, et l'utilise dès que ses adresses arrivent chez lui.
+- **Pour qu'il soit prêt** : choisir un host dont `*.host` ne sert à rien d'autre, et le faire pointer vers le CRM, avec un certificat qui couvre ces adresses.
+- **Adresse générale** : `CRM_PUBLIC_URL`, en https, est nécessaire et continue de marcher. C'est là que se trouvent l'administration et le retour des services de connexion.
+- **Autres sites du même host** : indiquer leurs noms, pour qu'aucune entreprise ne les prenne.
+- **Un host par CRM** : deux CRM ne peuvent pas partager le même.
+- **En secours** : `set-host <host>` règle le host sans vérification, `set-host ""` le retire.
+- **Session** : le navigateur garde une session par adresse. Le CRM la transmet de l'une à l'autre avec un code à usage unique, et se déconnecter ferme toutes ces sessions. Aucun cookie n'est partagé avec les autres sites du host.
 
 Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entreprise> <jeton>` pour relier un autre logiciel, `reset-password <e-mail>` pour quelqu'un qui a perdu son mot de passe.
 
+## Une base par entreprise
+
+| Base | Contenu |
+|---|---|
+| La base système, celle de `DATABASE_URL` | Les entreprises et l'emplacement de leur base, les personnes et leurs connexions, qui a accès à quoi, les services de connexion, l'adresse du site, les pays |
+| La base d'une entreprise, comme `norelia_production` | Ses membres, leurs profils, leurs équipes et leurs rôles, ses réglages, ses comptes, ses contacts, ses propriétés, son historique et ses évènements |
+
+- **Créer une entreprise** crée sa base. Le nom de cette base ne change plus, même si l'entreprise change de nom. Le compte PostgreSQL du CRM a donc besoin du droit `CREATEDB`, mais ne doit jamais être superutilisateur.
+- **Création interrompue** : le CRM garde ce qu'il faut pour la finir (`system.creations`), et chaque étape peut être refaite. Un programme en marche reprend, en quelques secondes, celles que plus personne ne termine. La personne la voit « en cours » si elle dure plus de 2 secondes.
+- **Création échouée** : elle attend que la personne choisisse de réessayer ou d'abandonner. La cause exacte est dans le journal du CRM. Depuis la ligne de commande, un échec ne laisse rien.
+- **Bases des autres** : le CRM marque chaque base qu'il crée avec un commentaire. Il n'écrit pas dans une base sans cette marque et ne la supprime pas : il en crée une autre, comme `norelia_production_2`.
+- **Étanchéité** : chaque base porte l'identifiant de son entreprise. Il est vérifié à chaque transaction : une mauvaise adresse donne une erreur, jamais les données d'une autre. Dans la base système, PostgreSQL filtre lui-même les lignes de chaque entreprise.
+- **Mise à jour** : au démarrage, la base système d'abord ; si elle échoue, le CRM ne démarre pas. Puis chaque entreprise dans sa propre transaction : tout passe, ou rien ne change chez elle. Une entreprise pas encore à jour est « indisponible pour le moment », les autres ouvrent sans l'attendre. Plusieurs CRM lancés ensemble ne font pas deux fois le même travail.
+- **Mise à jour échouée** : elle est retentée au plus une fois par minute, et au démarrage suivant. `list-tenants` montre chaque entreprise, sa base, sa version et l'erreur. La cause corrigée, `upgrade-tenants [entreprise]` la met à jour, et le CRM en marche la rouvre aussitôt.
+- **En cas de panne** : une base qui ne répond pas rend son entreprise « indisponible pour le moment » (503, `unavailable`). Les autres continuent.
+- **Deux bases, pas de transaction commune** : un accès est donné d'abord dans la base de l'entreprise, puis dans la base système, et retiré dans l'ordre inverse. Un arrêt entre les deux n'ouvre rien, et recommencer termine le travail.
+- **Plusieurs serveurs** : l'administrateur du CRM en ajoute dans Administration › Serveurs de bases. PostgreSQL 16 ou plus récent, un compte avec le droit `CREATEDB`, et `CRM_SECRET_KEY`. Les échanges sont chiffrés, sauf sur la machine du CRM, mais le certificat du serveur n'est pas vérifié. Pour l'instant, les nouvelles entreprises vont toutes sur le serveur du CRM.
+- **Connexions** : une base que personne n'utilise n'en garde aucune, et une entreprise en utilise 5 au plus. Le CRM n'en ouvre pas plus de `CRM_CONNECTIONS` (50 par défaut, 20 au moins) vers un même serveur, base système comprise. Au-delà, une demande attend 5 secondes, puis reçoit « indisponible pour le moment ». Créer, copier ou mesurer une base en demande quelques-unes de plus : garder de la marge sous le `max_connections` de PostgreSQL (100 par défaut), surtout si plusieurs CRM partagent le serveur.
+
 ## Connexion et droits
 
-Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un rôle dans chacune.
+Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un profil dans chacune.
 
 | Qui appelle | En-têtes |
 |---|---|
@@ -61,36 +105,81 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 
 | Appel | Effet |
 |---|---|
+| `GET /api/auth/setup` | Savoir si le CRM est vide, sans jeton : `needed` |
+| `POST /api/auth/setup` | Créer le premier compte, une seule fois. Il administre le CRM : `name`, `email`, `password`. Répond comme la connexion |
+| `POST /api/auth/sign-up` | S'inscrire, sans jeton : `name`, `email`, `password`. L'accès créé n'ouvre aucune entreprise. Répond comme la connexion |
+| `POST /api/auth/customers` | Créer son compte client, un par personne : `name`. La personne en devient l'administrateur. Répond comme `GET /api/auth/me`, où il est dans `customers`, avec ses limites (`limits`, vide tant qu'il attend ses ressources) et ses entreprises (`tenants`), même celles où la personne n'entre pas |
+| `GET /api/auth/customers/{id}/use` | L'espace occupé par les entreprises de son compte client : `used`, le détail par entreprise (`tenants`) et l'alerte en cours (`level` : `soon_full`, `full`, `blocked`, ou rien) |
+| `GET /api/auth/customers/{id}/admins`, `DELETE …/admins/{personne}` | Les administrateurs de son compte client et les invitations en attente, en retirer un |
+| `POST /api/auth/customers/{id}/invitations`, `DELETE …/invitations/{invitation}` | Inviter un administrateur : `email`. Le `token` à remettre n'est affiché qu'une fois. Annuler une invitation |
+| `POST /api/auth/customer-invitation`, `POST …/preview` | Accepter une telle invitation, ou la voir avant, comme `/api/auth/invitation` |
+| `POST /api/auth/customers/{id}/tenants/{entreprise}/access` | Devenir administrateur d'une entreprise de son compte client. Répond comme `GET /api/auth/me` |
+| `POST /api/auth/tenants` | Créer une entreprise : `name`, le compte client (`customer_id`) et sa langue de référence (`culture`, `fr-FR` par défaut). Refusé si le compte client n'a pas de ressources, ou a atteint son nombre d'entreprises. La personne en devient l'administrateur. Répond comme `GET /api/auth/me` : l'entreprise est dans `tenants`, ou dans `creations` si elle n'est pas finie |
+| `POST /api/auth/creations/{entreprise}/retry` | Réessayer une création échouée (`failure` : `unreachable` ou `unexpected`). Réservé à la personne qui l'a demandée |
+| `DELETE /api/auth/creations/{entreprise}` | Abandonner une création échouée : sa base est supprimée et son nom court libéré |
 | `POST /api/auth/login` | Se connecter : `email`, `password`. Donne le jeton (7 jours) et la liste des entreprises |
 | `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel |
 | `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |
 | `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
+| `GET /api/auth/site` | Host commun et adresse générale, sans jeton |
+| `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Un host pas encore prêt est rendu dans `waiting_host`, avec ce qui manque dans `obstacle`. Réservé à l'administrateur général |
+| `GET /api/auth/customers`, `GET …/{id}` | Les comptes clients : qui les a créés, leurs ressources (`resources`, vide tant qu'ils attendent) ce qu'ils utilisent et l'alerte en cours (`space_level`). Réservé à l'administrateur général |
+| `PUT /api/auth/customers/{id}/resources` | Attribuer des ressources : `server_id` et `limits`, avec `tenants` (nombre d'entreprises) et `space_gb` (pour toutes ensemble), ou rien pour ne pas limiter. Dépasser la capacité du serveur, ou descendre sous ce qui est utilisé, est accepté : c'est l'écran qui prévient. `copies` dit où peuvent aller ses copies (`servers`), et leurs `limits` : `copies` et `space_gb`. Sans lui, pas de copie |
+| `GET`, `POST /api/auth/servers`, `GET`, `PUT`, `DELETE …/{id}` | Serveurs de bases : `name`, `space_gb` (espace réservé au CRM) et `login` (`host`, `port`, `username`, `password`). Le mot de passe n'est jamais rendu. Un serveur qui contient des bases ne se retire pas. Réservé à l'administrateur général |
+| `POST /api/auth/servers/test`, `POST …/{id}/test` | Essayer une connexion sans l'enregistrer, ou celle qui est enregistrée |
+| `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
+| `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `profile_name`, `is_admin`, `permissions`, ses langues, son pays de référence (`country`), et l'alerte d'espace (`space`) |
+| `PUT /api/tenant` | Changer le `name`, le `slug` et le pays de référence (`country`, code ISO2, facultatif) de l'entreprise. Réservé à ses administrateurs |
+| `GET /api/tenant/address`, `GET …/test` | Adresse de l'entreprise sous le host commun, utilisée ou non, et vérification qu'elle mène à ce CRM. Réservé à ses administrateurs |
+| `PUT /api/tenant/cultures` | Ouvrir des langues : `cultures`, et celle de référence (`culture`). Réservé à ses administrateurs |
+| `PUT /api/auth/culture` | Choisir sa langue dans une entreprise : `tenant_id`, `culture` (vide pour suivre le navigateur) |
 | `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |
-| `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un accès : `role_id`, `active` |
-| `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `role_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
-| `GET`, `POST /api/roles`, `PUT /api/roles/{id}` | Rôles : `name`, `permissions` |
-| `GET /api/permissions` | Droits proposés par les modules installés |
+| `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un profil : `profile_id` |
+| `GET /api/users/{id}/assigned` | Combien de fiches une personne a en charge, par type |
+| `DELETE /api/users/{id}?successor=…` | Couper un accès. Ses fiches passent à `successor`, ou restent sans responsable |
+| `POST /api/users/{id}/restore` | Rendre un accès, avec le profil d'avant |
+| `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `profile_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
+| `GET`, `POST /api/profiles`, `PUT /api/profiles/{id}` | Profils : `name`, `role_id`, et `team_id` (facultatif) |
+| `DELETE /api/profiles/{id}?successor=` | Supprime un profil. Ses membres et ses invitations passent au profil `successor`, obligatoire s'il y en a |
+| `GET`, `POST /api/teams`, `PUT`, `DELETE /api/teams/{id}` | Équipes : `name`. En supprimer une garde ses profils, qui n'ont plus d'équipe |
+| `GET`, `POST /api/roles`, `PUT /api/roles/{id}` | Rôles : `name`, `permissions`, et `scopes`, les fiches que chaque droit laisse voir : `{ "accounts.read": "team" }`, ou `own`. Un droit absent les laisse toutes voir |
+| `DELETE /api/roles/{id}?successor=` | Supprime un rôle. Les profils qui l'ont passent au rôle `successor`, obligatoire s'il y en a |
+| `GET /api/permissions` | Droits proposés par les modules installés : `name`, `needs`, le droit qui va avec, et `scoped`, s'il peut avoir un `scope` |
 
-- Seuls les administrateurs gèrent les membres et les rôles. Il en reste toujours au moins un.
-- Un changement de rôle ou un retrait d'accès prend effet immédiatement.
-- Après 10 mots de passe faux en 15 minutes, l'adresse est bloquée jusqu'à la fin de ce délai.
+- Seuls les administrateurs gèrent les membres, les profils, les équipes et les rôles. Il en reste toujours au moins un.
+- Un membre a un profil, et le profil donne le rôle, et une équipe s'il en a une. Ce qui s'ajoutera pour une personne ira dans le profil, jamais dans le membre.
+- Chaque entreprise a deux profils d'office (`builtin`) : `admin` donne le rôle « Administrateur », `default` le rôle « Membre ». Ils ne se modifient ni ne se suppriment : seuls leurs presets se choisissent.
+- Chaque entreprise a deux rôles d'office. « Administrateur » permet tout. « Membre » (`is_default`) permet de lire, créer, modifier et archiver les fiches de tous les modules, sans toucher aux réglages. Aucun des deux ne se modifie ni ne se supprime.
+- Un rôle dit quelles fiches sont vues, par type : toutes, celles de l'équipe (`team`), ou les siennes (`own`). C'est le responsable de la fiche qui compte : `team` montre celles des personnes de la même équipe, et les siennes à qui n'a pas d'équipe. Une fiche sans responsable n'est vue que par ceux qui les voient toutes.
+- Une fiche qui n'est pas vue n'existe pas pour la personne : listes, totaux, adresse directe (404), historique, compte d'un contact. Elle ne peut pas non plus donner une fiche à quelqu'un dont elle ne voit pas les fiches (`owner_out_of_sight`). Les administrateurs et les jetons d'API voient tout. Les fiches copiées dans un environnement n'ont pas de responsable : un rôle limité n'y voit donc que celles qu'on lui donne.
+- Un droit peut en demander un autre (`Permission::needing`) : modifier ou archiver demande de voir. Le serveur ajoute le droit manquant.
+- « Créer des modules » (`schemas.create_modules`) demande celui sur les propriétés. Aucun rôle ne l'a au départ, sauf l'administrateur. Il permet aussi d'ouvrir et de fermer un lot dans une copie où la personne a accès. Appliquer en production, créer ou supprimer une copie, abandonner des changements, revenir à une sauvegarde et régler git restent à l'administrateur.
+- « Créer et modifier les guards » (`guards.write`) ne demande aucun autre droit. Aucun rôle ne l'a au départ, sauf l'administrateur. Tous les membres lisent les guards.
+- « Créer et modifier les presets » (`presets.write`) suit la même règle. Donner un preset à un profil reste à l'administrateur.
+- Couper un accès garde le nom de la personne dans l'historique. Chaque fiche qui change de responsable y a une ligne. Rendre l'accès ne rend pas ces fiches.
+- Un changement de profil, de rôle ou un retrait d'accès prend effet immédiatement.
+- Après 10 mots de passe faux en 15 minutes, l'adresse e-mail est bloquée jusqu'à la fin de ce délai.
+- Après 10 inscriptions en 15 minutes depuis la même adresse réseau, les suivantes sont refusées jusqu'à la fin de ce délai. Derrière un proxy, `CRM_CLIENT_ADDRESS_HEADER` donne l'en-tête où il écrit l'adresse du visiteur (`CF-Connecting-IP` pour Cloudflare) : sans lui, tous les visiteurs comptent ensemble. Sans proxy, ne pas le régler : chacun pourrait l'écrire.
+- L'adresse e-mail d'une personne qui s'inscrit n'est pas vérifiée. Elle ne donne donc aucun droit : une invitation demande toujours son lien.
 
 ### Connexion avec un service externe (OpenID Connect)
 
-Chaque entreprise déclare ses propres services : Google, Microsoft, Keycloak… Elle peut en avoir plusieurs. Le serveur a besoin de deux réglages :
+Chaque entreprise déclare ses propres services : Google, Microsoft, Keycloak… Elle peut en avoir plusieurs. Tout se fait dans **Réglages > Connexion**. Le serveur a besoin de deux réglages :
 
 | Réglage | Rôle |
 |---|---|
 | `CRM_PUBLIC_URL` | Adresse du CRM, par exemple `https://crm.exemple.fr` |
-| `CRM_SECRET_KEY` | Clé qui chiffre les secrets des services. La créer avec `openssl rand -hex 32` et la conserver : si elle est perdue, il faut ressaisir ces secrets |
+| `CRM_SECRET_KEY` | Clé qui chiffre les secrets des services et les mots de passe des serveurs de bases. La créer avec `openssl rand -hex 32` et la conserver : si elle est perdue, il faut les ressaisir |
 
 Appels réservés aux administrateurs de l'entreprise :
 
 | Appel | Effet |
 |---|---|
-| `GET /api/oidc-providers` | Services déclarés, avec leur `redirect_url` à recopier chez le fournisseur |
-| `POST /api/oidc-providers` | Ajouter : `name`, `issuer`, `client_id`, `client_secret`. L'adresse `issuer` doit répondre |
-| `PUT /api/oidc-providers/{id}` | Modifier `name`, `client_id`, `client_secret` (gardé si absent), `active`. Désactiver ferme les connexions ouvertes avec ce service |
+| `GET /api/oidc-providers` | Services déclarés, avec leur `redirect_url` à recopier chez le fournisseur, le dernier test réussi (`tested_at`) et les personnes qui les utilisent (`people`) |
+| `GET /api/oidc-providers/new` | Le `redirect_url` et l'`id` du prochain service, avant de le déclarer |
+| `POST /api/oidc-providers` | Ajouter : `name`, `issuer`, `client_id`, `client_secret`, `domains`, et `id` si l'adresse de retour a été demandée avant. L'adresse `issuer` doit répondre. Personne ne voit encore le service |
+| `POST /api/oidc-providers/{id}/test` | Commencer un test : n'ouvre aucune session et ne relie personne |
+| `PUT /api/oidc-providers/{id}` | Modifier `name`, `client_id`, `client_secret` (gardé si absent), `domains`, `active`. Un service se propose (`active`) après un test réussi ; changer son identifiant ou son secret demande un nouveau test. Désactiver ferme les connexions ouvertes avec ce service, et est refusé si plus aucun administrateur ne pouvait entrer |
 
 Pour Microsoft, `issuer` est `https://login.microsoftonline.com/<identifiant du client Microsoft>/v2.0`. L'adresse commune à tous (`common`) n'est pas acceptée.
 
@@ -99,15 +188,97 @@ Appels pour se connecter :
 | Appel | Effet |
 |---|---|
 | `GET /api/auth/tenants/{nom-court}` | Page de connexion d'une entreprise, sans jeton : `id`, `name` et services proposés (`providers`) |
-| `POST /api/auth/oidc/start` | Commencer : `tenant_id`, `provider_id`, et `invitation` pour rejoindre l'entreprise. Donne l'adresse où envoyer la personne et un `flow_token` à garder dans le navigateur |
+| `POST /api/auth/oidc/find` | Le service de quelqu'un d'après son `email` et, sur la page d'une entreprise, `tenant_id` |
+| `POST /api/auth/oidc/start` | Commencer : `tenant_id`, `provider_id`, `email` si elle est connue, et `invitation` pour rejoindre l'entreprise. Donne l'adresse où envoyer la personne et un `flow_token` à garder dans le navigateur |
 | `POST /api/auth/oidc/link` | Lier un service à son compte, une fois connecté : `tenant_id`, `provider_id` |
+| `POST /api/auth/oidc/return` | Savoir à quelle adresse la connexion a commencé : `state` |
 | `POST /api/auth/oidc/finish` | Terminer, au retour sur `/connexion/<provider_id>` : `provider_id`, `state`, `code`, `flow_token` |
+| `POST /api/auth/oidc/claim` | Relier une identité encore inconnue à son compte, avec son mot de passe : `token` (donné par `finish`, valable 10 minutes), `email`, `password` |
+
+**Le service trouvé par l'e-mail.** Un service peut avoir des domaines (`norelia.fr`) : qui saisit `claire@norelia.fr` part aussitôt chez lui. Une seule fois par onglet : au retour, le mot de passe reste possible. Sur la page générale, seules comptent les entreprises où la personne a déjà un accès. Sinon, n'importe quelle entreprise pourrait déclarer le domaine d'une autre et attirer ses collègues.
 
 Une entreprise pourrait déclarer un service malveillant, qui se ferait passer pour n'importe qui. Pour cette raison :
 
 - **Une seule entreprise ouverte** : la connexion par un service externe n'ouvre que l'entreprise qui l'a déclaré. Le mot de passe ouvre toutes celles de la personne.
-- **Pas de lien automatique** : un compte qui a un mot de passe n'est jamais relié parce que l'e-mail est le même. Son propriétaire fait le lien lui-même.
+- **Pas de lien automatique** : un compte qui a un mot de passe n'est jamais relié parce que l'e-mail est le même. Son propriétaire fait le lien lui-même, en donnant son mot de passe.
 - **Réseau interne protégé** : le serveur ne contacte que des adresses publiques. `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true` lève cette protection, pour un service interne : à réserver aux installations dont on connaît tous les administrateurs.
+
+## Environnements
+
+Une entreprise garde les versions de ses réglages dans un dépôt git à elle. Dans « Réglages › Environnements », un administrateur donne son adresse et une clé d'accès.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/environments` | La production puis ses copies, les versions de la plus récente à la plus ancienne, et le dépôt git (`null` s'il n'y en a pas) |
+| `POST /api/environments` | Créer une copie : `name`, `source_id` (l'environnement copié) et `server_id` |
+| `GET /api/environments/copies` | Ce qui reste pour créer une copie, les serveurs possibles, et `refusal` s'il manque quelque chose |
+| `POST /api/environments/{id}/retry` | Reprendre une copie dont la création a échoué |
+| `DELETE /api/environments/{id}` | Supprimer une copie, ou abandonner celle dont la création a échoué. `deleting` reste vrai tant que le serveur de sa base ne répond pas |
+| `GET /api/environments/batch` | Dans une copie : ce qui a changé depuis sa version, ou `null` si ses réglages ne sont pas en cours de modification |
+| `POST /api/environments/batch`, `DELETE /api/environments/batch` | Commencer à modifier les réglages d'une copie, ou abandonner les changements |
+| `POST /api/environments/batch/close` | Finir : `name` devient le nom de la nouvelle version. `number` est `null` si rien n'a changé |
+| `POST /api/environments/version` | Dans une copie : prendre la dernière version, faite dans une autre. La suite se lit dans `update` de `GET /api/environments` |
+| `GET /api/environments/{id}/update` | En production : ce que la version de cette copie y changerait. `used` : le réglage disparaît, mais des fiches l'ont |
+| `POST /api/environments/{id}/update` | La mettre en production : `version`, le numéro qui a été montré, et `choices`, `keep` ou `erase` pour chaque réglage utilisé (pour un module, un objet ou une table : archiver ou supprimer pour de bon, et la réponse est obligatoire). `accepted` : les codes et les envois acceptés. `keys` : les clés d'accès des services qui n'en ont pas encore ici. La suite se lit dans `update` de `GET /api/environments` |
+| `GET /api/environments/backups` | En production : les 5 dernières sauvegardes, avec la version ou le retour qui les a suivies |
+| `GET /api/environments/backups/{id}` | Ce que ferait un retour à cette sauvegarde. `lost` : combien de fiches ont changé depuis, par type |
+| `POST /api/environments/backups/{id}` | Y revenir. La suite se lit dans `update` de `GET /api/environments` |
+| `PUT /api/environments/repository` | Relier un dépôt ou changer sa clé : `url`, `username`, `key`, `key_expires_on` (facultatif) et `branch`, celle de la production (inchangée si absente, `crm` au départ). Rien n'est gardé si le CRM ne peut pas y écrire |
+| `POST /api/environments/repository/branches` | Les branches d'un dépôt, avant de le relier : `url`, `username`, `key`. `free` est faux si la branche contient autre chose, ou si c'est celle d'une copie |
+| `POST /api/environments/repository/check` | Vérifier de nouveau, et envoyer les versions en attente. `problem` dit ce qui ne va pas |
+
+- **Le CRM parle à git en `https`**, sans programme à installer. Il n'écrit que sur les branches des environnements et les étiquettes `v1`, `v2`… Un dépôt qui en a déjà, écrites par un autre, est refusé.
+- **Chaque environnement a sa branche**, toujours placée sur la version qu'il utilise. Celle de la production se choisit avec le dépôt ; celle d'une copie est créée avec elle et porte son adresse. Mettre en production avance donc la branche de la production, un retour à une sauvegarde la recule. Une branche en retard est renvoyée toutes les 10 secondes, sauf si le dépôt a un problème : « Vérifier » la renvoie alors. Supprimer une copie supprime sa branche, sauf si quelqu'un d'autre y a écrit ou si le dépôt la protège ; les étiquettes gardent ses versions. L'ancienne branche de la production, elle, reste quand on en change.
+- **Une version** contient les réglages (`settings/`, un fichier par table, et `modules/<clé>/` pour chaque module créé par l'entreprise), la forme de tables qu'il lui faut (`crm.json`) et un fichier SQL qui y mène depuis la version précédente (`supabase/migrations/`). Jamais de fiche (sauf les données de référence d'un module, dans son dossier), de personne ni de secret. Relier un dépôt enregistre la première, `v1`.
+- **Les versions sont d'abord dans la base système.** Ce qui sera appliqué vient de là, jamais de git. Si l'envoi échoue, la version attend (`sent: false`) et « Vérifier » la renvoie. Si quelqu'un a changé une de ces branches ou une étiquette, le CRM le dit et n'écrit plus rien.
+- **Une copie est une entreprise à part**, avec sa base et son adresse. Seule la personne qui l'a créée y entre au départ. Elle ne se crée que depuis la production.
+- **Deux programmes la remplissent** : [Supabase](https://github.com/supabase/cli) applique les versions des réglages, [Greenmask](https://github.com/GreenmaskIO/greenmask) copie les comptes et masque les contacts. Le CRM n'écrit que leur configuration (`crates/kernel/src/environments/tools.rs`). Chaque module dit dans `copied()` quelles tables copier, et ce qu'il faut masquer : une nouvelle colonne qui contient des données personnelles s'y ajoute.
+- **Ce qui est copié** : 1 000 comptes au plus, avec leurs comptes parents, et leurs contacts masqués. Ni l'historique, ni les évènements, ni les membres, ni les services de connexion.
+- **Les réglages sont verrouillés dès la première copie**, pour toujours en production. La base elle-même refuse de les modifier (`kernel.settings_lock`) : une nouvelle table de réglages a besoin du même déclencheur.
+- **Les réglages se modifient par lots, dans une copie.** Lot ouvert : les réglages changent, les comptes et les contacts attendent. Lot fermé : une nouvelle version est enregistrée et tout est de nouveau utilisable. Lot abandonné : les réglages redeviennent ceux d'avant. La base elle-même refuse l'écriture dans les deux sens (`kernel.guard_settings`, `kernel.guard_records`) : une nouvelle table de fiches a besoin du second.
+- **Un seul lot à la fois par entreprise**, et seulement dans une copie qui a la dernière version.
+- **Une copie en retard prend la dernière version** : même méthode qu'en production, sans sauvegarde ni question, car ses fiches ne servent qu'à essayer. Elles perdent ce qui correspond à des réglages supprimés.
+- **Mettre en production** : la saisie est bloquée, Greenmask sauvegarde la base, puis Supabase applique tout dans une seule transaction. Si quelque chose échoue, rien n'a changé et la saisie est débloquée. Une propriété qui revient à une seule valeur est refusée avant de commencer, tant que des fiches de la production en ont plusieurs. Si le CRM s'arrête au milieu, il termine au redémarrage. Garder un réglage utilisé fait une version de plus, donnée aussi à la copie.
+- **Supprimer une copie** : plus personne n'y entre, puis sa base est effacée. Si son serveur ne répond pas, le CRM réessaie chaque minute. Ses versions restent, les copies faites à partir d'elle aussi, et les réglages de la production restent verrouillés.
+- **Les sauvegardes** vont dans le dossier `CRM_BACKUPS` (`backups` par défaut), lisible par le CRM seul : les 5 dernières de chaque entreprise. Elles contiennent les vraies données. Elles sont sur la même machine que le CRM : si elle est perdue, elles aussi.
+- **Revenir à une sauvegarde** : la saisie est bloquée, la base est sauvegardée, puis Greenmask remet la sauvegarde dans une base neuve du même serveur. L'entreprise passe sur cette base d'un coup, et l'ancienne est effacée. Jusque-là, rien n'a changé et la consultation reste possible. Il faut donc sur le serveur la place d'une seconde base, le temps de l'opération. Les personnes gardent l'accès qu'elles ont aujourd'hui : un retour ne rouvre jamais un accès retiré.
+- **Une fiche supprimée reste dans les sauvegardes déjà faites**, jusqu'à ce que de plus récentes les remplacent.
+- **Les changements se lisent en clair** grâce aux objets que déclarent les modules (`Module::objects`) : une table de réglages dont aucun objet ne parle empêche le CRM de démarrer. Pour les listes de valeurs, c'est l'objet qui porte la clé de la liste.
+- **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes et les sous-tables à créer ou à retirer. `Module::removals` dit quelles fiches ont un réglage qui disparaît, et comment le garder ou l'effacer. `Module::corrections` dit quelles fiches ne permettent pas encore un changement. Leurs clés étrangères doivent être `DEFERRABLE`.
+- **Un réglage qui appartient à un module de l'entreprise** se déclare avec `SettingsTable::in_modules`, qui donne la colonne de la clé du module : ses lignes sont alors écrites dans le dossier de ce module. `Module::check_settings` refuse des réglages qui ne tiennent pas ensemble, par exemple un module sans celui dont il a besoin : il est appelé avant d'appliquer une version. `Module::batches` donne les droits qui permettent d'ouvrir et de fermer un lot dans une copie.
+- **La clé** est chiffrée avec `CRM_SECRET_KEY`, jamais relue, et ne part jamais vers une autre adresse que celle pour laquelle elle a été donnée.
+- **L'adresse** suit les mêmes règles que celle d'un service de connexion : publique seulement, sauf avec `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true`.
+
+## Langues
+
+Les écrans existent en français, anglais, espagnol, allemand et italien, avec 13 cultures (`fr-FR`, `en-GB`, `de-CH`…) qui règlent aussi les dates et les nombres.
+
+- **L'administrateur** ouvre des cultures à son entreprise dans « Réglages » et désigne celle de référence, toujours ouverte.
+- **Chacun** choisit la sienne dans le menu. Sans choix, celle du navigateur si elle est ouverte, sinon la référence. Si elle est fermée ensuite, la référence, et le choix revient à la réouverture.
+- **Les noms créés par l'entreprise** (propriétés, listes de valeurs, normes, types d'adresse, d'e-mail et de téléphone, secteurs d'activité) ont un nom par langue : `{ "labels": { "fr": "Effectif", "en": "Headcount" } }`. Seul celui de la langue de référence est obligatoire : il remplace les autres quand ils manquent.
+- **Le serveur n'écrit aucun texte.** Une erreur est un code, avec au besoin une raison et le champ en cause : `{ "error": { "code": "invalid", "field": "name", "reason": "required" } }`. L'écran la traduit.
+
+## Pays, cultures et langues
+
+Un référentiel commun à toutes les entreprises, livré avec le programme et que personne ne modifie : `system.countries`, `system.cultures`, `system.languages`.
+
+- **Un pays** a ses codes ISO2 et ISO3 et ses cultures. Il y en a 250 : ceux de la norme ISO 3166-1, et le Kosovo.
+- **Une culture** relie un pays et une langue : `fr-CH` est le français de Suisse. C'est elle qui porte le LCID de Microsoft, car un pays en a autant que de langues. Toutes n'en ont pas reçu un.
+- **L'adresse d'un compte** n'accepte qu'un pays de cette liste.
+- **Les 13 cultures des écrans** en font partie. Les autres n'ont pas de traduction : une entreprise ne peut pas les ouvrir.
+- **Les jours fériés** viennent du package [calendarium](https://crates.io/crates/calendarium). La colonne `calendar` relie un pays à son calendrier dans le package. Il en couvre 110 ; les autres n'ont pas de jours fériés connus. Un test échoue si une nouvelle version du package ajoute un pays sans son lien.
+- **Le pays de référence** d'une entreprise se choisit dans « Réglages ». Tant que personne ne l'a choisi, c'est celui de sa langue de référence. Il est proposé pour chaque nouveau compte et chaque nouvelle adresse.
+- **Les formats** : le pays d'un compte (`country`, facultatif) dit comment s'écrivent son numéro d'entreprise et son numéro de TVA, celui d'une adresse son code postal. Huit pays sont connus : FR, BE, CH, LU, DE, ES, IT, GB. Ailleurs, ou sans pays, rien n'est vérifié.
+  - Une valeur s'écrit avec ou sans espaces et points ; elle est gardée sous une seule forme. Une mauvaise est refusée (`off_format`, avec `country`, `kind`, `fault`, `kept` et un `example`).
+  - Changer le pays revérifie les valeurs. Une ancienne valeur fausse reste tant que personne n'y touche : `off_format`, dans la fiche, la signale.
+  - Ajouter un pays : une ligne dans `crates/modules/schemas/src/formats.rs`, puis ses textes dans `web/src/i18n/<langue>/formats.ts`. La clé de contrôle n'est vérifiée que si une règle officielle la décrit (IDE suisse, code italien de 11 chiffres), et pour le SIREN, comme la norme « SIREN » du CRM.
+- **Mettre à jour** : `crates/kernel/reference/countries.mjs` écrit les données, à placer dans une nouvelle migration.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/reference/countries` | Pays et leurs cultures, sans jeton : `iso2`, `iso3`, `names`, `cultures` (`tag`, `language`, `lcid`), `has_holidays` |
+| `GET /api/reference/countries/{iso2}/holidays?year=2027` | Jours fériés, sans jeton, de 2020 à 2050 : `date`, `observed` (jour chômé, parfois reporté), `name`, `names`, `free`, `optional` (l'employeur peut ne pas le donner), `regions`, `exceptions` (ce que certaines régions font autrement). `unpublished` : fêtes dont la date officielle n'est pas encore connue |
+| `GET /api/reference/languages` | Langues, sans jeton : `code`, `names` |
 
 ## API
 
@@ -115,51 +286,304 @@ Une entreprise pourrait déclarer un service malveillant, qui se ferait passer p
 |---|---|
 | `GET /health` | État du serveur (sans jeton) |
 | `GET /api/modules` | Modules installés |
-| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `archived`, `limit`, `offset` |
-| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable |
+| `GET /api/structure` | Ce que montre l'écran « Modules » : modules, tables, champs du CRM et liens, avec leur nom dans chaque langue. Les champs ajoutés par l'entreprise sont dans `/api/schemas` |
+| `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry` : la clé d'un secteur (avec ses sous-secteurs), `off_rule` : l'identifiant d'une propriété (seulement les comptes dont une valeur ne respecte pas sa norme ou ses limites), `guard`, `archived`, `limit`, `offset` |
+| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry` : la clé de son secteur. `parent_id` : le compte auquel il est rattaché, jamais lui-même ni un de ceux qui en dépendent. `country` : le code ISO2 de son pays, qui décide du [format de ses numéros](#pays-cultures-et-langues) |
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
-| `GET /api/accounts/{id}/history` | Derniers changements, avec chaque ligne avant et après. `limit` : 100 au plus. `before` : ceux qui précèdent cet événement |
-| `POST /api/accounts/{id}/addresses` | Ajouter une adresse (`billing`, `shipping`, `other`) |
+| `GET /api/accounts/{id}/history` | Derniers changements, avec chaque ligne de la fiche avant et après, sans celles des autres fiches changées en même temps. `limit` : 100 au plus. `before` : ceux qui précèdent cet événement |
+| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse, `extended` les champs ajoutés par l'entreprise |
 | `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
+| `GET /api/accounts/address-types` | Les types d'adresse de l'entreprise. Au départ : `billing`, `shipping`, `other` |
+| `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter (`labels`, et `key` pour choisir sa clé), renommer (`labels`), ranger (`values`). Réservé aux administrateurs, comme les deux suivants |
+| `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Retirer, remettre : les adresses qui ont ce type le gardent. Il en reste toujours un. Un type ne s'efface jamais |
+| `GET /api/accounts/address-types/uses` | Les fiches qui ont chaque type, par identifiant : `table` (celle des fiches, comme `accounts.accounts`), `count`, et `with_parts` avec celles qui ont une valeur qu'il contient. Une fiche ne compte qu'une fois. Un type que rien n'utilise n'y est pas |
+| `GET /api/accounts/industries` | Les secteurs d'activité de l'entreprise. `parent_id` : celui qui le contient. `key` : sa clé, qui ne change plus. Aucun au départ |
+| `POST /api/accounts/industries`, `PUT …/{id}` | Ajouter (avec `key` pour choisir sa clé), renommer (`labels`) ou déplacer (`parent_id`) un secteur, sur cinq niveaux au plus. Réservé aux administrateurs, comme les suivants |
+| `PUT /api/accounts/industries/order` | Ranger ceux d'un même secteur : `parent_id`, `values` |
+| `POST /api/accounts/industries/{id}/archive`, `…/restore` | Retirer, remettre : ses sous-secteurs partent et reviennent avec lui, sauf ceux retirés seuls avant. Les comptes qui les ont les gardent. Un secteur ne s'efface jamais |
+| `GET /api/accounts/industries/uses` | Les fiches qui ont chaque secteur, comme pour les types d'adresse |
+
+### Contacts
+
+| Appel | Effet |
+|---|---|
+| `GET /api/contacts` | Liste, avec les comptes de chacun. Filtres : `search` (nom, e-mail ou numéro), `account_id`, `assigned_user_id`, `off_rule` (comme pour les comptes), `guard`, `archived`, `limit`, `offset` |
+| `POST /api/contacts` | Créer : `{ "contact": { "last_name": … }, "emails": [{ "kind": "work", "value": … }], "phones": [{ "kind": "mobile", "value": … }], "account": { "account_id": …, "job_title": … } }`. Seul `contact` est obligatoire, avec `last_name`. Chacun peut avoir son `extended`, et une erreur dit lequel : `emails[0].extended.team`, `account.account_id`. Dans `contact`, `assigned_user_id` est le membre responsable. `account` est son premier compte |
+| `GET`, `PUT /api/contacts/{id}`, `/archive`, `/restore`, `/history` | Comme pour les comptes |
+| `POST /api/contacts/{id}/emails`, `…/phones` | Ajouter un e-mail, un téléphone : `kind` est la clé de son type, `value` l'adresse ou le numéro, `extended` les champs ajoutés |
+| `PUT`, `DELETE /api/contacts/{id}/emails/{id}`, `…/phones/{id}` | Le modifier, le retirer |
+| `/api/contacts/email-types`, `/api/contacts/phone-types` | Les types de l'entreprise, avec les mêmes appels que `/api/accounts/address-types`. Au départ : `work`, `personal`, `other` et `mobile`, `landline`, `other` |
+| `POST /api/contacts/{id}/accounts` | Lier à un compte de plus : `account_id`, `job_title`, `extended` |
+| `PUT`, `DELETE /api/contacts/{id}/accounts/{compte}` | Changer sa fonction (`job_title`) et les champs ajoutés au lien (`extended`), retirer le lien |
+
+Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droit de voir les comptes.
 
 ### Propriétés personnalisées
 
-Chaque entreprise définit ses propres structures, sans toucher au code. Il y a un seul schéma par table et par entreprise :
+Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Modules ». Elle y choisit un module puis un objet, voit ses tables et leurs liens, et change à droite ce qu'elle a choisi : un champ ajouté, une liste ou une de ses valeurs. Les listes créées par l'entreprise sont toutes à gauche, même celles qu'aucun champ n'utilise, et ses normes au-dessous. Les champs du CRM se consultent seulement. Dans la base de cette entreprise seulement, chaque propriété à une seule valeur devient une vraie colonne. Celle qui peut en avoir plusieurs, et chaque groupe de champs, a une vraie sous-table :
 
 ```
 accounts.accounts          schemas.schemas (target = "accounts")
         ▲                          ▲
-        │                   schemas.fields
-        │                          ▲
-        └── accounts.account_extended_values
-            (une ligne par société et par propriété)
+        │                          │
+        ├── colonne x_effectif ◀── schemas.fields (column_name = "x_effectif")
+        └── table x_sites ◀─────── schemas.fields (column_name = "x_sites")
 ```
+
+- **Les tables liées aussi** : les adresses d'un compte, les e-mails et les téléphones d'un contact, et son lien avec chaque compte reçoivent des champs comme un objet, avec le même code et les mêmes droits que leur fiche. Leur schéma porte le nom complet de la table (`accounts.addresses`, `contacts.links`…). « Rempli sur » compte leurs lignes, mais une version des réglages compte les fiches à ouvrir.
+- **Plusieurs valeurs** : une ligne par valeur, avec la fiche (`parent_id`), la place (`position`, à partir de 1) et la valeur (`value`), du même type que la colonne d'une seule valeur.
+- **Une liste de valeurs** : la fiche garde la clé de la valeur, comme `salon`, jamais son nom. Une colonne de plus (`l_` puis la clé de la propriété, ou `value_list` dans la sous-table) dit la liste : la base refuse une clé qui n'y est pas, et deux fois la même valeur dans une fiche.
+- **Un groupe** : une ligne par groupe, avec son `id`, la fiche, la place et une colonne par champ (`x_` puis sa clé). S'il ne se répète pas, la base n'accepte qu'une ligne par fiche (`one_row`).
+- **Dans un groupe**, un autre groupe ou un champ à plusieurs valeurs a sa propre sous-table, comme `x_sites__contacts`, rattachée à la ligne du groupe.
+- La base refuse une ligne sans fiche. Supprimer une fiche supprime ses lignes.
+- **Ce rangement ne dépend que du réglage actuel**, jamais des anciens : `crates/modules/schemas/src/structure.rs` est seul à le connaître, pour une propriété modifiée à l'écran comme pour une version des réglages.
 
 | Appel | Effet |
 |---|---|
-| `PUT /api/accounts/schema` | Obtenir le schéma des sociétés, créé au premier appel |
+| `PUT /api/schemas/tables/{table}` | Obtenir le schéma d'une table, par exemple `accounts` ou `accounts.addresses`. Créé au premier appel |
+| `GET /api/schemas/tables/{table}/counts` | Combien de fiches ont chaque propriété, par identifiant. Demande le droit de voir ces fiches |
+| `GET /api/schemas/used` | Les identifiants des propriétés remplies dans au moins une fiche |
 | `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
-| `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `label`, `type`, `multiple`, `required`, `options`, `nested_schema_id`, `position` |
-| `PUT /api/schemas/{id}/fields/{id}` | Modifier `label`, `required`, `options`, `position` |
+| `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `labels`, `type`, `multiple`, `required`, `list` ou `new_list`, `norm`, `minimum`, `maximum`, `nested_schema_id`, `position` |
+| `PUT /api/schemas/{id}/fields/{id}` | Modifier `labels`, `multiple`, `required`, `norm`, `minimum`, `maximum`, `position`. Une norme ou une limite absente est retirée. Avec `type` (et `list`, `new_list` ou `target`) : changer de type. Sans lui, le type reste |
+| `DELETE /api/schemas/{id}/fields/{id}` | Supprimer une propriété qu'aucune fiche n'utilise |
 | `PUT /api/schemas/{id}/order` | Ranger les propriétés : la liste de leurs identifiants, dans l'ordre voulu |
 | `POST …/archive`, `…/restore` | Archiver, restaurer un schéma ou une propriété |
+| `GET /api/schemas/lists` | Toutes les listes de valeurs, celles du CRM comprises (`own` : créée par l'entreprise), avec leurs valeurs, retirées comprises, et celles effacées par une ancienne version du programme (`former`). Ouvert à chaque membre |
+| `PUT /api/schemas/lists/{liste}` | Renommer ou traduire une liste créée par l'entreprise : `labels`. Demande le droit sur les propriétés, comme la supprimer |
+| `DELETE /api/schemas/lists/{liste}` | La supprimer avec ses valeurs. Refusé (`list_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
+| `/api/schemas/lists/{liste}/values` | Les valeurs d'une liste créée par l'entreprise, avec les mêmes appels que `/api/accounts/industries`. Les changer demande le droit sur les propriétés |
+| `GET /api/schemas/norms` | Toutes les normes, celles du CRM comprises (`module` : celui qui l'apporte, vide pour celles de l'entreprise). Ouvert à chaque membre |
+| `POST /api/schemas/norms` | Créer une norme : `labels`, `pattern` (une regex pour toute la valeur), `example`, `messages` par langue, `key` facultative. Demande le droit sur les propriétés, comme les trois lignes suivantes |
+| `PUT /api/schemas/norms/{norme}` | Modifier une norme de l'entreprise : `labels`, `pattern`, `example`, `messages` |
+| `DELETE /api/schemas/norms/{norme}` | La supprimer. Refusé (`norm_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
+| `POST /api/schemas/norms/try` | Essayer une valeur : `{ "norm": "schemas.siret", "value": "…" }`, ou `pattern` au lieu de `norm`. Répond `{ "accepted": true }` |
+| `GET /api/schemas/tables/{table}/off_rule/{id}` | Combien de fiches non archivées ne respectent pas la norme ou les limites d'une propriété : `count`, et `partial` si le compte s'est arrêté avant la fin |
+| `GET /api/schemas/modules` | Les modules créés par l'entreprise : `key`, `labels`, `descriptions`, `needs`. Ouvert à chaque membre |
+| `POST /api/schemas/modules` | En créer un, dans une copie dont un lot est ouvert. La clé vient du nom anglais et ne change plus. Demande « Créer des modules », comme la ligne suivante |
+| `PUT /api/schemas/modules/{clé}` | Changer son nom, sa description et les modules dont il a besoin. Un cercle est refusé (`module_circle`) |
+| `GET /api/schemas/objects` | Les objets créés par l'entreprise : `module`, `key`, `labels`, `plurals`. Ouvert à chaque membre |
+| `POST /api/schemas/modules/{module}/objects` | En créer un dans un module de l'entreprise : `{ "key": "deal", "labels": { "fr": "Opportunité" }, "plurals": { "fr": "Opportunités" } }`. Mêmes conditions que pour un module. La clé ne change plus. Refus : `object_key_taken`, `object_key_reserved`, `object_exists` |
+| `PUT /api/schemas/modules/{module}/objects/{clé}` | Changer ses noms. Ses champs s'ajoutent ensuite comme à un compte, avec la table `m_<module>.<clé>` |
+| `GET` et `POST /api/schemas/modules/{module}/objects/{clé}/reference` | Les données de référence d'un objet : les fiches qui arrivent en production avec son module. Ajouter : `{ "name": "Formation", "extended": { "price": 450 } }`, dans une copie dont un lot est ouvert. Mêmes contrôles que pour une fiche. Jamais de responsable |
+| `PUT` et `DELETE …/reference/{id}` | En changer une, ou la retirer du module. Sa fiche (`record_id`) suit aussitôt dans la copie ; une fois retirée, elle reste une fiche comme les autres |
+| `GET /api/schemas/layouts` | Où les tables des diagrammes ont été déplacées, par objet. La même place pour toute l'entreprise. Ouvert à chaque membre |
+| `PUT /api/schemas/layouts/{objet}` | Déplacer des tables : `{ "accounts.accounts": { "x": 40, "y": 0 } }`. Celles qui ne sont pas données ne bougent pas. Possible même quand les réglages sont verrouillés, et hors des versions : une copie démarre avec celle de sa source. Demande le droit sur les propriétés, comme tout remettre en place avec `DELETE` |
 
-Types : `text`, `number`, `boolean`, `date`, `choice` (parmi `options`) et `object` (une structure décrite par un autre schéma). Avec `multiple`, la valeur est une liste.
+Types : `text`, `number`, `boolean`, `date`, `list` (une valeur d'une liste : `list` est la clé d'une liste existante, comme `accounts.industries` ; `new_list`, comme `{ "key": "sources", "labels": { "fr": "Origines" }, "tree": false }`, en crée une avec la propriété ; sans `key`, sa clé vient de son nom), `link` (une fiche d'un autre objet : `target` dit lequel, comme `accounts`) et `object` (un groupe de champs, décrit par un autre schéma, créé avec la propriété si `nested_schema_id` est absent). Avec `multiple`, la valeur est une liste.
 
-Une société donne ses valeurs dans `extended` :
+Un compte donne ses valeurs dans `extended` :
 
 ```json
 { "name": "ACME", "status": "customer",
   "extended": { "effectif": 120, "sites": [{ "ville": "Lyon" }] } }
 ```
 
-- Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville : obligatoire`.
-- La clé, le type et la structure d'une propriété ne changent plus après sa création. Pour en changer, archiver la propriété et en créer une autre.
-- Archiver une propriété la masque sans perdre ses valeurs.
+- Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville` dans `field`.
+- **Les clés sont en anglais** : une entreprise dont la langue de référence n'est pas l'anglais donne aussi un nom anglais à chaque champ, liste ou valeur qu'elle crée dans « Modules ». La clé en vient, et l'écran la montre avant de créer. Ce nom sert de traduction si l'entreprise a ouvert l'anglais, sinon seulement à la clé. Le CRM ne vérifie pas que le mot est anglais, et l'API prend la clé qu'on lui donne.
+- La clé d'une propriété ne change plus après sa création.
+- **Son type change tant qu'aucune fiche n'a de valeur**, et que ni un guard, ni un preset, ni un widget ne s'en sert. Sa liste, ou l'objet où mène un lien, suit la même règle. Sinon, c'est refusé (`type_in_use` s'il y a des valeurs) : archiver la propriété et en créer une autre. Un groupe reste un groupe, et rien n'en devient un. Si la production a déjà des valeurs, la mise en production dit combien seront perdues avant de les effacer.
+- « Plusieurs » (`multiple`) change dans les deux sens, et les valeurs suivent. Revenir à une seule valeur est refusé tant que des fiches en ont plusieurs : la réponse dit combien (`several_values`).
+- Une propriété « Liste de valeurs » donne et reçoit des clés : `"origine": "salon"`, ou `["salon", "site_web"]` avec `multiple`. La clé d'une valeur se choisit à sa création, puis ne change plus : la renommer ou la traduire ne touche aucune fiche. Plusieurs propriétés peuvent utiliser la même liste.
+- Une liste a aussi une clé qui ne change jamais, et un nom qu'aucune autre liste ne porte, celles du CRM comprises. Supprimer la dernière propriété qui l'utilise ne supprime pas la liste.
+- **Normes et limites** : une propriété « Texte » peut avoir une norme (`norm`), partagée entre plusieurs propriétés. Un nombre a un `minimum` et un `maximum`. Une date aussi : `2026-12-31`, ou `today` pour le jour de la saisie. Le serveur les vérifie avec le même code pour « Essayer », pour le compte et pour la saisie, valeur par valeur avec `multiple`. L'erreur donne le message de la norme et son exemple.
+  - Celles du CRM (`schemas.email`, `schemas.website`, `schemas.siren`, `schemas.siret`, `schemas.iban`, `schemas.vat_number`) ne se modifient pas. Les espaces sont acceptés dans les quatre dernières, puis retirés. Le numéro de TVA est vérifié sur sa forme seulement.
+  - Une norme de l'entreprise est une regex de 500 caractères au plus, sans retour arrière : ni « (?= », ni « \1 ». Elle ne peut donc pas bloquer le serveur. Une valeur soumise à une norme a 1 000 caractères au plus.
+  - Une valeur déjà enregistrée qui ne respecte pas la règle reste, et sa fiche se modifie : seule une valeur changée est vérifiée. L'écran dit combien de fiches sont concernées et ouvre leur liste.
+- Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
+- Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée : sa colonne ou sa sous-table disparaît.
+- **Une valeur retirée d'une liste** (`archived_at`, `archived_by`) n'est jamais effacée, même inutilisée, et garde sa clé. Seule la suppression d'une liste entière emporte ses valeurs.
+  - Elle n'est plus proposée, ni ce qu'elle contient. La mettre sur une fiche qui ne l'avait pas est refusé (`value_archived`).
+  - Les fiches qui l'ont la gardent. Leur page dit « À changer » et permet d'en choisir une autre. Rien ne bloque : on peut changer autre chose et enregistrer, même si le champ est obligatoire.
+  - Ajouter une valeur du même nom au même endroit, ou de la même clé, est refusé : `value_exists` donne dans `withdrawn` l'identifiant de celle à remettre.
+  - Une nouvelle version des réglages ne la remet pas.
+- Le nom de la colonne ou de la sous-table vient de la clé et ne change jamais. Une nouvelle propriété qui reprend la clé d'une propriété supprimée a un autre nom, comme `x_effectif_2` : l'historique ne les confond pas.
+- Ajouter ou supprimer une propriété, ou changer « Plusieurs », demande un court instant sans autre travail sur la table. Si elle reste occupée 3 secondes, la demande est refusée (`table_busy`), sans rien changer.
 - Si un schéma évolue, les valeurs déjà enregistrées restent acceptées tant qu'on ne les modifie pas. Une propriété devenue obligatoire est demandée à la prochaine modification de la fiche.
+
+### Guards
+
+Un guard dit « seulement si… » : des conditions sur un type de fiche, sous un nom. C'est un réglage de l'entreprise, versionné et verrouillé comme les autres. Les modules le désignent par sa clé, et n'enregistrent jamais leurs propres conditions.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/guards`, `GET …/{id}` | Les guards, avec ce qui les utilise (`used_by`) et ce qui les empêche de servir (`problem`). Ouvert à chaque membre |
+| `POST /api/guards` | Créer : `labels`, `object` (le type de fiche), `other` (le type de l'autre fiche, s'il compare), `definition`, et `key` pour choisir sa clé. Demande le droit `guards.write`, comme les deux suivants |
+| `PUT /api/guards/{id}` | Modifier `labels` et `definition` |
+| `DELETE /api/guards/{id}` | Le supprimer. Refusé (`setting_used`) tant que quelque chose l'utilise |
+| `GET /api/guards/objects` | Ce sur quoi une condition peut porter : par type de fiche, ses informations avec leurs comparaisons, et ses relations, chacune avec les informations de ce qu'elle atteint |
+| `GET /api/guards/count?object=&definition=` | Combien de fiches remplissent ces conditions, enregistrées ou non : `met`, `total` |
+| `GET /api/guards/try?object=&definition=&record=` | Si une fiche les remplit, condition par condition. Pour des fiches reliées : combien il y en a (`found`) et combien les remplissent (`matching`) |
+| `GET /api/guards/records?object=&search=` | Dix fiches au plus, pour en choisir une |
+| `GET /api/accounts?guard=<clé>`, `/api/contacts?guard=<clé>` | La liste des fiches qui remplissent un guard |
+
+```json
+{ "matching": "all", "conditions": [
+  { "type": "field", "field": "status", "is": "is", "value": "customer" },
+  { "type": "group", "matching": "any", "conditions": [
+    { "type": "field", "field": "industry", "is": "within", "value": "commerce" },
+    { "type": "field", "field": "extended.headcount", "is": "above", "value": 50 } ] },
+  { "type": "related", "relation": "contacts", "quantity": "some", "matching": "all",
+    "conditions": [{ "type": "field", "field": "emails", "is": "filled" }] } ] }
+```
+
+- **Une seule évaluation** : un guard devient toujours du SQL (`crates/modules/guards/src/query.rs`), pour une fiche enregistrée, une fiche en cours de saisie ou une longue liste. Rien d'autre n'évalue un guard, ni en Rust ni dans l'écran.
+- **Textes** : sans tenir compte des majuscules, des accents ni des espaces en trop. Chaque condition peut demander que les majuscules comptent (`"case_sensitive": true`), que les accents comptent (`"accent_sensitive": true`), ou les deux.
+- **Plusieurs valeurs** : une seule qui convient suffit. « N'est pas » demande qu'aucune ne soit égale.
+- **Vide** : ne remplit aucune comparaison, sauf « est vide », et ne provoque jamais d'erreur.
+- **L'une ou l'autre** : `one_of` compare avec plusieurs valeurs à la fois, pour un texte ou une liste. Une seule qui convient suffit.
+- **Listes à plusieurs valeurs** : « contient », « ne contient pas », « contient au moins une de » et, pour un arbre, « est dans ». Quand une liste passe d'une à plusieurs valeurs, ou l'inverse, les guards qui la nomment continuent de fonctionner.
+- **Tables liées** (adresses, e-mails, téléphones) : ce sont des relations, sous le nom de leur champ. Une relation qui passe par une table de lien donne aussi les colonnes de ce lien, sous la forme `link.<colonne>` : le rôle d'un contact dans un compte. Les champs que l'entreprise ajoute à ces tables et à ces liens servent aussi : `extended.<clé>` et `link.extended.<clé>`.
+- **Fiches reliées** : ni celles que la personne n'a pas le droit de voir, ni les archivées ne comptent. Une condition ne suit qu'une relation.
+- **Fiches de l'équipe ou les siennes** : quand un rôle limite les fiches vues, les autres n'existent pas pour un guard : ni dans les fiches reliées, ni dans les totaux, ni à l'essai, ni comme autre fiche à comparer. Un même guard peut donc répondre différemment selon la personne. `crm_guards::filter` ne donne que la condition du guard : la requête du module respecte elle-même `tx.owners_seen`.
+- **Ce qu'un guard utilise** : une propriété s'archive, mais ne se supprime pas. Une valeur de liste se retire, et le guard la compte toujours.
+- **Écrans** : dans « Modules » (`objets/guards`). Changer un guard utilisé demande d'abord une confirmation, avec le nombre de fiches qui le remplissaient et qui le rempliront.
+
+### Presets
+
+Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact, une adresse, un e-mail, un téléphone ou le lien entre un contact et un compte. C'est un réglage de l'entreprise, versionné et verrouillé comme les autres. Un profil dit lesquels ses membres peuvent choisir, et lequel s'applique d'office, un au plus par objet.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/presets` | Les presets, avec les profils qui les ont (`profiles`). Ouvert à chaque membre |
+| `POST /api/presets` | Créer : `target` (le nom de la table dans les schémas, comme `accounts.addresses`), `labels`, `fields` et `extended`. Ces deux-là peuvent être vides : on crée le preset, puis on ajoute ses champs. Demande le droit `presets.write`, comme les deux suivants |
+| `PUT /api/presets/{id}` | Modifier `labels`, `fields` et `extended`. L'objet ne change jamais |
+| `DELETE /api/presets/{id}` | Le supprimer. Les profils qui l'avaient ne l'ont plus |
+| `GET /api/presets/objects` | Ce qu'un preset peut remplir, par objet : les colonnes (`fields`) et ce qui peut y être copié (`sources`). Les champs de l'entreprise s'y ajoutent, lus dans les schémas |
+| `PUT /api/presets/profiles/{id}` | Les presets d'un profil : `[{ "preset_id": …, "is_default": true }]`. Remplace les précédents. Réservé aux administrateurs |
+| `GET /api/presets/available` | Ceux que la personne peut choisir, d'après son profil. `?target=accounts.addresses&parent={id}` : ceux de cet objet, avec ce qu'ils copient de la fiche à laquelle la nouvelle ligne appartiendra. Aucun pour un jeton d'API |
+
+- **Un preset remplit un formulaire, il n'impose rien.** Les modules ne connaissent pas les presets : ils vérifient ce qu'ils reçoivent comme d'habitude, et l'API n'en applique aucun.
+- **Chaque champ dit comment il se remplit** : `{ "country": { "mode": "constant", "value": "FR" } }`. Deux modes : `constant`, et `copy`, qui reprend une source : `{ "mode": "copy", "source": "company.country" }`. La source est lue à l'ouverture du formulaire : si le pays de référence change, le preset suit. Une source convient à un champ de même type (et de même liste). `available` donne toujours des valeurs déjà calculées : les formulaires ne connaissent pas les modes.
+- **Les sources** (`crates/modules/presets/src/source.rs`) : l'entreprise (`company.country`, `company.name`), la personne connectée (`user.name`, `user.email`, `user.team` : l'équipe de son profil), la fiche parente (`parent.fields.name`, `parent.extended.brand`) et celle au-dessus (`parent.parent.fields.name`, le groupe du compte). La fiche parente est l'`object` de la `Table`, celle au-dessus une `Relation` du module vers une seule fiche (`Way::Column`) : un nouvel objet n'a rien à ajouter, sauf donner `parent` à `WithPresets` dans son formulaire. Une fiche que la personne ne voit pas ne donne rien, ni une fiche parente créée en même temps.
+- **Ce qui se remplit** vient de ce que chaque module déclare de ses tables (`crates/modules/presets/src/fillable.rs`). Ni une personne, ni une autre fiche, ni un champ de type objet.
+- **Changer de preset garde ce qui est saisi** : seuls les champs restés à leur valeur de départ changent (`web/src/modules/presets/start.ts`). Un preset ne s'applique jamais à ce qui existe déjà.
+- **Ce qu'un preset utilise** : un champ ajouté s'archive, mais ne se supprime pas. Une valeur retirée de sa liste n'est plus proposée par le preset, et y revient si on la remet.
+- **Écrans** : dans « Modules » (`objets/presets`) pour les construire, dans « Réglages › Profils » pour les donner.
+
+### Widgets et rangement des écrans
+
+Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiffre, Informations, Liste, Tableau, Barres, Chronologie, Étapes), un type de fiche et ce qui va dans chaque emplacement. Il ne sait pas où il est posé. Le rangement d'un écran dit quels widgets y sont, dans quelles sections, et par quelles relations passer depuis la fiche affichée. Ce sont deux réglages de l'entreprise, versionnés et verrouillés comme les autres.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/widgets`, `GET …/{id}` | Les widgets, avec ce qui les utilise (`used_by`). Ouvert à chaque membre |
+| `POST /api/widgets`, `PUT …/{id}` | Créer, modifier : `labels`, `component`, `object`, `definition`, et `key` à la création pour choisir sa clé. `PUT …?version=` refuse (`widget_changed`) si quelqu'un l'a changé depuis. Demande le droit `schemas.write`, comme toutes les écritures. Pour un widget d'un module de l'entreprise, créer, modifier et supprimer demandent aussi `schemas.create_modules` |
+| `DELETE /api/widgets/{id}` | Le supprimer. Refusé (`setting_used`) tant qu'un écran l'utilise |
+| `GET /api/widgets/{id}/delivered` | Dans un lot : ce qu'était ce widget d'un module au départ du lot, s'il a changé. Sinon `null` |
+| `POST /api/widgets/{id}/delivered?version=` | Reprendre cette version du module |
+| `GET /api/widgets/components` | Les composants, avec leurs emplacements et ce que chacun accepte |
+| `GET /api/widgets/objects` | Par type de fiche que la personne peut voir : ses informations et ses relations |
+| `GET /api/widgets/preview?from=&record=&draft=` | Ce que montrerait un widget pas encore enregistré, depuis une fiche (`from` : son type), sans écran. Demande `schemas.write` |
+| `GET /api/widgets/screens` | Les écrans que l'entreprise peut ranger, avec les widgets fournis par les modules et `layout`, l'identifiant de leur rangement s'il est enregistré |
+| `GET …/screens/{screen}/layout` | Le rangement. `version` est vide si personne n'a rien rangé : les sections sont alors celles d'origine |
+| `PUT …/screens/{screen}/layout` | L'enregistrer : `version` (celle qui a été lue) et `sections`. En plus, si besoin : `removed` (les widgets fournis à ne pas montrer) et `widgets` (ceux à créer ou à modifier dans la même transaction). Refusé (`layout_changed`, `widget_changed`) si quelqu'un a changé l'un d'eux depuis |
+| `DELETE …/screens/{screen}/layout?version=` | Revenir au rangement d'origine |
+| `GET /api/widgets/pages` | Les pages des modules de l'entreprise que la personne peut voir, avec leur écran (`screen`), leur droit (`read`), leur place dans le menu et leurs rôles. Ceux qui créent des modules les voient toutes |
+| `POST /api/widgets/pages/{module}` | Créer une page dans un module, dans une copie dont un lot est ouvert : `key`, `labels`. Demande « Créer des modules », comme les deux lignes suivantes. Refus : `page_key_taken`, `page_exists` |
+| `PUT …/pages/{module}/{clé}` | Tout enregistrer d'un coup : `labels`, `in_menu`, `follows` (l'entrée du menu qui la précède), `roles`, `layout`, et la `version` lue. Refusé (`layout_changed`) si quelqu'un l'a changée depuis, et (`widget_out_of_reach`) si un widget utilise un module qui n'est pas dans « A besoin de » |
+| `DELETE …/pages/{module}/{clé}` | La supprimer, avec son rangement et le droit de la voir. Ses widgets restent dans le module |
+| `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. Une page d'un module n'a pas de `record`. `past=true` : la fiche est montrée à une date passée |
+| `GET …/screens/{screen}/data/{clé}?record=` | Les données d'un widget posé |
+| `GET …/screens/{screen}/preview?record=&draft=` | Ce que montrerait un widget pas encore enregistré (`draft`, en JSON). Mêmes contrôles de droits qu'une lecture normale |
+
+```json
+{ "key": "top", "width": "two_thirds", "arrangement": "top", "content": [
+  { "type": "widget", "key": "contacts", "widget": "contacts", "path": ["contacts"], "size": "large" },
+  { "type": "supplied", "key": "accounts.addresses" } ] }
+```
+
+- **Sections** : quatre niveaux au plus, l'un dans l'autre. Une section range son contenu à gauche, en haut ou en onglets. Ce qui est caché ne laisse pas de trou, et une section dont tout est caché disparaît.
+- **Chemin** : trois relations au plus, depuis la fiche de l'écran. Une fiche atteinte par deux chemins ne compte qu'une fois.
+- **Relations d'une entreprise** : un champ de type lien fait une relation dans les deux sens, `extended.<champ>` depuis l'objet qui l'a, et `<objet>.<champ>` (`m_sales:deal.account`) depuis celui où il mène. Seuls les chemins des widgets les suivent, pas les guards. Les liens d'une table liée ou d'un groupe n'en font pas. Un champ archivé n'est plus proposé, mais ce qui passe déjà par lui reste.
+- **Droits** : une fiche que la personne ne peut pas voir ne compte nulle part, à aucune étape d'un chemin, guard compris. Sans le droit de voir un type de fiche, tout widget qui passe par lui disparaît.
+- **Guard d'un onglet ou d'un widget** : il range l'écran et ne protège rien. Ce sont les droits qui protègent.
+- **Ce que dit un lien** : la fonction d'un contact est sur son lien avec un compte (`accounts.link.job_title`). Un widget montre celle du lien par lequel il est passé, et rien s'il n'en a pas suivi.
+- **Étapes** (`rail`) : elles viennent de guards ou des valeurs d'une liste. Cliquer sur une étape ouvre un onglet, et ne change rien.
+- **Widgets fournis** par un module (adresses, historique, contacts…) : ils se placent comme les autres. Ceux qui ne sont ni placés, ni retirés restent à la fin de la page.
+- **Construire** : dans « Modules » (`objets/widgets`), sous les objets du module. Un widget est rangé dans le module de son objet. On y règle son nom, sa forme, son objet et ce qu'il montre, avec un aperçu sur une vraie fiche. Un widget placé garde son objet. Un widget placé sur plusieurs fiches demande confirmation avant de changer.
+- **Personnaliser** : `personnaliser/{écran}/{fiche}` dans les écrans, avec le droit `schemas.write`. La page ne sait rien des comptes : elle sert pour tout écran de `screens()`. Rien ne change pour les autres avant « Enregistrer », sauf « Revenir à la fiche de départ », qui s'applique tout de suite. On y place les widgets, avec leur chemin, leur taille et quand ils se voient. « Nouveau widget » mène à « Modules » puis ramène à la page (`modules/widgets/roundTrip.ts`) : ce qui n'est pas enregistré est gardé dans l'onglet du navigateur.
+- **Page d'un module** : elle ne part d'aucune fiche, et un widget y montre toutes celles que la personne peut voir. Un widget qui a besoin d'une seule fiche n'y est pas proposé. Elle se crée sous « Ses pages », dans « Modules » (`objets/nos-modules/{module}/pages/{page}`), et se lit à l'adresse `pages/{module}/{page}`. Son écran est `m_<module>:page:<clé>`, et le droit de la voir est le même nom suivi de `.read`. Ce droit n'ouvre aucune donnée. Au départ, seul l'administrateur l'a. La page est versionnée dans le dossier de son module, et part en production avec lui.
+- **Livré par un module** : un widget ne se place jamais seul sur l'écran d'un autre objet. Il est proposé dans « Ajouter un widget », sous le nom de son module, et l'écran de mise en production dit lesquels sont placés et lesquels restent à placer (`widgets` de l'aperçu). L'écran d'un objet du module arrive avec sa disposition. Comme une page, il ne montre que ce qui vient des modules de « A besoin de » (`widget_out_of_reach`).
+- **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
+- **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
+
+### Formes écrites par une entreprise
+
+Une forme est le dessin d'un widget. Une entreprise peut écrire les siennes, en TypeScript, dans un de ses modules : « Modules », puis « Ses formes, avec du code ». Une forme a des places (texte, nombre, date, oui ou non), et un widget y met les informations d'une fiche, comme dans une forme du CRM.
+
+```ts
+import { bar, widget } from "crm";
+
+widget(({ rows, theme, open }) => {
+  for (const row of rows) {
+    bar(row.label, row.value, theme.primary).onClick(() => open(row));
+  }
+});
+```
+
+Le fichier principal porte la clé de la forme (`funnel.ts`). Il donne une fois son dessin à `widget`, qui le relance quand les données changent. `"crm"` fournit :
+
+| Nom | Effet |
+|---|---|
+| `widget(dessin)` | Le dessin reçoit `rows`, `total`, `theme` (les couleurs du CRM), `language`, et ce qui suit |
+| `rows[i].label` | La valeur de la place `label` : un texte comme il s'affiche dans le CRM, un nombre, `true`, une date `AAAA-MM-JJ`, ou `null` |
+| `text(row, "label")` | La même, toujours en texte, écrite pour la lecture : « 12 000 » |
+| `open(row)`, `create()`, `position()` | Ouvrir une fiche, en créer une, lire la position de l'appareil. Chacune donne une promesse, et `null` si c'est refusé |
+| `call("m_module:service", { texte })` | Faire appeler par le CRM un service coché pour la forme. Une promesse des résultats, ou `null` |
+| `bar(nom, valeur, couleur?)`, `line(nom, valeur)` | Une barre, une ligne. `.onClick(…)` en fait un bouton, qui marche au clavier |
+| `root` | L'élément à remplir pour tout autre dessin |
+
+D'autres fichiers se déposent à côté et s'importent par leur nom (`import … from "./scale"`). C'est la seule façon d'utiliser une bibliothèque : un seul fichier `.js` ou `.mjs`, sans aucun autre import. 20 fichiers et 1 Mio au plus par forme.
+
+- **À portée de son module** : un widget est au module de son objet. Il ne prend que les formes de ce module, et celles des modules cochés dans son « A besoin de ». Sur un objet du CRM (compte, contact…), c'est le module de la forme qui doit avoir coché le module de base. Sinon : `form_out_of_reach`, qui nomme le module à régler (`by`) et celui qui lui manque (`module`). L'écran ne propose que les formes permises, et décocher un module dont une forme sert est refusé (`module_in_use`).
+- **Sur la page d'un module** : pour un widget sur un objet du CRM, cette page a aussi besoin du module de la forme (`widget_out_of_reach`).
+
+| Appel | Effet |
+|---|---|
+| `GET /api/widgets/forms`, `GET …/{id}` | Les formes, puis une seule avec ses fichiers et les widgets qui l'utilisent. Demande `schemas.write` |
+| `POST /api/widgets/forms`, `PUT …/{id}?version=`, `DELETE …/{id}` | Écrire une forme, dans une copie et un lot ouvert. Demande aussi `schemas.create_modules`. `places_used` donne les widgets touchés par un changement de places : `confirmed` l'accepte |
+| `POST /api/widgets/forms/preview` | Le code transformé et des données, sans rien enregistrer |
+| `GET /api/widgets/forms/{id}/code` | Le code transformé d'une forme. Ouvert à chaque membre. `code_stopped` si personne ne l'a accepté |
+| `POST /api/widgets/forms/{id}/action` | Demander si la forme, puis la personne, ont le droit de faire cette action |
+| `POST /api/widgets/forms/{id}/call` | Appeler un service coché pour la forme : `service`, `inputs`. Pour qui peut lire un objet d'un widget qui a cette forme |
+
+- **Le serveur n'exécute jamais ce code.** Il le relit et le transforme en JavaScript avec [oxc](https://oxc.rs), et refuse de l'enregistrer s'il a une erreur, avec sa ligne. Il ne vérifie pas les types.
+- **Dans le navigateur, le code tourne à part** : `web/public/form.html`, dans un cadre sans origine (`sandbox="allow-scripts"`). Il n'atteint ni la session, ni la page, ni internet : `crates/app/src/web.rs` donne à ce cadre des règles qui ferment tout. En développement, `npm run dev` ne donne pas ces règles : seul le vrai programme les applique.
+- **Ce qu'il reçoit** : les places de son widget, déjà filtrées par les droits de la personne, sans l'identifiant des fiches.
+- **Ce qu'il demande** passe par la page, puis par le serveur, qui contrôle ce qui a été coché pour la forme et les droits de la personne. Ouvrir ou créer une fiche demande en plus que la personne soit dans le widget.
+- **S'il échoue ou ne répond plus**, son cadre le dit et propose de réessayer. Une boucle sans fin s'arrête après 2 secondes. Un code malveillant peut encore ralentir l'onglet : c'est pourquoi quelqu'un le lit avant la production.
+- **En production, seul le code accepté tourne.** À la mise en production, un administrateur lit chaque code nouveau ou changé et l'accepte : `code` dans `GET /api/environments/{id}/update`, `accepted` (l'empreinte de chaque forme) dans le `POST`. Sans cela, le serveur refuse (`code_not_accepted`). L'accord est gardé avec la personne, la date et la version. Si le code de la base n'a plus l'empreinte acceptée, il ne part plus vers le navigateur.
+- **Un module du CRM** peut faire accepter autre chose de la même façon : `Module::code` le donne. Les services extérieurs le font pour ce qui sort (`sends`).
+
+### Services extérieurs
+
+Un service est un appel à un autre site (chercher une adresse, envoyer un SMS), décrit sans code dans un module de l'entreprise : « Modules », puis « Ses services ». On dit ce qu'on lui donne, ce que le CRM envoie, puis on choisit ce qu'on garde de la réponse, que « Essayer » montre.
+
+Il sert à deux choses : remplir ce qu'on saisit dans une table (groupe « Remplir avec un service » de la table, dans « Modules »), et être appelé par une forme avec du code qui l'a coché.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/services`, `GET …/{id}` | Les services, puis un seul avec ce qui l'utilise, son dernier échec et si sa clé est là (`has_key`), jamais la clé. Demande `schemas.write` |
+| `POST /api/services`, `PUT …/{id}?version=`, `DELETE …/{id}` | Écrire un service, dans une copie et un lot ouvert. Demande aussi `schemas.create_modules`. `service_in_use` dit où il sert : `confirmed` l'accepte |
+| `POST /api/services/try`, `POST …/{id}/try` | L'essayer, avant de l'enregistrer ou après |
+| `PUT /api/services/{id}/key`, `PUT …/{id}/live` | Pour cet environnement : sa clé d'accès, et s'il est vraiment appelé depuis un test. En production, la clé est donnée par un administrateur |
+| `GET /api/services/fills` | Les tables remplies par un service. Ouvert à chaque membre |
+| `PUT /api/services/fills/{table}`, `DELETE …` | Choisir le service d'une table, et quel champ reçoit quoi |
+| `POST /api/services/fills/{table}/search` | Ce que le service trouve pour `text`. Demande le droit de modifier l'objet de la table |
+
+- **Le serveur appelle, jamais le navigateur.** En `https` seulement, vers une adresse publique, contrôlée à chaque appel sur l'adresse réellement contactée. Une redirection est un refus. 5 secondes et 512 Kio au plus. Pour les essais, `CRM_OIDC_ALLOW_PRIVATE_NETWORK=true` ouvre aussi le réseau interne, comme pour les services de connexion.
+- **Aucune transaction n'est ouverte** pendant qu'un site répond. Un module appelle par `crm_kernel::services::Caller`, seule sortie possible.
+- **Pas trop souvent** : 120 appels par minute et par personne, 600 par entreprise, 10 en même temps. Ces comptes sont en mémoire : ils repartent de zéro au redémarrage, et chaque programme a les siens.
+- **Chaque valeur est écrite pour sa place** : adresse, en-tête, JSON ou formulaire. Elle ne peut pas en sortir.
+- **La clé d'accès** est chiffrée avec `CRM_SECRET_KEY`, dans la base système. Elle n'est ni dans git, ni dans une copie, ni dans l'historique ou le journal, ni dans une réponse. Elle ne part que vers le site pour lequel elle a été donnée : si l'adresse change de site, il en faut une autre.
+- **Depuis un environnement de test**, un service qui « envoie ou modifie » rend sa réponse d'exemple, sauf si quelqu'un coche « Appeler le vrai service depuis ce test ». Cette case ne se copie pas.
+- **En production, seul ce qui a été accepté part.** L'administrateur voit le site et les informations envoyées, et accepte, par le même mécanisme que le code des formes. Tout changement de ce qui est envoyé le redemande ; ce qu'on garde de la réponse et les noms, non. Sans clé d'accès, le service attend : ses réglages le disent.
+- **Pour remplir une table**, un service « lit seulement » et reçoit un seul texte. Ce qu'il trouve n'est que proposé : la personne corrige, puis enregistre avec ses droits et les normes des champs. S'il échoue, elle saisit à la main, et qui règle le service voit pourquoi et depuis quand.
+- **À portée de son module**, comme les formes : une table ou une forme prend les services de son module et de ceux de son « A besoin de ». Un service part, s'archive et revient avec son module.
 
 ### Suivi des changements
 
@@ -167,11 +591,81 @@ La base de données écrit elle-même la trace de chaque changement, dans la mê
 
 | Table | Contenu |
 |---|---|
-| `kernel.events` | Pourquoi : « société modifiée », par qui, quand |
+| `kernel.events` | Pourquoi : « compte modifié », par qui, quand |
 | `kernel.tracking` | Quoi : la table, l'identifiant de la ligne, l'action |
 | `<table>_history` | Le contenu de la ligne après le changement |
 
-Les trois sont reliées par `operation_id`. Ces tables refusent toute modification ou suppression, et une écriture sans auteur connu est refusée.
+Les trois sont reliées par `operation_id`. La base système a les siennes (`system.events`, `system.tracking`), pour les entreprises et leurs accès. Ces tables refusent toute modification ou suppression, et une écriture sans auteur connu est refusée. Un changement sans évènement l'est aussi : la base le vérifie à la fin de la transaction. À l'inverse, enregistrer une fiche sans rien y changer ne crée pas d'évènement.
+
+### Les évènements
+
+Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `contact.email_added`… Un autre module peut s'y abonner et réagir.
+
+| Requête | Effet |
+|---|---|
+| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`. Page suivante avec `before` |
+| `GET /api/events/{id}` | Un évènement : ce qui a changé, sa cause, ce qu'il a déclenché, les lignes suivies en base |
+| `GET /api/events/authors` | Les auteurs à proposer dans le filtre |
+| `GET /api/events/counts` | Combien de fois chaque évènement est arrivé en 30 jours |
+| `GET /api/events/catalogue` | Les types d'objets, leurs champs et leurs évènements, avec leur nom dans chaque langue |
+| `GET /api/events/catalogue/{évènement}` | Le dernier exemple d'un évènement, avec tout ce que reçoit un `Listener`. `null` s'il n'est jamais arrivé |
+| `GET /api/events/failures` | Les évènements mis de côté après trop d'échecs |
+| `POST /api/events/failures/{id}/retry` | En retraiter un, puis ceux du même objet qui attendaient derrière |
+
+Toutes sont réservées aux administrateurs de l'entreprise. L'écran « Réglages » montre les échecs, quand il y en a.
+
+Le journal réunit la base de l'entreprise et ce que la base système garde sur elle (invitations, jetons, services de connexion). Il ne montre que les champs déclarés par chaque objet : jamais un secret ni son empreinte. Dans l'interface, il est dans « Réglages › Évènements », pour les administrateurs.
+
+- **Juste après** : un évènement est traité dans la seconde qui suit l'enregistrement, dans une autre transaction. Un traitement qui échoue n'empêche donc jamais d'enregistrer une fiche.
+- **Rien ne se perd** : la base note qui doit recevoir l'évènement en même temps que l'évènement. Un programme arrêté reprend où il en était, et plusieurs programmes peuvent tourner ensemble.
+- **Dans l'ordre** : les évènements d'un même objet sont traités l'un après l'autre.
+- **En cas d'échec** : nouvel essai après 10 secondes, 1 minute, 5 minutes, 30 minutes, puis 2 heures. Ensuite, l'évènement est mis de côté. Seuls ceux du même objet attendent.
+- **Chaîne** : un évènement causé par le traitement d'un autre garde sa cause et la personne à l'origine. Après 20 évènements à la suite, la chaîne est mise de côté : deux traitements se répondent sans doute sans fin.
+
+## Les objets de l'entreprise
+
+Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'en sert aussitôt comme d'un compte, sans code.
+
+- **Une vraie table** : l'objet `deal` du module `sales` est la table `m_sales.deal`, avec son historique, au standard « Objet ». Ses champs sont de vraies colonnes. Il est créé comme un module : dans une copie, avec un lot ouvert, puis mis en production. Sa table y arrive vide.
+- **Ses noms techniques** : `m_sales:deal` pour son type d'objet, `m_sales:deal.read`, `.write` et `.archive` pour ses droits, `m_sales:deal.created`, `.updated`, `.archived` et `.restored` pour ses évènements.
+- **Qui le voit** : l'administrateur seul au départ. Il l'ouvre ensuite aux rôles de son choix, avec les mêmes portées que pour les comptes.
+- **Listes de valeurs** : un champ choisit parmi les listes de son module et celles des modules cochés dans « A besoin de », le module de base compris. Décocher un module dont une liste sert est refusé (`list_out_of_reach`).
+- **Tables liées** : une entreprise lie une table à un objet de son module, ou à un objet du module de base si son module l'a coché dans « A besoin de ». La table est toujours dans le module de l'entreprise : `m_sales.deal__lines`, ou `m_sales.base__accounts__contracts` pour un compte. Celles du CRM ne changent pas. Elle suit le standard « Table liée » : les droits et l'historique sont ceux de la fiche.
+- **Liens** : un champ de type « Lien vers un objet » (`link`) mène d'un objet ou d'une table liée du module vers un objet du même module ou d'un module coché dans « A besoin de ». Les comptes et les contacts mènent aussi l'un vers l'autre, ou vers eux-mêmes : un compte et son compte parent. Jamais l'inverse : un objet du CRM ne mène pas vers celui d'une entreprise. Un groupe de champs ne contient pas de lien. L'objet se choisit dans « Vers », ou d'un clic dans le diagramme. La colonne garde l'id de la fiche, sans clé étrangère : le programme vérifie qu'elle existe, qu'on peut la voir et qu'elle n'est pas archivée. Son nom ne part qu'à ceux qui ont le droit de la voir. Une copie prend aussi les fiches visées, et une donnée de référence ne mène qu'à une autre donnée de référence.
+- **Guards, widgets, presets, journal, « qui reprend ? », copies** : rien à ajouter, ils lisent les objets de l'entreprise en cours. Une copie reçoit les 1 000 dernières fiches, avec un nom inventé, sans responsable ni texte libre.
+
+| Adresse | Rôle |
+|---|---|
+| `GET /api/records/{module}/{objet}` | La liste, comme celle des comptes. `sort` : `name`, `created_at` ou `updated_at`, avec `descending` |
+| `POST /api/records/{module}/{objet}` | Créer : `{ "name": "Refonte du site", "assigned_user_id": null, "extended": {} }` |
+| `GET` et `PUT /api/records/{module}/{objet}/{id}` | Lire, aussi à une date passée (`?at=`), et modifier avec la `version` lue |
+| `POST /api/records/{module}/{objet}/{id}/delivered` | Reprendre la version du module, avec la `version` lue. La fiche dit dans `delivered` ce que le module contient, et si elle a été changée depuis. `null` : elle ne vient pas du module |
+| `POST …/{id}/archive` et `…/{id}/restore` | Archiver, restaurer |
+| `GET …/{id}/history` | Son historique |
+| `GET /api/schemas/linked_tables` | Les tables liées de l'entreprise, avec leur nom complet (`table`) |
+| `POST /api/schemas/modules/{module}/linked_tables` | En créer une : `{ "object": "accounts", "key": "contracts", "labels": { "fr": "Contrats" } }`. `PUT …/{objet}/{clé}` la renomme |
+| `DELETE /api/schemas/modules/{module}`, `…/objects/{objet}`, `…/linked_tables/{objet}/{clé}` | Retirer un module, un objet ou une table liée, dans un lot. `GET …/removal` dit d'abord ce qui part avec. Sur un archivé : le supprimer pour de bon |
+| `GET /api/schemas/archives` | Ce qui est archivé : quand, par qui, et combien de fiches étaient gardées ce jour-là |
+| `POST …/restore` (mêmes adresses) | Le rétablir, avec les modules archivés dont il a besoin. `GET …/restoration` dit ce qui revient |
+| `GET` et `POST /api/linked/{table}/{fiche}` | Ses lignes dans une fiche, aussi à une date passée (`?at=`), et en ajouter une : `{ "extended": { "number": "C-1" } }` |
+| `PUT` et `DELETE /api/linked/{table}/{fiche}/{id}` | Changer ou retirer une ligne |
+| `GET /api/schemas/links/{objet}?search=` | Les fiches à choisir pour un lien : 10 au plus, non archivées. `?ids=a,b` donne le nom de fiches déjà choisies, archivées comprises |
+
+**Retirer et rétablir**
+
+- **Ce qui part avec** : ses objets, ses tables liées, ses listes, guards, presets, widgets, formes, pages et données de référence, et les droits des rôles. L'écran le dit avant. Le module de base ne se supprime pas.
+- **Refusé** si un autre module en a besoin (`module_needed`), si un lien y mène (`object_needed`) ou si l'un de ses guards sert ailleurs (`guard_needed`) : l'erreur nomme qui.
+- **Mis en production** : s'il y a des fiches ou des lignes, il faut choisir entre archiver et supprimer pour de bon. Sinon, rien n'est demandé.
+- **Archivé** : ses réglages et ses tables restent, avec une marque (`archived_at`) sur le module, l'objet ou la table. `schemas.is_archived(nom)` dit si un nom en dépend : tout ce qui propose des réglages l'écarte. Sa clé reste prise, et l'historique reste lisible.
+- **Rétabli** : la marque disparaît, les fiches et les droits des rôles reviennent tels quels. Ses widgets reviennent à leur place sur les écrans des autres modules (`crates/modules/widgets/src/aside.rs`) : dans la même section, après le même voisin. Si l'écran a changé entre-temps, rien de ce qui y est ne bouge, et le widget va au plus près. Si ce dont sa place dépendait n'existe plus (guard, chemin), il reste à placer.
+
+Dans le code :
+
+- `crm_kernel::own` décrit un objet de l'entreprise (`OwnObject`). Ses noms viennent de clés vérifiées (`a-z`, `0-9`, `_`, 40 caractères au plus), jamais d'un texte tapé. Tout nom mis dans une requête est vérifié puis entre guillemets.
+- Un module qui parcourt les types d'objets doit y ajouter ceux de l'entreprise en cours, sinon il ne verra que ceux du programme.
+- Une donnée de référence est un réglage (`schemas.reference`), et `crm_schemas::reference` en fait des fiches dans la même transaction que les tables. Une fiche dont les valeurs ne sont plus celles que le module a livrées a été changée par quelqu'un : une nouvelle version n'y touche pas. Rien ne supprime jamais une fiche.
+- `crates/modules/linked` sert les lignes de toutes les tables liées par une entreprise. Il lit la fiche avec les droits de son objet (`Assignment`), et n'écrit jamais dans une fiche archivée. Une donnée de référence apporte ses lignes avec elle.
+- `crates/modules/records` sert toutes ces fiches, et `web/src/modules/own` leurs écrans : ce sont ceux des comptes et des contacts (`modules/records`), pas une copie. `useTenantPart` d'un `ScreenModule` donne les menus et les objets propres à l'entreprise.
 
 ## Ajouter un module
 
@@ -182,24 +676,50 @@ Règles à respecter :
 
 - **Ses propres tables** : un module range ses tables dans le schéma PostgreSQL qui porte son nom et ne lit jamais celles d'un autre.
 - **Les autres modules** : les déclarer dans `dependencies()` et appeler leurs fonctions publiques, par exemple `crm_accounts::find`, dans la même transaction.
-- **Isolation** : chaque table a une colonne `tenant_id` et appelle `kernel.protect_table`. Sinon, le programme refuse de démarrer.
-- **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise. Toujours inclure `tenant_id` dans les clés étrangères, car PostgreSQL ne leur applique pas l'isolation.
-- **Propriétés personnalisées** : créer une table de valeurs, puis utiliser `crm_schemas::ensure`, `for_target` et `Definition::validate`, comme `accounts`.
-- **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique. Sinon, le programme refuse de démarrer.
+- **Isolation** : un module ne voit que la base de l'entreprise en cours. Ses tables n'ont pas de colonne pour l'entreprise, et il n'accède jamais à la base système.
+- **Liens entre tables** : une clé étrangère vers l'identifiant d'une dépendance déclarée est permise.
+- **Propriétés personnalisées** : déclarer sa `crm_schemas::Table` dans `crates/app/src/lib.rs`, appeler `kernel.allow_inner` dans une migration, une fois la table suivie, puis utiliser ses fonctions (`definition`, `read`, `read_all`, `read_at`, `save`) et `crm_schemas::validate`, comme `accounts`. Ajouter ses sous-tables à `copied()` avec `inner_tables`, et vider ses textes (`free_columns`) là où ils pourraient désigner quelqu'un. Une table liée se déclare de même, avec sa colonne vers la fiche (`owner`) et la table de cette fiche (`object`) : `rows_at` lit alors ses lignes à une date, et son `Part` donne ses `properties`. Côté écran, `useAdded` et `AddedLines` les montrent dans sa fenêtre et sous sa ligne. Nommer les colonnes dans les requêtes, jamais `*` : leur liste change pendant que le programme tourne. L'écran « Modules » la propose alors tout seul. La liste des fiches accepte le filtre `off_rule`, avec `crm_schemas::off_rule` : c'est là que mène « Voir ces comptes ».
+- **Un des deux standards** : chaque table de fiches est un objet ou une table liée, selon sa place dans `structure()`.
+  - **Objet** (un compte, un contact) : il existe seul. Il a un nom (`title`), un responsable facultatif, `created_at`, `updated_at`, `archived_at` (`archivable`) et son propre historique.
+  - **Table liée** (les adresses d'un compte) : elle est toujours dans une fiche. Sa colonne vers cette fiche est obligatoire, avec une clé étrangère, et ses changements sont dans l'historique de la fiche.
+  - Ce qui manque est refusé, avec le nom de la table : au démarrage du programme pour ce que le module déclare, à l'ouverture de la base d'une entreprise pour ses colonnes. Les réglages, les listes de valeurs et les sous-tables des propriétés ne sont pas concernés.
+- **Écran « Modules »** : `structure()` dit sous quel module l'entreprise voit ses tables, leur nom et les champs à montrer. Tout le reste (nom des champs, liens) vient des types d'objets. Un objet ou un champ que le module n'a pas déclaré empêche le CRM de démarrer.
+- **Listes de valeurs** : elles sont toutes dans `schemas.list_values`, arbres compris. Un module n'en fait pas une table : une migration ajoute la sienne à `schemas.lists`, avec ses premières valeurs, et un objet la déclare avec `list`. La clé (`key`) d'une valeur est créée une fois pour toutes à partir de son nom : renommer, traduire ou retirer ne la change pas. La table qui utilise une valeur a une colonne fixe pour la liste et une clé étrangère sur les deux, comme `accounts.addresses` : la base refuse alors une valeur d'une autre liste. Pour une liste simple, `crm_schemas::TypeList` fait le reste.
+- **Relations** : `relations()` dit par où aller d'un type de fiche à un autre, à travers une table du module. C'est le seul endroit où elles sont déclarées. Une relation fausse empêche le CRM de démarrer.
+- **Guards** : garder la clé d'un guard dans ses réglages après `crm_guards::check`, demander `crm_guards::is_met` pour une fiche, ou `crm_guards::filter` pour une condition à mettre dans sa propre requête. Dire dans `uses()` lesquels de ses réglages utilisent un guard. Une liste d'objets accepte `?guard=`, et `list` dans les `objects` de ses écrans donne son adresse.
+- **Widgets** : rien à faire pour que les fiches et les relations d'un module y soient proposées : tout vient des types d'objets et de `relations()`. `screens()` déclare un écran que l'entreprise range, `supplied()` un widget que le module fournit, avec le droit nécessaire. Une erreur empêche le CRM de démarrer.
+- **Un composant de plus** : l'ajouter à la liste donnée à `Widgets` (`STANDARD` dans `component.rs`), et son dessin dans `web/src/modules/widgets/components.tsx`. Ni les widgets, ni les rangements ne changent.
+- **Réglages qui en utilisent d'autres** : `uses()` les donne. Avant de supprimer un réglage, appeler `uses::check_none` ; avant d'en enregistrer un qui dépend d'un autre, `uses::lock`.
+- **Ce qui disparaît avec un module, un objet ou une table** : un module qui garde des réglages sur des objets les retire dans `take_away()`, dit dans `unsound()` ceux qui ne tiennent plus, et écarte partout ceux qui sont archivés (`schemas.is_archived`). `former_objects()` donne à l'historique les objets disparus.
+- **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique, puis `kernel.guard_settings` pour des réglages ou `kernel.guard_records` pour des fiches. Une table qui dit seulement comment montrer quelque chose, sans que le travail en dépende, n'a pas de verrou : le module la donne dans `unlocked()`. Sinon, aucune base d'entreprise ne s'ouvre. Les sous-tables des propriétés appellent seulement `kernel.add_inner` : ce qui y change est écrit dans l'historique de la fiche, avec elle.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
-- **Personnes** : pour désigner un membre, clé étrangère vers `kernel.memberships (tenant_id, user_id)`.
-- **Événements** : chaque opération enregistre sa raison avec `events::record`.
+- **Personnes** : pour désigner un membre, clé étrangère vers `kernel.members (user_id)`.
+- **Événements** : déclarer ses types d'objets dans `objects()` et leurs évènements avec `declare_events!`, puis appeler `events::record` à côté de chaque changement. Ne jamais renommer un évènement livré. Les champs déclarés sont ceux que les autres modules reçoivent : n'y mettre aucun secret. `title` dit quels champs forment le nom de l'objet dans le journal, et `links` à quel objet mène un champ. Côté écran, `objects` du module donne l'icône, la couleur et l'adresse.
+- **Droits du rôle « Membre »** : une migration du module ajoute ses droits de travail au rôle `is_default` de `kernel.roles`, sur le modèle de `accounts` (`0002_member_role.sql`).
+- **Responsable d'une fiche** : tout objet en a un, facultatif. Ajouter le champ `IN_CHARGE` et sa colonne, le déclarer dans `assignments()` et appeler `check_in_charge` avant d'enregistrer. Donner aussi le droit de les voir (`read`) : les rôles peuvent alors le limiter à une équipe ou à la personne. Chaque requête qui trouve ces fiches doit respecter `tx.owners_seen(READ)`, sur le modèle de `accounts/src/store.rs`, et le test `a_role_limits_the_records_seen` montre tout ce qu'il faut essayer. Le noyau confie ces fiches à quelqu'un d'autre quand la personne s'en va. Côté écran, `successor` les compte (« 2 comptes ») pour la question posée, et `records/owner.tsx` donne la liste, le filtre et l'affichage.
+- **Réagir** : écrire un `events::Listener` et le donner dans `listeners()`. Il reçoit l'objet tel que l'évènement l'a laissé, les champs changés et les objets liés. Par défaut, il ne reçoit pas les évènements d'avant son installation (`wants_past`). Pour un effet hors de la base, comme un e-mail, transmettre l'identifiant de l'évènement : après une panne, il peut être présenté deux fois.
+- **Plus tard** : `events::remind` demande un évènement à une date, `events::cancel_reminder` l'annule. Il arrive au plus tôt à cette date, au redémarrage si le programme était arrêté. Ses données restent dans le journal : y mettre des identifiants, jamais de données personnelles.
 - **Anciennes versions** : une colonne ajoutée plus tard est absente des historiques plus anciens, le code qui les relit doit l'accepter.
-- **Migrations** : ne jamais modifier une migration déjà livrée, en ajouter une nouvelle. Pour changer des données, appeler d'abord `kernel.migrate_as_tenant` pour chaque entreprise.
+- **Migrations** : ne jamais modifier une migration déjà livrée, en ajouter une nouvelle. Elles sont appliquées à la base de chaque entreprise.
 
 ### Ses écrans
 
-1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, et ses adresses.
+1. Créer `web/src/modules/<nom>` et y exporter un `ScreenModule` : ses entrées de menu, avec le droit nécessaire, et ses adresses. Ses tables et ses listes de valeurs apparaissent dans « Modules » d'après `structure()`.
 2. L'ajouter à la liste de `web/src/modules/index.ts`.
 
+- **Textes** : aucun dans les composants. Ils sont dans `web/src/i18n/<langue>/`, le français servant de modèle : une traduction oubliée, ou une raison d'erreur sans texte, bloque la compilation. Une langue de plus : `culture.rs` et un dossier.
 - **Types** : ajouter `#[derive(ts_rs::TS)]` et `#[ts(export)]` aux données échangées. `cargo test` écrit leurs types TypeScript dans `web/src/api/types`, à enregistrer avec le reste. L'intégration continue refuse des types qui ne sont plus à jour.
 - **Changements** : passer par `useAction`, qui ignore un double clic.
 - **Sans le droit** : un bouton reste visible, avec `locked`.
+- **Listes** : cliquer n'importe où sur une ligne ouvre ce qu'elle montre. Pas de bouton « Modifier » ni « Voir » au bout. Mettre `Opener` sur le nom et la classe `opens` sur la ligne : clavier et lecteur d'écran suivent. `RecordList` pose déjà la classe.
+  - Les autres actions (Retirer, Tester…) gardent leur bouton, qui dit ce qu'il fait.
+  - Une ligne qui n'ouvre rien, ou qui ouvre plusieurs choses comme un pays, ne se clique pas.
+- **Place à l'écran** : `FoldButton` cache une colonne avec un chevron, `Splitter` règle la largeur d'un panneau. Le navigateur s'en souvient.
+- **Noms à charger pour le journal** : `objects` montre les changements d'un objet. Quand ses valeurs ont besoin de noms venus du serveur, comme les conditions d'un guard, les donner dans `useObjects`.
+- **Écran rangé par l'entreprise** : `<Screen screen="…" record={id} />` montre son rangement. `supplied` donne le composant de chaque widget déclaré dans `supplied()`, par sa clé. `<CustomizeButton screen="…" record={id} />` ouvre sa personnalisation. Pour qu'elle montre aussi les widgets fournis, le module les donne dans `supplied` de son `ScreenModule`.
+- **Choisir un guard dans un réglage** : `GuardChoice` donne la liste, et le « + » qui mène à la page des guards puis revient. L'écran garde ce qui n'est pas enregistré avant de partir (`onLeave`).
+- **Choisir des données reliées** : `DataTree`, dans `modules/widgets/tree`, montre les relations sous forme d'arbre, avec un filtre.
+- **Presets** : une table déclarée dans `TABLES` en a d'office, sans rien ajouter côté serveur. Son formulaire de création doit partir de `useStart` et montrer son `choice` au-dessus des champs ; pour des lignes répétées, `PresetChoice` dans chaque ligne. Le sélecteur apparaît dès qu'il y a un choix à faire. Ajouter ce formulaire à `FORMS` dans `web/e2e/presets.spec.ts` : un objet qui n'y est pas ne compile pas, et le test vérifie que son sélecteur marche.
 - **Propriétés personnalisées** : `ExtendedInput` et `ExtendedValues`, dans `modules/schemas`, les affichent pour n'importe quel module.
 
 Pendant le développement, `npm run dev` dans `web/` recharge les écrans à chaque modification, avec `cargo run -- serve` à côté.
@@ -210,15 +730,24 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 |---|---|---|
 | Branche livrée | `dev` | `main` |
 | Stack | `crm-dev` | `crm-uat` |
-| Réglages | `deploy/komodo/crm.toml` | `deploy/komodo/crm-uat.toml` |
+| Réglages | `deploy/komodo/dev.toml` | `deploy/komodo/uat.toml` |
 | Port sur le serveur | 8530 | 8540 |
 
-Un push sur une de ces branches suffit : GitHub construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer. La base se met à jour toute seule au démarrage.
+Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seules.
 
-- **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change.
-- **Première entreprise** : dans le terminal du conteneur `app`, `crm create-tenant "Mon entreprise"`, puis `crm invite-admin <id-affiché> vous@exemple.fr`.
+- **dev** : GitHub prévient Komodo, et le serveur construit l'image lui-même (`docker-compose.build.yml`), sans passer par GitHub Actions. La première fois prend environ 7 minutes, puis seul ce qui a changé est recompilé (profil `quick` de `Cargo.toml`) : de 15 secondes à un peu plus d'une minute. Si elle ne se construit pas, la version en place continue de tourner. Le code est livré sans attendre la CI : un test rouge se corrige après.
+- **uat** : GitHub Actions construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer.
+
+- **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change. Cette Action sert à plusieurs projets, et ses arguments enregistrés peuvent viser un autre dépôt. Ceux du CRM pour dev :
+
+  ```json
+  { "repo": "tasty-dandy/crm", "ref": "dev", "path": "deploy/komodo/dev.toml", "values": {} }
+  ```
+- **Webhook de dev** : dans GitHub, Settings › Webhooks. Adresse `https://<Komodo>/listener/github/stack/crm-dev/deploy`, type `application/json` (GitHub en propose un autre, que Komodo ne sait pas lire), secret : la valeur de la variable Komodo `CRM_WEBHOOK_SECRET`, événement « push » seulement.
+- **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le faire dès la mise en ligne : le premier visiteur devient l'administrateur.
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
-- **Compte de la base** : le CRM se connecte avec son propre compte, `crm`. Un superutilisateur passerait outre la séparation entre les entreprises.
+- **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.
+- **Volumes** : `databases_v2` contient la base système et toutes celles des entreprises, `backups_v2` leurs sauvegardes. Le CRM est reparti d'une base vide le 2026-12-29 : les anciens volumes `databases`, `backups` et `postgres_data` ne sont plus utilisés.
 
 ## Tests
 
@@ -234,4 +763,4 @@ cargo test --workspace
 cargo build && (cd web && npx playwright install chromium && npm run e2e)
 ```
 
-`DATABASE_URL` doit être défini. Chaque test Rust crée sa propre base temporaire. La dernière commande essaie les écrans dans un navigateur, avec le vrai programme et une base `crm_e2e` recréée à chaque fois ; elle utilise `psql`.
+`DATABASE_URL` doit être défini. Chaque test Rust crée sa propre base système temporaire ; les bases de ses entreprises sont supprimées au lancement suivant. La dernière commande essaie les écrans dans un navigateur, avec le vrai programme et une base `crm_e2e` recréée à chaque fois ; elle utilise `psql`. Les copies d'environnement ont besoin de `supabase` et `greenmask`, que `docker/tools.sh /usr/local/bin` installe, et des programmes `pg_dump` et `pg_restore`, de la même version que le serveur : plus anciens, ils refusent de le lire ; plus récents, ils peuvent refuser d'y remettre une sauvegarde. Le CRM prend dans `PATH` ceux de la version la plus proche ; son image a la 16 et la 17.

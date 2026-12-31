@@ -1,32 +1,34 @@
 import { describe, expect, test } from "vitest";
 import type { Field } from "../../api/types/Field.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
-import { keyFor } from "./keys.ts";
-import { draftsOf, valuesOf, valueText } from "./values.ts";
+import type { ExtendedSchema } from "./schema.ts";
+import { keyFor, listKeyFor, valueKeyFor } from "./keys.ts";
+import { draftsOf, valuesOf, valueText, withdrawnIn } from "./values.ts";
 
 function field(key: string, type: Field["type"], more: Partial<Field> = {}): Field {
   return {
     id: key,
     schema_id: "s",
     key,
-    label: key,
+    labels: { fr: key },
     type,
     multiple: false,
     required: false,
-    options: [],
-    nested_schema_id: null,
+    list: null,
+    nested_schema_id: null, target: null, norm: null, minimum: null, maximum: null,
     position: 0,
     archived_at: null,
+    column_name: null,
     ...more,
   };
 }
 
-const site: SchemaDetail = {
+const site: ExtendedSchema = {
   id: "site",
   target: null,
   name: "Site",
   created_at: "",
   archived_at: null,
+  lists: [], norms: [],
   fields: [
     field("city", "text"),
     field("surface", "number"),
@@ -71,9 +73,57 @@ describe("custom property values", () => {
   });
 });
 
+test("a value of a list is shown by its name, even deleted since", () => {
+  const color = field("color", "list", { list: "colors", multiple: true });
+  const value = { id: "1", parent_id: null, position: 0, archived_at: null };
+  const schema: ExtendedSchema = {
+    ...site,
+    id: "s",
+    fields: [color],
+    lists: [
+      {
+        key: "colors",
+        labels: { fr: "Couleurs" },
+        tree: true,
+        own: true, module: null,
+        values: [
+          { ...value, key: "red", labels: { fr: "Rouge" } },
+          { ...value, id: "2", key: "dark", parent_id: "1", labels: { fr: "Foncé" } },
+        ],
+        former: [{ key: "blue", labels: { fr: "Bleu" } }],
+      },
+    ],
+  };
+  expect(valueText(color, ["red", "dark", "blue"], [schema])).toBe("Rouge, Rouge › Foncé, Bleu");
+  // The lists are not read yet.
+  expect(valueText(color, ["red"], [])).toBe("red");
+
+  // Those withdrawn since are to change: what is not in the list any more is one of them.
+  const list = schema.lists[0]!;
+  const withdrawn = list.values.map((one) =>
+    one.key === "red" ? { ...one, archived_at: "2026-12-30T00:00:00Z" } : one,
+  );
+  const later = { ...schema, lists: [{ ...list, values: withdrawn }] };
+  expect(withdrawnIn(color, ["red", "dark"], [schema])).toEqual([]);
+  expect(withdrawnIn(color, ["blue"], [schema])).toEqual(["Bleu"]);
+  expect(withdrawnIn(color, ["red", "dark"], [later])).toEqual(["Rouge", "Rouge › Foncé"]);
+  expect(withdrawnIn(color, "", [later])).toEqual([]);
+  expect(withdrawnIn(color, ["red"], [])).toEqual([]);
+  // Nobody can choose another in an archived field.
+  expect(withdrawnIn({ ...color, archived_at: "2026-12-30T00:00:00Z" }, ["red"], [later])).toEqual([]);
+  // In a group too.
+  const group = field("paints", "object", { multiple: true, nested_schema_id: "s" });
+  expect(withdrawnIn(group, [{ color: ["red"] }], [later])).toEqual(["Rouge"]);
+});
+
 test("keys come from labels, and are never used twice", () => {
   expect(keyFor("Chiffre d'affaires (k€)", [])).toBe("chiffre_d_affaires_k");
   expect(keyFor("Été", ["ete", "ete_2"])).toBe("ete_3");
   expect(keyFor("2e site", [])).toBe("p_2e_site");
   expect(keyFor("公司", [])).toBe("p");
+  expect(listKeyFor("Contact sources", ["contact_sources"])).toBe("contact_sources_2");
+  expect(listKeyFor("公司", [])).toBe("list");
+  expect(valueKeyFor("Site web", ["salon"])).toBe("site_web");
+  expect(valueKeyFor("2e choix", [])).toBe("2e_choix");
+  expect(valueKeyFor("公司", ["value"])).toBe("value_2");
 });

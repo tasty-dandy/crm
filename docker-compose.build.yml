@@ -1,0 +1,10 @@
+# En plus de docker-compose.yml, pour dev seulement : le serveur construit l'image
+# avec le code qu'il vient de prendre, sans attendre GitHub. Voir deploy/komodo/dev.toml.
+services:
+  app:
+    # Jamais publiée : un autre nom que celle de GitHub, pour ne pas les confondre.
+    image: crm-local:${IMAGE_TAG:?à poser dans le .env}
+    build:
+      context: .
+      args:
+        CARGO_PROFILE: quick

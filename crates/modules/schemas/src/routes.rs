@@ -1,30 +1,122 @@
 use std::collections::HashMap;
 
-use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
+use axum::{Extension, Router};
 use crm_kernel::http::{Json, Path, Query};
-use crm_kernel::{Context, Db, Permission, Result};
+use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::WRITE;
 use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
-use crate::store;
+use crate::{
+    Table, WRITE, layouts, linked_routes, links, lists, modules, norms, own, own_routes,
+    reference_routes, store, wholes_routes,
+};
 
-pub fn routes() -> Router<Db> {
+pub type Tables = Extension<&'static [Table]>;
+
+pub fn routes(tables: &'static [Table]) -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/tables/{target}", put(ensure))
+        .route("/tables/{target}/counts", get(counts))
+        .route("/tables/{target}/off_rule/{field}", get(off_rule))
+        .route("/used", get(used_fields))
+        .nest("/lists", lists::own_routes())
+        .nest("/norms", norms::routes())
+        .nest("/modules", modules::routes())
+        .merge(own_routes::routes())
+        .merge(linked_routes::routes())
+        .merge(wholes_routes::routes())
+        .merge(links::routes())
+        .merge(reference_routes::routes())
+        .nest("/layouts", layouts::routes())
         .route("/{id}", get(detail).put(rename))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
         .route("/{id}/fields", post(add_field))
         .route("/{id}/order", put(reorder_fields))
-        .route("/{id}/fields/{field_id}", put(update_field))
+        .route(
+            "/{id}/fields/{field_id}",
+            put(update_field).delete(delete_field),
+        )
         .route("/{id}/fields/{field_id}/archive", post(archive_field))
         .route("/{id}/fields/{field_id}/restore", post(restore_field))
+        .layer(Extension(tables))
+}
+
+/// The table with this name, among those of the program and of the tenant.
+async fn find(tx: &mut TenantTx, tables: &'static [Table], target: &str) -> Result<&'static Table> {
+    let tables = own::tables(tx, tables).await?;
+    let table = tables.into_iter().find(|table| table.target == target);
+    table.ok_or(Error::NotFound)
+}
+
+/// Returns the schema of a table, creating it the first time.
+async fn ensure(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path(target): Path<String>,
+) -> Result<Json<Schema>> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let table = find(&mut tx, tables, &target).await?;
+    let schema = store::ensure(&mut tx, table).await?;
+    tx.commit().await?;
+    Ok(Json(schema))
+}
+
+/// How many records have a value for each field of a table, by id. Those inside
+/// a group are not counted.
+async fn counts(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path(target): Path<String>,
+) -> Result<Json<HashMap<Uuid, i64>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let table = find(&mut tx, tables, &target).await?;
+    ctx.require(table.read)?;
+    Ok(Json(store::counts(&mut tx, table).await?))
+}
+
+/// The objects that do not respect what a field asks, among those not archived:
+/// they had their value before.
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct OffRule {
+    count: usize,
+    /// There may be more: looking at all of them took too long.
+    partial: bool,
+}
+
+async fn off_rule(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((target, field)): Path<(String, Uuid)>,
+) -> Result<Json<OffRule>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let table = find(&mut tx, tables, &target).await?;
+    ctx.require(table.read)?;
+    let (found, partial) = store::off_rule(&mut tx, &[table], field, false).await?;
+    let count = found.len();
+    Ok(Json(OffRule { count, partial }))
+}
+
+/// Ids of the fields that have a value in at least one record. The others can
+/// be deleted.
+async fn used_fields(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+) -> Result<Json<Vec<Uuid>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let tables = own::tables(&mut tx, tables).await?;
+    Ok(Json(store::used_fields(&mut tx, &tables, None).await?))
 }
 
 #[derive(Deserialize)]
@@ -111,24 +203,41 @@ async fn set_archived(
 
 async fn add_field(
     State(db): State<Db>,
+    Extension(tables): Tables,
     ctx: Context,
     Path(id): Path<Uuid>,
     Json(input): Json<FieldInput>,
 ) -> Result<(StatusCode, Json<Field>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let field = store::add_field(&mut tx, id, input).await?;
+    let tables = own::tables(&mut tx, tables).await?;
+    let field = store::add_field(&mut tx, &tables, id, input).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(field)))
 }
 
+async fn delete_field(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((id, field_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let tables = own::tables(&mut tx, tables).await?;
+    store::delete_field(&mut tx, &tables, id, field_id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn update_field(
     State(db): State<Db>,
+    Extension(tables): Tables,
     ctx: Context,
     Path((id, field_id)): Path<(Uuid, Uuid)>,
     Json(input): Json<FieldUpdate>,
 ) -> Result<Json<Field>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let field = store::update_field(&mut tx, id, field_id, input).await?;
+    let tables = own::tables(&mut tx, tables).await?;
+    let field = store::update_field(&mut tx, &tables, id, field_id, input).await?;
     tx.commit().await?;
     Ok(Json(field))
 }

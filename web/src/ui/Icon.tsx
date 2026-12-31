@@ -7,11 +7,37 @@ const SHAPES = {
       <path d="M14 9h5a1 1 0 0 1 1 1v11H14M8 7.5h2M8 11.5h2M8 15.5h2M17 13h0M17 17h0" />
     </>
   ),
+  person: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 20c1-4 4-6 8-6s7 2 8 6" />
+    </>
+  ),
+  mail: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <path d="M4 7.5l8 6 8-6" />
+    </>
+  ),
   sliders: (
     <>
       <path d="M4 8h9M19 8h1M4 16h1M11 16h9" />
       <circle cx="16" cy="8" r="2.5" />
       <circle cx="8" cy="16" r="2.5" />
+    </>
+  ),
+  tree: (
+    <>
+      <rect x="4" y="3" width="7" height="5" rx="1.5" />
+      <rect x="13" y="10" width="7" height="5" rx="1.5" />
+      <rect x="13" y="17" width="7" height="5" rx="1.5" />
+      <path d="M7 8v10a1.5 1.5 0 0 0 1.5 1.5H13M7 12.5h6" />
+    </>
+  ),
+  page: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 9h18M11 9v11" />
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
@@ -37,6 +63,15 @@ const SHAPES = {
   phone: (
     <path d="M6 3h4l2 5-3 2a12 12 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z" />
   ),
+  eye: (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  eyeOff: (
+    <path d="M3 3l18 18M10 5.7a9 9 0 0 1 2-.2c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.7 3.4M6.5 7A17 17 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.5-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+  ),
   globe: (
     <>
       <circle cx="12" cy="12" r="9" />
@@ -59,6 +94,19 @@ const SHAPES = {
     <>
       <rect x="3" y="4" width="18" height="5" rx="1.5" />
       <path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4" />
+    </>
+  ),
+  database: (
+    <>
+      <ellipse cx="12" cy="6" rx="7" ry="3" />
+      <path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" />
+    </>
+  ),
+  gear: (
+    <>
+      <circle cx="12" cy="12" r="3.2" />
+      <circle cx="12" cy="12" r="6.2" />
+      <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
     </>
   ),
   undo: <path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" />,

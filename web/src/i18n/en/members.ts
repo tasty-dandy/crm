@@ -1,0 +1,38 @@
+/** Those who work in a company, and the invitations. */
+import type { Texts } from "../index.ts";
+
+const members: Texts["members"] = {
+  title: "Members",
+  intro: (tenant) => `The people who work in ${tenant}, and what they can do there.`,
+  profile: "Profile",
+  withRole: (role) => `Gives the role “${role}”.`,
+  memberHelp: "Works on accounts and contacts. Cannot change the settings.",
+  administratorHelp: "Does everything, including settings and members.",
+  removed: "Access withdrawn",
+  restore: "Give access back",
+  restoreLabel: (name) => `Give access back to ${name}`,
+  askRemoval: "Withdraw access…",
+  remove: "Withdraw access",
+  removeTitle: (name) => `Withdraw access from ${name}?`,
+  removeHelp: (name, tenant) =>
+    `${name} will no longer be able to enter ${tenant}. Their name stays in the history, and you can give them access back.`,
+  /** « 2 comptes et 1 contact ». */
+  successor: (records) => `Who takes over ${records}?`,
+  nobody: "No owner",
+  nobodyHelp: "You can also leave them without an owner.",
+
+  /** Those of the customer accounts too. */
+  you: "You",
+  invite: "Invite someone",
+  emailHelp: "You will send them the invitation link yourself.",
+  createLink: "Create the link",
+  waiting: (until) => `Invitation pending, valid until ${until}`,
+  cancel: "Cancel the invitation",
+  cancelLabel: (email) => `Cancel the invitation of ${email}`,
+  sendLink: (email) => `Send this link to ${email}`,
+  link: "Invitation link",
+  linkHelp: "It works once, for 7 days. It will not be shown again after this page: if you lose it, cancel the invitation and start over.",
+  copy: "Copy the link",
+  copied: "Link copied.",
+};
+export default members;

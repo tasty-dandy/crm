@@ -1,62 +1,138 @@
-const TIME = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
-const DAY = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long" });
-const DAY_YEAR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" });
-const NUMBER = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 20 });
-const COUNTRIES = new Intl.DisplayNames("fr-FR", { type: "region" });
+import { culture, languageOf, perCulture, t } from "../i18n/index.ts";
+import { capital } from "../i18n/words.ts";
+
+const time = perCulture((of) => new Intl.DateTimeFormat(of, { hour: "2-digit", minute: "2-digit" }));
+const day = perCulture((of) => new Intl.DateTimeFormat(of, { day: "numeric", month: "long" }));
+const dayAndYear = perCulture((of) => new Intl.DateTimeFormat(of, { dateStyle: "long" }));
+const weekdayAndDay = perCulture(
+  (of) => new Intl.DateTimeFormat(of, { weekday: "long", day: "numeric", month: "long" }),
+);
+const monthNames = perCulture((of) => new Intl.DateTimeFormat(of, { month: "long" }));
+const letters = perCulture((of) => new Intl.DateTimeFormat(of, { weekday: "narrow" }));
+const wholeDay = perCulture((of) => new Intl.DateTimeFormat(of, { dateStyle: "full" }));
+const monthAndYear = perCulture(
+  (of) => new Intl.DateTimeFormat(of, { month: "long", year: "numeric" }),
+);
+const durations = perCulture((of) => {
+  const format = (unit: string) =>
+    new Intl.NumberFormat(of, { style: "unit", unit, unitDisplay: "long" });
+  return { year: format("year"), month: format("month"), day: format("day") };
+});
+const lists = perCulture((of) => new Intl.ListFormat(of));
 
 /** « Aujourd'hui, 09:12 », « 23 décembre, 15:40 »… */
 export function moment(iso: string, now = new Date()): string {
   const date = new Date(iso);
   const elapsed = now.getTime() - date.getTime();
-  if (elapsed >= 0 && elapsed < 60_000) return "À l'instant";
+  if (elapsed >= 0 && elapsed < 60_000) return t.common.justNow;
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  const day =
+  const when =
     date.toDateString() === now.toDateString()
-      ? "Aujourd'hui"
+      ? t.common.today
       : date.toDateString() === yesterday.toDateString()
-        ? "Hier"
-        : (date.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(date);
-  return `${day}, ${TIME.format(date)}`;
+        ? t.common.yesterday
+        : dayOf(iso, now);
+  return `${when}, ${time().format(date)}`;
+}
+
+/** « 5 janvier », with the year if it is another one. */
+export function dayOf(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  return (date.getFullYear() === now.getFullYear() ? day() : dayAndYear()).format(date);
+}
+
+/** « lundi 1er juin »: French only says so of the first day, and Intl does not. */
+const ordinal = (text: string) =>
+  languageOf(culture) === "fr" ? text.replace(/ 1 (?=\p{L})/u, " 1er ") : text;
+
+/** « Lundi 28 décembre 2026 ». */
+export function wholeDayOf(iso: string): string {
+  return capital(wholeDay().format(new Date(iso)));
+}
+
+/** « 14:05 ». */
+export function timeOf(iso: string): string {
+  return time().format(new Date(iso));
 }
 
 /** A calendar date, the same in every time zone. */
 export function calendarDate(date: string): string {
+  return dayAndYear().format(localDay(date));
+}
+
+/** « 3 ans », « 5 mois » or « 12 jours » since a calendar date. `null` if it is to come. */
+export function elapsed(date: string, now = new Date()): string | null {
+  const start = localDay(date);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (start > today) return null;
+  const notYet = today.getDate() < start.getDate() ? 1 : 0;
+  const months =
+    (today.getFullYear() - start.getFullYear()) * 12 + today.getMonth() - start.getMonth() - notYet;
+  const { year, month, day } = durations();
+  if (months >= 12) return year.format(Math.floor(months / 12));
+  if (months >= 1) return month.format(months);
+  return day.format(Math.round((today.getTime() - start.getTime()) / 86_400_000));
+}
+
+/** « mars 2023 ». */
+export function monthOf(date: string): string {
+  return monthAndYear().format(localDay(date));
+}
+
+/** « Lundi 28 décembre 2026 », for a calendar date. */
+export function wholeDate(date: string): string {
+  return capital(ordinal(wholeDay().format(localDay(date))));
+}
+
+/** « mercredi 14 juillet », when the year is known. */
+export function weekdayAndDate(date: string): string {
+  return ordinal(weekdayAndDay().format(localDay(date)));
+}
+
+/** « Avril ». `month`: from 1. */
+export function monthName(month: number): string {
+  return capital(monthNames().format(new Date(2026, month - 1)));
+}
+
+type WeekInfo = { firstDay: number };
+/** Where weeks start: 1 for Monday to 7 for Sunday. Some browsers do not tell. */
+export const firstWeekday = perCulture((of) => {
+  const locale = new Intl.Locale(of) as { getWeekInfo?: () => WeekInfo; weekInfo?: WeekInfo };
+  return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1;
+});
+
+/** « L », « M »… from the first day of the week. */
+export function weekdayLetters(): string[] {
+  // 1 June 2026 is a Monday.
+  return Array.from({ length: 7 }, (_, index) =>
+    letters().format(new Date(2026, 5, firstWeekday() + index)),
+  );
+}
+
+function localDay(date: string): Date {
   const [year, month, day] = date.split("-").map(Number);
-  return DAY_YEAR.format(new Date(year!, month! - 1, day));
+  return new Date(year!, month! - 1, day);
 }
 
-export function number(value: number): string {
-  return NUMBER.format(value);
+const sizes = perCulture((of) => {
+  const format = (unit: string, digits: number) =>
+    new Intl.NumberFormat(of, { style: "unit", unit, maximumFractionDigits: digits });
+  return {
+    kilobyte: format("kilobyte", 0),
+    megabyte: format("megabyte", 0),
+    gigabyte: format("gigabyte", 1),
+  };
+});
+
+/** « 2,4 Go », as disks are sold: a gigabyte is a billion bytes. */
+export function size(bytes: number): string {
+  const { kilobyte, megabyte, gigabyte } = sizes();
+  if (bytes >= 999.5e6) return gigabyte.format(bytes / 1e9);
+  return bytes >= 999.5e3 ? megabyte.format(bytes / 1e6) : kilobyte.format(bytes / 1e3);
 }
 
-export function country(code: string): string {
-  try {
-    return COUNTRIES.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
-export function plural(count: number, one: string, many: string): string {
-  return `${number(count)} ${count < 2 ? one : many}`;
-}
-
-// Regions of the standard that are not countries.
-const NOT_COUNTRIES = new Set("AC CP CQ DG EA EU EZ IC QO TA UN XA XB ZZ".split(" "));
-
-/** Every country, sorted by name. */
-export function countries(): { value: string; label: string }[] {
-  const letters = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
-  return letters
-    .flatMap((first) => letters.map((second) => first + second))
-    .filter(
-      (code) =>
-        !NOT_COUNTRIES.has(code) &&
-        country(code) !== code &&
-        // Former codes, such as DD, are replaced by the current one.
-        Intl.getCanonicalLocales(`und-${code}`)[0] === `und-${code}`,
-    )
-    .map((code) => ({ value: code, label: country(code) }))
-    .sort((a, b) => a.label.localeCompare(b.label, "fr"));
+/** « Alice, Bruno et Chloé ». */
+export function list(names: string[]): string {
+  return lists().format(names);
 }

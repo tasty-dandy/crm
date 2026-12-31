@@ -1,0 +1,253 @@
+use crm_kernel::culture::{Labels, Names};
+use serde::Serialize;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::formats;
+use crate::rules::PatternProblem;
+
+/// What a module has that leads to another one.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ModuleUse {
+    Field(Labels),
+    Table(Labels),
+    /// With one of its widgets.
+    Page(Labels),
+    /// With one of its forms.
+    Widget(Labels),
+    /// With one of its services.
+    Form(Labels),
+    /// Filled in with one of its services.
+    Fill(Labels),
+    Guard(Labels),
+    Screen(Labels),
+}
+
+/// Why this module refuses something, besides [`crm_kernel::Reason`].
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+#[ts(export, rename = "SchemasReason")]
+pub enum Reason {
+    KeyFormat,
+    KeyTaken {
+        key: String,
+    },
+    /// The table has this column of its own. `name` is as typed there.
+    ColumnExists {
+        name: String,
+        table: &'static str,
+    },
+    PropertyExists {
+        name: String,
+        archived: bool,
+    },
+    PropertyUsed,
+    /// Someone is using the records: to try again a little later.
+    TableBusy,
+    TooManyProperties,
+    /// This type of property needs a list of values, and no other has any.
+    ListMismatch,
+    /// Another list of values has this name.
+    ListExists {
+        name: String,
+    },
+    /// A property has it, maybe archived or in a group.
+    ListUsed,
+    NestedOnlyInGroups,
+    /// This type of property needs an object, and no other has any.
+    LinkMismatch,
+    /// Nothing leads to an object from inside a group.
+    LinkNotHere,
+    /// Something has a value for this field, that another type would lose.
+    TypeInUse,
+    /// A group of fields stays one, and nothing else becomes one.
+    GroupStays,
+    /// It cannot lead to several records.
+    SingleLink,
+    UnknownSchema,
+    SchemaInItself,
+    /// The schema of a table: its properties are archived instead.
+    TableSchema,
+
+    NoCustomProperties,
+    UnknownProperty,
+    ListExpected,
+    TooManyItems {
+        max: usize,
+    },
+    TextExpected,
+    NumberExpected,
+    BooleanExpected,
+    DateExpected,
+    GroupExpected,
+    /// None that the person sees among those of the object.
+    UnknownRecord,
+    /// It can no longer be chosen.
+    LinkedRecordArchived,
+    /// What comes with a module only leads to what comes with one.
+    NotReference,
+    /// Another one that comes with a module leads to it.
+    ReferenceLinked {
+        name: String,
+    },
+    /// The same value of a list twice.
+    DuplicateValue,
+
+    /// Of a value of a list, as those below.
+    ValueKeyFormat,
+    /// Another one of the same parent has this name.
+    ValueExists {
+        name: String,
+        /// Its id if it was withdrawn: it is put back rather than made again.
+        withdrawn: Option<Uuid>,
+    },
+    /// It was withdrawn, or is inside one that was.
+    ValueArchived,
+    UnknownValue,
+    ValueInItself,
+    TooManyLevels {
+        max: usize,
+    },
+    /// There must always be one to choose in this list.
+    LastValue,
+
+    /// Another module of the tenant has this key.
+    ModuleKeyTaken {
+        key: String,
+        name: Labels,
+        archived: bool,
+    },
+    /// Nothing changes in it until it is restored.
+    ModuleArchived,
+    /// Another module needs it. It goes first, or no longer needs it.
+    ModuleNeeded {
+        by: Labels,
+        archived: bool,
+        uses: Vec<ModuleUse>,
+    },
+    /// Something else uses a guard that would go with it. Without a module, that
+    /// is on an object of the program.
+    GuardNeeded {
+        guard: Labels,
+        by: Option<Labels>,
+        used: ModuleUse,
+    },
+    /// The same for the object itself, or for a linked table.
+    ObjectNeeded {
+        by: Option<Labels>,
+        used: ModuleUse,
+    },
+    /// The program keeps it for itself.
+    ModuleKeyReserved {
+        key: String,
+    },
+    /// Another module has this name.
+    ModuleExists {
+        name: String,
+    },
+    UnknownModule {
+        key: String,
+    },
+    /// Modules cannot need one another, even through others. Their names, from
+    /// the one that was asked for to the one that was to need it.
+    ModuleCircle {
+        path: Vec<Labels>,
+    },
+    /// It has fields or tables that lead to a module that it would no longer
+    /// need.
+    ModuleInUse {
+        by: Labels,
+        uses: Vec<ModuleUse>,
+    },
+    /// Another object of the module has this key.
+    ObjectKeyTaken {
+        key: String,
+        name: Labels,
+        archived: bool,
+    },
+    /// Something else has a name made this way, or could.
+    ObjectKeyReserved {
+        key: String,
+    },
+    /// Another object of the module has this name.
+    ObjectExists {
+        name: String,
+    },
+    UnknownObject,
+    /// A table can only be linked to an object of its module, or of one of the
+    /// program that this module needs. A field only leads to an object of its
+    /// module, or of one that this module needs.
+    ObjectOutOfReach {
+        /// Key of the module of the object.
+        module: String,
+    },
+    /// The object has something else with this key. `name` is how people know it.
+    TableKeyTaken {
+        key: String,
+        name: Option<Names>,
+    },
+    /// The object has another table with this name.
+    TableExists {
+        name: String,
+    },
+    /// Nothing changes in it until it is restored.
+    ArchivedRecord,
+    /// A field has a list of a module that its own does not need.
+    ListOutOfReach {
+        name: Labels,
+        /// Key of the module of the list.
+        module: String,
+    },
+    /// The settings have a module without another that it needs.
+    NeededModuleMissing {
+        name: Labels,
+        needed: String,
+    },
+
+    /// Only a text has a norm, only a number or a date has limits.
+    RuleMismatch,
+    /// The minimum is after the maximum.
+    LimitsReversed,
+    UnknownNorm,
+    /// Another norm has this name.
+    NormExists {
+        name: String,
+    },
+    /// A property has it, maybe archived or in a group.
+    NormUsed,
+    PatternSyntax {
+        problem: PatternProblem,
+    },
+    /// It would take too much memory.
+    PatternTooBig,
+    /// The example does not respect its own norm.
+    ExampleRefused,
+
+    /// What the tenant wants people to be told, in its languages.
+    OffNorm {
+        messages: Labels,
+        example: String,
+    },
+    /// Not as the country writes it.
+    OffFormat {
+        country: formats::Country,
+        kind: formats::Kind,
+        fault: formats::Fault,
+        /// The value was there already: its country is what changed.
+        kept: bool,
+        example: &'static str,
+    },
+    /// Too much time was needed to check all the values.
+    NormTooSlow,
+    NumberOutOfRange {
+        min: Option<f64>,
+        max: Option<f64>,
+    },
+    /// As in the property: `today` for the day when it is typed.
+    DateOutOfRange {
+        min: Option<String>,
+        max: Option<String>,
+    },
+}

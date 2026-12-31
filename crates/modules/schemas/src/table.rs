@@ -1,0 +1,91 @@
+use chrono::{DateTime, Utc};
+use crm_kernel::culture::Names;
+use crm_kernel::events::{BoxFuture, Column, Properties};
+use crm_kernel::{CopiedTable, Permission, Result, SettingsState, TenantTx};
+use std::collections::HashMap;
+
+use crate::{store, structure};
+
+/// A type of record that tenants can extend with their own properties: an
+/// object, or a table linked to one.
+#[derive(Debug)]
+pub struct Table {
+    /// Name of the type of record in the schemas, e.g. `accounts`. For a linked
+    /// table, its full name: those of another module can have the same one.
+    pub target: &'static str,
+    pub names: Names,
+    /// One of its rows.
+    pub one: Names,
+    /// What every record already has: a property cannot bear the same name.
+    pub columns: &'static [Column],
+    /// Full name of the table of the records, e.g. `accounts.accounts`. A
+    /// migration of its module calls `kernel.allow_inner`. Each property with a
+    /// single value is a column of it, so queries name the columns they read.
+    /// The others have a table of their own, in the same schema.
+    pub name: &'static str,
+    /// The table of the object that the records are, or belong to: `name`, but
+    /// for a linked table.
+    pub object: &'static str,
+    /// Needed to see the records.
+    pub read: Permission,
+    /// For a linked table: its column that leads to the object that has the
+    /// row, with the name of this object.
+    pub owner: Option<Column>,
+}
+
+/// A table for the values of a property, that belong to the records.
+#[derive(Debug)]
+pub struct Inner {
+    /// The full one.
+    pub name: String,
+    /// Anything can be written there, or in the groups around it.
+    pub free: bool,
+}
+
+impl Table {
+    /// Has the events of the records tell their custom properties.
+    pub const fn properties(&self) -> Properties {
+        Properties {
+            target: self.target,
+            columns,
+        }
+    }
+
+    /// Columns of the properties where anything can be written: nobody knows
+    /// what they say of someone.
+    pub fn free_columns(&self, settings: &SettingsState) -> Vec<String> {
+        structure::free_columns(self, settings)
+    }
+
+    /// The records that these lead to go with them in a copy, whatever the object
+    /// among these.
+    pub(crate) fn with_links(
+        &self,
+        copied: CopiedTable,
+        settings: &SettingsState,
+        objects: &[&Table],
+    ) -> CopiedTable {
+        let links = structure::links(self, settings).into_iter();
+        links.fold(copied, |copied, (column, target)| {
+            let mut objects = objects.iter();
+            match objects.find(|object| object.target == target) {
+                Some(object) => copied.leads(column, object.name),
+                None => copied,
+            }
+        })
+    }
+
+    /// The tables of the properties that are not columns, each one after the
+    /// one it belongs to: they are copied with the records.
+    pub fn inner_tables(&self, settings: &SettingsState) -> Vec<Inner> {
+        structure::inner_tables(self, settings)
+    }
+}
+
+fn columns<'a>(
+    tx: &'a mut TenantTx,
+    target: &'static str,
+    at: DateTime<Utc>,
+) -> BoxFuture<'a, Result<HashMap<String, String>>> {
+    Box::pin(store::active_columns_at(tx, target, at))
+}

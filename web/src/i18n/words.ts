@@ -1,0 +1,99 @@
+/** What the texts of every language are made with. */
+import type { AccountsReason } from "../api/types/AccountsReason.ts";
+import type { PERMISSIONS } from "../api/types/catalogue.ts";
+import type { ContactsReason } from "../api/types/ContactsReason.ts";
+import type { ErrorCode } from "../api/types/ErrorCode.ts";
+import type { FormatCountry } from "../api/types/FormatCountry.ts";
+import type { FormatKind } from "../api/types/FormatKind.ts";
+import type { GuardsReason } from "../api/types/GuardsReason.ts";
+import type { KernelReason } from "../api/types/KernelReason.ts";
+import type { PresetsReason } from "../api/types/PresetsReason.ts";
+import type { SchemasReason } from "../api/types/SchemasReason.ts";
+import type { ServiceFailure } from "../api/types/ServiceFailure.ts";
+import type { ServicesReason } from "../api/types/ServicesReason.ts";
+import type { WidgetsReason } from "../api/types/WidgetsReason.ts";
+import { culture, perCulture } from "./index.ts";
+
+const numbers = perCulture((of) => new Intl.NumberFormat(of, { maximumFractionDigits: 20 }));
+const plurals = perCulture((of) => new Intl.PluralRules(of));
+
+export function number(value: number): string {
+  return numbers().format(value);
+}
+
+/** The languages here only tell one from several. */
+export function plural(count: number, one: string, several: string): string {
+  return `${number(count)} ${plurals().select(count) === "one" ? one : several}`;
+}
+
+/** Why the server refuses something. */
+export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | ServiceFailure;
+
+type Details<Name> = Omit<Extract<Reason, { reason: Name }>, "reason">;
+
+/** A text for each reason, made with its details when it has some. */
+export type ReasonTexts = {
+  [Name in Reason["reason"]]: keyof Details<Name> extends never
+    ? string
+    : (details: Details<Name>) => string;
+};
+
+export interface FormatTexts {
+  /** Name of the field, by country. */
+  registrationNumber: Record<FormatCountry, string>;
+  /** « un SIREN », then « a 9 chiffres ». */
+  written: Record<FormatKind, Record<FormatCountry, [name: string, rule: string]>>;
+  checkDigit: string;
+  example: (example: string) => string;
+  /** A value that was there before its country. */
+  correct: string;
+  /** `name`: « un SIREN ». */
+  notOne: (name: string) => string;
+}
+
+/** Why a value is not as its country writes it. */
+export function offFormat(
+  { country, kind, fault, kept, example }: Details<"off_format">,
+  texts: FormatTexts,
+): string {
+  const [name, rule] = texts.written[kind][country];
+  const why = fault === "check_digit" ? texts.checkDigit : `${capital(name)} ${rule}.`;
+  return [why, texts.example(example), ...(kept ? [texts.correct] : [])].join(" ");
+}
+
+/** What went wrong, when the server gives no reason or did not answer. */
+export type Failure = ErrorCode | "unreachable" | "unreadable" | "unfinished";
+export type FailureTexts = Record<Failure, string>;
+
+/** Those of the blocks, then those of the kernel. */
+export type PermissionTexts = Record<
+  (typeof PERMISSIONS)[number] | "admin" | "member" | "manage_site",
+  string
+>;
+
+/** With its full stop: people often leave it out. */
+export const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
+
+/** « un, deux et trois ». */
+export const enumeration = (parts: string[]) =>
+  new Intl.ListFormat(culture, { type: "conjunction" }).format(parts);
+
+export const capital = (text: string) => text.charAt(0).toLocaleUpperCase(culture) + text.slice(1);
+
+/** « Français (France) », each in its own language. */
+export function cultureName(of: string): string {
+  const names = new Intl.DisplayNames(of, { type: "language", languageDisplay: "standard" });
+  return capital(names.of(of) ?? of);
+}
+
+const countries = perCulture((of) => new Intl.DisplayNames(of, { type: "region" }));
+
+/** Name of a country, from its ISO2 code. */
+export const countryName = (iso2: string) => countries().of(iso2) ?? iso2;
+
+const languages = perCulture((of) => new Intl.DisplayNames(of, { type: "language" }));
+
+/** Name of a language, in the current one. */
+export function languageName(language: string): string {
+  return languages().of(language) ?? language;
+}

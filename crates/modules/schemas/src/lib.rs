@@ -1,27 +1,109 @@
 //! Schemas: custom data structures each tenant defines without any code.
 //!
-//! Each type of record has at most one schema per tenant. A module that wants
-//! custom properties creates it with [`ensure`], keeps one value per field in a
-//! table of its own, and uses [`for_target`] then [`Definition::validate`]
-//! before writing. See `accounts` for an example.
+//! Each type of record has at most one schema per tenant, created with its
+//! first property. A module that wants custom properties declares its [`Table`]
+//! when the program is assembled, then reads, checks and writes their values
+//! with the functions of [`Table`] and [`validate`]. Each property becomes a
+//! column of the table of the module, or a table of its own if it can have
+//! several values or is a group, in the database of that tenant only.
+//! See `accounts` for an example.
+//!
+//! The lists of values that tenants change are here too, those of the modules
+//! and those they make for their properties: see [`ValueList`]. So are the norms
+//! that the values of a property have to respect: see `rules`. What each country
+//! asks of the numbers of a company and of a postal code is in [`formats`]. The modules that
+//! tenants make are in `modules`, and their objects in `own`: these have
+//! properties like the others.
 
 mod definition;
+pub mod formats;
+mod layouts;
+mod linked;
+mod linked_routes;
+mod links;
+mod lists;
 mod model;
+mod modules;
+mod norms;
+mod objects;
+mod own;
+mod own_routes;
+mod reach;
+mod reason;
+mod reference;
+mod reference_routes;
 mod routes;
+mod rules;
 mod store;
+mod structure;
+mod table;
+mod values;
+mod wholes;
+mod wholes_routes;
 
 use axum::Router;
-use crm_kernel::{Db, Migration, Module, Permission};
+use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::structure::Block;
+use crm_kernel::{
+    CopiedTable, Correction, Db, Delivery, Migration, Module, OwnObject, OwnPart, Permission,
+    Removal, Result, SettingsState, SettingsTable, TenantTx, Whole,
+};
 
 pub use definition::Definition;
-pub use model::{Field, FieldType, Schema};
-pub use store::{active_keys_at, ensure, for_target};
+pub use linked::{OWNER as LINKED_OWNER, OwnTable, all as linked_tables, linked_to};
+pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
+pub use model::{Field, FieldType, Schema, is_key};
+pub use modules::{
+    MODULES, begin as begin_module, check_exists as check_module, needs_in, needs_of,
+};
+pub use own::{
+    MAX_LENGTH as MAX_OBJECT_KEY, Own, all as own_objects, in_all_languages, lasting, module_of,
+    rows_in_modules, tables,
+};
+pub use reach::{BASE, block_of, link, told as rows_told};
+pub use reason::{ModuleUse, Reason};
+pub use reference::{Original, delivered, same_values, take_back_rows};
+pub use store::{fields_by_target, off_rule};
+pub use table::{Inner, Table};
+pub use values::validate;
+pub use wholes::{archived, modules_in, object_in, present};
+pub use wholes_routes::hidden_tables;
 
 /// Definitions are visible to every member: forms need them.
-pub const WRITE: Permission =
-    Permission::new("schemas.write", "Gérer les propriétés personnalisées");
+pub const WRITE: Permission = Permission::new("schemas.write");
 
-pub struct Schemas;
+/// To make modules, always in a copy: whoever has it also starts and ends
+/// changing the settings there.
+pub const CREATE_MODULES: Permission = Permission::needing("schemas.create_modules", WRITE);
+
+pub struct Schemas {
+    /// The tables that tenants can extend, in the order shown to people.
+    pub tables: &'static [Table],
+}
+
+/// What makes a module of the tenant is told apart: see `reach`. The
+/// norms are for all of them.
+const SETTINGS: [SettingsTable; 9] = [
+    SettingsTable::new(modules::MODULES)
+        .named_by(&["key"])
+        .in_modules(|settings| reach::told(settings, modules::MODULES, "key")),
+    SettingsTable::new(own::OBJECTS)
+        .named_by(&["module", "key"])
+        .in_modules(|settings| reach::told(settings, own::OBJECTS, "module")),
+    SettingsTable::new(linked::LINKED)
+        .named_by(&["module", "object", "key"])
+        .in_modules(|settings| reach::told(settings, linked::LINKED, "module")),
+    SettingsTable::new("schemas.schemas").also_in_modules(reach::schemas_in),
+    // The others come with the modules.
+    SettingsTable::new(lists::LISTS)
+        .named_by(&["key"])
+        .only_rows("module IS NULL")
+        .also_in_modules(|settings| reach::told(settings, lists::LISTS, "own_module")),
+    SettingsTable::new(norms::NORMS).only_rows("module IS NULL"),
+    SettingsTable::new("schemas.fields").also_in_modules(reach::fields_in),
+    SettingsTable::of_lists(VALUES).also_in_modules(reach::values_in),
+    SettingsTable::new(reference::REFERENCE).in_modules(reach::references_in),
+];
 
 impl Module for Schemas {
     fn name(&self) -> &'static str {
@@ -36,16 +118,181 @@ impl Module for Schemas {
             },
             Migration {
                 version: 2,
-                sql: include_str!("../migrations/0002_one_schema_per_table.sql"),
+                sql: include_str!("../migrations/0002_deferrable.sql"),
+            },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_settings_lock.sql"),
+            },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_erased_values.sql"),
+            },
+            Migration {
+                version: 5,
+                sql: include_str!("../migrations/0005_lists_of_values.sql"),
+            },
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_layouts.sql"),
+            },
+            Migration {
+                version: 7,
+                sql: include_str!("../migrations/0007_unlocked_layouts.sql"),
+            },
+            Migration {
+                version: 8,
+                sql: include_str!("../migrations/0008_norms.sql"),
+            },
+            Migration {
+                version: 9,
+                sql: include_str!("../migrations/0009_values_below.sql"),
+            },
+            Migration {
+                version: 10,
+                sql: include_str!("../migrations/0010_modules.sql"),
+            },
+            Migration {
+                version: 11,
+                sql: include_str!("../migrations/0011_objects.sql"),
+            },
+            Migration {
+                version: 12,
+                sql: include_str!("../migrations/0012_reference.sql"),
+            },
+            Migration {
+                version: 13,
+                sql: include_str!("../migrations/0013_linked_tables.sql"),
+            },
+            Migration {
+                version: 14,
+                sql: include_str!("../migrations/0014_links.sql"),
+            },
+            Migration {
+                version: 15,
+                sql: include_str!("../migrations/0015_archived.sql"),
+            },
+            Migration {
+                version: 16,
+                sql: include_str!("../migrations/0016_withdrawn_values.sql"),
             },
         ]
     }
 
     fn permissions(&self) -> &'static [Permission] {
-        &[WRITE]
+        &[WRITE, CREATE_MODULES]
+    }
+
+    fn batches(&self) -> &'static [Permission] {
+        &[CREATE_MODULES]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
+    }
+
+    fn own_objects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, Result<Vec<&'static OwnObject>>> {
+        Box::pin(async {
+            let own = own::all(tx).await?.into_iter();
+            Ok(own.map(|own| &own.object).collect())
+        })
+    }
+
+    fn own_parts<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, Result<Vec<&'static OwnPart>>> {
+        Box::pin(async {
+            let own = linked::all(tx, self.tables).await?.into_iter();
+            Ok(own.map(|own| &own.part).collect())
+        })
+    }
+
+    fn settings(&self) -> &'static [SettingsTable] {
+        &SETTINGS
+    }
+
+    fn upgrade_settings(&self, state: &mut SettingsState) {
+        structure::upgrade(state);
+        // They were settings, for a short while.
+        state.remove(layouts::LAYOUTS);
+    }
+
+    fn unlocked(&self) -> &'static [&'static str] {
+        &[layouts::LAYOUTS]
+    }
+
+    /// A copy starts with the diagrams as people know them, and with some records
+    /// of the objects that the tenant made.
+    fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        // What is archived has no record there.
+        let settings = &wholes::present(settings);
+        let objects = own::objects(self.tables, settings);
+        let mut tables = own::copied(settings, &objects);
+        tables.extend(linked::copied(settings, &objects));
+        tables.push(CopiedTable::new(layouts::LAYOUTS));
+        tables
+    }
+
+    /// Through the fields that the tenant added to the tables of the program.
+    fn copied_links(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        let settings = &wholes::present(settings);
+        let objects = own::objects(self.tables, settings);
+        let tables = self.tables.iter().map(|table| {
+            let rows = CopiedTable::new(table.name);
+            let rows = match &table.owner {
+                Some(owner) => rows.part_of(owner.key, table.object),
+                None => rows,
+            };
+            table.with_links(rows, settings, &objects)
+        });
+        tables.collect()
+    }
+
+    /// Each property of a table is one of its columns, or a table of its own. Once
+    /// they are there, the reference data can be.
+    fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
+        let mut all = structure::restructure(self.tables, before, after);
+        all.extend(reference::deliver_version(before, after));
+        all
+    }
+
+    fn deliveries<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, Result<Vec<Delivery>>> {
+        Box::pin(reference::deliveries(tx, before, after))
+    }
+
+    fn corrections(&self, before: &SettingsState, after: &SettingsState) -> Vec<Correction> {
+        structure::corrections(self.tables, before, after)
+    }
+
+    fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> Result<()> {
+        modules::check(self.tables, settings, blocks)
+    }
+
+    fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
+        wholes::take_away(state, whole);
+    }
+
+    fn former_objects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, Result<Vec<&'static ObjectType>>> {
+        Box::pin(own::former(tx))
+    }
+
+    fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+        structure::removals(self.tables, before, after)
     }
 
     fn routes(&self) -> Router<Db> {
-        routes::routes()
+        routes::routes(self.tables)
     }
 }

@@ -1,0 +1,128 @@
+//! How the objects of this module are shown to those who add fields to them.
+
+use crm_accounts::BASE;
+use crm_kernel::culture::Names;
+use crm_kernel::records::{Relation, Way};
+use crm_kernel::screens::Supplied;
+use crm_kernel::structure::{ObjectTable, PartLook, PartTable, Shown, Structure, Values};
+
+use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, READ, TABLE};
+
+/// E-mails and phones are alike.
+const REACH: &[Shown] = &[
+    Shown::link("kind").required(),
+    Shown::text("value").required(),
+];
+
+/// The values of a list of types.
+const TYPE: &[Shown] = &[Shown::text("labels").required()];
+
+/// The two directions of the same table.
+pub const RELATIONS: &[Relation] = &[
+    Relation {
+        key: "contacts",
+        from: "account",
+        to: "contact",
+        names: TABLE.names,
+        many: true,
+        way: Way::Table {
+            name: "contacts.links",
+            from: "account_id",
+            to: "contact_id",
+        },
+    },
+    Relation {
+        key: "accounts",
+        from: "contact",
+        to: "account",
+        names: crm_accounts::TABLE.names,
+        many: true,
+        way: Way::Table {
+            name: "contacts.links",
+            from: "contact_id",
+            to: "account_id",
+        },
+    },
+];
+
+/// On the page of an account.
+pub const SUPPLIED: &[Supplied] = &[Supplied {
+    key: "contacts.contacts",
+    names: TABLE.names,
+    screen: "account",
+    read: Some(crate::READ),
+    aside: false,
+    // Only known as they are now.
+    past: false,
+}];
+
+pub const STRUCTURE: Structure = Structure {
+    block: BASE,
+    tables: &[
+        ObjectTable {
+            object: "contact",
+            names: TABLE.names,
+            read: READ,
+            fields: &[
+                Shown::text("first_name"),
+                Shown::text("last_name").required(),
+                Shown::link("assigned_user_id"),
+            ],
+            values: None,
+            parts: &[
+                PartTable {
+                    field: "emails",
+                    fields: REACH,
+                    look: PartLook::Table(EMAIL_TABLE.names),
+                },
+                PartTable {
+                    field: "phones",
+                    fields: REACH,
+                    look: PartLook::Table(PHONE_TABLE.names),
+                },
+                PartTable {
+                    field: "accounts",
+                    fields: &[Shown::text("job_title")],
+                    look: PartLook::Relation {
+                        to: "account_id",
+                        names: LINKS.names,
+                    },
+                },
+            ],
+        },
+        ObjectTable {
+            object: "email_type",
+            names: Names::new(
+                "Types d'e-mail",
+                "Email types",
+                "Tipos de correo electrónico",
+                "E-Mail-Typen",
+                "Tipi di e-mail",
+            ),
+            read: READ,
+            fields: TYPE,
+            values: Some(Values {
+                path: "/contacts/email-types",
+                tree: false,
+            }),
+            parts: &[],
+        },
+        ObjectTable {
+            object: "phone_type",
+            names: Names::new(
+                "Types de téléphone",
+                "Phone types",
+                "Tipos de teléfono",
+                "Telefontypen",
+                "Tipi di telefono",
+            ),
+            read: READ,
+            fields: TYPE,
+            values: Some(Values {
+                path: "/contacts/phone-types",
+                tree: false,
+            }),
+            parts: &[],
+        },
+    ],
+};

@@ -1,0 +1,118 @@
+import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
+import type { ReachInput } from "../../api/types/ReachInput.ts";
+import { t } from "../../i18n/index.ts";
+import type { Field } from "../../api/types/Field.ts";
+import { filledBy, propertyKey, restarted, startWith, typedIn } from "../presets/start.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
+import { type DraftObject, valuesOf } from "../schemas/values.ts";
+import type { TypeListKind } from "../schemas/typeLists.ts";
+import type { IconName } from "../../ui/Icon.tsx";
+import type { Color } from "../../ui/tiles.tsx";
+import { CONTACTS } from "./kind.ts";
+
+/** E-mails or phones: someone has any number of each. */
+export interface Channel {
+  /** Its name in a contact, and in its address on the server. */
+  name: "emails" | "phones";
+  /** Its table. */
+  table: "contacts.emails" | "contacts.phones";
+  /** Start of the name of its events. */
+  event: string;
+  types: TypeListKind;
+  icon: IconName;
+  color: Color;
+  /** Of the input: a phone shows the right keyboard. */
+  input: string;
+  readonly texts: typeof t.contacts.emails;
+}
+
+export const EMAILS: Channel = {
+  name: "emails",
+  table: "contacts.emails",
+  event: "contact.email",
+  types: { record: CONTACTS.name, path: "email-types" },
+  icon: "mail",
+  color: "purple",
+  // Checked by the server, which explains what is wrong.
+  input: "text",
+  get texts() {
+    return t.contacts.emails;
+  },
+};
+
+export const PHONES: Channel = {
+  name: "phones",
+  table: "contacts.phones",
+  event: "contact.phone",
+  types: { record: CONTACTS.name, path: "phone-types" },
+  icon: "phone",
+  color: "green",
+  input: "tel",
+  get texts() {
+    return t.contacts.phones;
+  },
+};
+
+export const CHANNELS = [EMAILS, PHONES];
+
+/** An e-mail or a phone being typed. */
+export interface ReachRow extends Omit<ReachInput, "extended"> {
+  extended: DraftObject;
+  /** Tells the rows apart, on this page only. */
+  id: number;
+  /** What it started with. */
+  preset: AvailablePreset | null;
+  /** What a preset filled, or what was typed before another one. */
+  filled: string[];
+}
+
+/** What the new rows of a channel start with, and what they can have. */
+export interface RowKind {
+  /** Type of a row, unless a preset gives one. */
+  type: string;
+  presets: AvailablePreset[];
+  properties: Field[];
+  schemas: ExtendedSchema[];
+}
+
+const startOf = ({ type, properties, schemas }: RowKind, preset: AvailablePreset | null) =>
+  startWith({ fields: { kind: type, value: "" }, extended: {} }, preset, properties, schemas);
+
+const contentOf = ({ kind, value, extended }: ReachRow) => ({ fields: { kind, value }, extended });
+
+let lastId = 0;
+export function newRow(rows: RowKind): ReachRow {
+  const preset = rows.presets.find(({ is_default }) => is_default) ?? null;
+  const { fields, extended } = startOf(rows, preset);
+  return { ...fields, extended, id: ++lastId, preset, filled: filledBy(preset) };
+}
+
+/** Another preset for a row: what was typed there stays. */
+export function withPreset(
+  rows: RowKind,
+  row: ReachRow,
+  preset: AvailablePreset | null,
+): ReachRow {
+  const [now, from] = [contentOf(row), startOf(rows, row.preset)];
+  const { fields, extended } = restarted(now, from, startOf(rows, preset));
+  const filled = [...filledBy(preset), ...typedIn(now, from)];
+  return { ...row, ...fields, extended, preset, filled };
+}
+
+/** Whether its address or its number would be lost. */
+export const isTyped = (rows: RowKind, row: ReachRow) =>
+  row.value.trim() !== "" && row.value !== startOf(rows, row.preset).fields.value;
+
+/** Asked under a row. The others are filled afterwards, on the page of the contact. */
+export const askedIn = ({ properties }: RowKind, { filled }: ReachRow) =>
+  properties.filter(({ key, required }) => required || filled.includes(propertyKey(key)));
+
+/** Without the rows left empty. */
+export const filledRows = (rows: ReachRow[]) => rows.filter(({ value }) => value.trim());
+
+export const reachesOf = (rows: ReachRow[], of: RowKind): ReachInput[] =>
+  filledRows(rows).map((row) => ({
+    kind: row.kind,
+    value: row.value,
+    extended: valuesOf(askedIn(of, row), row.extended, of.schemas),
+  }));

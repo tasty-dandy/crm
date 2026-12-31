@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
+import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ExtendedAccount } from "../../api/types/ExtendedAccount.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { Status } from "../../api/types/Status.ts";
 import { useTenant } from "../../core/tenant.ts";
 import {
@@ -11,8 +11,6 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
-  LockNote,
-  problemOf,
   Select,
   TextInput,
   usePageTitle,
@@ -21,26 +19,37 @@ import {
 import { IconTile } from "../../ui/tiles.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
-import { activeFields, type DraftObject, valuesOf } from "../schemas/values.ts";
-import { STATUS_OPTIONS } from "./labels.ts";
-import { useAccountChange, useOwnerOptions, WRITE } from "./queries.ts";
-import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
-import { accountSchema } from "./schema.ts";
+import { valuesOf } from "../schemas/values.ts";
+import { keyOptions } from "../schemas/valueTree.ts";
+import { useStart, WithPresets } from "../presets/useStart.tsx";
+import { labelOf } from "../records/kind.ts";
+import { useOwnerOptions } from "../records/owner.tsx";
+import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
+import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
+import { CountrySelect } from "./CountrySelect.tsx";
+import { ACCOUNTS, statusOptions } from "./kind.ts";
+import { useIndustries } from "./industries.ts";
+import { useAccountChange } from "./queries.ts";
+import { t } from "../../i18n/index.ts";
+import { problemOf } from "../../i18n/messages.ts";
+import { tableName } from "../../i18n/names.ts";
 
 /** Only asks for the minimum. The rest is completed on the record. */
 export function NewAccount() {
-  usePageTitle("Nouvelle société");
+  usePageTitle(t.accounts.list.create);
   const { path } = useTenant();
   const schemas = useSchemas();
   return (
     <div className="stack">
-      <BackLink to={path("societes")}>Sociétés</BackLink>
+      <BackLink to={path("comptes")}>{tableName(ACCOUNTS.name)}</BackLink>
       <div className="page-title">
         <IconTile icon="building" color="blue" size="large" />
-        <h1>Nouvelle société</h1>
+        <h1>{t.accounts.list.create}</h1>
       </div>
       {schemas.data ? (
-        <Form schemas={schemas.data} />
+        <WithPresets target={ACCOUNTS.name}>
+          {(presets) => <Form schemas={schemas.data} presets={presets} />}
+        </WithPresets>
       ) : schemas.error ? (
         <LoadFailure error={schemas.error} retry={() => void schemas.refetch()} />
       ) : (
@@ -50,25 +59,38 @@ export function NewAccount() {
   );
 }
 
-function Form({ schemas }: { schemas: SchemaDetail[] }) {
-  const { tenant, user, api, can, path } = useTenant();
-  const navigate = useNavigate();
-  const [name, setName] = useState("");
-  const [status, setStatus] = useState<Status>("prospect");
+/** Not asked for, unless a preset fills them. */
+const OTHERS = ["website", "registration_number", "vat_number"] as const;
+
+function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: AvailablePreset[] }) {
+  const { tenant, user, api, path } = useTenant();
+  const start = useStart({
+    target: ACCOUNTS.name,
+    schemas,
+    presets,
+    usual: {
+      name: "",
+      status: "prospect",
+      industry: "",
+      website: "",
+      country: tenant.country,
+      registration_number: "",
+      vat_number: "",
+    },
+  });
+  const { draft, set, asked } = start;
   const [owner, setOwner] = useState(user.id);
-  const [extended, setExtended] = useState<DraftObject>({});
-  const owners = useOwnerOptions(user.id);
-  const required = activeFields(accountSchema(schemas)).filter((field) => field.required);
-  const unsaved = useUnsavedChanges(name !== "" || Object.keys(extended).length > 0);
+  const industries = useIndustries().data ?? [];
+  const owners = useOwnerOptions(ACCOUNTS, user.id);
+  const unsaved = useUnsavedChanges(start.typed);
   const create = useAccountChange(
     (input: AccountInput) => api<ExtendedAccount>("POST", "/accounts", input),
-    (account) => {
-      unsaved.release();
-      void navigate(path(`societes/${account.id}`), { replace: true });
-    },
+    (account) => unsaved.leave(path(`comptes/${account.id}`), { replace: true }),
+    unsaved.release,
   );
   const form = useFocusOnRefusal(create.error);
-  const locked = !can(WRITE);
+  const locked = useRecordLock(ACCOUNTS);
+  const { labels } = ACCOUNTS;
   return (
     <form
       ref={form}
@@ -77,61 +99,87 @@ function Form({ schemas }: { schemas: SchemaDetail[] }) {
         event.preventDefault();
         if (create.isPending || locked) return;
         create.mutate({
-          name,
-          status,
+          name: draft.name,
+          status: draft.status as Status,
           assigned_user_id: owner || null,
-          registration_number: null,
-          vat_number: null,
-          website: null,
-          phone: null,
-          industry: null,
+          country: draft.country || null,
+          registration_number: draft.registration_number || null,
+          vat_number: draft.vat_number || null,
+          website: draft.website || null,
+          industry: draft.industry || null,
           parent_id: null,
-          extended: valuesOf(required, extended, schemas),
+          extended: valuesOf(asked, start.extended, schemas),
         });
       }}
     >
-      {locked && (
-        <LockNote title="Lecture seule.">
-          Pour créer une société, demandez l'accès à un administrateur de {tenant.name}.
-        </LockNote>
-      )}
+      {locked && <RecordLockNote what={t.accounts.toCreate} />}
+      {start.choice}
       <TextInput
-        label="Nom"
+        label={labels.name}
         required
-        value={name}
-        onChange={setName}
+        value={draft.name}
+        onChange={(name) => set({ name })}
         error={problemOf(create.error, "name")}
       />
       <Select
-        label="Statut"
-        value={status}
-        onChange={(value) => setStatus(value as Status)}
-        options={STATUS_OPTIONS}
+        label={labels.status}
+        value={draft.status}
+        onChange={(status) => set({ status })}
+        options={statusOptions()}
       />
       <Select
-        label="Responsable"
-        help="Vous, par défaut."
+        label={labels.assigned_user_id}
+        help={t.records.youByDefault}
         value={owner}
         onChange={setOwner}
         options={owners}
         error={problemOf(create.error, "assigned_user_id")}
       />
+      {start.shows("industry") && (
+        <Select
+          label={labels.industry}
+          optional
+          value={draft.industry}
+          onChange={(industry) => set({ industry })}
+          options={[
+            { value: "", label: t.common.notFilled },
+            ...keyOptions(industries, draft.industry),
+          ]}
+          error={problemOf(create.error, "industry")}
+        />
+      )}
+      <CountrySelect
+        value={draft.country}
+        onChange={(country) => set({ country })}
+        help={draft.country === tenant.country ? t.accounts.countryAtFirst(tenant.name) : undefined}
+        error={problemOf(create.error, "country")}
+      />
+      {OTHERS.filter(start.shows).map((key) => (
+        <TextInput
+          key={key}
+          label={labelOf(ACCOUNTS, key, draft)}
+          optional
+          value={draft[key]}
+          onChange={(value) => set({ [key]: value })}
+          error={problemOf(create.error, key)}
+        />
+      ))}
       <ExtendedInput
-        fields={required}
-        drafts={extended}
-        onChange={setExtended}
+        fields={asked}
+        drafts={start.extended}
+        onChange={start.setExtended}
         schemas={schemas}
         error={create.error}
         path="extended"
-        help={`Demandé par ${tenant.name} pour chaque société.`}
+        help={t.accounts.askedForEach(tenant.name)}
       />
-      <p className="muted">Le reste se complète ensuite, depuis la fiche.</p>
-      <Refusal error={create.error} fields={required} />
+      <p className="muted">{t.accounts.restLater}</p>
+      <Refusal kind={ACCOUNTS} error={create.error} fields={asked} record={draft} />
       <div className="row">
         <Button type="submit" primary locked={locked} busy={create.isPending}>
-          Créer la société
+          {t.accounts.create}
         </Button>
-        <LinkButton to={path("societes")}>Annuler</LinkButton>
+        <LinkButton to={path("comptes")}>{t.common.cancel}</LinkButton>
       </div>
       {unsaved.dialog}
     </form>

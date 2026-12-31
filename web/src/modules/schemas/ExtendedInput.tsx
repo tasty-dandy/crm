@@ -1,11 +1,17 @@
 import type { Field } from "../../api/types/Field.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
-import { Button, Labeled, problemOf, Select, TextInput } from "../../ui/controls.tsx";
+import type { ExtendedSchema } from "./schema.ts";
+import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { type Draft, type DraftObject, draftOne, nestedFields } from "./values.ts";
+import { expected } from "./expected.ts";
+import { LinkInput } from "./LinkInput.tsx";
+import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText, withdrawnIn } from "./values.ts";
+import { keyOptions } from "./valueTree.ts";
+import { t } from "../../i18n/index.ts";
+import { problemOf } from "../../i18n/messages.ts";
+import { named } from "../../i18n/names.ts";
 
 interface Common {
-  schemas: SchemaDetail[];
+  schemas: ExtendedSchema[];
   /** Last answer of the server, shown next to the value to blame. */
   error: unknown;
 }
@@ -51,7 +57,7 @@ function Property({ field, draft, onChange, path, ...common }: PropertyProps) {
         <Simple
           {...common}
           field={field}
-          label={field.label}
+          label={named(field.labels)}
           draft={draft}
           onChange={onChange}
           path={path}
@@ -67,6 +73,9 @@ function Property({ field, draft, onChange, path, ...common }: PropertyProps) {
     );
   }
 
+  if (field.type === "list") {
+    return <Several {...common} field={field} draft={draft} onChange={onChange} path={path} />;
+  }
   const items = Array.isArray(draft) ? draft : [];
   const replace = (index: number, item: Draft) =>
     onChange(items.map((current, i) => (i === index ? item : current)));
@@ -87,26 +96,74 @@ function Property({ field, draft, onChange, path, ...common }: PropertyProps) {
             {field.type === "object" ? (
               <Structure {...props} />
             ) : (
-              <Simple {...props} label={`${field.label} ${index + 1}`} />
+              <Simple {...props} label={`${named(field.labels)} ${index + 1}`} />
             )}
             <Button
-              aria-label={`Retirer ${field.label} ${index + 1}`}
+              aria-label={t.common.removeThis(`${named(field.labels)} ${index + 1}`)}
               onClick={() => onChange(items.filter((_, i) => i !== index))}
             >
-              Retirer
+              {t.common.remove}
             </Button>
           </div>
         );
       })}
       <div>
         <Button
-          aria-label={`Ajouter : ${field.label}`}
+          aria-label={t.schemas.addTo(named(field.labels))}
           onClick={() => onChange([...items, draftOne(field, undefined, common.schemas)])}
         >
           <Icon name="plus" />
-          {field.type === "object" ? "Ajouter une ligne" : "Ajouter une valeur"}
+          {field.type === "object" ? t.schemas.addRow : t.schemas.addValue}
         </Button>
       </div>
+    </Group>
+  );
+}
+
+/** Several values of a list: those chosen, then the others to add. */
+function Several({ field, draft, onChange, path, schemas, error }: PropertyProps) {
+  const chosen = Array.isArray(draft) ? draft.filter((item) => typeof item === "string") : [];
+  const problems = [path, ...chosen.map((_, index) => `${path}[${index}]`)];
+  const problem = problems.map((path) => problemOf(error, path)).find(Boolean);
+  const all = listOf(field, schemas)?.values ?? [];
+  const left = keyOptions(all).filter(({ value }) => !chosen.includes(value));
+  const name = named(field.labels);
+  return (
+    <Group field={field} problem={problem ?? null}>
+      {chosen.length > 0 && (
+        <ul className="chosen">
+          {chosen.map((key) => {
+            const text = valueText(field, key, schemas);
+            const withdrawn = withdrawnIn(field, key, schemas).length > 0;
+            return (
+              <li key={key} className={withdrawn ? "to-change" : undefined}>
+                {text}
+                {withdrawn && ` · ${t.records.stillToChange}`}
+                <button
+                  type="button"
+                  aria-label={t.common.removeThis(text)}
+                  onClick={() => onChange(chosen.filter((other) => other !== key))}
+                >
+                  <span aria-hidden="true">✕</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <select
+        aria-label={t.schemas.addTo(name)}
+        disabled={left.length === 0}
+        value=""
+        onChange={(event) => onChange([...chosen, event.target.value])}
+      >
+        <option value="">{all.length === 0 ? t.schemas.emptyList : t.objects.choose}</option>
+        {left.map(({ value, label }) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
     </Group>
   );
 }
@@ -123,8 +180,8 @@ function Group({
   return (
     <fieldset>
       <legend>
-        {field.label}
-        {!field.required && <span className="optional"> (facultatif)</span>}
+        {named(field.labels)}
+        {!field.required && <span className="optional"> {t.common.optional}</span>}
       </legend>
       {children}
       {problem && <span className="error">{problem}</span>}
@@ -145,11 +202,15 @@ function Structure({ field, draft, onChange, path, schemas, error }: PropertyPro
   );
 }
 
-function Simple({ field, label, draft, onChange, path, help, error }: PropertyProps & { label: string }) {
+function Simple({ field, label, draft, onChange, path, help, schemas, error }: PropertyProps & { label: string }) {
   const value = typeof draft === "string" ? draft : "";
+  if (field.type === "link") {
+    const problem = problemOf(error, path);
+    return <LinkInput {...{ field, label, value, onChange, schemas }} error={problem} />;
+  }
   const labeled = {
     label,
-    help,
+    help: [help, expected(field, schemas)].filter(Boolean).join(" ") || undefined,
     optional: !field.required && !field.multiple,
     error: problemOf(error, path),
   };
@@ -164,19 +225,24 @@ function Simple({ field, label, draft, onChange, path, help, error }: PropertyPr
         <Select
           {...common}
           options={[
-            { value: "", label: "Non renseigné" },
-            { value: "true", label: "Oui" },
-            { value: "false", label: "Non" },
+            { value: "", label: t.common.notFilled },
+            { value: "true", label: t.common.yes },
+            { value: "false", label: t.common.no },
           ]}
         />
       );
-    case "choice": {
-      // A choice since withdrawn stays readable.
-      const choices = [...new Set(["", ...field.options, value])];
+    case "list": {
+      const offered = keyOptions(listOf(field, schemas)?.values ?? []);
+      // Withdrawn since, it stays on the record that has it.
+      const [withdrawn] = withdrawnIn(field, value, schemas);
       return (
         <Select
           {...common}
-          options={choices.map((choice) => ({ value: choice, label: choice || "Non renseigné" }))}
+          options={[
+            { value: "", label: t.common.notFilled },
+            ...offered,
+            ...(withdrawn ? [{ value, label: withdrawn, withdrawn: true as const }] : []),
+          ]}
         />
       );
     }

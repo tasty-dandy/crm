@@ -1,0 +1,341 @@
+/* The whole window, beside the menu. */
+.shell > main:has(> .objects) {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 0;
+}
+.shell > main:has(> .objects) > .banner {
+  margin: 12px;
+}
+.objects {
+  --grid: clamp(260px, var(--grid-width), 60%);
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr) var(--grid);
+  min-height: 0;
+}
+.objects.gridless {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.objects.sideless {
+  grid-template-columns: minmax(0, 1fr) var(--grid);
+}
+.objects-side {
+  position: relative;
+  display: flex;
+  min-height: 0;
+}
+.objects-side > .fold {
+  position: absolute;
+  /* Below the one of the menu, which comes next to it when both are hidden. */
+  top: calc(50% + 30px);
+  left: 100%;
+}
+.objects-choices {
+  gap: 20px;
+  width: 176px;
+  padding: 24px 14px;
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+.objects-choices h1 {
+  font-size: 24px;
+}
+.objects-choices h2 {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+}
+.objects-choices select {
+  min-height: 38px;
+  padding: 4px 8px;
+  font-size: 14px;
+  border-radius: 12px;
+}
+.objects-choices ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.objects-choices li a {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 10px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.objects-choices li a:hover {
+  background: #fff;
+}
+.objects-choices li a[aria-current] {
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-weight: 600;
+}
+.objects-choices li small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+.objects-choices li .objects-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--blue);
+  font-weight: 600;
+}
+.objects-empty {
+  display: grid;
+  place-content: center;
+  padding: 24px;
+  text-align: center;
+}
+.objects-empty .button {
+  justify-self: center;
+  margin-top: 16px;
+}
+.objects-made {
+  display: grid;
+  gap: 10px;
+}
+.objects-made a {
+  display: block;
+  padding: 12px 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.objects-made a:hover {
+  border-color: var(--blue);
+}
+.objects-lists {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.objects-diagram > .banner {
+  position: absolute;
+  z-index: 2;
+  inset: 12px 12px auto;
+}
+.objects-diagram > .objects-pick {
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  scroll-margin-top: 12px;
+}
+.objects-diagram {
+  position: relative;
+  min-width: 0;
+  --dg-ink: var(--ink);
+  --dg-muted: var(--muted);
+  --dg-line: var(--line);
+  --dg-accent: var(--blue);
+  --dg-accent-soft: var(--blue-soft);
+  --dg-focus: var(--focus);
+}
+.objects:has(.objects-grid[hidden]) {
+  --grid: 0;
+}
+.objects-panel {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+.objects-panel > .fold {
+  position: absolute;
+  top: calc(50% + 30px);
+  right: 100%;
+}
+/* What scrolls is inside. */
+.objects-grid {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: #fff;
+  --pg-ink: var(--ink);
+  --pg-muted: var(--muted);
+  --pg-line: var(--line);
+  --pg-accent: var(--blue);
+  --pg-accent-soft: var(--blue-soft);
+  --pg-border: var(--border);
+  --pg-titles: var(--titles);
+}
+.objects-grid .notices {
+  display: grid;
+  gap: 6px;
+}
+.objects-grid .choice-row input,
+.objects-grid .choice-row .button,
+.objects-grid fieldset > div .button {
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.objects-grid .card.centered {
+  border: 0;
+}
+@media (min-width: 801px) {
+  .objects-grid[hidden] {
+    display: none;
+  }
+}
+@media (min-width: 1151px) {
+  .objects-choices[hidden] {
+    display: none;
+  }
+}
+@media (max-width: 1150px) {
+  .objects {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) var(--grid);
+  }
+  .objects.gridless {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .objects.sideless {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .objects-side {
+    grid-column: 1 / -1;
+  }
+  .objects-side > .fold {
+    display: none;
+  }
+  .objects-choices {
+    width: 100%;
+    flex-flow: row wrap;
+    align-items: end;
+    max-height: 40vh;
+    padding: 14px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .objects-choices ul {
+    flex-flow: row wrap;
+  }
+  .objects-lists {
+    flex-basis: 100%;
+    padding-top: 12px;
+  }
+}
+@media (max-width: 800px) {
+  .shell > main:has(> .objects) {
+    height: auto;
+  }
+  .objects {
+    display: block;
+  }
+  .objects-choices {
+    max-height: none;
+  }
+  .objects-diagram {
+    height: 380px;
+  }
+  .objects-panel > .fold,
+  .objects-grid > .splitter {
+    display: none;
+  }
+  .objects-grid {
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+/* How an object is made, or what comes with it. */
+.objects-middle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.objects-middle > .objects-diagram {
+  flex: 1;
+  min-height: 0;
+}
+.objects-tabs {
+  padding: 12px 24px 0;
+}
+.objects-data {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 24px;
+  overflow-y: auto;
+}
+.objects-data .chosen-line {
+  background: var(--blue-soft);
+}
+.objects-data .banner {
+  display: block;
+}
+/* Its name is already beside it. */
+.objects-several > fieldset > legend {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+/* The name goes above the button when both are too long. */
+.objects-several .choice,
+.objects-rows .choice {
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px 12px;
+}
+.objects-several .choice .lines,
+.objects-rows .choice .lines {
+  flex-basis: max-content;
+}
+/* The lines that a record brings with it, one under the other: the grid is narrow. */
+.objects-rows,
+.objects-rows > fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.objects-rows > fieldset {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.objects-rows button {
+  align-self: flex-start;
+}
+@media (max-width: 800px) {
+  .objects-middle > .objects-diagram {
+    flex: none;
+  }
+}
+/* Always there: a screen reader only tells what changes inside. */
+.objects-data > output:empty {
+  position: absolute;
+}
+/* What is archived. */
+.objects-choices .objects-archived {
+  margin-top: 16px;
+}
+.objects-look {
+  padding: 16px 24px;
+}
+.objects-going {
+  display: grid;
+  gap: 6px;
+}
+.objects-going > div {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 12px;
+}
+.objects-going dt {
+  color: var(--muted);
+}

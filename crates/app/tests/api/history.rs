@@ -4,15 +4,18 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{app, client};
+use crate::common::{app, client, db, inside};
 
 #[sqlx::test(migrations = false)]
 async fn an_account_can_be_seen_as_it_was(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
-    let schema = client.ok("PUT", "/accounts/schema", Value::Null).await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let schema = client
+        .ok("PUT", "/schemas/tables/accounts", Value::Null)
+        .await;
     let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
-    let note = json!({ "key": "note", "label": "Note", "type": "text" });
+    let note = json!({ "key": "note", "labels": { "fr": "Note" }, "type": "text" });
     let note = client.ok("POST", &fields, note).await;
 
     let created = json!({ "name": "Old", "status": "prospect", "extended": { "note": "a" } });
@@ -63,26 +66,31 @@ async fn an_account_can_be_seen_as_it_was(pool: PgPool) {
         StatusCode::NOT_FOUND
     );
 
+    // The record, then its properties: each is a column.
     let changes = history[1]["changes"].as_array().unwrap();
     assert_eq!(changes.len(), 2);
     assert_eq!(changes[0]["table_name"], "accounts.accounts");
     assert_eq!(changes[0]["before"]["name"], "Old");
     assert_eq!(changes[0]["after"]["name"], "New");
-    assert_eq!(changes[1]["table_name"], "accounts.account_extended_values");
-    assert_eq!(changes[1]["before"]["value"], "a");
-    assert_eq!(changes[1]["after"]["value"], "b");
+    assert_eq!(changes[1]["table_name"], "accounts.accounts");
+    assert_eq!(note["column_name"], "x_note");
+    assert_eq!(changes[1]["before"]["x_note"], "a");
+    assert_eq!(changes[1]["after"]["x_note"], "b");
     assert_eq!(history[0]["changes"][0]["action"], "delete");
     assert_eq!(history[0]["changes"][0]["after"], Value::Null);
 }
 
 #[sqlx::test(migrations = false)]
 async fn only_real_changes_are_recorded(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
-    let schema = client.ok("PUT", "/accounts/schema", Value::Null).await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let schema = client
+        .ok("PUT", "/schemas/tables/accounts", Value::Null)
+        .await;
     let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
     for key in ["a", "b"] {
-        let field = json!({ "key": key, "label": key, "type": "number" });
+        let field = json!({ "key": key, "labels": { "fr": key }, "type": "number" });
         client.ok("POST", &fields, field).await;
     }
     let mut account = json!({ "name": "X", "status": "prospect", "extended": { "a": 1, "b": 1 } });
@@ -101,58 +109,30 @@ async fn only_real_changes_are_recorded(pool: PgPool) {
     assert_eq!(history.as_array().unwrap().len(), 2);
     // The account itself (its version) and property "b", not "a".
     assert_eq!(history[0]["changes"].as_array().unwrap().len(), 2);
-    assert_eq!(history[0]["changes"][1]["after"]["value"], 2);
+    assert_eq!(history[0]["changes"][1]["after"]["x_b"], 2);
 }
 
 /// Even direct SQL cannot go unnoticed, nor rewrite the past.
 #[sqlx::test(migrations = false)]
-async fn the_database_enforces_tracking(pool: PgPool) {
-    let app = app(&pool).await;
-    let first = client(&pool, &app, "First").await;
-    first.create("ACME", None).await;
-    let tenant: String = sqlx::query_scalar("SELECT id::text FROM kernel.tenants")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-
-    let set_tenant = async |conn: &mut sqlx::PgConnection| {
-        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-            .bind(&tenant)
-            .execute(conn)
-            .await
-            .unwrap();
-    };
-    for refused in [
+async fn the_databases_enforce_tracking(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    client(&db, &app, "First").await.create("ACME", None).await;
+    let inside = inside(&pool, "First").await;
+    for (database, refused) in [
         // No operation nor actor declared.
-        "UPDATE accounts.accounts SET name = 'x'",
-        "TRUNCATE accounts.accounts CASCADE",
-        "UPDATE accounts.accounts_history SET data = '{}'",
-        "DELETE FROM accounts.accounts_history",
-        "DELETE FROM kernel.tracking",
-        "UPDATE kernel.events SET actor = 'x'",
+        (&inside, "UPDATE accounts.accounts SET name = 'x'"),
+        (&inside, "TRUNCATE accounts.accounts CASCADE"),
+        (&inside, "UPDATE accounts.accounts_history SET data = '{}'"),
+        (&inside, "DELETE FROM accounts.accounts_history"),
+        (&inside, "DELETE FROM kernel.tracking"),
+        (&inside, "UPDATE kernel.events SET actor = 'x'"),
+        (&pool, "UPDATE system.tenants SET name = 'x'"),
+        (&pool, "UPDATE system.tenants_history SET data = '{}'"),
+        (&pool, "DELETE FROM system.tracking"),
+        (&pool, "DELETE FROM system.events"),
     ] {
-        let mut tx = pool.begin().await.unwrap();
-        set_tenant(&mut tx).await;
-        assert!(
-            sqlx::query(refused).execute(&mut *tx).await.is_err(),
-            "{refused}"
-        );
-    }
-
-    // Traces are isolated by tenant like everything else.
-    let second = client(&pool, &app, "Second").await;
-    second.create("Other", None).await;
-    // The administrator role and the API token of the tenant are tracked too.
-    for (table, expected) in [("kernel.tracking", 3), ("accounts.accounts_history", 1)] {
-        let mut tx = pool.begin().await.unwrap();
-        set_tenant(&mut tx).await;
-        let sql =
-            format!("SELECT count(*), count(*) FILTER (WHERE tenant_id = $1::uuid) FROM {table}");
-        let (visible, own): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(sql))
-            .bind(&tenant)
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
-        assert_eq!((visible, own), (expected, expected), "{table}");
+        let result = sqlx::query(refused).execute(database).await;
+        assert!(result.is_err(), "{refused}");
     }
 }

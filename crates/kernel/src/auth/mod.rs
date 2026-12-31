@@ -2,33 +2,68 @@
 //!
 //! A person has one account for all their tenants. They sign in with a
 //! password, or with an OpenID Connect provider declared by a tenant, which
-//! then only opens that tenant. Each request names the tenant it is about. Other software uses API tokens,
-//! which belong to a single tenant.
+//! then only opens that tenant. Each request names the tenant it is about.
+//! Other software uses API tokens, which belong to a single tenant.
 
 mod access;
+mod client_address;
+mod customer_admins;
+mod customers;
+mod deletion;
 mod external;
+mod handoff;
 mod members;
+mod moves;
+mod new_tenant;
+mod objects;
 mod oidc;
 mod operator;
 mod password;
+mod profiles;
 mod providers;
+mod servers;
+mod setup;
+mod sight;
 mod sign_in;
+mod sign_up;
+mod site;
+mod space;
+mod teams;
+mod tenant;
+mod tenant_database;
 
-pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
-pub use members::is_active_member;
+pub(crate) use access::{Rights, authenticate};
+pub use client_address::{ClientAddress, with_client_address};
+pub(crate) use deletion::erase;
+pub(crate) use members::has_admin;
 pub(crate) use members::routes as member_routes;
+pub use members::{give, is_active_member, roles_with};
+pub(crate) use moves::{bring_up, drop_spares, make_room, settle};
+pub(crate) use new_tenant::{Copy, Creation, Failure, abandon, retry, see_to_it};
+pub use new_tenant::{NewTenant, finish_creations, keep_finishing_creations};
+pub(crate) use new_tenant::{address_of, is_being_made};
+pub(crate) use objects::{OBJECTS, ROLE_UPDATED, TENANT_CLOSED, TENANT_VERSION_CHANGED};
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
-    NewTenant, NewToken, create_tenant, create_token, invite_administrator, reset_password,
-    revoke_token, set_slug,
+    NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,
+    set_crm_administrator, set_slug,
 };
+pub use profiles::{Person, actor_name, check_profile, own_profile, person};
+pub(crate) use profiles::{move_invitations, waiting_invitations};
 pub(crate) use providers::routes as provider_routes;
+pub(crate) use servers::{probe, sizes_by_server};
+pub(crate) use setup::routes as setup_routes;
+pub(crate) use sight::Sight;
 pub(crate) use sign_in::routes as sign_in_routes;
+pub(crate) use site::routes as site_routes;
+pub use site::{check_waiting_host, keep_checking_host, set_host};
+pub(crate) use space::{Share, SpaceLevel, use_of};
+pub use space::{keep_measuring, measure_tenants};
+pub use tenant::{Identity, identity};
+pub(crate) use tenant_database::lock_names;
 
 use sha2::{Digest, Sha256};
-
-use crate::{Error, Result};
 
 /// 256 random bits, prefixed to tell what they open.
 fn new_secret(prefix: &str) -> String {
@@ -39,17 +74,4 @@ fn new_secret(prefix: &str) -> String {
 /// them, unlike passwords.
 fn hash_secret(secret: &str) -> String {
     hex::encode(Sha256::digest(secret.as_bytes()))
-}
-
-fn normalized_email(email: &str) -> Result<String> {
-    let email = email.trim().to_lowercase();
-    let well_formed = email.len() <= 254
-        && !email.chars().any(|c| c.is_whitespace() || c.is_control())
-        && matches!(email.split_once('@'), Some((name, domain))
-            if !name.is_empty() && !domain.is_empty() && !domain.contains('@'));
-    if well_formed {
-        Ok(email)
-    } else {
-        Err(Error::invalid("email : adresse invalide"))
-    }
 }

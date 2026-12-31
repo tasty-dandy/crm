@@ -1,0 +1,546 @@
+/** What a widget is and shows, as properties of a grid. The server tells what suits each form. */
+import type { GuardDetail } from "../../../api/types/GuardDetail.ts";
+import type { Language } from "../../../api/types/Language.ts";
+import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
+import type { WidgetDefinition } from "../../../api/types/WidgetDefinition.ts";
+import type { WidgetInformation } from "../../../api/types/WidgetInformation.ts";
+import type { WidgetPlace } from "../../../api/types/WidgetPlace.ts";
+import type { WidgetPlug } from "../../../api/types/WidgetPlug.ts";
+import type { WidgetStep } from "../../../api/types/WidgetStep.ts";
+import { t } from "../../../i18n/index.ts";
+import { named } from "../../../i18n/names.ts";
+import { capital, languageName } from "../../../i18n/words.ts";
+import type { Choice, Control, Property, Value } from "../../../property-grid/index.ts";
+import { Button } from "../../../ui/controls.tsx";
+import { Icon } from "../../../ui/Icon.tsx";
+import {
+  codeOf,
+  type GuardPlace,
+  MAX_STEPS,
+  plugOf,
+  plugsFor,
+  type Settings,
+  sortable,
+  withGuard,
+} from "../definition.ts";
+import { guardProperty } from "../guardProperty.tsx";
+
+const PLACES = "definition.places.";
+const STEPS = "definition.steps";
+const PER_GUARD = "guards";
+
+export interface Filling {
+  settings: Settings;
+  component: WidgetComponent;
+  /** Of its object. */
+  information: WidgetInformation[];
+  /** Whether it shows several records where it is placed. */
+  several: boolean;
+  /** Those of the company, the main one first. */
+  languages: Language[];
+  guards: GuardDetail[];
+  readOnly: boolean;
+  /** « 1 sur 2. », for its guard. */
+  met: string | undefined;
+  change: (settings: Settings) => void;
+  /** Where a guard made on the way leads back, and its name. */
+  back: string;
+  from: string;
+  /** Goes to the page of a guard, which leads back to this place. */
+  toGuard: (path: string, place: GuardPlace) => void;
+}
+
+/** The same settings with another definition. What is `undefined` goes. */
+function defined(settings: Settings, more: { [key in keyof WidgetDefinition]?: unknown }): Settings {
+  const next = { ...settings.definition, ...more };
+  const kept = Object.entries(next).filter(([, value]) => value !== undefined);
+  return { ...settings, definition: Object.fromEntries(kept) as WidgetDefinition };
+}
+
+const filled = (settings: Settings, place: string, plugs: WidgetPlug[]) =>
+  defined(settings, { places: { ...settings.definition.places, [place]: plugs } });
+
+const nameOfGuard = (guards: GuardDetail[], key: string) => {
+  const found = guards.find((one) => one.key === key);
+  return found ? named(found.labels) : key;
+};
+
+export function definitionGroups({ component }: Filling) {
+  return component.reading === "steps"
+    ? [{ key: "steps", label: t.arrange.steps }]
+    : [{ key: "what", label: t.arrange.what }];
+}
+
+/** Those about its records are in the group « Données ». */
+export function definitionProperties(filling: Filling): Property[] {
+  const { component, settings, readOnly } = filling;
+  const { definition } = settings;
+  const rail = component.reading === "steps";
+  const properties: Property[] = [
+    ...(rail
+      ? []
+      : [
+          guardOf(filling, { type: "widget" }, {
+            property: "definition.guard",
+            group: "data",
+            label: t.arrange.onlyIf,
+            value: definition.guard,
+            none: t.arrange.all,
+            status: filling.met,
+          }),
+        ]),
+    ...(component.reading === "many" ? listProperties(filling.information, definition) : []),
+    ...component.places.flatMap((place) => placeProperties(place, filling)),
+    ...(component.opens
+      ? [
+          {
+            key: "definition.opens",
+            label: t.arrange.onClick,
+            group: "what",
+            type: "choice",
+            required: true,
+            choices: [
+              { value: "opens", label: t.arrange.openRecord },
+              { value: "nothing", label: t.arrange.nothing },
+            ],
+          } satisfies Property,
+        ]
+      : []),
+    ...(rail ? stepsProperties(filling) : []),
+  ];
+  return readOnly ? properties.flatMap(shown) : properties;
+}
+
+/** Told as a text when it has an input of its own. Its value is there for that. */
+function shown(property: Property): Property[] {
+  if (property.key === "add_step") return [];
+  if (property.type === "check") return [property];
+  if (property.type !== "custom") {
+    const { help: _, ...rest } = property;
+    return [{ ...rest, readOnly: true }];
+  }
+  const { key, label, group } = property;
+  return [{ key, label, group, type: "text", readOnly: true }];
+}
+
+function guardOf(
+  { settings, guards, back, from, change, toGuard }: Filling,
+  place: GuardPlace,
+  options: Omit<Parameters<typeof guardProperty>[1], "object">,
+): Property {
+  const source = {
+    guards,
+    back,
+    from,
+    onChange: (guard: string | null) => change(withGuard(settings, place, guard)),
+    onLeave: (path: string) => toGuard(path, place),
+  };
+  return guardProperty(source, { ...options, object: settings.object });
+}
+
+export function definitionValues(filling: Filling): Record<string, Value> {
+  const { component, information, settings, guards, languages } = filling;
+  const { places, guard, opens, sort, limit, steps } = settings.definition;
+  const values: Record<string, Value> = {
+    "definition.guard": guard ? nameOfGuard(guards, guard) : t.arrange.all,
+    "definition.opens": opens ? "opens" : "nothing",
+    "definition.sort": sort ? codeOfSort(sort) : "",
+    "definition.limit": limit ?? null,
+  };
+  for (const { key, least, most } of component.places) {
+    const plugs = places?.[key] ?? [];
+    const [plug] = plugs;
+    if (most > 1) {
+      values[PLACES + key] = plugs.map((one) => nameOfPlug(one, information)).join(", ");
+      continue;
+    }
+    values[PLACES + key] = plug ? codeOf(plug) : least === 0 ? "" : null;
+    if (plug?.type !== "text") continue;
+    for (const [language, text] of Object.entries(plug.labels)) {
+      values[`text ${key} ${language}`] = text;
+    }
+  }
+  if (steps?.type === "choice") values[STEPS] = steps.information;
+  if (steps?.type === "guards") {
+    values[STEPS] = PER_GUARD;
+    values[`${STEPS}.in_order`] = steps.in_order;
+    steps.steps.forEach((step, index) => {
+      const path = `${STEPS}.steps[${index}]`;
+      const [own, ...others] = languages;
+      values[`${path}.labels`] = step.labels[own!] ?? named(step.labels);
+      for (const other of others) values[`${path}.labels.${other}`] = step.labels[other] ?? "";
+      values[`${path}.guard`] = nameOfGuard(guards, step.guard);
+    });
+  }
+  return values;
+}
+
+/** The settings once a property is changed. */
+export function redefined(settings: Settings, name: string, value: Value): Settings {
+  const { places, steps } = settings.definition;
+  const text = String(value ?? "");
+  switch (name) {
+    case "definition.opens":
+      return defined(settings, { opens: value === "opens" || undefined });
+    case "definition.sort":
+      return defined(settings, { sort: sortOf(text) });
+    case "definition.limit":
+      return defined(settings, { limit: value ?? undefined });
+    case STEPS:
+      return defined(settings, {
+        steps:
+          text === PER_GUARD
+            ? { type: "guards", in_order: true, steps: [] }
+            : { type: "choice", information: text },
+      });
+    case `${STEPS}.in_order`:
+      if (steps?.type !== "guards") return settings;
+      return defined(settings, { steps: { ...steps, in_order: value === true } });
+  }
+  const words = /^text (\w+) (\w+)$/.exec(name);
+  if (words) {
+    const [, place, language] = words as unknown as [string, string, string];
+    const plug = places?.[place]?.[0];
+    if (plug?.type !== "text") return settings;
+    return filled(settings, place, [
+      { type: "text", labels: { ...plug.labels, [language]: text } },
+    ]);
+  }
+  if (!name.startsWith(PLACES)) return settings;
+  const place = name.slice(PLACES.length);
+  const before = places?.[place]?.[0];
+  if (before && codeOf(before) === text) return settings;
+  return filled(settings, place, text ? [plugOf(text)] : []);
+}
+
+/** Only what suits a place can go there. What is there already stays in sight. */
+function choicesFor(place: WidgetPlace, { component, information, several }: Filling): Choice[] {
+  const offered = plugsFor(place, information, component, several);
+  return [
+    ...offered.information
+      .filter(({ archived }) => !archived)
+      .map(({ key, labels }) => ({
+        value: codeOf({ type: "information", key }),
+        label: named(labels),
+        group: t.arrange.information,
+      })),
+    ...(offered.counts
+      ? [{ value: "count", label: t.arrange.count, group: t.arrange.calculations }]
+      : []),
+    ...offered.totals.map(({ calculation, of }) => ({
+      value: `${calculation} ${of.key}`,
+      label: t.arrange[calculation](named(of.labels)),
+      group: t.arrange.calculations,
+    })),
+    ...(offered.text ? [{ value: "text", label: t.arrange.words }] : []),
+  ];
+}
+
+function nameOfPlug(plug: WidgetPlug, information: WidgetInformation[]): string {
+  if (plug.type === "text") return named(plug.labels);
+  const key = plug.type === "information" ? plug.key : (plug.of ?? "");
+  const found = information.find((one) => one.key === key);
+  const name = found ? named(found.labels) : key;
+  if (plug.type === "information") return name;
+  return plug.calculation === "count" ? t.arrange.count : t.arrange[plug.calculation](name);
+}
+
+function placeProperties(place: WidgetPlace, filling: Filling): Property[] {
+  const { settings, information, languages, change } = filling;
+  const { definition } = settings;
+  const label = named(place.names);
+  const plugs = definition.places?.[place.key] ?? [];
+  const key = PLACES + place.key;
+  const offered = choicesFor(place, filling);
+  if (place.most > 1) {
+    return [
+      {
+        key,
+        label,
+        group: "what",
+        type: "custom",
+        render: (control) => (
+          <Several
+            control={control}
+            plugs={plugs}
+            nameOf={(plug) => nameOfPlug(plug, information)}
+            offered={plugs.length < place.most ? offered : []}
+            onChange={(next) => change(filled(settings, place.key, next))}
+          />
+        ),
+      },
+    ];
+  }
+  const [plug] = plugs;
+  const gone = plug && !offered.some(({ value }) => value === codeOf(plug));
+  const choices = [
+    ...(place.least === 0 ? [{ value: "", label: t.arrange.nothing }] : []),
+    ...(gone ? [{ value: codeOf(plug), label: nameOfPlug(plug, information) }] : []),
+    ...offered,
+  ];
+    return [
+    { key, label, group: "what", type: "choice", required: true, choices },
+    ...(plug?.type === "text"
+      ? languages.map(
+          (language, index): Property => ({
+            key: `text ${place.key} ${language}`,
+            label: `${t.arrange.words}${index === 0 ? "" : ` · ${capital(languageName(language))}`}`,
+            group: "what",
+            type: "text",
+            required: index === 0,
+          }),
+        )
+      : []),
+  ];
+}
+
+/** Several of them in a place, in an order that people choose. */
+function Several({
+  control,
+  plugs,
+  nameOf,
+  offered,
+  onChange,
+}: {
+  control: Control;
+  plugs: WidgetPlug[];
+  nameOf: (plug: WidgetPlug) => string;
+  offered: Choice[];
+  onChange: (plugs: WidgetPlug[]) => void;
+}) {
+  const { "aria-labelledby": label, ...tied } = control;
+  const codes = plugs.map(codeOf);
+  const left = offered.filter(({ value }) => !codes.includes(value));
+  return (
+    <div className="arrange-several">
+      {plugs.length > 0 && (
+        <ul aria-labelledby={label}>
+          {plugs.map((plug, index) => (
+            <li key={codeOf(plug)}>
+              <span>{nameOf(plug)}</span>
+              <Order
+                name={nameOf(plug)}
+                index={index}
+                list={plugs}
+                onChange={onChange}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {left.length > 0 && (
+        <select
+          {...tied}
+          className="pg-input"
+          value=""
+          onChange={({ target }) => onChange([...plugs, plugOf(target.value)])}
+        >
+          <option value="">{t.arrange.addInformation}</option>
+          {left.map(({ value, label: name }) => (
+            <option key={value} value={value}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}
+
+/** Up, down and away, for a line of a list. */
+function Order<T>({
+  name,
+  index,
+  list,
+  onChange,
+}: {
+  name: string;
+  index: number;
+  list: T[];
+  onChange: (list: T[]) => void;
+}) {
+  const swap = (to: number) => {
+    const next = list.toSpliced(index, 1);
+    next.splice(to, 0, list[index]!);
+    onChange(next);
+  };
+  const moves = [
+    { to: index - 1, label: t.arrange.upThis(name), icon: "arrowUp" },
+    { to: index + 1, label: t.arrange.downThis(name), icon: "arrowDown" },
+  ] as const;
+  return (
+    <span className="arrange-order">
+      {moves.map(({ to, label, icon }) => (
+        <button
+          key={icon}
+          type="button"
+          aria-label={label}
+          aria-disabled={to < 0 || to >= list.length || undefined}
+          onClick={() => to >= 0 && to < list.length && swap(to)}
+        >
+          <Icon name={icon} size={16} />
+        </button>
+      ))}
+      <button
+        type="button"
+        aria-label={t.common.removeThis(name)}
+        onClick={() => onChange(list.toSpliced(index, 1))}
+      >
+        ×
+      </button>
+    </span>
+  );
+}
+
+type Sort = NonNullable<WidgetDefinition["sort"]>;
+
+const codeOfSort = ({ information, descending }: Sort) => `${descending ? "-" : "+"}${information}`;
+const sortOf = (code: string): Sort | undefined =>
+  code ? { information: code.slice(1), descending: code.startsWith("-") } : undefined;
+
+function listProperties(information: WidgetInformation[], definition: WidgetDefinition): Property[] {
+  const orders = information
+    .filter((one) => sortable(one) || one.key === definition.sort?.information)
+    .flatMap(({ key, labels, kind }) => {
+      const texts = t.arrange.orders[kind as keyof typeof t.arrange.orders] ?? t.arrange.orders.text;
+      return texts.map((text, index) => ({
+        value: codeOfSort({ information: key, descending: index === 1 }),
+        label: text!(named(labels)),
+      }));
+    });
+  return [
+    {
+      key: "definition.sort",
+      label: t.arrange.sort,
+      group: "data",
+      type: "choice",
+      required: true,
+      choices: [{ value: "", label: t.arrange.usualOrder }, ...orders],
+    },
+    {
+      key: "definition.limit",
+      label: t.arrange.limit,
+      group: "data",
+      type: "number",
+      help: t.arrange.limitHelp,
+    },
+  ];
+}
+
+/** One guard for each step, or the values of a list. */
+function stepsProperties(filling: Filling): Property[] {
+  const { settings, information, languages, change } = filling;
+  const { steps } = settings.definition;
+  const lists = information.filter(
+    ({ kind, several, archived }) => !several && !archived && ["choice", "list"].includes(kind),
+  );
+  const from: Property = {
+    key: STEPS,
+    label: t.arrange.comeFrom,
+    group: "steps",
+    type: "choice",
+    required: true,
+    choices: [
+      { value: PER_GUARD, label: t.arrange.perGuard },
+      ...lists.map(({ key, labels }) => ({
+        value: key,
+        label: t.arrange.valuesOf(named(labels)),
+      })),
+    ],
+  };
+  if (steps?.type !== "guards") return [from];
+  const set = (next: WidgetStep[]) => change(defined(settings, { steps: { ...steps, steps: next } }));
+  const [language, ...others] = languages as [Language, ...Language[]];
+  return [
+    from,
+    ...steps.steps.flatMap((step, index): Property[] => {
+      const path = `${STEPS}.steps[${index}]`;
+      const place = t.arrange.step(index + 1);
+      return [
+        {
+          key: `${path}.labels`,
+          label: place,
+          group: "steps",
+          type: "custom",
+          render: (control) => (
+            <div className="arrange-step">
+              <input
+                {...control}
+                className="pg-input"
+                value={step.labels[language] ?? ""}
+                onChange={({ target }) =>
+                  set(
+                    steps.steps.with(index, {
+                      ...step,
+                      labels: { ...step.labels, [language]: target.value },
+                    }),
+                  )
+                }
+              />
+              <Order name={place} index={index} list={steps.steps} onChange={set} />
+            </div>
+          ),
+        },
+        ...others.map(
+          (other): Property => ({
+            key: `${path}.labels.${other}`,
+            label: capital(languageName(other)),
+            group: "steps",
+            type: "custom",
+            render: (control) => (
+              <input
+                {...control}
+                className="pg-input"
+                value={step.labels[other] ?? ""}
+                onChange={({ target }) =>
+                  set(
+                    steps.steps.with(index, {
+                      ...step,
+                      labels: { ...step.labels, [other]: target.value },
+                    }),
+                  )
+                }
+              />
+            ),
+          }),
+        ),
+        guardOf(filling, { type: "step", step: step.key }, {
+          property: `${path}.guard`,
+          group: "steps",
+          label: t.arrange.doneIf,
+          value: step.guard || undefined,
+          none: t.objects.choose,
+        }),
+      ];
+    }),
+    ...(steps.steps.length < MAX_STEPS
+      ? [
+          {
+            key: "add_step",
+            label: t.arrange.addStep,
+            group: "steps",
+            type: "custom",
+            render: ({ id }) => (
+              <Button id={id} onClick={() => set([...steps.steps, newStep(steps.steps)])}>
+                <Icon name="plus" size={16} /> {t.arrange.addStep}
+              </Button>
+            ),
+          } satisfies Property,
+        ]
+      : []),
+    {
+      key: `${STEPS}.in_order`,
+      label: t.arrange.inOrder,
+      group: "steps",
+      type: "boolean",
+      required: true,
+      help: t.arrange.inOrderHelp,
+    },
+  ];
+}
+
+function newStep(steps: WidgetStep[]): WidgetStep {
+  let n = steps.length + 1;
+  while (steps.some(({ key }) => key === `step_${n}`)) n++;
+  return { key: `step_${n}`, labels: {}, guard: "" };
+}

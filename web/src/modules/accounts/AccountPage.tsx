@@ -1,114 +1,82 @@
-import { type ReactNode, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
-import { ApiError } from "../../api/client.ts";
+import { useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
-import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { AccountInput } from "../../api/types/AccountInput.ts";
 import type { Status } from "../../api/types/Status.ts";
-import { useTenant } from "../../core/tenant.ts";
+import { useCountryName } from "../../core/countries.ts";
+import { useSupplied } from "../../core/module.ts";
 import { Confetti } from "../../ui/art.tsx";
+import { Button, usePageTitle } from "../../ui/controls.tsx";
+import { Icon } from "../../ui/Icon.tsx";
+import { colorOf, LetterTile } from "../../ui/tiles.tsx";
+import { ChooseAnother } from "../records/ChooseAnother.tsx";
+import { labelOf } from "../records/kind.ts";
+import { useSave } from "../records/queries.ts";
 import {
-  BackLink,
-  Button,
-  LinkButton,
-  LoadFailure,
-  Loading,
-  LockNote,
-  usePageTitle,
-} from "../../ui/controls.tsx";
-import { moment } from "../../ui/format.ts";
-import { Icon, type IconName } from "../../ui/Icon.tsx";
-import { Avatar, type Color, colorOf, IconTile, LetterTile } from "../../ui/tiles.tsx";
-import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
-import { useSchemas } from "../schemas/queries.ts";
-import { Addresses } from "./Addresses.tsx";
-import { GroupLink } from "./GroupLink.tsx";
-import { History } from "./History.tsx";
-import { OWN_FIELDS, STATUSES } from "./labels.ts";
-import {
-  ARCHIVE,
-  inputOf,
-  useAccount,
-  useAccountChange,
-  useMemberNames,
-  useSaveAccount,
-  WRITE,
-} from "./queries.ts";
-import { Refusal } from "./Refusal.tsx";
-import { accountSchema } from "./schema.ts";
+  Fact,
+  RecordActions,
+  RecordNotices,
+  RecordPage,
+  type RecordProps,
+  useRecordState,
+} from "../records/RecordPage.tsx";
+import { ToChange, ToChoose } from "../schemas/Withdrawn.tsx";
+import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
+import { Screen } from "../widgets/Screen.tsx";
+import { IndustryInput } from "./IndustryInput.tsx";
+import { useIndustryNames, useWithdrawnIndustry } from "./industries.ts";
+import { ParentLink } from "./ParentLink.tsx";
+import { ACCOUNTS } from "./kind.ts";
+import { inputOf } from "./queries.ts";
+import { ownWidgets } from "./supplied.tsx";
+import { t } from "../../i18n/index.ts";
+import { problemOf } from "../../i18n/messages.ts";
 
 export function AccountPage() {
-  const id = useParams()["id"]!;
-  const [params] = useSearchParams();
-  const at = params.get("at");
-  const { path } = useTenant();
-  const account = useAccount(id, at);
-  const schemas = useSchemas();
-  const error = account.error ?? schemas.error;
-  // A wrong address, an unknown company and that of another tenant look alike.
-  const unknown = error instanceof ApiError && (error.status === 404 || error.status === 400);
   return (
-    <div className="stack">
-      <BackLink to={path("societes")}>Sociétés</BackLink>
-      {account.data && schemas.data ? (
-        <Record key={id} account={account.data} at={at} schemas={schemas.data} />
-      ) : unknown ? (
-        <div className="card centered">
-          <h2>Société introuvable</h2>
-          <p className="muted">Vérifiez l'adresse, ou cherchez la société dans la liste.</p>
-        </div>
-      ) : error ? (
-        <LoadFailure
-          error={error}
-          retry={() => {
-            void account.refetch();
-            void schemas.refetch();
-          }}
-        />
-      ) : (
-        <Loading />
-      )}
-    </div>
+    <RecordPage<AccountDetail> kind={ACCOUNTS}>
+      {(props) => <Account key={props.record.id} {...props} />}
+    </RecordPage>
   );
 }
 
-interface RecordProps {
-  account: AccountDetail;
-  at: string | null;
-  schemas: SchemaDetail[];
-}
-
-function Record({ account, at, schemas }: RecordProps) {
+function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   usePageTitle(account.name);
-  const { tenant, api, can, path } = useTenant();
-  const member = useMemberNames();
+  const industry = useIndustryNames().full;
+  const withdrawn = useWithdrawnIndustry();
+  const toChange = account.industry !== null && withdrawn(account.industry);
+  /** Another industry is being chosen. */
+  const [choosing, setChoosing] = useState(false);
+  const country = useCountryName();
   // What was just done here, and can be undone at once.
   const [statusBefore, setStatusBefore] = useState<Status | null>(null);
-  const [justArchived, setJustArchived] = useState(false);
-
-  const save = useSaveAccount(account.id);
-  const setArchived = useAccountChange(
-    (archived: boolean) =>
-      api("POST", `/accounts/${account.id}/${archived ? "archive" : "restore"}`),
-  );
-  const fields = accountSchema(schemas)?.fields ?? [];
-  const archived = Boolean(account.archived_at);
-  const frozen = at !== null || archived;
-  const locked = !can(WRITE);
+  const save = useSave<AccountInput>(ACCOUNTS, account.id);
+  const archiving = useRecordState(ACCOUNTS, account, at);
+  const state = {
+    ...archiving,
+    archive: (archived: boolean) => {
+      save.reset();
+      setStatusBefore(null);
+      archiving.archive(archived);
+    },
+  };
+  const { frozen, locked } = state;
+  const { labels } = ACCOUNTS;
+  const supplied = useSupplied({
+    object: ACCOUNTS.one,
+    id: account.id,
+    name: account.name,
+    frozen,
+    at,
+  });
 
   function changeStatus(status: Status, undo = false) {
-    setArchived.reset();
+    state.archiving.reset();
     save.mutate(
-      { version: account.version, account: inputOf(account, { status }) },
+      { version: account.version, input: inputOf(account, { status }) },
       { onSuccess: () => setStatusBefore(undo ? null : account.status) },
     );
   }
-  function archive(value: boolean) {
-    save.reset();
-    setStatusBefore(null);
-    setArchived.mutate(value, { onSuccess: () => setJustArchived(value) });
-  }
 
-  const owner = account.assigned_user_id && member(account.assigned_user_id);
   const city = (account.addresses.find(({ kind }) => kind === "billing") ?? account.addresses[0])
     ?.city;
   const website = account.website && /^https?:\/\//i.test(account.website) && (
@@ -119,40 +87,14 @@ function Record({ account, at, schemas }: RecordProps) {
 
   return (
     <>
-      {at !== null ? (
-        <div className="banner dark">
-          <span>
-            <strong>Fiche telle qu'elle était</strong> : {moment(at)}
-          </span>
-          <LinkButton to={path(`societes/${account.id}`)}>Revenir à aujourd'hui</LinkButton>
-        </div>
-      ) : archived ? (
-        <output className="banner warm">
-          <Icon name="box" size={20} />
-          <span>
-            <strong>Société archivée.</strong> Elle n'apparaît plus dans la liste.
-          </span>
-          <Button
-            locked={!can(ARCHIVE)}
-            busy={setArchived.isPending}
-            onClick={() => archive(false)}
-          >
-            {justArchived ? "Annuler" : "Restaurer"}
-          </Button>
-        </output>
-      ) : (
-        locked && (
-          <LockNote title="Lecture seule.">
-            Pour modifier les sociétés, demandez l'accès à un administrateur de {tenant.name}.
-          </LockNote>
-        )
-      )}
-      {at === null && !can(ARCHIVE) && (archived || !locked) && (
-        <LockNote title="Archivage réservé.">
-          Pour archiver ou restaurer, demandez l'accès à un administrateur de {tenant.name}.
-        </LockNote>
-      )}
-      <Refusal error={save.error ?? setArchived.error} fields={fields} />
+      <RecordNotices
+        kind={ACCOUNTS}
+        record={account}
+        at={at}
+        schemas={schemas}
+        state={state}
+        error={save.error}
+      />
 
       <section className="card stack">
         <div className="row apart">
@@ -164,33 +106,42 @@ function Record({ account, at, schemas }: RecordProps) {
             />
             <h1>{account.name}</h1>
           </div>
-          {!frozen && (
-            <div className="row">
-              <Button
-                locked={!can(ARCHIVE)}
-                busy={setArchived.isPending}
-                onClick={() => archive(true)}
-              >
-                Archiver
-              </Button>
-              <LinkButton to={path(`societes/${account.id}/modifier`)} locked={locked}>
-                Modifier
-              </LinkButton>
-            </div>
-          )}
+          <div className="row">
+            {at === null && <CustomizeButton screen={ACCOUNTS.one} record={account.id} />}
+            <RecordActions kind={ACCOUNTS} id={account.id} state={state} />
+          </div>
         </div>
         <dl className="facts">
-          <Fact icon="building" color="blue" label="Secteur" value={account.industry} />
-          <Fact icon="phone" color="green" label="Téléphone" value={account.phone} />
-          <Fact icon="pin" color="pink" label="Ville" value={city} />
+          <Fact
+            icon="building"
+            color="blue"
+            label={labels.industry}
+            value={
+              account.industry && (
+                <>
+                  {industry(account.industry)}
+                  {toChange && <ToChange />}
+                  <ToChoose
+                    names={toChange ? [industry(account.industry)] : []}
+                    label={labels.industry}
+                    onChoose={frozen || locked ? undefined : () => setChoosing(true)}
+                  />
+                </>
+              )
+            }
+          />
+          <Fact icon="pin" color="pink" label={t.accounts.city} value={city} />
           {account.website && (
-            <Fact icon="globe" color="teal" label="Site web" value={website || account.website} />
+            <Fact icon="globe" color="teal" label={labels.website} value={website || account.website} />
+          )}
+          {account.country && (
+            <Fact icon="pin" color="teal" label={labels.country} value={country(account.country)} />
           )}
           {account.registration_number && (
             <Fact
               icon="box"
               color="purple"
-              label={OWN_FIELDS.registration_number}
+              label={labelOf(ACCOUNTS, "registration_number", { country: account.country })}
               value={account.registration_number}
             />
           )}
@@ -198,7 +149,7 @@ function Record({ account, at, schemas }: RecordProps) {
             <Fact
               icon="box"
               color="purple"
-              label={OWN_FIELDS.vat_number}
+              label={labels.vat_number}
               value={account.vat_number}
             />
           )}
@@ -206,28 +157,29 @@ function Record({ account, at, schemas }: RecordProps) {
             <Fact
               icon="building"
               color="orange"
-              label={OWN_FIELDS.parent_id}
-              value={<GroupLink id={account.parent_id} />}
+              label={labels.parent_id}
+              value={<ParentLink id={account.parent_id} />}
             />
           )}
         </dl>
         <div className="row">
           {account.status === "inactive" ? (
             <span className="grow">
-              <span className="chip inactive">{STATUSES.inactive}</span>
+              <span className="chip inactive">{t.accounts.statuses.inactive}</span>
             </span>
           ) : (
             <Path status={account.status} />
           )}
           {!frozen && account.status !== "customer" && (
             <Button
+              writes
               primary
               locked={locked}
               busy={save.isPending}
               onClick={() => changeStatus("customer")}
             >
               <Icon name="check" />
-              {account.status === "inactive" ? "Repasser en client" : "Passer en client"}
+              {account.status === "inactive" ? t.accounts.makeCustomerAgain : t.accounts.makeCustomer}
             </Button>
           )}
         </div>
@@ -238,72 +190,48 @@ function Record({ account, at, schemas }: RecordProps) {
               <span>
                 {statusBefore === "prospect" ? (
                   <>
-                    <strong>Bravo !</strong> {account.name} est maintenant votre client.
+                    <strong>{t.accounts.bravo}</strong> {t.accounts.nowCustomer(account.name)}
                   </>
                 ) : (
-                  <>{account.name} est de nouveau votre client.</>
+                  t.accounts.customerAgain(account.name)
                 )}
               </span>
-              <Button busy={save.isPending} onClick={() => changeStatus(statusBefore, true)}>
-                Annuler
+              <Button writes busy={save.isPending} onClick={() => changeStatus(statusBefore, true)}>
+                {t.common.cancel}
               </Button>
             </output>
           </>
         )}
+        {choosing && (
+          <ChooseAnother
+            kind={ACCOUNTS}
+            record={account}
+            schemas={schemas}
+            label={labels.industry}
+            onClose={() => setChoosing(false)}
+          >
+            {({ draft, set, error }) => (
+              <IndustryInput
+                value={draft.industry}
+                current={account.industry}
+                onChange={(industry) => set("industry", industry)}
+                error={problemOf(error, "industry")}
+              />
+            )}
+          </ChooseAnother>
+        )}
       </section>
 
-      <div className="columns">
-        <div className="wide stack">
-          <section className="card stack">
-            <h2>Propriétés de {tenant.name}</h2>
-            {fields.some((field) => !field.archived_at) ? (
-              <ExtendedValues fields={fields} values={account.extended} schemas={schemas} />
-            ) : (
-              <p className="muted">
-                Aucune pour l'instant. <Link to={path("proprietes")}>Voir les propriétés</Link>
-              </p>
-            )}
-          </section>
-          <Addresses account={account} frozen={frozen} locked={locked} />
-          <section className="card stack">
-            <h2>Responsable</h2>
-            {owner ? (
-              <span className="owner">
-                <Avatar name={owner} size="medium" />
-                <strong>{owner}</strong>
-              </span>
-            ) : (
-              <p className="muted">Sans responsable.</p>
-            )}
-          </section>
-        </div>
-        <div className="narrow">
-          <History id={account.id} at={at} names={{ schemas, fields, member }} />
-        </div>
-      </div>
+      <Screen
+        screen={ACCOUNTS.one}
+        record={account.id}
+        past={at !== null}
+        supplied={{
+          ...supplied,
+          ...ownWidgets({ record: account, at, schemas, frozen }),
+        }}
+      />
     </>
-  );
-}
-
-function Fact({
-  icon,
-  color,
-  label,
-  value,
-}: {
-  icon: IconName;
-  color: Color;
-  label: string;
-  value: ReactNode;
-}) {
-  return (
-    <div className="fact">
-      <IconTile icon={icon} color={color} />
-      <div className="lines">
-        <dt>{label}</dt>
-        <dd>{value || <span className="plain muted">Non renseigné</span>}</dd>
-      </div>
-    </div>
   );
 }
 
@@ -311,12 +239,12 @@ function Fact({
 function Path({ status }: { status: Exclude<Status, "inactive"> }) {
   const customer = status === "customer";
   return (
-    <ol className="path" aria-label="Avancement">
+    <ol className="path" aria-label={t.accounts.progress}>
       <li className={customer ? "done" : undefined} aria-current={customer ? undefined : "step"}>
         {customer && <Icon name="check" />}
-        {STATUSES.prospect}
+        {t.accounts.statuses.prospect}
       </li>
-      <li aria-current={customer ? "step" : undefined}>{STATUSES.customer}</li>
+      <li aria-current={customer ? "step" : undefined}>{t.accounts.statuses.customer}</li>
     </ol>
   );
 }

@@ -1,0 +1,158 @@
+import { type ReactNode, useState } from "react";
+import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
+import type { FillProposal } from "../../api/types/FillProposal.ts";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
+import { Loading, Select } from "../../ui/controls.tsx";
+import { fieldsOf } from "../records/kind.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
+import { activeOnly, type DraftObject, draftsOf, type Values } from "../schemas/values.ts";
+import { FillSearch } from "../services/FillSearch.tsx";
+import { useAvailable } from "./queries.ts";
+import { chosen, type Content, filledBy, propertyKey, restarted, startWith, typedIn } from "./start.ts";
+
+/** Those that someone can use for new rows of a table. `target`: its name in the schemas. */
+export const presetsFor = (presets: AvailablePreset[] | undefined, target: string) =>
+  (presets ?? []).filter((preset) => preset.target === target);
+
+export const defaultOf = (presets: AvailablePreset[]) =>
+  presets.find((preset) => preset.is_default) ?? null;
+
+/** The preset that a form starts with. Nothing if there is no choice. */
+export function PresetChoice({
+  presets,
+  chosen,
+  onChoose,
+  label = t.presets.one,
+  help,
+}: {
+  presets: AvailablePreset[];
+  chosen: AvailablePreset | null;
+  onChoose: (preset: AvailablePreset | null) => void;
+  label?: string;
+  help?: string;
+}) {
+  // The only one there is, already applied: nothing to choose.
+  const obvious = presets.length === 1 && presets[0]!.is_default;
+  if (presets.length === 0 || obvious) return null;
+  return (
+    <Select
+      label={label}
+      help={help}
+      value={chosen?.id ?? ""}
+      onChange={(id) => onChoose(presets.find((one) => one.id === id) ?? null)}
+      options={[
+        { value: "", label: t.presets.without },
+        ...presets.map(({ id, labels }) => ({ value: id, label: named(labels) })),
+      ]}
+    />
+  );
+}
+
+/**
+ * Reads them before the form opens. If they cannot be read, it still opens.
+ * `parent`: the record that the new row will belong to, if it is known.
+ */
+export function WithPresets({
+  target,
+  parent,
+  children,
+}: {
+  target: string;
+  parent?: string;
+  children: (presets: AvailablePreset[]) => ReactNode;
+}) {
+  const available = useAvailable({ target, parent });
+  return available.isPending ? <Loading /> : children(presetsFor(available.data, target));
+}
+
+interface State<Key extends string> {
+  preset: AvailablePreset | null;
+  now: Content<Key>;
+  /** Keys of what a form that asks for little shows too. */
+  filled: Set<string>;
+  /** The last result chosen among those of a service. */
+  found: FillProposal | null;
+}
+
+/**
+ * What a form contains, from a preset if there is one.
+ *
+ * `usual`: what its fields have without any. `presets`: none to change something
+ * that exists already, with its properties in `saved`.
+ */
+export function useStart<Key extends string>({
+  target,
+  schemas,
+  usual,
+  presets,
+  saved,
+  label = t.presets.one,
+}: {
+  target: string;
+  schemas: ExtendedSchema[];
+  usual: Record<Key, string>;
+  presets: AvailablePreset[];
+  saved?: Values;
+  /** Of the choice of a preset. */
+  label?: string;
+}) {
+  const properties = activeOnly(fieldsOf(target, schemas));
+  // Neither what is offered nor where it starts changes while someone types.
+  const [offered] = useState(presets);
+  const [bare] = useState(() => ({ fields: usual, extended: draftsOf(properties, saved ?? {}, schemas) }));
+  const startOf = (preset: AvailablePreset | null) =>
+    startWith(bare, preset, properties, schemas);
+  const [state, setState] = useState<State<Key>>(() => {
+    const preset = defaultOf(offered);
+    return { preset, now: startOf(preset), filled: new Set(filledBy(preset)), found: null };
+  });
+  const { preset, now, filled, found } = state;
+  const typed = typedIn(now, startOf(preset));
+  const choose = (next: AvailablePreset | null) =>
+    setState({
+      preset: next,
+      now: restarted(now, startOf(preset), startOf(next)),
+      filled: new Set([...filledBy(next), ...typed]),
+      found,
+    });
+  return {
+    draft: now.fields,
+    set: (change: Partial<Record<Key, string>>) =>
+      setState({ ...state, now: { ...now, fields: { ...now.fields, ...change } } }),
+    extended: now.extended,
+    setExtended: (extended: DraftObject) => setState({ ...state, now: { ...now, extended } }),
+    /** Whether a form that asks for little must show this field too. */
+    shows: (key: Key) => filled.has(key),
+    /** The properties that such a form asks for. */
+    asked: properties.filter(({ key, required }) => required || filled.has(propertyKey(key))),
+    properties,
+    /** Whether something would be lost. */
+    typed: typed.length > 0,
+    choice: (
+      <>
+        <PresetChoice
+          presets={offered}
+          chosen={preset}
+          onChoose={choose}
+          label={label}
+          help={t.presets.chooseHelp}
+        />
+        {/* Only for something new: what exists already was filled in. */}
+        {!saved && (
+          <FillSearch
+            target={target}
+            onChoose={(result) =>
+              setState({
+                preset,
+                now: chosen(now, startOf(preset), result, found, properties, schemas),
+                filled: new Set([...filled, ...filledBy(result)]),
+                found: result,
+              })
+            }
+          />
+        )}
+      </>
+    ),
+  };
+}

@@ -1,14 +1,38 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { request } from "../api/client.ts";
+import { ApiError } from "../api/error.ts";
+import type { Production } from "../api/types/Production.ts";
+import type { MemberProfile } from "../api/types/MemberProfile.ts";
+import type { Role } from "../api/types/Role.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import type { User } from "../api/types/User.ts";
+import { t } from "../i18n/index.ts";
 
 export interface TenantContext {
   tenant: TenantAccess;
   user: User;
+  /** The tenant that this one is a copy of, if it is one. */
+  production: Production | null;
+  /** Start of its paths: empty at its own address. */
+  base: string;
 }
 
 export const CurrentTenant = createContext<TenantContext | null>(null);
+
+/** The CRM names itself the two roles that every tenant has, and their profiles. */
+export const roleName = ({ is_admin, is_default, name }: Role) =>
+  is_admin ? t.common.administrator : is_default ? t.common.member : name;
+
+export const profileName = ({ builtin, name }: Pick<MemberProfile, "builtin" | "name">) =>
+  builtin === "admin" ? t.common.administrator : builtin === "default" ? t.common.member : name;
+
+/** That of someone who enters a tenant. */
+export const profileOf = ({
+  profile_builtin,
+  profile_name,
+}: Pick<TenantAccess, "profile_builtin" | "profile_name">) =>
+  profileName({ builtin: profile_builtin, name: profile_name });
 
 /** For display only: the server checks again. */
 export function isAllowed(tenant: TenantAccess, permission: string) {
@@ -19,13 +43,28 @@ export function isAllowed(tenant: TenantAccess, permission: string) {
 export function useTenant() {
   const context = useContext(CurrentTenant);
   if (!context) throw new Error("useTenant is only available inside a tenant");
-  const { tenant, user } = context;
+  const { tenant, user, production, base } = context;
+  const queryClient = useQueryClient();
+  async function api<T>(method: string, path: string, body?: unknown) {
+    try {
+      return await request<T>(method, path, { body, tenant: tenant.id });
+    } catch (error) {
+      // Blocked or gone meanwhile: every screen must tell it.
+      if (
+        error instanceof ApiError &&
+        ["entry_blocked", "settings_locked", "records_locked", "records_paused", "no_access"].includes(error.reason?.reason ?? "")
+      ) {
+        void queryClient.invalidateQueries({ queryKey: ["access", tenant.id] });
+      }
+      throw error;
+    }
+  }
   return {
     tenant,
     user,
+    production,
     can: (permission: string) => isAllowed(tenant, permission),
-    path: (path: string) => `/${tenant.slug}/${path}`,
-    api: <T>(method: string, path: string, body?: unknown) =>
-      request<T>(method, path, { body, tenant: tenant.id }),
+    path: (path: string) => `${base}/${path}`,
+    api,
   };
 }

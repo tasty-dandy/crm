@@ -1,20 +1,137 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useSyncExternalStore } from "react";
 import { useTenant } from "../../core/tenant.ts";
+import type { LinkedTable } from "../../api/types/LinkedTable.ts";
+import type { ModuleArchive } from "../../api/types/ModuleArchive.ts";
+import type { Norm } from "../../api/types/Norm.ts";
+import type { OwnObject } from "../../api/types/OwnObject.ts";
+import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { ValueList } from "../../api/types/ValueList.ts";
 import { useAction } from "../../api/useAction.ts";
+import type { LinkedRecord } from "../../api/types/LinkedRecord.ts";
+import { type LinkNames, linkNames } from "./linkNames.ts";
+import { type ExtendedSchema, extendedSchema } from "./schema.ts";
 
-/** Every schema of the tenant, archived ones included: old values use them. */
+/** What links lead to, in the names of what is read. */
+export const LINKS = "links";
+
+/** They go with everything else that was read when someone else signs in. */
+function useLinkNames(): LinkNames {
+  const { tenant, api } = useTenant();
+  const made = () =>
+    linkNames((target, ids) =>
+      api<LinkedRecord[]>("GET", `/schemas/links/${target}?ids=${ids.join(",")}`),
+    );
+  return useQuery({
+    queryKey: [tenant.id, LINKS],
+    queryFn: made,
+    initialData: made,
+    staleTime: Infinity,
+  }).data;
+}
+
+/**
+ * Every schema of the tenant, archived ones included: old values use them. Whatever shows
+ * them is drawn again once the names of the records that links lead to are known.
+ */
 export function useSchemas() {
   const { tenant, api } = useTenant();
-  return useQuery({
+  const queryClient = useQueryClient();
+  const names = useLinkNames();
+  const version = useSyncExternalStore(names.subscribe, names.version);
+  const query = useQuery({
     queryKey: [tenant.id, "schemas"],
     queryFn: async () => {
-      const [active, archived] = await Promise.all([
+      const [lists, norms, active, archived] = await Promise.all([
+        queryClient.fetchQuery(listsOf(tenant.id, api)),
+        queryClient.fetchQuery(normsOf(tenant.id, api)),
         api<SchemaDetail[]>("GET", "/schemas"),
         api<SchemaDetail[]>("GET", "/schemas?archived=true"),
       ]);
-      return [...active, ...archived];
+      return [...active, ...archived].map((schema) => extendedSchema(schema, lists, norms));
     },
+  });
+  const { data } = query;
+  const schemas = useMemo(
+    () => data && withNames(data, names),
+    // oxlint-disable-next-line react/exhaustive-deps -- the same names, but more of them
+    [data, names, version],
+  );
+  return { ...query, data: schemas } as typeof query;
+}
+
+function withNames(schemas: ExtendedSchema[], names: LinkNames): ExtendedSchema[] {
+  const links = ({ fields }: ExtendedSchema) => fields.some(({ type }) => type === "link");
+  if (!schemas.some(links)) return schemas;
+  return schemas.map((schema) => (links(schema) ? { ...schema, names } : schema));
+}
+
+const listsOf = (tenant: string, api: ReturnType<typeof useTenant>["api"]) => ({
+  queryKey: [tenant, "schemas", "lists"],
+  queryFn: () => api<ValueList[]>("GET", "/schemas/lists"),
+});
+
+/** Every list of values: those of the CRM, then those of the tenant. */
+export function useLists() {
+  const { tenant, api } = useTenant();
+  return useQuery(listsOf(tenant.id, api));
+}
+
+const normsOf = (tenant: string, api: ReturnType<typeof useTenant>["api"]) => ({
+  queryKey: [tenant, "schemas", "norms"],
+  queryFn: () => api<Norm[]>("GET", "/schemas/norms"),
+});
+
+/** Every norm: those of the CRM, then those of the tenant. */
+export function useNorms() {
+  const { tenant, api } = useTenant();
+  return useQuery(normsOf(tenant.id, api));
+}
+
+/** The modules that the tenant made. */
+export function useOwnModules() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "modules"],
+    queryFn: () => api<OwnModule[]>("GET", "/schemas/modules"),
+  });
+}
+
+/** What is archived, of its modules: only for those who may change the fields. */
+export function useArchives() {
+  const { tenant, api, can } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "archives"],
+    queryFn: () => api<ModuleArchive[]>("GET", "/schemas/archives"),
+    enabled: can("schemas.write"),
+  });
+}
+
+/** The objects that the tenant made in its modules. */
+export function useOwnObjects() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "objects"],
+    queryFn: () => api<OwnObject[]>("GET", "/schemas/objects"),
+  });
+}
+
+/** The tables that the modules of the tenant link to objects, its own or those of the CRM. */
+export function useLinkedTables() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "linked"],
+    queryFn: () => api<LinkedTable[]>("GET", "/schemas/linked_tables"),
+  });
+}
+
+/** Ids of the properties filled in at least one record. */
+export function useUsedFields() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "used"],
+    queryFn: () => api<string[]>("GET", "/schemas/used"),
   });
 }
 
@@ -27,10 +144,8 @@ export function useSchemaChange<Input, Output>(
   const queryClient = useQueryClient();
   return useAction({
     mutationFn: change,
-    onSuccess: async (output) => {
-      await queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] });
-      onDone?.(output);
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] }),
+    onDone,
     // Someone else changed them: show what they are now.
     onError: () => void queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] }),
   });

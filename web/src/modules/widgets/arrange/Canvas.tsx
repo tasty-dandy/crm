@@ -1,0 +1,478 @@
+import {
+  createContext,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useContext,
+  useState,
+} from "react";
+import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
+import type { Section } from "../../../api/types/Section.ts";
+import type { SectionTab } from "../../../api/types/SectionTab.ts";
+import { t } from "../../../i18n/index.ts";
+import { named } from "../../../i18n/names.ts";
+import { Icon } from "../../../ui/Icon.tsx";
+import { type Shown } from "../queries.ts";
+import { WidgetPreview } from "../Preview.tsx";
+import type { Draft } from "./draft.ts";
+import { componentOf, textsOf } from "./editor.ts";
+import type { Arrangement } from "./queries.ts";
+import {
+  canAddSection,
+  canGo,
+  type Container,
+  type Direction,
+  type Element,
+  find,
+  type Supplied,
+} from "./sections.ts";
+
+export interface Mode {
+  data: Arrangement;
+  draft: Draft;
+  shown: Shown;
+  /** What the modules supply, drawn for the record that is shown. */
+  supplied: Record<string, ReactNode>;
+  selected: string | null;
+  select: (key: string) => void;
+  /** With the arrows. */
+  nudge: (key: string, by: Direction) => void;
+  move: (key: string, container: Container, index: number) => void;
+  addSection: (container: Container) => void;
+  addTab: (section: string) => void;
+  /** The one that is open in each section, by key of these. */
+  tabs: Record<string, string>;
+  openTab: (section: string, tab: string) => void;
+}
+
+/** Id of the text that tells how to move. */
+const HELP = "arrange-moving";
+
+const Whole = createContext<Mode | null>(null);
+const useMode = () => useContext(Whole)!;
+
+/** What moves, and where it would go. */
+interface Dragging {
+  key: string | null;
+  setKey: (key: string | null) => void;
+  over: { container: Container; index: number } | null;
+  setOver: (over: Dragging["over"]) => void;
+}
+const Drag = createContext<Dragging | null>(null);
+const useDrag = () => useContext(Drag)!;
+
+/** How people know an element. */
+export function nameOf(element: Element, { data }: Pick<Mode, "data">): string {
+  switch (element.type) {
+    case "section":
+      return element.section.name || t.arrange.unnamed;
+    case "tab":
+      return named(element.tab.labels) || t.arrange.tab;
+    case "widget": {
+      const { widget: key } = element.placed;
+      const widget = data.widgets.find((one) => one.key === key);
+      return widget ? named(widget.labels) : key;
+    }
+    case "supplied": {
+      const { key } = element.supplied;
+      const names = data.screen.supplied.find((one) => one.key === key)?.names;
+      return names ? named(names) : key;
+    }
+  }
+}
+
+/** The screen as it will be, with frames around what can be set. */
+export function Canvas(mode: Mode) {
+  const [key, setKey] = useState<string | null>(null);
+  const [over, setOver] = useState<Dragging["over"]>(null);
+  const { sections } = mode.draft;
+  return (
+    <Whole value={mode}>
+      <Drag value={{ key, setKey, over, setOver }}>
+        <p id={HELP} hidden>
+          {t.arrange.moveHelp}
+        </p>
+        <Sections sections={sections} container={null} />
+      </Drag>
+    </Whole>
+  );
+}
+
+function Sections({ sections, container }: { sections: Section[]; container: Container }) {
+  const { data, draft, addSection } = useMode();
+  const texts = textsOf(data);
+  return (
+    <div className="stack">
+      {container === null && sections.length === 0 && data.screen.module !== null && (
+        <p className="arrange-empty">{t.pages.empty}</p>
+      )}
+      {sections.length > 0 && (
+        <div className="arranged">
+          <div className="top">
+            {sections.map((section, index) => (
+              <Slot
+                key={section.key}
+                of={section.key}
+                container={container}
+                index={index}
+                className={`arranged width-${section.width}`}
+              >
+                <SectionFrame section={section} />
+              </Slot>
+            ))}
+          </div>
+        </div>
+      )}
+      {container !== null && sections.length === 0 && (
+        <Empty container={container}>{texts.emptyTab}</Empty>
+      )}
+      {canAddSection(draft.sections, container) && (
+        <button type="button" className="arrange-add" onClick={() => addSection(container)}>
+          <Icon name="plus" size={18} /> {t.arrange.addSection}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Where an element is. Another one can be dropped before or after it. */
+function Slot({
+  of,
+  container,
+  index,
+  className,
+  children,
+}: {
+  of: string;
+  container: Container;
+  index: number;
+  className: string;
+  children: ReactNode;
+}) {
+  const { draft } = useMode();
+  const drag = useDrag();
+  const at = (event: DragEvent) => {
+    if (!drag.key || drag.key === of || !canGo(draft.sections, drag.key, container)) return null;
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+    const beside = className.includes("size-") || !className.includes("width-full");
+    const after = beside
+      ? event.clientX > left + width / 2
+      : event.clientY > top + height / 2;
+    return { container, index: index + (after ? 1 : 0) };
+  };
+  const { over } = drag;
+  const mark =
+    drag.key && over?.container === container
+      ? over.index === index
+        ? " drop-before"
+        : over.index === index + 1
+          ? " drop-after"
+          : ""
+      : "";
+  return (
+    // Only for the mouse: the handle does the same with the keyboard.
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
+    <div
+      className={`arrange-slot ${className}${mark}${drag.key === of ? " dragged" : ""}`}
+      {...dropping(drag, useMode(), at)}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** What a place where something can be dropped answers to. */
+function dropping(
+  { key, setKey, setOver }: Dragging,
+  { move, draft }: Mode,
+  at: (event: DragEvent) => Dragging["over"],
+) {
+  return {
+    onDragOver: (event: DragEvent) => {
+      const place = at(event);
+      if (!place) return;
+      // The closest place that takes it.
+      event.stopPropagation();
+      event.preventDefault();
+      setOver(place);
+    },
+    onDrop: (event: DragEvent) => {
+      const place = at(event);
+      if (!place || !key) return;
+      event.stopPropagation();
+      event.preventDefault();
+      const from = find(draft.sections, key);
+      // It is counted among the others until it goes.
+      const before = from?.within === place.container && from.index < place.index;
+      move(key, place.container, place.index - (before ? 1 : 0));
+      setKey(null);
+      setOver(null);
+    },
+  };
+}
+
+function Empty({ container, children }: { container: Container; children: string }) {
+  const mode = useMode();
+  const drag = useDrag();
+  const at = () =>
+    drag.key && canGo(mode.draft.sections, drag.key, container) ? { container, index: 0 } : null;
+  const reached = drag.key && drag.over?.container === container;
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
+    <p className={`arrange-empty${reached ? " reached" : ""}`} {...dropping(drag, mode, at)}>
+      {children}
+    </p>
+  );
+}
+
+/** The name of an element: selects it, and moves it with the arrows or the mouse. */
+function Handle({
+  of,
+  name,
+  children,
+}: {
+  of: string;
+  name: string;
+  /** What is seen beside the handle. */
+  children: ReactNode;
+}) {
+  const { selected, select, nudge } = useMode();
+  const drag = useDrag();
+  const dragged = {
+    draggable: true,
+    onDragStart: (event: DragEvent) => {
+      event.stopPropagation();
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", name);
+      drag.setKey(of);
+    },
+    onDragEnd: () => {
+      drag.setKey(null);
+      drag.setOver(null);
+    },
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
+    if (!by) return;
+    event.preventDefault();
+    nudge(of, by as Direction);
+  };
+  return (
+    <span className="arrange-handle">
+      <button
+        type="button"
+        className="arrange-grip"
+        aria-label={t.arrange.moveThis(name)}
+        aria-describedby={HELP}
+        title={t.arrange.moveHelp}
+        data-handle={of}
+        onKeyDown={onKeyDown}
+        onClick={() => select(of)}
+        {...dragged}
+      >
+        ⠿
+      </button>
+      <button
+        type="button"
+        className="arrange-select"
+        aria-label={t.arrange.setThis(name)}
+        aria-pressed={selected === of}
+        onClick={() => select(of)}
+        {...dragged}
+      >
+        {children}
+      </button>
+    </span>
+  );
+}
+
+/** Anywhere on an element selects it, as its button does. What is inside goes first. */
+const clicked = (key: string, select: Mode["select"]) => ({
+  onClick: (event: MouseEvent) => {
+    event.stopPropagation();
+    if (!(event.target as HTMLElement).closest("button")) select(key);
+  },
+});
+
+function SectionFrame({ section }: { section: Section }) {
+  const { data, selected, select } = useMode();
+  const { key, arrangement, name, content = [] } = section;
+  const chosen = selected === key;
+  return (
+    <div className={`arrange-frame${chosen ? " selected" : ""}`} {...clicked(key, select)}>
+      <Handle of={key} name={name || t.arrange.unnamed}>
+        {name || <em>{t.arrange.unnamed}</em>}
+      </Handle>
+      {arrangement === "tabs" ? (
+        <Tabs section={section} />
+      ) : content.length === 0 ? (
+        <Empty container={key}>{textsOf(data).emptySection}</Empty>
+      ) : (
+        <div className="arranged">
+          <div className={arrangement}>
+            {content.map((item, index) =>
+              item.type === "section" ? (
+                <Slot
+                  key={item.key}
+                  of={item.key}
+                  container={key}
+                  index={index}
+                  className={`arranged width-${item.width}`}
+                >
+                  <SectionFrame section={item} />
+                </Slot>
+              ) : (
+                <Slot
+                  key={item.key}
+                  of={item.key}
+                  container={key}
+                  index={index}
+                  className={`${arrangement === "left" ? "" : "width-full "}size-${item.size}`}
+                >
+                  {item.type === "widget" ? (
+                    <PlacedFrame placed={item} />
+                  ) : (
+                    <SuppliedFrame supplied={item} />
+                  )}
+                </Slot>
+              ),
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The one shown: the tab chosen, or the first one. */
+export const shownTab = ({ key, tabs = [] }: Section, open: Record<string, string>) =>
+  tabs.find((tab) => tab.key === open[key]) ?? tabs[0];
+
+function Tabs({ section }: { section: Section }) {
+  const { selected, select, tabs: open, openTab, addTab } = useMode();
+  const drag = useDrag();
+  const tabs: SectionTab[] = section.tabs ?? [];
+  const shown = shownTab(section, open);
+  return (
+    <div className="stack">
+      <nav className="tabs arrange-tabs" aria-label={t.widgets.tabs}>
+        {tabs.map((tab) => {
+          const current = tab === shown;
+          const name = named(tab.labels) || t.arrange.tab;
+          return (
+            <span
+              key={tab.key}
+              className={selected === tab.key ? "selected" : undefined}
+              data-current={current || undefined}
+              // What is dragged over a closed tab can go inside.
+              onDragEnter={() => drag.key && openTab(section.key, tab.key)}
+            >
+              {current ? (
+                <TabHandle tab={tab} name={name} />
+              ) : (
+                <button
+                  type="button"
+                  aria-label={t.arrange.setThis(name)}
+                  onClick={() => {
+                    openTab(section.key, tab.key);
+                    select(tab.key);
+                  }}
+                >
+                  {name}
+                </button>
+              )}
+            </span>
+          );
+        })}
+        <button type="button" className="arrange-more" onClick={() => addTab(section.key)}>
+          <Icon name="plus" size={16} /> {t.arrange.tab}
+        </button>
+      </nav>
+      {shown && <Sections key={shown.key} sections={shown.sections} container={shown.key} />}
+    </div>
+  );
+}
+
+/** Before or after the other tabs, with the arrows. */
+function TabHandle({ tab, name }: { tab: SectionTab; name: string }) {
+  const { selected, select, nudge } = useMode();
+  return (
+    <button
+      type="button"
+      aria-label={t.arrange.setThis(name)}
+      aria-describedby={HELP}
+      aria-pressed={selected === tab.key}
+      data-handle={tab.key}
+      onClick={() => select(tab.key)}
+      onKeyDown={(event) => {
+        const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (!by) return;
+        event.preventDefault();
+        nudge(tab.key, by as Direction);
+      }}
+    >
+      {name}
+    </button>
+  );
+}
+
+function SuppliedFrame({ supplied }: { supplied: Supplied }) {
+  const { selected, select, supplied: drawn, data } = useMode();
+  const { key } = supplied;
+  const name = nameOf({ type: "supplied", supplied }, { data });
+  return (
+    <div
+      className={`arrange-widget${selected === key ? " selected" : ""}`}
+      {...clicked(key, select)}
+    >
+      <Handle of={key} name={name}>
+        <Icon name="pen" size={16} />
+      </Handle>
+      <div inert>
+        {drawn[key] ?? (
+          <section className="card stack">
+            <h2>{name}</h2>
+            <p className="muted">{t.arrange.noRecord}</p>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PlacedFrame({ placed }: { placed: PlacedWidget }) {
+  const mode = useMode();
+  const { key } = placed;
+  const name = nameOf({ type: "widget", placed }, mode);
+  const { data, shown, selected, select } = mode;
+  const widget = data.widgets.find((one) => one.key === placed.widget);
+  const nobody = data.screen.object !== null && shown.record === null;
+  const seen = widget && data.objects.some(({ object }) => object === widget.object);
+  const note = !widget ? t.arrange.goneWidget : seen ? null : t.arrange.hiddenObject;
+  return (
+    <div
+      className={`arrange-widget${selected === key ? " selected" : ""}`}
+      {...clicked(key, select)}
+    >
+      <Handle of={key} name={name}>
+        <Icon name="pen" size={16} />
+      </Handle>
+      {note || !widget ? (
+        <section className="card stack">
+          <h2>{name}</h2>
+          <p className="muted">{note}</p>
+        </section>
+      ) : (
+        <WidgetPreview
+          settings={widget}
+          component={componentOf(data, widget.component)}
+          name={name}
+          shown={nobody ? null : shown}
+          place={placed}
+          size={placed.size}
+        />
+      )}
+    </div>
+  );
+}

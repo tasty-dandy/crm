@@ -1,0 +1,192 @@
+//! Making an object in a module of the tenant, and naming it again. It is told
+//! to the rest of the program by `own`.
+
+use axum::Router;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::{get, post, put};
+use crm_kernel::culture::{self, Labels};
+use crm_kernel::http::{Json, Path};
+use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events};
+use serde::Deserialize;
+use sqlx::types::Json as Jsonb;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::model::is_key;
+use crate::own::{self, MAX_LENGTH, Object};
+use crate::{Reason, linked, modules, objects, store};
+
+/// Next to those of the modules.
+pub fn routes() -> Router<Db> {
+    Router::new()
+        .route("/objects", get(all))
+        .route("/modules/{module}/objects", post(add))
+        .route("/modules/{module}/objects/{key}", put(update))
+}
+
+/// Everyone knows of them, as of those of the program: only their records are
+/// not for everyone.
+async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Object>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(own::find_all(&mut tx).await?))
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "OwnObjectInput")]
+struct ObjectInput {
+    /// Made from its name in English. It never changes.
+    key: String,
+    labels: Labels,
+    plurals: Labels,
+}
+
+/// What may change once it exists: its key may not.
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "OwnObjectUpdate")]
+struct ObjectUpdate {
+    labels: Labels,
+    plurals: Labels,
+}
+
+impl ObjectUpdate {
+    async fn validated(self, tx: &mut TenantTx) -> Result<Self> {
+        let language = culture::reference(tx).await?.language();
+        Ok(Self {
+            labels: self.labels.validated("labels", language)?,
+            plurals: self.plurals.validated("plurals", language)?,
+        })
+    }
+}
+
+/// Makes the object, and the table of its records.
+async fn add(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(module): Path<String>,
+    Json(ObjectInput {
+        key,
+        labels,
+        plurals,
+    }): Json<ObjectInput>,
+) -> Result<(StatusCode, Json<Object>)> {
+    let mut tx = modules::begin(&db, &ctx).await?;
+    modules::check_exists(&mut tx, &module).await?;
+    let input = ObjectUpdate { labels, plurals };
+    let input = input.validated(&mut tx).await?;
+    let others = own::find_every(&mut tx).await?;
+    let present = own::find_all(&mut tx).await?;
+    check_key(&module, &key, &others, &present)?;
+    // A table linked to another object may have the name that its own would.
+    let table = own::name_of_table(&module, &key);
+    let linked = linked::find_every(&mut tx).await?;
+    if linked.iter().any(|one| one.table() == table) {
+        return Err(Error::conflict(Reason::ObjectKeyReserved { key }).on("key"));
+    }
+    check_names(&mut tx, &module, &input, None).await?;
+    let object: Object = sqlx::query_as(
+        "INSERT INTO schemas.objects (id, module, key, labels, plurals)
+         VALUES ($1, $2, $3, $4, $5) RETURNING *",
+    )
+    .bind(Uuid::now_v7())
+    .bind(module)
+    .bind(key)
+    .bind(Jsonb(input.labels))
+    .bind(Jsonb(input.plurals))
+    .fetch_one(tx.conn())
+    .await?;
+    let table = object
+        .table()
+        .ok_or_else(|| Error::Internal("an object without a table".to_owned()))?;
+    store::run(&mut tx, &own::create(&table)).await?;
+    events::record(&mut tx, objects::OBJECT_CREATED, object.id).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(object)))
+}
+
+async fn update(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((module, key)): Path<(String, String)>,
+    Json(input): Json<ObjectUpdate>,
+) -> Result<Json<Object>> {
+    let mut tx = modules::begin(&db, &ctx).await?;
+    let input = input.validated(&mut tx).await?;
+    let all = own::find_all(&mut tx).await?;
+    let mut all = all.iter();
+    let before = all.find(|object| object.module == module && object.key == key);
+    let before = before.ok_or(Error::NotFound)?;
+    check_names(&mut tx, &module, &input, Some(before.id)).await?;
+    let object: Object = sqlx::query_as(
+        "UPDATE schemas.objects SET labels = $2, plurals = $3 WHERE id = $1 RETURNING *",
+    )
+    .bind(before.id)
+    .bind(Jsonb(input.labels))
+    .bind(Jsonb(input.plurals))
+    .fetch_one(tx.conn())
+    .await?;
+    events::record(&mut tx, objects::OBJECT_UPDATED, before.id).await?;
+    // Its fields are told by its name too.
+    let language = culture::reference(&mut tx).await?.language();
+    if let (Some(table), Some(name)) = (object.table(), object.plurals.get(language)) {
+        store::name_again(&mut tx, &table, name).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(object))
+}
+
+fn check_key(module: &str, key: &str, others: &[Object], present: &[Object]) -> Result<()> {
+    let mut others = others.iter().filter(|object| object.module == module);
+    let refused = if key.is_empty() {
+        Error::invalid(Common::Required)
+    } else if key.len() > MAX_LENGTH {
+        Error::invalid(Common::TooLong { max: MAX_LENGTH })
+    } else if !is_key(key) || !key.starts_with(|c: char| c.is_ascii_lowercase()) {
+        Error::invalid(Reason::KeyFormat)
+    } else if let Some(other) = others.find(|object| object.key == key) {
+        Error::conflict(Reason::ObjectKeyTaken {
+            key: key.to_owned(),
+            name: other.labels.clone(),
+            archived: !present.iter().any(|one| one.id == other.id),
+        })
+    } else if own::is_reserved(key) {
+        let key = key.to_owned();
+        Error::conflict(Reason::ObjectKeyReserved { key })
+    } else {
+        return Ok(());
+    };
+    Err(refused.on("key"))
+}
+
+/// Two objects of a module never have the same name, in the same language, be it
+/// for one of them or for several. The two names of one object can be the same.
+async fn check_names(
+    tx: &mut TenantTx,
+    module: &str,
+    input: &ObjectUpdate,
+    except: Option<Uuid>,
+) -> Result<()> {
+    for (field, names) in [("labels", &input.labels), ("plurals", &input.plurals)] {
+        let taken: Option<(String, String)> = sqlx::query_as(
+            "SELECT language, theirs.value
+             FROM schemas.objects o, LATERAL (VALUES (o.labels), (o.plurals)) n (names),
+                 jsonb_each_text(n.names) theirs (language, value)
+             JOIN jsonb_each_text($1) ours (language, value) USING (language)
+             WHERE o.module = $2 AND o.id IS DISTINCT FROM $3
+                 AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
+             LIMIT 1",
+        )
+        .bind(Jsonb(names))
+        .bind(module)
+        .bind(except)
+        .fetch_optional(tx.conn())
+        .await?;
+        if let Some((language, name)) = taken {
+            let error = Error::conflict(Reason::ObjectExists { name });
+            return Err(error.on(format!("{field}.{language}")));
+        }
+    }
+    Ok(())
+}

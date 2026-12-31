@@ -1,16 +1,20 @@
 use chrono::{DateTime, Utc};
-use crm_kernel::text::required;
+use crm_kernel::culture::{Labels, Language};
 use crm_kernel::{Error, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
 use uuid::Uuid;
 
-#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+use crate::{Reason, rules};
+
+#[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct Schema {
     pub id: Uuid,
     /// Type of record it extends; none for a structure nested in others.
     pub target: Option<String>,
+    /// For whoever reads the data: people see the name of its properties.
     pub name: String,
     pub created_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
@@ -33,31 +37,81 @@ pub enum FieldType {
     Boolean,
     /// `YYYY-MM-DD`
     Date,
-    /// One of `options`.
-    Choice,
+    /// The key of a value of its `list`.
+    List,
+    /// The id of a record of its `target`.
+    Link,
     /// A structure described by another schema.
     Object,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct Field {
     pub id: Uuid,
     pub schema_id: Uuid,
     /// Name used in the data. Never changes.
     pub key: String,
+    /// Column of the records that holds its value, or name of the table that
+    /// holds its values: a change in the history bears this name. None inside a
+    /// structure. Another one when the type changes: the history still holds the
+    /// values of the former one.
+    pub column_name: Option<String>,
     /// Name shown to people.
-    pub label: String,
+    #[sqlx(json)]
+    pub labels: Labels,
     #[serde(rename = "type")]
     #[sqlx(rename = "type")]
     pub field_type: FieldType,
     /// The value is a list.
     pub multiple: bool,
     pub required: bool,
-    pub options: Vec<String>,
+    /// Key of the list whose values can be chosen.
+    pub list: Option<String>,
+    /// Name of the object that a link leads to.
+    pub target: Option<String>,
+    /// Key of the norm that a text respects.
+    pub norm: Option<String>,
+    /// For a number, a number. For a date, `YYYY-MM-DD`, or `today` for the day
+    /// when it is typed.
+    pub minimum: Option<Value>,
+    pub maximum: Option<Value>,
     pub nested_schema_id: Option<Uuid>,
     pub position: i32,
     pub archived_at: Option<DateTime<Utc>>,
+}
+
+impl FieldType {
+    /// As it is told to people's screens.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Number => "number",
+            Self::Boolean => "boolean",
+            Self::Date => "date",
+            Self::List => "list",
+            Self::Link => "link",
+            Self::Object => "object",
+        }
+    }
+}
+
+impl Field {
+    /// Whether the values of this field, as it was, are still those of the
+    /// other, as it is now. If not, none of them stays.
+    pub fn keeps_values(&self, now: &Self) -> bool {
+        (self.field_type, &self.list, &self.target) == (now.field_type, &now.list, &now.target)
+    }
+
+    /// Where the values of a property of the records of this table are when there
+    /// can be several: one row for each, with its record in `parent_id` and the
+    /// value in `value`. `None` for a single value, a column of the records.
+    pub fn values_table(&self, records: &str) -> Option<String> {
+        let (module, _) = records.split_once('.')?;
+        let column = self.column_name.as_ref()?;
+        (self.multiple && self.field_type != FieldType::Object)
+            .then(|| format!("{module}.\"{column}\""))
+    }
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -65,70 +119,136 @@ pub struct Field {
 #[ts(export)]
 pub struct FieldInput {
     pub key: String,
-    pub label: String,
+    pub labels: Labels,
     #[serde(rename = "type")]
     pub field_type: FieldType,
     #[serde(default)]
     pub multiple: bool,
     #[serde(default)]
     pub required: bool,
-    #[serde(default)]
-    pub options: Vec<String>,
+    /// Key of an existing list, for a list.
+    #[ts(optional = nullable)]
+    pub list: Option<String>,
+    /// Or a new list, made with the field.
+    #[ts(optional = nullable)]
+    pub new_list: Option<ListInput>,
+    /// Name of an object within reach, for a link.
+    #[ts(optional = nullable)]
+    pub target: Option<String>,
+    /// Key of a norm, for a text.
+    #[ts(optional = nullable)]
+    pub norm: Option<String>,
+    /// For a number or a date.
+    #[ts(optional = nullable)]
+    pub minimum: Option<Value>,
+    #[ts(optional = nullable)]
+    pub maximum: Option<Value>,
+    /// For an object. A new empty structure by default.
     pub nested_schema_id: Option<Uuid>,
     /// Last by default.
     pub position: Option<i32>,
 }
 
+/// A list of values that the tenant makes. Empty at first.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "ValueListInput")]
+pub struct ListInput {
+    /// Made from its name by default.
+    #[ts(optional)]
+    pub key: Option<String>,
+    pub labels: Labels,
+    /// Its values can be parts of others.
+    #[serde(default)]
+    pub tree: bool,
+}
+
+/// What may change once a list exists.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "ValueListUpdate")]
+pub struct ListUpdate {
+    pub labels: Labels,
+}
+
+/// Lowercase letters, digits and underscores.
+pub fn is_key(key: &str) -> bool {
+    (1..=63).contains(&key.len())
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 impl FieldInput {
-    pub fn validated(mut self) -> Result<Self> {
-        let well_formed = self.key.len() <= 63
-            && self.key.starts_with(|c: char| c.is_ascii_lowercase())
-            && self
-                .key
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-        if !well_formed {
-            return Err(Error::invalid(
-                "key : minuscules, chiffres et _ uniquement, en commençant par une lettre",
-            ));
+    pub fn validated(mut self, reference: Language) -> Result<Self> {
+        if !is_key(&self.key) || !self.key.starts_with(|c: char| c.is_ascii_lowercase()) {
+            return Err(Error::invalid(Reason::KeyFormat).on("key"));
         }
-        self.label = required("label", self.label)?;
-        self.options = validated_options(self.field_type, self.options)?;
-        if (self.field_type == FieldType::Object) != self.nested_schema_id.is_some() {
-            return Err(Error::invalid(
-                "nested_schema_id : à indiquer pour le type object, et lui seul",
-            ));
+        self.labels = self.labels.validated("labels", reference)?;
+        let lists = [self.list.is_some(), self.new_list.is_some()];
+        check_choice(self.field_type, lists, self.target.is_some())?;
+        check_multiple(self.field_type, self.multiple)?;
+        if self.field_type != FieldType::Object && self.nested_schema_id.is_some() {
+            return Err(Error::invalid(Reason::NestedOnlyInGroups).on("nested_schema_id"));
         }
+        if self.field_type != FieldType::Text && self.norm.is_some() {
+            return Err(Error::invalid(Reason::RuleMismatch).on("norm"));
+        }
+        rules::clean_limits(self.field_type, &mut self.minimum, &mut self.maximum)?;
+        rules::check_order(&self.minimum, &self.maximum)?;
         Ok(self)
     }
 }
 
-/// What may change once a field exists. Its key, type and structure may not:
-/// the values already stored would lose their meaning.
+/// A list needs one of values, existing or new, and a link an object. No other
+/// type has any.
+pub fn check_choice(field_type: FieldType, lists: [bool; 2], target: bool) -> Result<()> {
+    let lists = lists.into_iter().filter(|given| *given).count();
+    if lists != usize::from(field_type == FieldType::List) {
+        return Err(Error::invalid(Reason::ListMismatch).on("list"));
+    }
+    if target != (field_type == FieldType::Link) {
+        return Err(Error::invalid(Reason::LinkMismatch).on("target"));
+    }
+    Ok(())
+}
+
+/// A link only leads to one record.
+pub fn check_multiple(field_type: FieldType, multiple: bool) -> Result<()> {
+    if multiple && field_type == FieldType::Link {
+        return Err(Error::invalid(Reason::SingleLink).on("multiple"));
+    }
+    Ok(())
+}
+
+/// What may change once a field exists. Its key may not. Its type, with its list
+/// or its object, only does while nothing has a value for it.
 #[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct FieldUpdate {
-    pub label: String,
+    pub labels: Labels,
+    /// As it is by default, with its list or its object.
+    #[serde(rename = "type")]
+    #[ts(optional = nullable)]
+    pub field_type: Option<FieldType>,
+    /// With a type: as for a new field.
+    #[ts(optional = nullable)]
+    pub list: Option<String>,
+    #[ts(optional = nullable)]
+    pub new_list: Option<ListInput>,
+    #[ts(optional = nullable)]
+    pub target: Option<String>,
+    /// Back to a single value only if no record has several.
+    pub multiple: bool,
     pub required: bool,
-    #[serde(default)]
-    pub options: Vec<String>,
+    /// Key of a norm, for a text.
+    #[ts(optional = nullable)]
+    pub norm: Option<String>,
+    /// For a number or a date.
+    #[ts(optional = nullable)]
+    pub minimum: Option<Value>,
+    #[ts(optional = nullable)]
+    pub maximum: Option<Value>,
     pub position: i32,
-}
-
-pub fn validated_options(field_type: FieldType, options: Vec<String>) -> Result<Vec<String>> {
-    if (field_type == FieldType::Choice) == options.is_empty() {
-        return Err(Error::invalid(
-            "options : à indiquer pour le type choice, et lui seul",
-        ));
-    }
-    let mut result: Vec<String> = Vec::with_capacity(options.len());
-    for option in options {
-        let option = required("options", option)?;
-        if result.contains(&option) {
-            return Err(Error::invalid(format!("options : « {option} » en double")));
-        }
-        result.push(option);
-    }
-    Ok(result)
 }

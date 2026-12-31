@@ -1,36 +1,32 @@
 //! Exchanges with external OpenID Connect providers.
 //!
-//! Tenants declare any provider they like, so nothing here trusts one: only
-//! public addresses are contacted, and answers are limited in time and size.
+//! Tenants declare any provider they like, so nothing here trusts one: see
+//! [`crate::outside`].
 
-use std::future::Future;
-use std::net::{IpAddr, SocketAddr};
-use std::pin::Pin;
-use std::sync::Arc;
 use std::time::Duration;
 
-use chacha20poly1305::aead::{Aead, Generate, KeyInit, Payload};
-use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use openidconnect::core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata};
-use openidconnect::reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use openidconnect::url::{Host, Url};
+use openidconnect::core::{
+    CoreAuthenticationFlow, CoreClient, CoreErrorResponseType, CoreProviderMetadata,
+};
+use openidconnect::url::Url;
 use openidconnect::{
-    AsyncHttpClient, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet,
-    EndpointNotSet, EndpointSet, HttpClientError, HttpRequest, HttpResponse, IssuerUrl, Nonce,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, http, reqwest,
+    AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet, EndpointNotSet,
+    EndpointSet, IssuerUrl, Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl,
+    RequestTokenError, Scope, TokenResponse, reqwest,
 };
 use uuid::Uuid;
 
-use crate::{Error, Result};
-
-const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+use super::site::GeneralAddress;
+use crate::outside::{Http, Limits, is_local_http};
+use crate::secrets::SecretKey;
+use crate::{Error, Reason, Result};
 
 /// Settings of the server. Providers themselves are declared by tenants.
 pub struct OidcConfig {
     /// Address of the application, where providers send people back.
     pub public_url: String,
-    /// 32 bytes in hexadecimal, encrypting the secrets of the providers.
-    pub secret_key: String,
+    /// Encrypts the secrets of the providers.
+    pub secret_key: SecretKey,
     /// Allows providers on the internal network, or on this machine. Any
     /// tenant administrator can then make the server contact them.
     pub allow_private_network: bool,
@@ -40,8 +36,6 @@ pub struct OidcConfig {
 pub enum OidcConfigError {
     #[error("invalid public URL: https is required, except on this machine")]
     PublicUrl,
-    #[error("invalid secret key: 64 hexadecimal characters are required")]
-    SecretKey,
     #[error(transparent)]
     Http(#[from] reqwest::Error),
 }
@@ -50,12 +44,13 @@ pub struct Oidc(Option<Service>);
 
 pub(super) struct Service {
     public_url: Url,
-    cipher: XChaCha20Poly1305,
+    pub secret_key: SecretKey,
     http: Http,
 }
 
 pub(super) struct Provider {
     pub id: Uuid,
+    pub name: String,
     pub issuer: String,
     pub client_id: String,
     pub client_secret: String,
@@ -74,6 +69,28 @@ pub(super) struct Identity {
     pub name: Option<String>,
     /// Absent if the provider says that it did not check it.
     pub email: Option<String>,
+}
+
+/// Why an answer of a provider gives no identity.
+pub(super) enum Failure {
+    /// It does not recognise the secret given to the CRM.
+    Secret,
+    Other(Error),
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<Failure> for Error {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Secret => Self::IdentityProvider("client secret refused".to_owned()),
+            Failure::Other(error) => error,
+        }
+    }
 }
 
 type Client = CoreClient<
@@ -97,30 +114,42 @@ impl Oidc {
             .filter(|url| url.scheme() == "https" || is_local_http(url))
             .filter(|url| url.query().is_none() && url.fragment().is_none())
             .ok_or(OidcConfigError::PublicUrl)?;
-        let key = hex::decode(&config.secret_key).map_err(|_| OidcConfigError::SecretKey)?;
-        let cipher =
-            XChaCha20Poly1305::new_from_slice(&key).map_err(|_| OidcConfigError::SecretKey)?;
-        let mut client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(10));
-        if !config.allow_private_network {
-            // A proxy would resolve names itself, without our check.
-            client = client.no_proxy().dns_resolver(Arc::new(PublicOnly));
-        }
         Ok(Self(Some(Service {
             public_url,
-            cipher,
-            http: Http {
-                client: client.build()?,
-                allow_private_network: config.allow_private_network,
-            },
+            secret_key: config.secret_key,
+            http: Http::new(config.allow_private_network)?,
         })))
     }
 
-    pub(super) fn service(&self) -> Result<&Service> {
-        self.0.as_ref().ok_or_else(|| {
-            Error::invalid("la connexion externe n'est pas configurée sur ce serveur")
+    /// For whatever else tenants make the CRM contact, under the same rules.
+    pub(crate) fn outside(&self) -> Result<Http> {
+        match &self.0 {
+            Some(service) => Ok(service.http.clone()),
+            None => Http::new(false).map_err(|error| Error::Internal(error.to_string())),
+        }
+    }
+
+    /// The same for the services that people wait for while they type.
+    pub(crate) fn outside_services(&self) -> Result<Http> {
+        let limits = Limits {
+            time: Duration::from_secs(5),
+            size: 512 * 1024,
+        };
+        let private = (self.0.as_ref()).is_some_and(|service| service.http.allow_private_network);
+        Http::within(private, limits).map_err(|error| Error::Internal(error.to_string()))
+    }
+
+    pub(super) fn general_address(&self) -> Option<GeneralAddress<'_>> {
+        self.0.as_ref().map(|service| GeneralAddress {
+            url: &service.public_url,
+            allow_private_network: service.http.allow_private_network,
         })
+    }
+
+    pub(super) fn service(&self) -> Result<&Service> {
+        self.0
+            .as_ref()
+            .ok_or_else(|| Error::invalid(Reason::ProvidersDisabled))
     }
 }
 
@@ -132,38 +161,11 @@ impl Service {
         format!("{base}/connexion/{provider_id}")
     }
 
-    /// The provider id is bound to the result: a secret copied to another
-    /// provider cannot be decrypted.
-    pub fn encrypt(&self, provider_id: Uuid, secret: &str) -> Result<Vec<u8>> {
-        let nonce = XNonce::generate();
-        let payload = Payload {
-            msg: secret.as_bytes(),
-            aad: provider_id.as_bytes(),
-        };
-        let encrypted = self
-            .cipher
-            .encrypt(&nonce, payload)
-            .map_err(|_| Error::Internal("encryption failed".to_owned()))?;
-        Ok([nonce.as_slice(), &encrypted].concat())
-    }
-
-    pub fn decrypt(&self, provider_id: Uuid, stored: &[u8]) -> Result<String> {
-        let failed = || Error::Internal("provider secret unreadable: wrong key?".to_owned());
-        let (nonce, encrypted) = stored.split_at_checked(24).ok_or_else(failed)?;
-        let nonce = XNonce::try_from(nonce).map_err(|_| failed())?;
-        let payload = Payload {
-            msg: encrypted,
-            aad: provider_id.as_bytes(),
-        };
-        let secret = self.cipher.decrypt(&nonce, payload).map_err(|_| failed())?;
-        String::from_utf8(secret).map_err(|_| failed())
-    }
-
     /// Checks that a provider answers at this address.
     pub async fn check_issuer(&self, issuer: &str) -> Result<()> {
         self.discover(issuer).await.map(drop).map_err(|error| {
             tracing::info!(?error, "OpenID Connect provider refused");
-            Error::invalid("issuer : aucun service OpenID Connect ne répond à cette adresse")
+            Error::invalid(Reason::NoProviderThere).on("issuer")
         })
     }
 
@@ -189,11 +191,11 @@ impl Service {
         .set_redirect_uri(redirect_url))
     }
 
-    pub async fn start(&self, provider: &Provider) -> Result<Started> {
+    /// The address of the person, if known, saves them from typing it again.
+    pub async fn start(&self, provider: &Provider, email: Option<String>) -> Result<Started> {
         let (challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
-        let (url, state, nonce) = self
-            .client(provider)
-            .await?
+        let client = self.client(provider).await?;
+        let mut request = client
             .authorize_url(
                 CoreAuthenticationFlow::AuthorizationCode,
                 CsrfToken::new_random,
@@ -201,8 +203,11 @@ impl Service {
             )
             .add_scope(Scope::new("profile".to_owned()))
             .add_scope(Scope::new("email".to_owned()))
-            .set_pkce_challenge(challenge)
-            .url();
+            .set_pkce_challenge(challenge);
+        if let Some(email) = email {
+            request = request.add_extra_param("login_hint", email);
+        }
+        let (url, state, nonce) = request.url();
         Ok(Started {
             authorization_url: url.to_string(),
             state: state.into_secret(),
@@ -218,7 +223,7 @@ impl Service {
         code: String,
         nonce: String,
         pkce_verifier: String,
-    ) -> Result<Identity> {
+    ) -> std::result::Result<Identity, Failure> {
         let client = self.client(provider).await?;
         let response = client
             .exchange_code(AuthorizationCode::new(code))
@@ -226,7 +231,14 @@ impl Service {
             .set_pkce_verifier(PkceCodeVerifier::new(pkce_verifier))
             .request_async(&self.http)
             .await
-            .map_err(failed)?;
+            .map_err(|error| match &error {
+                RequestTokenError::ServerResponse(answer)
+                    if *answer.error() == CoreErrorResponseType::InvalidClient =>
+                {
+                    Failure::Secret
+                }
+                _ => failed(error).into(),
+            })?;
         let id_token = response
             .id_token()
             .ok_or_else(|| Error::IdentityProvider("no ID token".to_owned()))?;
@@ -252,192 +264,23 @@ fn failed(error: impl std::fmt::Debug) -> Error {
     Error::IdentityProvider(format!("{error:?}"))
 }
 
-fn is_local_http(url: &Url) -> bool {
-    url.scheme() == "http"
-        && match url.host() {
-            Some(Host::Domain(name)) => name == "localhost",
-            Some(Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(Host::Ipv6(ip)) => ip.is_loopback(),
-            None => false,
-        }
-}
-
-/// Checks every address before contacting it, including those that providers
-/// give in their answers.
-struct Http {
-    client: reqwest::Client,
-    allow_private_network: bool,
-}
-
-impl Http {
-    fn allows(&self, url: &Url) -> bool {
-        if self.allow_private_network {
-            url.scheme() == "https" || is_local_http(url)
-        } else {
-            // Names are checked once resolved, but plain addresses never are.
-            url.scheme() == "https" && matches!(url.host(), Some(Host::Domain(_)))
-        }
-    }
-
-    async fn send(
-        &self,
-        request: HttpRequest,
-    ) -> std::result::Result<HttpResponse, HttpClientError<reqwest::Error>> {
-        let request: reqwest::Request = request.try_into().map_err(Box::new)?;
-        if !self.allows(request.url()) {
-            return Err(HttpClientError::Other("address not allowed".to_owned()));
-        }
-        let mut response = self.client.execute(request).await.map_err(Box::new)?;
-        let mut builder = http::Response::builder().status(response.status());
-        for (name, value) in response.headers() {
-            builder = builder.header(name, value);
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(Box::new)? {
-            if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
-                return Err(HttpClientError::Other("response too large".to_owned()));
-            }
-            body.extend_from_slice(&chunk);
-        }
-        builder.body(body).map_err(HttpClientError::Http)
-    }
-}
-
-impl<'c> AsyncHttpClient<'c> for Http {
-    type Error = HttpClientError<reqwest::Error>;
-    type Future =
-        Pin<Box<dyn Future<Output = std::result::Result<HttpResponse, Self::Error>> + Send + 'c>>;
-
-    fn call(&'c self, request: HttpRequest) -> Self::Future {
-        Box::pin(self.send(request))
-    }
-}
-
-/// Resolves names to public addresses only. Checking here, on the addresses
-/// that are really used, leaves no time to change them after the check.
-struct PublicOnly;
-
-impl Resolve for PublicOnly {
-    fn resolve(&self, name: Name) -> Resolving {
-        Box::pin(async move {
-            let found: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0))
-                .await?
-                .filter(|address| is_public(address.ip()))
-                .collect();
-            if found.is_empty() {
-                return Err("no public address".into());
-            }
-            Ok(Box::new(found.into_iter()) as Addrs)
-        })
-    }
-}
-
-fn is_public(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => {
-            let [a, b, c, _] = ip.octets();
-            !(ip.is_private()
-                || ip.is_loopback()
-                || ip.is_link_local()
-                || ip.is_documentation()
-                || ip.is_multicast()
-                || a == 0
-                || a >= 240
-                || (a == 100 && (64..128).contains(&b))
-                || (a == 192 && b == 0 && c == 0)
-                || (a == 198 && (b == 18 || b == 19)))
-        }
-        // Only 2000::/3 is public, minus documentation and the ranges that
-        // wrap IPv4 addresses (Teredo, 6to4).
-        IpAddr::V6(ip) => {
-            let [a, b, ..] = ip.segments();
-            (a & 0xe000) == 0x2000
-                && !(a == 0x2001 && (b == 0x0db8 || b < 0x0200))
-                && a != 0x2002
-                && a != 0x3fff
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn service(allow_private_network: bool) -> Service {
-        let config = OidcConfig {
-            public_url: "https://crm.example.com/".to_owned(),
-            secret_key: "ab".repeat(32),
-            allow_private_network,
-        };
-        Oidc::new(config).unwrap().0.unwrap()
+    fn key() -> SecretKey {
+        SecretKey::new(&"ab".repeat(32)).unwrap()
     }
 
     #[test]
     fn settings_are_checked() {
-        for (public_url, secret_key) in [
-            ("http://crm.example.com", "ab".repeat(32)),
-            ("https://crm.example.com", "ab".repeat(16)),
-            ("https://crm.example.com", "zz".repeat(32)),
-        ] {
+        for public_url in ["http://crm.example.com", "https://crm.example.com/?a=b"] {
             let config = OidcConfig {
                 public_url: public_url.to_owned(),
-                secret_key,
+                secret_key: key(),
                 allow_private_network: false,
             };
             assert!(Oidc::new(config).is_err(), "{public_url}");
         }
-    }
-
-    #[test]
-    fn secrets_belong_to_one_provider() {
-        let service = service(false);
-        let id = Uuid::now_v7();
-        let stored = service.encrypt(id, "secret").unwrap();
-        assert_eq!(service.decrypt(id, &stored).unwrap(), "secret");
-        assert!(service.decrypt(Uuid::now_v7(), &stored).is_err());
-        assert!(service.decrypt(id, &stored[..10]).is_err());
-    }
-
-    #[tokio::test]
-    async fn internal_addresses_are_never_contacted() {
-        for ip in [
-            "127.0.0.1",
-            "10.0.0.1",
-            "172.16.0.1",
-            "192.168.1.1",
-            "169.254.169.254",
-            "100.64.0.1",
-            "0.0.0.0",
-            "::1",
-            "::ffff:10.0.0.1",
-            "64:ff9b::a00:1",
-            "2002:a00:1::",
-            "fd00::1",
-            "fe80::1",
-        ] {
-            assert!(!is_public(ip.parse().unwrap()), "{ip}");
-        }
-        for ip in ["8.8.8.8", "2606:4700::1111", "2001:4860:4860::8888"] {
-            assert!(is_public(ip.parse().unwrap()), "{ip}");
-        }
-
-        let http = service(false).http;
-        for url in [
-            "https://127.0.0.1/",
-            "https://0x7f.1/",
-            "https://[::1]/",
-            "http://example.com/",
-            "http://localhost/",
-            "file:///etc/passwd",
-        ] {
-            assert!(!http.allows(&Url::parse(url).unwrap()), "{url}");
-        }
-        // A name leading to this machine is only refused once resolved.
-        let request = http::Request::get("https://localhost:1/").body(vec![]);
-        let error = http.send(request.unwrap()).await.unwrap_err();
-        assert!(
-            format!("{error:?}").contains("no public address"),
-            "{error:?}"
-        );
     }
 }

@@ -1,0 +1,472 @@
+import type { Labels } from "../../api/types/Labels.ts";
+import type { ModuleUse } from "../../api/types/ModuleUse.ts";
+import type { PatternProblem } from "../../api/types/PatternProblem.ts";
+import type { Usage } from "../../api/types/Usage.ts";
+import { TABLES } from "../../api/types/catalogue.ts";
+import { calendarDate } from "../../ui/format.ts";
+import { named, tableName, titleText, ownName } from "../names.ts";
+import formats from "./formats.ts";
+import forms from "./forms.ts";
+import { capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+
+export const failures: FailureTexts = {
+  unreachable: "Il server non risponde. Controlli la connessione e riprovi.",
+  unreadable: "Il server non risponde correttamente. Riprovi tra un momento.",
+  internal: "Si è verificato un problema sul server. Riprovi tra un momento.",
+  unavailable: "Questa azienda non è disponibile al momento. Riprovi tra un istante.",
+  unfinished: "L'accesso non è stato completato. Ricominci.",
+  unauthorized: "La sessione è terminata. Acceda di nuovo.",
+  forbidden: "Non è autorizzato a farlo.",
+  too_many_attempts: "Troppi tentativi. Attenda qualche minuto e riprovi.",
+  identity_provider: "Il servizio di accesso non ha risposto come previsto. Riprovi.",
+  not_found: "Non trovato. L'elemento potrebbe essere stato eliminato.",
+  invalid: "Questo valore non è accettato.",
+  conflict: "Nel frattempo c'è stata una modifica. Ricarichi la pagina.",
+  bad_request: "La richiesta non è stata compresa. Ricarichi la pagina e ricominci.",
+};
+
+export const permissions: PermissionTexts = {
+  "schemas.write": "personalizzare le proprietà delle schede",
+  "schemas.create_modules": "creare moduli",
+  "guards.write": "creare e modificare i guard",
+  "presets.write": "creare e modificare i preset",
+  "accounts.read": "vedere le aziende",
+  "accounts.write": "modificare le aziende",
+  "accounts.archive": "archiviare le aziende",
+  "contacts.read": "vedere i contatti",
+  "contacts.write": "modificare i contatti",
+  "contacts.archive": "archiviare i contatti",
+  admin: "amministrare la società",
+  member: "essere membro della società",
+  manage_site: "amministrare il CRM",
+};
+
+/** What else comes with some of them. */
+export const permissionHelp: Partial<PermissionTexts> = {
+  "schemas.create_modules":
+    "Può anche aprire e chiudere un lotto in un ambiente di prova. Applicare in produzione resta compito dell'amministratore.",
+};
+
+const patternProblems: Record<PatternProblem, string> = {
+  class_unclosed: "una parentesi «[» non è chiusa.",
+  group_unclosed: "una parentesi «(» non è chiusa.",
+  group_unopened: "una parentesi «)» non è aperta.",
+  repetition: "una ripetizione tra graffe «{ }» non è corretta.",
+  nothing_to_repeat: "«*», «+», «?» o «{» non segue nulla da ripetere.",
+  range: "tra parentesi quadre, un intervallo è al contrario, come «9-0».",
+  escape: "una barra «\\» è seguita da un segno sconosciuto.",
+  unsupported: "usa una scrittura che il CRM non accetta, come «(?=» o «\\1».",
+  other: "il CRM non la capisce.",
+};
+
+const day = (date: string) => (date === "today" ? "oggi" : calendarDate(date));
+
+/** What leads from a module to another one. */
+function thing(use: ModuleUse): string {
+  if ("field" in use) return `il campo «${named(use.field)}»`;
+  if ("table" in use) return `la tabella «${named(use.table)}»`;
+  if ("page" in use) return `la pagina «${named(use.page)}»`;
+  if ("guard" in use) return `il guard «${named(use.guard)}»`;
+  if ("screen" in use) return `la schermata «${named(use.screen)}»`;
+  if ("form" in use) return `la forma «${named(use.form)}»`;
+  if ("fill" in use) return `la compilazione di «${named(use.fill)}»`;
+  return `il widget «${named(use.widget)}»`;
+}
+
+const uses = (all: Usage[]) => enumeration(all.map(({ labels }) => `«${named(labels)}»`));
+const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
+
+/** Without a name, that of the program. */
+const owner = (by: Labels | null) => (by ? `il modulo «${named(by)}»` : "il modulo di base");
+
+export const reasons: ReasonTexts = {
+  required: "Da compilare.",
+  too_long: ({ max }) => `Al massimo ${number(max)} caratteri.`,
+  forbidden_character: "Contiene un carattere non consentito.",
+  invalid_email: "Questo indirizzo e-mail non è valido.",
+  out_of_range: ({ min, max }) => `Tra ${number(min)} e ${number(max)}.`,
+  record_changed: "Nel frattempo qualcun altro ha modificato questa scheda.",
+  list_changed: "Nel frattempo l'elenco è cambiato. Ricominci.",
+  chain_too_long: ({ max }) => `Troppe reazioni a catena: ${number(max)} al massimo.`,
+  missing_permission: ({ permission }) =>
+    // Those about the objects of a company have no name here.
+    permission in permissions
+      ? `Le manca questa autorizzazione: ${permissions[permission as keyof PermissionTexts]}.`
+      : failures.forbidden,
+  invalid_tenant: "Questa società non esiste.",
+  missing_tenant: "Occorre indicare di quale società si tratta.",
+  other_tenant_token: "Questo accesso è riservato a un'altra società.",
+  no_access: "Il Suo accesso non apre questa società.",
+  single_tenant_session: "Il Suo accesso apre una sola società.",
+  last_administrator: "Deve restare almeno un amministratore.",
+  unknown_role: "Questo ruolo non esiste.",
+  unknown_profile: "Questo profilo non esiste.",
+  unknown_team: "Questo team non esiste.",
+  unknown_member: "Questa persona non è membro della società.",
+  owner_out_of_sight:
+    "Non vedrebbe più questa scheda. Scelga sé stesso, o qualcuno di cui vede le schede.",
+  unknown_permission: ({ name }) => `L'autorizzazione «${name}» non esiste.`,
+  role_name_taken: "Esiste già un ruolo con questo nome.",
+  profile_name_taken: "Esiste già un profilo con questo nome.",
+  team_name_taken: "Esiste già un team con questo nome.",
+  already_member: "Questa persona ha già accesso alla società.",
+  already_administrator: "Questa persona amministra già questo account cliente.",
+  already_invited: "C'è già un invito in attesa per questa persona. Lo annulli per crearne un altro.",
+  slug_taken: ({ free }) => `Questo indirizzo è già in uso.${free ? ` Provi ad esempio ${free}.` : ""}`,
+  slug_reserved: "Questo indirizzo è riservato.",
+  slug_format: "Da 2 a 40 caratteri: minuscole senza accenti, cifre e trattini.",
+  culture_required: "Mantenga almeno una lingua.",
+  closed_culture: "Questa lingua non è disponibile nella società.",
+  unknown_country: "Paese sconosciuto.",
+  already_installed: "Il CRM è già installato. Acceda.",
+  password_length: ({ min, max }) => `Da ${number(min)} a ${number(max)} caratteri.`,
+  wrong_credentials: "E-mail o password errata.",
+  invalid_challenge: "L'accesso non è stato completato. Ricominci.",
+  invalid_invitation: "Questo invito non è più valido.",
+  already_joined: "Ha già accesso a questa società. Acceda.",
+  account_exists: "Esiste già un accesso con questa e-mail. Inserisca la relativa password.",
+  no_password: "Questa e-mail accede senza password. Ne chieda una al supporto del CRM, poi riapra questo link.",
+  not_installed: "Il CRM non è ancora installato. Prima il suo amministratore deve creare il proprio accesso.",
+  email_taken: "Esiste già un accesso con questa e-mail. Acceda.",
+  customer_exists: "Ha già un account cliente.",
+  no_resources: "Il Suo account cliente non ha ancora risorse. L'amministratore del CRM deve assegnargliene.",
+  tenant_limit_reached: ({ max }) => `Il Suo account cliente ha raggiunto il limite: ${max} società.`,
+  space_full: "Il Suo account cliente non ha più spazio per una nuova società. Lo chieda all'amministratore del CRM.",
+  entry_blocked: "L'inserimento è bloccato: lo spazio della società è pieno. Può ancora consultare ed eliminare.",
+  providers_disabled: "L'accesso tramite un altro servizio non è attivo su questo CRM.",
+  unknown_provider: "Questo servizio di accesso non esiste o non è più attivo.",
+  provider_name_taken: "Esiste già un servizio di accesso con questo nome.",
+  no_provider_there: "Nessun servizio di accesso risponde a questo indirizzo.",
+  identity_taken: "Questa identità è già collegata a un'altra persona.",
+  email_domain_format: ({ name }) => `«${name}» non è un dominio e-mail. Esempio: norelia.fr`,
+  email_domain_taken: ({ name, provider }) => `Le e-mail di ${name} vanno già a ${provider}.`,
+  secret_refused:
+    "Il servizio di accesso rifiuta questo segreto. Forse è scaduto o è stato copiato male. Presso Microsoft serve il suo «Valore», non il suo «ID».",
+  provider_not_tested: "Prima provi questo accesso.",
+  only_entrance:
+    "Nessun amministratore potrebbe più entrare. Prima un amministratore deve avere una password o un altro servizio.",
+  other_tenant_invitation: "Questo invito riguarda un'altra società.",
+  invited_email_expected: "Acceda con l'indirizzo e-mail che è stato invitato.",
+  sign_in_expired: "Questo accesso è scaduto. Ricominci.",
+  host_format: "Occorre un nome di dominio, come yoops.org.",
+  site_name_format: ({ name }) =>
+    `«${name}» non è possibile: minuscole senza accenti, cifre e trattini.`,
+  too_many_names: ({ max }) => `Al massimo ${number(max)} nomi.`,
+  site_name_used: ({ name, tenant }) => `«${name}» è già l'indirizzo di ${tenant}.`,
+  no_secret_key:
+    "Il CRM non può conservare password: è stato avviato senza chiave di cifratura (CRM_SECRET_KEY).",
+  server_name_taken: "Una connessione ha già questo nome.",
+  server_exists: ({ name }) =>
+    `Questo server è già connesso con il nome «${name}».`,
+  server_host_format: "È atteso solo un indirizzo, come db.esempio.it, senza https:// né porta.",
+  server_unreachable: "Nessun server PostgreSQL risponde a questo indirizzo e a questa porta.",
+  server_unencrypted: "Questo server non accetta connessioni cifrate. Attivi SSL in PostgreSQL.",
+  server_refuses:
+    "Il server rifiuta l'accesso. Verifichi l'utente, la password e che il server accetti le connessioni del CRM.",
+  server_fails: ({ code }) =>
+    `Il server ha risposto con un errore (codice PostgreSQL ${code}).`,
+  server_cannot_create: "Questo utente non ha il diritto di creare database (CREATEDB).",
+  server_too_old: ({ found, min }) =>
+    `Questo server ha PostgreSQL ${found}. Serve la versione ${min} o una successiva.`,
+  server_in_use: ({ count }) =>
+    `Questo server contiene ancora ${plural(count, "database", "database")}. Non può essere rimosso.`,
+  server_allocated: ({ count }) =>
+    `Questo server è assegnato a ${plural(count, "account cliente", "account cliente")}. Non può essere rimosso.`,
+  server_gone: "Questo server è appena stato rimosso. Ne scelga un altro.",
+  server_lacks_databases: ({ count }) =>
+    `A questo indirizzo mancano: ${plural(count, "database aziendale", "database aziendali")}.`,
+  main_server: "È il server del CRM stesso: la sua connessione non si cambia qui.",
+
+  repository_address: "È atteso un indirizzo che inizi con https://, senza password al suo interno.",
+  repository_unreachable: "Nulla risponde all'indirizzo del repository git.",
+  repository_not_found: "Nessun repository git a questo indirizzo, oppure la chiave non permette di vederlo.",
+  repository_key_refused: "La chiave di accesso è rifiutata. Forse è scaduta o è stata copiata male.",
+  repository_read_only: "La chiave permette di leggere, ma non di scrivere. Nel suo servizio git, le dia il diritto di scrivere in questo repository.",
+  repository_used: "Questo repository contiene già versioni di impostazioni. Ne usi un altro, vuoto.",
+  repository_branch: "Questo nome di branch non è possibile. Usi lettere senza accenti, cifre, trattini o punti.",
+  repository_branch_used: "Questo branch contiene già altro oppure è quello di una copia. Scelga un altro nome.",
+  repository_changed: "Il repository git è cambiato: qualcuno ha modificato un branch del CRM o un'etichetta di versione. Li ripristini com'erano oppure colleghi un repository vuoto.",
+  repository_rejects: "Il repository git rifiuta ciò che il CRM invia. Verifichi che i branch del CRM non siano protetti.",
+  repository_key_needed: "L'indirizzo è cambiato: inserisca la chiave di accesso di questo repository.",
+  settings_locked: "Qui le impostazioni sono bloccate. Si modificano in una copia.",
+  only_in_copy: "Si modifica in un ambiente di prova, poi si applica in produzione.",
+  records_locked: "Le impostazioni di questa copia sono in corso di modifica. Le schede restano in attesa.",
+  records_paused: "Le impostazioni sono in corso di aggiornamento. L'inserimento torna tra un istante: ciò che ha scritto resta qui.",
+  no_open_batch: "Le impostazioni di questa copia non sono più in corso di modifica.",
+  copy_behind: ({ version }) => `Questa copia non ha le ultime impostazioni (versione ${version}). Le prenda prima dalla pagina della copia.`,
+  other_batch_open: ({ environment }) => `Le impostazioni sono già in corso di modifica in «${environment}». Finisca prima lì.`,
+  batch_open: "Le impostazioni di questo ambiente sono in corso di modifica. Finisca, poi lo copi.",
+  copy_in_progress: "Una copia di questo ambiente non è terminata. Attenda che sia pronta oppure la abbandoni.",
+  nothing_to_apply: "Questo ambiente ha già questa versione.",
+  version_changed: "Questa copia è cambiata nel frattempo. Guardi di nuovo che cosa cambierà.",
+  update_in_progress: "Le impostazioni sono in corso di aggiornamento. Attenda che sia finito.",
+  used_settings: "Alcune schede usano un'impostazione che scompare. Indichi che cosa farne.",
+  several_values: ({ count }) =>
+    `${plural(count, "scheda ha", "schede hanno")} più valori: li corregga prima.`,
+  several_values_of: ({ name, count }) =>
+    `«${titleText(name)}»: ${plural(count, "scheda ha", "schede hanno")} più valori. Li corregga prima.`,
+  copy_refuses: "Questo non si fa in una copia, ma in produzione.",
+  no_repository: "Per creare una copia serve un repository git: conserva ogni versione delle impostazioni.",
+  no_copy_resources: "Il Suo account cliente non ha ancora diritto a copie. L'amministratore del CRM può assegnarne.",
+  copy_limit_reached: ({ max }) => `Il Suo account cliente ha raggiunto il limite: ${plural(max, "copia", "copie")}. L'amministratore del CRM può aumentarlo.`,
+  copy_space_full: "Le Sue copie non hanno più spazio. Lo chieda all'amministratore del CRM.",
+  copy_name_taken: "Un ambiente ha già questo nome.",
+  person_expected: "Solo una persona connessa può creare una copia.",
+
+  key_format: "Chiave: una lettera, poi lettere senza accenti, cifre o trattini bassi.",
+  key_taken: ({ key }) => `La chiave «${key}» è già in uso.`,
+  column_exists: ({ name, table }) =>
+    // Not the table of an object that the company made.
+    table in TABLES
+      ? `Il campo «${name}» esiste già nella tabella ${tableName(table)}.`
+      : `Il campo «${name}» esiste già.`,
+  property_exists: ({ name, archived }) =>
+    `La proprietà «${name}» esiste già.${archived ? " È archiviata: la ripristini." : ""}`,
+  property_used: "Alcune schede usano questa proprietà: la archivi.",
+  table_busy: "Alcune persone stanno lavorando su queste schede. Riprovi tra un istante.",
+  too_many_properties: "Questa tabella ha raggiunto il numero massimo di proprietà.",
+  nested_only_in_groups: "Solo un gruppo di campi può contenerne altri.",
+  link_mismatch: "Scelga l'oggetto a cui porta questo campo.",
+  link_not_here: "Un gruppo di campi non può contenere un collegamento a un oggetto.",
+  type_in_use: "Alcune schede hanno già un valore in questo campo: con un altro tipo andrebbe perso. Archivi questo campo e ne crei un altro.",
+  group_stays: "Un gruppo di campi non cambia tipo, e nessun altro campo diventa un gruppo.",
+  single_link: "Un collegamento porta a una sola scheda.",
+  unknown_schema: "Questo gruppo di campi non esiste.",
+  schema_in_itself: "Un gruppo non può contenere se stesso.",
+  table_schema: "I campi di una tabella non possono fare da gruppo.",
+  no_custom_properties: "Questa tabella non accetta proprietà.",
+  unknown_property: "Questa proprietà non esiste.",
+  list_expected: "Occorre un elenco.",
+  too_many_items: ({ max }) => `Al massimo ${number(max)} valori.`,
+  text_expected: "Occorre un testo.",
+  number_expected: "Occorre un numero.",
+  boolean_expected: "Occorre sì o no.",
+  date_expected: "Occorre una data.",
+  group_expected: "Occorre un gruppo di campi.",
+  unknown_record: "Questa scheda non esiste, o lei non può vederla.",
+  linked_record_archived: "Questa scheda è archiviata: ne scelga un'altra.",
+  not_reference: "Scelga un dato fornito con il modulo.",
+  reference_linked: ({ name }) => `«${name}» ha un collegamento a questo dato. Prima lo rimuova.`,
+
+  unknown_account: "Questa azienda non esiste.",
+  group_in_itself: "Un'azienda non può dipendere da sé stessa, né da un'azienda che già dipende da lei.",
+
+  list_mismatch: "Scelga un elenco di valori.",
+  list_exists: ({ name }) => `L'elenco «${name}» esiste già: lo scelga, o cambi il nome.`,
+  list_used: "Un campo usa questo elenco: non si può eliminare.",
+  duplicate_value: "Questo valore è già scelto.",
+  unknown_value: "Questo valore non esiste.",
+  value_archived: "Questo valore è stato ritirato dall'elenco, da solo o con quello che lo contiene.",
+  value_key_format: "Chiave: minuscole senza accenti, cifre o trattini bassi.",
+  value_exists: ({ name, withdrawn }) =>
+    `«${name}» ${withdrawn ? "è stato ritirato da questo elenco: lo reinserisca." : "esiste già in questo elenco."}`,
+  value_in_itself: "Un valore non può essere inserito in se stesso.",
+  too_many_levels: ({ max }) => `La gerarchia ha al massimo ${max} livelli.`,
+  last_value: "Deve restare almeno un valore.",
+
+  module_key_taken: ({ key, name, archived }) =>
+    archived
+      ? "Un modulo archiviato ha già questa chiave. Lo ripristini o scelga un altro nome in inglese."
+      : `La chiave «${key}» è già quella del modulo «${named(name)}». Cambi il nome in inglese.`,
+  module_key_reserved: ({ key }) =>
+    `La chiave «${key}» è riservata al CRM. Cambi il nome in inglese.`,
+  module_exists: ({ name }) => `Esiste già un modulo chiamato «${name}»: scelga un altro nome.`,
+  unknown_module: ({ key }) => `Il modulo «${key}» non esiste più.`,
+  module_circle: ({ path }) => {
+    const names = path.map(named);
+    const [from, to] = [names[0], names.at(-1)];
+    const between = names.slice(1, -1).map((name) => `«${name}»`);
+    if (names.length < 2) return "Un modulo non può avere bisogno di se stesso.";
+    if (between.length === 0) {
+      return `«${from}» ha già bisogno di «${to}». Due moduli non possono avere bisogno l'uno dell'altro.`;
+    }
+    const through = enumeration(between);
+    return `«${from}» ha già bisogno di «${to}», attraverso ${through}. Due moduli non possono avere bisogno l'uno dell'altro.`;
+  },
+  module_in_use: ({ by, uses }) =>
+    `«${named(by)}» usa ancora questo modulo: ${things(uses)}. Prima lo rimuova.`,
+  module_archived: "Questo modulo è archiviato: prima lo ripristini.",
+  module_needed: ({ by, archived, uses }) => {
+    if (archived) {
+      return `Il modulo «${named(by)}», anch'esso archiviato, ha bisogno di questo. Prima lo elimini definitivamente.`;
+    }
+    return uses.length > 0
+      ? `Il modulo «${named(by)}» ha bisogno di questo: ${things(uses)}. Elimini prima «${named(by)}», oppure rimuova ciò, poi deselezioni questo modulo in «Ha bisogno di».`
+      : `Il modulo «${named(by)}» ha bisogno di questo. Elimini prima «${named(by)}», oppure deselezioni questo modulo in «Ha bisogno di».`;
+  },
+  guard_needed: ({ guard, by, used }) =>
+    `Anche il guard «${named(guard)}» se ne andrebbe, ma ${owner(by)} lo usa: ${thing(used)}. Prima lo rimuova da lì.`,
+  object_needed: ({ by, used }) =>
+    `${capital(owner(by))} lo usa ancora: ${thing(used)}. Prima rimuova quel collegamento.`,
+  object_key_taken: ({ key, name, archived }) =>
+    archived
+      ? "Un oggetto archiviato ha già questa chiave. Lo ripristini o scelga un altro nome in inglese."
+      : `La chiave «${key}» è già quella dell'oggetto «${named(name)}». Cambi il nome in inglese.`,
+  object_key_reserved: ({ key }) =>
+    `La chiave «${key}» è riservata al CRM. Cambi il nome in inglese.`,
+  object_exists: ({ name }) => `Esiste già un oggetto chiamato «${name}»: scelga un altro nome.`,
+  unknown_object: "Questo oggetto non esiste più.",
+  object_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "Questo oggetto è del modulo di base: lo selezioni in «Ha bisogno di»."
+      : `Questo oggetto è di un altro modulo, con chiave «${module}».`,
+  table_key_taken: ({ key, name }) =>
+    name
+      ? `La chiave «${key}» è già quella di «${ownName(name)}», in questo oggetto. Cambi il nome in inglese.`
+      : `La chiave «${key}» è riservata al CRM. Cambi il nome in inglese.`,
+  table_exists: ({ name }) => `Una tabella di questo oggetto si chiama già «${name}»: scelga un altro nome.`,
+  archived_record: "Questa scheda è archiviata: la ripristini per modificarla.",
+  list_out_of_reach: ({ name, module }) =>
+    module === "base"
+      ? `Il campo «${named(name)}» usa un elenco del modulo di base: lo selezioni in «Ha bisogno di».`
+      : `Il campo «${named(name)}» usa un elenco di un altro modulo, con chiave «${module}»: lo selezioni in «Ha bisogno di».`,
+  needed_module_missing: ({ name, needed }) =>
+    `«${named(name)}» ha bisogno di un modulo mancante, con chiave «${needed}». Lo aggiunga, oppure lo deselezioni nell'ambiente di prova.`,
+
+  rule_mismatch: "Questa regola non è adatta a questo tipo di campo.",
+  limits_reversed: "Il massimo è più piccolo del minimo: nessun valore sarebbe accettato.",
+  unknown_norm: "Questa norma non esiste.",
+  norm_exists: ({ name }) => `La norma «${name}» esiste già: la scelga, o cambi il nome.`,
+  norm_used: "Un campo usa questa norma: non si può eliminare.",
+  pattern_syntax: ({ problem }) => `Regola scritta male: ${patternProblems[problem]}`,
+  pattern_too_big: "Questa regola è troppo pesante da verificare. La scriva in modo più semplice.",
+  example_refused: "L'esempio non rispetta la regola.",
+  off_norm: ({ messages, example }) => `${sentence(named(messages))} Esempio: ${example}`,
+  off_format: (refusal) => offFormat(refusal, formats),
+  norm_too_slow: "Questa scheda ha troppi valori da verificare in una volta. Li salvi in più volte.",
+  number_out_of_range: ({ min, max }) =>
+    min === null
+      ? `Al massimo ${number(max!)}.`
+      : max === null
+        ? `Almeno ${number(min)}.`
+        : `Tra ${number(min)} e ${number(max)}.`,
+  // Before a date, "il" would change with the day.
+  date_out_of_range: ({ min, max }) =>
+    [min && `Data minima: ${day(min)}.`, max && `Data massima: ${day(max)}.`]
+      .filter(Boolean)
+      .join(" "),
+
+  already_linked: "Questo contatto è già collegato a questa azienda.",
+  already_there: "Questo contatto ce l'ha già.",
+
+  setting_used: ({ used_by }) =>
+    `Alcune impostazioni lo usano: ${used_by.map(({ labels }) => `«${named(labels)}»`).join(", ")}. Lo archivi, o le cambi prima.`,
+  guard_key_format: "Chiave: minuscole senza accenti, cifre o trattini bassi.",
+  guard_key_taken: ({ key }) => `La chiave «${key}» è già in uso.`,
+  guard_exists: ({ name }) => `Il guard «${name}» esiste già per questo tipo di scheda.`,
+  unknown_guard: "Questo guard non esiste per questo tipo di scheda.",
+  unknown_record_type: "Questo tipo di scheda non esiste.",
+  no_condition: "Aggiunga almeno una condizione.",
+  too_many_conditions: ({ max }) => `Al massimo ${number(max)} condizioni.`,
+  too_many_group_levels: ({ max }) => `Al massimo ${number(max)} livelli di gruppi.`,
+  group_in_relation: "Le condizioni su un oggetto collegato formano un solo gruppo.",
+  chained_relations: "Una condizione segue una sola relazione.",
+  unknown_information: ({ key }) => `L'informazione «${key}» non esiste.`,
+  unknown_relation: ({ key }) => `La relazione «${key}» non esiste.`,
+  unsuited_comparison: "Questo confronto non va con questa informazione.",
+  value_needed: "Scelga un valore.",
+  unsuited_value: "Valore da compilare o correggere.",
+  unknown_list_value: ({ key }) => `Il valore «${key}» non esiste in questo elenco.`,
+  no_other_record: "Questo guard non confronta con un'altra scheda.",
+  other_record_needed: "Questo guard ha bisogno di un'altra scheda, che qui non esiste.",
+
+  element_key_format: "Chiave: minuscole senza accenti, cifre o trattini bassi.",
+  widget_key_taken: ({ key }) => `La chiave «${key}» è già in uso.`,
+  unknown_component: ({ key }) => `Il componente «${key}» non esiste.`,
+  unknown_widget: ({ key }) => `Il widget «${key}» non esiste.`,
+  unknown_place: ({ key }) => `Questo componente non ha lo spazio «${key}».`,
+  place_empty: "Questo spazio va riempito.",
+  too_many_in_place: ({ max }) => `Al massimo ${number(max)} in questo spazio.`,
+  unsuited_information: "Questo tipo di informazione non va in questo spazio.",
+  unsuited_calculation: "Questo calcolo non va con questa informazione: una somma o una media richiede un numero.",
+  unsuited_order: "Non si può ordinare in base a questa informazione.",
+  unsuited_setting: "Questa impostazione non esiste per questo componente.",
+  steps_needed: "Scelga i passaggi.",
+  step_count: ({ min, max }) => `Da ${number(min)} a ${number(max)} passaggi.`,
+  path_not_from_central: "In questa pagina tutto parte dalla scheda mostrata.",
+  path_start_needed: "Scelga l'oggetto da cui parte il percorso.",
+  path_too_long: ({ max }) => `Al massimo ${number(max)} relazioni.`,
+  path_leads_elsewhere: "Questo percorso non porta all'oggetto del widget.",
+  single_record_needed: "Questo widget mostra una sola scheda, e questo percorso può darne più di una.",
+  too_many_section_levels: ({ max }) => `Al massimo ${number(max)} livelli di sezioni.`,
+  section_inside_itself: ({ key }) => `La sezione «${key}» non può stare dentro sé stessa.`,
+  element_twice: ({ key }) => `La chiave «${key}» è usata due volte in questa pagina.`,
+  too_many_elements: ({ max }) => `Al massimo ${number(max)} elementi in una pagina.`,
+  tabs_or_content: "Una sezione ha delle schede o un contenuto, non entrambi.",
+  unknown_supplied: ({ key }) => `Nessun modulo fornisce «${key}» a questa pagina.`,
+  unknown_tab: ({ key }) => `La scheda «${key}» non esiste in questa pagina.`,
+  unknown_step: ({ key }) => `Il passaggio «${key}» non esiste.`,
+  no_central_record: "Questa pagina non mostra alcuna scheda: un guard non ha nulla da verificare qui.",
+  page_key_taken: ({ key, name }) =>
+    `La chiave «${key}» è già quella della pagina «${named(name)}». Cambi il nome in inglese.`,
+  page_exists: ({ name }) => `Esiste già una pagina di questo modulo chiamata «${name}»: scelga un altro nome.`,
+  unknown_menu_entry: "Questa voce non è più nel menu. Ne scelga un'altra.",
+  widget_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "Un widget usa il modulo di base: lo selezioni in «Ha bisogno di»."
+      : `Un widget usa un altro modulo, con chiave «${module}»: lo selezioni in «Ha bisogno di».`,
+  form_out_of_reach: ({ by, module }) =>
+    module === "base"
+      ? `Il modulo con chiave «${by}» non dice di aver bisogno del modulo di base: lo selezioni nel suo «Ha bisogno di» o scelga un'altra forma.`
+      : `Questa forma è del modulo con chiave «${module}»: lo selezioni in «Ha bisogno di» del modulo con chiave «${by}» o scelga un'altra forma.`,
+  layout_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato questa pagina nel frattempo. La ricarichi.`,
+  widget_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato un widget di questa pagina nel frattempo. La ricarichi.`,
+
+  code_syntax: ({ line, message }) => `Riga ${number(line)}: questo codice non si legge (${message}).`,
+  code_unknown_place: ({ line, place, places }) =>
+    `Riga ${number(line)}: ${forms.unknownPlace(place, places)}`,
+  code_import_unknown: ({ line, name }) => `Riga ${number(line)}: «${name}» non è un file di questa forma. Lo metta accanto: niente viene da internet.`,
+  code_import_computed: ({ line }) => `Riga ${number(line)}: un import dà il nome del file, tra virgolette.`,
+  code_circle: ({ line, name }) => `Riga ${number(line)}: «${name}» e questo file si importano a vicenda.`,
+  code_draws_nothing: "Il codice non dà nessun disegno a «widget».",
+  file_name: ({ name }) => `Questo nome di file non va: «${name}». Lettere senza accenti, cifre, e .ts, .js o .mjs alla fine.`,
+  too_many_files: ({ max }) => `Al massimo ${number(max)} file per una forma.`,
+  code_too_long: ({ max }) => `Il codice supera il limite: ${number(max / 1_048_576)} MB per tutti i file.`,
+  form_key_taken: ({ key }) => `La chiave «${key}» è già usata da un'altra forma di questo modulo.`,
+  form_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato questa forma nel frattempo. La ricarichi.`,
+  places_used: ({ widgets }) =>
+    `Alcuni widget sono coinvolti: ${enumeration(widgets.map(({ labels }) => `«${named(labels)}»`))}.`,
+  action_refused: ({ action }) => `Questa forma non ha il diritto di farlo: ${named(action)}.`,
+  code_not_accepted: ({ name }) => `Il codice di «${named(name)}» non è accettato, o è appena cambiato. Lo rilegga.`,
+  code_stopped: "Questo widget è fermo: il suo codice è cambiato da quando è stato accettato. Avvisi un amministratore.",
+
+  address_unreadable: "Questo non è un indirizzo web.",
+  address_not_secure: "Questo indirizzo non inizia con «https://»: ciò che viene inviato potrebbe essere letto lungo il percorso.",
+  address_not_public: "Questo indirizzo porta a una rete privata, o non esiste. Il CRM chiama solo siti pubblici.",
+  address_too_full: "Niente «?», «#» né password nell'indirizzo: aggiunga ogni parametro qui sotto, e la chiave in «Accesso».",
+  placeholder_empty: ({ name }) => `Nulla compila «{${name}}»: aggiunga un'informazione che va in «Parte dell'indirizzo».`,
+  placeholder_unknown: ({ name }) => `L'indirizzo non ha «{${name}}».`,
+  header_refused: ({ name }) => `L'intestazione «${name}» non è possibile: la scrive il CRM, o non è un nome di intestazione.`,
+  body_refused: "Questo metodo non invia un corpo. Scelga POST, PUT o PATCH.",
+  sent_twice: ({ name }) => `«${name}» è già inviato nello stesso posto.`,
+  service_key_taken: ({ key }) => `La chiave «${key}» è già di un altro servizio di questo modulo.`,
+  part_key_twice: ({ key }) => `La chiave «${key}» è usata due volte. Cambi il nome in inglese.`,
+  too_many_parts: ({ max }) => `${number(max)} al massimo.`,
+  unknown_input: ({ key }) => `Il servizio non riceve «${key}».`,
+  unknown_output: ({ key }) => `Il servizio non conserva «${key}».`,
+  unknown_service: "Questo servizio non esiste più.",
+  service_changed: "Qualcuno ha appena modificato questo servizio",
+  service_in_use: ({ used_by }) => `Questo servizio è usato da: ${uses(used_by)}.`,
+  service_needed: ({ used_by }) => `Questo servizio non potrebbe più compilare ${uses(used_by)}.`,
+  service_unsuited: "Per compilare una tabella, un servizio legge soltanto e riceve un solo testo.",
+  service_out_of_reach: ({ by, module }) =>
+    module === "base"
+      ? `Il modulo con chiave «${by}» non ha spuntato il modulo di base in «Ha bisogno di».`
+      : `Il modulo con chiave «${by}» non ha spuntato quello con chiave «${module}» in «Ha bisogno di».`,
+  unknown_fill_target: "Un servizio non può compilare questa tabella.",
+  field_filled_twice: "Questo campo riceve già qualcosa.",
+  service_silent: "Il servizio non risponde, o troppo lentamente.",
+  service_not_public: "L'indirizzo del servizio non porta più a un sito pubblico.",
+  service_key_missing: "In questo ambiente manca la chiave di accesso.",
+  service_key_refused: "Il servizio rifiuta la chiave di accesso.",
+  service_refuses: ({ status }) => `Il servizio rifiuta la richiesta (codice ${status}).`,
+  service_too_large: "Il servizio invia una risposta troppo grande.",
+  service_unreadable: "Il servizio invia una risposta che queste impostazioni non sanno leggere.",
+  service_too_many_calls: "Troppe chiamate a servizi in poco tempo. Attenda un minuto.",
+
+  preset_exists: ({ name }) => `Il preset «${name}» esiste già per questo oggetto.`,
+  unknown_preset_object: "Questo oggetto non può avere preset.",
+  unknown_preset: "Questo preset non esiste più. Ricarichi la pagina.",
+  unsuited_preset_source: "Questa fonte non è adatta a questo campo.",
+  several_default_presets: "Un solo preset predefinito per ogni oggetto.",
+};

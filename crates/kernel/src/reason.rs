@@ -1,0 +1,267 @@
+use serde::Serialize;
+use ts_rs::TS;
+
+use crate::culture::Labels;
+use crate::events::Title;
+use crate::uses::Usage;
+
+/// Why the kernel, or any module, refuses something. Modules have reasons of
+/// their own besides. Screens put them into words: each one needs a text in
+/// every language of `web/src/i18n/`.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+#[ts(export, rename = "KernelReason")]
+pub enum Reason {
+    Required,
+    TooLong {
+        max: usize,
+    },
+    ForbiddenCharacter,
+    InvalidEmail,
+    OutOfRange {
+        min: i64,
+        max: i64,
+    },
+    /// Someone else saved the record since it was read.
+    RecordChanged,
+    /// Someone else added or removed something in a list to put in order.
+    ListChanged,
+    /// An event at the end of too many others, each leading to the next.
+    ChainTooLong {
+        max: i32,
+    },
+
+    /// Name of a permission, `admin` or `manage_site`.
+    MissingPermission {
+        permission: &'static str,
+    },
+    InvalidTenant,
+    MissingTenant,
+    OtherTenantToken,
+    NoAccess,
+    /// A provider opened the session: it only opens its own tenant.
+    SingleTenantSession,
+
+    LastAdministrator,
+    UnknownRole,
+    UnknownProfile,
+    UnknownTeam,
+    /// Not among the active members.
+    UnknownMember,
+    /// Whoever saves the record would not see it any more.
+    OwnerOutOfSight,
+    UnknownPermission {
+        name: String,
+    },
+    RoleNameTaken,
+    ProfileNameTaken,
+    TeamNameTaken,
+    AlreadyMember,
+    AlreadyAdministrator,
+    /// Another link for the same person still works.
+    AlreadyInvited,
+
+    /// `free` is a similar one that nobody has.
+    SlugTaken {
+        free: Option<String>,
+    },
+    SlugReserved,
+    SlugFormat,
+    CultureRequired,
+    ClosedCulture,
+    UnknownCountry,
+
+    AlreadyInstalled,
+    /// The administrator of the CRM comes first.
+    NotInstalled,
+    PasswordLength {
+        min: usize,
+        max: usize,
+    },
+    WrongCredentials,
+    InvalidChallenge,
+    InvalidInvitation,
+    AlreadyJoined,
+    AccountExists,
+    /// This account only signs in with a provider.
+    NoPassword,
+    /// Someone signs up with the address of an account.
+    EmailTaken,
+    /// One customer account for each person.
+    CustomerExists,
+    /// Nobody gave the customer account anything to create tenants with.
+    NoResources,
+    /// The customer account has as many tenants as it may.
+    TenantLimitReached {
+        max: i32,
+    },
+    /// The customer account has no space left for one more tenant.
+    SpaceFull,
+    /// Its tenants take so much more that nothing can be added or changed.
+    EntryBlocked,
+
+    ProvidersDisabled,
+    UnknownProvider,
+    ProviderNameTaken,
+    NoProviderThere,
+    /// Not the end of an e-mail address.
+    EmailDomainFormat {
+        name: String,
+    },
+    /// `provider` already receives the people of this domain.
+    EmailDomainTaken {
+        name: String,
+        provider: String,
+    },
+    /// The provider does not recognise the secret given to the CRM.
+    SecretRefused,
+    /// Nobody proved yet that signing in with it works.
+    ProviderNotTested,
+    /// Without it, no administrator could enter any more.
+    OnlyEntrance,
+    IdentityTaken,
+    OtherTenantInvitation,
+    InvitedEmailExpected,
+    SignInExpired,
+
+    HostFormat,
+    SiteNameFormat {
+        name: String,
+    },
+    TooManyNames {
+        max: usize,
+    },
+    SiteNameUsed {
+        name: String,
+        tenant: String,
+    },
+
+    /// Nothing can encrypt a password: the server started without its key.
+    NoSecretKey,
+    ServerNameTaken,
+    /// `name` is that of the connection to the same server.
+    ServerExists {
+        name: String,
+    },
+    ServerHostFormat,
+    /// No PostgreSQL there.
+    ServerUnreachable,
+    ServerUnencrypted,
+    /// Wrong user or password, or the server does not let the CRM in.
+    ServerRefuses,
+    /// `code` is that of PostgreSQL.
+    ServerFails {
+        code: String,
+    },
+    ServerCannotCreate,
+    ServerTooOld {
+        found: i32,
+        min: i32,
+    },
+    ServerInUse {
+        count: usize,
+    },
+    /// `count` customer accounts are to put their tenants there.
+    ServerAllocated {
+        count: i64,
+    },
+    /// Someone removed the server meanwhile.
+    ServerGone,
+    /// `count` databases of tenants are not at the new address.
+    ServerLacksDatabases {
+        count: usize,
+    },
+    /// The one of the system database: it stays, and is reached as it is.
+    MainServer,
+
+    /// Not `https`, or with a password or parameters inside.
+    RepositoryAddress,
+    RepositoryUnreachable,
+    /// Something answers, but no git repository that the key can see.
+    RepositoryNotFound,
+    RepositoryKeyRefused,
+    /// The key only reads.
+    RepositoryReadOnly,
+    /// Versions of other settings are there already.
+    RepositoryUsed,
+    /// Not a name that git takes for a branch.
+    RepositoryBranch,
+    /// The branch holds something else, or is that of another environment.
+    RepositoryBranchUsed,
+    /// What the CRM wrote there was changed or removed.
+    RepositoryChanged,
+    /// The service refuses what the CRM sends, such as on a protected branch.
+    RepositoryRejects,
+    /// The key given for an address is not sent to another one.
+    RepositoryKeyNeeded,
+
+    /// The tenant has copies: settings are tried there first.
+    SettingsLocked,
+    /// This is only changed in a copy, even by a tenant that has none yet.
+    OnlyInCopy,
+    /// The settings are being changed in this copy: its records wait.
+    RecordsLocked,
+    /// A version of the settings is being applied: the records wait a moment.
+    RecordsPaused,
+    /// The settings are not being changed in this copy.
+    NoOpenBatch,
+    /// This copy does not have the last version: changing its settings would
+    /// lose what that one brings.
+    CopyBehind {
+        version: i32,
+    },
+    /// The settings are being changed in another copy of the same tenant.
+    OtherBatchOpen {
+        environment: String,
+    },
+    /// The settings of this copy are being changed: it is not a version.
+    BatchOpen,
+    /// A copy is being made from this one.
+    CopyInProgress,
+    /// The production has this version already, or a more recent one.
+    NothingToApply,
+    /// It is not the one that was shown.
+    VersionChanged,
+    /// The production is already getting another version.
+    UpdateInProgress,
+    /// Nobody said what becomes of settings that records have.
+    UsedSettings,
+    /// The module that has this code can only be put in production once an
+    /// administrator accepts it, as it is.
+    CodeNotAccepted {
+        name: Labels,
+    },
+    /// Nobody accepted this code for the production: it does not run there.
+    CodeStopped,
+    /// Other settings rely on this one.
+    SettingUsed {
+        used_by: Vec<Usage>,
+    },
+    /// Something is to have a single value, and that many records have several.
+    SeveralValues {
+        #[ts(type = "number")]
+        count: i64,
+    },
+    /// The same, when several things change at once.
+    SeveralValuesOf {
+        name: Title,
+        #[ts(type = "number")]
+        count: i64,
+    },
+    /// This is done in the production, not in its copies.
+    CopyRefuses,
+    /// Copies need versions, and those need a git repository.
+    NoRepository,
+    /// Nobody gave the customer account anything to make copies with.
+    NoCopyResources,
+    /// The customer account has as many copies as it may.
+    CopyLimitReached {
+        max: i32,
+    },
+    /// The copies of the customer account have no space left.
+    CopySpaceFull,
+    /// Another environment has it.
+    CopyNameTaken,
+    /// An access token is nobody: who would open the copy?
+    PersonExpected,
+}

@@ -1,0 +1,113 @@
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::{get, put};
+use axum::{Extension, Router};
+use chrono::{DateTime, Utc};
+use crm_kernel::http::{Json, Path, Query};
+use crm_kernel::{Context, Db, Permission, Result, TenantTx};
+use crm_schemas::Table;
+use serde::Deserialize;
+use serde_json::{Map, Value};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::store::{self, Place, Row};
+
+type Tables = Extension<&'static [Table]>;
+
+pub fn routes(tables: &'static [Table]) -> Router<Db> {
+    Router::new()
+        .route("/{table}/{record}", get(all).post(add))
+        .route("/{table}/{record}/{id}", put(update).delete(remove))
+        .layer(Extension(tables))
+}
+
+/// The transaction, for those who may see the records of the object.
+async fn begin(
+    db: &Db,
+    ctx: &Context,
+    tables: &'static [Table],
+    table: &str,
+) -> Result<(TenantTx, Place)> {
+    let mut tx = db.begin(ctx, Permission::Member).await?;
+    let place = store::find(&mut tx, tables, table).await?;
+    ctx.require(place.assignment.read)?;
+    Ok((tx, place))
+}
+
+/// The same for those who may change this one.
+async fn change(
+    db: &Db,
+    ctx: &Context,
+    tables: &'static [Table],
+    (table, record): (&str, Uuid),
+) -> Result<(TenantTx, Place)> {
+    let (mut tx, place) = begin(db, ctx, tables, table).await?;
+    ctx.require(place.assignment.write)?;
+    store::check_open(&mut tx, &place, record).await?;
+    Ok((tx, place))
+}
+
+#[derive(Deserialize)]
+struct RowsQuery {
+    /// Those that the record had at that time.
+    at: Option<DateTime<Utc>>,
+}
+
+async fn all(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((table, record)): Path<(String, Uuid)>,
+    Query(query): Query<RowsQuery>,
+) -> Result<Json<Vec<Row>>> {
+    let (mut tx, place) = begin(&db, &ctx, tables, &table).await?;
+    Ok(Json(store::all(&mut tx, &place, record, query.at).await?))
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "LinkedRowInput")]
+struct Input {
+    /// Values of the fields, by key.
+    #[serde(default)]
+    extended: Map<String, Value>,
+}
+
+async fn add(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((table, record)): Path<(String, Uuid)>,
+    Json(input): Json<Input>,
+) -> Result<(StatusCode, Json<Row>)> {
+    let (mut tx, place) = change(&db, &ctx, tables, (&table, record)).await?;
+    let row = store::add(&mut tx, &place, record, &input.extended).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(row)))
+}
+
+async fn update(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((table, record, id)): Path<(String, Uuid, Uuid)>,
+    Json(input): Json<Input>,
+) -> Result<Json<Row>> {
+    let (mut tx, place) = change(&db, &ctx, tables, (&table, record)).await?;
+    let row = store::update(&mut tx, &place, (record, id), &input.extended).await?;
+    tx.commit().await?;
+    Ok(Json(row))
+}
+
+async fn remove(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((table, record, id)): Path<(String, Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    let (mut tx, place) = change(&db, &ctx, tables, (&table, record)).await?;
+    store::remove(&mut tx, &place, (record, id)).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}

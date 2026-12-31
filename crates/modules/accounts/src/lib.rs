@@ -3,23 +3,236 @@
 //! Other modules plug in through [`find`], inside their own transaction, and
 //! by reading the `account.*` events. They store the account id, nothing else.
 //!
-//! Custom properties are defined in the `schemas` module; their values live in
-//! `accounts.account_extended_values`.
+//! Custom properties are defined in the `schemas` module; each is a
+//! column of `accounts.accounts` or of `accounts.addresses`, or a table of its
+//! own.
 
 mod model;
+mod objects;
+mod reason;
 mod routes;
 mod store;
+mod structure;
 
 use axum::Router;
-use crm_kernel::{Db, Migration, Module, Permission};
+use crm_kernel::culture::Names;
+use crm_kernel::events::{Column, ObjectType};
+use crm_kernel::records::Relation;
+use crm_kernel::screens::{Screen, Supplied};
+use crm_kernel::structure::Structure;
+use crm_kernel::{
+    Assignment, CopiedTable, Db, Held, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
+    SettingsState,
+};
+use crm_schemas::{Table, ValueList, value_events};
 
 pub use model::{Account, Status};
-pub use store::find;
+pub use reason::Reason;
+pub use store::{find, names};
+pub use structure::BASE;
 
-pub const READ: Permission = Permission::new("accounts.read", "Voir les sociétés");
-pub const WRITE: Permission = Permission::new("accounts.write", "Créer et modifier les sociétés");
-pub const ARCHIVE: Permission =
-    Permission::new("accounts.archive", "Archiver et restaurer les sociétés");
+pub const READ: Permission = Permission::new("accounts.read");
+pub const WRITE: Permission = Permission::needing("accounts.write", READ);
+pub const ARCHIVE: Permission = Permission::needing("accounts.archive", READ);
+
+/// What addresses are used for.
+static ADDRESS_TYPES: ValueList = ValueList {
+    list: "accounts.address_types",
+    column: "kind",
+    never_empty: true,
+    events: value_events!("address_type"),
+    read: READ,
+};
+
+/// The industries: a tree, whose names are those of the tenant.
+static INDUSTRIES: ValueList = ValueList {
+    list: "accounts.industries",
+    column: "industry",
+    never_empty: false,
+    events: objects::INDUSTRY_EVENTS,
+    read: READ,
+};
+
+/// What tenants can extend with their own properties.
+pub const TABLE: Table = Table {
+    target: "accounts",
+    names: Names {
+        fr: "Comptes",
+        en: "Accounts",
+        es: "Cuentas",
+        de: "Firmen",
+        it: "Aziende",
+    },
+    one: ACCOUNT,
+    columns: &[
+        Column {
+            key: "name",
+            names: Names {
+                fr: "Nom",
+                en: "Name",
+                es: "Nombre",
+                de: "Name",
+                it: "Nome",
+            },
+        },
+        Column {
+            key: "status",
+            names: Names {
+                fr: "Statut",
+                en: "Status",
+                es: "Estado",
+                de: "Status",
+                it: "Stato",
+            },
+        },
+        IN_CHARGE,
+        Column {
+            key: "industry",
+            names: Names {
+                fr: "Secteur",
+                en: "Industry",
+                es: "Sector",
+                de: "Branche",
+                it: "Settore",
+            },
+        },
+        Column {
+            key: "website",
+            names: Names {
+                fr: "Site web",
+                en: "Website",
+                es: "Sitio web",
+                de: "Website",
+                it: "Sito web",
+            },
+        },
+        Column {
+            key: "country",
+            names: COUNTRY,
+        },
+        // The screens call it as the country of the account does: SIREN, NIF.
+        Column {
+            key: "registration_number",
+            names: Names {
+                fr: "Numéro d'entreprise",
+                en: "Company number",
+                es: "Número de registro",
+                de: "Registernummer",
+                it: "Numero di registro",
+            },
+        },
+        Column {
+            key: "vat_number",
+            names: Names {
+                fr: "Numéro de TVA",
+                en: "VAT number",
+                es: "NIF-IVA",
+                de: "USt-IdNr.",
+                it: "Partita IVA",
+            },
+        },
+        Column {
+            key: "parent_id",
+            names: Names {
+                fr: "Compte parent",
+                en: "Parent account",
+                es: "Cuenta principal",
+                de: "Übergeordnete Firma",
+                it: "Azienda madre",
+            },
+        },
+        Column {
+            key: "addresses",
+            names: Names {
+                fr: "Adresses",
+                en: "Addresses",
+                es: "Direcciones",
+                de: "Adressen",
+                it: "Indirizzi",
+            },
+        },
+    ],
+    name: "accounts.accounts",
+    object: "accounts.accounts",
+    read: READ,
+    owner: None,
+};
+
+const COUNTRY: Names = Names::new("Pays", "Country", "País", "Land", "Paese");
+const ACCOUNT: Names = Names::new("Compte", "Account", "Cuenta", "Firma", "Azienda");
+
+/// The addresses of an account.
+pub const ADDRESSES: Table = Table {
+    target: "accounts.addresses",
+    names: Names::new(
+        "Adresses",
+        "Addresses",
+        "Direcciones",
+        "Adressen",
+        "Indirizzi",
+    ),
+    one: Names::new("Adresse", "Address", "Dirección", "Adresse", "Indirizzo"),
+    columns: &[
+        Column {
+            key: "kind",
+            names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
+        },
+        Column {
+            key: "line1",
+            names: Names::new("Rue", "Street", "Calle", "Straße", "Via"),
+        },
+        Column {
+            key: "line2",
+            names: Names::new(
+                "Complément",
+                "Second line",
+                "Complemento",
+                "Adresszusatz",
+                "Complemento",
+            ),
+        },
+        Column {
+            key: "postal_code",
+            names: Names::new(
+                "Code postal",
+                "Postal code",
+                "Código postal",
+                "Postleitzahl",
+                "CAP",
+            ),
+        },
+        Column {
+            key: "city",
+            names: Names::new("Ville", "City", "Ciudad", "Ort", "Città"),
+        },
+        Column {
+            key: "country",
+            names: COUNTRY,
+        },
+    ],
+    name: "accounts.addresses",
+    object: "accounts.accounts",
+    read: READ,
+    owner: Some(Column {
+        key: "account_id",
+        names: ACCOUNT,
+    }),
+};
+
+/// The accounts that a copy of a tenant has: the latest ones, never without
+/// those they belong to. Gives their ids.
+///
+/// Whole groups are taken one after the other, each account after its parent:
+/// wherever the list is cut, the parents of those taken are there.
+const COPIED: &str = "\
+    WITH RECURSIVE tree (id, path) AS (
+        SELECT a.id, ARRAY[-extract(epoch FROM a.created_at)]
+        FROM accounts.accounts a WHERE a.parent_id IS NULL
+        UNION ALL
+        SELECT a.id, t.path || -extract(epoch FROM a.created_at)
+        FROM accounts.accounts a JOIN tree t ON a.parent_id = t.id
+    )
+    SELECT id FROM (SELECT id FROM tree ORDER BY path, id LIMIT 1000) chosen";
 
 pub struct Accounts;
 
@@ -29,7 +242,7 @@ impl Module for Accounts {
     }
 
     fn dependencies(&self) -> &'static [&'static str] {
-        &["schemas"]
+        &["schemas", "guards"]
     }
 
     fn migrations(&self) -> &'static [Migration] {
@@ -40,21 +253,108 @@ impl Module for Accounts {
             },
             Migration {
                 version: 2,
-                sql: include_str!("../migrations/0002_extended_values.sql"),
+                sql: include_str!("../migrations/0002_member_role.sql"),
             },
             Migration {
                 version: 3,
-                sql: include_str!("../migrations/0003_tracking_and_single_schema.sql"),
+                sql: include_str!("../migrations/0003_records_lock.sql"),
             },
             Migration {
                 version: 4,
-                sql: include_str!("../migrations/0004_assigned_user.sql"),
+                sql: include_str!("../migrations/0004_inner_tables.sql"),
+            },
+            Migration {
+                version: 5,
+                sql: include_str!("../migrations/0005_industry_key.sql"),
+            },
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_address_properties.sql"),
+            },
+            Migration {
+                version: 7,
+                sql: include_str!("../migrations/0007_country.sql"),
             },
         ]
     }
 
     fn permissions(&self) -> &'static [Permission] {
         &[READ, WRITE, ARCHIVE]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
+    }
+
+    fn structure(&self) -> Option<Structure> {
+        Some(structure::STRUCTURE)
+    }
+
+    fn relations(&self) -> &'static [Relation] {
+        structure::RELATIONS
+    }
+
+    fn screens(&self) -> &'static [Screen] {
+        structure::SCREENS
+    }
+
+    fn supplied(&self) -> &'static [Supplied] {
+        structure::SUPPLIED
+    }
+
+    fn assignments(&self) -> &'static [Assignment] {
+        &[Assignment {
+            object: "account",
+            table: TABLE.name,
+            column: IN_CHARGE.key,
+            changed: objects::ACCOUNT_UPDATED,
+            read: READ,
+            write: WRITE,
+        }]
+    }
+
+    fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
+        let mut removals = ADDRESS_TYPES.removals(
+            Held::Part,
+            |key| {
+                format!(
+                    "SELECT count(DISTINCT account_id) FROM accounts.addresses WHERE kind = {key}"
+                )
+            },
+            |key| format!("DELETE FROM accounts.addresses WHERE kind = {key};"),
+            before,
+            after,
+        );
+        removals.extend(INDUSTRIES.removals(
+            Held::Value,
+            |key| format!("SELECT count(*) FROM accounts.accounts WHERE industry = {key}"),
+            |key| {
+                format!(
+                    "UPDATE accounts.accounts
+                     SET industry = NULL, version = version + 1, updated_at = now()
+                     WHERE industry = {key};"
+                )
+            },
+            before,
+            after,
+        ));
+        removals
+    }
+
+    /// Nobody is in charge there: the copy has its own members.
+    fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        let mut tables = vec![
+            CopiedTable::new("accounts.accounts")
+                .records(COPIED)
+                .leads("parent_id", TABLE.name)
+                .mask(Mask::Empty(IN_CHARGE.key.to_owned())),
+            CopiedTable::new(ADDRESSES.name),
+        ];
+        let inner = [TABLE, ADDRESSES]
+            .into_iter()
+            .flat_map(|table| table.inner_tables(settings));
+        tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
+        tables
     }
 
     fn routes(&self) -> Router<Db> {

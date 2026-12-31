@@ -1,0 +1,541 @@
+//! What is on each screen, as the tenant arranged it.
+
+use std::collections::HashMap;
+
+use crm_guards::{Catalogue, GUARD, Via};
+use crm_kernel::records::RELATION;
+use crm_kernel::screens::ScreenType;
+use crm_kernel::structure::MODULE;
+use crm_kernel::uses::{self, Setting, Usage};
+use crm_kernel::{Error, Result, TenantTx, culture, events};
+use serde_json::Value;
+use sqlx::types::Json;
+use uuid::Uuid;
+
+use crate::check::{self, Element};
+use crate::component::Component;
+use crate::model::{
+    Arrangement, Item, Kept, Layout, LayoutInput, Placed, Section, Size, Whole, WidgetChange, Width,
+};
+use crate::objects::{LAYOUT_CHANGED, LAYOUT_RESET, SCREEN_LAYOUT};
+use crate::store::PROPERTY;
+use crate::{Reason, WIDGET, pages, store};
+
+#[derive(sqlx::FromRow)]
+pub struct Saved {
+    pub id: Uuid,
+    pub screen: String,
+    definition: Json<Value>,
+    /// Changes with it, and only then.
+    version: String,
+}
+
+const COLUMNS: &str = "id, screen, definition, md5(definition::text) AS version";
+
+impl Saved {
+    fn sections(&self) -> Option<Vec<Section>> {
+        self.whole()?.sections
+    }
+
+    pub fn whole(&self) -> Option<Whole> {
+        match serde_json::from_value::<Kept>(self.definition.0.clone()) {
+            Ok(kept) => Some(kept.whole()),
+            // Settings that came from elsewhere: the screen still opens.
+            Err(error) => {
+                tracing::error!(screen = self.screen, %error, "unreadable layout");
+                None
+            }
+        }
+    }
+
+    /// Not when it only keeps the place of what is archived.
+    fn is_arranged(&self) -> bool {
+        self.whole().is_none_or(|whole| whole.sections.is_some())
+    }
+}
+
+pub async fn all(tx: &mut TenantTx) -> Result<Vec<Saved>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM widgets.layouts ORDER BY id"
+    )))
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+pub async fn saved(tx: &mut TenantTx, screen: &str) -> Result<Option<Saved>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM widgets.layouts WHERE screen = $1"
+    )))
+    .bind(screen)
+    .fetch_optional(tx.conn())
+    .await?)
+}
+
+/// The layout of a screen, if someone arranged it.
+pub fn id_of(layouts: &[Saved], screen: &str) -> Option<Uuid> {
+    let mut layouts = layouts.iter();
+    layouts
+        .find(|saved| saved.screen == screen && saved.is_arranged())
+        .map(|saved| saved.id)
+}
+
+/// What was arranged on a screen, if anything was.
+pub fn sections_of(layouts: &[Saved], screen: &str) -> Option<Vec<Section>> {
+    let mut layouts = layouts.iter();
+    layouts.find(|saved| saved.screen == screen)?.sections()
+}
+
+/// The screen that has this key.
+pub fn screen<'a>(screens: &'a [ScreenType], key: &str) -> Result<&'a ScreenType> {
+    let mut screens = screens.iter();
+    let found = screens.find(|screen| screen.screen.key == key);
+    found.ok_or(Error::NotFound)
+}
+
+pub async fn get(tx: &mut TenantTx, screen: &ScreenType) -> Result<Layout> {
+    let saved = saved(tx, screen.screen.key).await?;
+    let saved = saved.filter(Saved::is_arranged);
+    let whole = saved.as_ref().and_then(Saved::whole).unwrap_or_default();
+    let Whole {
+        sections, removed, ..
+    } = whole;
+    let sections = sections.unwrap_or_else(|| original(screen));
+    Ok(Layout {
+        id: saved.as_ref().map(|saved| saved.id),
+        sections,
+        removed,
+        version: saved.map(|saved| saved.version),
+    })
+}
+
+/// The screen as it comes: what the modules supply, in a wide column and a narrow
+/// one. A page that a tenant made is empty.
+pub fn original(screen: &ScreenType) -> Vec<Section> {
+    if screen.page.is_some() {
+        return Vec::new();
+    }
+    let column = |key: &str, width, aside| Section {
+        key: key.to_owned(),
+        name: None,
+        width,
+        arrangement: Arrangement::Top,
+        content: (screen.supplied.iter())
+            .filter(|supplied| supplied.aside == aside)
+            .map(|supplied| self::supplied(supplied.key))
+            .collect(),
+        tabs: Vec::new(),
+    };
+    vec![
+        column("main", Width::TwoThirds, false),
+        column("aside", Width::Third, true),
+    ]
+}
+
+fn supplied(key: &str) -> Item {
+    Item::Supplied {
+        key: key.to_owned(),
+        size: Size::default(),
+    }
+}
+
+/// What the modules supply and nobody placed, to put at the end of the screen.
+pub fn left_out(screen: &ScreenType, layout: &Layout) -> Vec<Item> {
+    let placed = supplied_in(&layout.sections);
+    let left = screen.supplied.iter().filter(|one| {
+        !placed.contains(&one.key) && !layout.removed.iter().any(|key| key == one.key)
+    });
+    left.map(|one| supplied(one.key)).collect()
+}
+
+fn supplied_in(sections: &[Section]) -> Vec<&str> {
+    let mut placed = Vec::new();
+    check::each(sections, &mut |element, _| {
+        if let Element::Supplied(key) = element {
+            placed.push(key);
+        }
+    });
+    placed
+}
+
+/// The screens that cannot be saved again as they are.
+pub async fn unsound(tx: &mut TenantTx, components: &[Component]) -> Result<Vec<Usage>> {
+    let screens = tx.screens().await?;
+    let mut unsound = Vec::new();
+    for saved in all(tx).await? {
+        // Of what is archived: nobody sees it.
+        let Ok(screen) = screen(&screens, &saved.screen) else {
+            continue;
+        };
+        let Some(mut sections) = saved.sections() else {
+            continue;
+        };
+        match check_all(tx, components, screen, &mut sections).await {
+            Ok(()) => {}
+            Err(Error::Database(error)) => return Err(Error::Database(error)),
+            Err(_) => unsound.push(Usage {
+                object: SCREEN_LAYOUT,
+                id: saved.id,
+                labels: screen.screen.names.into(),
+            }),
+        }
+    }
+    Ok(unsound)
+}
+
+/// All the widgets placed there.
+pub fn placed(sections: &[Section]) -> Vec<&Placed> {
+    let mut placed = Vec::new();
+    check::each(sections, &mut |element, _| {
+        if let Element::Widget(widget) = element {
+            placed.push(widget);
+        }
+    });
+    placed
+}
+
+pub async fn widgets_of(
+    tx: &mut TenantTx,
+    sections: &[Section],
+) -> Result<HashMap<String, crate::model::Widget>> {
+    let mut keys: Vec<_> = placed(sections)
+        .iter()
+        .map(|placed| placed.widget.clone())
+        .collect();
+    keys.sort();
+    keys.dedup();
+    store::by_key(tx, &keys).await
+}
+
+/// Refuses if someone saved it since it was read. Does nothing if it is already so.
+pub async fn save(
+    tx: &mut TenantTx,
+    components: &[Component],
+    screen: &ScreenType,
+    LayoutInput {
+        version,
+        mut sections,
+        mut removed,
+        widgets,
+    }: LayoutInput,
+) -> Result<Layout> {
+    // What it relies on stays, and nobody else saves it meanwhile.
+    uses::lock(tx).await?;
+    check_version(tx, screen, version).await?;
+    let mut changed = Vec::new();
+    for (i, change) in widgets.into_iter().enumerate() {
+        let named = match &change {
+            WidgetChange::New { widget } => widget.key.clone(),
+            WidgetChange::Changed { .. } => None,
+        };
+        let is_new = matches!(change, WidgetChange::New { .. });
+        let saved = store::save_with(tx, components, change).await;
+        let saved = saved.map_err(|error| error.within(&format!("widgets[{i}].widget")))?;
+        match named {
+            Some(named) if named != saved.key => rename(&mut sections, &named, &saved.key),
+            _ => {}
+        }
+        if !is_new {
+            changed.push(saved.key);
+        }
+    }
+    removed.retain(|key| {
+        let known = screen.supplied.iter().any(|one| one.key == key);
+        known && !supplied_in(&sections).contains(&key.as_str())
+    });
+    removed.sort();
+    removed.dedup();
+    check_all(tx, components, screen, &mut sections).await?;
+    let aside = saved(tx, screen.screen.key).await?;
+    let aside = aside.and_then(|saved| saved.whole()).unwrap_or_default();
+    let kept = Whole {
+        sections: Some(sections),
+        removed,
+        aside: aside.aside,
+    };
+    keep(tx, screen.screen.key, kept).await?;
+    // The other screens that have them.
+    for key in changed {
+        let checked = check_with_widget(tx, components, &key).await;
+        checked.map_err(|error| error.within("elsewhere"))?;
+    }
+    get(tx, screen).await
+}
+
+/// Writes it, if it is not already so.
+pub async fn keep(tx: &mut TenantTx, screen: &str, whole: Whole) -> Result<()> {
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO widgets.layouts AS l (id, screen, definition) VALUES ($1, $2, $3)
+         ON CONFLICT (screen) DO UPDATE SET definition = excluded.definition
+         WHERE l.definition <> excluded.definition
+         RETURNING id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(screen)
+    .bind(Json(Kept::from(whole)))
+    .fetch_optional(tx.conn())
+    .await?;
+    match id {
+        Some(id) => events::record(tx, LAYOUT_CHANGED, id).await,
+        None => Ok(()),
+    }
+}
+
+/// A widget has another key than the one that the sections name.
+fn rename(sections: &mut [Section], from: &str, to: &str) {
+    for section in sections {
+        for item in &mut section.content {
+            match item {
+                Item::Section(section) => rename(std::slice::from_mut(section), from, to),
+                Item::Widget(placed) if placed.widget == from => placed.widget = to.to_owned(),
+                Item::Widget(_) | Item::Supplied { .. } => {}
+            }
+        }
+        for tab in &mut section.tabs {
+            rename(&mut tab.sections, from, to);
+        }
+    }
+}
+
+/// The screen is as it comes again. What is archived still knows its place there.
+pub async fn reset(tx: &mut TenantTx, screen: &ScreenType, version: String) -> Result<()> {
+    uses::lock(tx).await?;
+    check_version(tx, screen, Some(version)).await?;
+    let saved = saved(tx, screen.screen.key).await?.ok_or(Error::NotFound)?;
+    let aside = saved.whole().unwrap_or_default().aside;
+    if aside.is_empty() {
+        return forget(tx, saved.id).await;
+    }
+    let left = Whole {
+        aside,
+        ..Whole::default()
+    };
+    sqlx::query("UPDATE widgets.layouts SET definition = $2 WHERE id = $1")
+        .bind(saved.id)
+        .bind(Json(Kept::from(left)))
+        .execute(tx.conn())
+        .await?;
+    events::record(tx, LAYOUT_RESET, saved.id).await
+}
+
+pub async fn forget(tx: &mut TenantTx, id: Uuid) -> Result<()> {
+    sqlx::query("DELETE FROM widgets.layouts WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    events::record(tx, LAYOUT_RESET, id).await
+}
+
+/// The page goes away, with what was arranged on it.
+pub async fn clear(tx: &mut TenantTx, screen: &ScreenType) -> Result<()> {
+    uses::lock(tx).await?;
+    match saved(tx, screen.screen.key).await? {
+        Some(saved) => forget(tx, saved.id).await,
+        None => Ok(()),
+    }
+}
+
+async fn check_version(
+    tx: &mut TenantTx,
+    screen: &ScreenType,
+    version: Option<String>,
+) -> Result<()> {
+    let now = saved(tx, screen.screen.key).await?;
+    let now = now.filter(Saved::is_arranged);
+    if now.as_ref().map(|saved| &saved.version) == version.as_ref() {
+        return Ok(());
+    }
+    let by = match now {
+        Some(saved) => store::author(tx, saved.id).await?,
+        // Back to how it comes: nothing tells whose it was.
+        None => None,
+    };
+    Err(Error::conflict(Reason::LayoutChanged { by }))
+}
+
+/// The same as [`check_sections`], with the guards on the record of the screen.
+pub async fn check_all(
+    tx: &mut TenantTx,
+    components: &[Component],
+    screen: &ScreenType,
+    sections: &mut [Section],
+) -> Result<()> {
+    check_sections(tx, components, screen, sections).await?;
+    match screen.screen.object {
+        Some(object) => crm_guards::check_all(tx, object, &guards(sections)).await,
+        None => Ok(()),
+    }
+}
+
+/// Key of the module of the tenant that a screen comes with: it only shows what
+/// this one needs.
+fn module_of(screen: &ScreenType) -> Option<&'static str> {
+    let page = screen.page.map(|page| page.module);
+    page.or_else(|| crm_schemas::module_of(screen.screen.object?))
+}
+
+async fn check_sections(
+    tx: &mut TenantTx,
+    components: &[Component],
+    screen: &ScreenType,
+    sections: &mut [Section],
+) -> Result<()> {
+    let language = culture::reference(tx).await?.language();
+    let widgets = widgets_of(tx, sections).await?;
+    if let Some(module) = module_of(screen) {
+        let needs = crm_schemas::needs_of(tx, module).await?;
+        pages::check_reach(module, &needs, sections, |key| {
+            widgets.get(key).map(pages::uses)
+        })?;
+    }
+    let catalogue = Catalogue::load(tx).await?;
+    let layout = check::Layout {
+        catalogue: &catalogue,
+        components,
+        screen,
+        widgets: &widgets,
+        language,
+    };
+    layout.check(sections)
+}
+
+/// A widget changed: the screens that have it must still mean something.
+pub async fn check_with_widget(
+    tx: &mut TenantTx,
+    components: &[Component],
+    key: &str,
+) -> Result<()> {
+    let screens = tx.screens().await?;
+    for saved in all(tx).await? {
+        let Some(mut sections) = saved.sections() else {
+            continue;
+        };
+        let has_it = placed(&sections).iter().any(|placed| placed.widget == key);
+        let screen = screen(&screens, &saved.screen);
+        if let (true, Ok(screen)) = (has_it, screen) {
+            // A step that is gone opens nothing any more: the screen still holds.
+            unlink(&mut sections, key);
+            check_sections(tx, components, screen, &mut sections).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Without the tabs that the steps of a widget open.
+fn unlink(sections: &mut [Section], widget: &str) {
+    for section in sections {
+        for item in &mut section.content {
+            match item {
+                Item::Section(section) => unlink(std::slice::from_mut(section), widget),
+                Item::Widget(placed) if placed.widget == widget => placed.tabs.clear(),
+                Item::Widget(_) | Item::Supplied { .. } => {}
+            }
+        }
+        for tab in &mut section.tabs {
+            unlink(&mut tab.sections, widget);
+        }
+    }
+}
+
+/// The guards on the record of the screen, with where they are.
+pub fn guards(sections: &[Section]) -> Vec<(String, &str)> {
+    let mut guards = Vec::new();
+    check::each(sections, &mut |element, path| {
+        let guard = match element {
+            Element::Widget(placed) => placed.guard.as_deref(),
+            Element::Tab(tab) => tab.guard.as_deref(),
+            Element::Supplied(_) => None,
+        };
+        if let Some(key) = guard {
+            guards.push((format!("{path}.guard"), key));
+        }
+    });
+    guards
+}
+
+/// The screens that have a widget.
+pub fn with_widget(layouts: &[Saved], screens: &[ScreenType], key: &str) -> Vec<Usage> {
+    using(layouts, screens, |_, sections| {
+        placed(sections).iter().any(|placed| placed.widget == key)
+    })
+}
+
+fn using(
+    layouts: &[Saved],
+    screens: &[ScreenType],
+    uses: impl Fn(&ScreenType, &[Section]) -> bool,
+) -> Vec<Usage> {
+    let usage = |saved: &Saved| {
+        // Of a module that is not there any more: nobody sees it.
+        let screen = screen(screens, &saved.screen).ok()?;
+        let used = uses(screen, &saved.sections()?);
+        used.then(|| Usage {
+            object: SCREEN_LAYOUT,
+            id: saved.id,
+            labels: screen.screen.names.into(),
+        })
+    };
+    layouts.iter().filter_map(usage).collect()
+}
+
+/// The screens that rely on a widget, a guard, a relation of a type of record or a
+/// link between two, and those of the objects of a module that use one it needs.
+pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
+    if !matches!(setting.kind, WIDGET | GUARD | RELATION | PROPERTY | MODULE) {
+        return Ok(Vec::new());
+    }
+    let layouts = all(tx).await?;
+    if layouts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let screens = tx.screens().await?;
+    Ok(match setting.kind {
+        WIDGET => with_widget(&layouts, &screens, setting.key),
+        GUARD => using(&layouts, &screens, |_, sections| {
+            guards(sections).iter().any(|(_, key)| *key == setting.key)
+        }),
+        MODULE => {
+            let widgets = store::all(tx).await?;
+            let uses = |key: &str| widgets.iter().find(|one| one.key == key).map(pages::uses);
+            using(&layouts, &screens, |screen, sections| {
+                // Pages answer for themselves.
+                screen.page.is_none()
+                    && module_of(screen) == Some(setting.within)
+                    && pages::modules_on(sections, uses).contains(setting.key)
+            })
+        }
+        _ => {
+            let catalogue = Catalogue::load(tx).await?;
+            using(&layouts, &screens, |screen, sections| {
+                placed(sections).into_iter().any(|placed| {
+                    let start = check::start(screen.screen.object, placed);
+                    start.is_ok_and(|start| follows(&catalogue, start, &placed.path, setting))
+                })
+            })
+        }
+    })
+}
+
+/// Whether a path goes through a relation, or a link in the records of the tenant.
+fn follows(catalogue: &Catalogue, start: &str, path: &[String], relation: &Setting<'_>) -> bool {
+    let mut object = start;
+    for key in path {
+        let Ok(link) = catalogue.way(object, key) else {
+            return false;
+        };
+        let is_it = match &link.field {
+            Some(field) if relation.kind == PROPERTY => {
+                field.target == relation.within && field.key == relation.key
+            }
+            None if relation.kind == RELATION => object == relation.within && key == relation.key,
+            _ => false,
+        };
+        if is_it {
+            return true;
+        }
+        let Via::Records { object: to, .. } = link.via else {
+            return false;
+        };
+        object = to;
+    }
+    false
+}

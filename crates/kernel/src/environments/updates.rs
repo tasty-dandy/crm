@@ -1,0 +1,1174 @@
+//! Putting in production a version tried in a copy: the records wait, the
+//! database is saved, the version is applied in one go, the records go on. A copy
+//! takes the last version in the same way, without being saved. Going back to a
+//! backup is an update too: it is put in another database, that takes the place
+//! of the first.
+//!
+//! Whether it was applied is only ever read in the database itself. Whatever
+//! stops in between, whoever finds an update unfinished brings it to its end:
+//! the records never wait for good.
+
+use std::collections::{BTreeMap, HashMap};
+use std::panic::AssertUnwindSafe;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Extension;
+use axum::extract::State;
+use chrono::{DateTime, Utc};
+use futures_util::FutureExt;
+use serde::{Deserialize, Serialize};
+use sqlx::postgres::PgConnectOptions;
+use sqlx::{AssertSqlSafe, PgConnection};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use super::changes::{self, Change};
+use super::code::{self, MissingKey, NewCode};
+use super::copies::{self, Environments, check_production};
+use super::deliveries::{Delivery, WidgetDelivery};
+use super::profiles;
+use super::removed::{self, Held, Removal};
+use super::settings::{SettingsState, literal};
+use super::wholes::{self, HeldRows, Mark};
+use super::{backups, batches, objects, repository, tools, versions};
+use crate::auth::{self, Oidc};
+use crate::db::SystemTx;
+use crate::http::{Json, Path};
+use crate::services;
+use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx, events};
+
+/// How long a screen waits for the end before showing that it goes on.
+const PATIENCE: Duration = Duration::from_secs(2);
+/// Longest an update takes, with its backup.
+const LIMIT: Duration = Duration::from_secs(3600);
+/// Between two looks for updates that nobody finishes.
+const PAUSE: Duration = Duration::from_secs(5);
+/// Code of PostgreSQL when it waits too long for others.
+const BUSY: &str = "55P03";
+
+/// The last update of a production, or of a copy, over or not.
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "SettingsUpdate")]
+pub struct View {
+    /// The copy where the version was tried, and its name then. `None` for a
+    /// return to a backup.
+    source_id: Option<Uuid>,
+    source: Option<String>,
+    /// When that backup was made, and what names it.
+    restored_at: Option<DateTime<Utc>>,
+    restored_id: Option<Uuid>,
+    /// Number of the version.
+    version: i32,
+    /// Who asked for it, if a person did.
+    author: Option<String>,
+    started_at: DateTime<Utc>,
+    ended_at: Option<DateTime<Utc>>,
+    /// Then nothing changed.
+    failure: Option<Failure>,
+    /// `None` once it is over.
+    step: Option<Step>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, sqlx::Type, TS)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+#[ts(export, rename = "SettingsUpdateStep")]
+enum Step {
+    Waiting,
+    /// From here on, the records wait.
+    Backup,
+    Apply,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, sqlx::Type, TS)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+#[ts(export, rename = "SettingsUpdateFailure")]
+enum Failure {
+    /// The server of the database did not answer.
+    Unreachable,
+    /// People were working for too long on what had to change.
+    Busy,
+    /// The database could not be saved.
+    Backup,
+    /// Meanwhile, records got a setting that was going away, or several values
+    /// for what is to have only one.
+    Used,
+    /// The program stopped.
+    Stopped,
+    Unexpected,
+}
+
+/// That of a copy if one is given, of the production otherwise.
+pub async fn latest(tx: &mut SystemTx, copy: Option<Uuid>) -> Result<Option<View>> {
+    Ok(sqlx::query_as(
+        "SELECT s.source_id, s.source, b.backed_up_at AS restored_at, s.restored_id, v.number AS version, u.name AS author, s.started_at,
+                s.ended_at, s.failure, r.step
+         FROM system.settings_updates s
+             JOIN system.settings_versions v ON v.id = s.version_id
+             LEFT JOIN system.settings_updates b ON b.id = s.restored_id
+             LEFT JOIN system.running_updates r ON r.update_id = s.id
+             LEFT JOIN system.users u ON s.started_by = 'user:' || u.id
+         WHERE s.in_copy = ($1 IS NOT NULL) AND ($1 IS NULL OR s.source_id = $1)
+         ORDER BY s.id DESC LIMIT 1",
+    )
+    .bind(copy)
+    .fetch_optional(tx.conn())
+    .await?)
+}
+
+/// Whether the tenant is getting a version.
+pub async fn is_running(tx: &mut SystemTx, tenant: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM system.running_updates WHERE tenant_id = $1)",
+    )
+    .bind(tenant)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
+/// What putting the version of a copy in production would do.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub(super) struct SettingsUpdatePreview {
+    /// The version that the production has.
+    from: Option<versions::View>,
+    to: versions::View,
+    changes: Vec<PlannedChange>,
+    /// The code that is accepted by asking for the version.
+    code: Vec<NewCode>,
+    /// The outside services that do nothing in the production until it has their key.
+    keys: Vec<MissingKey>,
+    /// The records that come with it.
+    deliveries: Vec<Delivery>,
+    /// The widgets that come with it, by module.
+    widgets: Vec<WidgetDelivery>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct PlannedChange {
+    #[serde(flatten)]
+    change: Change,
+    /// Records of the production have what goes away: someone chooses what
+    /// becomes of it.
+    used: Option<UsedSetting>,
+    /// How many records of the production have several values for what is to
+    /// have only one. Nothing can be done until they are corrected.
+    #[ts(type = "number | null")]
+    several: Option<i64>,
+    /// What comes back to the production, for a module or an object that was
+    /// archived.
+    back: Vec<HeldRows>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct UsedSetting {
+    /// Names it in the answer.
+    id: String,
+    /// How many records have it.
+    #[ts(type = "number")]
+    count: i64,
+    held: Held,
+    /// Not if a new setting took its place, nor if it was archived already.
+    can_keep: bool,
+    /// It was, and someone wants it gone for good.
+    archived: bool,
+    /// The tables that go away with a module or an object, with what they have.
+    tables: Vec<HeldRows>,
+}
+
+/// A setting that goes away while something has it.
+struct Used {
+    removal: Removal,
+    /// How many records.
+    count: i64,
+    /// Of each of its tables, those that are empty left out.
+    tables: Vec<HeldRows>,
+    can_keep: bool,
+}
+
+/// The copy that a version comes from, with the versions of both sides.
+struct Source {
+    name: String,
+    version: Uuid,
+    /// The version of the production, and what its settings are.
+    current: Uuid,
+    before: SettingsState,
+    after: SettingsState,
+}
+
+/// Refused if there is nothing to put in production. `ctx` is that one.
+async fn source(db: &Db, tx: &mut SystemTx, ctx: &Context, copy: Uuid) -> Result<Source> {
+    let found: Option<(String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT name, version_id FROM system.tenants
+         WHERE id = $1 AND production_id = $2 AND state = 'open'",
+    )
+    .bind(copy)
+    .bind(ctx.tenant_id)
+    .fetch_optional(tx.conn())
+    .await?;
+    let (name, version) = found.ok_or(Error::NotFound)?;
+    let version = version.ok_or(Error::NotFound)?;
+    let current: Option<Uuid> =
+        sqlx::query_scalar("SELECT version_id FROM system.tenants WHERE id = $1")
+            .bind(ctx.tenant_id)
+            .fetch_one(tx.conn())
+            .await?;
+    let current = current.ok_or(Error::NotFound)?;
+    let (_, from) = versions::last_and(tx, current).await?;
+    let (_, to) = versions::last_and(tx, version).await?;
+    if to <= from {
+        return Err(Error::conflict(Reason::NothingToApply));
+    }
+    Ok(Source {
+        name,
+        version,
+        current,
+        before: versions::state(tx, db.settings(), current).await?,
+        after: versions::state(tx, db.settings(), version).await?,
+    })
+}
+
+/// The settings that go away while something has them, with how many.
+async fn used(
+    db: &Db,
+    system: &mut SystemTx,
+    company: &mut TenantTx,
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Result<Vec<Used>> {
+    let mut used = Vec::new();
+    for removal in db.settings().removals(before, after) {
+        let mut count = removed::count(company, &removal.used).await?;
+        if removal.held == Held::Profile {
+            // Those who are invited have it already.
+            let id = removal.id.parse().map_err(|_| Error::NotFound)?;
+            count += auth::waiting_invitations(system, id).await?;
+        }
+        if count == 0 {
+            continue;
+        }
+        let mut tables = Vec::new();
+        for (one, query) in removal.tables.iter().zip(&removal.used) {
+            let count = removed::count(company, std::slice::from_ref(query)).await?;
+            if count > 0 {
+                tables.push(HeldRows {
+                    table: one.table.clone(),
+                    labels: one.labels.clone(),
+                    one: one.one.clone(),
+                    count,
+                });
+            }
+        }
+        let can_keep = match &removal.whole {
+            _ if removal.archived => false,
+            Some(whole) => db.settings().can_return(before, after, whole),
+            None => removal.keep.is_some(),
+        };
+        used.push(Used {
+            removal,
+            count,
+            tables,
+            can_keep,
+        });
+    }
+    Ok(used)
+}
+
+/// The changes that the records do not allow yet, by the `id` of what changes,
+/// with how many are to be corrected.
+async fn several(
+    db: &Db,
+    company: &mut TenantTx,
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Result<HashMap<String, i64>> {
+    let mut found = HashMap::new();
+    for correction in db.settings().corrections(before, after) {
+        let count = removed::count(company, &correction.counts).await?;
+        if count > 0 {
+            found.insert(correction.id, count);
+        }
+    }
+    Ok(found)
+}
+
+/// Refuses such changes, naming the first one.
+async fn check_several(
+    db: &Db,
+    company: &mut TenantTx,
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Result<()> {
+    let found = several(db, company, before, after).await?;
+    if found.is_empty() {
+        return Ok(());
+    }
+    let changes = changes::describe(db.settings(), before, after)?;
+    let first = changes.into_iter().find_map(|change| {
+        let count = *found.get(change.row.as_str()?)?;
+        Some((change.title?, count))
+    });
+    let (name, count) =
+        first.ok_or_else(|| Error::Internal("nothing tells what has several values".to_owned()))?;
+    Err(Error::conflict(Reason::SeveralValuesOf { name, count }))
+}
+
+pub(super) async fn preview(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(copy): Path<Uuid>,
+) -> Result<Json<SettingsUpdatePreview>> {
+    ctx.require(Permission::Admin)?;
+    check_production(&db, ctx.tenant_id).await?;
+    let mut company = db.begin(&ctx, Permission::Admin).await?;
+    let mut system = db.begin_system(&ctx, Permission::Admin).await?;
+    let source = source(&db, &mut system, &ctx, copy).await?;
+    let Source { before, after, .. } = &source;
+    let mut used = used(&db, &mut system, &mut company, before, after).await?;
+    let several = several(&db, &mut company, before, after).await?;
+    let code = code::to_accept(&mut system, db.settings(), before, after).await?;
+    let keys = code::missing_keys(&db, &mut system, after).await?;
+    let deliveries = db
+        .settings()
+        .deliveries(&mut company, before, after)
+        .await?;
+    let widgets = db.settings().widgets(&mut company, before, after).await?;
+    let mut back = wholes::back(before, after);
+    let mut versions = versions::all(&mut system).await?;
+    let changes = changes::describe(db.settings(), before, after)?.into_iter();
+    let changes = changes.map(|change| {
+        let place = used
+            .iter()
+            .position(|used| change.row.as_str() == Some(&used.removal.id));
+        let used = place.map(|place| used.swap_remove(place));
+        PlannedChange {
+            several: change.row.as_str().and_then(|id| several.get(id).copied()),
+            used: used.map(|used| UsedSetting {
+                id: used.removal.id,
+                count: used.count,
+                held: used.removal.held,
+                can_keep: used.can_keep,
+                archived: used.removal.archived,
+                tables: used.tables,
+            }),
+            back: change
+                .row
+                .as_str()
+                .and_then(|id| back.remove(id))
+                .unwrap_or_default(),
+            change,
+        }
+    });
+    Ok(Json(SettingsUpdatePreview {
+        changes: changes.collect(),
+        code,
+        keys,
+        deliveries,
+        widgets,
+        from: versions.remove(&source.current),
+        to: versions.remove(&source.version).ok_or(Error::NotFound)?,
+    }))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+enum SettingChoice {
+    /// Archived: nobody can choose it any more, and the records keep it.
+    Keep,
+    Erase,
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub(super) struct SettingsUpdateInput {
+    /// Number of the version that was shown.
+    version: i32,
+    /// What becomes of the settings that go away and that records have, by id.
+    choices: HashMap<String, SettingChoice>,
+    /// The fingerprint of each code that is accepted, by its id.
+    #[serde(default)]
+    #[ts(optional, as = "Option<BTreeMap<Uuid, String>>")]
+    accepted: BTreeMap<Uuid, String>,
+    /// The keys to outside services, by the id of each one. Kept for the production
+    /// only, encrypted, and never shown again.
+    #[serde(default)]
+    #[ts(optional, as = "Option<BTreeMap<Uuid, String>>")]
+    keys: BTreeMap<Uuid, String>,
+}
+
+/// Starts putting the version of a copy in production. How it ended is in the
+/// environments, then or later.
+pub(super) async fn start(
+    State(db): State<Db>,
+    Extension(oidc): Extension<Arc<Oidc>>,
+    ctx: Context,
+    Path(copy): Path<Uuid>,
+    Json(input): Json<SettingsUpdateInput>,
+) -> Result<Json<Environments>> {
+    ctx.require(Permission::Admin)?;
+    check_production(&db, ctx.tenant_id).await?;
+    let id = batches::whole({
+        let (db, ctx) = (db.clone(), ctx.clone());
+        async move { prepare(&db, &oidc, &ctx, copy, input).await }
+    })
+    .await?;
+    see_to_it(&db, id).await;
+    Ok(Json(copies::find(&db, &ctx).await?))
+}
+
+pub(super) async fn see_to_it(db: &Db, id: Uuid) {
+    let db = db.clone();
+    let work = tokio::spawn(async move { finish(&db, id, Turn::Wait).await });
+    let _ = tokio::time::timeout(PATIENCE, work).await;
+}
+
+/// Starts giving the last version to a copy that does not have it: the next
+/// changes start from there. Its records lose the settings that are gone.
+pub(super) async fn catch_up(State(db): State<Db>, ctx: Context) -> Result<Json<Environments>> {
+    ctx.require(Permission::Admin)?;
+    let production = copies::production_of(&db, ctx.tenant_id).await?;
+    let production = ctx.of(production.ok_or(Error::NotFound)?);
+    let id = batches::whole({
+        let (db, ctx) = (db.clone(), ctx.clone());
+        async move { prepare_copy(&db, &ctx, &production).await }
+    })
+    .await?;
+    see_to_it(&db, id).await;
+    Ok(Json(copies::find(&db, &ctx).await?))
+}
+
+async fn prepare_copy(db: &Db, ctx: &Context, production: &Context) -> Result<Uuid> {
+    let copy = ctx.tenant_id;
+    let mut company = db.begin(ctx, Permission::Admin).await?;
+    let mut tx = db.begin_system(production, Permission::Admin).await?;
+    versions::lock(&mut tx).await?;
+    if is_running(&mut tx, copy).await? {
+        return Err(Error::conflict(Reason::UpdateInProgress));
+    }
+    check_not_copied(&mut tx, copy).await?;
+    if batches::opened(&mut tx).await?.contains_key(&copy) {
+        return Err(Error::conflict(Reason::BatchOpen));
+    }
+    let (name, current): (String, Option<Uuid>) =
+        sqlx::query_as("SELECT name, version_id FROM system.tenants WHERE id = $1")
+            .bind(copy)
+            .fetch_one(tx.conn())
+            .await?;
+    let current = current.ok_or_else(|| Error::Internal("the copy has no version".to_owned()))?;
+    let (last, number) = versions::last_and(&mut tx, current).await?;
+    if number == last {
+        return Err(Error::conflict(Reason::NothingToApply));
+    }
+    let version: Uuid =
+        sqlx::query_scalar("SELECT id FROM system.settings_versions WHERE number = $1")
+            .bind(last)
+            .fetch_one(tx.conn())
+            .await?;
+    let before = versions::state(&mut tx, db.settings(), current).await?;
+    let after = versions::state(&mut tx, db.settings(), version).await?;
+    db.settings().check(&after)?;
+    check_several(db, &mut company, &before, &after).await?;
+    profiles::check_admin(&mut company, &after).await?;
+    drop(company);
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO system.settings_updates
+             (id, source_id, source, from_id, version_id, erased, in_copy)
+         VALUES ($1, $2, $3, $4, $5, '{}', true)",
+    )
+    .bind(id)
+    .bind(copy)
+    .bind(name)
+    .bind(current)
+    .bind(version)
+    .execute(tx.conn())
+    .await?;
+    events::record_system(&mut tx, objects::UPDATE_STARTED, id).await?;
+    run_soon(&mut tx, id, copy).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Keeps what going back to the backup of an update needs. `version` is that of
+/// then.
+pub(super) async fn go_back(
+    tx: &mut SystemTx,
+    ctx: &Context,
+    restored: Uuid,
+    version: Uuid,
+) -> Result<Uuid> {
+    if is_running(tx, ctx.tenant_id).await? {
+        return Err(Error::conflict(Reason::UpdateInProgress));
+    }
+    check_not_copied(tx, ctx.tenant_id).await?;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO system.settings_updates (id, restored_id, from_id, version_id, erased)
+         SELECT $1, $2, version_id, $3, '{}' FROM system.tenants WHERE id = $4",
+    )
+    .bind(id)
+    .bind(restored)
+    .bind(version)
+    .bind(ctx.tenant_id)
+    .execute(tx.conn())
+    .await?;
+    events::record_system(tx, objects::UPDATE_STARTED, id).await?;
+    run_soon(tx, id, ctx.tenant_id).await?;
+    Ok(id)
+}
+
+/// From then on, someone sees to it.
+async fn run_soon(tx: &mut SystemTx, id: Uuid, tenant: Uuid) -> Result<()> {
+    sqlx::query("INSERT INTO system.running_updates (update_id, tenant_id) VALUES ($1, $2)")
+        .bind(id)
+        .bind(tenant)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+/// Keeps all that the update needs. From then on, it goes to its end.
+async fn prepare(
+    db: &Db,
+    oidc: &Arc<Oidc>,
+    ctx: &Context,
+    copy: Uuid,
+    input: SettingsUpdateInput,
+) -> Result<Uuid> {
+    let mut company = db.begin(ctx, Permission::Admin).await?;
+    // The database of the copy only changes to keep something there.
+    let keeps = input.choices.values().any(|&c| c == SettingChoice::Keep);
+    let (mut there, mut system) = if keeps {
+        copies::check_copy(db, ctx, copy).await?;
+        let (there, system) = batches::both(db, &ctx.of(copy), ctx).await?;
+        (Some(there), system)
+    } else {
+        let mut system = db.begin_system(ctx, Permission::Admin).await?;
+        versions::lock(&mut system).await?;
+        (None, system)
+    };
+    if is_running(&mut system, ctx.tenant_id).await? {
+        return Err(Error::conflict(Reason::UpdateInProgress));
+    }
+    check_not_copied(&mut system, ctx.tenant_id).await?;
+    if batches::opened(&mut system).await?.contains_key(&copy) {
+        return Err(Error::conflict(Reason::BatchOpen));
+    }
+    let source = source(db, &mut system, ctx, copy).await?;
+    let (last, number) = versions::last_and(&mut system, source.version).await?;
+    if number != input.version {
+        return Err(Error::conflict(Reason::VersionChanged));
+    }
+    db.settings().check(&source.after)?;
+    check_several(db, &mut company, &source.before, &source.after).await?;
+    let used = used(db, &mut system, &mut company, &source.before, &source.after).await?;
+    let (mut erased, mut kept, mut aside) = (Vec::new(), Vec::new(), Vec::new());
+    for used in used {
+        let Used {
+            mut removal,
+            can_keep,
+            tables,
+            ..
+        } = used;
+        match input.choices.get(&removal.id) {
+            Some(SettingChoice::Erase) => erased.push(removal.id),
+            Some(SettingChoice::Keep) if can_keep => {
+                kept.extend(removal.keep.take().into_iter().flatten());
+                aside.extend(removal.whole.take().map(|whole| (whole, removal, tables)));
+            }
+            _ => return Err(Error::conflict(Reason::UsedSettings)),
+        }
+    }
+    let mut state = source.after.clone();
+    let keeps = !kept.is_empty() || !aside.is_empty();
+    // As PostgreSQL writes it.
+    let now = Utc::now().format("%Y-%m-%dT%H:%M:%S+00:00").to_string();
+    removed::put_back(&mut state, kept, &now);
+    for (whole, removal, mut held) in aside {
+        // What was put aside before does not come back with it.
+        held.retain(|one| {
+            let mut tables = removal.tables.iter();
+            !tables.any(|table| table.table == one.table && table.apart)
+        });
+        let mark = Mark {
+            id: &removal.id,
+            at: &now,
+            by: &ctx.actor,
+            held: &held,
+        };
+        db.settings()
+            .put_aside(&mut state, &source.before, &whole, &mark);
+    }
+    if keeps {
+        // One that stays may need another that is erased.
+        db.settings().check(&state)?;
+    }
+    profiles::check_admin(&mut company, &state).await?;
+    drop(company);
+    let mut version = source.version;
+    if let Some(there) = there.as_mut().filter(|_| keeps) {
+        // What is kept is a version too, that the copy gets first.
+        if last != number {
+            return Err(Error::conflict(Reason::CopyBehind { version: last }));
+        }
+        if let Some(environment) = batches::open_one(&mut system).await? {
+            return Err(Error::conflict(Reason::OtherBatchOpen { environment }));
+        }
+        let settings = db.settings();
+        let sql = settings.migration(number + 1, Some(&source.after), &state, &[]);
+        sqlx::raw_sql(AssertSqlSafe(sql))
+            .execute(there.conn())
+            .await
+            .map_err(|error| {
+                if is_busy(&error) {
+                    Error::Unavailable
+                } else {
+                    error.into()
+                }
+            })?;
+        let state = settings.read(there).await?;
+        let count = changes::describe(settings, &source.before, &state)?.len();
+        let name = versions::all(&mut system).await?.remove(&source.version);
+        let name = name.and_then(|version| version.name);
+        let count = i32::try_from(count).ok();
+        version = versions::record(&mut system, settings, &state, name.as_deref(), count).await?;
+        events::record_system(&mut system, objects::VERSION_RECORDED, version).await?;
+        versions::give(&mut system, copy, version).await?;
+        system.turn_to(ctx.tenant_id).await?;
+    }
+    code::accept(&mut system, db.settings(), &state, &input.accepted, version).await?;
+    code::give_keys(db, &mut system, &state, &input.keys).await?;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO system.settings_updates (id, source_id, source, from_id, version_id, erased)
+         VALUES ($1, $2, $3, $4, $5, $6::uuid[])",
+    )
+    .bind(id)
+    .bind(copy)
+    .bind(source.name)
+    .bind(source.current)
+    .bind(version)
+    .bind(erased)
+    .execute(system.conn())
+    .await?;
+    events::record_system(&mut system, objects::UPDATE_STARTED, id).await?;
+    run_soon(&mut system, id, ctx.tenant_id).await?;
+    // If it stops in between, the copy has a little more than its version says,
+    // and asking again finishes the job.
+    if let Some(there) = there {
+        there.commit().await?;
+    }
+    system.commit().await?;
+    if version != source.version {
+        repository::send_soon(db, oidc, ctx);
+    }
+    Ok(id)
+}
+
+/// A copy being made reads the records of its source.
+async fn check_not_copied(tx: &mut SystemTx, source: Uuid) -> Result<()> {
+    let copied: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM system.tenants t
+                            JOIN system.creations c ON c.tenant_id = t.id
+                        WHERE t.source_id = $1 AND c.failure IS NULL)",
+    )
+    .bind(source)
+    .fetch_one(tx.conn())
+    .await?;
+    if copied {
+        return Err(Error::conflict(Reason::CopyInProgress));
+    }
+    Ok(())
+}
+
+/// Finishes, for as long as it runs, the updates that a program stopped
+/// half-way.
+pub async fn keep_finishing(db: Db) {
+    loop {
+        if let Err(error) = finish_all(&db).await {
+            tracing::error!(?error, "updates of settings cannot be looked for");
+        }
+        tokio::time::sleep(PAUSE).await;
+    }
+}
+
+/// Finishes those that nobody is seeing to. The others are left alone.
+pub async fn finish_all(db: &Db) -> Result<()> {
+    let running: Vec<Uuid> = sqlx::query_scalar("SELECT update_id FROM system.running_updates")
+        .fetch_all(db.system())
+        .await?;
+    for id in running {
+        // Already logged. The others have their chance.
+        let _ = finish(db, id, Turn::Skip).await;
+    }
+    Ok(())
+}
+
+/// What to do when another is already seeing to the same update.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    Wait,
+    Skip,
+}
+
+/// Held as long as the transaction is open, so also until the program stops.
+async fn lock(tx: &mut PgConnection, id: Uuid, turn: Turn) -> Result<bool> {
+    let query = match turn {
+        Turn::Wait => {
+            "SELECT true FROM pg_advisory_xact_lock(hashtextextended('system.updates:' || $1, 0))"
+        }
+        Turn::Skip => {
+            "SELECT pg_try_advisory_xact_lock(hashtextextended('system.updates:' || $1, 0))"
+        }
+    };
+    Ok(sqlx::query_scalar(query)
+        .bind(id.to_string())
+        .fetch_one(tx)
+        .await?)
+}
+
+/// Brings an update to its end, from wherever it stopped.
+async fn finish(db: &Db, id: Uuid, turn: Turn) -> Result<()> {
+    let _place = db.creations().acquire().await.expect("never closed");
+    let result = async {
+        let mut guard = db.system().begin().await?;
+        if !lock(&mut guard, id, turn).await? {
+            return Ok(());
+        }
+        // Read once alone: another may just have finished it.
+        let Some(update) = Running::find(db, id).await? else {
+            return Ok(());
+        };
+        let failure = if update.step == Step::Waiting {
+            let work = AssertUnwindSafe(update.run(db)).catch_unwind();
+            let failed = match tokio::time::timeout(LIMIT, work).await {
+                Ok(Ok(Ok(()))) => None,
+                Ok(Ok(Err(failed))) => Some(failed),
+                Ok(Err(_)) => Some(Failed::from(Error::Internal("panic".to_owned()))),
+                Err(_) => Some(Failed::from(Error::Internal("too long".to_owned()))),
+            };
+            failed.map(|Failed { failure, error }| {
+                tracing::error!(?error, update = %id, "a version could not be applied");
+                failure
+            })
+        } else {
+            Some(Failure::Stopped)
+        };
+        update.end(db, failure).await
+    }
+    .await;
+    if let Err(error) = &result {
+        tracing::error!(?error, update = %id, "an update of settings is not over");
+    }
+    result
+}
+
+/// Why an update changed nothing: what people are told, and what the logs are.
+struct Failed {
+    failure: Failure,
+    error: Error,
+}
+
+impl From<Error> for Failed {
+    fn from(error: Error) -> Self {
+        let failure = match &error {
+            Error::Database(cause) if is_busy(cause) => Failure::Busy,
+            // As Supabase says it.
+            Error::Internal(said) if said.contains(BUSY) => Failure::Busy,
+            _ => match auth::Failure::of(&error) {
+                auth::Failure::Unreachable => Failure::Unreachable,
+                auth::Failure::Unexpected => Failure::Unexpected,
+            },
+        };
+        Self { failure, error }
+    }
+}
+
+impl From<sqlx::Error> for Failed {
+    fn from(error: sqlx::Error) -> Self {
+        Error::from(error).into()
+    }
+}
+
+/// A record got what this version does not allow, while it was being applied.
+fn changed_since(error: Error) -> Failed {
+    match error {
+        Error::Conflict(_) => Failed {
+            failure: Failure::Used,
+            error,
+        },
+        error => error.into(),
+    }
+}
+
+fn is_busy(error: &sqlx::Error) -> bool {
+    let code = error.as_database_error().and_then(|error| error.code());
+    code.is_some_and(|code| code == BUSY)
+}
+
+/// An update that is not over.
+#[derive(sqlx::FromRow)]
+struct Running {
+    #[sqlx(rename = "update_id")]
+    id: Uuid,
+    /// The one that gets the version.
+    tenant_id: Uuid,
+    /// The one that has the versions. The same, unless a copy gets it.
+    production_id: Uuid,
+    in_copy: bool,
+    step: Step,
+    from_id: Uuid,
+    version_id: Uuid,
+    /// Settings that nobody wanted to keep.
+    erased: Vec<Uuid>,
+    /// The update whose backup is put back, if it is not to get a new version.
+    restored_id: Option<Uuid>,
+    /// Who asked for it.
+    actor: String,
+}
+
+impl Running {
+    async fn find(db: &Db, id: Uuid) -> Result<Option<Self>> {
+        let mut tx = db.system().begin().await?;
+        let production: Option<Uuid> = sqlx::query_scalar(
+            "SELECT COALESCE(t.production_id, t.id)
+             FROM system.running_updates r JOIN system.tenants t ON t.id = r.tenant_id
+             WHERE r.update_id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        drop(tx);
+        let Some(production) = production else {
+            return Ok(None);
+        };
+        let ctx = Context::unrestricted(production, "system:settings");
+        let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
+        Ok(sqlx::query_as(
+            "SELECT r.update_id, r.tenant_id, u.tenant_id AS production_id, u.in_copy, r.step,
+                    u.from_id, u.version_id, u.erased, u.restored_id, u.started_by AS actor
+             FROM system.running_updates r JOIN system.settings_updates u ON u.id = r.update_id
+             WHERE r.update_id = $1",
+        )
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await?)
+    }
+
+    fn context(&self) -> Context {
+        Context::unrestricted(self.tenant_id, self.actor.clone())
+    }
+
+    /// The same person, where the versions are.
+    fn versions(&self) -> Context {
+        self.context().of(self.production_id)
+    }
+
+    async fn reach(&self, db: &Db, step: Step) -> Result<()> {
+        sqlx::query("UPDATE system.running_updates SET step = $2 WHERE update_id = $1")
+            .bind(self.id)
+            .bind(step)
+            .execute(db.system())
+            .await?;
+        Ok(())
+    }
+
+    async fn run(&self, db: &Db) -> std::result::Result<(), Failed> {
+        let ctx = self.context();
+        let database = db.options(&auth::address_of(db, self.tenant_id).await?)?;
+        let versions = self.versions();
+        let mut system = db.begin_system(&versions, Permission::Admin).await?;
+        let (known, before) =
+            versions::files_up_to(&mut system, db.settings(), self.from_id).await?;
+        let after = versions::state(&mut system, db.settings(), self.version_id).await?;
+        let (_, number) = versions::last_and(&mut system, self.version_id).await?;
+        let path = versions::path(&mut system, self.version_id).await?;
+        drop(system);
+        if let Some(restored) = self.restored_id {
+            self.reach(db, Step::Backup).await?;
+            self.pause(db, &ctx).await?;
+            self.back_up(db, &ctx, &database).await?;
+            self.reach(db, Step::Apply).await?;
+            return Ok(self.restore(db, &ctx, restored, &before, &after).await?);
+        }
+        if self.in_copy {
+            self.reach(db, Step::Apply).await?;
+            self.pause(db, &ctx).await?;
+            let mut company = db.begin(&ctx, Permission::Admin).await?;
+            check_several(db, &mut company, &before, &after)
+                .await
+                .map_err(changed_since)?;
+            profiles::check_admin(&mut company, &after)
+                .await
+                .map_err(changed_since)?;
+        } else {
+            self.reach(db, Step::Backup).await?;
+            self.pause(db, &ctx).await?;
+            self.secure(db, &ctx, &database, &before, &after).await?;
+            self.reach(db, Step::Apply).await?;
+        }
+
+        let removals = db.settings().removals(&before, &after).into_iter();
+        let erase: Vec<_> = removals.flat_map(|removal| removal.erase).collect();
+        let version = db
+            .settings()
+            .migration(number, Some(&before), &after, &erase);
+        let file = format!(
+            "SELECT set_config('app.actor', {}, true);\n\nSELECT kernel.continue_update('{}');\n\n{version}",
+            literal(&self.actor),
+            self.id,
+        );
+        tools::apply(&database, &known, &[(path, file)]).await?;
+        Ok(())
+    }
+
+    /// Nothing that the records have goes away without being asked for, nor
+    /// without a backup.
+    async fn secure(
+        &self,
+        db: &Db,
+        ctx: &Context,
+        database: &PgConnectOptions,
+        before: &SettingsState,
+        after: &SettingsState,
+    ) -> std::result::Result<(), Failed> {
+        let mut system = db.begin_system(ctx, Permission::Admin).await?;
+        let mut company = db.begin(ctx, Permission::Admin).await?;
+        // As when someone asked, unless a record changed since.
+        check_several(db, &mut company, before, after)
+            .await
+            .map_err(changed_since)?;
+        profiles::check_admin(&mut company, after)
+            .await
+            .map_err(changed_since)?;
+        let used = used(db, &mut system, &mut company, before, after).await?;
+        drop((system, company));
+        let chosen: Vec<String> = self.erased.iter().map(Uuid::to_string).collect();
+        if let Some(Used { removal, .. }) =
+            used.iter().find(|one| !chosen.contains(&one.removal.id))
+        {
+            return Err(Failed {
+                failure: Failure::Used,
+                error: Error::Internal(format!("{} is used", removal.id)),
+            });
+        }
+
+        self.back_up(db, ctx, database).await?;
+        backups::tidy(db, self.tenant_id).await;
+        Ok(())
+    }
+
+    async fn back_up(
+        &self,
+        db: &Db,
+        ctx: &Context,
+        database: &PgConnectOptions,
+    ) -> std::result::Result<(), Failed> {
+        let mut company = db.begin(ctx, Permission::Admin).await?;
+        let last: Option<Uuid> =
+            sqlx::query_scalar("SELECT uid FROM kernel.events ORDER BY id DESC LIMIT 1")
+                .fetch_optional(company.conn())
+                .await?;
+        drop(company);
+        let folder = backups::folder(db, self.tenant_id);
+        tools::back_up(database, &folder.join(self.id.to_string()))
+            .await
+            .map_err(|error| Failed {
+                failure: Failure::Backup,
+                error,
+            })?;
+        Ok(self.saved(db, ctx, last).await?)
+    }
+
+    async fn saved(&self, db: &Db, ctx: &Context, last_event: Option<Uuid>) -> Result<()> {
+        let mut tx = db.begin_system(ctx, Permission::Admin).await?;
+        sqlx::query(
+            "UPDATE system.settings_updates SET backed_up_at = now(), last_event = $2
+             WHERE id = $1",
+        )
+        .bind(self.id)
+        .bind(last_event)
+        .execute(tx.conn())
+        .await?;
+        events::record_system(&mut tx, objects::UPDATE_BACKED_UP, self.id).await?;
+        tx.commit().await
+    }
+
+    /// Puts a backup in a new database, then lets everyone in there, all at
+    /// once. Until then, the former one is read as before.
+    async fn restore(
+        &self,
+        db: &Db,
+        ctx: &Context,
+        restored: Uuid,
+        before: &SettingsState,
+        after: &SettingsState,
+    ) -> Result<()> {
+        let former = auth::address_of(db, self.tenant_id).await?;
+        let place = backups::folder(db, self.tenant_id).join(restored.to_string());
+        let new = auth::make_room(db, ctx).await?;
+        tools::restore(&place, &db.options(&new)?).await?;
+
+        let mut people = db.begin(ctx, Permission::Admin).await?;
+        let pool = db.connect(&new)?;
+        let ready = auth::bring_up(db, ctx, &pool, &mut people).await;
+        pool.close().await;
+        ready?;
+
+        let mut system = db.begin_system(ctx, Permission::Admin).await?;
+        auth::settle(&mut system, &former, &new).await?;
+        versions::give(&mut system, self.tenant_id, self.version_id).await?;
+        move_invitations(db, &mut system, before, after).await?;
+        self.close(system, None).await?;
+        backups::tidy(db, self.tenant_id).await;
+        // Whoever was still waiting to change people there cannot any more.
+        if let Err(error) = auth::drop_spares(db, Some(self.tenant_id)).await {
+            tracing::error!(?error, "a former database remains");
+        }
+        drop(people);
+        Ok(())
+    }
+
+    /// From then on, nobody changes the records.
+    async fn pause(&self, db: &Db, ctx: &Context) -> Result<()> {
+        let patience = "SET LOCAL lock_timeout = '10s'";
+        let mut tx = db.begin(ctx, Permission::Admin).await?;
+        sqlx::query(patience).execute(tx.conn()).await?;
+        sqlx::query("UPDATE kernel.settings_lock SET update_id = $1")
+            .bind(self.id)
+            .execute(tx.conn())
+            .await?;
+        tx.commit().await?;
+        // Those who started before may not have seen it.
+        let mut tx = db.begin(ctx, Permission::Admin).await?;
+        sqlx::query(patience).execute(tx.conn()).await?;
+        let tables: Option<String> = sqlx::query_scalar(
+            "SELECT string_agg(tgrelid::regclass::text, ', ' ORDER BY tgrelid)
+             FROM pg_trigger WHERE tgfoid = 'kernel.refuse_locked_records'::regproc",
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if let Some(tables) = tables {
+            let query = format!("LOCK TABLE {tables} IN SHARE MODE");
+            sqlx::query(AssertSqlSafe(query)).execute(tx.conn()).await?;
+        }
+        tx.commit().await
+    }
+
+    /// Lets the records go on, then writes how it ended. `failure` is why the
+    /// version was not applied, if it was not.
+    async fn end(&self, db: &Db, failure: Option<Failure>) -> Result<()> {
+        let (ctx, versions) = (self.context(), self.versions());
+        if self.restored_id.is_some() {
+            if Self::find(db, self.id).await?.is_none() {
+                // Over since everyone is in the other database.
+                return Ok(());
+            }
+            let mut company = db.begin(&ctx, Permission::Admin).await?;
+            self.resume(&mut company).await?;
+            company.commit().await?;
+            let system = db.begin_system(&versions, Permission::Admin).await?;
+            self.close(system, failure.or(Some(Failure::Unexpected)))
+                .await?;
+            backups::tidy(db, self.tenant_id).await;
+            return auth::drop_spares(db, Some(self.tenant_id)).await;
+        }
+        let mut system = db.begin_system(&versions, Permission::Admin).await?;
+        let path = versions::path(&mut system, self.version_id).await?;
+        let after = versions::state(&mut system, db.settings(), self.version_id).await?;
+        let before = versions::state(&mut system, db.settings(), self.from_id).await?;
+        drop(system);
+
+        let mut company = db.begin(&ctx, Permission::Admin).await?;
+        // Waits for the file, if it is still being applied. Afterwards, it can
+        // no longer be.
+        self.resume(&mut company).await?;
+        let applied = is_applied(&mut company, &path).await?;
+        company.commit().await?;
+
+        if !applied {
+            let failure = failure.unwrap_or(Failure::Unexpected);
+            let system = db.begin_system(&versions, Permission::Admin).await?;
+            return self.close(system, Some(failure)).await;
+        }
+        let gone = code::gone(db.settings(), &before, &after)?;
+        services::forget(db, &ctx, &gone).await?;
+        let mut system = db.begin_system(&versions, Permission::Admin).await?;
+        versions::give(&mut system, self.tenant_id, self.version_id).await?;
+        move_invitations(db, &mut system, &before, &after).await?;
+        if self.in_copy {
+            system.turn_to(self.production_id).await?;
+        }
+        self.close(system, None).await
+    }
+
+    async fn resume(&self, company: &mut TenantTx) -> Result<()> {
+        sqlx::query("UPDATE kernel.settings_lock SET update_id = NULL WHERE update_id = $1")
+            .bind(self.id)
+            .execute(company.conn())
+            .await?;
+        Ok(())
+    }
+
+    async fn close(&self, mut tx: SystemTx, failure: Option<Failure>) -> Result<()> {
+        sqlx::query(
+            "UPDATE system.settings_updates SET ended_at = now(), failure = $2 WHERE id = $1",
+        )
+        .bind(self.id)
+        .bind(failure)
+        .execute(tx.conn())
+        .await?;
+        let how = match failure {
+            None => objects::UPDATE_APPLIED,
+            Some(_) => objects::UPDATE_FAILED,
+        };
+        events::record_system(&mut tx, how, self.id).await?;
+        sqlx::query("DELETE FROM system.running_updates WHERE update_id = $1")
+            .bind(self.id)
+            .execute(tx.conn())
+            .await?;
+        tx.commit().await
+    }
+}
+
+/// Those who are invited with a profile that goes away get the default one.
+async fn move_invitations(
+    db: &Db,
+    system: &mut SystemTx,
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Result<()> {
+    let gone = db.settings().removals(before, after).into_iter();
+    let gone: Vec<Uuid> = gone
+        .filter(|removal| removal.held == Held::Profile)
+        .filter_map(|removal| removal.id.parse().ok())
+        .collect();
+    if let Some(profile) = profiles::default(after) {
+        auth::move_invitations(system, &gone, profile).await?;
+    }
+    Ok(())
+}
+
+/// Whether Supabase applied a file to this database.
+async fn is_applied(tx: &mut TenantTx, path: &str) -> Result<bool> {
+    let known: bool = sqlx::query_scalar(
+        "SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL",
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    if !known {
+        return Ok(false);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM supabase_migrations.schema_migrations WHERE version = $1)",
+    )
+    .bind(tools::moment_of(path))
+    .fetch_one(tx.conn())
+    .await?)
+}

@@ -1,25 +1,40 @@
 //! Signing in and out, accepting an invitation, managing one's own account.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::access::bearer;
+use super::access::{bearer, begin_reading, check_access, grant, has_access, no_access};
 use super::external::SignInPage;
+use super::members::lock_invitations;
+use super::new_tenant::{UnfinishedTenant, unfinished};
 use super::oidc::Oidc;
-use super::{Context, Permission, external, hash_secret, new_secret, normalized_email, password};
-use crate::http::Json;
+use super::profiles::BuiltinProfile;
+use super::sight::{Scopes, Sight};
+use super::sign_up::Customer;
+use super::space::{self, TenantSpace};
+use super::tenant::{Identity, identity};
+use super::{
+    Context, Permission, customer_admins, customers, external, handoff, hash_secret, new_secret,
+    new_tenant, objects, password, servers, sign_up, site,
+};
+use crate::culture::Culture;
+use crate::db::SystemTx;
+use crate::events::EventType;
+use crate::http::{Json, Path};
+use crate::text::normalized_email;
 use crate::text::required;
-use crate::{Db, Error, Result, TenantTx, events};
+use crate::{Db, Error, Reason, Result, TenantTx, environments, events};
 
 #[derive(Clone, FromRef)]
 pub struct Services {
@@ -33,12 +48,31 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .route("/logout", post(logout))
         .route("/me", get(me))
         .route("/password", put(change_password))
+        .route("/access/{tenant_id}", get(enter))
+        .route("/culture", put(choose_culture))
         .route("/invitation", post(accept_invitation))
         .route("/invitation/preview", post(preview_invitation))
+        .route("/tenants", post(new_tenant::from_screens))
+        .route("/creations/{tenant_id}", delete(new_tenant::give_up))
+        .route("/creations/{tenant_id}/retry", post(new_tenant::try_again))
         .route("/tenants/{slug}", get(external::sign_in_page))
+        .route("/oidc/find", post(external::find))
         .route("/oidc/start", post(external::start))
         .route("/oidc/link", post(external::link))
+        .route("/oidc/claim", post(external::claim))
+        .route("/oidc/return", post(external::return_address))
         .route("/oidc/finish", post(external::finish))
+        .route("/site", get(site::site))
+        .route(
+            "/site/settings",
+            get(site::settings).put(site::update_settings),
+        )
+        .route("/handoff", post(handoff::give))
+        .route("/handoff/open", post(handoff::receive))
+        .merge(servers::routes())
+        .merge(customers::routes())
+        .merge(customer_admins::routes())
+        .merge(sign_up::routes())
         .with_state(Services { db, oidc })
 }
 
@@ -59,9 +93,9 @@ pub struct Credentials {
 
 pub async fn find_by_email(db: &Db, email: &str) -> Result<Option<Credentials>> {
     Ok(
-        sqlx::query_as("SELECT id, email, name, password_hash FROM kernel.users WHERE email = $1")
+        sqlx::query_as("SELECT id, email, name, password_hash FROM system.users WHERE email = $1")
             .bind(email)
-            .fetch_optional(db.pool())
+            .fetch_optional(db.system())
             .await?,
     )
 }
@@ -69,87 +103,264 @@ pub async fn find_by_email(db: &Db, email: &str) -> Result<Option<Credentials>> 
 /// The person behind a session, whatever the tenant.
 pub struct SignedIn {
     pub user: User,
-    session_id: Uuid,
+    /// What concerns the whole CRM. Never when a provider opened the session: it
+    /// only vouches for its tenant.
+    pub administers_crm: bool,
+    pub session_id: Uuid,
+    /// Sessions of the same browser at the other addresses of the CRM.
+    group_id: Uuid,
     /// The only tenant reachable, if a provider opened the session.
     tenant_id: Option<Uuid>,
 }
 
 impl SignedIn {
-    pub fn check_tenant(&self, tenant_id: Uuid) -> Result<()> {
-        check_session_tenant(self.tenant_id, tenant_id)
+    pub async fn check_tenant(&self, db: &Db, tenant_id: Uuid) -> Result<()> {
+        check_session_tenant(db, self.tenant_id, tenant_id).await
+    }
+
+    /// Refuses a session opened by a provider: it only vouches for its tenant.
+    pub fn check_whole(&self) -> Result<()> {
+        match self.tenant_id {
+            Some(_) => Err(Error::forbidden(Reason::SingleTenantSession)),
+            None => Ok(()),
+        }
     }
 }
 
-pub fn check_session_tenant(session: Option<Uuid>, requested: Uuid) -> Result<()> {
-    if session.is_some_and(|tenant_id| tenant_id != requested) {
-        return Err(Error::forbidden(
-            "cette connexion n'ouvre qu'une seule entreprise : utilisez votre mot de passe \
-             ou le service de connexion de l'autre",
-        ));
+/// A provider vouches for its tenant, and for the copies of it, which have no
+/// provider of their own.
+pub async fn check_session_tenant(db: &Db, session: Option<Uuid>, requested: Uuid) -> Result<()> {
+    let Some(tenant_id) = session else {
+        return Ok(());
+    };
+    if tenant_id == requested
+        || environments::production_of(db, requested).await? == Some(tenant_id)
+    {
+        return Ok(());
     }
-    Ok(())
+    Err(Error::forbidden(Reason::SingleTenantSession))
 }
 
 impl FromRequestParts<Services> for SignedIn {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, services: &Services) -> Result<Self> {
-        let (session_id, tenant_id, id, email, name) = sqlx::query_as(
-            "SELECT s.id, s.tenant_id, u.id, u.email, u.name
-             FROM kernel.sessions s JOIN kernel.users u ON u.id = s.user_id
+        let (session_id, group_id, tenant_id, administers_crm, id, email, name) = sqlx::query_as(
+            "SELECT s.id, s.group_id, s.tenant_id, u.administers_crm AND s.tenant_id IS NULL,
+                    u.id, u.email, u.name
+             FROM system.sessions s JOIN system.users u ON u.id = s.user_id
              WHERE s.token_hash = $1 AND s.expires_at > now()",
         )
         .bind(hash_secret(bearer(&parts.headers)?))
-        .fetch_optional(services.db.pool())
+        .fetch_optional(services.db.system())
         .await?
         .ok_or(Error::Unauthorized)?;
         Ok(Self {
             user: User { id, email, name },
+            administers_crm,
             session_id,
+            group_id,
             tenant_id,
         })
     }
 }
 
+/// Read in the system database only: a tenant in trouble does not prevent from
+/// entering the others.
 #[derive(Serialize, TS)]
 #[ts(export)]
-struct Profile {
+pub struct Profile {
     user: User,
     tenants: Vec<Tenant>,
+    /// Those that the person is creating.
+    creations: Vec<UnfinishedTenant>,
+    /// Those that the person administers. Nothing in a session opened by a
+    /// provider, which only concerns its tenant.
+    customers: Option<Vec<Customer>>,
+    /// Sets what concerns the whole CRM.
+    administers_crm: bool,
 }
 
+/// A tenant that someone may enter.
 #[derive(Serialize, sqlx::FromRow, TS)]
-#[ts(export, rename = "TenantAccess")]
+#[ts(export)]
 struct Tenant {
     id: Uuid,
     name: String,
     slug: String,
-    role_name: String,
-    /// Everything is allowed.
-    is_admin: bool,
-    permissions: Vec<String>,
+    /// The one that it is a copy of, if it is one.
+    #[sqlx(json(nullable))]
+    production: Option<Production>,
 }
 
+/// The tenant where people work for good, told in one of its copies.
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Production {
+    id: Uuid,
+    name: String,
+    slug: String,
+}
+
+/// Column `production` of a tenant `t`.
+pub const PRODUCTION: &str =
+    "(SELECT jsonb_build_object('id', p.id, 'name', p.name, 'slug', p.slug)
+      FROM system.tenants p WHERE p.id = t.production_id) AS production";
+
 /// `only` limits the tenants to that of the session.
-async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile> {
-    let mut tx = db.pool().begin().await?;
+pub async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile> {
+    // Before the others: one that opens meanwhile must not be missed.
+    let mut creations = match only {
+        Some(_) => Vec::new(),
+        None => unfinished(db, user.id).await?,
+    };
+    let mut tx = db.system().begin().await?;
     sqlx::query("SELECT set_config('app.signed_in_user', $1, true)")
         .bind(user.id.to_string())
         .execute(&mut *tx)
         .await?;
-    let tenants = sqlx::query_as(
-        "SELECT t.id, t.name, t.slug, r.name AS role_name, r.is_admin, r.permissions
-         FROM kernel.memberships m
-         JOIN kernel.tenants t ON t.id = m.tenant_id
-         JOIN kernel.roles r ON r.id = m.role_id
-         WHERE m.user_id = $1 AND m.active AND ($2::uuid IS NULL OR t.id = $2)
+    let tenants = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT t.id, t.name, t.slug, {PRODUCTION}
+         FROM system.accesses a JOIN system.tenants t ON t.id = a.tenant_id
+         WHERE a.user_id = $1 AND t.state = 'open'
+           AND ($2::uuid IS NULL OR t.id = $2 OR t.production_id = $2)
          ORDER BY lower(t.name), t.id",
-    )
+    )))
     .bind(user.id)
     .bind(only)
     .fetch_all(&mut *tx)
     .await?;
-    Ok(Profile { user, tenants })
+    let administers_crm = sqlx::query_scalar(
+        "SELECT administers_crm AND $2::uuid IS NULL FROM system.users WHERE id = $1",
+    )
+    .bind(user.id)
+    .bind(only)
+    .fetch_one(&mut *tx)
+    .await?;
+    drop(tx);
+    let customers = match only {
+        Some(_) => None,
+        None => Some(sign_up::customers(db, user.id).await?),
+    };
+    creations.retain(|creation| !tenants.iter().any(|open: &Tenant| open.id == creation.id));
+    Ok(Profile {
+        user,
+        tenants,
+        creations,
+        customers,
+        administers_crm,
+    })
+}
+
+/// What someone is in a tenant.
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct TenantAccess {
+    #[serde(flatten)]
+    tenant: Tenant,
+    #[serde(flatten)]
+    membership: Membership,
+    /// The settings are only changed in a copy, then applied here.
+    settings_locked: bool,
+    /// The person may start and end changing them in a copy, administrator or
+    /// not.
+    changes_settings: bool,
+    /// The settings are being changed: the records wait until it is over.
+    records_locked: bool,
+    /// A version of the settings is being applied: the records wait a moment.
+    updating: bool,
+    /// Nothing as long as there is room.
+    space: Option<TenantSpace>,
+    /// Its ISO2 code: the one chosen, or that of the culture of reference.
+    country: String,
+    /// The people whose records are seen, by permission. Those of everyone for
+    /// one that is missing.
+    owners_seen: HashMap<String, Vec<Uuid>>,
+}
+
+#[derive(Serialize, sqlx::FromRow, TS)]
+struct Membership {
+    profile_name: String,
+    /// Whether it is one of those that every tenant has.
+    profile_builtin: Option<BuiltinProfile>,
+    /// Everything is allowed.
+    is_admin: bool,
+    permissions: Vec<String>,
+    #[serde(skip)]
+    #[sqlx(json)]
+    scopes: Scopes,
+    /// Those opened by the tenant.
+    cultures: Vec<Culture>,
+    /// Its reference: the names it gives always exist in that language.
+    culture: Culture,
+    /// Chosen by the person, and maybe closed since.
+    own_culture: Option<Culture>,
+}
+
+/// Asked when someone enters a tenant.
+async fn enter(
+    State(db): State<Db>,
+    signed_in: SignedIn,
+    Path(tenant_id): Path<Uuid>,
+) -> Result<Json<TenantAccess>> {
+    signed_in.check_tenant(&db, tenant_id).await?;
+    check_access(&db, tenant_id, signed_in.user.id).await?;
+    Ok(Json(tenant_access(&db, tenant_id, &signed_in).await?))
+}
+
+async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result<TenantAccess> {
+    let user = &signed_in.user;
+    let context = Context::unrestricted(tenant_id, format!("user:{}", user.id));
+    let mut tx = db.begin(&context, Permission::Member).await?;
+    let mut membership: Membership = sqlx::query_as(
+        "SELECT p.name AS profile_name, p.builtin AS profile_builtin, r.is_admin, r.permissions,
+                r.scopes, s.cultures, s.culture, m.culture AS own_culture
+         FROM kernel.settings s, kernel.members m
+              JOIN kernel.profiles p ON p.id = m.profile_id
+              JOIN kernel.roles r ON r.id = p.role_id
+         WHERE m.user_id = $1 AND m.active",
+    )
+    .bind(user.id)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or_else(no_access)?;
+    let scopes = std::mem::take(&mut membership.scopes);
+    let sight = if membership.is_admin {
+        Sight::default()
+    } else {
+        Sight::read(&mut tx, user.id, scopes).await?
+    };
+    // The database may have been out of reach when the person changed name.
+    sqlx::query("UPDATE kernel.members SET name = $2 WHERE user_id = $1 AND name <> $2")
+        .bind(user.id)
+        .bind(&user.name)
+        .execute(tx.conn())
+        .await?;
+    events::record(&mut tx, objects::USER_UPDATED, user.id).await?;
+    let locks = environments::locks(&mut tx).await?;
+    let Identity { country, .. } = identity(&mut tx).await?;
+    tx.commit().await?;
+    let tenant = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT t.id, t.name, t.slug, {PRODUCTION} FROM system.tenants t WHERE t.id = $1"
+    )))
+    .bind(tenant_id)
+    .fetch_one(db.system())
+    .await?;
+    let changes_settings = environments::may_change(db, |permission| {
+        let given = &membership.permissions;
+        membership.is_admin || given.iter().any(|name| name == permission.name())
+    });
+    Ok(TenantAccess {
+        country,
+        tenant,
+        owners_seen: sight.into_owners(),
+        changes_settings,
+        membership,
+        settings_locked: locks.settings,
+        records_locked: locks.records,
+        updating: locks.updating,
+        space: space::told_to(db, tenant_id, signed_in).await?,
+    })
 }
 
 #[derive(Serialize, TS)]
@@ -169,12 +380,12 @@ pub async fn open_session(
 ) -> Result<NewSession> {
     let token = new_secret("ses");
     let (tenant_id, provider_id) = opened_by.unzip();
-    sqlx::query("DELETE FROM kernel.sessions WHERE user_id = $1 AND expires_at <= now()")
+    sqlx::query("DELETE FROM system.sessions WHERE user_id = $1 AND expires_at <= now()")
         .bind(user.id)
-        .execute(db.pool())
+        .execute(db.system())
         .await?;
     let expires_at = sqlx::query_scalar(
-        "INSERT INTO kernel.sessions (id, user_id, token_hash, tenant_id, provider_id, expires_at)
+        "INSERT INTO system.sessions (id, user_id, token_hash, tenant_id, provider_id, expires_at)
          VALUES ($1, $2, $3, $4, $5, now() + interval '7 days') RETURNING expires_at",
     )
     .bind(Uuid::now_v7())
@@ -182,8 +393,30 @@ pub async fn open_session(
     .bind(hash_secret(&token))
     .bind(tenant_id)
     .bind(provider_id)
-    .fetch_one(db.pool())
+    .fetch_one(db.system())
     .await?;
+    Ok(NewSession {
+        token,
+        expires_at,
+        profile: profile(db, user, tenant_id).await?,
+    })
+}
+
+/// Opens the same session at another address of the CRM. Both end together.
+pub async fn copy_session(db: &Db, user: User, source: Uuid) -> Result<NewSession> {
+    let token = new_secret("ses");
+    let (expires_at, tenant_id) = sqlx::query_as(
+        "INSERT INTO system.sessions
+             (id, user_id, token_hash, tenant_id, provider_id, expires_at, group_id)
+         SELECT $1, user_id, $2, tenant_id, provider_id, expires_at, group_id
+         FROM system.sessions WHERE id = $3 RETURNING expires_at, tenant_id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(hash_secret(&token))
+    .bind(source)
+    .fetch_optional(db.system())
+    .await?
+    .ok_or(Error::Unauthorized)?;
     Ok(NewSession {
         token,
         expires_at,
@@ -199,18 +432,22 @@ struct Login {
 }
 
 async fn login(State(db): State<Db>, Json(input): Json<Login>) -> Result<Json<NewSession>> {
-    let email = normalized_email(&input.email)?;
-    let found = find_by_email(&db, &email).await?;
-    let stored = found.as_ref().and_then(|c| c.password_hash.clone());
-    password::verify(db.pool(), &email, &input.password, stored).await?;
-    let user = found.ok_or(Error::Unauthorized)?.user;
+    let user = sign_in_with_password(&db, &input.email, &input.password).await?;
     Ok(Json(open_session(&db, user, None).await?))
 }
 
+pub async fn sign_in_with_password(db: &Db, email: &str, password: &str) -> Result<User> {
+    let email = normalized_email(email)?;
+    let found = find_by_email(db, &email).await?;
+    let stored = found.as_ref().and_then(|c| c.password_hash.clone());
+    password::verify(db.system(), &email, password, stored).await?;
+    Ok(found.ok_or(Error::Unauthorized)?.user)
+}
+
 async fn logout(State(db): State<Db>, signed_in: SignedIn) -> Result<StatusCode> {
-    sqlx::query("DELETE FROM kernel.sessions WHERE id = $1")
-        .bind(signed_in.session_id)
-        .execute(db.pool())
+    sqlx::query("DELETE FROM system.sessions WHERE group_id = $1")
+        .bind(signed_in.group_id)
+        .execute(db.system())
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -219,6 +456,44 @@ async fn me(State(db): State<Db>, signed_in: SignedIn) -> Result<Json<Profile>> 
     Ok(Json(
         profile(&db, signed_in.user, signed_in.tenant_id).await?,
     ))
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+struct CultureChoice {
+    tenant_id: Uuid,
+    /// Nothing to follow the browser again.
+    culture: Option<Culture>,
+}
+
+/// Changes the language in which someone sees one of their tenants.
+async fn choose_culture(
+    State(db): State<Db>,
+    signed_in: SignedIn,
+    Json(input): Json<CultureChoice>,
+) -> Result<Json<TenantAccess>> {
+    signed_in.check_tenant(&db, input.tenant_id).await?;
+    let user = &signed_in.user;
+    check_access(&db, input.tenant_id, user.id).await?;
+    let context = Context::unrestricted(input.tenant_id, format!("user:{}", user.id));
+    let mut tx = db.begin(&context, Permission::Member).await?;
+    let open: Vec<Culture> = sqlx::query_scalar("SELECT cultures FROM kernel.settings FOR SHARE")
+        .fetch_one(tx.conn())
+        .await?;
+    if input
+        .culture
+        .is_some_and(|culture| !open.contains(&culture))
+    {
+        return Err(Error::invalid(Reason::ClosedCulture).on("culture"));
+    }
+    sqlx::query("UPDATE kernel.members SET culture = $2 WHERE user_id = $1 AND active")
+        .bind(user.id)
+        .bind(input.culture)
+        .execute(tx.conn())
+        .await?;
+    events::record(&mut tx, objects::USER_CULTURE_CHOSEN, user.id).await?;
+    tx.commit().await?;
+    Ok(Json(tenant_access(&db, input.tenant_id, &signed_in).await?))
 }
 
 #[derive(Deserialize)]
@@ -238,20 +513,20 @@ async fn change_password(
     let stored = find_by_email(&db, &user.email)
         .await?
         .and_then(|c| c.password_hash);
-    password::verify(db.pool(), &user.email, &input.current, stored).await?;
+    password::verify(db.system(), &user.email, &input.current, stored).await?;
     let hash = password::hash(&input.new).await?;
-    let mut tx = db.pool().begin().await?;
-    sqlx::query("UPDATE kernel.users SET password_hash = $2 WHERE id = $1")
+    let mut tx = db.system().begin().await?;
+    sqlx::query("UPDATE system.users SET password_hash = $2 WHERE id = $1")
         .bind(user.id)
         .bind(hash)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM kernel.sessions WHERE user_id = $1 AND id <> $2")
+    sqlx::query("DELETE FROM system.sessions WHERE user_id = $1 AND group_id <> $2")
         .bind(user.id)
-        .bind(signed_in.session_id)
+        .bind(signed_in.group_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM kernel.oidc_flows WHERE link_user_id = $1")
+    sqlx::query("DELETE FROM system.oidc_flows WHERE link_user_id = $1")
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
@@ -264,21 +539,29 @@ pub struct Invitation {
     id: Uuid,
     pub tenant_id: Uuid,
     pub email: String,
-    role_id: Uuid,
+    profile_id: Uuid,
 }
 
-fn invalid_invitation() -> Error {
-    Error::invalid("invitation : lien invalide, expiré ou déjà utilisé")
+impl Invitation {
+    /// Id of the account to create for someone who has none: always the same
+    /// one, so that accepting again after a failure finishes the job.
+    pub fn new_user_id(&self) -> Uuid {
+        self.id
+    }
+}
+
+pub fn invalid_invitation() -> Error {
+    Error::invalid(Reason::InvalidInvitation).on("invitation")
 }
 
 pub async fn find_invitation(db: &Db, token_hash: &str) -> Result<Invitation> {
-    let mut tx = db.pool().begin().await?;
+    let mut tx = db.system().begin().await?;
     sqlx::query("SELECT set_config('app.presented_secret', $1, true)")
         .bind(token_hash)
         .execute(&mut *tx)
         .await?;
     sqlx::query_as(
-        "SELECT id, tenant_id, email, role_id FROM kernel.invitations
+        "SELECT id, tenant_id, email, profile_id FROM system.invitations
          WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL
            AND expires_at > now()",
     )
@@ -306,54 +589,69 @@ pub struct NewIdentity {
     pub subject: String,
 }
 
-/// Uses the invitation, and creates the account if needed, as one operation.
+/// Uses the invitation, and creates the account if needed. If it stops half
+/// way, the invitation is still good and accepting it again finishes the job.
 pub async fn join(db: &Db, invitation: Invitation, joining: Joining) -> Result<User> {
     let user = joining.user;
     let context = Context::unrestricted(invitation.tenant_id, format!("user:{}", user.id));
-    let mut tx = db.begin(&context, Permission::Admin).await?;
+    let mut system = db.begin_system(&context, Permission::Admin).await?;
+    lock_invitations(&mut system).await?;
     if let Account::New { password_hash } = joining.account {
-        insert_user(tx.conn(), &user, password_hash).await?;
+        insert_user(system.conn(), &user, password_hash).await?;
     }
     if let Some(identity) = &joining.identity {
-        insert_identity(&mut tx, user.id, identity).await?;
+        insert_identity(&mut system, user.id, identity).await?;
     }
-    // Checked again here: the same link may be used twice at once.
-    let used = sqlx::query(
-        "UPDATE kernel.invitations SET accepted_at = now()
-         WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()",
+    // Read again here: the same link may be used twice at once, and its
+    // profile may have been deleted meanwhile, for another one.
+    let profile_id: Uuid = sqlx::query_scalar(
+        "UPDATE system.invitations SET accepted_at = now()
+         WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+         RETURNING profile_id",
     )
     .bind(invitation.id)
-    .execute(tx.conn())
+    .fetch_optional(system.conn())
     .await?
-    .rows_affected();
-    if used == 0 {
-        return Err(invalid_invitation());
+    .ok_or_else(invalid_invitation)?;
+    // An active member keeps their profile.
+    if has_access(&mut system, user.id).await? {
+        return Err(Error::conflict(Reason::AlreadyJoined));
     }
-    // Someone who had left comes back; an active member keeps their role.
-    let joined = sqlx::query(
-        "INSERT INTO kernel.memberships AS m (id, user_id, role_id) VALUES ($1, $2, $3)
-         ON CONFLICT (tenant_id, user_id)
-         DO UPDATE SET role_id = EXCLUDED.role_id, active = true WHERE NOT m.active",
-    )
-    .bind(Uuid::now_v7())
-    .bind(user.id)
-    .bind(invitation.role_id)
-    .execute(tx.conn())
-    .await?
-    .rows_affected();
-    if joined == 0 {
-        return Err(Error::Conflict(
-            "vous avez déjà accès à cette entreprise".to_owned(),
-        ));
-    }
-    events::record(&mut tx, "user.joined", user.id).await?;
+    let mut tx = db.begin(&context, Permission::Admin).await?;
+    insert_member(&mut tx, &user, profile_id).await?;
     tx.commit().await?;
+    grant(&mut system, user.id).await?;
+    system.commit().await?;
     Ok(user)
 }
 
-async fn insert_user(conn: &mut PgConnection, user: &User, hash: Option<String>) -> Result<()> {
+pub async fn insert_member(tx: &mut TenantTx, user: &User, profile_id: Uuid) -> Result<()> {
+    member_joins(tx, user, profile_id, objects::USER_JOINED).await
+}
+
+/// Adds a member, or takes back one who had left. The event tells how.
+pub async fn member_joins(
+    tx: &mut TenantTx,
+    user: &User,
+    profile_id: Uuid,
+    event: EventType,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO kernel.members (user_id, name, profile_id) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id)
+         DO UPDATE SET name = EXCLUDED.name, profile_id = EXCLUDED.profile_id, active = true",
+    )
+    .bind(user.id)
+    .bind(&user.name)
+    .bind(profile_id)
+    .execute(tx.conn())
+    .await?;
+    events::record(tx, event, user.id).await
+}
+
+pub async fn insert_user(conn: &mut PgConnection, user: &User, hash: Option<String>) -> Result<()> {
     let inserted = sqlx::query(
-        "INSERT INTO kernel.users (id, email, name, password_hash) VALUES ($1, $2, $3, $4)
+        "INSERT INTO system.users (id, email, name, password_hash) VALUES ($1, $2, $3, $4)
          ON CONFLICT (email) DO NOTHING",
     )
     .bind(user.id)
@@ -370,19 +668,16 @@ async fn insert_user(conn: &mut PgConnection, user: &User, hash: Option<String>)
 }
 
 pub fn account_exists() -> Error {
-    Error::Conflict(
-        "un compte existe déjà pour cet e-mail : acceptez l'invitation avec son mot de passe"
-            .to_owned(),
-    )
+    Error::conflict(Reason::AccountExists)
 }
 
 pub async fn insert_identity(
-    tx: &mut TenantTx,
+    tx: &mut SystemTx,
     user_id: Uuid,
     identity: &NewIdentity,
 ) -> Result<()> {
     let inserted = sqlx::query(
-        "INSERT INTO kernel.user_identities (id, user_id, provider_id, subject)
+        "INSERT INTO system.user_identities (id, user_id, provider_id, subject)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (provider_id, subject) DO NOTHING",
     )
@@ -394,17 +689,15 @@ pub async fn insert_identity(
     .await?
     .rows_affected();
     if inserted == 0 {
-        return Err(Error::Conflict(
-            "cette identité est déjà liée à un compte".to_owned(),
-        ));
+        return Err(Error::conflict(Reason::IdentityTaken));
     }
     Ok(())
 }
 
 #[derive(Deserialize, TS)]
 #[ts(export)]
-struct PresentedInvitation {
-    token: String,
+pub struct PresentedInvitation {
+    pub token: String,
 }
 
 /// What the person sees before accepting. The token proves that the
@@ -414,7 +707,8 @@ struct PresentedInvitation {
 struct InvitationPreview {
     tenant: SignInPage,
     email: String,
-    role_name: String,
+    profile_name: String,
+    profile_builtin: Option<BuiltinProfile>,
     /// The password asked is that of their account, or a new one.
     has_account: bool,
 }
@@ -425,15 +719,16 @@ async fn preview_invitation(
     Json(input): Json<PresentedInvitation>,
 ) -> Result<Json<InvitationPreview>> {
     let invitation = find_invitation(&db, &hash_secret(&input.token)).await?;
-    let slug: String = sqlx::query_scalar("SELECT slug FROM kernel.tenants WHERE id = $1")
+    let slug: String = sqlx::query_scalar("SELECT slug FROM system.tenants WHERE id = $1")
         .bind(invitation.tenant_id)
-        .fetch_one(db.pool())
+        .fetch_one(db.system())
         .await?;
-    let mut tx = external::begin(&db, invitation.tenant_id).await?;
-    let role_name = sqlx::query_scalar("SELECT name FROM kernel.roles WHERE id = $1")
-        .bind(invitation.role_id)
-        .fetch_one(tx.conn())
-        .await?;
+    let mut tx = begin_reading(&db, invitation.tenant_id).await?;
+    let (profile_name, profile_builtin) =
+        sqlx::query_as("SELECT name, builtin FROM kernel.profiles WHERE id = $1")
+            .bind(invitation.profile_id)
+            .fetch_one(tx.conn())
+            .await?;
     drop(tx);
     Ok(Json(InvitationPreview {
         tenant: external::find_sign_in_page(&db, &oidc, &slug).await?,
@@ -441,18 +736,42 @@ async fn preview_invitation(
             .await?
             .is_some_and(|found| found.password_hash.is_some()),
         email: invitation.email,
-        role_name,
+        profile_name,
+        profile_builtin,
     }))
 }
 
 #[derive(Deserialize, TS)]
 #[ts(export)]
-struct Acceptance {
-    token: String,
+pub struct Acceptance {
+    pub token: String,
     /// Existing password if the person already has an account, or a new one.
     password: String,
     /// Only used for a new account.
     name: Option<String>,
+}
+
+/// Who accepts an invitation sent to this address: whoever knows the password of
+/// the account that has it, or someone new.
+pub async fn identify(
+    db: &Db,
+    email: String,
+    new_id: Uuid,
+    input: Acceptance,
+) -> Result<(User, Account)> {
+    if let Some(found) = find_by_email(db, &email).await? {
+        password::verify(db.system(), &email, &input.password, found.password_hash).await?;
+        return Ok((found.user, Account::Existing));
+    }
+    let name = required("name", input.name.unwrap_or_default())?;
+    password::check_strength(&input.password)?;
+    let user = User {
+        id: new_id,
+        email,
+        name,
+    };
+    let password_hash = Some(password::hash(&input.password).await?);
+    Ok((user, Account::New { password_hash }))
 }
 
 async fn accept_invitation(
@@ -461,30 +780,11 @@ async fn accept_invitation(
 ) -> Result<Json<NewSession>> {
     let invitation = find_invitation(&db, &hash_secret(&input.token)).await?;
     let email = invitation.email.clone();
-    let joining = match find_by_email(&db, &email).await? {
-        Some(found) => {
-            password::verify(db.pool(), &email, &input.password, found.password_hash).await?;
-            Joining {
-                user: found.user,
-                account: Account::Existing,
-                identity: None,
-            }
-        }
-        None => {
-            let name = required("name", input.name.unwrap_or_default())?;
-            password::check_strength(&input.password)?;
-            Joining {
-                user: User {
-                    id: Uuid::now_v7(),
-                    email,
-                    name,
-                },
-                account: Account::New {
-                    password_hash: Some(password::hash(&input.password).await?),
-                },
-                identity: None,
-            }
-        }
+    let (user, account) = identify(&db, email, invitation.new_user_id(), input).await?;
+    let joining = Joining {
+        user,
+        account,
+        identity: None,
     };
     let user = join(&db, invitation, joining).await?;
     Ok(Json(open_session(&db, user, None).await?))

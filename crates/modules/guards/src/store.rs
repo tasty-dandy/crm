@@ -1,0 +1,619 @@
+use std::collections::HashMap;
+
+use crm_kernel::culture::{self, Labels};
+use crm_kernel::uses::{self, Setting, Usage};
+use crm_kernel::{Context, Error, Result, TenantTx, events};
+use serde::Serialize;
+use serde_json::Value;
+use sqlx::AssertSqlSafe;
+use sqlx::types::Json;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::check::{self, Refused};
+use crate::information::{self, Catalogue, Information, read};
+use crate::model::{Condition, Group, Guard, GuardDetail, GuardInput, GuardUpdate};
+use crate::query::{Asked, Query};
+use crate::{Filter, GUARD, Reason, Subject, objects};
+
+const COLUMNS: &str = "id, key, object, other, labels, definition";
+
+const SHOWN: &str = "NOT schemas.is_archived(object)";
+
+/// Not those of what is archived: nobody can use them.
+pub async fn all(tx: &mut TenantTx) -> Result<Vec<Guard>> {
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM guards.guards WHERE {SHOWN} ORDER BY id"
+    )))
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Guard> {
+    sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM guards.guards WHERE id = $1 AND {SHOWN}"
+    )))
+    .bind(id)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(Error::NotFound)
+}
+
+async fn find(tx: &mut TenantTx, key: &str) -> Result<Option<Guard>> {
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM guards.guards WHERE key = $1 AND {SHOWN}"
+    )))
+    .bind(key)
+    .fetch_optional(tx.conn())
+    .await?)
+}
+
+/// With what uses them, and what is wrong with them.
+pub async fn details(tx: &mut TenantTx, guards: Vec<Guard>) -> Result<Vec<GuardDetail>> {
+    let catalogue = Catalogue::load_with_values(tx).await?;
+    let mut details = Vec::with_capacity(guards.len());
+    for guard in guards {
+        let mut definition = guard.definition.0.clone();
+        let checked = check::check(
+            &catalogue,
+            &guard.object,
+            guard.other.as_deref(),
+            &mut definition,
+        );
+        details.push(GuardDetail {
+            used_by: uses::of(tx, setting(&guard.key)).await?,
+            problem: checked.err().map(|refused| refused.reason),
+            guard,
+        });
+    }
+    Ok(details)
+}
+
+/// Those that cannot be used as they are.
+pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
+    let catalogue = Catalogue::load_with_values(tx).await?;
+    let mut unsound = Vec::new();
+    for guard in all(tx).await? {
+        let mut definition = guard.definition.0.clone();
+        let other = guard.other.as_deref();
+        if check::check(&catalogue, &guard.object, other, &mut definition).is_err() {
+            unsound.push(Usage {
+                object: GUARD,
+                id: guard.id,
+                labels: guard.labels,
+            });
+        }
+    }
+    Ok(unsound)
+}
+
+fn setting(key: &str) -> Setting<'_> {
+    Setting {
+        kind: GUARD,
+        within: "",
+        key,
+    }
+}
+
+impl From<Refused> for Error {
+    fn from(Refused { path, reason }: Refused) -> Self {
+        Self::invalid(reason).on(path)
+    }
+}
+
+/// Checks conditions, saved or not.
+pub async fn checked(
+    tx: &mut TenantTx,
+    object: String,
+    other: Option<String>,
+    mut definition: Group,
+) -> Result<(Catalogue, Guard)> {
+    let catalogue = Catalogue::load_with_values(tx).await?;
+    check::check(&catalogue, &object, other.as_deref(), &mut definition)?;
+    let guard = Guard {
+        id: Uuid::now_v7(),
+        key: String::new(),
+        object,
+        other,
+        labels: Labels::default(),
+        definition: Json(definition),
+    };
+    Ok((catalogue, guard))
+}
+
+pub async fn create(tx: &mut TenantTx, input: GuardInput) -> Result<Guard> {
+    // What it relies on is not deleted meanwhile, nor its name given.
+    uses::lock(tx).await?;
+    let language = culture::reference(tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    let (_, guard) = checked(tx, input.object, input.other, input.definition).await?;
+    check_labels(tx, &guard.object, &labels, None).await?;
+    if let Some(key) = &input.key {
+        if !crm_schemas::is_key(key) {
+            return Err(Error::invalid(Reason::GuardKeyFormat).on("key"));
+        }
+        // One that is archived keeps its key.
+        let taken: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM guards.guards WHERE key = $1)")
+                .bind(key)
+                .fetch_one(tx.conn())
+                .await?;
+        if taken {
+            let key = key.clone();
+            return Err(Error::conflict(Reason::GuardKeyTaken { key }).on("key"));
+        }
+    }
+    let saved: Guard = sqlx::query_as(AssertSqlSafe(format!(
+        "INSERT INTO guards.guards (id, key, object, other, labels, definition)
+         VALUES ($1, COALESCE($2, guards.new_key($3)), $4, $5, $6, $7) RETURNING {COLUMNS}"
+    )))
+    .bind(guard.id)
+    .bind(&input.key)
+    .bind(labels.get(language))
+    .bind(&guard.object)
+    .bind(&guard.other)
+    .bind(Json(&labels))
+    .bind(&guard.definition)
+    .fetch_one(tx.conn())
+    .await?;
+    events::record(tx, objects::GUARD_CREATED, saved.id).await?;
+    Ok(saved)
+}
+
+/// Does nothing if it is already so.
+pub async fn update(tx: &mut TenantTx, id: Uuid, input: GuardUpdate) -> Result<Guard> {
+    uses::lock(tx).await?;
+    let language = culture::reference(tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    let before = get(tx, id).await?;
+    let (_, guard) = checked(tx, before.object, before.other, input.definition).await?;
+    check_labels(tx, &guard.object, &labels, Some(id)).await?;
+    let saved: Guard = sqlx::query_as(AssertSqlSafe(format!(
+        "UPDATE guards.guards SET labels = $2, definition = $3 WHERE id = $1 RETURNING {COLUMNS}"
+    )))
+    .bind(id)
+    .bind(Json(&labels))
+    .bind(&guard.definition)
+    .fetch_one(tx.conn())
+    .await?;
+    events::record(tx, objects::GUARD_UPDATED, id).await?;
+    Ok(saved)
+}
+
+pub async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<()> {
+    let guard = get(tx, id).await?;
+    uses::check_none(tx, setting(&guard.key)).await?;
+    sqlx::query("DELETE FROM guards.guards WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    events::record(tx, objects::GUARD_DELETED, id).await
+}
+
+/// Two guards on the same type of record never have the same name.
+async fn check_labels(
+    tx: &mut TenantTx,
+    object: &str,
+    labels: &Labels,
+    except: Option<Uuid>,
+) -> Result<()> {
+    let taken: Option<(String, String)> = sqlx::query_as(
+        "SELECT language, theirs.value
+         FROM guards.guards, jsonb_each_text(labels) theirs (language, value)
+         JOIN jsonb_each_text($1) ours (language, value) USING (language)
+         WHERE object = $2 AND id IS DISTINCT FROM $3
+             AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
+         LIMIT 1",
+    )
+    .bind(Json(labels))
+    .bind(object)
+    .bind(except)
+    .fetch_optional(tx.conn())
+    .await?;
+    match taken {
+        None => Ok(()),
+        Some((language, name)) => {
+            let error = Error::conflict(Reason::GuardExists { name });
+            Err(error.on(format!("labels.{language}")))
+        }
+    }
+}
+
+/// The guards that rely on a property.
+pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
+    if setting.kind != PROPERTY {
+        return Ok(Vec::new());
+    }
+    let catalogue = Catalogue::load(tx).await?;
+    let guards = all(tx).await?.into_iter();
+    let relying = guards.filter(|guard| {
+        let (object, conditions) = (&guard.object, &guard.definition.conditions);
+        let search = Search {
+            catalogue: &catalogue,
+            other: guard.other.as_deref(),
+            setting,
+        };
+        search.any(object, catalogue.all_of(object), conditions)
+    });
+    let usage = |guard: Guard| Usage {
+        object: GUARD,
+        id: guard.id,
+        labels: guard.labels,
+    };
+    Ok(relying.map(usage).collect())
+}
+
+/// Kind of a property among the settings that others use.
+const PROPERTY: &str = "schema.field";
+
+/// Looks for a setting in conditions.
+struct Search<'a> {
+    catalogue: &'a Catalogue,
+    /// Type of the other record.
+    other: Option<&'a str>,
+    setting: &'a Setting<'a>,
+}
+
+impl Search<'_> {
+    /// Whether one of the conditions, at any depth, relies on it. `there` is what
+    /// they can be about.
+    fn any(&self, object: &str, there: &[Information], conditions: &[Condition]) -> bool {
+        conditions.iter().any(|condition| match condition {
+            Condition::Field { field, other, .. } => {
+                let theirs = self.other.zip(other.as_deref());
+                self.is_property(there, field)
+                    || theirs.is_some_and(|(object, key)| {
+                        self.is_property(self.catalogue.all_of(object), key)
+                    })
+            }
+            Condition::Group { conditions, .. } => self.any(object, there, conditions),
+            Condition::Related {
+                relation,
+                conditions,
+                ..
+            } => (self.catalogue.link(object, relation))
+                .is_ok_and(|link| self.any(object, &link.information, conditions)),
+        })
+    }
+
+    fn is_property(&self, there: &[Information], key: &str) -> bool {
+        let found = information::find(there, key).ok();
+        let property = found.and_then(|information| information.property.as_ref());
+        property.is_some_and(|property| {
+            property.target == self.setting.within && property.key == self.setting.key
+        })
+    }
+}
+
+/// The guard with this key, for a type of record, and for a use that has this
+/// type of other record or none.
+async fn suited(
+    tx: &mut TenantTx,
+    key: &str,
+    object: &str,
+    has_other: impl FnOnce(&str) -> bool,
+) -> Result<Guard> {
+    let guard = find(tx, key).await?.filter(|guard| guard.object == object);
+    let guard = guard.ok_or_else(|| Error::invalid(Reason::UnknownGuard))?;
+    match &guard.other {
+        Some(other) if !has_other(other) => Err(Error::invalid(Reason::OtherRecordNeeded)),
+        _ => Ok(guard),
+    }
+}
+
+/// Checks that a setting can use this guard on this type of record. `other` is
+/// the type of the other record that it gives, if it gives one. The guard is not
+/// deleted until the end of the transaction.
+pub async fn check(tx: &mut TenantTx, key: &str, object: &str, other: Option<&str>) -> Result<()> {
+    uses::lock(tx).await?;
+    suited(tx, key, object, |needed| other == Some(needed)).await?;
+    Ok(())
+}
+
+/// The same for several guards at once, each with where it is in what is being
+/// saved.
+pub async fn check_all(tx: &mut TenantTx, object: &str, guards: &[(String, &str)]) -> Result<()> {
+    if guards.is_empty() {
+        return Ok(());
+    }
+    uses::lock(tx).await?;
+    let keys: Vec<_> = guards.iter().map(|(_, key)| (*key).to_owned()).collect();
+    let known = find_all(tx, &keys).await?;
+    for (path, key) in guards {
+        let guard = known.get(*key).filter(|guard| guard.object == object);
+        let reason = match guard {
+            None => Reason::UnknownGuard,
+            Some(guard) if guard.other.is_some() => Reason::OtherRecordNeeded,
+            Some(_) => continue,
+        };
+        return Err(Error::invalid(reason).on(path));
+    }
+    Ok(())
+}
+
+async fn find_all(tx: &mut TenantTx, keys: &[String]) -> Result<HashMap<String, Guard>> {
+    let guards: Vec<Guard> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM guards.guards WHERE key = ANY ($1) AND {SHOWN}"
+    )))
+    .bind(keys)
+    .fetch_all(tx.conn())
+    .await?;
+    let guards = guards.into_iter();
+    Ok(guards.map(|guard| (guard.key.clone(), guard)).collect())
+}
+
+/// Several guards for a single query of a module, that all share one parameter.
+/// None of them compares with another record.
+pub struct Conditions<'a> {
+    query: Query<'a>,
+    guards: HashMap<String, Guard>,
+}
+
+impl<'a> Conditions<'a> {
+    /// `parameter` is the number of the one to bind [`Conditions::input`] to.
+    pub async fn load(
+        tx: &mut TenantTx,
+        ctx: &'a Context,
+        catalogue: &'a Catalogue,
+        keys: &[String],
+        parameter: usize,
+    ) -> Result<Self> {
+        Ok(Self {
+            guards: find_all(tx, keys).await?,
+            query: Query::new(catalogue, ctx, None, parameter),
+        })
+    }
+
+    /// The condition of a guard for the rows called `row`, of this type of record.
+    /// The query still has to keep to those that the person sees.
+    pub fn sql(&self, key: &str, object: &str, row: &str) -> std::result::Result<String, Reason> {
+        let guard = self.guards.get(key).filter(|guard| guard.object == object);
+        self.query.row(guard.ok_or(Reason::UnknownGuard)?, row)
+    }
+
+    /// Once all the SQL is made.
+    pub fn input(&self) -> Json<Value> {
+        self.query.input(None, None)
+    }
+}
+
+/// Whether the person sees this record: one that they do not see does not exist
+/// for them. Not about their permission to see this type of record.
+async fn sees(tx: &mut TenantTx, catalogue: &Catalogue, object: &str, id: Uuid) -> Result<bool> {
+    let record = catalogue.record(object).map_err(Error::conflict)?;
+    let table = record.object.table;
+    let Some(seen) = catalogue.seen(table, "t") else {
+        return Ok(true);
+    };
+    let sql = format!("SELECT EXISTS (SELECT FROM {table} t WHERE t.id = $1 AND {seen})");
+    let found = sqlx::query_scalar(AssertSqlSafe(sql)).bind(id);
+    Ok(found.fetch_one(tx.conn()).await?)
+}
+
+/// The other record that a guard compares with, if the person sees it. It has no
+/// value otherwise.
+async fn other_seen(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    guard: &Guard,
+    other: Option<Uuid>,
+) -> Result<Option<Uuid>> {
+    match (&guard.other, other) {
+        (Some(object), Some(id)) if !sees(tx, catalogue, object, id).await? => Ok(None),
+        _ => Ok(other),
+    }
+}
+
+/// The condition of a guard for the rows called `row` in a query of a module,
+/// whose input is bound to the parameter number `parameter`. The query still has to
+/// keep to the records that the person sees: `TenantTx::owners_seen`.
+pub async fn filter(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    key: &str,
+    object: &str,
+    other: Option<Uuid>,
+    row: &str,
+    parameter: usize,
+) -> Result<Filter> {
+    let guard = suited(tx, key, object, |_| other.is_some()).await?;
+    let catalogue = Catalogue::load(tx).await?;
+    let other = other_seen(tx, &catalogue, &guard, other).await?;
+    let query = Query::new(&catalogue, ctx, guard.other.as_deref(), parameter);
+    Ok(Filter {
+        sql: query.row(&guard, row).map_err(Error::conflict)?,
+        input: query.input(other, None),
+    })
+}
+
+/// Whether a record meets a guard, for this person.
+pub async fn is_met(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    key: &str,
+    object: &str,
+    subject: Subject<'_>,
+    other: Option<Uuid>,
+) -> Result<bool> {
+    let guard = suited(tx, key, object, |_| other.is_some()).await?;
+    let catalogue = Catalogue::load(tx).await?;
+    let other = other_seen(tx, &catalogue, &guard, other).await?;
+    let query = Query::new(&catalogue, ctx, guard.other.as_deref(), 1);
+    let id = match subject {
+        Subject::Saved(id) => Some(id),
+        Subject::Draft(draft) => draft["id"].as_str().and_then(|id| id.parse().ok()),
+    };
+    if let Some(id) = id
+        && !sees(tx, &catalogue, object, id).await?
+    {
+        return Err(Error::NotFound);
+    }
+    let (sql, input) = match subject {
+        Subject::Saved(id) => {
+            let table = catalogue
+                .record(object)
+                .map_err(Error::conflict)?
+                .object
+                .table;
+            let met = query.row(&guard, "t").map_err(Error::conflict)?;
+            (
+                format!("SELECT {met} FROM {table} t WHERE t.id = '{id}'"),
+                query.input(other, None),
+            )
+        }
+        Subject::Draft(draft) => {
+            let met = query.draft(&guard, draft).map_err(Error::conflict)?;
+            (format!("SELECT {met}"), query.input(other, Some(draft)))
+        }
+    };
+    sqlx::query_scalar(AssertSqlSafe(sql))
+        .bind(input)
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or(Error::NotFound)
+}
+
+/// How many records meet some conditions, among those not archived.
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "GuardCount")]
+pub struct Count {
+    met: i64,
+    total: i64,
+}
+
+pub async fn count(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    catalogue: &Catalogue,
+    guard: &Guard,
+    other: Option<Uuid>,
+) -> Result<Count> {
+    let record = catalogue.record(&guard.object).map_err(Error::invalid)?;
+    ctx.require(read(record))?;
+    let other = other_seen(tx, catalogue, guard, other).await?;
+    let query = Query::new(catalogue, ctx, guard.other.as_deref(), 1);
+    let met = query.row(guard, "t").map_err(Error::invalid)?;
+    let table = record.object.table;
+    let seen = catalogue.seen(table, "t").unwrap_or("true".to_owned());
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT count(*) FILTER (WHERE {met}) AS met, count(*) AS total
+         FROM {table} t WHERE t.archived_at IS NULL AND {seen}"
+    )))
+    .bind(query.input(other, None))
+    .fetch_one(tx.conn())
+    .await?)
+}
+
+/// Why a record meets a guard or not.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "GuardOutcome")]
+pub struct Outcome {
+    met: bool,
+    /// For related records: those that the person may see.
+    #[ts(type = "number | null")]
+    found: Option<i64>,
+    /// Those that meet the conditions, among them.
+    #[ts(type = "number | null")]
+    matching: Option<i64>,
+    /// One for each condition of a group.
+    conditions: Vec<Outcome>,
+}
+
+pub async fn try_on(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    catalogue: &Catalogue,
+    guard: &Guard,
+    record_id: Uuid,
+    other: Option<Uuid>,
+) -> Result<Outcome> {
+    let record = catalogue.record(&guard.object).map_err(Error::invalid)?;
+    ctx.require(read(record))?;
+    let other = other_seen(tx, catalogue, guard, other).await?;
+    let query = Query::new(catalogue, ctx, guard.other.as_deref(), 1);
+    let asked = query.explained(guard, "t").map_err(Error::invalid)?;
+    let answers = asked.iter().map(|(asked, sql)| match asked {
+        Asked::Met => format!("({sql})::int::bigint"),
+        Asked::Found | Asked::Matching => format!("({sql})::bigint"),
+    });
+    let answers = answers.collect::<Vec<_>>().join(", ");
+    let table = record.object.table;
+    let seen = catalogue.seen(table, "t").unwrap_or("true".to_owned());
+    let answers: Vec<i64> = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT ARRAY[{answers}] FROM {table} t WHERE t.id = $2 AND {seen}"
+    )))
+    .bind(query.input(other, None))
+    .bind(record_id)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(Error::NotFound)?;
+    let mut answers = answers.into_iter();
+    let met = answers.next() == Some(1);
+    Ok(Outcome {
+        met,
+        found: None,
+        matching: None,
+        conditions: outcomes(&guard.definition.conditions, &mut answers),
+    })
+}
+
+/// In the order of [`Query::explained`].
+fn outcomes(conditions: &[Condition], answers: &mut impl Iterator<Item = i64>) -> Vec<Outcome> {
+    let conditions = conditions.iter();
+    conditions
+        .map(|condition| {
+            let met = answers.next() == Some(1);
+            let (found, matching) = match condition {
+                Condition::Related { .. } => (answers.next(), answers.next()),
+                _ => (None, None),
+            };
+            Outcome {
+                met,
+                found,
+                matching,
+                conditions: match condition {
+                    Condition::Group { conditions, .. } => outcomes(conditions, answers),
+                    _ => Vec::new(),
+                },
+            }
+        })
+        .collect()
+}
+
+/// A record to try a guard on.
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "GuardRecord")]
+pub struct Record {
+    id: Uuid,
+    name: String,
+}
+
+/// The first records whose name contains this, among those not archived.
+pub async fn records(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    object: &str,
+    search: &str,
+    id: Option<Uuid>,
+) -> Result<Vec<Record>> {
+    let catalogue = Catalogue::load(tx).await?;
+    let record = catalogue.record(object);
+    let record = record.map_err(|reason| Error::invalid(reason).on("object"))?;
+    ctx.require(read(record))?;
+    let name = format!("concat_ws(' ', {})", record.object.title.join(", "));
+    let table = record.object.table;
+    let seen = catalogue.seen(table, "t").unwrap_or("true".to_owned());
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT id, {name} AS name FROM {table} t
+         WHERE {seen} AND CASE
+               WHEN $2::uuid IS NOT NULL THEN t.id = $2
+               ELSE archived_at IS NULL
+                    AND strpos(schemas.plain_label({name}), schemas.plain_label($1)) > 0
+             END
+         ORDER BY lower({name}), id LIMIT 10"
+    )))
+    .bind(search)
+    .bind(id)
+    .fetch_all(tx.conn())
+    .await?)
+}

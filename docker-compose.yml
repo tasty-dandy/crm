@@ -1,9 +1,12 @@
-# Installation sur un serveur : images publiées seulement. Les valeurs viennent
-# de deploy/komodo/. Pour développer, voir compose.dev.yaml.
+# Installation sur un serveur : images publiées seulement, sauf pour dev, qui
+# ajoute docker-compose.build.yml. Les valeurs viennent de deploy/komodo/. Pour développer, voir compose.dev.yaml.
 services:
   postgres:
     image: postgres:16
     restart: unless-stopped
+    # Une base par entreprise : leurs statistiques sont en mémoire partagée, et
+    # PostgreSQL s'arrête quand les 64 Mo par défaut sont pleins.
+    shm_size: 1gb
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à poser dans le .env}
       CRM_DATABASE_PASSWORD: ${CRM_DATABASE_PASSWORD:?à poser dans le .env}
@@ -11,7 +14,7 @@ services:
       - source: create_database
         target: /docker-entrypoint-initdb.d/create-database.sh
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - databases_v2:/var/lib/postgresql/data
     healthcheck:
       # Par le réseau : pendant sa préparation, la base ne répond que localement.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crm -d crm"]
@@ -30,18 +33,27 @@ services:
       DATABASE_URL: postgres://crm:${CRM_DATABASE_PASSWORD:?à poser dans le .env}@postgres:5432/crm
       CRM_PUBLIC_URL: ${PUBLIC_URL:?à poser dans le .env}
       CRM_SECRET_KEY: ${SECRET_KEY:?à poser dans le .env}
+      # Dev et uat sont toujours derrière Cloudflare, qui y écrit l'adresse du visiteur.
+      CRM_CLIENT_ADDRESS_HEADER: CF-Connecting-IP
+    volumes:
+      - backups_v2:/var/lib/crm/backups
     ports:
       - "${APP_PORT:?à poser dans le .env}:3000"
 
 configs:
   # Joué une seule fois, à la création de la base. Le CRM a son propre compte :
   # un superutilisateur passerait outre la séparation entre les entreprises.
+  # CREATEDB : il crée une base pour chacune.
   create_database:
     content: |
       psql -v ON_ERROR_STOP=1 -v password="$$CRM_DATABASE_PASSWORD" -U postgres <<'SQL'
-      CREATE ROLE crm LOGIN PASSWORD :'password';
+      CREATE ROLE crm LOGIN PASSWORD :'password' CREATEDB;
       CREATE DATABASE crm OWNER crm;
       SQL
 
 volumes:
-  postgres_data:
+  # `databases` et `backups`, d'avant le 2026-12-29, ne servent plus : le CRM est
+  # reparti d'une base vide.
+  databases_v2:
+  # Les 5 dernières sauvegardes de chaque entreprise.
+  backups_v2:

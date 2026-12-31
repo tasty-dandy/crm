@@ -1,0 +1,73 @@
+import type { Texts } from "../index.ts";
+import { plural } from "../words.ts";
+
+const records: Texts["records"] = {
+  record: "La scheda",
+  information: "Informazioni",
+  propertiesOf: (tenant) => `Proprietà di ${tenant}`,
+  fieldsOf: (tenant) => `Campi di ${tenant}`,
+  noProperties: "Ancora nessuna.",
+  seeProperties: "Vedi le proprietà",
+  saveRecord: "Salva la scheda",
+
+  /** The person in charge. */
+  noOwner: "Senza responsabile",
+  accessClosed: (name) => `${name} (accesso chiuso)`,
+  allOwners: "Tutti i responsabili",
+  youByDefault: "Lei, per impostazione predefinita.",
+
+  sort: "Ordina",
+  clearFilters: "Cancella i filtri",
+  pages: "Pagine",
+  page: (page, pages) => `Pagina ${page} di ${pages}`,
+  previous: "Precedente",
+  next: "Successiva",
+  refineSearch: "Precisi la ricerca per vedere gli altri.",
+
+  asItWas: "La scheda com'era",
+  backToToday: "Torna a oggi",
+  outOfList: "Questa scheda non appare più nell'elenco.",
+  archiveLocked: "Archiviazione riservata.",
+  toArchive: "Per archiviare o ripristinare",
+
+  history: "Cronologia",
+  seeAtThatTime: "Vedi la scheda in quel momento",
+  seeOlder: "Vedi le modifiche precedenti",
+  created: "ha creato la scheda",
+  archived: "ha archiviato la scheda",
+  restored: "ha ripristinato la scheda",
+  updated: "ha modificato la scheda",
+  otherChange: "ha fatto una modifica",
+  byUpdate: "Un aggiornamento del CRM",
+  bySupport: "L'assistenza del CRM",
+  bySystem: "Il sistema",
+  following: (person) => `In seguito a un'azione di ${person}`,
+  empty: "vuoto",
+  fieldChanged: "modificato",
+  contentChanged: "contenuto modificato",
+  deletedProperty: "Una proprietà poi eliminata",
+
+  changedMeanwhile: "Questa scheda è cambiata mentre scriveva",
+  changedBy: (people, several) =>
+    `${people} ${several ? "hanno" : "ha"} modificato questa scheda mentre scriveva`,
+  changedByYouToo: "(modificato anche da Lei: ciò che ha scritto sarà mantenuto)",
+  nothingSaved: "Ciò che ha scritto è conservato, ma non è ancora stato salvato nulla.",
+  mergeOne: "Accetta la modifica e mantieni ciò che ho scritto",
+  mergeSeveral: "Accetta le modifiche e mantieni ciò che ho scritto",
+  mergeFirst: "Accetti prima le modifiche indicate in cima alla pagina.",
+
+  items: (count) => plural(count, "elemento", "elementi"),
+  staysInHistory: "Resterà visibile nella cronologia.",
+
+  toChange: "Da cambiare",
+  stillToChange: "da cambiare",
+  notOffered: "Questo valore non è più proposto.",
+  noLongerOffered: (names, count) =>
+    count === 1 ? `${names} non è più proposto.` : `${names} non sono più proposti.`,
+  quoted: (name) => `«${name}»`,
+  chooseAnother: "Scegli un altro valore",
+  chooseAnotherFor: (name) => `Scegli un altro valore: ${name}`,
+  mayStillSave: (fields, count) =>
+    `Può salvare. ${count === 1 ? "Resta" : "Restano"} da cambiare: ${fields}.`,
+};
+export default records;

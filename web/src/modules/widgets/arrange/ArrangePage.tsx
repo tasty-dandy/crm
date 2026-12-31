@@ -1,0 +1,641 @@
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
+import { ApiError } from "../../../api/error.ts";
+import type { GuardRecord } from "../../../api/types/GuardRecord.ts";
+import type { OwnPage } from "../../../api/types/OwnPage.ts";
+import type { OwnPageUpdate } from "../../../api/types/OwnPageUpdate.ts";
+import type { ScreenLayoutInput } from "../../../api/types/ScreenLayoutInput.ts";
+import type { Section } from "../../../api/types/Section.ts";
+import { languagesOf } from "../../../core/languages.ts";
+import { Modules, useSupplied } from "../../../core/module.ts";
+import { SettingsLockNote } from "../../../core/SettingsLock.tsx";
+import { useTenant } from "../../../core/tenant.ts";
+import { t } from "../../../i18n/index.ts";
+import { messageOf } from "../../../i18n/messages.ts";
+import { named } from "../../../i18n/names.ts";
+import { enumeration } from "../../../i18n/words.ts";
+import {
+  Button,
+  Dialog,
+  ErrorNote,
+  LinkButton,
+  LoadFailure,
+  Loading,
+  LockNote,
+  usePageTitle,
+  useUnsavedChanges,
+} from "../../../ui/controls.tsx";
+import type { Returned } from "../../guards/roundTrip.ts";
+import { Layout } from "../../schemas/objects/Layout.tsx";
+import { pathToModule } from "../../schemas/objects/place.ts";
+import { arrangePath, pageAt } from "../address.ts";
+import { ExampleChoice, useExample } from "../Examples.tsx";
+import { type Made, newWidgetPath, widgetPath } from "../roundTrip.ts";
+import { forget, keep, kept, RESUMED } from "../stash.ts";
+import { FormGrid, PathGrid, withPlaced } from "./AddGrids.tsx";
+import { Canvas, nameOf } from "./Canvas.tsx";
+import {
+  type Draft,
+  draftOf,
+  inputOf,
+  isChanged,
+  withGuard,
+} from "./draft.ts";
+import { type Editor, EditorContext, type Panel, textsOf } from "./editor.ts";
+import { namesInside, ScreenGrid, SectionGrid, SuppliedGrid, TabGrid } from "./grids.tsx";
+import {
+  type Arrangement,
+  layoutPath,
+  useArrangement,
+  useWidgetChange,
+} from "./queries.ts";
+import {
+  addTab,
+  elementAt,
+  find,
+  freeKey,
+  insert,
+  move,
+  nudge,
+  remove,
+  suppliedIn,
+} from "./sections.ts";
+import { isPageChanged, type PageDraft, pageDraftOf } from "./pageDraft.ts";
+import { PageGrid } from "./PageGrid.tsx";
+import { PlacedGrid } from "./PlacedGrid.tsx";
+import "../settings.css";
+import "./arrange.css";
+
+/** Arranges a screen, whatever it shows. The record of the address is only an example. */
+export function ArrangePage() {
+  const { screen = "", record = null } = useParams();
+  const { tenant, path, can } = useTenant();
+  usePageTitle(t.arrange.customize);
+  const reading = useArrangement(screen);
+  // Someone else's version replaces what was there.
+  const [round, setRound] = useState<{ count: number; done: string | null }>({
+    count: 0,
+    done: null,
+  });
+  if (!can("schemas.write")) {
+    return (
+      <LockNote title={t.common.readOnly}>
+        {t.common.askAccess(t.arrange.toArrange, tenant.name)}
+      </LockNote>
+    );
+  }
+  if (tenant.settings_locked) return <SettingsLockNote />;
+  if (reading.unknown) {
+    return (
+      <div className="card centered">
+        <h1>{t.arrange.unknown}</h1>
+      </div>
+    );
+  }
+  // One that the tenant made is composed in its module.
+  if (reading.data?.screen.module) {
+    return <Navigate to={path(arrangePath(screen, null))} replace />;
+  }
+  if (!reading.data || !reading.fresh) {
+    if (!reading.error) return <Loading />;
+    return <LoadFailure error={reading.error} retry={() => void reading.refetch()} />;
+  }
+  return (
+    <Arranging
+      key={round.count}
+      data={reading.data}
+      record={record}
+      justDone={round.done}
+      again={async (done) => {
+        await reading.refetch();
+        setRound(({ count }) => ({ count: count + 1, done: done ?? null }));
+      }}
+    />
+  );
+}
+
+/** What asks something before it goes on. */
+type Question =
+  | { type: "reset" }
+  | { type: "conflict"; by: string | null }
+  | { type: "remove"; key: string };
+
+/** What is kept while someone is on another page. */
+interface Kept {
+  draft: Draft;
+  panel: Panel;
+  /** Record that the screen was seen with. */
+  example: string | null;
+  tabs: Record<string, string>;
+  page: PageDraft | null;
+  /** Element that gets the guard, or section that gets the widget. */
+  target: string | null;
+}
+
+export interface Own {
+  page: OwnPage;
+  /** Name of its module. */
+  module: string;
+  /** What else can be opened in this module. */
+  side: ReactNode;
+}
+
+interface Failure {
+  key: string | null;
+  field: string;
+  text: string;
+}
+
+export function Arranging({
+  data,
+  record,
+  justDone,
+  again,
+  own,
+}: {
+  data: Arrangement;
+  record: string | null;
+  /** Starts again from what is saved now. */
+  again: (done?: string) => Promise<void>;
+  justDone: string | null;
+  /** When it is a page that the tenant made. */
+  own?: Own;
+}) {
+  const { tenant, path, can } = useTenant();
+  const modules = useContext(Modules);
+  const { screen } = data;
+  const [params] = useSearchParams();
+  const returned = useLocation().state as (Returned & Made) | null;
+  const languages = languagesOf(tenant);
+  const [language] = languages;
+  const [first] = useState(() => draftOf(data.layout, screen));
+  /** Back from the page of a guard, or from « Modules ». */
+  const [resumed] = useState(() =>
+    params.has(RESUMED) ? kept<Kept>(tenant.id, screen.key) : null,
+  );
+  /** The widget that was made there. */
+  const [added] = useState(() =>
+    resumed?.target && returned?.widget
+      ? withPlaced(data, resumed.draft, resumed.target, returned.widget)
+      : null,
+  );
+  const [draft, setDraft] = useState<Draft>(() => {
+    if (!resumed) return first;
+    if (added) return added.draft;
+    return resumed.target && returned?.guard
+      ? withGuard(resumed.draft, resumed.target, returned.guard)
+      : resumed.draft;
+  });
+  const texts = textsOf(data);
+  const [page, setPage] = useState<PageDraft | null>(
+    () => resumed?.page ?? (own ? pageDraftOf(own.page) : null),
+  );
+  const [panel, setPanel] = useState<Panel>(() =>
+    added
+      ? { type: "element", key: added.key }
+      : (resumed?.panel ?? { type: "element", key: null }),
+  );
+  const [tabs, setTabs] = useState<Record<string, string>>(() => resumed?.tabs ?? {});
+  const [example, setExample] = useState(() => resumed?.example ?? record);
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [announced, setAnnounced] = useState("");
+  const [done, setDone] = useState(() => {
+    if (!added) return justDone;
+    const { element, within } = find(added.draft.sections, added.key)!;
+    const section = nameOf(find(added.draft.sections, within)!.element, { data });
+    return t.building.added(nameOf(element, { data }), section);
+  });
+  const handle = useRef<string | null>(null);
+
+  // Another draft starts from here: this one is only taken back once.
+  useEffect(() => {
+    if (!resumed) return;
+    history.replaceState({ ...history.state, usr: null }, "", location.pathname);
+    forget(tenant.id, screen.key);
+  }, [resumed, tenant.id, screen.key]);
+
+  const { record: shownRecord, first: examples } = useExample(screen.object, example);
+  const recordId = screen.object === null ? null : (shownRecord?.id ?? example);
+
+  const look = modules.map(({ objects }) => objects?.[screen.object ?? ""]).find(Boolean);
+  const back = path(
+    own
+      ? pathToModule(own.page.module)
+      : (record !== null && look?.path?.(record)) || look?.list || "",
+  );
+  const changed =
+    isChanged(draft, first) || (own !== undefined && page !== null && isPageChanged(page, own.page));
+  const unsaved = useUnsavedChanges(changed, {
+    loses: texts.leavingLoses,
+    stay: t.arrange.keepArranging,
+    leave: t.arrange.leave,
+  });
+
+  const selected = panel.type === "element" ? panel.key : panel.type === "path" ? panel.key : null;
+  /** Opens the tabs around, so that it is in sight. */
+  const reveal = (sections: Section[], key: string) => {
+    const found = find(sections, key);
+    const keys = [...(found?.around ?? []), key];
+    const open = keys.flatMap((one) => {
+      const around = find(sections, one);
+      return around?.element.type === "tab" && around.within ? [[around.within, one]] : [];
+    });
+    if (open.length > 0) setTabs((before) => ({ ...before, ...Object.fromEntries(open) }));
+  };
+  const show = (sections: Section[], key: string | null) => {
+    setPanel({ type: "element", key });
+    if (key !== null) reveal(sections, key);
+  };
+  const select = (key: string | null) => {
+    show(draft.sections, key);
+  };
+  const change = (next: Draft) => {
+    setDraft(next);
+    touched();
+  };
+  const touched = () => {
+    setFailure(null);
+    setDone(null);
+    if (save.error) save.reset();
+  };
+  const changePage = (next: PageDraft) => {
+    setPage(next);
+    touched();
+  };
+  const arranged = (sections: Section[]) => change({ ...draft, sections });
+
+  const announce = (sections: Section[], key: string) => {
+    const found = find(sections, key);
+    if (!found) return;
+    const name = nameOf(found.element, { data });
+    const around = found.within === null ? null : find(sections, found.within);
+    setAnnounced(
+      around
+        ? t.arrange.moved(name, found.index + 1, found.count, nameOf(around.element, { data }))
+        : texts.movedOnScreen(name, found.index + 1, found.count),
+    );
+  };
+  const relocate = (sections: Section[] | null, key: string) => {
+    if (!sections) return setAnnounced(t.arrange.noFurther);
+    arranged(sections);
+    reveal(sections, key);
+    announce(sections, key);
+  };
+
+  // It may have gone to another section: the handle that had the focus is another one.
+  useEffect(() => {
+    const key = handle.current;
+    if (!key) return;
+    handle.current = null;
+    const found = document.querySelector<HTMLElement>(`[data-handle="${CSS.escape(key)}"]`);
+    if (document.activeElement !== found) found?.focus();
+  });
+
+  // The button that was pressed is gone with the former settings.
+  const about = JSON.stringify([panel.type, "key" in panel ? panel.key : panel.container]);
+  const known = useRef(about);
+  useEffect(() => {
+    if (known.current === about) return;
+    known.current = about;
+    if (document.activeElement === document.body) {
+      document.querySelector<HTMLElement>(".pg-title")?.focus({ preventScroll: true });
+    }
+  }, [about]);
+
+  function takeAway(key: string) {
+    const { sections } = draft;
+    const found = find(sections, key)!;
+    const next = remove(sections, key);
+    const supplied = suppliedIn(sections).filter((one) => !suppliedIn(next).includes(one));
+    change({ ...draft, sections: next, removed: [...draft.removed, ...supplied] });
+    setQuestion(null);
+    show(next, found.within);
+  }
+
+  const save = useWidgetChange(
+    (api, layout: ScreenLayoutInput) => {
+      if (!own || !page) return api("PUT", layoutPath(screen.key), layout);
+      const { module, key, version } = own.page;
+      const input: OwnPageUpdate = { ...page, version, layout };
+      return api("PUT", `/widgets/pages/${module}/${key}`, input);
+    },
+    {
+      onSaved: () => {
+        forget(tenant.id, screen.key);
+        if (!own) unsaved.release();
+      },
+      // A page has no record to go back to.
+      onDone: () => (own ? void again(t.objects.saved) : unsaved.leave(back)),
+    },
+  );
+  const reset = useWidgetChange<string>(
+    (api, version) => {
+      const query = new URLSearchParams({ version }).toString();
+      return api("DELETE", `${layoutPath(screen.key)}?${query}`);
+    },
+    { onDone: () => void again(t.arrange.resetDone) },
+  );
+  /** Someone else saved meanwhile. */
+  const conflict = (error: unknown) => {
+    const reason = error instanceof ApiError ? error.reason : null;
+    if (reason?.reason !== "layout_changed") return false;
+    setQuestion({ type: "conflict", by: reason.by });
+    return true;
+  };
+
+  function send() {
+    setDone(null);
+    const input = inputOf(draft, data.widgets);
+    save.mutate(input, {
+      onError: (error) => {
+        if (!(error instanceof ApiError) || conflict(error)) return;
+        const field = (error.field ?? "").replace(/^layout\./, "");
+        const place = elementAt(input.sections, field) ?? { key: null, field };
+        setFailure({ ...place, text: messageOf(error) });
+        if (place.key !== null || own) show(draft.sections, place.key);
+      },
+    });
+  }
+
+  const addSection = (container: string | null) => {
+    const key = freeKey(draft.sections, "section");
+    const section: Section = { key, width: "full", arrangement: "top", content: [] };
+    const sections = insert(draft.sections, container, { type: "section", section });
+    arranged(sections);
+    show(sections, key);
+  };
+  const newTab = (section: string) => {
+    const key = freeKey(draft.sections, "tab");
+    const labels = { [language]: t.arrange.newTab };
+    const sections = addTab(draft.sections, section, { key, labels, sections: [] });
+    arranged(sections);
+    show(sections, key);
+  };
+
+  const nameIn = (key: string) => nameOf(find(draft.sections, key)!.element, { data });
+  const backHere = `${arrangePath(screen.key, record)}?${RESUMED}=1`;
+  /** Goes to another page, which leads back to all that is here. */
+  const leaveFor = (to: string, target: string | null) => {
+    keep(tenant.id, screen.key, { draft, panel, example, tabs, page, target } satisfies Kept);
+    // For whoever comes back with the button of the browser.
+    history.replaceState(history.state, "", `${location.pathname}?${RESUMED}=1`);
+    unsaved.release();
+    unsaved.leave(path(to));
+  };
+  const editor: Editor = {
+    data,
+    draft,
+    shown: { screen: screen.key, record: recordId },
+    languages,
+    language,
+    example: shownRecord?.name ?? null,
+    panel,
+    setPanel,
+    select,
+    setDraft: change,
+    move: (key, container, index) => {
+      relocate(move(draft.sections, key, container, index), key);
+    },
+    nudge: (key, by) => {
+      if (document.activeElement?.closest("[data-handle]")) handle.current = key;
+      relocate(nudge(draft.sections, key, by), key);
+    },
+    addSection,
+    addTab: newTab,
+    remove: (key) => {
+      const element = find(draft.sections, key)!.element;
+      const holds = element.type === "section" || element.type === "tab";
+      if (holds && namesInside({ data, draft }, key).length > 0) {
+        setQuestion({ type: "remove", key });
+      } else takeAway(key);
+    },
+    toGuard: leaveFor,
+    toNewWidget: (container, from) =>
+      leaveFor(newWidgetPath({ screen: screen.key, back: backHere, from }), container),
+    toWidget: (id) => {
+      const from = named(screen.names);
+      leaveFor(widgetPath(id, { screen: screen.key, back: backHere, from }), null);
+    },
+    back: backHere,
+    page: own && page ? { page: own.page, draft: page, setDraft: changePage } : null,
+    errors: failure && failure.key === selected && (selected !== null || own)
+      ? { [failure.field]: failure.text }
+      : {},
+  };
+
+  // Those of a page are told in its grid.
+  const general = failure && (failure.key !== selected || (failure.key === null && !own));
+  return (
+    <EditorContext value={editor}>
+      <Layout
+        {...(own && { side: own.side })}
+        path={about}
+        grid={() => <Panels own={own} leaving={unsaved} />}
+      >
+        <div className="arrange">
+          <div className="arrange-bar">
+            <p>
+              {own && page ? (
+                <strong>{t.pages.titled(named(page.labels) || named(own.page.labels))}</strong>
+              ) : (
+                <>
+                  <strong>{t.arrange.arranging(named(screen.names))}</strong>{" "}
+                  {t.arrange.forEveryone}
+                </>
+              )}
+            </p>
+            <div className="row">
+              <LinkButton to={back}>{t.common.cancel}</LinkButton>
+              <Button primary writes busy={save.isPending} onClick={send}>
+                {t.common.save}
+              </Button>
+            </div>
+          </div>
+          <div className="arrange-screen stack">
+            {(general || (save.error && !failure && question === null)) && (
+              <p role="alert" className="banner alert">
+                {failure?.text ?? messageOf(save.error)}
+              </p>
+            )}
+            <output className="arrange-done">
+              {done && <span className="banner good">{done}</span>}
+            </output>
+            <output className="visually-hidden" aria-live="assertive">
+              {announced}
+            </output>
+            <div className="row apart">
+              {screen.object !== null && (
+                <ExampleChoice
+                  label={t.arrange.seenWith}
+                  object={screen.object}
+                  record={shownRecord}
+                  first={examples}
+                  onChange={setExample}
+                />
+              )}
+              {!own && (
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => setQuestion({ type: "reset" })}
+                >
+                  {t.arrange.reset}
+                </button>
+              )}
+              {own && can(own.page.read) && (
+                <Link to={path(pageAt(own.page.module, own.page.key))}>{t.pages.see}</Link>
+              )}
+            </div>
+            {screen.object !== null && (
+              <div className="arrange-top">
+                <strong>{shownRecord?.name ?? named(screen.names)}</strong>
+                <span>{shownRecord || !examples ? t.arrange.fixed : t.arrange.noRecord}</span>
+              </div>
+            )}
+            <WithSupplied object={screen.object ?? ""} record={shownRecord}>
+              {(supplied) => (
+                <Canvas
+                  {...editor}
+                  supplied={supplied}
+                  selected={selected}
+                  tabs={tabs}
+                  openTab={(section, tab) => setTabs({ ...tabs, [section]: tab })}
+                />
+              )}
+            </WithSupplied>
+          </div>
+        </div>
+      </Layout>
+      {question?.type === "reset" && (
+        <Dialog title={t.arrange.resetTitle} onClose={() => setQuestion(null)}>
+          <p>{t.arrange.resetHelp}</p>
+          <ErrorNote error={reset.error} />
+          <div className="row">
+            <Button
+              primary
+              writes
+              busy={reset.isPending}
+              onClick={() => {
+                const { version } = data.layout;
+                if (version !== null) return reset.mutate(version, { onError: conflict });
+                // Nobody arranged it: only what is not saved goes.
+                change(first);
+                show(first.sections, null);
+                setQuestion(null);
+              }}
+            >
+              {t.arrange.reset}
+            </Button>
+            <Button onClick={() => setQuestion(null)}>{t.common.cancel}</Button>
+          </div>
+        </Dialog>
+      )}
+      {question?.type === "conflict" && (
+        <Dialog title={texts.changedBy(question.by)} onClose={() => setQuestion(null)}>
+          <p>{t.arrange.changedHelp}</p>
+          <div className="row">
+            <Button primary onClick={() => void again()}>
+              {t.arrange.seeTheirs}
+            </Button>
+            <Button onClick={() => setQuestion(null)}>{t.arrange.stay}</Button>
+          </div>
+        </Dialog>
+      )}
+      {question?.type === "remove" && (
+        <Removal
+          name={nameIn(question.key)}
+          names={namesInside({ data, draft }, question.key)}
+          help={texts.removingHelp}
+          tab={find(draft.sections, question.key)?.element.type === "tab"}
+          onConfirm={() => takeAway(question.key)}
+          onClose={() => setQuestion(null)}
+        />
+      )}
+      {unsaved.dialog}
+    </EditorContext>
+  );
+}
+
+/** The settings of what is selected, or a step of what is added. */
+function Panels({
+  own,
+  leaving,
+}: {
+  own: Own | undefined;
+  leaving: ReturnType<typeof useUnsavedChanges>;
+}) {
+  const editor = useContext(EditorContext)!;
+  const { panel, draft } = editor;
+  if (panel.type === "form") return <FormGrid panel={panel} />;
+  if (panel.type === "path") return <PathGrid key={panel.key} panel={panel} />;
+  const found = find(draft.sections, panel.key);
+  const { page } = editor;
+  if (!found && own && page) {
+    return (
+      <PageGrid
+        page={own.page}
+        draft={page.draft}
+        module={own.module}
+        onChange={page.setDraft}
+        errors={editor.errors}
+        leaving={leaving}
+      />
+    );
+  }
+  if (!found) return <ScreenGrid />;
+  const { element } = found;
+  switch (element.type) {
+    case "section":
+      return <SectionGrid section={element.section} found={found} />;
+    case "tab":
+      return <TabGrid tab={element.tab} />;
+    case "widget":
+      return <PlacedGrid placed={element.placed} found={found} />;
+    case "supplied":
+      return <SuppliedGrid supplied={element.supplied} found={found} />;
+  }
+}
+
+/** What the modules supply, for the record of the example. It can only be seen. */
+function WithSupplied({
+  object,
+  record,
+  children,
+}: {
+  object: string;
+  record: GuardRecord | null;
+  children: (supplied: Record<string, ReactNode>) => ReactNode;
+}) {
+  const { id = "", name = "" } = record ?? {};
+  const supplied = useSupplied({ object, id, name, frozen: true, at: null });
+  return children(record ? supplied : {});
+}
+
+function Removal({
+  name,
+  names,
+  help,
+  tab,
+  onConfirm,
+  onClose,
+}: {
+  name: string;
+  names: string[];
+  help: typeof t.arrange.removingHelp;
+  tab: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog title={t.arrange.removing(name)} onClose={onClose}>
+      <p>{help(enumeration(names), names.length)}</p>
+      <div className="row">
+        <Button primary onClick={onConfirm}>
+          {tab ? t.arrange.removeTab : t.arrange.removeSection}
+        </Button>
+        <Button onClick={onClose}>{t.common.cancel}</Button>
+      </div>
+    </Dialog>
+  );
+}

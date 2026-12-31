@@ -1,16 +1,18 @@
-use crate::common::{Client, app, client};
+use crate::common::{Client, app, client, db, db_of, inside};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use crm_kernel::{Db, Migration, Module, Registry, RegistryError, auth};
+use crm_kernel::culture::Culture;
+use crm_kernel::{Db, Error, Migration, Module, Registry, auth};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
 #[sqlx::test(migrations = false)]
 async fn account_lifecycle(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let id = client.create("  ACME  ", None).await;
     let path = format!("/accounts/{id}");
 
@@ -92,8 +94,9 @@ async fn account_lifecycle(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn list_searches_filters_and_paginates(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     for name in ["beta", "Alpha", "100% Bio"] {
         client.create(name, None).await;
     }
@@ -109,9 +112,10 @@ async fn list_searches_filters_and_paginates(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn tenants_never_see_each_other(pool: PgPool) {
-    let app = app(&pool).await;
-    let first = client(&pool, &app, "First").await;
-    let second = client(&pool, &app, "Second").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let first = client(&db, &app, "First").await;
+    let second = client(&db, &app, "Second").await;
     let id = first.create("Secret", None).await;
     let path = format!("/accounts/{id}");
 
@@ -135,21 +139,21 @@ async fn tenants_never_see_each_other(pool: PgPool) {
     );
     assert_eq!(first.get(&path).await.1["version"], 1);
 
-    // Even a query without any tenant filter sees nothing: the database
-    // itself enforces the isolation.
-    for query in [
-        "SELECT count(*) FROM accounts.accounts",
-        "SELECT count(*) FROM kernel.events",
-    ] {
-        let visible: i64 = sqlx::query_scalar(query).fetch_one(&pool).await.unwrap();
-        assert_eq!(visible, 0, "{query}");
+    // They are in databases of their own.
+    for (tenant, expected) in [("First", 1), ("Second", 0)] {
+        let found: i64 = sqlx::query_scalar("SELECT count(*) FROM accounts.accounts")
+            .fetch_one(&inside(&pool, tenant).await)
+            .await
+            .unwrap();
+        assert_eq!(found, expected, "{tenant}");
     }
 }
 
 #[sqlx::test(migrations = false)]
 async fn groups_cannot_loop(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     let top = client.create("Top", None).await;
     let middle = client.create("Middle", Some(&top)).await;
     let bottom = client.create("Bottom", Some(&middle)).await;
@@ -165,8 +169,9 @@ async fn groups_cannot_loop(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn bad_requests_are_explained(pool: PgPool) {
-    let app = app(&pool).await;
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
     for body in [
         json!({ "name": "  ", "status": "prospect" }),
         json!({ "name": "a\u{0}b", "status": "prospect" }),
@@ -176,7 +181,7 @@ async fn bad_requests_are_explained(pool: PgPool) {
     ] {
         let (status, answer) = client.send("POST", "/accounts", body).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert!(answer["error"]["message"].is_string());
+        assert!(answer["error"]["code"].is_string());
     }
     assert_eq!(
         client.get("/accounts/nope").await.0,
@@ -190,9 +195,13 @@ async fn bad_requests_are_explained(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn access_requires_a_live_token(pool: PgPool) {
-    let app = app(&pool).await;
-    let tenant_id = auth::create_tenant(&pool, "Tenant", None).await.unwrap().id;
-    let token = auth::create_token(&pool, tenant_id, "test").await.unwrap();
+    let db = db(&pool).await;
+    let app = app(&db);
+    let tenant_id = auth::create_tenant(&db, "Tenant", None, Culture::DEFAULT)
+        .await
+        .unwrap()
+        .id;
+    let token = auth::create_token(&db, tenant_id, "test").await.unwrap();
     let client = Client {
         app: app.clone(),
         token: token.secret,
@@ -200,11 +209,15 @@ async fn access_requires_a_live_token(pool: PgPool) {
     };
     assert_eq!(
         client.get("/modules").await,
-        (StatusCode::OK, json!(["schemas", "accounts"]))
+        (
+            StatusCode::OK,
+            json!([
+                "schemas", "guards", "presets", "services", "widgets", "records", "linked",
+                "accounts", "contacts"
+            ])
+        )
     );
-    auth::revoke_token(&pool, tenant_id, token.id)
-        .await
-        .unwrap();
+    auth::revoke_token(&db, tenant_id, token.id).await.unwrap();
     assert_eq!(client.get("/accounts").await.0, StatusCode::UNAUTHORIZED);
 
     let anonymous = Request::get("/api/accounts").body(Body::empty()).unwrap();
@@ -212,15 +225,14 @@ async fn access_requires_a_live_token(pool: PgPool) {
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
 
+/// As after a new start of the program.
 #[sqlx::test(migrations = false)]
-async fn migrations_can_run_again(pool: PgPool) {
-    for _ in 0..2 {
-        crm_app::registry()
-            .unwrap()
-            .prepare_database(&pool)
-            .await
-            .unwrap();
-    }
+async fn what_is_up_to_date_opens_again(pool: PgPool) {
+    let first = db(&pool).await;
+    let mut client = client(&first, &app(&first), "Tenant").await;
+    client.create("ACME", None).await;
+    client.app = app(&db(&pool).await);
+    assert_eq!(client.get("/accounts").await.1["total"], 1);
 }
 
 /// A second module plugged onto accounts, as future ones will be.
@@ -260,42 +272,60 @@ async fn another_module_plugs_onto_accounts(pool: PgPool) {
     let registry = Registry::new(vec![
         Box::new(Plugin(&[])),
         Box::new(crm_accounts::Accounts),
-        Box::new(crm_schemas::Schemas),
+        Box::new(crm_guards::Guards),
+        Box::new(crm_schemas::Schemas {
+            tables: &[crm_accounts::TABLE],
+        }),
     ])
     .unwrap();
-    registry.prepare_database(&pool).await.unwrap();
-    let app = registry.router(pool.clone(), auth::Oidc::disabled());
-    let client = client(&pool, &app, "Tenant").await;
+    let db = db_of(&pool, &registry).await;
+    let app = registry.router(db.clone(), auth::Oidc::disabled());
+    let client = client(&db, &app, "Tenant").await;
     let id = client.create("ACME", None).await;
     assert_eq!(client.get(&format!("/plugin/{id}")).await.1, "ACME");
 }
 
+const UNTRACKED: [Migration; 1] = [Migration {
+    version: 1,
+    sql: "CREATE TABLE plugin.t (id uuid)",
+}];
+const UNGUARDED: [Migration; 1] = [Migration {
+    version: 1,
+    sql: "CREATE TABLE plugin.t (id uuid); SELECT kernel.track_table('plugin.t');",
+}];
+
+/// No tenant can be made with a module that does not track or guard its tables.
 #[sqlx::test(migrations = false)]
 async fn unsafe_modules_are_refused(pool: PgPool) {
-    let refusal = async |migrations| {
+    for (migrations, forgotten) in [
+        (&UNTRACKED, "kernel.track_table"),
+        (&UNGUARDED, "kernel.guard_records"),
+    ] {
         let registry = Registry::new(vec![
             Box::new(Plugin(migrations)),
             Box::new(crm_accounts::Accounts),
-            Box::new(crm_schemas::Schemas),
+            Box::new(crm_guards::Guards),
+            Box::new(crm_schemas::Schemas {
+                tables: &[crm_accounts::TABLE],
+            }),
         ])
         .unwrap();
-        registry.prepare_database(&pool).await.unwrap_err()
-    };
-    let leaky = refusal(&[Migration {
-        version: 1,
-        sql: "CREATE TABLE plugin.t (id uuid, tenant_id uuid)",
-    }]);
-    assert!(matches!(
-        leaky.await,
-        RegistryError::UnprotectedTable { .. }
-    ));
-    let untracked = refusal(&[Migration {
-        version: 1,
-        sql: "CREATE TABLE plugin.t (id uuid, tenant_id uuid);
-              SELECT kernel.protect_table('plugin.t')",
-    }]);
-    assert!(matches!(
-        untracked.await,
-        RegistryError::UntrackedTable { .. }
-    ));
+        let db = db_of(&pool, &registry).await;
+        let refused = auth::create_tenant(&db, "Tenant", None, Culture::DEFAULT).await;
+        let Err(Error::Internal(why)) = refused else {
+            panic!("accepted without {forgotten}");
+        };
+        assert!(why.contains("plugin.t") && why.contains(forgotten), "{why}");
+    }
+    // Nothing remains of it.
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM system.tenants)
+              + (SELECT count(*) FROM pg_database
+                 WHERE shobj_description(oid, 'pg_database')
+                     LIKE concat('crm ', current_database(), ' %'))",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
 }

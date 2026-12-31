@@ -1,18 +1,48 @@
 //! Shared foundation: tenants, authentication, database access, events, and
 //! the contract every functional module implements to plug into the system.
 
+mod assignment;
 pub mod auth;
+mod connections;
+pub mod countries;
+pub mod culture;
 pub mod db;
+mod environments;
 mod error;
 pub mod events;
 pub mod history;
+mod holidays;
 pub mod http;
 mod migrate;
 mod module;
+mod outside;
+mod own;
+mod reason;
+pub mod records;
+pub mod screens;
+mod secrets;
+pub mod services;
+mod standard;
+pub mod structure;
 pub mod text;
+mod upgrades;
+pub mod uses;
 
-pub use auth::{Context, Permission, is_active_member};
+pub use assignment::{Assignment, IN_CHARGE, check_in_charge};
+pub use auth::{Context, Permission, actor_name};
 pub use db::{Db, TenantTx};
+pub use environments::{
+    Code, CodeRight, CopiedTable, Correction, Delivered, DeliveredField, DeliveredWidget, Delivery,
+    Emptied, Held, HeldRows, Kept, Mask, Removal, Sends, SettingAction, SettingChange,
+    SettingsState, SettingsTable, Whole, WidgetDelivery, change_settings, check_batch, check_code,
+    check_settings, come_back, describe_settings, finish_deletions, finish_updates,
+    keep_finishing_deletions, keep_finishing_updates, keep_sending_branches, module_with, quoted,
+    send_branches, settings_now, settings_since, settings_without,
+};
 pub use error::{Error, Result};
 pub use migrate::Migration;
 pub use module::{Module, Registry, RegistryError};
+pub use own::{OwnObject, OwnPage, OwnPart, PREFIX as OWN_PREFIX};
+pub use reason::Reason;
+pub use secrets::{InvalidSecretKey, SecretKey};
+pub use upgrades::{TenantUpgrade, tenant_upgrades, upgrade_tenants};

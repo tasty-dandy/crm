@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>CRM</title>
+<!--
+  Where the code of a form runs, apart from the page: see `crates/modules/widgets/src/forms`
+  and `web/src/modules/widgets/forms/`. The page opens it in a frame with an origin of its own,
+  and the server sends it with rules that allow no network: `crates/app/src/web.rs`. The page
+  gives what to draw through a port, and does itself what the code asks for.
+-->
+<style>
+  :root {
+    color: var(--text);
+    font: 15px / 1.5 "CRM", system-ui, sans-serif;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    /* The outline of what has the focus is inside. */
+    padding: 4px;
+    overflow-wrap: anywhere;
+  }
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 1px;
+  }
+  .crm-bar,
+  .crm-line {
+    display: grid;
+    align-items: center;
+    gap: 2px 12px;
+    padding: 6px 4px;
+    border-radius: 8px;
+  }
+  .crm-bar {
+    grid-template-columns: minmax(80px, 30%) 1fr minmax(48px, auto);
+  }
+  .crm-line {
+    grid-template-columns: 1fr auto;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .crm-value {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .crm-track {
+    height: 14px;
+    border-radius: 7px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .crm-track span {
+    display: block;
+    height: 100%;
+    border-radius: 7px;
+  }
+  [role="button"] {
+    cursor: pointer;
+  }
+  [role="button"]:hover {
+    background: var(--soft);
+  }
+  @media (max-width: 380px) {
+    .crm-bar {
+      grid-template-columns: 1fr auto;
+    }
+    .crm-track {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+  }
+</style>
+<body>
+<script>
+"use strict";
+(() => {
+  // The only door to the network that the rules of the server do not close.
+  for (const name of Object.getOwnPropertyNames(self)) {
+    if (/RTC/.test(name)) delete self[name];
+  }
+
+  // Of the browser, whatever the code does to them later.
+  const now = performance.now.bind(performance);
+  const later = setTimeout.bind(self);
+  const page = parent;
+
+  let port = null;
+  const tell = (message) => port.postMessage(message);
+
+  // A failure is told once: the page then takes the frame away.
+  let failed = false;
+  function fail(problem) {
+    if (failed) return;
+    failed = true;
+    tell({ type: "failed", ...problem });
+  }
+  const failure = (error) =>
+    error?.crm ?? { problem: "error", message: String(error?.message ?? error).slice(0, 300) };
+  addEventListener("error", ({ error, message }) => fail(failure(error ?? message)));
+  addEventListener("unhandledrejection", ({ reason }) => fail(failure(reason)));
+
+  // Every loop of the code goes through this: one that never ends would hold the page too.
+  const LONGEST = 2000;
+  let turns = 0;
+  let since = 0;
+  Object.defineProperty(self, "__crm_turn", {
+    value: () => {
+      if (++turns % 1024) return;
+      if (!since) {
+        since = now();
+        later(() => (since = 0));
+      } else if (now() - since > LONGEST) {
+        fail({ problem: "stuck" });
+        throw Object.assign(new Error("Too long"), { crm: { problem: "stuck" } });
+      }
+    },
+  });
+
+  const root = document.createElement("div");
+  document.body.append(root);
+  let draw = null;
+  let given = null;
+  let bars = [];
+  const indexes = new WeakMap();
+
+  // A place that does not exist is a mistake that nothing else would show.
+  function rowOf({ values }, index) {
+    const row = new Proxy(Object.freeze({ ...values }), {
+      get(target, name) {
+        if (typeof name !== "string" || Object.hasOwn(target, name)) return target[name];
+        if (name === "then" || name === "toJSON" || name in Object.prototype) return undefined;
+        throw Object.assign(new Error(`Unknown place: ${name}`), {
+          crm: { problem: "place", place: name.slice(0, 80) },
+        });
+      },
+    });
+    indexes.set(row, index);
+    return row;
+  }
+
+  // What the page does, if the person and the form may: `null` otherwise.
+  const waiting = new Map();
+  let asked = 0;
+  const ask = (action, details) =>
+    new Promise((resolve) => {
+      waiting.set(++asked, resolve);
+      tell({ type: "ask", id: asked, action, ...details });
+    });
+  const actions = {
+    open: (row) => {
+      const index = indexes.get(row);
+      if (index === undefined) throw new TypeError("open: not a row of the widget");
+      return ask("open", { row: index });
+    },
+    create: () => ask("create"),
+    position: () => ask("position"),
+    // An outside service: the server calls it. The results, or `null`.
+    call: (service, inputs = {}) => {
+      const given = Object.entries(inputs).map(([key, value]) => [key, String(value ?? "")]);
+      return ask("call", { service: String(service), inputs: Object.fromEntries(given) });
+    },
+  };
+
+  const element = (name, className, text) => {
+    const made = document.createElement(name);
+    made.className = className;
+    if (text !== undefined) made.textContent = text;
+    return made;
+  };
+  const written = (value) =>
+    value === null || value === undefined
+      ? ""
+      : typeof value === "number"
+        ? value.toLocaleString(given.language)
+        : String(value);
+  const clickable = (made) => ({
+    element: made,
+    onClick(act) {
+      made.setAttribute("role", "button");
+      made.tabIndex = 0;
+      made.addEventListener("click", act);
+      made.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        act(event);
+      });
+      return this;
+    },
+  });
+
+  const crm = {
+    widget(drawing) {
+      if (typeof drawing !== "function") throw new TypeError("widget: a function is expected");
+      draw = drawing;
+      redraw();
+    },
+    root,
+    /** A name, a bar as long as its value among the others, and this value. */
+    bar(label, value, color = given.theme.primary) {
+      const made = element("div", "crm-bar");
+      const track = element("div", "crm-track");
+      const full = document.createElement("span");
+      full.style.background = color;
+      track.append(full);
+      made.append(
+        element("span", "crm-label", written(label)),
+        track,
+        element("span", "crm-value", written(value)),
+      );
+      root.append(made);
+      bars.push({ full, value: Number(value) || 0 });
+      return clickable(made);
+    },
+    line(label, value) {
+      const made = element("div", "crm-line");
+      made.append(
+        element("span", "crm-label", written(label)),
+        element("span", "crm-value", written(value)),
+      );
+      root.append(made);
+      return clickable(made);
+    },
+  };
+  Object.defineProperty(self, "__crm", { value: Object.freeze(crm) });
+
+  function redraw() {
+    if (!draw || !given || failed) return;
+    root.replaceChildren();
+    bars = [];
+    const { rows, total, theme, language } = given;
+    const texts = new WeakMap();
+    const shown = rows.map((row, index) => {
+      const made = rowOf(row, index);
+      texts.set(made, row.texts);
+      return made;
+    });
+    const text = (row, place) => {
+      void row[place];
+      return texts.get(row)?.[place] ?? "";
+    };
+    try {
+      const done = draw({ rows: shown, total, theme, language, text, ...actions });
+      if (done instanceof Promise) done.catch((error) => fail(failure(error)));
+    } catch (error) {
+      return fail(failure(error));
+    }
+    const most = Math.max(...bars.map(({ value }) => value), 0);
+    for (const { full, value } of bars) {
+      full.style.width = most > 0 ? `${(Math.max(value, 0) / most) * 100}%` : "0";
+    }
+    tell({ type: "drawn" });
+    measure();
+  }
+
+  const measure = () => tell({ type: "height", height: Math.ceil(root.offsetHeight) + 8 });
+  new ResizeObserver(() => port && measure()).observe(root);
+
+  // Each file is a module of its own, that names the ones before it.
+  function run(scripts) {
+    const address = (code) => URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+    const names = Object.keys(crm).join(", ");
+    const known = [["crm", address(`export const { ${names} } = self.__crm;`)]];
+    for (const { name, code } of scripts) {
+      let ready = code;
+      for (const [other, at] of known) {
+        ready = ready.replaceAll(`"crm-file://${other}"`, `"${at}"`);
+      }
+      known.push([name, address(ready)]);
+    }
+    const script = document.createElement("script");
+    script.type = "module";
+    script.src = known.at(-1)[1];
+    script.onload = () => draw || fail({ problem: "nothing" });
+    script.onerror = () => fail({ problem: "error", message: "" });
+    document.head.append(script);
+  }
+
+  function show({ rows, total, theme, language }) {
+    given = { rows, total, theme: Object.freeze(theme), language };
+    document.documentElement.lang = language;
+    for (const [name, value] of Object.entries(theme)) {
+      document.documentElement.style.setProperty(`--${name}`, value);
+    }
+    redraw();
+  }
+
+  function receive({ data }) {
+    if (data.type === "ping") return tell({ type: "pong" });
+    if (data.type === "show") return show(data);
+    if (data.type === "font") {
+      return document.fonts.add(new FontFace("CRM", data.font, { weight: "100 900" }));
+    }
+    if (data.type === "answer") {
+      waiting.get(data.id)?.(data.value);
+      waiting.delete(data.id);
+    }
+  }
+
+  // Only the page speaks to it: other frames could try.
+  addEventListener("message", function start({ source, data, ports }) {
+    if (source !== page || data?.type !== "start") return;
+    removeEventListener("message", start);
+    port = ports[0];
+    port.onmessage = receive;
+    show(data.shown);
+    run(data.scripts);
+  });
+  page.postMessage({ type: "ready" }, "*");
+})();
+</script>
