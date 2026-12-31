@@ -1,7 +1,11 @@
 /** In the middle of a workflow: what an action gives to each field, and where it comes from. */
 import { useId, useState } from "react";
+import type { ComposeTarget } from "../../api/types/ComposeTarget.ts";
+import type { Labels } from "../../api/types/Labels.ts";
 import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { ServiceField } from "../../api/types/ServiceField.ts";
+import type { TextPart } from "../../api/types/TextPart.ts";
+import type { WidgetObject } from "../../api/types/WidgetObject.ts";
 import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import { countryOptions } from "../../core/countryList.ts";
@@ -19,31 +23,50 @@ import {
   FOLLOWED,
   isMissing,
   linksOf,
+  insertablesOf,
   type Mode,
   modesOf,
   type Place,
   type Source,
   sourcesOf,
 } from "./actions.ts";
+import { Cases, type Guards } from "./Cases.tsx";
+import { Composer, holeName, type Insertable } from "./Composer.tsx";
 import type { DraftAction } from "./draft.ts";
+import { Example, type ExampleRecord } from "./Example.tsx";
 import { useServiceFields } from "./queries.ts";
+import { canTry, isBlank, isComposed } from "./texts.ts";
 
 export function ActionFields({
   action,
   moment,
   places,
+  objects: all,
+  guards,
+  step,
+  example,
   readOnly,
   problem,
   onChange,
+  onLeave,
 }: {
   action: DraftAction;
   moment: WorkflowMoment;
   /** The records that it can use. */
   places: Place[];
+  /** All of them, with their names. */
+  objects: WidgetObject[];
+  guards: Guards;
+  /** Name of the step where it is. */
+  step: Labels;
+  /** To try the texts on. `null` if there is none to choose. */
+  example: ExampleRecord | null;
   readOnly: boolean;
-  /** Why the server refuses the value of a field. */
+  /** Why the server refuses the value of a field, or a part of it: « name.text[1] ». */
   problem: (field: string) => string | null;
   onChange: (values: DraftAction["values"]) => void;
+  /** Goes to the page of a guard, for a case of this field. */
+  onLeave: (path: string, field: string, rank: number) => void;
 }) {
   const texts = t.workflows;
   const title = useId();
@@ -59,6 +82,8 @@ export function ActionFields({
     );
   }
   const known = Object.fromEntries(objects.map((object, place) => [object, there[place]!.data ?? []]));
+  const insertables = insertablesOf(places, known, moment, all);
+  const { service, context } = action;
   const set = (key: string, fill: PresetFill | null) => {
     const { [key]: _, ...others } = action.values;
     onChange(fill ? { ...others, [key]: fill } : others);
@@ -90,7 +115,13 @@ export function ActionFields({
             places={places}
             sources={sourcesOf(field, places, known)}
             problem={problem(field.key)}
+            partProblem={(part) => problem(field.key + part)}
+            insertables={insertables}
+            guards={guards}
+            readOnly={readOnly}
+            trying={example && { example, step, into: { service, context, field: field.key } }}
             onChange={(fill) => set(field.key, fill)}
+            onLeave={(path, rank) => onLeave(path, field.key, rank)}
           />
         ))}
       </fieldset>
@@ -106,18 +137,29 @@ interface FillProps {
   places: Place[];
   sources: Source[];
   problem: string | null;
+  /** Of a part of a text: « .text[1] ». */
+  partProblem: (part: string) => string | null;
+  insertables: Insertable[];
+  guards: Guards;
+  readOnly: boolean;
+  trying: { example: ExampleRecord; step: Labels; into: ComposeTarget } | null;
   onChange: (fill: PresetFill | null) => void;
+  onLeave: (path: string, rank: number) => void;
 }
 
 /** A field: where its value comes from, then this value. */
-function FieldFill({ field, fill, moment, places, sources, problem, onChange }: FillProps) {
+function FieldFill({ field, fill, moment, places, sources, problem, onChange, ...others }: FillProps) {
   const texts = t.workflows;
   const mode: Mode = fill?.mode ?? "empty";
   const links = linksOf(field, places);
   const name = named(field.labels);
   const missing = isMissing(field, fill) ? t.reasons.required : null;
+  const { partProblem, insertables, guards, readOnly, trying, onLeave } = others;
+  /** The whole of a text, or one of its parts. */
+  const ofText = (at: string, parts: TextPart[]) => (part: string) =>
+    partProblem(at + part) ?? (part === "" && field.required && isBlank(parts) ? missing : null);
   return (
-    <fieldset className="workflow-fill" aria-label={name}>
+    <fieldset className={`workflow-fill ${isComposed(fill) ? "wide" : ""}`} aria-label={name}>
       <strong>
         {name}
         {field.required && " *"}
@@ -133,6 +175,38 @@ function FieldFill({ field, fill, moment, places, sources, problem, onChange }: 
         onChange={(mode) => onChange(firstFill(mode as Mode, links, sources))}
       />
       <div className="stack tight">
+        {fill?.mode === "text" && (
+          <Composer
+            label={texts.texts.text}
+            parts={fill.text}
+            insertables={insertables}
+            readOnly={readOnly}
+            problem={(part) => (part ? null : problem) ?? ofText(".text", fill.text)(part)}
+            onChange={(text) => onChange({ mode: "text", text })}
+          />
+        )}
+        {fill?.mode === "cases" && (
+          <Cases
+            fill={fill}
+            insertables={insertables}
+            guards={guards}
+            readOnly={readOnly}
+            problem={(place) => {
+              const branch = /^\.cases\[(\d+)\]\.text$/.exec(place);
+              const parts = branch ? fill.cases[Number(branch[1])]!.text : fill.otherwise;
+              return branch || place === ".otherwise" ? ofText(place, parts)("") : partProblem(place);
+            }}
+            onChange={onChange}
+            onLeave={onLeave}
+          />
+        )}
+        {isComposed(fill) && trying && (
+          <Example
+            record={trying.example}
+            input={canTry(fill) ? { fill, step: trying.step, into: trying.into } : null}
+            nameOf={(source) => holeName(insertables, source)}
+          />
+        )}
         {!fill && !field.required && <p className="muted">{texts.leftEmpty}</p>}
         {fill?.mode === "constant" && (
           <Fixed

@@ -9,7 +9,9 @@ import type { WorkflowRelation } from "../../api/types/WorkflowRelation.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { capital } from "../../i18n/words.ts";
+import type { Insertable } from "./Composer.tsx";
 import type { DraftAction, DraftStep, WorkflowDraft } from "./draft.ts";
+import { isBlank, outline } from "./texts.ts";
 
 export const CREATE = "crm:create_record";
 export const FILL = "crm:fill_field";
@@ -36,9 +38,10 @@ export function objectText(objects: Objects, object: string | undefined): string
   return found ? capital(named(found.one)) : object;
 }
 
-/** The name that it gives to its record, if it is always the same. */
+/** The name that it gives to its record: what is always the same in it. */
 function givenName({ values }: DraftAction): string {
   const fill = values.name ?? values.last_name;
+  if (fill?.mode === "text") return outline(fill.text);
   return fill?.mode === "constant" && typeof fill.value === "string" ? fill.value.trim() : "";
 }
 
@@ -196,6 +199,36 @@ export const sourcesOf = (
       })),
   );
 
+/** What the holes of a text can show there: the fields of the records, and the step. */
+export function insertablesOf(
+  places: Place[],
+  fields: Record<string, ServiceField[]>,
+  moment: WorkflowMoment,
+  objects: Objects,
+): Insertable[] {
+  const texts = t.workflows;
+  const those = places.flatMap((place) => {
+    const group = place.key === FOLLOWED ? objectText(objects, place.object) : place.label;
+    return (fields[place.object] ?? [])
+      .filter(({ type }) => type !== "record" && type !== "group")
+      .map(({ key, labels, type }) => ({
+        key: sourceKey(place.key, key),
+        label: named(labels),
+        group,
+        type,
+      }));
+  });
+  const facts = [
+    { key: "step.name", label: texts.texts.step.name, type: "text" as const },
+    { key: "step.entered", label: texts.texts.step.entered, type: "date" as const },
+    // It has not left it yet.
+    ...(moment === "exit"
+      ? [{ key: "step.left", label: texts.texts.step.left, type: "date" as const }]
+      : []),
+  ];
+  return [...those, ...facts.map((fact) => ({ ...fact, group: texts.texts.step.itself }))];
+}
+
 /** `empty`: nothing is given. */
 export type Mode = PresetFill["mode"] | "empty";
 
@@ -218,8 +251,10 @@ export function modesOf(
     link: linksOf(field, places).length > 0,
     copy: sources.length > 0,
     date: field.type === "date",
+    text: field.type === "text" && !field.multiple,
+    cases: field.type === "text" && !field.multiple,
   };
-  return (["empty", "constant", "link", "copy", "date"] as const).filter(
+  return (["empty", "constant", "text", "cases", "link", "copy", "date"] as const).filter(
     (mode) => possible[mode] || mode === current,
   );
 }
@@ -237,6 +272,10 @@ export function firstFill(mode: Mode, links: Place[], sources: Source[]): Preset
       return { mode, source: sources[0]?.key ?? "" };
     case "date":
       return { mode, days: 0, since: "entered" };
+    case "text":
+      return { mode, text: [] };
+    case "cases":
+      return { mode, cases: [{ guard: "", text: [] }], otherwise: [] };
   }
 }
 
@@ -244,6 +283,9 @@ export function firstFill(mode: Mode, links: Place[], sources: Source[]): Preset
 export function isMissing({ required }: ServiceField, fill: PresetFill | undefined): boolean {
   if (!required) return false;
   if (!fill) return true;
+  if (fill.mode === "text") return isBlank(fill.text);
+  // Whatever the case.
+  if (fill.mode === "cases") return [...fill.cases.map(({ text }) => text), fill.otherwise].some(isBlank);
   if (fill.mode !== "constant") return false;
   const { value } = fill;
   if (typeof value === "string") return !value.trim();
