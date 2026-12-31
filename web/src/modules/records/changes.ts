@@ -302,6 +302,8 @@ function passageLine(event: Event): Line | null {
   const why =
     by.kind === "button"
       ? told.button(named(by.labels))
+      : by.kind === "records"
+        ? told.records(named(by.object))
       : told.event(t.workflows.eventOf(named(by.object), named(by.labels)));
   const look = {
     icon: "tree",
@@ -318,6 +320,8 @@ function passageLine(event: Event): Line | null {
     case "workflow_instance.records_made":
       // Told by the records themselves: the others that it made have their own history.
       return { icon: "tree", color: "blue", verb: told.made(workflow, to), details: [] };
+    case "workflow_instance.record_added":
+      return { ...look, verb: told.added(workflow), details: [] };
     case "workflow_instance.start_refused":
       return { ...look, verb: told.refused(workflow), details: [told.already(to), why] };
     default:

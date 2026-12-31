@@ -1,18 +1,24 @@
 /** What the screens say of a workflow, with the names of what it uses. */
+import type { FollowedTotal } from "../../api/types/FollowedTotal.ts";
 import type { StructureTable } from "../../api/types/StructureTable.ts";
+import type { WidgetObject } from "../../api/types/WidgetObject.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
+import { number } from "../../i18n/words.ts";
 import { countOf } from "../schemas/objects/model.ts";
 import type { Known as Values } from "../guards/definition.ts";
 import { changeText, type DraftChange } from "./change.ts";
-import type { DraftStart, DraftWay } from "./draft.ts";
+import { objectText } from "./actions.ts";
+import type { DraftRecords, DraftStart, DraftWay } from "./draft.ts";
 
 export interface Known {
   events: WorkflowEvent[];
   guards: { key: string; labels: WorkflowEvent["labels"] }[];
   /** What the records have, for the changes of them. */
   values: Values;
+  /** What they are called, for the records that a way waits for. */
+  objects?: WidgetObject[];
 }
 
 /** « Compte · Création ». Its key for someone who does not see it any more. */
@@ -28,23 +34,51 @@ const happening = (known: Known, event: string, change: DraftChange | null) =>
     ? changeText(known.values, event.slice(0, event.lastIndexOf(".")), change)
     : eventText(known, event);
 
-const withGuard = ({ guards }: Known, what: string, guard: string | null) => {
-  if (guard === null) return what;
+const guardText = ({ guards }: Known, guard: string | null) => {
+  if (guard === null) return t.workflows.toChoose;
   const found = guards.find(({ key }) => key === guard);
-  return t.workflows.ifMet(what, found ? named(found.labels) : guard);
+  return found ? named(found.labels) : guard;
 };
+
+const withGuard = (known: Known, what: string, guard: string | null) =>
+  guard === null ? what : t.workflows.ifMet(what, guardText(known, guard));
+
+/** « au moins 1 000 ». */
+export const boundText = ({ is, value }: Pick<FollowedTotal, "is" | "value">) =>
+  [t.workflows.records.bounds[is], number(value)] as const;
+
+/** « Ticket : toutes « Est clôturé » ». */
+function recordsExpected(known: Known, records: DraftRecords): string {
+  const texts = t.workflows.records;
+  const { object, quantity, least, guard, field, is, value } = records;
+  const objects = known.objects ?? [];
+  const information = objects.find((one) => one.object === object)?.information ?? [];
+  const labels = information.find(({ key }) => key === field)?.labels;
+  const what = guardText(known, guard);
+  return texts.of(object ? objectText(objects, object) : t.workflows.toChoose, [
+    ...(quantity ? [texts.counts[quantity](what, least === null ? "…" : number(least))] : []),
+    ...(field
+      ? [texts.totalIs(labels ? named(labels) : field, ...boundText({ is, value: value ?? 0 }))]
+      : []),
+  ]);
+}
 
 export const startText = (known: Known, { event, change, guard }: Omit<DraftStart, "id">) =>
   withGuard(known, happening(known, event, change), guard);
 
-export const wayText = (known: Known, { by, button, event, change, guard }: DraftWay) =>
-  withGuard(
-    known,
+export function wayText(known: Known, way: Omit<DraftWay, "id">): string {
+  const { by, button, event, change, guard, records } = way;
+  const expected = records && recordsExpected(known, records);
+  if (by === "records") {
+    return withGuard(known, t.workflows.records.ready(expected ?? t.workflows.toChoose), guard);
+  }
+  const what =
     by === "button"
       ? t.workflows.clicking(named(button) || t.workflows.unnamed)
-      : happening(known, event, change),
-    guard,
-  );
+      : happening(known, event, change);
+  const whole = withGuard(known, what, guard);
+  return expected ? t.workflows.records.waiting(whole, expected) : whole;
+}
 
 /** « 5 comptes ». Without the object, only the number. */
 export const recordsText = (count: number, table: StructureTable | undefined) =>

@@ -33,6 +33,8 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { activeOnly, valuesOf } from "../schemas/values.ts";
 import { typeOptions, useTypes } from "../schemas/typeLists.ts";
+import { AddingNote } from "../workflows/AddingNote.tsx";
+import { useAdding } from "../workflows/adding.ts";
 import {
   type Channel,
   CHANNELS,
@@ -159,11 +161,13 @@ function Form({
       account?.id !== from?.id,
     form,
   );
+  const adding = useAdding(CONTACTS.one);
   const create = useRecordChange(
     CONTACTS,
-    (body: Body) => api<ExtendedContact>("POST", "/contacts", body),
+    (body: Body) => adding.create(() => api<ExtendedContact>("POST", "/contacts", body)),
     // Back where the contact was missing, or on to complete it.
-    (contact) => unsaved.leave(from ? back : path(`contacts/${contact.id}`), { replace: true }),
+    (contact) =>
+      unsaved.leave(adding.back ?? (from ? back : path(`contacts/${contact.id}`)), { replace: true }),
     unsaved.release,
   );
   useFocusOnRefusal(create.error, form);
@@ -194,6 +198,7 @@ function Form({
       }}
     >
       {locked && <RecordLockNote what={t.contacts.toCreate} />}
+      <AddingNote adding={adding} />
       {start.choice}
       {NAMES.map((key) => (
         <TextInput
@@ -278,7 +283,7 @@ function Form({
         <Button type="submit" primary locked={locked} busy={create.isPending}>
           {t.contacts.create}
         </Button>
-        <LinkButton to={back}>{t.common.cancel}</LinkButton>
+        <LinkButton to={adding.back ?? back}>{t.common.cancel}</LinkButton>
       </div>
       {unsaved.dialog}
     </form>

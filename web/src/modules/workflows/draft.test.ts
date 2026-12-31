@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
+import { addPath, placeOf } from "./address.ts";
 import {
   changedActions,
+  changedStep,
   definitionOf,
+  type DraftRecords,
   draftOf,
   movedAction,
   newAction,
+  newRecords,
   newStep,
+  newWay,
   subjectOf,
   withoutStep,
   withStep,
 } from "./draft.ts";
+import { type Known, wayText } from "./words.ts";
 
 const definition: WorkflowDefinition = {
   multiple: false,
@@ -125,5 +131,116 @@ describe("a change that a workflow waits for", () => {
     const way = { ...draft.steps[0]!.ways[0]!, change: first!.change };
     const steps = [{ ...draft.steps[0]!, ways: [way] }];
     expect("change" in definitionOf({ ...draft, steps }).steps[0]!.transitions[0]!).toBe(false);
+  });
+});
+
+describe("a way that waits for records", () => {
+  const records = {
+    object: "m_support.ticket",
+    filter: "grave",
+    count: { quantity: "at_least", least: 2, guard: "closed" },
+    total: { field: "extended.cost", is: "above", value: 10.5 },
+  } as const;
+  const [ready, closed] = definition.steps as [
+    WorkflowDefinition["steps"][0],
+    WorkflowDefinition["steps"][0],
+  ];
+  const withWay = (more: Partial<WorkflowDefinition["steps"][0]["transitions"][0]>) => ({
+    ...definition,
+    steps: [{ ...ready, transitions: [{ ...ready.transitions[0]!, ...more }] }, closed],
+  });
+  const again = (definition: WorkflowDefinition) =>
+    definitionOf(draftOf({ labels: {}, definition }));
+
+  it("is sent as it was read, with a button or by itself", () => {
+    const withButton = withWay({ records });
+    expect(again(withButton)).toEqual(withButton);
+    const alone = withWay({ records, button: null, guard: null, otherwise: null });
+    expect(again(alone)).toEqual(alone);
+    expect(draftOf({ labels: {}, definition: alone }).steps[0]!.ways[0]!.by).toBe("records");
+    const told = withWay({ records, guard: null, otherwise: { fr: "Il en reste" } });
+    expect(again(told)).toEqual(told);
+  });
+
+  it("asks for what is missing", () => {
+    const sent = (more: Partial<DraftRecords>) => {
+      const way = newWay([], { by: "records", records: { ...newRecords("account"), ...more } });
+      return definitionOf(changedStep(draft, 0, { ways: [way] })).steps[0]!.transitions[0]!;
+    };
+    expect(sent({})).toEqual({
+      event: null,
+      button: null,
+      guard: null,
+      records: {
+        object: "account",
+        filter: null,
+        count: { quantity: "all", least: null, guard: "" },
+        total: null,
+      },
+      otherwise: null,
+      to: "",
+    });
+    // Neither a part of a record nor none at all.
+    for (const least of [0, 1.5, -1]) {
+      expect(sent({ quantity: "at_least", least }).records!.count!.least).toBeNull();
+    }
+    expect(sent({ quantity: null }).records).toEqual({
+      object: "account",
+      filter: null,
+      count: null,
+      total: { field: "", is: "at_least", value: null },
+    });
+  });
+
+  it("says what it waits for", () => {
+    const labels = (fr: string) => ({ fr, en: fr });
+    const known: Known = {
+      events: [],
+      guards: [{ key: "closed", labels: labels("Clôturé") }],
+      values: { objects: [], lists: [] } as unknown as Known["values"],
+      objects: [
+        {
+          object: "m_support.ticket",
+          one: labels("Ticket"),
+          names: labels("Tickets"),
+          relations: [],
+          information: [
+            {
+              key: "extended.cost",
+              labels: labels("Coût"),
+              kind: "number",
+              several: false,
+              archived: false,
+            },
+          ],
+        },
+      ],
+    };
+    const text = (more: Partial<WorkflowDefinition["steps"][0]["transitions"][0]>) =>
+      wayText(known, draftOf({ labels: {}, definition: withWay(more) }).steps[0]!.ways[0]!);
+    expect(text({ records, button: null, guard: null })).toBe(
+      "Dès que les fiches sont prêtes (Ticket : au moins 2 « Clôturé », total de « Coût » plus que 10,5)",
+    );
+    expect(text({ records: { ...records, total: null }, guard: null })).toBe(
+      "On clique sur « Lancer », une fois les fiches prêtes (Ticket : au moins 2 « Clôturé »)",
+    );
+  });
+});
+
+describe("a record added to a workflow", () => {
+  const back = "comptes/0190";
+  const placeIn = (query: Record<string, string>) => placeOf(new URLSearchParams(query));
+
+  it("has its page lead back", () => {
+    const [page, query] = addPath("tickets/nouveau", { workflow: "0190-ab", back }).split("?");
+    expect(page).toBe("tickets/nouveau");
+    expect(placeOf(new URLSearchParams(query))).toEqual({ workflow: "0190-ab", back });
+  });
+
+  it("never leads outside", () => {
+    expect(placeIn({ workflow: "0190-ab" })).toBeNull();
+    expect(placeIn({ workflow: "0190-ab", retour: "https://example.com" })).toBeNull();
+    expect(placeIn({ workflow: "0190-ab", retour: "//example.com" })).toBeNull();
+    expect(placeIn({ workflow: "../users", retour: back })).toBeNull();
   });
 });

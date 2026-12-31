@@ -27,6 +27,8 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { valuesOf } from "../schemas/values.ts";
+import { AddingNote } from "../workflows/AddingNote.tsx";
+import { useAdding } from "../workflows/adding.ts";
 import type { OwnKind } from "./kind.ts";
 
 /** Only asks for the minimum. The rest is completed on the record. */
@@ -70,10 +72,12 @@ function Form({
   const owners = useOwnerOptions(kind, user.id);
   const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(start.typed, form);
+  const adding = useAdding(kind.one);
   const create = useRecordChange(
     kind,
-    (input: OwnRecordInput) => api<ExtendedOwnRecord>("POST", apiOf(kind), input),
-    (record) => unsaved.leave(path(`${kind.path}/${record.id}`), { replace: true }),
+    (input: OwnRecordInput) =>
+      adding.create(() => api<ExtendedOwnRecord>("POST", apiOf(kind), input)),
+    (record) => unsaved.leave(adding.back ?? path(`${kind.path}/${record.id}`), { replace: true }),
     unsaved.release,
   );
   useFocusOnRefusal(create.error, form);
@@ -93,6 +97,7 @@ function Form({
       }}
     >
       {locked && <RecordLockNote what={t.own.toCreate} />}
+      <AddingNote adding={adding} />
       {start.choice}
       <TextInput
         label={kind.labels.name}
@@ -124,7 +129,7 @@ function Form({
         <Button type="submit" primary locked={locked} busy={create.isPending}>
           {t.own.create}
         </Button>
-        <LinkButton to={path(kind.path)}>{t.common.cancel}</LinkButton>
+        <LinkButton to={adding.back ?? path(kind.path)}>{t.common.cancel}</LinkButton>
       </div>
       {unsaved.dialog}
     </form>

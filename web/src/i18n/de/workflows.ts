@@ -1,6 +1,6 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
-import { enumeration, plural } from "../words.ts";
+import { enumeration, number, plural } from "../words.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflows",
@@ -56,6 +56,68 @@ const workflows: Texts["workflows"] = {
   condition: "Falls (optional)",
   noCondition: "Immer",
   ifMet: (what, guard) => `${what}, falls „${guard}“`,
+  records: {
+    title: "Einträge des Workflows, auf die gewartet wird",
+    help: "Die von seinen Aktionen erstellten und die vom verfolgten Eintrag aus von Hand hinzugefügten. Ein archivierter Eintrag zählt nicht mehr.",
+    nothing: "Keine: auf nichts warten",
+    whenReady: "Von selbst, sobald die erwarteten Einträge fertig sind",
+    ready: (what) => `Sobald die Einträge fertig sind (${what})`,
+    waiting: (way, what) => `${way}, wenn die Einträge fertig sind (${what})`,
+    filter: "Welche zählen",
+    noFilter: "Alle, ohne Filter",
+    quantity: "Wie viele",
+    quantities: {
+      all: "Alle",
+      at_least: "Mindestens…",
+      none: "Keiner",
+      any: "Egal: nur die Summe zählt",
+    },
+    allHelp: "Ohne Eintrag ist die Bedingung nicht erfüllt.",
+    least: "Anzahl der Einträge",
+    guard: "Erfüllen",
+    chooseGuard: "Guard auswählen",
+    guardHelp: (object) => `Ein Guard zum Objekt „${object}“: Der Workflow wendet ihn auf jeden seiner Einträge an und zählt dann.`,
+    total: "Summe des Feldes (optional)",
+    noTotal: "Keine Summe",
+    totalHelp: "Die Summe dieses Feldes über diese Einträge. Ein leeres Feld zählt nichts dazu.",
+    is: "Diese Summe ist",
+    bounds: {
+      at_least: "mindestens",
+      above: "mehr als",
+      equal: "gleich",
+      below: "weniger als",
+      at_most: "höchstens",
+    },
+    value: "Vergleichswert",
+    of: (object, parts) => `${object}: ${parts.join(", ")}`,
+    counts: {
+      all: (guard) => `alle „${guard}“`,
+      none: (guard) => `keiner „${guard}“`,
+      at_least: (guard, least) => `mindestens ${least} „${guard}“`,
+    },
+    totalIs: (field, is, value) => `Summe von „${field}“ ${is} ${value}`,
+
+    ofWorkflow: (names) => `${names} dieses Workflows`,
+    met: (guard) => `✓ ${guard}`,
+    notYet: "Noch nicht",
+    progress: (met, all, guard) =>
+      `${number(met)} von ${number(all)} ${met === 1 ? "erfüllt" : "erfüllen"} „${guard}“.`,
+    expected: {
+      all: "Es müssen alle sein.",
+      none: "Es darf keiner sein.",
+      at_least: (least) => `Es müssen mindestens ${number(least)} sein.`,
+    },
+    noneYet: (guard) => `Noch kein Eintrag. Mindestens einer ist nötig, und alle müssen „${guard}“ erfüllen.`,
+    noRecord: "Noch kein Eintrag.",
+    sum: (field, sum, is, value) => `Summe von „${field}“: ${sum}. Erwartet: ${is} ${value}.`,
+    sumHidden: (field, is, value) =>
+      `Erwartete Summe von „${field}“: ${is} ${value}. Sie wird nicht angezeigt: Sie sehen nicht alle diese Einträge.`,
+    hidden: (count) => `${plural(count, "Eintrag", "Einträge")}, die Sie nicht sehen.`,
+    others: (count) => `Und ${plural(count, "weiterer Eintrag", "weitere Einträge")}.`,
+    add: (object) => `Eintrag „${object}“ hinzufügen`,
+    adding: "Sobald dieser Eintrag erstellt ist, zählt er zu denen des Workflows, und Sie kehren dorthin zurück.",
+    madeNotAdded: "Der Eintrag ist erstellt, aber noch nicht im Workflow. Bestätigen Sie erneut: Er wird nicht zweimal erstellt.",
+  },
   multiple: "Kann für denselben Eintrag mehrmals erstellt werden",
   multipleHelp: "Sonst startet er erst wieder, wenn er beendet ist.",
 
@@ -233,6 +295,8 @@ const workflows: Texts["workflows"] = {
     already: (step) => `Er läuft bereits, beim Schritt „${step}“.`,
     event: (event) => `Ereignis: ${event}`,
     button: (button) => `Schaltfläche „${button}“`,
+    records: (object) => `Einträge des Workflows fertig: ${object}`,
+    added: (workflow) => `hat dem Workflow „${workflow}“ einen Eintrag hinzugefügt`,
   },
 };
 
