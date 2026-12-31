@@ -12,3 +12,17 @@ Komodo redéploie. N'y fusionner que sur demande explicite de l'humain. Rien ne 
 AVANT de créer ou modifier `deploy/komodo/`, `docker-compose.yml` ou `build-app.yml`, lis
 dans docflow (workspace `globals`, bloc `documentation`) « STANDARD — Livraison Komodo :
 environnements dev et uat (procédure) ».
+
+### Tests
+- **PR vers `dev`** : GitHub ne joue que la partie rapide, en 3 minutes environ : format,
+  clippy, lint, build des écrans et tests unitaires. Attends qu'elle soit verte pour fusionner.
+- **`dev`** : après chaque push, Komodo joue la suite complète. Un échec ouvre une issue
+  `tests-en-echec`, qu'un autre Claude Code corrige : n'y touche pas. Reprends le dernier
+  `dev` avant de pousser, il peut contenir ses corrections.
+- **`main`** : la suite complète, avant et après la fusion. `main` ne doit jamais être cassé.
+  `dev`, s'il est cassé, on répare.
+
+**Un test unitaire n'utilise ni base de données, ni réseau, ni navigateur.** Où mettre un test :
+- sans base : à côté du code, dans `src/` (`#[cfg(test)]`), ou en `*.test.ts` pour les écrans ;
+- avec une base : dans `crates/app/tests/api/` ;
+- dans le navigateur : dans `web/e2e/`.
