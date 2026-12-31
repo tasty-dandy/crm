@@ -19,6 +19,12 @@ pre_deploy.command = "sh deploy/tests/clean.sh conteneurs || true"
 pre_deploy.shell_mode = true
 post_deploy.command = "sh deploy/tests/clean.sh cache || true"
 post_deploy.shell_mode = true
+# Variables Komodo, la seconde secrète : l'adresse et le jeton de la tâche
+# programmée de Claude Code qui corrige. Voir deploy/tests/correction.md.
+environment = """
+CLAUDE_FIRE_URL = [[CRM_TESTS_FIRE_URL]]
+CLAUDE_FIRE_TOKEN = [[CRM_TESTS_FIRE_TOKEN]]
+"""
 
 [[procedure]]
 name = "crm-dev-tests"
@@ -33,4 +39,16 @@ executions = [
 name = "Tests"
 executions = [
   { execution.type = "RunStackService", execution.params.stack = "crm-tests", execution.params.service = "tests", execution.params.no_tty = true, execution.params.command = ["bash", "/depot/deploy/tests/run.sh"] },
+]
+
+# À lancer à la main : vérifie que Claude Code répond, sans rien corriger.
+[[procedure]]
+name = "crm-tests-essai-correction"
+[procedure.config]
+webhook_enabled = false
+
+[[procedure.config.stage]]
+name = "Essai"
+executions = [
+  { execution.type = "RunStackService", execution.params.stack = "crm-tests", execution.params.service = "tests", execution.params.no_tty = true, execution.params.no_deps = true, execution.params.command = ["python3", "/depot/deploy/tests/fire.py", "essai"] },
 ]
