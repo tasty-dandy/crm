@@ -25,7 +25,6 @@ export default {
   noStart: "Sans départ, il ne partira que si un workflow ou un autre automatisme le lance.",
   noStartShort: "Lancé par un workflow ou un automatisme",
   startsHelp: "Un départ suffit. Avec plusieurs, chacun peut le lancer.",
-  originsHelp: "Depuis un autre type de fiche, ou sans fiche, il ne part pas.",
   when: (event: string) => `Quand : ${event}`,
   if: (guard: string) => `Si « ${guard} »`,
   others: (count: number) => `et ${plural(count, "autre départ", "autres départs")}`,

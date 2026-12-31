@@ -315,8 +315,7 @@ test("it starts from the button of a contact, for its account", async ({ browser
   const starts = page.getByRole("region", { name: "Démarre quand" });
   await starts.getByLabel("Évènement", { exact: true }).selectOption("event.call_asked");
   const followed = starts.getByRole("group", { name: "La fiche suivie" });
-  // Nothing runs it yet: no history is promised.
-  await expect(followed).toContainText("Depuis un autre type de fiche, ou sans fiche, il ne part pas.");
+  await expect(followed).toContainText("rien ne démarre : l'historique dit pourquoi.");
   await followed.getByRole("button", { name: /Envoyé depuis\s: contact/i }).click();
   const link = followed.getByRole("combobox", { name: /Envoyé depuis\s: contact/i });
   await expect(link).toHaveValue("record.extended.main_account");
@@ -354,6 +353,8 @@ test("it starts from the button of a contact, for its account", async ({ browser
   // A guard made on the way can be about the event, and nothing typed is lost.
   await button(page, "Voir l'automatisme").click();
   await starts.getByRole("button", { name: "Nouveau guard" }).click();
+  // The page that is left has a name too.
+  await expect(page.getByRole("heading", { name: "Nouveau guard" }).first()).toBeVisible();
   await page.getByRole("textbox", { name: "Nom", exact: true }).fill("Date connue", SLOW);
   await page.getByRole("textbox", { name: "Nom en anglais" }).fill("Known date");
   await gridOf(page).getByLabel("Porte sur", { exact: true }).selectOption("Appel demandé");

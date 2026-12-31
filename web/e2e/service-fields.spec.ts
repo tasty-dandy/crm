@@ -127,13 +127,13 @@ test("what a service is given has a type and a norm, and each one says who propo
   }
   const its = itsServices(page).getByRole("listitem");
   await expect(its.first()).toHaveText("Prévenir Proposé par le module « Adresses postales »");
-  await expect(its.nth(1)).toHaveText("Créer une fiche Proposé par le CRM");
+  await expect(its.nth(1)).toHaveText("Attendre Proposé par le CRM");
 
   // Another module sees it once it says that it needs this one.
   const claims = `${recette}/objets/nos-modules/claims`;
   await page.goto(claims);
   await opened(page, "Services");
-  await expect(its).toHaveCount(4, SLOW);
+  await expect(its).toHaveCount(6, SLOW);
   await expect(itsServices(page).getByText("Prévenir")).toHaveCount(0);
   await claire(copy.id, "PUT", "/schemas/modules/claims", {
     labels: { fr: "Réclamations" },
@@ -146,7 +146,7 @@ test("what a service is given has a type and a norm, and each one says who propo
   await gridOf(page).getByRole("checkbox", { name: /^Adresses postales/ }).uncheck(SLOW);
   await button(page, "Enregistrer").click();
   await opened(page, "Services");
-  await expect(its).toHaveCount(4, SLOW);
+  await expect(its).toHaveCount(6, SLOW);
   await expect(itsServices(page).getByText("Prévenir")).toHaveCount(0);
   expect(failures).toEqual([]);
   await page.close();

@@ -26,7 +26,6 @@ const automations: Texts["automations"] = {
   noStart: "Senza avvio, partirà solo se un workflow o un altro automatismo lo lancia.",
   noStartShort: "Lanciato da un workflow o da un automatismo",
   startsHelp: "Basta un avvio. Con più avvii, ognuno può lanciarlo.",
-  originsHelp: "Da un altro tipo di scheda, o senza scheda, non parte.",
   when: (event) => `Quando: ${event}`,
   if: (guard) => `Se «${guard}»`,
   others: (count) => `e ${plural(count, "altro avvio", "altri avvii")}`,

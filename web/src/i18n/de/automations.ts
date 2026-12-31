@@ -26,7 +26,6 @@ const automations: Texts["automations"] = {
   noStart: "Ohne Start läuft sie nur, wenn ein Workflow oder eine andere Automatisierung sie startet.",
   noStartShort: "Von einem Workflow oder einer Automatisierung gestartet",
   startsHelp: "Ein Start genügt. Bei mehreren kann jeder sie starten.",
-  originsHelp: "Von einer anderen Art von Eintrag oder ohne Eintrag startet sie nicht.",
   when: (event) => `Wenn: ${event}`,
   if: (guard) => `Falls „${guard}“`,
   others: (count) => `und ${plural(count, "weiterer Start", "weitere Starts")}`,

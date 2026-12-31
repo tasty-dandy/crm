@@ -551,7 +551,6 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
               guards={data.guards}
               trip={{ object, back, from: name }}
               help={draft.starts.length === 0 ? texts.noStart : texts.startsHelp}
-              originsHelp={texts.originsHelp}
               optional
               problem={problem}
               onChange={(starts) => change({ starts })}

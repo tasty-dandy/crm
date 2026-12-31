@@ -24,7 +24,6 @@ export function Starts({
   guards,
   trip,
   help = t.workflows.startsHelp,
-  originsHelp = t.workflows.origins.help,
   optional = false,
   problem,
   onChange,
@@ -40,8 +39,6 @@ export function Starts({
   guards: GuardDetail[];
   trip: Omit<RoundTrip, "other">;
   help?: string;
-  /** What happens from a record that no start names. */
-  originsHelp?: string;
   /** It can have none. */
   optional?: boolean;
   /** Why the server refuses what is there. */
@@ -106,7 +103,7 @@ export function Starts({
                 follows={follows}
                 object={object}
                 objects={objects}
-                help={originsHelp}
+                help={t.workflows.origins.help}
                 problem={(from) => problem(`${at}.follows.${from}`)}
                 onChange={(follows) => set(id, { follows })}
               />
