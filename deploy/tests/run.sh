@@ -2,8 +2,8 @@
 # Joue toute la suite sans s'arrêter au premier échec, puis résume.
 set -uo pipefail
 # Le jeton ne sert qu'à la fin : les tests n'ont pas à le voir.
-access=("CLAUDE_FIRE_URL=${CLAUDE_FIRE_URL:-}" "CLAUDE_FIRE_TOKEN=${CLAUDE_FIRE_TOKEN:-}")
-unset CLAUDE_FIRE_URL CLAUDE_FIRE_TOKEN
+access=("ISSUE_TOKEN=${ISSUE_TOKEN:-}")
+unset ISSUE_TOKEN
 # cargo se fie aux dates : seuls les fichiers dont le contenu a changé sont
 # réécrits, avec la date du jour. Le reste n'est pas recompilé.
 rsync -rlpc --delete --exclude /target --exclude node_modules /depot/ /src/ || exit 1
@@ -43,7 +43,7 @@ types_up_to_date() {
 }
 
 step "rapport" python3 tests/test_report.py
-step "envoi du rapport" python3 tests/test_fire.py
+step "envoi du rapport" python3 tests/test_issue.py
 step "stack komodo" python3 tests/test_komodo_stack.py
 step "notification komodo" python3 tests/test_notify_komodo.py
 step "format" cargo fmt --all --check
@@ -68,12 +68,12 @@ df -h /src
 if [ ${#failed[@]} -gt 0 ]; then
   python3 /depot/deploy/tests/report.py "$logs" "$(cat "$green" 2>/dev/null)" "${failed[@]}" \
     | tee "$logs/rapport.md"
-  env "${access[@]}" python3 /depot/deploy/tests/fire.py rapport "$logs/rapport.md"
+  env "${access[@]}" python3 /depot/deploy/tests/issue.py rapport "$logs/rapport.md"
   echo "$(git rev-parse HEAD) raté" > "$last"
   printf 'ÉCHEC : %s\n' "${failed[@]}"
   exit 1
 fi
 git rev-parse HEAD > "$green"
-python3 /depot/deploy/tests/fire.py vert
+env "${access[@]}" python3 /depot/deploy/tests/issue.py vert
 echo "$(git rev-parse HEAD) réussi" > "$last"
 echo "TOUT PASSE"
