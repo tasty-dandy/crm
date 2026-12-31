@@ -447,7 +447,7 @@ pub async fn send(
 ) -> Result<std::result::Result<(), Reason>> {
     let mut attempts = 0;
     let mut attempt = None;
-    let (versions, targets) = loop {
+    let (versions, targets, gone, removal) = loop {
         let refs = match remote.check(http).await {
             Ok(refs) => refs,
             Err(reason) => return Ok(Err(reason)),
@@ -462,6 +462,7 @@ pub async fn send(
         .fetch_all(tx.conn())
         .await?;
         let targets = branches::targets(tx.conn(), ctx.tenant_id).await?;
+        let gone = branches::gone(tx.conn(), ctx.tenant_id).await?;
         drop(tx);
         let places: Vec<_> = (targets.iter())
             .map(|target| (target.name.as_str(), target.number))
@@ -472,7 +473,10 @@ pub async fn send(
             .collect();
         let update = match Update::new(&refs, &commits, &places) {
             Ok(Some(update)) => update,
-            Ok(None) => break (versions, targets),
+            Ok(None) => {
+                let removal = Update::removal(&refs, &commits, &gone);
+                break (versions, targets, gone, removal);
+            }
             Err(reason) => return Ok(Err(reason)),
         };
         // An answer may have been lost, someone else sent the same, or an
@@ -497,6 +501,23 @@ pub async fn send(
     .execute(tx.conn())
     .await?;
     branches::reached(tx.conn(), &targets).await?;
+    tx.commit().await?;
+    if gone.is_empty() {
+        return Ok(Ok(()));
+    }
+    // Apart from the rest: a repository may protect a branch, which then stays
+    // there and holds nothing up.
+    if let Some(removal) = removal {
+        match remote.push(http, &removal, Vec::new()).await {
+            Ok(()) => {}
+            Err(Reason::RepositoryRejects) => {
+                tracing::warn!(tenant_id = %ctx.tenant_id, "a git repository keeps a branch");
+            }
+            Err(reason) => return Ok(Err(reason)),
+        }
+    }
+    let mut tx = db.begin_system(ctx, Permission::Admin).await?;
+    branches::forget(tx.conn(), ctx.tenant_id, &gone).await?;
     tx.commit().await?;
     Ok(Ok(()))
 }

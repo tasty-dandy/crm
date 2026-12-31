@@ -20,7 +20,7 @@ use crate::outside::Http;
 const BRANCH: &str = "refs/heads/";
 /// Followed by the number of a version.
 const TAG: &str = "refs/tags/v";
-/// Stands for a branch or a tag that does not exist yet.
+/// Stands for a branch or a tag that does not exist, before or after a change.
 const NOTHING: &str = "0000000000000000000000000000000000000000";
 const ADVERTISEMENT: &str = "application/x-git-receive-pack-advertisement";
 const REQUEST: &str = "application/x-git-receive-pack-request";
@@ -62,6 +62,10 @@ pub fn is_branch(name: &str) -> bool {
         })
 }
 
+pub fn branches(refs: &Refs) -> impl Iterator<Item = &str> {
+    refs.keys().filter_map(|name| name.strip_prefix(BRANCH))
+}
+
 /// Whether a branch holds something that is none of these versions.
 pub fn is_foreign(refs: &Refs, versions: &BTreeMap<i32, &str>, branch: &str) -> bool {
     refs.get(&format!("{BRANCH}{branch}"))
@@ -101,7 +105,7 @@ impl Remote {
         advertised(&response).ok_or(Reason::RepositoryNotFound)
     }
 
-    /// Creates or moves the branch and the tags. The objects they need come
+    /// Creates, moves or deletes branches and tags. The objects they need come
     /// with them.
     pub async fn push(&self, http: &Http, update: &Update, pack: Vec<u8>) -> Result<(), Reason> {
         let mut body = Vec::new();
@@ -234,6 +238,26 @@ impl Update {
         }
         Ok((!commands.is_empty()).then_some(Self { known, commands }))
     }
+
+    /// Takes branches out of the repository. Those that someone else wrote on
+    /// stay, and those that are not there need nothing.
+    pub fn removal(
+        refs: &Refs,
+        versions: &BTreeMap<i32, &str>,
+        branches: &[String],
+    ) -> Option<Self> {
+        let commands: Vec<_> = branches
+            .iter()
+            .filter(|branch| !is_foreign(refs, versions, branch))
+            .filter_map(|branch| {
+                let name = format!("{BRANCH}{branch}");
+                let before = refs.get(&name)?.clone();
+                Some((name, before, NOTHING.to_owned()))
+            })
+            .collect();
+        // No object goes with it.
+        (!commands.is_empty()).then_some(Self { known: 0, commands })
+    }
 }
 
 /// Whether the objects and each change were taken.
@@ -333,6 +357,29 @@ mod tests {
                 command("refs/heads/copy", NOTHING, second),
             ]
         );
+    }
+
+    #[test]
+    fn only_removes_what_the_crm_wrote() {
+        let versions = BTreeMap::from([(1, ID)]);
+        let refs = Refs::from([
+            ("refs/heads/copy".to_owned(), ID.to_owned()),
+            ("refs/heads/theirs".to_owned(), ID.replace('4', "5")),
+        ]);
+        let names = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect::<Vec<_>>()
+        };
+        let update = Update::removal(&refs, &versions, &names(&["copy", "theirs", "absent"]));
+        let expected = (
+            "refs/heads/copy".to_owned(),
+            ID.to_owned(),
+            NOTHING.to_owned(),
+        );
+        assert_eq!(update.unwrap().commands, [expected]);
+        assert!(Update::removal(&refs, &versions, &names(&["theirs", "absent"])).is_none());
     }
 
     #[test]

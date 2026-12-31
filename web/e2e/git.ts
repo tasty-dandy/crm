@@ -42,7 +42,10 @@ export async function startGit() {
     if (request.method === "POST") {
       if (state.full) return answer(503);
       const commands = linesOf(sent).map((command) => command.split("\0")[0]!.split(" "));
-      for (const [, id, name] of commands) refs.set(name!, id!);
+      for (const [, id, name] of commands) {
+        if (/^0+$/.test(id!)) refs.delete(name!);
+        else refs.set(name!, id!);
+      }
       const taken = commands.map(([, , name]) => line(`ok ${name}\n`));
       const report = `${line("unpack ok\n")}${taken.join("")}0000`;
       return answer(200, report, "application/x-git-receive-pack-result");

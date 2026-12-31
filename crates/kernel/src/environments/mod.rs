@@ -74,6 +74,10 @@ pub(crate) fn routes(oidc: Arc<Oidc>) -> Router<Db> {
         .route("/environments/version", post(updates::catch_up))
         .route("/environments/{id}/retry", post(copies::try_again))
         .route("/environments/repository", put(repository::save))
+        .route(
+            "/environments/repository/branches",
+            post(repository::list_branches),
+        )
         .route("/environments/repository/check", post(repository::check))
         .layer(Extension(oidc))
 }

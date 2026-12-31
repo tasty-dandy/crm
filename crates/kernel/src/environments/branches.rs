@@ -24,7 +24,9 @@ pub struct Target {
     pub number: i32,
 }
 
-/// Those of the environments that are open.
+/// Those of the environments that are open. That of the production comes first:
+/// some services make the first one that they get the main one of the
+/// repository, and refuse to delete it.
 pub async fn targets(tx: &mut PgConnection, production: Uuid) -> Result<Vec<Target>> {
     Ok(sqlx::query_as(
         "SELECT b.environment_id, b.name, v.id AS version_id, v.number
@@ -32,7 +34,7 @@ pub async fn targets(tx: &mut PgConnection, production: Uuid) -> Result<Vec<Targ
              JOIN system.tenants t ON t.id = b.environment_id
              JOIN system.settings_versions v ON v.id = t.version_id
          WHERE b.production_id = $1 AND t.state = 'open'
-         ORDER BY v.number, b.name",
+         ORDER BY b.environment_id <> $1, v.number, b.name",
     )
     .bind(production)
     .fetch_all(tx)
@@ -74,6 +76,55 @@ pub(crate) async fn start(
     .bind(copy)
     .bind(production)
     .bind(slug)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Takes its branch from a copy that goes away: it leaves the repository later.
+pub async fn abandon(tx: &mut PgConnection, copy: Uuid) -> Result<()> {
+    sqlx::query(
+        "WITH gone AS (DELETE FROM system.git_branches WHERE environment_id = $1
+                       RETURNING production_id, name)
+         INSERT INTO system.git_branches_gone (production_id, name)
+         SELECT production_id, name FROM gone
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(copy)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Those to delete from the repository, unless another environment has taken
+/// the name since.
+pub async fn gone(tx: &mut PgConnection, production: Uuid) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT g.name FROM system.git_branches_gone g
+         WHERE g.production_id = $1
+             AND NOT EXISTS (SELECT FROM system.git_branches b
+                             WHERE b.production_id = $1 AND lower(b.name) = lower(g.name))
+         ORDER BY g.name",
+    )
+    .bind(production)
+    .fetch_all(tx)
+    .await?)
+}
+
+/// There is nothing more to do about these.
+pub async fn forget(tx: &mut PgConnection, production: Uuid, names: &[String]) -> Result<()> {
+    sqlx::query("DELETE FROM system.git_branches_gone WHERE production_id = $1 AND name = ANY($2)")
+        .bind(production)
+        .bind(names)
+        .execute(&mut *tx)
+        .await?;
+    // One that was taken again meanwhile may have been deleted: it is sent anew.
+    sqlx::query(
+        "UPDATE system.git_branches SET version_id = NULL
+         WHERE production_id = $1 AND name = ANY($2)",
+    )
+    .bind(production)
+    .bind(names)
     .execute(tx)
     .await?;
     Ok(())
@@ -134,7 +185,12 @@ pub async fn send_late(db: &Db, oidc: &Oidc) -> Result<()> {
     let late: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT b.production_id
          FROM system.git_branches b JOIN system.tenants t ON t.id = b.environment_id
-         WHERE t.state = 'open' AND t.version_id IS DISTINCT FROM b.version_id",
+         WHERE t.state = 'open' AND t.version_id IS DISTINCT FROM b.version_id
+         UNION
+         SELECT g.production_id FROM system.git_branches_gone g
+         WHERE NOT EXISTS (SELECT FROM system.git_branches b
+                           WHERE b.production_id = g.production_id
+                               AND lower(b.name) = lower(g.name))",
     )
     .fetch_all(db.system())
     .await?;

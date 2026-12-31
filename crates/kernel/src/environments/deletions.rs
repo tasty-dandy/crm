@@ -5,7 +5,7 @@ use std::time::Duration;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{batches, copies, updates, versions};
+use super::{batches, branches, copies, updates, versions};
 use crate::auth;
 use crate::{Context, Db, Error, Permission, Reason, Result, events};
 
@@ -36,6 +36,7 @@ pub(super) async fn delete(db: &Db, ctx: &Context, copy: Uuid) -> Result<()> {
                 return Err(Error::conflict(Reason::UpdateInProgress));
             }
             batches::drop_open(&mut tx, copy).await?;
+            branches::abandon(tx.conn(), copy).await?;
             tx.turn_to(copy).await?;
             sqlx::query("UPDATE system.tenants SET state = 'deleting' WHERE id = $1")
                 .bind(copy)

@@ -1,10 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router";
 import type { Environment } from "../api/types/Environment.ts";
 import type { Environments } from "../api/types/Environments.ts";
+import type { GitBranch } from "../api/types/GitBranch.ts";
 import type { GitRepository } from "../api/types/GitRepository.ts";
 import type { GitRepositoryInput } from "../api/types/GitRepositoryInput.ts";
+import type { GitRepositoryWay } from "../api/types/GitRepositoryWay.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf, textOf } from "../i18n/messages.ts";
@@ -15,6 +17,7 @@ import {
   LoadFailure,
   Loading,
   PasswordInput,
+  Select,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
@@ -282,8 +285,70 @@ export function RepositoryPage() {
 
 const CODE = { autoCapitalize: "none", autoComplete: "off", spellCheck: false };
 
-/** That of the production, unless another one is typed. */
+/** That of the production, unless another one is chosen. */
 const BRANCH = "crm";
+
+/** Not the name of a branch. */
+const NEW = "";
+
+/** One that the repository has, or another to be made there. */
+function BranchChoice({
+  value,
+  onChange,
+  known,
+  error,
+}: {
+  value: string;
+  onChange: (branch: string) => void;
+  known: GitBranch[] | undefined;
+  error: string | null;
+}) {
+  const texts = t.environments;
+  const [naming, setNaming] = useState(false);
+  const has = (name: string) => known?.some((branch) => branch.name === name);
+  const free = known?.filter((branch) => branch.free).map(({ name }) => name) ?? [];
+  const made = [...new Set([BRANCH, value])].filter((name) => name && !has(name));
+  return (
+    <>
+      <Select
+        label={texts.workBranch}
+        help={known ? texts.workBranchHelp : `${texts.workBranchHelp} ${texts.branchesLater}`}
+        error={naming ? null : error}
+        value={naming ? NEW : value}
+        onChange={(branch) => {
+          setNaming(branch === NEW);
+          onChange(branch);
+        }}
+        options={[
+          ...free.map((name) => ({ value: name, label: name })),
+          ...(naming ? made.filter((name) => name === BRANCH) : made).map((name) => ({
+            value: name,
+            label: known ? texts.branchToMake(name) : name,
+          })),
+          { value: NEW, label: texts.newBranch },
+          ...(known ?? [])
+            .filter((branch) => !branch.free)
+            .map(({ name }) => ({
+              value: name,
+              label: name,
+              group: texts.takenBranches,
+              disabled: true,
+            })),
+        ]}
+      />
+      {naming && (
+        <TextInput
+          label={texts.newBranchName}
+          required
+          {...CODE}
+          value={value}
+          onChange={onChange}
+          error={error}
+        />
+      )}
+    </>
+  );
+}
 
 function Form({ all: { repository, environments } }: { all: Environments }) {
   const texts = t.environments;
@@ -309,10 +374,30 @@ function Form({ all: { repository, environments } }: { all: Environments }) {
     },
     onDone: () => unsaved.leave(path(ENVIRONMENTS_PAGE), { replace: true }),
   });
+  const branches = useMutation({
+    mutationFn: (way: GitRepositoryWay) =>
+      api<GitBranch[]>("POST", "/environments/repository/branches", way),
+  });
+  const { mutate: list } = branches;
+  const { isError: refused, reset: forgive } = save;
+  const asked = useRef("");
+  // Once a field is left, rather than at each letter of a key.
+  const look = useCallback(() => {
+    const way = { url: typed.url.trim(), username: typed.username, key: typed.key || null };
+    const reachable = way.url && (way.key || (linked && way.url === initial.url));
+    if (!reachable || JSON.stringify(way) === asked.current) return;
+    asked.current = JSON.stringify(way);
+    // What was refused is not what is there now.
+    if (refused) forgive();
+    list(way);
+  }, [refused, forgive, typed.url, typed.username, typed.key, linked, initial.url, list]);
+  // Those of a repository that is linked are known from the start.
+  const first = useRef(look);
+  useEffect(() => first.current(), []);
   const input = (field: keyof typeof typed) => ({
     value: typed[field],
     onChange: (value: string) => setTyped((typed) => ({ ...typed, [field]: value })),
-    error: problemOf(save.error, field),
+    error: problemOf(save.error, field) ?? problemOf(branches.error, field),
   });
   const service = gitServiceOf(typed.url, tenant.name);
   const inPlace = Object.keys(typed).some((field) => problemOf(save.error, field));
@@ -337,13 +422,7 @@ function Form({ all: { repository, environments } }: { all: Environments }) {
           placeholder={texts.urlExample}
           {...CODE}
           {...input("url")}
-        />
-        <TextInput
-          label={texts.workBranch}
-          required
-          help={texts.workBranchHelp}
-          {...CODE}
-          {...input("branch")}
+          onBlur={look}
         />
         {service && (
           <p className="lines">
@@ -359,6 +438,7 @@ function Form({ all: { repository, environments } }: { all: Environments }) {
           required={!linked}
           autoComplete="new-password"
           {...input("key")}
+          onBlur={look}
           onChange={(key) =>
             setTyped((typed) => ({
               ...typed,
@@ -385,6 +465,13 @@ function Form({ all: { repository, environments } }: { all: Environments }) {
           help={texts.usernameHelp}
           {...CODE}
           {...input("username")}
+          onBlur={look}
+        />
+        <BranchChoice
+          value={typed.branch}
+          onChange={(branch) => setTyped((typed) => ({ ...typed, branch }))}
+          known={branches.data}
+          error={problemOf(save.error, "branch")}
         />
         {!inPlace && <ErrorNote error={save.error} />}
         <div className="row">
