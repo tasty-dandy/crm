@@ -37,6 +37,31 @@ async function openWidget(claire: Person, page: Page, name: string) {
   await expect(subject(page)).toHaveText(name, SLOW);
 }
 
+test("choisir une forme montre à quoi elle ressemble", async ({ company, page }) => {
+  const claire = await company.admin();
+  await claire.open(page, "objets/widgets/nouveau");
+  const example = page.getByRole("figure", { name: "Exemple de widget" });
+  await expect(page.locator(".building")).toContainText("Un widget montre des données");
+  await expect(example).toHaveCount(0);
+  for (const [form, text] of [
+    ["Chiffre", "Nouvelles affaires"],
+    ["Informations", "Signature prévue"],
+    ["Liste", "Rénovation du siège"],
+    ["Tableau", "Maison Belva"],
+    ["Barres", "Montant par étape"],
+    ["Chronologie", "Rendez-vous"],
+    ["Étapes", "Négociation"],
+  ] as const) {
+    await pick(page, form);
+    await expect(example).toContainText(text);
+    await expect(example).toContainText("données inventées");
+  }
+  // It stays while the object is chosen.
+  await press(grid(page), "Continuer");
+  await expect(subject(page)).toBeFocused();
+  await expect(example).toContainText("Négociation");
+});
+
 test("un widget se construit en trois étapes, sans choisir de fiche", async ({ company, page }) => {
   const claire = await company.admin();
   const quai = await claire.account("Brasserie du Quai", { status: "customer" });

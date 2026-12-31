@@ -19,6 +19,7 @@ import { needsOne, reshaped, type Settings } from "../definition.ts";
 import type { WidgetTrip } from "../roundTrip.ts";
 import { reached } from "../tree/paths.ts";
 import { titleOf } from "./title.ts";
+import { WidgetExample } from "./WidgetExample.tsx";
 import { type Kept, type Loaded, Return, WidgetEditor } from "./WidgetEditor.tsx";
 
 type Step =
@@ -257,10 +258,14 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
     >
       <div className="building stack">
         {trip && <Return trip={trip}>{t.building.comeBack(trip.from)}</Return>}
-        <div className="card centered">
-          <h2>{t.building.create}</h2>
-          <p className="muted">{t.building.intro}</p>
-        </div>
+        {component ? (
+          <WidgetExample component={component} />
+        ) : (
+          <div className="card centered">
+            <h2>{t.building.create}</h2>
+            <p className="muted">{t.building.intro}</p>
+          </div>
+        )}
       </div>
     </Layout>
   );
