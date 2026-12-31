@@ -1,11 +1,13 @@
 import { beforeAll, expect, test } from "vitest";
 import type { Names as Words } from "../../api/types/Names.ts";
 import type { Section } from "../../api/types/Section.ts";
+import type { WidgetButton } from "../../api/types/WidgetButton.ts";
 import type { WidgetComponent } from "../../api/types/WidgetComponent.ts";
 import type { WidgetDetail } from "../../api/types/WidgetDetail.ts";
 import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
 import { load } from "../../i18n/index.ts";
 import {
+  emptied,
   problemsOf,
   reshaped,
   same,
@@ -19,6 +21,7 @@ import type { Node } from "./tree/paths.ts";
 
 beforeAll(() => load("fr-FR", "fr-FR"));
 
+const LOOK = "as_is" as const;
 const words = (fr: string): Words => ({ fr, en: fr, es: fr, de: fr, it: fr });
 
 const information = (key: string, kind: WidgetInformation["kind"]): WidgetInformation => ({
@@ -242,4 +245,81 @@ test("the journal says what the settings are", () => {
   expect(tellLayout(listed, { ...(names as object), objects: [deals] } as never)).toBe(
     "Section sans nom [Toute la largeur, Depuis le haut] (La liste « Opportunités »)",
   );
+});
+
+const BUTTON: WidgetComponent = { ...LIST, key: "button", reading: "button", places: [], opens: false };
+
+test("a button only keeps what it sends", () => {
+  const made = reshaped(
+    { places: { title: [{ type: "information", key: "name" }] }, guard: "big" },
+    BUTTON,
+    KNOWN,
+    false,
+  );
+  expect(made).toEqual({ button: { event: "" } });
+  const settings: Settings = { ...settingsOf(PEOPLE), labels: { fr: "Demander" }, definition: made };
+  expect(problemsOf(settings, BUTTON, "fr")).toEqual({ "definition.button.event": "event" });
+});
+
+test("a button that waits for a guard says why", () => {
+  const settings: Settings = {
+    ...settingsOf(PEOPLE),
+    labels: { fr: "Demander" },
+    definition: { button: { event: "m_x.event:asked" } },
+  };
+  const guarded = withGuard(settings, { type: "button" }, "ready");
+  expect(guarded.definition).toEqual({
+    button: { event: "m_x.event:asked", guard: "ready", otherwise: {} },
+  });
+  expect(problemsOf(guarded, BUTTON, "fr")).toEqual({
+    "definition.button.otherwise.fr": "text",
+  });
+  expect(withGuard(guarded, { type: "button" }, null)).toEqual(settings);
+});
+
+test("on other records, a button keeps all that reads nothing of them", () => {
+  const button: WidgetButton = {
+    event: "m_x.event:asked",
+    guard: "ready",
+    otherwise: { fr: "Il manque une adresse." },
+    confirm: true,
+    question: [{ hole: { source: "record.fields.name", look: LOOK, otherwise: null } }],
+    roles: ["r1"],
+    values: {
+      note: { mode: "ask" },
+      kind: { mode: "constant", value: "new" },
+      day: { mode: "copy", source: "record.extended.day" },
+      title: { mode: "text", text: [{ hole: { source: "record.fields.name", look: LOOK, otherwise: null } }] },
+    },
+  };
+  expect(emptied({ button }).button).toEqual({
+    event: "m_x.event:asked",
+    confirm: true,
+    question: [],
+    roles: ["r1"],
+    values: { note: { mode: "ask" }, kind: { mode: "constant", value: "new" } },
+  });
+});
+
+test("the journal tells what a button sends, when and for whom", () => {
+  const told = tellWidget(
+    {
+      button: {
+        event: "m_x.event:asked",
+        values: { note: { mode: "ask" } },
+        confirm: true,
+        roles: ["r1", "r2"],
+      },
+    },
+    { screens: [], widgets: [], objects: [], components: [], guards: [] },
+    { component: BUTTON },
+  );
+  for (const line of [
+    "Évènement : asked",
+    "Champs demandés : note",
+    "Demander « Êtes-vous sûr ? » : ",
+    "Qui peut cliquer : 2 rôles",
+  ]) {
+    expect(told).toContain(line);
+  }
 });

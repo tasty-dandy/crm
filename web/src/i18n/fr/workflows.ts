@@ -87,7 +87,6 @@ export default {
   when: "Quand",
   whenButton: "On clique sur un bouton de la fiche",
   buttonName: "Nom du bouton",
-  confirm: "Demander « Êtes-vous sûr ? »",
   otherwise: "Sinon",
   otherwiseHelp: "Ce que les gens lisent tant que la condition n'est pas remplie.",
   goesTo: "Alors, aller à",
@@ -221,7 +220,6 @@ export default {
   noFieldThere: "Cette étape n'a pas de champ.",
   onlyNow: "Revenez à la fiche d'aujourd'hui pour voir où en sont ses workflows.",
   saveFirst: "Enregistrez d'abord ce que vous venez de saisir.",
-  sure: "Êtes-vous sûr ?",
   sureHelp: (button: string, workflow: string) =>
     `« ${button} » fait changer d'étape dans le workflow « ${workflow} ».`,
 

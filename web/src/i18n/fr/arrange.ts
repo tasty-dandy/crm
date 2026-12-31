@@ -202,6 +202,7 @@ export default {
   titleNeeded: "Choisissez ce qui sert de titre à chaque ligne.",
   problems: {
     title: "Donnez un titre.",
+    event: "Choisissez l'évènement.",
     place: "Choisissez ce qui va ici.",
     steps: "Il faut au moins 2 étapes.",
     step: "Choisissez le guard de cette étape.",

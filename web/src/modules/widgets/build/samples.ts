@@ -95,6 +95,11 @@ export function sampleOf(component: WidgetComponent, today = new Date()): Widget
           state: index < 2 ? "done" : index === 2 ? "now" : "later",
         })),
       };
+    case "button":
+      return {
+        type: "button",
+        button: { met: true, otherwise: null, confirm: false, question: null, asks: [] },
+      };
     default:
       return ofPlaces(component, day);
   }

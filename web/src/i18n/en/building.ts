@@ -13,6 +13,7 @@ const building: Texts["building"] = {
     label: "Example of a widget",
     note: "An example with made-up data. You choose the object and what it shows next.",
     titles: {
+      button: "Request an installation",
       number: "New deals",
       details: "At a glance",
       list: "Current deals",

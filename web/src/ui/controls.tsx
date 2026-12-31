@@ -76,7 +76,7 @@ export function Button({
       className={`${look({ primary, locked: Boolean(lock) || idle })} ${className ?? ""}`}
       aria-disabled={inactive ? true : undefined}
       aria-busy={busy || undefined}
-      aria-describedby={lock}
+      aria-describedby={lock ?? rest["aria-describedby"]}
       onClick={(event) => {
         if (inactive) event.preventDefault();
         else onClick?.(event);

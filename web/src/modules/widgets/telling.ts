@@ -8,6 +8,7 @@ import type { Labels } from "../../api/types/Labels.ts";
 import type { Section } from "../../api/types/Section.ts";
 import type { SettingChange } from "../../api/types/SettingChange.ts";
 import type { Title } from "../../api/types/Title.ts";
+import type { WidgetButton } from "../../api/types/WidgetButton.ts";
 import type { WidgetComponent } from "../../api/types/WidgetComponent.ts";
 import type { WidgetDefinition } from "../../api/types/WidgetDefinition.ts";
 import type { WidgetDetail } from "../../api/types/WidgetDetail.ts";
@@ -18,6 +19,7 @@ import type { Changed } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
+import { outline } from "../workflows/texts.ts";
 
 /** What gives their names to the keys. A key tells itself when its name is not known. */
 export interface Names {
@@ -123,13 +125,30 @@ function readBy({ places, sort, steps }: WidgetDefinition): string[] {
   ];
 }
 
+/** « Évènement : installation_requested ; Demander « Êtes-vous sûr ? » : Demander … ? ». */
+function tellButton(
+  { event, values = {}, guard, otherwise, confirm, question = [], roles = [] }: WidgetButton,
+  { guards }: Names,
+): string[] {
+  const texts = t.buttons;
+  const asked = Object.entries(values).filter(([, { mode }]) => mode === "ask");
+  return [
+    line(texts.event, event.slice(event.indexOf(":") + 1)),
+    ...(asked.length > 0 ? [line(texts.asks, asked.map(([key]) => key).join(", "))] : []),
+    ...(guard ? [line(texts.condition, nameIn(guards, guard))] : []),
+    ...(otherwise ? [line(texts.otherwise, named(otherwise))] : []),
+    ...(confirm ? [line(texts.confirm, outline(question) || t.common.yes)] : []),
+    ...(roles.length > 0 ? [line(texts.who, texts.roles(roles.length))] : []),
+  ];
+}
+
 export function tellWidget(
   definition: WidgetDefinition,
   names: Names,
   /** Its form and its type of record, when they are known. */
   { component, object }: ReturnType<typeof widgetIn> = {},
 ): string {
-  const { places = {}, guard, sort, limit, opens, steps } = definition;
+  const { places = {}, guard, sort, limit, opens, steps, button } = definition;
   // Nothing always says whose information it is: then, that of the object that has it all.
   const wanted = readBy(definition);
   const found =
@@ -184,6 +203,7 @@ export function tellWidget(
     ...(sort ? [line(t.arrange.sort, order(sort.information, sort.descending))] : []),
     ...(limit ? [line(t.arrange.limit, number(limit))] : []),
     ...(opens ? [line(t.arrange.onClick, t.arrange.openRecord)] : []),
+    ...(button ? tellButton(button, names) : []),
   ].join(" ; ");
 }
 

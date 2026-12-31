@@ -3,6 +3,7 @@ import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import type { WidgetView } from "../../../api/types/WidgetView.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
+import { ButtonLook } from "../../buttons/WidgetButton.tsx";
 import { COMPONENTS } from "../components.tsx";
 import { FormFrame } from "../forms/FormFrame.tsx";
 import { WithCode } from "../forms/FormDrawing.tsx";
@@ -29,16 +30,25 @@ export function WidgetExample({ component }: { component: WidgetComponent }) {
   };
   return (
     <figure className="stack tight building-example" aria-label={t.building.example.label}>
-      <section className={`card widget widget-${form ? "form" : key}`}>
-        <h2>{name}</h2>
-        {form && data.type === "rows" ? (
-          <WithCode key={form.id} form={form.id}>
-            {(code) => <FormFrame name={name} code={code} data={data} ask={refuse} />}
-          </WithCode>
-        ) : (
-          Drawing && <Drawing widget={widget} data={data} open={nowhere} />
-        )}
-      </section>
+      {data.type === "button" ? (
+        // It has no frame of its own.
+        <section className="card widget">
+          <div className="widget-button">
+            <ButtonLook name={name} />
+          </div>
+        </section>
+      ) : (
+        <section className={`card widget widget-${form ? "form" : key}`}>
+          <h2>{name}</h2>
+          {form && data.type === "rows" ? (
+            <WithCode key={form.id} form={form.id}>
+              {(code) => <FormFrame name={name} code={code} data={data} ask={refuse} />}
+            </WithCode>
+          ) : (
+            Drawing && <Drawing widget={widget} data={data} open={nowhere} />
+          )}
+        </section>
+      )}
       <figcaption className="muted">{t.building.example.note}</figcaption>
     </figure>
   );

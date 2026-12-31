@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router";
+import { ApiError } from "../api/error.ts";
 import type { Grant } from "../api/types/Grant.ts";
 import type { Member } from "../api/types/Member.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
@@ -8,6 +9,7 @@ import type { Scope } from "../api/types/Scope.ts";
 import type { Role } from "../api/types/Role.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
+import { named } from "../i18n/names.ts";
 import { problemOf } from "../i18n/messages.ts";
 import { capital } from "../i18n/words.ts";
 import {
@@ -382,6 +384,8 @@ function Deletion({
     onError: refresh,
     onDone,
   });
+  const { error } = remove;
+  const reason = error instanceof ApiError ? error.reason : null;
   return (
     <Dialog title={t.common.deleting(role.name)} onClose={onClose}>
       {given ? (
@@ -397,7 +401,13 @@ function Deletion({
       ) : (
         <p>{texts.unused}</p>
       )}
-      <ErrorNote error={remove.error} />
+      {reason?.reason === "setting_used" ? (
+        <p role="alert" className="banner alert">
+          {texts.used(reason.used_by.map(({ labels }) => t.arrange.quoted(named(labels))))}
+        </p>
+      ) : (
+        <ErrorNote error={error} />
+      )}
       <div className="row">
         <Button onClick={onClose}>{t.common.cancel}</Button>
         <Button primary busy={remove.isPending} onClick={() => remove.mutate()}>
