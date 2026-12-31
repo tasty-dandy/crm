@@ -31,5 +31,6 @@ import servers from "./servers.ts";
 import services from "./services.ts";
 import teams from "./teams.ts";
 import widgets from "./widgets.ts";
+import workflows from "./workflows.ts";
 
-export default { accounts, arrange, building, common, contacts, core, customers, environments, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, reasons, records, reference, removal, roles, schemas, servers, services, teams, widgets };
+export default { accounts, arrange, building, common, contacts, core, customers, environments, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, reasons, records, reference, removal, roles, schemas, servers, services, teams, widgets, workflows };

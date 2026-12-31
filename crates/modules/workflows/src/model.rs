@@ -121,7 +121,7 @@ impl Definition {
                 let path = format!("steps[{place}].transitions[{rank}]");
                 transition.validate(&path, reference)?;
                 if transition.to == step.key || !keys.contains(&transition.to) {
-                    let refused = Error::invalid(Reason::UnknownStep);
+                    let refused = Error::invalid(Reason::NoSuchStep);
                     return Err(refused.on(format!("{path}.to")));
                 }
             }
@@ -332,7 +332,7 @@ mod tests {
             assert_refused(
                 |w| w["steps"][0]["transitions"][0]["to"] = to.into(),
                 "steps[0].transitions[0].to",
-                "unknown_step",
+                "no_such_step",
             );
         }
         assert_refused(

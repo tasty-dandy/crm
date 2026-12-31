@@ -30,6 +30,7 @@ import {
 import { Icon } from "../../../ui/Icon.tsx";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
 import { ItsServices } from "../../services/ItsServices.tsx";
+import { ItsWorkflows } from "../../workflows/ItsWorkflows.tsx";
 import { ItsForms } from "../../widgets/forms/ItsForms.tsx";
 import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
@@ -386,6 +387,7 @@ export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
           <>
             <ItsForms module={ownModule} />
             <ItsServices module={ownModule} />
+            <ItsWorkflows module={ownModule} />
           </>
         )}
         <ItsPages structure={structure} module={main.block} />

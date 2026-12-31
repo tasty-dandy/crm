@@ -54,7 +54,7 @@ import {
 import { ExampleChoice, useExample } from "../Examples.tsx";
 import { WidgetPreview } from "../Preview.tsx";
 import { type Made, WIDGETS_PATH, type WidgetTrip, widgetPath } from "../roundTrip.ts";
-import { forget, keep, RESUMED } from "../../../core/stash.ts";
+import { addressWith, forget, keep, RESUMED } from "../../../core/stash.ts";
 import { type Node, nodesOf, reached, rootOf, told } from "../tree/paths.ts";
 import { Changed } from "./Delivered.tsx";
 import {
@@ -583,9 +583,6 @@ type Question =
   | { type: "conflict"; by: string | null }
   | { type: "object"; to: string }
   | { type: "delete" };
-
-const addressWith = (path: string, query: URLSearchParams) =>
-  query.size > 0 ? `${path}?${query}` : path;
 
 /**
  * The way that a widget is shown from: one of those that lead to it, or else that of a page. A

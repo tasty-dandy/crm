@@ -70,6 +70,7 @@ function thing(use: ModuleUse): string {
   if ("screen" in use) return `the screen “${named(use.screen)}”`;
   if ("form" in use) return `the form “${named(use.form)}”`;
   if ("fill" in use) return `the filling of “${named(use.fill)}”`;
+  if ("workflow" in use) return `the workflow “${named(use.workflow)}”`;
   return `the widget “${named(use.widget)}”`;
 }
 
@@ -467,6 +468,27 @@ export const reasons: ReasonTexts = {
   service_too_large: "The service sends too large an answer.",
   service_unreadable: "The service sends an answer that these settings cannot read.",
   service_too_many_calls: "Too many calls to services in a short time. Wait a minute.",
+
+  workflow_key_taken: ({ key, name }) =>
+    `The key “${key}” is already that of the workflow “${named(name)}” of this module.`,
+  workflow_exists: ({ name }) => `This module already has a workflow “${name}”.`,
+  workflow_changed: ({ by }) => `${by ?? "Someone"} has just changed this workflow`,
+  start_missing: "Add at least one start.",
+  step_missing: "Add at least one step.",
+  step_key_taken: ({ key }) => `The key “${key}” is already that of another step.`,
+  trigger_missing: "Choose what leads to this step.",
+  no_such_step: "Choose the step to go to.",
+  step_out_of_reach: ({ name }) => `Nothing ever leads to the step “${named(name)}”.`,
+  unknown_event: "This event does not exist for this object. Choose another one.",
+  unknown_field: "This object does not have this field. It may have been deleted.",
+  workflow_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "This module has not ticked the base module in “Needs”."
+      : `This module has not ticked the one whose key is “${module}” in “Needs”.`,
+  step_changed: "The record has changed step in the meantime. This is where it is now.",
+  condition_unmet: ({ otherwise }) =>
+    otherwise ? sentence(named(otherwise)) : "The condition to go on is not met.",
+  followed_archived: "This record is archived: it no longer moves forward. Restore it first.",
 
   preset_exists: ({ name }) => `The preset “${name}” already exists for this object.`,
   unknown_preset_object: "This object cannot have presets.",

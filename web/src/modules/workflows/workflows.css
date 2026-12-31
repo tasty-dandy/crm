@@ -1,0 +1,103 @@
+/* The steps from top to bottom, and what leads from one to the next. */
+.workflow-diagram button {
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.workflow-start {
+  display: inline-grid;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 44px;
+  align-items: center;
+  padding: 8px 18px;
+  border: 2px solid transparent;
+  border-radius: 22px;
+  background: var(--blue-soft);
+}
+.workflow-diagram .workflow-start {
+  color: var(--blue);
+  font-weight: 600;
+}
+.workflow-step {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 14px 18px;
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+}
+.workflow-diagram [aria-pressed="true"] {
+  border-color: var(--blue);
+}
+.workflow-line,
+.workflow-gap {
+  display: block;
+  height: 24px;
+  margin-left: 24px;
+}
+.workflow-line {
+  border-left: 2px solid var(--focus);
+}
+.workflow-ways {
+  margin-left: 24px;
+  padding: 6px 0;
+  border-left: 2px solid var(--focus);
+}
+.workflow-ways button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  margin-left: 12px;
+  padding: 6px 12px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: none;
+}
+.workflow-ways button:hover {
+  background: var(--blue-soft);
+}
+
+/* Where a record is. */
+.workflow-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.workflow-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 18px;
+  background: #e6e9f1;
+  color: #4a5369;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.workflow-pill[aria-current] {
+  background: var(--blue);
+  color: #fff;
+}
+button.workflow-pill {
+  background: var(--blue-soft);
+  color: var(--blue);
+  cursor: pointer;
+}
+button.workflow-pill[aria-pressed="true"] {
+  outline: 2px solid var(--blue);
+}
+.workflow-past {
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}

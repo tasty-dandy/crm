@@ -70,6 +70,7 @@ function thing(use: ModuleUse): string {
   if ("screen" in use) return `den Bildschirm „${named(use.screen)}“`;
   if ("form" in use) return `die Form „${named(use.form)}“`;
   if ("fill" in use) return `das Ausfüllen von „${named(use.fill)}“`;
+  if ("workflow" in use) return `den Workflow „${named(use.workflow)}“`;
   return `das Widget „${named(use.widget)}“`;
 }
 
@@ -470,6 +471,27 @@ export const reasons: ReasonTexts = {
   service_too_large: "Der Dienst sendet eine zu große Antwort.",
   service_unreadable: "Der Dienst sendet eine Antwort, die diese Einstellungen nicht lesen können.",
   service_too_many_calls: "Zu viele Aufrufe von Diensten in kurzer Zeit. Warten Sie eine Minute.",
+
+  workflow_key_taken: ({ key, name }) =>
+    `Der Schlüssel „${key}“ gehört bereits zum Workflow „${named(name)}“ dieses Moduls.`,
+  workflow_exists: ({ name }) => `Dieses Modul hat schon einen Workflow „${name}“.`,
+  workflow_changed: ({ by }) => `${by ?? "Jemand"} hat diesen Workflow gerade geändert`,
+  start_missing: "Fügen Sie mindestens einen Start hinzu.",
+  step_missing: "Fügen Sie mindestens einen Schritt hinzu.",
+  step_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einem anderen Schritt.`,
+  trigger_missing: "Wählen Sie, was zu diesem Schritt führt.",
+  no_such_step: "Wählen Sie den Schritt, zu dem es weitergeht.",
+  step_out_of_reach: ({ name }) => `Nichts führt je zum Schritt „${named(name)}“.`,
+  unknown_event: "Dieses Ereignis gibt es für dieses Objekt nicht. Wählen Sie ein anderes.",
+  unknown_field: "Dieses Objekt hat dieses Feld nicht. Vielleicht wurde es gelöscht.",
+  workflow_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "Dieses Modul hat das Basismodul unter „Benötigt“ nicht angekreuzt."
+      : `Dieses Modul hat das Modul mit dem Schlüssel „${module}“ unter „Benötigt“ nicht angekreuzt.`,
+  step_changed: "Der Eintrag hat inzwischen den Schritt gewechselt. Hier sehen Sie, wo er steht.",
+  condition_unmet: ({ otherwise }) =>
+    otherwise ? sentence(named(otherwise)) : "Die Bedingung für diesen Übergang ist nicht erfüllt.",
+  followed_archived: "Dieser Eintrag ist archiviert: Er geht nicht mehr weiter. Stellen Sie ihn zuerst wieder her.",
 
   preset_exists: ({ name }) => `Das Preset „${name}“ gibt es für dieses Objekt schon.`,
   unknown_preset_object: "Für dieses Objekt kann es keine Presets geben.",

@@ -31,7 +31,7 @@ pub enum Reason {
     /// Neither an event nor a button, or both.
     TriggerMissing,
     /// Goes to a step that is not there, or to the one it leaves.
-    UnknownStep,
+    NoSuchStep,
     /// Nothing leads to this one.
     StepOutOfReach {
         name: Labels,

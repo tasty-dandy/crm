@@ -12,6 +12,7 @@ import type { SchemasReason } from "../api/types/SchemasReason.ts";
 import type { ServiceFailure } from "../api/types/ServiceFailure.ts";
 import type { ServicesReason } from "../api/types/ServicesReason.ts";
 import type { WidgetsReason } from "../api/types/WidgetsReason.ts";
+import type { WorkflowsReason } from "../api/types/WorkflowsReason.ts";
 import { culture, perCulture } from "./index.ts";
 
 const numbers = perCulture((of) => new Intl.NumberFormat(of, { maximumFractionDigits: 20 }));
@@ -27,7 +28,7 @@ export function plural(count: number, one: string, several: string): string {
 }
 
 /** Why the server refuses something. */
-export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | ServiceFailure;
+export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | WorkflowsReason | ServiceFailure;
 
 type Details<Name> = Omit<Extract<Reason, { reason: Name }>, "reason">;
 

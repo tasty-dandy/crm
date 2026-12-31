@@ -8,6 +8,7 @@ import { RecordProperties } from "../records/RecordPage.tsx";
 import { drawn, type OwnProps, suppliedBy } from "../records/supplied.tsx";
 import { useTablesOf } from "../linked/tables.ts";
 import { useTypeNames } from "../schemas/typeLists.ts";
+import { RecordWorkflows } from "../workflows/RecordWorkflows.tsx";
 import { Addresses } from "./Addresses.tsx";
 import { describe, ownWords } from "./changes.ts";
 import { useIndustryNames } from "./industries.ts";
@@ -50,12 +51,15 @@ function Changes({ record, at, schemas }: Props) {
   );
 }
 
+const Workflows = (props: Props) => <RecordWorkflows kind={ACCOUNTS} {...props} />;
+
 /** What this block puts on its own page, by key on the server. */
 const OWN = {
   "accounts.properties": Properties,
   "accounts.addresses": PostalAddresses,
   "accounts.owner": Owner,
   "accounts.history": Changes,
+  "workflows.account": Workflows,
 };
 
 /** On the page of an account, which has already read it. */

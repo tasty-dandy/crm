@@ -1,6 +1,7 @@
 import type { Change } from "../../api/types/Change.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
+import type { WorkflowPassage } from "../../api/types/WorkflowPassage.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { IconName } from "../../ui/Icon.tsx";
@@ -248,7 +249,40 @@ export function describeCommon<Key extends string>(
       return { icon: "pen", color: "purple", verb: t.records.updated, details };
     }
     default:
-      return { icon: "pen", color: "purple", verb: t.records.otherChange, details: [] };
+      return (
+        passageLine(event) ?? {
+          icon: "pen",
+          color: "purple",
+          verb: t.records.otherChange,
+          details: [],
+        }
+      );
+  }
+}
+
+/** Where a record goes in a workflow, and why. */
+function passageLine(event: Event): Line | null {
+  const passage = rowOf<{ last: WorkflowPassage }>(event, "workflows.instances").after?.last;
+  if (!passage) return null;
+  const { told } = t.workflows;
+  const { by } = passage;
+  const [workflow, to] = [named(passage.workflow), named(passage.to)];
+  const why =
+    by.kind === "button"
+      ? told.button(named(by.labels))
+      : told.event(t.workflows.eventOf(named(by.object), named(by.labels)));
+  const look = { icon: "tree", color: "blue" } as const;
+  switch (event.kind) {
+    case "workflow_instance.started":
+      return { ...look, verb: told.started(workflow, to), details: [why] };
+    case "workflow_instance.advanced": {
+      const from = passage.from ? named(passage.from) : "";
+      return { ...look, verb: told.advanced(workflow, from, to), details: [why] };
+    }
+    case "workflow_instance.start_refused":
+      return { ...look, verb: told.refused(workflow), details: [told.already(to), why] };
+    default:
+      return null;
   }
 }
 
