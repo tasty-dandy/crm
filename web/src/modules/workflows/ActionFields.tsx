@@ -19,6 +19,7 @@ import { useLists } from "../schemas/queries.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
 import {
   CREATE,
+  datesOf,
   firstFill,
   FOLLOWED,
   isMissing,
@@ -71,7 +72,9 @@ export function ActionFields({
   const texts = t.workflows;
   const title = useId();
   const [own] = useServiceFields(action.service, [action.context]);
-  const objects = [...new Set(places.map(({ object }) => object))];
+  const objects = [
+    ...new Set(places.filter(({ fields }) => !fields).map(({ object }) => object)),
+  ];
   const there = useServiceFields(CREATE, objects.map((object) => ({ object })));
   if (!own!.data || there.some(({ isPending }) => isPending)) {
     // Something it works on may be gone: the grid says it.
@@ -114,6 +117,7 @@ export function ActionFields({
             moment={moment}
             places={places}
             sources={sourcesOf(field, places, known)}
+            dates={datesOf(field, places, known)}
             problem={problem(field.key)}
             partProblem={(part) => problem(field.key + part)}
             insertables={insertables}
@@ -136,6 +140,8 @@ interface FillProps {
   moment: WorkflowMoment;
   places: Place[];
   sources: Source[];
+  /** Those that a date can be counted from. */
+  dates: Source[];
   problem: string | null;
   /** Of a part of a text: « .text[1] ». */
   partProblem: (part: string) => string | null;
@@ -148,9 +154,9 @@ interface FillProps {
 }
 
 /** A field: where its value comes from, then this value. */
-function FieldFill({ field, fill, moment, places, sources, problem, onChange, ...others }: FillProps) {
+function FieldFill({ field, fill, moment, places, sources, dates, problem, onChange, ...others }: FillProps) {
   const texts = t.workflows;
-  const mode: Mode = fill?.mode ?? "empty";
+  const mode: Mode = !fill ? "empty" : fill.mode === "days_after" ? "date" : fill.mode;
   const links = linksOf(field, places);
   const name = named(field.labels);
   const missing = isMissing(field, fill) ? t.reasons.required : null;
@@ -240,7 +246,7 @@ function FieldFill({ field, fill, moment, places, sources, problem, onChange, ..
             onChange={(source) => onChange({ mode: "copy", source })}
           />
         )}
-        {fill?.mode === "date" && (
+        {(fill?.mode === "date" || fill?.mode === "days_after") && (
           <div className="workflow-days">
             <TextInput
               label={texts.days}
@@ -252,13 +258,23 @@ function FieldFill({ field, fill, moment, places, sources, problem, onChange, ..
             />
             <Select
               label={texts.daysAfter}
-              value={fill.since}
-              options={[
-                { value: "entered", label: texts.daysSince.entered },
-                // It has not left it yet.
-                ...(moment === "exit" ? [{ value: "left", label: texts.daysSince.left }] : []),
-              ]}
-              onChange={(since) => onChange({ ...fill, since: since as typeof fill.since })}
+              value={fill.mode === "date" ? fill.since : fill.source}
+              options={withCurrent(
+                [
+                  { value: "entered", label: texts.daysSince.entered },
+                  // It has not left it yet.
+                  ...(moment === "exit" ? [{ value: "left", label: texts.daysSince.left }] : []),
+                  ...dates.map(({ key, label, group }) => ({ value: key, label, group })),
+                ],
+                fill.mode === "date" ? fill.since : fill.source,
+              )}
+              onChange={(from) =>
+                onChange(
+                  from === "entered" || from === "left"
+                    ? { mode: "date", days: fill.days, since: from }
+                    : { mode: "days_after", days: fill.days, source: from },
+                )
+              }
             />
           </div>
         )}

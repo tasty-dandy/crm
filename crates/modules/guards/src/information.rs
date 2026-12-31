@@ -9,7 +9,7 @@ use crm_kernel::events::{Column, Part, Properties};
 use crm_kernel::records::{RecordType, Way};
 use crm_kernel::structure::{Choice, FieldKind, PartLook, PartTable, Shown};
 use crm_kernel::{Permission, Result, TenantTx, countries};
-use crm_schemas::{Field, FieldType};
+use crm_schemas::{BusinessEvent, Field, FieldType};
 use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -194,9 +194,21 @@ pub enum Via {
     },
 }
 
+/// An event that the tenant made: conditions can be about its fields, for what knows one
+/// that was sent.
+#[derive(Clone, Debug)]
+pub struct SentType {
+    /// Key of the event.
+    pub key: String,
+    /// Name of its fields in the schemas. The guards about it have it as their object.
+    pub target: &'static str,
+    pub labels: Labels,
+}
+
 /// Everything that conditions can be about in the database of a tenant.
 pub struct Catalogue {
     types: Arc<[RecordType]>,
+    events: Vec<SentType>,
     information: HashMap<&'static str, Vec<Information>>,
     links: HashMap<&'static str, Vec<Link>>,
     /// Those that the fields of the tenant make: see [`Catalogue::ways`].
@@ -246,8 +258,21 @@ impl Catalogue {
             Some((record.object.table, (assignment.column, owners)))
         });
         let owners = owners.collect();
+        let mut events = Vec::new();
+        // Most companies have none.
+        if properties
+            .keys()
+            .any(|target| crm_schemas::event_in(target).is_some())
+        {
+            for event in crm_schemas::business_events(tx).await? {
+                let event = SentType::from(event);
+                information.insert(event.target, added.of_event(event.target));
+                events.push(event);
+            }
+        }
         Ok(Self {
             types,
+            events,
             information,
             links,
             by_fields,
@@ -304,6 +329,23 @@ impl Catalogue {
         ))
     }
 
+    pub fn events(&self) -> &[SentType] {
+        &self.events
+    }
+
+    /// The one with this key.
+    pub fn event(&self, key: &str) -> Option<&SentType> {
+        self.events.iter().find(|event| event.key == key)
+    }
+
+    /// Whether conditions can be about this: a type of record, or an event.
+    pub fn knows(&self, object: &str) -> std::result::Result<(), Reason> {
+        match self.events.iter().any(|event| event.target == object) {
+            true => Ok(()),
+            false => self.record(object).map(drop),
+        }
+    }
+
     pub fn all_of(&self, object: &str) -> &[Information] {
         self.information.get(object).map_or(&[], Vec::as_slice)
     }
@@ -336,6 +378,16 @@ impl Catalogue {
     }
 }
 
+impl From<BusinessEvent> for SentType {
+    fn from(event: BusinessEvent) -> Self {
+        Self {
+            target: lasting(event.target()),
+            key: event.key,
+            labels: event.labels,
+        }
+    }
+}
+
 fn kind_of(trees: &[String], list: &str) -> Kind {
     match trees.iter().any(|tree| tree == list) {
         true => Kind::Tree,
@@ -363,7 +415,36 @@ impl Added<'_> {
             .collect()
     }
 
+    /// To an event. No table has its values: they are always read as if they were typed.
+    fn of_event(&self, target: &'static str) -> Vec<Information> {
+        let fields = self.fields.get(target).into_iter().flatten();
+        let fields = fields.filter_map(|field| {
+            let place = match field.multiple {
+                true => Place::Rows {
+                    table: String::new(),
+                    owner: "parent_id",
+                    column: "value",
+                },
+                false => Place::Column(String::new()),
+            };
+            self.placed(target, field, place)
+        });
+        fields.collect()
+    }
+
     fn one(&self, table: &str, target: &'static str, field: &Field) -> Option<Information> {
+        let place = match field.values_table(table) {
+            Some(table) => Place::Rows {
+                table,
+                owner: "parent_id",
+                column: "value",
+            },
+            None => Place::Column(field.column_name.clone()?),
+        };
+        self.placed(target, field, place)
+    }
+
+    fn placed(&self, target: &'static str, field: &Field, place: Place) -> Option<Information> {
         let kind = match field.field_type {
             FieldType::Text => Kind::Text,
             FieldType::Number => Kind::Number,
@@ -373,14 +454,6 @@ impl Added<'_> {
             // Another record, or several values that go together: no single one
             // to compare.
             FieldType::Link | FieldType::Object => return None,
-        };
-        let place = match field.values_table(table) {
-            Some(table) => Place::Rows {
-                table,
-                owner: "parent_id",
-                column: "value",
-            },
-            None => Place::Column(field.column_name.clone()?),
         };
         Some(Information {
             key: format!("{EXTENDED}{}", field.key),
@@ -648,11 +721,13 @@ pub fn read(record: &RecordType) -> Permission {
     record.table.read
 }
 
-/// A type of record for the screens.
+/// A type of record for the screens, or an event that the tenant made.
 #[derive(Serialize, TS)]
 #[ts(export, rename = "GuardRecordType")]
 pub struct TypeView {
     object: &'static str,
+    /// Nothing is there to try the conditions on: they are about what an event says.
+    is_event: bool,
     /// One of them.
     one: Labels,
     /// Several.
@@ -702,6 +777,7 @@ impl Catalogue {
             let links = self.links.get(record.object.name).into_iter().flatten();
             TypeView {
                 object: record.object.name,
+                is_event: false,
                 one: record.object.names.into(),
                 many: record.table.names.into(),
                 read: record.table.read.name(),
@@ -717,7 +793,16 @@ impl Catalogue {
                     .collect(),
             }
         };
-        self.types.iter().map(view).collect()
+        let events = self.events.iter().map(|event| TypeView {
+            object: event.target,
+            is_event: true,
+            one: event.labels.clone(),
+            many: event.labels.clone(),
+            read: Permission::Member.name(),
+            information: views(self.all_of(event.target)),
+            relations: Vec::new(),
+        });
+        self.types.iter().map(view).chain(events).collect()
     }
 }
 

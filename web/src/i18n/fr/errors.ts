@@ -532,6 +532,12 @@ export const reasons: ReasonTexts = {
   unknown_source: "Cette valeur vient de quelque chose qui n'existe pas ici. Choisissez-en une autre.",
   unsuited_source: "Cette source ne convient pas à ce champ.",
   unsuited_look: "Cette présentation ne va pas avec cette information.",
+  follows_several: ({ link, instead }) =>
+    `« ${named(link)} » peut mener à plusieurs fiches : le workflow ne saurait pas laquelle suivre. ` +
+    (instead.length > 0
+      ? `Choisissez plutôt ${enumeration(instead.map((one) => `« ${named(one)} »`))}, qui mène à une seule.`
+      : "Ajoutez à ce type de fiche un champ « Lien » vers une seule fiche, puis choisissez-le."),
+  follows_another: "Ce lien mène à un autre type de fiche que celui du workflow.",
   no_fixed_record: "Un réglage ne désigne jamais une fiche ni une personne précise. Choisissez d'où elle vient.",
   too_many_days: ({ max }) => `Au plus ${number(max)} jours.`,
   action_failed: (details) =>

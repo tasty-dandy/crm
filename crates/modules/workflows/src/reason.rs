@@ -80,6 +80,14 @@ pub enum Reason {
     UnsuitedSource,
     /// The information cannot be written this way: a name has no long date.
     UnsuitedLook,
+    /// The link can lead to several records: none of them could be chosen.
+    FollowsSeveral {
+        link: Labels,
+        /// Those that lead to a single one of the right type.
+        instead: Vec<Labels>,
+    },
+    /// The link leads to another type of record than the one that follows the workflow.
+    FollowsAnother,
     /// Settings never name one record, nor one person: another environment may not have
     /// it.
     NoFixedRecord,

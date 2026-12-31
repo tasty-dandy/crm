@@ -5,7 +5,7 @@ use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::structure::MODULE;
 
-use crate::{FAILURES, INSTANCES, RECORDS, WORKFLOW, WORKFLOWS};
+use crate::{FAILURES, INSTANCES, RECORDS, REFUSALS, WORKFLOW, WORKFLOWS};
 
 /// A record that follows a workflow.
 pub const INSTANCE: &str = "workflow_instance";
@@ -13,6 +13,9 @@ pub const INSTANCE: &str = "workflow_instance";
 pub const FAILURE: &str = "workflow_failure";
 /// A record of a workflow, that it made or that someone added there.
 pub const RECORD: &str = "workflow_record";
+
+/// An event that had nothing start.
+pub const REFUSAL: &str = "workflow_refusal";
 
 crm_kernel::declare_events! { WORKFLOW_EVENTS:
     WORKFLOW_CREATED = "workflow.created", CREATED;
@@ -68,9 +71,19 @@ crm_kernel::declare_events! { FAILURE_EVENTS:
     );
 }
 
+crm_kernel::declare_events! { REFUSAL_EVENTS:
+    REFUSED = "workflow_refusal.created", Names::new(
+        "Workflow non démarré",
+        "Workflow not started",
+        "Workflow no iniciado",
+        "Workflow nicht gestartet",
+        "Workflow non avviato",
+    );
+}
+
 const OBJECT: Names = Names::new("Porte sur", "About", "Trata de", "Betrifft", "Riguarda");
 
-pub static OBJECTS: [ObjectType; 4] = [
+pub static OBJECTS: [ObjectType; 5] = [
     ObjectType {
         name: WORKFLOW,
         names: Names::new("Workflow", "Workflow", "Workflow", "Workflow", "Workflow"),
@@ -245,6 +258,53 @@ pub static OBJECTS: [ObjectType; 4] = [
         parts: &[],
         properties: None,
         events: FAILURE_EVENTS,
+    },
+    ObjectType {
+        name: REFUSAL,
+        names: Names::new(
+            "Démarrage refusé",
+            "Refused start",
+            "Inicio rechazado",
+            "Abgelehnter Start",
+            "Avvio rifiutato",
+        ),
+        table: REFUSALS,
+        list: None,
+        id: "id",
+        title: &["labels"],
+        links: &[],
+        fields: &[
+            Column {
+                key: "object",
+                names: OBJECT,
+            },
+            Column {
+                key: "labels",
+                names: Names::new("Workflow", "Workflow", "Workflow", "Workflow", "Workflow"),
+            },
+            Column {
+                key: "by",
+                names: Names::new(
+                    "Déclenché par",
+                    "Triggered by",
+                    "Activado por",
+                    "Ausgelöst durch",
+                    "Attivato da",
+                ),
+            },
+            Column {
+                key: "why",
+                names: Names::new("Raison", "Reason", "Motivo", "Grund", "Motivo"),
+            },
+            Column {
+                key: "refused_at",
+                names: Names::new("Le", "On", "El", "Am", "Il"),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: REFUSAL_EVENTS,
     },
     ObjectType {
         name: RECORD,

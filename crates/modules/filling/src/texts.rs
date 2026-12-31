@@ -275,9 +275,20 @@ impl Writer {
         field: &Information,
         look: Look,
     ) -> Result<Option<String>> {
-        let Some(value) = row.value(&field.key) else {
-            return Ok(None);
-        };
+        match row.value(&field.key) {
+            Some(value) => self.value(tx, value, field, look).await,
+            None => Ok(None),
+        }
+    }
+
+    /// The same for a value that was read already.
+    pub async fn value(
+        &mut self,
+        tx: &mut TenantTx,
+        value: &Value,
+        field: &Information,
+        look: Look,
+    ) -> Result<Option<String>> {
         let items = match value {
             Value::Array(items) => items.as_slice(),
             one => std::slice::from_ref(one),

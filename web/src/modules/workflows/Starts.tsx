@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
+import type { WidgetObject } from "../../api/types/WidgetObject.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import { t } from "../../i18n/index.ts";
 import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
@@ -9,6 +10,8 @@ import { GuardChoice } from "../guards/GuardChoice.tsx";
 import type { RoundTrip } from "../guards/roundTrip.ts";
 import { canChange, changeParts } from "./change.ts";
 import { type DraftStart, newStart } from "./draft.ts";
+import { guardSubjects, isOwn } from "./origins.ts";
+import { Origins } from "./Origins.tsx";
 import { eventChoices } from "./words.ts";
 
 /** What starts a workflow: any of these. */
@@ -16,6 +19,7 @@ export function Starts({
   starts,
   events,
   object,
+  objects,
   values,
   guards,
   trip,
@@ -28,6 +32,7 @@ export function Starts({
   events: WorkflowEvent[];
   /** Type of record that follows the workflow. */
   object: string;
+  objects: WidgetObject[];
   values: Values;
   guards: GuardDetail[];
   trip: Omit<RoundTrip, "other">;
@@ -44,7 +49,8 @@ export function Starts({
   return (
     <section className="card stack" aria-labelledby={title}>
       <h2 id={title}>{texts.startsWhen}</h2>
-      {starts.map(({ id, event, change, guard }, place) => {
+      {starts.map((start, place) => {
+        const { id, event, change, guard, follows } = start;
         const at = `definition.starts[${place}]`;
         const fields = (
           <>
@@ -54,7 +60,11 @@ export function Starts({
               error={problem(`${at}.event`)}
               options={[{ value: "", label: texts.chooseEvent }, ...eventChoices(events, event)]}
               onChange={(event) =>
-                set(id, { event, change: canChange(event, object) ? change : null })
+                set(id, {
+                  event,
+                  change: canChange(event, object) ? change : null,
+                  follows: isOwn(event) ? follows : {},
+                })
               }
             />
             {canChange(event, object) &&
@@ -83,6 +93,15 @@ export function Starts({
                   />
                 );
               })}
+            {isOwn(event) && (
+              <Origins
+                follows={follows}
+                object={object}
+                objects={objects}
+                problem={(from) => problem(`${at}.follows.${from}`)}
+                onChange={(follows) => set(id, { follows })}
+              />
+            )}
             <Labeled label={texts.condition} error={problem(`${at}.guard`)}>
               {(attributes) => (
                 <div className="workflow-guard">
@@ -92,6 +111,7 @@ export function Starts({
                     guards={guards}
                     none={texts.noCondition}
                     trip={trip}
+                    also={guardSubjects([start], events, objects, object)}
                     onChange={(guard) => set(id, { guard })}
                     onLeave={(path) => onLeave(path, id)}
                   />

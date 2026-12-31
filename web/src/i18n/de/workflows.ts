@@ -283,6 +283,30 @@ const workflows: Texts["workflows"] = {
   failedAt: (what, when) => `${what} · ${when}`,
   correctThenRetry: "Ergänzen Sie, was fehlt, und versuchen Sie es erneut.",
 
+  /** Which record is followed, by type of the one that sends an event of the company. */
+  origins: {
+    title: "Der verfolgte Eintrag",
+    sentFrom: (object: string) => `Gesendet von: ${object}`,
+    itsOwn: (object: string) => `Gesendet von: ${object}. Dieser Eintrag wird verfolgt.`,
+    itself: "Dieser Eintrag selbst",
+    linked: (link: string) => `Der über „${link}“ verknüpfte Eintrag`,
+    several: (link: string) => `„${link}“ (mehrere Einträge)`,
+    help: "Von einer anderen Art von Eintrag oder ohne Eintrag startet nichts: Der Verlauf sagt, warum.",
+    /** What stays known of it all along the workflow. */
+    sender: (object: string) => `${object}, von dem das Ereignis gesendet wurde`,
+    click: (event: string) => `Startereignis „${event}“`,
+  },
+  /** Why such an event had nothing start. */
+  refused: {
+    no_record: "Das Ereignis wurde von keinem Eintrag gesendet.",
+    not_foreseen: (object: string) => `Der Start sagt nicht, welcher Eintrag bei dieser Art von Eintrag verfolgt wird: ${object}.`,
+    no_linked: (link: string) => `„${link}“ ist bei diesem Eintrag leer: Es gibt keinen Eintrag zu verfolgen.`,
+    archived: "Dieser Eintrag ist archiviert.",
+    linkedArchived: (link: string) => `Der über „${link}“ verknüpfte Eintrag ist archiviert.`,
+    condition_unmet: "Die Bedingung des Starts ist nicht erfüllt.",
+    already_followed: "Der zu verfolgende Eintrag durchläuft diesen Workflow bereits.",
+    action_refused: "Eine Aktion konnte nicht ausgeführt werden. Der Verlauf des zu verfolgenden Eintrags sagt, welche.",
+  },
   told: {
     made: (workflow, step) => `hat diesen Eintrag aus dem Workflow „${workflow}“ erstellt, beim Schritt „${step}“`,
     notAdvanced: (workflow) => `konnte „${workflow}“ nicht voranbringen`,

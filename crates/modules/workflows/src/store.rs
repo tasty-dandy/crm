@@ -1,6 +1,6 @@
 //! The workflows that a tenant sets, in its modules.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 pub use crm_filling::changing;
 use crm_guards::{Catalogue, GUARD, Kind, Place};
@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::model::{Change, Definition, Records, check_key};
 use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
 use crate::sources::{self, Checks};
-use crate::{Reason, WORKFLOW, WORKFLOWS, following};
+use crate::{Reason, WORKFLOW, WORKFLOWS, following, origin};
 
 const COLUMNS: &str = "id, module, key, labels, object, version, definition";
 
@@ -79,12 +79,16 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<Workflow>> {
     Ok(all.fetch_all(tx.conn()).await?)
 }
 
-/// Those that this event can start, on records of this type. They do not change until
-/// the end of the transaction.
-pub async fn started_by(tx: &mut TenantTx, event: &str, object: &str) -> Result<Vec<Workflow>> {
+/// Those that this event can start, on records of this type if one is given. They do not
+/// change until the end of the transaction.
+pub async fn started_by(
+    tx: &mut TenantTx,
+    event: &str,
+    object: Option<&str>,
+) -> Result<Vec<Workflow>> {
     let sql = format!(
         "SELECT {COLUMNS} FROM workflows.workflows
-         WHERE object = $1 AND {SHOWN}
+         WHERE ($1::text IS NULL OR object = $1) AND {SHOWN}
              AND definition -> 'starts' @> jsonb_build_array(jsonb_build_object('event', $2::text))
          ORDER BY id FOR SHARE"
     );
@@ -231,6 +235,7 @@ async fn check_links(
             return Err(Error::invalid(Reason::UnknownEvent).on(format!("definition.{path}")));
         }
     }
+    origin::check(&catalogue, object, definition).map_err(|error| error.within("definition"))?;
     for (path, key) in definition.fields() {
         if !has_field(&catalogue, object, key) {
             return Err(Error::invalid(Reason::UnknownField).on(format!("definition.{path}")));
@@ -260,8 +265,15 @@ async fn check_links(
         let mut records = definition.records();
         let records = records.find(|(_, one)| crm_schemas::block_of(&one.object) == used);
         let records = records.map(|(path, _)| format!("{path}.object"));
+        let mut starts = definition.starts.iter().enumerate();
+        let start = starts.find_map(|(rank, start)| {
+            let mut from = start.follows.keys();
+            let from = from.find(|name| crm_schemas::block_of(name) == used)?;
+            Some(format!("starts[{rank}].follows.{from}"))
+        });
         let path = action
             .or(records)
+            .or(start)
             .map_or("object".to_owned(), |path| format!("definition.{path}"));
         return Err(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on(path));
     }
@@ -272,15 +284,15 @@ async fn check_links(
         check_records(&catalogue, records)
             .map_err(|error| error.within(&format!("definition.{path}")))?;
     }
-    let mut guards: BTreeMap<&str, Vec<_>> = BTreeMap::new();
-    for one in definition.guards() {
-        let of = guards.entry(one.object.unwrap_or(object)).or_default();
-        of.push((format!("definition.{}", one.path), one.key));
-    }
-    for (object, guards) in guards {
-        crm_guards::check_all(tx, object, &guards).await?;
-    }
-    Ok(())
+    let guards = definition.guards().map(|one| {
+        let among = match one.object {
+            Some(object) => vec![object],
+            None => origin::among(&catalogue, object, definition, one.start),
+        };
+        (format!("definition.{}", one.path), one.key, among)
+    });
+    let guards: Vec<_> = guards.collect();
+    crm_guards::check_among(tx, &guards).await
 }
 
 /// The records are of a type that exists, and what they add up to is a number.
@@ -507,8 +519,15 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
         } = one;
         catalogue.record(object).is_ok()
             && definition.guards().all(|one| {
-                guards.get(one.key).map(String::as_str) == Some(one.object.unwrap_or(object))
+                let about = guards.get(one.key).map(String::as_str);
+                about.is_some_and(|about| match one.object {
+                    Some(object) => about == object,
+                    None => {
+                        origin::among(&catalogue, object, definition, one.start).contains(&about)
+                    }
+                })
             })
+            && origin::check(&catalogue, object, definition).is_ok()
             && definition
                 .records()
                 .all(|(_, records)| check_records(&catalogue, records).is_ok())

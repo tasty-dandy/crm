@@ -22,6 +22,7 @@ const values: Known = {
   types: [
     {
       object: "account",
+      is_event: false,
       one: { fr: "Compte" },
       many: { fr: "Comptes" },
       read: "accounts.read",

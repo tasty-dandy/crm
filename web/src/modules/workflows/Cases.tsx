@@ -6,7 +6,7 @@ import type { TextCase } from "../../api/types/TextCase.ts";
 import { t } from "../../i18n/index.ts";
 import { Button, Labeled } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { GuardChoice } from "../guards/GuardChoice.tsx";
+import { GuardChoice, type GuardSubject } from "../guards/GuardChoice.tsx";
 import type { RoundTrip } from "../guards/roundTrip.ts";
 import { Composer, type Insertable } from "./Composer.tsx";
 
@@ -15,12 +15,13 @@ type Fill = Extract<PresetFill, { mode: "cases" }>;
 export interface Guards {
   guards: GuardDetail[];
   trip: Omit<RoundTrip, "other">;
+  also?: GuardSubject[];
 }
 
 export function Cases({
   fill,
   insertables,
-  guards: { guards, trip },
+  guards: { guards, trip, also },
   readOnly,
   problem,
   onChange,
@@ -58,6 +59,7 @@ export function Cases({
                   guards={guards}
                   none={t.workflows.toChoose}
                   trip={trip}
+                  {...(also && { also })}
                   onChange={(guard) => set(rank, { guard: guard ?? "" })}
                   onLeave={(path) => onLeave(path, rank)}
                 />

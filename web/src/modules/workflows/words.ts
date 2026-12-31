@@ -63,7 +63,7 @@ function recordsExpected(known: Known, records: DraftRecords): string {
   ]);
 }
 
-export const startText = (known: Known, { event, change, guard }: Omit<DraftStart, "id">) =>
+export const startText = (known: Known, { event, change, guard }: Pick<DraftStart, "event" | "change" | "guard">) =>
   withGuard(known, happening(known, event, change), guard);
 
 export function wayText(known: Known, way: Omit<DraftWay, "id">): string {

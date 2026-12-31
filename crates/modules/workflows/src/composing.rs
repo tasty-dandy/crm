@@ -148,7 +148,8 @@ pub async fn compose(
             }
             Some(Origin::Field(place, key)) => (place, key),
         };
-        if place.starts_with("made.") || place.starts_with("event.") {
+        let later = ["made.", "event.", "origin.", "started."];
+        if later.iter().any(|start| place.starts_with(start)) {
             pieces.push(unknown(Why::Later));
             continue;
         }

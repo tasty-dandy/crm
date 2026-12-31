@@ -295,6 +295,30 @@ export default {
   failedAt: (what: string, when: string) => `${what} · ${when}`,
   correctThenRetry: "Corrigez ce qui manque, puis réessayez.",
 
+  /** Which record is followed, by type of the one that sends an event of the company. */
+  origins: {
+    title: "La fiche suivie",
+    sentFrom: (object: string) => `Envoyé depuis : ${object}`,
+    itsOwn: (object: string) => `Envoyé depuis : ${object}. C'est cette fiche qui est suivie.`,
+    itself: "Cette fiche elle-même",
+    linked: (link: string) => `La fiche liée par « ${link} »`,
+    several: (link: string) => `« ${link} » (plusieurs fiches)`,
+    help: "Depuis un autre type de fiche, ou sans fiche, rien ne démarre : l'historique dit pourquoi.",
+    /** What stays known of it all along the workflow. */
+    sender: (object: string) => `${object} qui a envoyé l'évènement`,
+    click: (event: string) => `Évènement de départ « ${event} »`,
+  },
+  /** Why such an event had nothing start. */
+  refused: {
+    no_record: "L'évènement n'a été envoyé depuis aucune fiche.",
+    not_foreseen: (object: string) => `Le départ ne dit pas quelle fiche suivre depuis ce type de fiche : ${object}.`,
+    no_linked: (link: string) => `« ${link} » est vide sur cette fiche : il n'y a aucune fiche à suivre.`,
+    archived: "Cette fiche est archivée.",
+    linkedArchived: (link: string) => `La fiche liée par « ${link} » est archivée.`,
+    condition_unmet: "La condition du départ n'est pas remplie.",
+    already_followed: "La fiche à suivre est déjà en cours dans ce workflow.",
+    action_refused: "Une action n'a pas pu se faire. L'historique de la fiche à suivre dit laquelle.",
+  },
   told: {
     made: (workflow: string, step: string) => `a créé cette fiche depuis le workflow « ${workflow} », à l'étape « ${step} »`,
     notAdvanced: (workflow: string) => `n'a pas pu faire avancer « ${workflow} »`,

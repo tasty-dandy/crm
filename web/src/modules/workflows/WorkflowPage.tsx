@@ -83,6 +83,7 @@ import {
   useWorkflows,
   WORKFLOWS,
 } from "./queries.ts";
+import { guardSubjects } from "./origins.ts";
 import { Starts } from "./Starts.tsx";
 import { type Known, recordsText } from "./words.ts";
 import "../widgets/build/build.css";
@@ -382,11 +383,13 @@ function Editing({
       (key) => action.context[key],
     );
 
+  const also = guardSubjects(draft.starts, allEvents, data.objects, object);
   const starts = (
     <Starts
       starts={draft.starts}
       events={events}
       object={object}
+      objects={data.objects}
       values={values}
       guards={data.guards}
       trip={{ object, back, from: name }}
@@ -828,7 +831,7 @@ function Editing({
                     data.objects,
                   )}
                   objects={data.objects}
-                  guards={{ guards: data.guards, trip: { object, back, from: name } }}
+                  guards={{ guards: data.guards, trip: { object, back, from: name }, also }}
                   step={step.labels}
                   example={
                     table?.target

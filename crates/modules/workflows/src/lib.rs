@@ -16,6 +16,8 @@
 //! - A step can wait for the records of the workflow: those that its actions made, and
 //!   those that people added. See [`counting`]. It then goes on by a button, an event, or
 //!   by itself.
+//! - An event that the tenant made does not say which record follows a workflow: each start
+//!   does. See [`origin`].
 //! - Events have records start and advance a moment later, like all that reacts to
 //!   them. A button does at once.
 
@@ -26,6 +28,7 @@ mod engine;
 mod following;
 mod model;
 mod objects;
+mod origin;
 mod reason;
 mod routes;
 mod sources;
@@ -54,6 +57,7 @@ const VERSIONS: &str = "workflows.versions";
 const INSTANCES: &str = "workflows.instances";
 const FAILURES: &str = "workflows.failures";
 const RECORDS: &str = "workflows.records";
+const REFUSALS: &str = "workflows.refusals";
 
 /// Columns of what follows a record with the type of what it follows, and its id.
 const TO: (&str, &str) = ("object", "record_id");
@@ -103,6 +107,11 @@ impl Module for Workflows {
                 version: 3,
                 sql: include_str!("../migrations/0003_records.sql"),
             },
+            // 4 and 5 are for other changes, made at the same time.
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_origins.sql"),
+            },
         ]
     }
 
@@ -125,6 +134,11 @@ impl Module for Workflows {
             Follower {
                 object: objects::RECORD,
                 table: RECORDS,
+                to: TO,
+            },
+            Follower {
+                object: objects::REFUSAL,
+                table: REFUSALS,
                 to: TO,
             },
         ]
@@ -175,6 +189,7 @@ impl Module for Workflows {
             CopiedTable::new(INSTANCES).following(TO.0, TO.1),
             CopiedTable::new(FAILURES).following(TO.0, TO.1),
             CopiedTable::new(RECORDS).following(TO.0, TO.1),
+            CopiedTable::new(REFUSALS).following(TO.0, TO.1),
         ]
     }
 
