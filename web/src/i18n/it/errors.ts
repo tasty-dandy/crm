@@ -562,6 +562,21 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Campo «${field}»: ${why}`,
       nothingKept: "Non è stato salvato nulla.",
     }),
+  only_in_automations: "Solo un automatismo può attendere. In un workflow, usi il termine di una freccia.",
+  unknown_automation: "Questo automatismo non esiste più. Ne scelga un altro.",
+  automation_loop: ({ automation, with: others }) =>
+    others.length > 0
+      ? `L'automatismo «${named(automation)}» e ${enumeration(others.map((one) => `«${named(one)}»`))} si riavviano a vicenda senza fine: è stato fermato prima di ripartire. Aggiunga una condizione all'avvio di uno di essi.`
+      : `L'automatismo «${named(automation)}» si riavvia da solo senza fine: è stato fermato prima di ripartire. Aggiunga una condizione al suo avvio.`,
+  box_failed: ({ service, on, why }) =>
+    [
+      `«${named(service)}» non è riuscito.`,
+      on ? `Campo «${named(on)}»: ${why}` : why,
+      "Nulla è previsto in questo caso: l'automatismo si è fermato lì.",
+    ].join(" "),
+  service_result_unknown: "Il CRM si è fermato o non ha avuto risposta durante la chiamata: non si sa se il servizio abbia agito. Verifichi presso il servizio.",
+  run_ended: "Questo automatismo non è più in corso.",
+  run_archived: "La scheda è archiviata: l'automatismo si è fermato.",
   workflow_loop: ({ to, with: others = [] }) =>
     others.length > 0
       ? `Questo workflow e ${enumeration(others.map((one) => `«${named(one)}»`))} si riavviano a vicenda senza fine: è stato fermato prima di tornare alla fase «${named(to)}». Aggiunga una condizione all'avvio o alle azioni di uno di essi.`

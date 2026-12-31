@@ -14,7 +14,6 @@ export default {
   saved: "Modifications enregistrées.",
   delete: "Supprimer l'automatisme",
   deleteHelp: "Il disparaît de ce module, avec toutes ses cases.",
-  notRunning: "Le CRM ne lance pas encore les automatismes. Vous pouvez dessiner et enregistrer celui-ci : pour l'instant, rien ne partira.",
 
   about: "Porte sur",
   aboutHelp: "Ses cases se servent de cette fiche. Ne change plus ensuite.",
@@ -23,8 +22,8 @@ export default {
   boxes: "Cases",
 
   addStart: "Ajouter un départ",
-  noStart: "Sans départ, il ne partira que si un autre automatisme le lance.",
-  noStartShort: "Lancé par un autre automatisme",
+  noStart: "Sans départ, il ne partira que si un workflow ou un autre automatisme le lance.",
+  noStartShort: "Lancé par un workflow ou un automatisme",
   startsHelp: "Un départ suffit. Avec plusieurs, chacun peut le lancer.",
   originsHelp: "Depuis un autre type de fiche, ou sans fiche, il ne part pas.",
   when: (event: string) => `Quand : ${event}`,
@@ -93,4 +92,43 @@ export default {
   stray: "Aucune flèche ne mène à cette case. Reliez-la avant d'enregistrer.",
   cannotSave: "Enregistrement impossible",
   refusedAt: (where: string, why: string) => `${where} : ${why}`,
+
+  /** How long a box waits: « 2 heures ». */
+  waits: {
+    minutes: (count: number) => plural(count, "minute", "minutes"),
+    hours: (count: number) => plural(count, "heure", "heures"),
+    days: (count: number) => plural(count, "jour", "jours"),
+  },
+  /** In the history of a record, after the name of the author. */
+  told: {
+    started: (name: string) => `a démarré l'automatisme « ${name} »`,
+    ended: (name: string) => `a terminé l'automatisme « ${name} »`,
+    failed: (name: string) => `a arrêté l'automatisme « ${name} » après une erreur`,
+    stopped: (name: string) => `a arrêté l'automatisme « ${name} »`,
+    made: (name: string) => `a créé cette fiche depuis l'automatisme « ${name} »`,
+    notStarted: (name: string) => `n'a pas pu démarrer l'automatisme « ${name} »`,
+    sentBy: (name: string) => `Déclenché par l'automatisme « ${name} »`,
+  },
+  /** On the page of a record: what they did. */
+  runs: {
+    older: "Voir les automatismes plus anciens",
+    start: "Départ",
+    end: "Fin",
+    states: { running: "En cours", done: "Terminé", failed: "Arrêté par une erreur", stopped: "Arrêté" },
+    results: { succeeded: "Réussi", failed: "En erreur", stopped: "Arrêté", waiting: "En attente", running: "En cours" },
+    passages: (name: string) => `Ce qu'a fait « ${name} »`,
+    by: (who: string) => `Par ${who}`,
+    byWorkflow: (workflow: string, step: string) => `Workflow « ${workflow} », étape « ${step} »`,
+    byAutomation: (name: string) => `Automatisme « ${name} »`,
+    /** « Envoyer un SMS, 2e fois ». */
+    again: (service: string, turn: number) => `${service}, ${turn}e fois`,
+    until: (when: string) => `Reprendra : ${when}`,
+    field: (field: string, why: string) => `Champ « ${field} » : ${why}`,
+    sent: (event: string) => `A déclenché « ${event} »`,
+    launched: (name: string) => `A lancé « ${name} »`,
+    byAdministrator: "Un administrateur l'a arrêté.",
+    stop: "Arrêter",
+    stopThis: (name: string) => `Arrêter « ${name} »`,
+    stopHelp: "Les cases qui restent ne se feront pas. Ce qui est déjà fait reste fait. Si un service est en train d'être appelé, l'appel peut aboutir quand même.",
+  },
 };

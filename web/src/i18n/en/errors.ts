@@ -565,6 +565,21 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Field “${field}”: ${why}`,
       nothingKept: "Nothing was saved.",
     }),
+  only_in_automations: "Only an automation can wait. In a workflow, use the delay of an arrow.",
+  unknown_automation: "This automation no longer exists. Choose another one.",
+  automation_loop: ({ automation, with: others }) =>
+    others.length > 0
+      ? `The automation “${named(automation)}” and ${enumeration(others.map((one) => `“${named(one)}”`))} keep starting one another: it was stopped before starting again. Add a condition to the start of one of them.`
+      : `The automation “${named(automation)}” keeps starting itself again: it was stopped before starting again. Add a condition to its start.`,
+  box_failed: ({ service, on, why }) =>
+    [
+      `“${named(service)}” failed.`,
+      on ? `Field “${named(on)}”: ${why}` : why,
+      "Nothing is planned for that: the automation stopped there.",
+    ].join(" "),
+  service_result_unknown: "The CRM stopped or got no answer during the call: nobody knows whether the service acted. Check with the service.",
+  run_ended: "This automation is no longer in progress.",
+  run_archived: "The record is archived: the automation stopped.",
   workflow_loop: ({ to, with: others = [] }) =>
     others.length > 0
       ? `This workflow and ${enumeration(others.map((one) => `“${named(one)}”`))} keep starting one another: it was stopped before going back to the step “${named(to)}”. Add a condition to the start or to the actions of one of them.`

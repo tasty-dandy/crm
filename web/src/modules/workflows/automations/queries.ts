@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { Automation } from "../../../api/types/Automation.ts";
 import type { ServiceOffer } from "../../../api/types/ServiceOffer.ts";
 import { useTenant } from "../../../core/tenant.ts";
+import type { RecordKind } from "../../records/kind.ts";
+import { useRecordChange } from "../../records/queries.ts";
 import { WORKFLOWS } from "../queries.ts";
 
 export const AUTOMATIONS = `${WORKFLOWS}/module-automations`;
@@ -28,4 +30,14 @@ export function useItsOffers(module: string) {
     queryKey: [tenant.id, "services", "automation offers", module],
     queryFn: () => api<ServiceOffer[]>("GET", servicesOf(module)),
   });
+}
+
+/** Has an automation in progress on a record go no further. */
+export function useStop(kind: RecordKind<string>, onDone: () => void) {
+  const { api } = useTenant();
+  return useRecordChange(
+    kind,
+    (run: string) => api("POST", `${WORKFLOWS}/automation-runs/${run}/stop`),
+    onDone,
+  );
 }

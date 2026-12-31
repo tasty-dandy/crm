@@ -18,6 +18,8 @@ export const CREATE = "crm:create_record";
 export const FILL = "crm:fill_field";
 export const ASSIGN = "crm:assign_owner";
 export const SEND = "crm:send_event";
+export const WAIT = "crm:wait";
+export const START = "crm:start_automation";
 
 /** The record that follows the workflow, as a source. */
 export const FOLLOWED = "record";
@@ -28,7 +30,11 @@ export const isOutside = (service: string) => service.startsWith("m_");
 /** A new call of a service, on the record that follows the workflow unless it makes one. */
 export function called(service: string, object: string): Pick<DraftAction, "service" | "context" | "values"> {
   // They work on no record.
-  if (service === CREATE || isOutside(service)) return { service, context: {}, values: {} };
+  if (service === WAIT) {
+    const values = { amount: { mode: "constant", value: 1 }, unit: { mode: "constant", value: "hours" } } as const;
+    return { service, context: {}, values };
+  }
+  if (service === CREATE || service === START || isOutside(service)) return { service, context: {}, values: {} };
   return {
     service,
     context: { object },
@@ -58,8 +64,8 @@ export function madeText(action: DraftAction, objects: Objects): string {
 }
 
 /**
- * « Créer une fiche : Ticket « Livrer la tireuse » ». `names`: those of the services and of
- * the events, by their full names.
+ * « Créer une fiche : Ticket « Livrer la tireuse » ». `names`: those of the services, of the
+ * events and of the automations, by their full names.
  */
 export function actionText(action: DraftAction, objects: Objects, names: Record<string, Labels> = {}): string {
   const texts = t.workflows.does;
@@ -78,6 +84,11 @@ export function actionText(action: DraftAction, objects: Objects, names: Record<
       const { event } = action.context;
       const labels = event ? names[event] : undefined;
       return texts.send(labels ? named(labels) : (event ?? t.workflows.toChoose));
+    }
+    case START: {
+      const { automation } = action.context;
+      const labels = automation ? names[automation] : undefined;
+      return texts.start(labels ? named(labels) : (automation ?? t.workflows.toChoose));
     }
     default: {
       const labels = names[action.service];

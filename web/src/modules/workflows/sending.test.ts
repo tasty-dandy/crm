@@ -78,3 +78,14 @@ it("a loop names the workflows that make it", () => {
   // One that was kept before the others were told.
   expect(loop({})).toMatch(/^Le workflow se relance lui-même sans fin/);
 });
+
+it("an automation that stops says why", () => {
+  const box = (more: object) =>
+    textOf({ reason: "box_failed", service: { fr: "Créer une fiche" }, on: null, cause: null, ...more } as unknown as Reason);
+  expect(box({ on: { fr: "Dossier" }, cause: { reason: "required" } })).toMatch(
+    /^« Créer une fiche » a échoué\. Champ « Dossier » : .+ Rien n'est prévu dans ce cas/,
+  );
+  const loop = { reason: "automation_loop", automation: { fr: "Premier" }, with: [{ fr: "Second" }] };
+  expect(box({ cause: loop })).toContain("L'automatisme « Premier » et « Second » se relancent entre eux sans fin");
+  expect(textOf({ ...loop, with: [] } as unknown as Reason)).toMatch(/^L'automatisme « Premier » se relance lui-même/);
+});

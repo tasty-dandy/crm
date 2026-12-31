@@ -182,6 +182,8 @@ const workflows: Texts["workflows"] = {
     "crm:fill_field": "Fill in a field",
     "crm:assign_owner": "Set an owner",
     "crm:send_event": "Send an event",
+    "crm:wait": "Wait",
+    "crm:start_automation": "Start an automation",
   },
   recordNamed: (object, name) => `${object} “${name}”`,
   does: {
@@ -189,7 +191,11 @@ const workflows: Texts["workflows"] = {
     fill: (field) => `Fill in “${field}”`,
     assign: "Set an owner",
     send: (event) => `Send “${event}”`,
+    start: (name) => `Start “${name}”`,
   },
+  automation: "Automation",
+  automationHelp: "It starts, and nothing waits for its end.",
+  noAutomation: "No automation in this module nor in those that it needs.",
   /** An action that sends an event of the company. */
   sending: {
     help: "Those of this module and of the modules that it needs. Choosing one shows its fields.",

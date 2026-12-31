@@ -189,6 +189,8 @@ export default {
     "crm:fill_field": "Remplir un champ",
     "crm:assign_owner": "Désigner un responsable",
     "crm:send_event": "Déclencher un évènement",
+    "crm:wait": "Attendre",
+    "crm:start_automation": "Lancer un automatisme",
   } as Record<string, string>,
   recordNamed: (object: string, name: string) => `${object} « ${name} »`,
   does: {
@@ -196,7 +198,12 @@ export default {
     fill: (field: string) => `Remplir « ${field} »`,
     assign: "Désigner un responsable",
     send: (event: string) => `Déclencher « ${event} »`,
+    start: (name: string) => `Lancer « ${name} »`,
   },
+  /** An action that starts an automation. */
+  automation: "Automatisme",
+  automationHelp: "Il part sans que l'on attende sa fin.",
+  noAutomation: "Aucun automatisme dans ce module ni dans ceux dont il a besoin.",
   /** An action that sends an event of the company. */
   sending: {
     help: "Ceux de ce module et des modules dont il a besoin. Le choisir montre ses champs.",

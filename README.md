@@ -584,6 +584,8 @@ Tout service a la même base, qu'il soit proposé par le CRM ou par un module de
 | `crm:create_record` « Créer une fiche » | `object` : `account`, `m_support:ticket`… | Ceux de l'objet, lus au moment où on les demande : `name`, `extended.priority`… |
 | `crm:fill_field` « Remplir un champ » | `object` et `field` | `record`, `value` |
 | `crm:assign_owner` « Désigner un responsable » | `object` | `record`, `user` |
+| `crm:wait` « Attendre » | rien | `amount`, un nombre entier, et `unit` : `minutes`, `hours` ou `days`. Un an au plus. Seulement dans un automatisme |
+| `crm:start_automation` « Lancer un automatisme » | `automation` : `m_support.automation:welcome` | `record`, une fiche du type sur lequel il porte |
 | `crm:send_event` « Déclencher un évènement » | `object` et `event` : `m_installation.event:installation_done` | `record`, d'où il part, puis ceux de l'évènement : `extended.wished_date`… |
 
 Un service du CRM ne contrôle pas les droits de la personne : `call.needs()` dit la permission qu'il faudrait pour le faire à la main, et celui qui appelle décide. Pour écrire, il demande au module de l'objet (`Module::write_record`), qui applique ses propres règles.
@@ -669,7 +671,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 
 ### Automatismes
 
-Un automatisme est réglé dans un module, sous « Automatismes ». Il avance tout seul, case après case : chaque case appelle un service. **Pour l'instant, il se dessine et s'enregistre, mais rien ne le lance.**
+Un automatisme est réglé dans un module, sous « Automatismes ». Il avance tout seul, case après case : chaque case appelle un service.
 
 | Appel | Effet |
 |---|---|
@@ -679,6 +681,8 @@ Un automatisme est réglé dans un module, sous « Automatismes ». Il avance to
 | `DELETE /api/workflows/module-automations/{module}/{key}` | Le supprimer |
 | `GET /api/workflows/automation-services/{module}` | Les services qu'une case peut appeler. Ouvert à chaque membre, comme le suivant |
 | `GET /api/workflows/automation-services/{module}/{name}/fields` | Les champs d'un service, avec son contexte en paramètres |
+| `GET /api/workflows/automation-runs/{object}/{id}?ended=20` | Ce que les automatismes font et ont fait sur une fiche : ceux en cours, puis les derniers finis, avec chaque passage dans l'ordre. Ouvert à qui voit la fiche |
+| `POST /api/workflows/automation-runs/{id}/stop` | Arrêter un automatisme en cours. Réservé à l'administrateur |
 
 - **Un seul moteur** : un automatisme est écrit pour `urban-workflow`, comme un workflow, et ses cases sont contrôlées par le même code que les actions d'une étape.
 - **Trois suites par case** : `started` (dès le départ), `succeeded` (réussi) et `failed` (en erreur). Chacune mène à une case au plus. Sans suite, il se termine là.
@@ -687,7 +691,16 @@ Un automatisme est réglé dans un module, sous « Automatismes ». Il avance to
 - **Un refus désigne sa case** dans `field`, comme `definition.boxes[1].failed.limit.max`.
 - **Un évènement de la société** le démarre comme un workflow : `follows` dit la fiche à prendre, et ses cases lisent la fiche d'origine (`origin.<objet>`) et les champs de l'évènement (`started.<clé>`).
 - **Une case peut déclencher un évènement de la société** (`crm:send_event`), toujours depuis la fiche de l'automatisme. Le module de l'automatisme doit avoir besoin de celui de l'évènement. Si rien n'écoute l'évènement, l'écran le signale.
-- **Sans départ**, il est permis : il ne partira que si un autre automatisme le lance.
+- **Sans départ**, il est permis : il ne partira que si un workflow ou un autre automatisme le lance.
+- **Il agit au nom du CRM** : ses cases se font même si la personne à l'origine n'a pas le droit de créer la fiche. L'historique de la fiche créée dit de quel automatisme elle vient.
+- **Une case à la fois**, chacune dans sa propre transaction, enregistrée avec la suite qu'elle prend. Un redémarrage reprend où il en était, sans refaire ce qui a réussi. Le même évènement ne le démarre jamais deux fois sur une fiche.
+- **Une erreur prend tout de suite le chemin « en erreur »** : c'est le dessin qui dit d'attendre et de recommencer. Sans ce chemin, cette suite s'arrête, les autres vont au bout, et l'automatisme finit « en erreur » (`box_failed`). Ce qui est fait reste fait, et la fiche d'origine n'est jamais touchée par un échec.
+- **Un service extérieur** est appelé hors de toute transaction, avec la limite par minute des workflows. Un appel qui échoue n'est pas refait de lui-même. Si le serveur s'arrête pendant l'appel, le résultat est inconnu (`service_result_unknown`) : la case passe « en erreur », et le dit. Si le dessin y revient, le service reçoit la même `Idempotency-Key` tant que la case n'a pas réussi.
+- **« Attendre »** (`crm:wait`) pose une ligne dans l'agenda du noyau, sans rien garder ouvert. La date prévue est dans `workflows.passages.due_at` ; la fiche et l'automatisme sont ceux de sa ligne dans `workflows.runs`.
+- **« Lancer un automatisme »** (`crm:start_automation`) n'attend pas la fin de celui qu'il lance. La fiche doit être du type sur lequel il porte. Un automatisme lancé par un autre réglage ne se supprime pas.
+- **Les boucles** : un automatisme déjà parti 3 fois dans la même suite d'évènements est arrêté, comme un workflow (`automation_loop`), et la fiche dit avec qui il tournait. Une attente d'une minute ou plus commence une nouvelle suite.
+- **Un automatisme en cours finit sur sa version**, même s'il est changé ou supprimé. Il attend la fin d'une modification des réglages. Une fiche archivée l'arrête.
+- **Une copie de société** ne reprend ni automatisme en cours, ni attente, ni historique de passage.
 - **La place des cases** (`places`) est gardée à part. La changer seule ne fait pas de nouvelle version.
 - **Ce qu'il utilise** ne se supprime pas (service, évènement, champ, objet, guard) : le refus dit où.
 

@@ -568,6 +568,21 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Champ « ${field} » : ${why}`,
       nothingKept: "Rien n'a été enregistré.",
     }),
+  only_in_automations: "Seul un automatisme peut attendre. Dans un workflow, utilisez le délai d'une flèche.",
+  unknown_automation: "Cet automatisme n'existe plus. Choisissez-en un autre.",
+  automation_loop: ({ automation, with: others }) =>
+    others.length > 0
+      ? `L'automatisme « ${named(automation)} » et ${enumeration(others.map((one) => `« ${named(one)} »`))} se relancent entre eux sans fin : il est arrêté avant de repartir. Ajoutez une condition au départ de l'un d'eux.`
+      : `L'automatisme « ${named(automation)} » se relance lui-même sans fin : il est arrêté avant de repartir. Ajoutez une condition à son départ.`,
+  box_failed: ({ service, on, why }) =>
+    [
+      `« ${named(service)} » a échoué.`,
+      on ? `Champ « ${named(on)} » : ${why}` : why,
+      "Rien n'est prévu dans ce cas : l'automatisme s'est arrêté là.",
+    ].join(" "),
+  service_result_unknown: "Le CRM s'est arrêté ou n'a pas eu de réponse pendant l'appel : on ne sait pas si le service a agi. Vérifiez auprès du service.",
+  run_ended: "Cet automatisme n'est plus en cours.",
+  run_archived: "La fiche est archivée : l'automatisme s'est arrêté.",
   workflow_loop: ({ to, with: others = [] }) =>
     others.length > 0
       ? `Ce workflow et ${enumeration(others.map((one) => `« ${named(one)} »`))} se relancent entre eux sans fin : il est arrêté avant de revenir à l'étape « ${named(to)} ». Ajoutez une condition au départ ou aux actions de l'un d'eux.`

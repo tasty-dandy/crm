@@ -1,4 +1,5 @@
-/** On the page of a record: the workflows that it follows, and what makes it advance. */
+/** On the page of a record: the workflows that it follows, what makes it advance, and what the
+ *  automations did. */
 import { type RefObject, useId, useRef, useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
 import type { FollowedButton } from "../../api/types/FollowedButton.ts";
@@ -27,12 +28,16 @@ import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
+import { RecordRuns } from "./automations/RecordRuns.tsx";
 import { Awaited } from "./Awaited.tsx";
 import { Calls } from "./Calls.tsx";
 import { ForceDialog, type Forced, forceName } from "./Forcing.tsx";
 import { MoveDialog } from "./Moving.tsx";
-import { useFollowed, usePress, useRetry } from "./queries.ts";
+import { useFollowed, usePress, useRetry, useRuns } from "./queries.ts";
 import "./workflows.css";
+
+/** How many older automations are shown at once. */
+const MORE = 20;
 
 interface Props {
   kind: RecordKind<string>;
@@ -53,6 +58,9 @@ interface Typing {
 export function RecordWorkflows(props: Props) {
   const { kind, record, schemas, frozen } = props;
   const followed = useFollowed(kind, record.id);
+  /** How many automations that are over: a few of them at first. */
+  const [ended, setEnded] = useState(0);
+  const started = useRuns(kind, record.id, ended);
   const locked = useRecordLock(kind);
   const paused = usePause();
   // Two workflows can have the same field: it is typed once.
@@ -63,13 +71,15 @@ export function RecordWorkflows(props: Props) {
   const fields = propertiesOf(kind, schemas);
   const save = useSave(kind, record.id, () => setTyping(null));
 
-  if (!followed.data) {
-    if (!followed.error) return <Loading />;
-    return <LoadFailure error={followed.error} retry={() => void followed.refetch()} />;
+  if (!followed.data || !started.data) {
+    const failed = [followed, started].find(({ error }) => error);
+    if (!failed) return <Loading />;
+    return <LoadFailure error={failed.error} retry={() => void failed.refetch()} />;
   }
   const { waiting, workflows, failures, calls } = followed.data;
   // Most records follow none.
-  if (workflows.length === 0 && failures.length === 0 && calls.length === 0) return null;
+  const { runs } = started.data;
+  if ([workflows, failures, calls, runs].every(({ length }) => length === 0)) return null;
   if (props.at !== null) {
     return (
       <section className="card stack">
@@ -122,6 +132,15 @@ export function RecordWorkflows(props: Props) {
           canPress={!frozen && !paused}
         />
       ))}
+      {runs.length > 0 && (
+        <RecordRuns
+          kind={kind}
+          shown={started.data}
+          canStop={!frozen && !paused}
+          loading={started.isPlaceholderData}
+          onMore={() => setEnded(runs.length + MORE)}
+        />
+      )}
       {typed && <Leaving typing={typing !== null} form={toSave} />}
     </div>
   );

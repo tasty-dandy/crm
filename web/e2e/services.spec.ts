@@ -55,9 +55,14 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   // All of them have the same base: the list tells who proposes each.
   await opened(hugo, "Services");
   await expect(itsServices(hugo).getByRole("listitem")).toHaveText(
-    ["Créer une fiche", "Déclencher un évènement", "Désigner un responsable", "Remplir un champ"].map(
-      (name) => `${name} Proposé par le CRM`,
-    ),
+    [
+      "Attendre",
+      "Créer une fiche",
+      "Déclencher un évènement",
+      "Désigner un responsable",
+      "Lancer un automatisme",
+      "Remplir un champ",
+    ].map((name) => `${name} Proposé par le CRM`),
     SLOW,
   );
   await expect(itsServices(hugo).getByRole("link", { name: "Nouveau service" })).toHaveCount(0);

@@ -108,12 +108,11 @@ test("a company draws an automation, with a way back", async ({ browser }) => {
   await page.goto(`${recette}/objets/nos-modules/support`);
   const its = await opened(page, "Automatismes");
   await its.getByRole("link", { name: /Nouvel automatisme/ }).click(SLOW);
-  await expect(page.getByText("Le CRM ne lance pas encore les automatismes.")).toBeVisible(SLOW);
   await typed(page, "Nom").fill("Accueillir un nouveau client");
   await typed(page, "Clé").fill("welcome");
   await typed(page, "Porte sur").selectOption("Compte");
   await page.getByRole("button", { name: "Retirer Départ 1" }).click();
-  await expect(page.getByText("Sans départ, il ne partira que si un autre automatisme le lance.")).toBeVisible();
+  await expect(page.getByText("Sans départ, il ne partira que si un workflow ou un autre automatisme le lance.")).toBeVisible();
   await page.getByRole("button", { name: "Ajouter un départ" }).click();
   await page.getByLabel("Évènement", { exact: true }).selectOption({ value: "account.created" });
   await page.locator(".workflow-guard select").selectOption("C'est un compte client");

@@ -568,6 +568,21 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Feld „${field}“: ${why}`,
       nothingKept: "Es wurde nichts gespeichert.",
     }),
+  only_in_automations: "Nur eine Automatisierung kann warten. Verwenden Sie in einem Workflow die Frist eines Pfeils.",
+  unknown_automation: "Diese Automatisierung gibt es nicht mehr. Wählen Sie eine andere.",
+  automation_loop: ({ automation, with: others }) =>
+    others.length > 0
+      ? `Die Automatisierung „${named(automation)}“ und ${enumeration(others.map((one) => `„${named(one)}“`))} starten sich endlos gegenseitig: Sie wurde angehalten, bevor sie erneut startet. Fügen Sie dem Start einer von ihnen eine Bedingung hinzu.`
+      : `Die Automatisierung „${named(automation)}“ startet sich endlos selbst: Sie wurde angehalten, bevor sie erneut startet. Fügen Sie ihrem Start eine Bedingung hinzu.`,
+  box_failed: ({ service, on, why }) =>
+    [
+      `„${named(service)}“ ist fehlgeschlagen.`,
+      on ? `Feld „${named(on)}“: ${why}` : why,
+      "Für diesen Fall ist nichts vorgesehen: Die Automatisierung hat dort angehalten.",
+    ].join(" "),
+  service_result_unknown: "Das CRM wurde angehalten oder erhielt während des Aufrufs keine Antwort: Ob der Dienst gehandelt hat, ist unbekannt. Prüfen Sie es beim Dienst.",
+  run_ended: "Diese Automatisierung läuft nicht mehr.",
+  run_archived: "Der Eintrag ist archiviert: Die Automatisierung wurde gestoppt.",
   workflow_loop: ({ to, with: others = [] }) =>
     others.length > 0
       ? `Dieser Workflow und ${enumeration(others.map((one) => `„${named(one)}“`))} starten sich endlos gegenseitig: Er wurde angehalten, bevor er zum Schritt „${named(to)}“ zurückkehrt. Fügen Sie dem Start oder den Aktionen eines von ihnen eine Bedingung hinzu.`

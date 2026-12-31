@@ -22,6 +22,7 @@ import type { Sendable } from "../sending.ts";
 import { changedBox, freeOutcome, type Outcome, unsureOf } from "./graph.ts";
 import { NOWHERE, waysPart } from "./parts.ts";
 import { servicesOf } from "./queries.ts";
+import type { Startable } from "./starting.ts";
 import { actionOf, boxText, type Names, placesFor, providerText, serviceName } from "./words.ts";
 
 const AFTER = "after";
@@ -110,6 +111,7 @@ export function BoxGrid({
   events,
   possible,
   sendable,
+  startable,
   guards,
   readOnly,
   told,
@@ -131,6 +133,8 @@ export function BoxGrid({
   possible: string[];
   /** Events that it can send. */
   sendable: Sendable[];
+  /** Automations that it can start. */
+  startable: Startable[];
   guards: { guards: Building["guards"]; back: string; from: string; also: GuardSubject[] };
   readOnly: boolean;
   told: (properties: Property[]) => { placed: Record<string, string>; others: string[] };
@@ -175,6 +179,7 @@ export function BoxGrid({
     // An event always leaves from the record of the automation.
     ...(!sends && { about: reachable }),
     events: sendable,
+    automations: startable,
     guards: { ...guards, onLeave: () => {} },
     object,
     service: serviceName(names, service),
@@ -277,10 +282,12 @@ export function BoxGrid({
         if (next) return onChange(next);
         const more = part.changed(key, value);
         if (!more?.context) return;
-        const { object: about } = more.context;
+        const { automation } = more.context;
+        const about =
+          more.context.object ?? startable.find(({ target }) => target === automation)?.object;
         // It works on the first record of this type that there is.
         const source = places.find((place) => place.object === about)?.key;
-        const works = service !== CREATE && box.values.record && source;
+        const works = service !== CREATE && (automation || box.values.record) && source;
         set({
           context: more.context,
           values: { ...more.values, ...(works && { record: { mode: "link", source } }) },

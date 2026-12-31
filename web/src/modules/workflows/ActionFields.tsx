@@ -31,6 +31,7 @@ import {
   type Place,
   type Source,
   SEND,
+  START,
   sourcesOf,
 } from "./actions.ts";
 import { Cases, type Guards } from "./Cases.tsx";
@@ -93,11 +94,11 @@ export function ActionFields({
     const { [key]: _, ...others } = action.values;
     onChange(fill ? { ...others, [key]: fill } : others);
   };
-  // Nobody chooses the record that follows the workflow.
+  // Nobody chooses the record that follows the workflow, but for an automation to start.
   const shown = own!.data.filter(({ key }) => {
     const fill = action.values[key];
     return !(
-      action.service !== CREATE &&
+      ![CREATE, START].includes(action.service) &&
       key === "record" &&
       fill?.mode === "link" &&
       fill.source === FOLLOWED

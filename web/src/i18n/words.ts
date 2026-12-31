@@ -40,9 +40,11 @@ type Details<Name> = Omit<Extract<Reason, { reason: Name }>, "reason">;
 export type ReasonTexts = {
   [Name in Reason["reason"]]: Name extends "action_failed"
     ? (details: FailedAction & { why: string }) => string
-    : keyof Details<Name> extends never
-      ? string
-      : (details: Details<Name>) => string;
+    : Name extends "box_failed"
+      ? (details: Details<"box_failed"> & { why: string }) => string
+      : keyof Details<Name> extends never
+        ? string
+        : (details: Details<Name>) => string;
 };
 
 export interface FailureParts {

@@ -15,7 +15,8 @@ import type { WorkflowBound } from "../../api/types/WorkflowBound.ts";
 import type { WorkflowQuantity } from "../../api/types/WorkflowQuantity.ts";
 import { type GuardSource, guardProperty } from "../guards/guardProperty.tsx";
 import { nameValues, renamed, translations } from "../schemas/objects/Grid.tsx";
-import { CREATE, FILL, isOutside, objectText, SEND } from "./actions.ts";
+import { CREATE, FILL, FOLLOWED, isOutside, objectText, SEND, START, WAIT } from "./actions.ts";
+import type { Startable } from "./automations/starting.ts";
 import { canChange, changeParts } from "./change.ts";
 import { type DraftAction, type DraftRecords, type DraftStep, type DraftWay, newRecords } from "./draft.ts";
 import type { Sendable } from "./sending.ts";
@@ -524,6 +525,7 @@ export function actionPart({
   possible,
   about: worksOn,
   events,
+  automations,
   guards,
   object,
   service,
@@ -538,6 +540,8 @@ export function actionPart({
   about?: string[];
   /** Those that it can send. */
   events: Sendable[];
+  /** Those that it can start. */
+  automations: Startable[];
   guards: Omit<GuardSource, "onChange">;
   /** Type of record that follows the workflow. */
   object: string;
@@ -548,6 +552,17 @@ export function actionPart({
   const texts = t.workflows;
   const creates = action.service === CREATE;
   const outside = isOutside(action.service);
+  /** On a record that is there already, whose type is told. */
+  const works = !creates && !outside && ![START, WAIT].includes(action.service);
+  const automation = action.context.automation ?? "";
+  const startable = automations.map(({ target, labels, group }) => ({
+    value: target,
+    label: named(labels),
+    group: named(group),
+  }));
+  if (automation && !automations.some(({ target }) => target === automation)) {
+    startable.push({ value: automation, label: automation, group: "" });
+  }
   const about = action.context.object ?? "";
   const field = action.context.field ?? "";
   const event = action.context.event ?? "";
@@ -586,7 +601,7 @@ export function actionPart({
             } satisfies Property,
           ]
         : []),
-      ...(!creates && !outside && worksOn
+      ...(works && worksOn
         ? [
             {
               ...choice,
@@ -599,7 +614,7 @@ export function actionPart({
             } satisfies Property,
           ]
         : []),
-      ...(!creates && !outside && !worksOn
+      ...(works && !worksOn
         ? [
             {
               key: `${at}.context.object`,
@@ -628,6 +643,17 @@ export function actionPart({
               label: texts.event,
               choices: sendable,
               ...(!readOnly && { help: events.length > 0 ? texts.sending.help : t.buttons.noEvent }),
+            } satisfies Property,
+          ]
+        : []),
+      ...(action.service === START
+        ? [
+            {
+              ...choice,
+              key: `${at}.context.automation`,
+              label: texts.automation,
+              choices: startable,
+              ...(!readOnly && { help: automations.length > 0 ? texts.automationHelp : texts.noAutomation }),
             } satisfies Property,
           ]
         : []),
@@ -661,12 +687,20 @@ export function actionPart({
       [`${at}.context.object`]: creates || worksOn ? about || null : objectText(objects, about),
       [`${at}.context.field`]: field || null,
       [`${at}.context.event`]: event || null,
+      [`${at}.context.automation`]: automation || null,
       [`${at}.guard`]: guard ? named(guard.labels) : (action.guard ?? texts.noCondition),
     },
     changed: (key, value) => {
       const chosen = String(value ?? "");
       const context: DraftAction["context"] = {};
       const values: DraftAction["values"] = {};
+      if (key === `${at}.context.automation`) {
+        if (chosen) context.automation = chosen;
+        const one = automations.find(({ target }) => target === chosen);
+        // On the same record, if it is of the type that it is about.
+        if (one?.object === object) values.record = { mode: "link", source: FOLLOWED };
+        return { context, values };
+      }
       // Neither has the same fields as before.
       if (key === `${at}.context.object`) {
         if (chosen) context.object = chosen;

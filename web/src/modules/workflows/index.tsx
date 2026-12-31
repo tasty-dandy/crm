@@ -2,16 +2,20 @@ import { type ComponentType, lazy, Suspense } from "react";
 import type { AutomationDefinition } from "../../api/types/AutomationDefinition.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
 import type { WorkflowRefused } from "../../api/types/WorkflowRefused.ts";
+import type { WorkflowTrigger } from "../../api/types/WorkflowTrigger.ts";
 import type { WorkflowStart } from "../../api/types/WorkflowStart.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
+import { textOf } from "../../i18n/messages.ts";
 import { named, ownName } from "../../i18n/names.ts";
+import type { Reason } from "../../i18n/words.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
 import { objectsOf } from "../schemas/objects/model.ts";
 import { useStructure } from "../schemas/objects/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
 import { workflowPath, WORKFLOWS_PATH } from "./address.ts";
 import { automationPath, AUTOMATIONS_PATH } from "./automations/address.ts";
+import { byText } from "./automations/runs.ts";
 import { useWorkflowEvents } from "./queries.ts";
 import { whyText } from "./refused.ts";
 import { eventText } from "./words.ts";
@@ -54,6 +58,18 @@ const refusal: ObjectLook = {
     field === "why" && value ? whyText(value as unknown as WorkflowRefused) : undefined,
 };
 
+const run: ObjectLook = {
+  icon: "tree",
+  color: "teal",
+  value: (field, value) => {
+    if (field === "by" && value) return byText(value as unknown as WorkflowTrigger);
+    if (field === "outcome" && value) {
+      return t.automations.runs.states[value as keyof typeof t.automations.runs.states];
+    }
+    return field === "reason" && value ? (textOf(value as unknown as Reason) ?? undefined) : undefined;
+  },
+};
+
 /** The steps that records go through, set by each company in its modules. */
 export const workflows: ScreenModule = {
   // Under « Modules ».
@@ -71,6 +87,7 @@ export const workflows: ScreenModule = {
     automation,
     workflow_instance: { icon: "tree", color: "blue" },
     workflow_refusal: refusal,
+    automation_run: run,
   },
   useObjects: () => {
     const modules = useOwnModules().data;

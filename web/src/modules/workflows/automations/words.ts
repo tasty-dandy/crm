@@ -9,12 +9,13 @@ import type { WorkflowEvent } from "../../../api/types/WorkflowEvent.ts";
 import type { WorkflowRelation } from "../../../api/types/WorkflowRelation.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
-import { CREATE, FILL, FOLLOWED, madeText, objectText, type Place, SEND } from "../actions.ts";
+import { CREATE, FILL, FOLLOWED, madeText, objectText, type Place, SEND, START, WAIT } from "../actions.ts";
 import type { DraftAction, DraftStart } from "../draft.ts";
 import { originPlaces } from "../origins.ts";
 import type { Sendable } from "../sending.ts";
 import { type Known, startText } from "../words.ts";
 import type { Spot } from "./draft.ts";
+import type { Startable } from "./starting.ts";
 import { END, exitOf, leads, type Outcome } from "./graph.ts";
 
 export interface Names {
@@ -23,6 +24,8 @@ export interface Names {
   offers: ServiceOffer[];
   /** The events of the company, even those out of its reach. */
   sendable: Sendable[];
+  /** The automations of the company, even those out of its reach. */
+  startable: Startable[];
   objects: WidgetObject[];
   modules: { key: string; labels: Labels }[];
 }
@@ -50,6 +53,14 @@ export function providerText({ offers, modules }: Pick<Names, "offers" | "module
   return t.automations.byModule(module ? named(module.labels) : by);
 }
 
+/** « 2 heures », if it is always the same. */
+function waitText({ values }: AutomationBox): string {
+  const [amount, unit] = [values.amount, values.unit];
+  if (amount?.mode !== "constant" || unit?.mode !== "constant") return t.automations.byCrm;
+  const text = t.automations.waits[unit.value as keyof typeof t.automations.waits];
+  return typeof amount.value === "number" && text ? text(amount.value) : t.workflows.toChoose;
+}
+
 /** Under the name of its service: « Ticket « Appeler le client » ». */
 export function detailText(names: Names, box: AutomationBox): string {
   const { service, context } = box;
@@ -66,6 +77,11 @@ export function detailText(names: Names, box: AutomationBox): string {
     const event = names.sendable.find(({ target }) => target === context.event);
     return event ? named(event.labels) : (context.event ?? t.workflows.toChoose);
   }
+  if (service === START) {
+    const automation = names.startable.find(({ target }) => target === context.automation);
+    return automation ? named(automation.labels) : (context.automation ?? t.workflows.toChoose);
+  }
+  if (service === WAIT) return waitText(box);
   if (context.object) return objectText(names.objects, context.object);
   return providerText(names, service);
 }

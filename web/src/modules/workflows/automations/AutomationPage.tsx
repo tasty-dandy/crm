@@ -71,6 +71,7 @@ import {
 import { linked, newBox, type Outcome, startingAt, withoutBox } from "./graph.ts";
 import { placesOf } from "./layout.ts";
 import { addressOf, AUTOMATIONS, useAutomations, useItsOffers } from "./queries.ts";
+import { startablesOf } from "./starting.ts";
 import { type Names, placeText, startTexts } from "./words.ts";
 import "../../widgets/build/build.css";
 import "../workflows.css";
@@ -238,7 +239,8 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
   const table = objects.find((one) => one.object === object);
   const known: Known = { events: allEvents, guards: data.guards, values, objects: data.objects };
   const sendable = sendablesOf(allEvents);
-  const names: Names = { boxes, offers, sendable, objects: data.objects, modules: data.modules };
+  const startable = startablesOf(useAutomations().data ?? [], data.modules);
+  const names: Names = { boxes, offers, sendable, startable, objects: data.objects, modules: data.modules };
   const events = allEvents.filter(
     ({ about, of, module: by }) =>
       by !== null
@@ -391,6 +393,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
         events={allEvents}
         possible={possible.map((one) => one.object)}
         sendable={sendablesOf(events)}
+        startable={startable.filter((one) => reach.includes(one.module))}
         guards={{
           guards: data.guards,
           back,
@@ -528,7 +531,6 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
               </fieldset>
             )}
           </div>
-          <p className="banner info">{texts.notRunning}</p>
           {refusal && refused && (
             <section role="alert" className="card failed stack tight">
               <h2>{texts.cannotSave}</h2>

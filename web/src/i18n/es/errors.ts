@@ -565,6 +565,21 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Campo «${field}»: ${why}`,
       nothingKept: "No se ha guardado nada.",
     }),
+  only_in_automations: "Solo un automatismo puede esperar. En un workflow, use el plazo de una flecha.",
+  unknown_automation: "Este automatismo ya no existe. Elija otro.",
+  automation_loop: ({ automation, with: others }) =>
+    others.length > 0
+      ? `El automatismo «${named(automation)}» y ${enumeration(others.map((one) => `«${named(one)}»`))} se vuelven a lanzar entre sí sin fin: se ha detenido antes de volver a empezar. Añada una condición al inicio de uno de ellos.`
+      : `El automatismo «${named(automation)}» se vuelve a lanzar a sí mismo sin fin: se ha detenido antes de volver a empezar. Añada una condición a su inicio.`,
+  box_failed: ({ service, on, why }) =>
+    [
+      `«${named(service)}» ha fallado.`,
+      on ? `Campo «${named(on)}»: ${why}` : why,
+      "No hay nada previsto en ese caso: el automatismo se ha detenido ahí.",
+    ].join(" "),
+  service_result_unknown: "El CRM se detuvo o no obtuvo respuesta durante la llamada: no se sabe si el servicio actuó. Compruébelo con el servicio.",
+  run_ended: "Este automatismo ya no está en curso.",
+  run_archived: "La ficha está archivada: el automatismo se ha detenido.",
   workflow_loop: ({ to, with: others = [] }) =>
     others.length > 0
       ? `Este workflow y ${enumeration(others.map((one) => `«${named(one)}»`))} se vuelven a iniciar entre sí sin fin: se ha detenido antes de volver a la etapa «${named(to)}». Añada una condición al inicio o a las acciones de uno de ellos.`

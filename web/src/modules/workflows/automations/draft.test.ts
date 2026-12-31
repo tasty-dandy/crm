@@ -25,6 +25,7 @@ const names = {
   boxes: [box],
   offers: [],
   sendable: [{ target: "m_support.event:asked", labels: { fr: "Demande" }, module: { fr: "Support" } }],
+  startable: [{ target: "m_support.automation:tell", labels: { fr: "Prévenir" }, object: "account" }],
   modules: [],
   objects: [{ object: "m_support.ticket", one: { fr: "ticket" }, information: [] }],
 } as unknown as Names;
@@ -59,6 +60,14 @@ it("tells what it does", () => {
   expect(detailText(names, sent("m_support.event:asked"))).toBe("Demande");
   // One that is not there any more is still told.
   expect(detailText(names, sent("m_support.event:gone"))).toBe("m_support.event:gone");
+  const launches = (automation: string) => ({ ...box, service: "crm:start_automation", context: { automation } });
+  expect(detailText(names, launches("m_support.automation:tell"))).toBe("Prévenir");
+  const waits = (value: number, unit: string) => {
+    const fixed = (one: number | string) => ({ mode: "constant" as const, value: one });
+    return { ...box, service: "crm:wait", context: {}, values: { amount: fixed(value), unit: fixed(unit) } };
+  };
+  expect(detailText(names, waits(1, "hours"))).toBe("1 heure");
+  expect(detailText(names, waits(3, "days"))).toBe("3 jours");
   expect(wayText(names, "started", null)).toBe("Dès le départ : Rien");
   expect(wayText(names, "failed", box.failed)).toBe(
     "En erreur, 3 fois au plus : 1. Créer une fiche. Ensuite : Fin",
@@ -66,7 +75,7 @@ it("tells what it does", () => {
   const known = { events: [], guards: [{ key: "client", labels: { fr: "Client" } }], values: {} as never };
   const { starts } = draftOf({ labels: {}, definition, places: {} });
   expect(startTexts(known, starts)).toEqual(["Quand : account.created", "Si « Client »"]);
-  expect(startTexts(known, [])).toEqual(["Lancé par un autre automatisme", ""]);
+  expect(startTexts(known, [])).toEqual(["Lancé par un workflow ou un automatisme", ""]);
 });
 
 it("asks how many times, and what comes next, for what goes back", () => {
