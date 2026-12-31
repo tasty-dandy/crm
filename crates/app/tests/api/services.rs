@@ -62,6 +62,28 @@ impl Site {
     }
 }
 
+/// The transactions that stay open as long as the site doesn't answer. One that was
+/// just given up is closed a moment later, by its connection.
+async fn left_open(pool: &PgPool) -> i64 {
+    let mut open = 0;
+    for _ in 0..100 {
+        // Those of this test only: its databases have the name of its own one.
+        open = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE state LIKE 'idle in transaction%' AND (datname = current_database()
+                 OR datname IN (SELECT database_name FROM system.tenants))",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if open == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    open
+}
+
 async fn answer(State(site): State<Site>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
     let body: Bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
@@ -73,16 +95,7 @@ async fn answer(State(site): State<Site>, request: Request) -> Response {
         String::from_utf8(body.to_vec()).unwrap(),
     );
     site.received.lock().unwrap().push(received);
-    // Those of this test only: its databases have the name of its own one.
-    let open: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM pg_stat_activity
-         WHERE state LIKE 'idle in transaction%' AND (datname = current_database()
-             OR datname IN (SELECT database_name FROM system.tenants))",
-    )
-    .fetch_one(&site.pool)
-    .await
-    .unwrap();
-    *site.waiting.lock().unwrap() += open;
+    *site.waiting.lock().unwrap() += left_open(&site.pool).await;
     let found = json!({ "query": "12 quai", "features": [
         { "street": "12 quai des Belges", "postcode": 13001, "city": "Marseille", "geo": { "lat": 43.29 } },
         { "street": "12 quai du Port", "postcode": "13002", "city": "Marseille" },
