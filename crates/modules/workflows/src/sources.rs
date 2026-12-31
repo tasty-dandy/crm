@@ -27,9 +27,10 @@ use ts_rs::TS;
 use crate::Reason;
 use crate::composing::{self, Origin, StepFact};
 use crate::model::{Action, CREATE, Definition, Maker, Moment, Spot, copied};
+use crate::sending;
 use crate::store::{changing, is_about};
 
-const RECORD: &str = "record";
+pub const RECORD: &str = "record";
 
 /// A record that is only known when the action is done.
 #[derive(Debug)]
@@ -149,9 +150,9 @@ pub fn properties<'a>(
     catalogue: &'a Catalogue,
     object: &'a str,
     definition: &'a Definition,
-) -> BTreeSet<(&'static str, &'a str)> {
+) -> BTreeSet<(&'a str, &'a str)> {
     let of = |object: &str, key: &'a str| copies::property(catalogue, object, key);
-    let mut used = BTreeSet::new();
+    let mut used: BTreeSet<(&'a str, &'a str)> = BTreeSet::new();
     used.extend(definition.information().filter_map(|key| of(object, key)));
     for (_, button) in definition.buttons() {
         for (_, hole) in crm_filling::texts::holes_of(&button.question) {
@@ -172,6 +173,12 @@ pub fn properties<'a>(
                     .filter_map(|key| of(object, key)),
             );
         }
+        // The fields of the event that it sends.
+        let given = action.values.keys().filter_map(|key| {
+            let key = key.strip_prefix(EXTENDED)?.strip_prefix('.')?;
+            Some((action.sends()?, key))
+        });
+        used.extend(given);
         for (key, field) in action.sources() {
             let way = key
                 .strip_prefix(RECORD)
@@ -239,6 +246,7 @@ impl<'a> Checks<'a> {
             let service = service.map_err(|error| error.on(format!("{path}.service")))?;
             let fields = service.fields(tx, &action.context).await;
             let fields = fields.map_err(|error| error.within(&path))?;
+            sending::check(action).map_err(|error| error.within(&path))?;
             let values = format!("{path}.values");
             let on = |error: Error, key: &str| error.on(format!("{values}.{key}"));
             let known = |key: &str| fields.iter().any(|field| field.key == key);
@@ -501,11 +509,18 @@ async fn limits(
                 .collect()
         }
     };
-    if let Some(definition) = crm_schemas::definition_of(tx, record).await? {
+    let definition = match action.sends().and_then(crm_schemas::event_in) {
+        Some(event) => {
+            let event = crm_schemas::event_with_fields(tx, event).await?;
+            event.map(|(_, definition)| definition)
+        }
+        None => crm_schemas::definition_of(tx, record).await?,
+    };
+    if let Some(definition) = definition {
         let checked = definition.validate_some(&extended, &Map::new());
-        checked.map_err(|error| match action.makes() {
-            Some(_) => error.within("inputs"),
-            None => error.on("inputs.value"),
+        checked.map_err(|error| match action.filled().first() {
+            Some(_) if action.makes().is_none() => error.on("inputs.value"),
+            _ => error.within("inputs"),
         })?;
     }
     Ok(())

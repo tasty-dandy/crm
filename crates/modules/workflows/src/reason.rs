@@ -98,6 +98,9 @@ pub enum Reason {
     WorkflowLoop {
         /// The step that it goes to each time.
         to: Labels,
+        /// The other workflows that have it start again, in order. None if it does so
+        /// alone.
+        with: Vec<Labels>,
     },
 }
 

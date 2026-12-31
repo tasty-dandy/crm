@@ -16,12 +16,12 @@ use crate::call::Inputs;
 use crate::model::Found;
 
 /// Starts the full name of those of the CRM.
-const CRM: &str = "crm";
+pub const CRM: &str = "crm";
 /// Type of object of the people of the company.
 const USER: &str = "user";
 
 /// What they are given besides the fields of a record, and what they give.
-const RECORD: &str = "record";
+pub const RECORD: &str = "record";
 const VALUE: &str = "value";
 const MEMBER: &str = "user";
 
@@ -121,7 +121,7 @@ impl Native {
     }
 }
 
-fn refused(reason: Reason, what: Expected) -> Error {
+pub fn refused(reason: Reason, what: Expected) -> Error {
     Error::invalid(reason).on(format!("context.{}", what.key()))
 }
 
@@ -332,6 +332,15 @@ fn own_field(record: &RecordType, shown: &Shown) -> Option<Field> {
             .map(ToOwned::to_owned),
         ..Field::new(shown.key, column.names, kind)
     })
+}
+
+/// What a schema asks for, as fields of a service.
+pub async fn schema_fields(tx: &mut TenantTx, definition: &Definition) -> Result<Vec<Field>> {
+    let records = tx.records().await?;
+    let fields = definition.active_fields();
+    Ok(fields
+        .map(|field| property_field(&records, definition, field))
+        .collect())
 }
 
 fn property_field(

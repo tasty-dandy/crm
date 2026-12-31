@@ -15,4 +15,9 @@ step: Labels, moment: WorkflowMoment, rank: number, } | { "reason": "unknown_sou
 /**
  * The step that it goes to each time.
  */
-to: Labels, };
+to: Labels, 
+/**
+ * The other workflows that have it start again, in order. None if it does so
+ * alone.
+ */
+with: Array<Labels>, };

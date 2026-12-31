@@ -28,6 +28,7 @@ use crate::forcing::{self, Forced, WayView};
 use crate::model::{Change, Definition, Step};
 use crate::moving::{self, Moved};
 use crate::objects::{ADVANCED, FAILED, FORCED, RECORD_ADDED, START_REFUSED, STARTED};
+use crate::sending::{self, EventSent, Sender};
 use crate::store::{self, Held, Workflow, objects};
 use crate::{Reason, WORKFLOW, sources};
 
@@ -101,6 +102,10 @@ pub struct Passage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub made: Option<Vec<Made>>,
+    /// The events of the tenant that its actions sent then, in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sent: Option<Vec<EventSent>>,
 }
 
 /// What had a record start or advance.
@@ -122,6 +127,10 @@ pub enum By {
         /// Of its type of object, then its own.
         object: Labels,
         labels: Labels,
+        /// The passage that sent it, if a workflow did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        from: Option<Sender>,
     },
     Button {
         labels: Labels,
@@ -361,11 +370,14 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
     let all: Vec<_> = own.into_iter().chain(related).collect();
     let about: BTreeSet<_> = all.iter().map(|one| (one.object.clone(), one.id)).collect();
     let waiting = waiting_for(tx, about.iter().map(|(_, id)| *id).collect()).await?;
-    let by = told(&catalogue, event);
+    let mut by = told(&catalogue, event);
     let changes = match by {
         Some(_) => events::changes(tx, event.operation_id).await?,
         None => Vec::new(),
     };
+    if let Some(By::Event { from, .. }) = &mut by {
+        *from = sending::sender(event, &changes);
+    }
     let cause = by.map(|by| Cause {
         by,
         at: event.occurred_at,
@@ -620,32 +632,39 @@ async fn check_rounds(tx: &mut TenantTx, workflow: Uuid, to: &Step) -> Result<()
     if chain.len() < MAX_ROUNDS {
         return Ok(());
     }
-    let mut each: HashMap<Uuid, usize> = HashMap::new();
-    for instance in &chain {
-        *each.entry(*instance).or_default() += 1;
-    }
-    let ids: Vec<Uuid> = each.keys().copied().collect();
-    let found: Vec<(Uuid, String, Json<Vec<Passed>>)> = sqlx::query_as(
-        "SELECT i.id, i.step, i.passed
+    type Row = (Uuid, Uuid, Json<Labels>, String, Json<Vec<Passed>>);
+    let found: Vec<Row> = sqlx::query_as(
+        "SELECT i.id, v.workflow_id, v.labels, i.step, i.passed
          FROM workflows.instances i JOIN workflows.versions v ON v.id = i.version_id
-         WHERE i.id = ANY ($1) AND v.workflow_id = $2",
+         WHERE i.id = ANY ($1)",
     )
-    .bind(ids)
-    .bind(workflow)
+    .bind(&chain)
     .fetch_all(tx.conn())
     .await?;
-    let rounds = found.iter().map(|(id, step, Json(passed))| {
-        let steps = [step]
-            .into_iter()
-            .chain(passed.iter().rev().map(|one| &one.step));
-        // The last ones, as many as the chain tells of.
-        steps.take(each[id]).filter(|step| **step == to.key).count()
-    });
-    if rounds.sum::<usize>() < MAX_ROUNDS {
+    let mut told: HashMap<Uuid, usize> = HashMap::new();
+    let mut rounds = 0;
+    // The other ones that it went through since it was last there, the latest first.
+    let mut with: Vec<(Uuid, Labels)> = Vec::new();
+    for id in &chain {
+        let before = told.entry(*id).or_default();
+        let one = found.iter().find(|(instance, ..)| instance == id);
+        if let Some((_, other, Json(labels), step, Json(passed))) = one {
+            let steps = passed.iter().rev().map(|one| &one.step);
+            let there = [step].into_iter().chain(steps).nth(*before);
+            if *other == workflow {
+                rounds += usize::from(there == Some(&to.key));
+            } else if rounds == 0 && !with.iter().any(|(known, _)| known == other) {
+                with.push((*other, labels.clone()));
+            }
+        }
+        *before += 1;
+    }
+    if rounds < MAX_ROUNDS {
         return Ok(());
     }
+    let with = with.into_iter().rev().map(|(_, labels)| labels).collect();
     let to = to.labels.clone();
-    Err(Error::conflict(Reason::WorkflowLoop { to }))
+    Err(Error::conflict(Reason::WorkflowLoop { to, with }))
 }
 
 /// What an event is called today. One that the tenant made says it itself.
@@ -657,6 +676,7 @@ fn told(catalogue: &Catalogue, event: &Occurrence) -> Option<By> {
             name: name.to_owned(),
             object: sent.module.labels,
             labels: sent.labels,
+            from: None,
         });
     }
     let mut objects = catalogue.records().iter().map(|record| record.object);
@@ -666,6 +686,7 @@ fn told(catalogue: &Catalogue, event: &Occurrence) -> Option<By> {
             name: name.to_owned(),
             object: object.names.into(),
             labels: event.names().into(),
+            from: None,
         })
     })
 }
@@ -826,6 +847,7 @@ async fn start(
             by,
             at,
             made: None,
+            sent: None,
         };
         sqlx::query("UPDATE workflows.instances SET last = $2 WHERE id = $1")
             .bind(known.id)
@@ -847,6 +869,7 @@ async fn start(
         by,
         at,
         made: None,
+        sent: None,
     };
     let id = Uuid::now_v7();
     let version = version_of(tx, &workflow).await?;
@@ -1022,6 +1045,7 @@ pub async fn advance(
         by: cause.by.clone(),
         at,
         made: None,
+        sent: None,
     };
     sqlx::query(
         "UPDATE workflows.instances
@@ -1525,6 +1549,16 @@ pub async fn check_held(
                 key.is_some_and(|key| gone("schemas.events", &|row| row["key"] == key))
             })
         };
+        let sent = || {
+            let mut events = one.definition.actions().filter_map(|(.., one)| one.sends());
+            events.any(|target| {
+                let key = crm_schemas::event_in(target);
+                gone("schemas.events", &|row| {
+                    row["key"].as_str() == key
+                        && row["module"].as_str() == crm_schemas::module_of(target)
+                })
+            })
+        };
         let service = || {
             let actions = one.definition.actions();
             let mut called = actions.filter(|(.., action)| action.leaves_to().is_some());
@@ -1536,7 +1570,12 @@ pub async fn check_held(
                 })
             })
         };
-        object || guard() || event() || service() || lost_property(&catalogue, one, &before, &after)
+        object
+            || guard()
+            || event()
+            || sent()
+            || service()
+            || lost_property(&catalogue, one, &before, &after)
     });
     let mut known = HashSet::new();
     let used_by: Vec<_> = lost

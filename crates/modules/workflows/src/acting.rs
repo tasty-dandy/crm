@@ -28,6 +28,7 @@ use crate::following::ADVANCING;
 use crate::model::{Action, Definition, Moment, Step, copied};
 use crate::objects::RECORDS_MADE;
 use crate::reason::Failed;
+use crate::sending::{self, EventSent};
 use crate::sources::{At, place};
 use crate::store::changing;
 
@@ -111,7 +112,7 @@ impl Going<'_> {
         }
         // In the same order otherwise: outside services are given what the others did.
         actions.sort_by_key(|(.., action)| action.leaves_to().is_some());
-        let (mut added, mut calls) = (Vec::new(), Vec::new());
+        let (mut added, mut sent, mut calls) = (Vec::new(), Vec::new(), Vec::new());
         for (step, moment, rank, action) in actions {
             if let Some(key) = &action.guard {
                 let ctx = tx.context().clone();
@@ -133,6 +134,10 @@ impl Going<'_> {
             let done = self.one(tx, &mut context, made).await;
             let id = match done {
                 Ok(Done::Here(id)) => id,
+                Ok(Done::Sent(event)) => {
+                    sent.push(event);
+                    continue;
+                }
                 Ok(Done::Asked(values)) => {
                     calls.push(Asked {
                         step,
@@ -153,6 +158,16 @@ impl Going<'_> {
             }
         }
         calling::ask(tx, self, calls).await?;
+        if !sent.is_empty() {
+            sqlx::query(
+                "UPDATE workflows.instances
+                 SET last = last || jsonb_build_object('sent', $2::jsonb) WHERE id = $1",
+            )
+            .bind(self.instance)
+            .bind(Json(&sent))
+            .execute(tx.conn())
+            .await?;
+        }
         if added.is_empty() {
             return Ok(());
         }
@@ -205,12 +220,19 @@ impl Going<'_> {
             };
             values.entry(key.clone()).or_insert(value);
         }
-        let call = service.prepare(tx, &action.context, &values).await?;
+        let mut call = service.prepare(tx, &action.context, &values).await?;
+        if action.sends().is_some() {
+            call = call.by(&sending::module(tx, self.instance).await?);
+        }
         if !call.undoable() {
             return Ok(Done::Asked(values));
         }
         let found = call.run(tx).await?;
-        let id = found.first().and_then(|found| found.get("record"));
+        let found = found.into_iter().next().unwrap_or_default();
+        if let Some(event) = sending::sent(tx, action, &found).await? {
+            return Ok(Done::Sent(event));
+        }
+        let id = found.get("record");
         Ok(Done::Here(id.and_then(|id| id.parse().ok())))
     }
 
@@ -423,6 +445,7 @@ impl Going<'_> {
 enum Done {
     /// With the id of the record that it worked on.
     Here(Option<Uuid>),
+    Sent(EventSent),
     /// It calls an outside service with these values, once the passage is saved.
     Asked(Inputs),
 }

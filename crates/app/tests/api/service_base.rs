@@ -459,3 +459,94 @@ async fn the_crm_proposes_three_services(pool: PgPool) {
     asked["by_hand"] = json!(false);
     ines.ok("POST", "/calling", asked).await;
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_crm_sends_an_event_for_whoever_asks(pool: PgPool) {
+    const SEND: &str = "crm:send_event";
+    let (_db, _norelia, recette) = support(&pool).await;
+    let event = json!({ "module": "support", "key": "repaired",
+                        "labels": { "fr": "Réparation finie" } });
+    let event = recette.ok("POST", "/schemas/events", event).await;
+    let schema = format!("/schemas/{}/fields", event["schema_id"].as_str().unwrap());
+    let mut day = field("day", "Jour", "date");
+    day["required"] = json!(true);
+    let mut mark = field("mark", "Note", "number");
+    mark["maximum"] = json!(5);
+    for input in [day, mark] {
+        recette.ok("POST", &schema, input).await;
+    }
+    let role = json!({ "name": "Lecture", "permissions": ["accounts.read"] });
+    let role = recette.ok("POST", "/roles", role).await;
+    let ines = join_as(&recette, "ines", &role["id"]).await;
+    close(&recette).await;
+
+    let target = "m_support.event:repaired";
+    let context = json!({ "object": "account", "event": target });
+    let asked = fields(&recette, SEND, &format!("object=account&event={target}")).await;
+    assert_eq!(keys(&asked), ["record", "extended.day", "extended.mark"]);
+    assert_eq!(one(&asked, "record")["object"], "account");
+    assert_eq!(one(&asked, "extended.day")["required"], true);
+    for (context, field, reason) in [
+        (
+            json!({ "object": "account" }),
+            "context.event",
+            "context_missing",
+        ),
+        (
+            json!({ "event": target }),
+            "context.object",
+            "context_missing",
+        ),
+        (
+            json!({ "object": "account", "event": "m_other.event:repaired" }),
+            "context.event",
+            "context_unknown",
+        ),
+    ] {
+        let answer = ask(&recette, SEND, context, json!({})).await;
+        assert_eq!(why(&answer), refusal(422, field, reason));
+    }
+
+    let account = json!({ "name": "Durand", "status": "customer" });
+    let account = recette.ok("POST", "/accounts", account).await;
+    let nobody = uuid::Uuid::now_v7();
+    let day = "2027-03-01";
+    for (values, field, reason) in [
+        (json!({ "extended.day": day }), "inputs.record", "required"),
+        (
+            json!({ "record": id(&account) }),
+            "inputs.extended.day",
+            "required",
+        ),
+        (
+            json!({ "record": id(&account), "extended.day": day, "extended.mark": 9 }),
+            "inputs.extended.mark",
+            "number_out_of_range",
+        ),
+        (
+            json!({ "record": nobody, "extended.day": day }),
+            "inputs.record",
+            "unknown_record",
+        ),
+    ] {
+        let answer = ask(&recette, SEND, context.clone(), values).await;
+        assert_eq!(why(&answer), refusal(422, field, reason));
+    }
+    let history = format!("/accounts/{}/history", id(&account));
+    let told = recette.ok("GET", &history, Value::Null).await;
+    assert_eq!(told.as_array().unwrap().len(), 1, "{told}");
+
+    let values = json!({ "record": id(&account), "extended.day": day });
+    // By hand, whoever only reads the account sends nothing from it.
+    let by_hand = json!({ "service": SEND, "context": context, "values": values,
+                          "by_hand": true });
+    assert_eq!(ines.send("POST", "/calling", by_hand.clone()).await.0, 403);
+    let answer = recette.send("POST", "/calling", by_hand).await;
+    assert_eq!(answer.0, 200, "{}", answer.1);
+    let told = recette.ok("GET", &history, Value::Null).await;
+    assert_eq!(told[0]["kind"], "event.repaired");
+    let path = format!("/events/{}", answer.1[0]["event"].as_str().unwrap());
+    let sent = recette.ok("GET", &path, Value::Null).await.to_string();
+    assert!(sent.contains("event.repaired"), "{sent}");
+    assert_eq!(answer.1[0]["record"], account["id"]);
+}

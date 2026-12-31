@@ -25,6 +25,7 @@ mod native;
 mod objects;
 mod reason;
 mod routes;
+mod sending;
 mod store;
 
 use axum::Router;
@@ -42,6 +43,7 @@ pub use base::{
 pub use call::{Answer, Inputs, MAX_INPUT, call};
 pub use model::{Found, Service, name_of};
 pub use reason::Reason;
+pub use sending::EVENT;
 pub use store::{all, check_reach, kept, named, out_of_reach, relies};
 
 /// Kind of a service among the settings that others use.
