@@ -184,6 +184,10 @@ pub enum Reason {
     RepositoryReadOnly,
     /// Versions of other settings are there already.
     RepositoryUsed,
+    /// Not a name that git takes for a branch.
+    RepositoryBranch,
+    /// The branch holds something else, or is that of another environment.
+    RepositoryBranchUsed,
     /// What the CRM wrote there was changed or removed.
     RepositoryChanged,
     /// The service refuses what the CRM sends, such as on a protected branch.

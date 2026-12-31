@@ -16,8 +16,8 @@ use openidconnect::{HttpClientError, HttpResponse, reqwest};
 use crate::Reason;
 use crate::outside::Http;
 
-/// Only the CRM writes on this branch, and nowhere else but in its tags.
-const BRANCH: &str = "refs/heads/crm";
+/// The CRM only writes on the branches of the environments, and in its tags.
+const BRANCH: &str = "refs/heads/";
 /// Followed by the number of a version.
 const TAG: &str = "refs/tags/v";
 /// Stands for a branch or a tag that does not exist yet.
@@ -47,6 +47,25 @@ pub fn address(http: &Http, typed: &str) -> Option<Url> {
     let path = url.path().trim_end_matches('/').to_owned();
     url.set_path(&path);
     (bare && path.len() > 1 && http.allows(&url)).then_some(url)
+}
+
+/// Whether git, and what people type it in, take this name for a branch.
+pub fn is_branch(name: &str) -> bool {
+    name.len() <= 100
+        && !name.contains("..")
+        && name.split('/').all(|part| {
+            !part.is_empty()
+                && !part.starts_with(['.', '-'])
+                && !part.ends_with('.')
+                && !part.to_lowercase().ends_with(".lock")
+                && (part.chars()).all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        })
+}
+
+/// Whether a branch holds something that is none of these versions.
+pub fn is_foreign(refs: &Refs, versions: &BTreeMap<i32, &str>, branch: &str) -> bool {
+    refs.get(&format!("{BRANCH}{branch}"))
+        .is_some_and(|id| !versions.values().any(|commit| commit == id))
 }
 
 impl Remote {
@@ -159,7 +178,7 @@ fn reqwest_kind(error: &reqwest::Error) -> &'static str {
 
 /// What is missing in a repository for it to have all the versions.
 pub struct Update {
-    /// The last version it has, 0 without any.
+    /// The last version it has, 0 without any. It has those before too.
     pub known: i32,
     /// Name of the branch or tag, its commit, and the one it must have.
     commands: Vec<(String, String, String)>,
@@ -167,8 +186,13 @@ pub struct Update {
 
 impl Update {
     /// `None` if nothing is missing. Refuses to touch what the CRM did not
-    /// write. `versions` has the commit of each one.
-    pub fn new(refs: &Refs, versions: &BTreeMap<i32, &str>) -> Result<Option<Self>, Reason> {
+    /// write. `versions` has the commit of each one, and `branches` the
+    /// version where each branch must be.
+    pub fn new(
+        refs: &Refs,
+        versions: &BTreeMap<i32, &str>,
+        branches: &[(&str, i32)],
+    ) -> Result<Option<Self>, Reason> {
         for (name, id) in refs {
             let Some(number) = name.strip_prefix(TAG) else {
                 continue;
@@ -181,24 +205,26 @@ impl Update {
                 return Err(Reason::RepositoryChanged);
             }
         }
-        let branch = refs.get(BRANCH);
-        let known = match branch {
-            None => 0,
-            Some(id) => {
-                *versions
-                    .iter()
-                    .find(|(_, commit)| *commit == id)
-                    .ok_or(Reason::RepositoryChanged)?
-                    .0
-            }
-        };
+        let known = versions
+            .iter()
+            .filter(|(_, commit)| refs.values().any(|id| id == *commit))
+            .map(|(number, _)| *number)
+            .max()
+            .unwrap_or(0);
         let nothing = || NOTHING.to_owned();
         let mut commands = Vec::new();
-        if let Some((last, commit)) = versions.last_key_value()
-            && *last != known
-        {
-            let before = branch.cloned().unwrap_or_else(nothing);
-            commands.push((BRANCH.to_owned(), before, (*commit).to_owned()));
+        for (branch, number) in branches {
+            if is_foreign(refs, versions, branch) {
+                return Err(Reason::RepositoryChanged);
+            }
+            let Some(commit) = versions.get(number) else {
+                continue;
+            };
+            let name = format!("{BRANCH}{branch}");
+            let before = refs.get(&name).cloned().unwrap_or_else(nothing);
+            if before != *commit {
+                commands.push((name, before, (*commit).to_owned()));
+            }
         }
         for (number, commit) in versions {
             let name = format!("{TAG}{number}");
@@ -274,6 +300,42 @@ mod tests {
     }
 
     #[test]
+    fn knows_the_name_of_a_branch() {
+        for good in ["crm", "main", "norelia/production", "v2.1_x-y"] {
+            assert!(is_branch(good), "{good}");
+        }
+        for bad in [
+            "", "/a", "a/", "a//b", "a b", "a..b", ".a", "-a", "a.lock", "a.", "é",
+        ] {
+            assert!(!is_branch(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn puts_each_branch_at_its_version() {
+        let (first, second) = (ID, "541b40d833fdfa93eb2908e52742248faf0ee993");
+        let versions = BTreeMap::from([(1, first), (2, second)]);
+        let refs = Refs::from([
+            ("refs/heads/crm".to_owned(), second.to_owned()),
+            ("refs/tags/v1".to_owned(), first.to_owned()),
+            ("refs/tags/v2".to_owned(), second.to_owned()),
+        ]);
+        let update = Update::new(&refs, &versions, &[("crm", 1), ("copy", 2)]);
+        let update = update.unwrap().unwrap();
+        assert_eq!(update.known, 2);
+        let command = |name: &str, before: &str, after: &str| {
+            (name.to_owned(), before.to_owned(), after.to_owned())
+        };
+        assert_eq!(
+            update.commands,
+            [
+                command("refs/heads/crm", second, first),
+                command("refs/heads/copy", NOTHING, second),
+            ]
+        );
+    }
+
+    #[test]
     fn reads_what_a_server_has() {
         let start = format!("{}0000", line("# service=git-receive-pack\n"));
         let empty = line(&format!("{ID} capabilities^{{}}\0report-status atomic\n"));
@@ -285,12 +347,13 @@ mod tests {
         let refs = read_refs(format!("{start}{main}{tag}0000").as_bytes()).unwrap();
         assert_eq!(refs["refs/heads/main"], ID);
         let versions = BTreeMap::from([(1, ID)]);
-        let update = Update::new(&refs, &versions).unwrap().unwrap();
-        assert_eq!((update.known, update.commands.len()), (0, 2));
+        let update = Update::new(&refs, &versions, &[("crm", 1)]);
+        let update = update.unwrap().unwrap();
+        assert_eq!((update.known, update.commands.len()), (1, 2));
         for used in ["refs/heads/crm", "refs/tags/v12"] {
             let used = line(&format!("{ID} {used}\n"));
             let refs = read_refs(format!("{start}{main}{used}0000").as_bytes()).unwrap();
-            assert!(Update::new(&refs, &BTreeMap::new()).is_err());
+            assert!(Update::new(&refs, &BTreeMap::new(), &[("crm", 1)]).is_err());
         }
 
         let report = format!("{}{}0000", line("unpack ok\n"), line("ok refs/heads/crm\n"));

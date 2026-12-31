@@ -90,6 +90,19 @@ pub async fn change(recette: &Client) {
     recette.ok("POST", CLOSE, made).await;
 }
 
+/// Has the branches sent if they were not, then looks where they are.
+async fn assert_branches(norelia: &Company, expected: [(&str, i64); 2]) {
+    let check = "/environments/repository/check";
+    let checked = norelia.client.ok("POST", check, Value::Null).await;
+    assert_eq!(checked["problem"], Value::Null);
+    for (branch, version) in expected {
+        let at = norelia.git.git("norelia", &["rev-parse", branch]).await;
+        let tag = format!("v{version}");
+        let tag = norelia.git.git("norelia", &["rev-parse", &tag]).await;
+        assert_eq!(at, tag, "{branch}");
+    }
+}
+
 /// Durand, that has all that goes away.
 pub async fn durand(claire: &Client) -> String {
     let industries = claire.ok("GET", "/accounts/industries", Value::Null).await;
@@ -137,6 +150,9 @@ async fn what_was_tried_goes_to_production(pool: PgPool) {
     assert_eq!(reason(&answer), (409, "nothing_to_apply"));
     change(&recette).await;
     let durand = durand(claire).await;
+    // Each environment has its branch, at its own version.
+    assert_eq!(copy["branch"], "norelia-recette");
+    assert_branches(&norelia, [("crm", base), ("norelia-recette", base + 1)]).await;
 
     let shown = claire.ok("GET", &update, Value::Null).await;
     assert_eq!(shown["from"]["number"], base);
@@ -174,6 +190,7 @@ async fn what_was_tried_goes_to_production(pool: PgPool) {
     assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
     assert_eq!(shown["update"]["step"], Value::Null);
     assert_eq!(shown["update"]["author"], "Claire");
+    assert_branches(&norelia, [("crm", base + 2), ("norelia-recette", base + 2)]).await;
     // What is kept makes a version, that both have.
     for name in ["Norélia", "Recette"] {
         let version = &named(&shown, name)["version"];

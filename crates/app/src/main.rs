@@ -142,6 +142,8 @@ async fn main() -> anyhow::Result<()> {
             let creations = tokio::spawn(auth::keep_finishing_creations(db.clone()));
             let updates = tokio::spawn(crm_kernel::keep_finishing_updates(db.clone()));
             let deletions = tokio::spawn(crm_kernel::keep_finishing_deletions(db.clone()));
+            let branches =
+                tokio::spawn(crm_kernel::keep_sending_branches(db.clone(), oidc.clone()));
             let host = tokio::spawn(auth::keep_checking_host(db.clone(), oidc.clone()));
             let measures = tokio::spawn(auth::keep_measuring(db.clone()));
             let router = crm_app::router(&registry, db, oidc);
@@ -154,6 +156,7 @@ async fn main() -> anyhow::Result<()> {
             creations.abort();
             updates.abort();
             deletions.abort();
+            branches.abort();
             host.abort();
             measures.abort();
             events.stop().await;

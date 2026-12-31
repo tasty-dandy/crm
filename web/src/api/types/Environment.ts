@@ -18,7 +18,11 @@ source_id: string | null,
 /**
  * Name of the connection to the server that holds its database.
  */
-connection: string, database: string, created_at: string, 
+connection: string, database: string, 
+/**
+ * That it has in the git repository, if there is one.
+ */
+branch: string | null, created_at: string, 
 /**
  * Not as long as it is being made.
  */

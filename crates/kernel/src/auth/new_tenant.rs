@@ -260,7 +260,7 @@ impl Creation {
         let (full_name, ending) = full_name(&mut tx, &self.name, production).await?;
         let database =
             tenant_database::free_name(&mut tx, server_id, &full_name, ending, &taken).await?;
-        let slug = sqlx::query_scalar(
+        let slug: String = sqlx::query_scalar(
             "INSERT INTO system.tenants (id, name, slug, server_id, database_name, customer_id,
                                          production_id, source_id, country)
              VALUES ($1, $2, COALESCE($3, system.free_slug($7)), $4, $5, $6, $8, $9,
@@ -279,6 +279,9 @@ impl Creation {
         .fetch_one(tx.conn())
         .await
         .map_err(slug_error)?;
+        if let Some(production) = production {
+            environments::start_branch(tx.conn(), production, id, &slug).await?;
+        }
         sqlx::query(
             "INSERT INTO system.creations (tenant_id, founder_id, culture) VALUES ($1, $2, $3)",
         )
