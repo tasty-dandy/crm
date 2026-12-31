@@ -8,7 +8,6 @@ import type { ScreenLayoutInput } from "../../../api/types/ScreenLayoutInput.ts"
 import type { Section } from "../../../api/types/Section.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { Modules, useSupplied } from "../../../core/module.ts";
-import { SettingsLockNote } from "../../../core/SettingsLock.tsx";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { messageOf } from "../../../i18n/messages.ts";
@@ -27,9 +26,13 @@ import {
 } from "../../../ui/controls.tsx";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { Layout } from "../../schemas/objects/Layout.tsx";
-import { pathToModule } from "../../schemas/objects/place.ts";
+import { type Lock, useScreenLock } from "../../schemas/objects/ModuleGrid.tsx";
+import { pathTo, pathToModule } from "../../schemas/objects/place.ts";
 import { arrangePath, pageAt } from "../address.ts";
+import { blockOf, isOfProgram } from "../blocks.ts";
 import { ExampleChoice, useExample } from "../Examples.tsx";
+import { sideOf } from "../pages/side.tsx";
+import { Screen } from "../Screen.tsx";
 import { type Made, newWidgetPath, widgetPath } from "../roundTrip.ts";
 import { forget, keep, kept, RESUMED } from "../../../core/stash.ts";
 import { FormGrid, PathGrid, withPlaced } from "./AddGrids.tsx";
@@ -42,7 +45,7 @@ import {
   withGuard,
 } from "./draft.ts";
 import { type Editor, EditorContext, type Panel, textsOf } from "./editor.ts";
-import { namesInside, ScreenGrid, SectionGrid, SuppliedGrid, TabGrid } from "./grids.tsx";
+import { namesInside, SectionGrid, SuppliedGrid, TabGrid, WholeGrid } from "./grids.tsx";
 import {
   type Arrangement,
   layoutPath,
@@ -63,6 +66,7 @@ import {
 import { isPageChanged, type PageDraft, pageDraftOf } from "./pageDraft.ts";
 import { PageGrid } from "./PageGrid.tsx";
 import { PlacedGrid } from "./PlacedGrid.tsx";
+import { ScreenGrid, usePageTexts } from "./ScreenGrid.tsx";
 import "../settings.css";
 import "./arrange.css";
 
@@ -72,6 +76,7 @@ export function ArrangePage() {
   const { tenant, path, can } = useTenant();
   usePageTitle(t.arrange.customize);
   const reading = useArrangement(screen);
+  const lock = useScreenLock();
   // Someone else's version replaces what was there.
   const [round, setRound] = useState<{ count: number; done: string | null }>({
     count: 0,
@@ -84,7 +89,6 @@ export function ArrangePage() {
       </LockNote>
     );
   }
-  if (tenant.settings_locked) return <SettingsLockNote />;
   if (reading.unknown) {
     return (
       <div className="card centered">
@@ -100,6 +104,7 @@ export function ArrangePage() {
     if (!reading.error) return <Loading />;
     return <LoadFailure error={reading.error} retry={() => void reading.refetch()} />;
   }
+  if (lock) return <ReadScreen data={reading.data} record={record} lock={lock} />;
   return (
     <Arranging
       key={round.count}
@@ -111,6 +116,84 @@ export function ArrangePage() {
         setRound(({ count }) => ({ count: count + 1, done: done ?? null }));
       }}
     />
+  );
+}
+
+/** What is in the module of the CRM that has it, beside the page of a record. */
+function besides(data: Arrangement): ReactNode {
+  const { object } = data.screen;
+  const block = object !== null && isOfProgram(data, object) && blockOf(data.structure, object);
+  return block ? sideOf(data, block) : null;
+}
+
+/** As people see it, where it cannot be composed. */
+function ReadScreen({
+  data,
+  record,
+  lock,
+}: {
+  data: Arrangement;
+  record: string | null;
+  lock: Lock;
+}) {
+  const { screen } = data;
+  const [example, setExample] = useState(record);
+  const { record: shown, first } = useExample(screen.object, example);
+  const side = besides(data);
+  return (
+    <Layout
+      {...(side && { side })}
+      path={screen.key}
+      grid={() => <ScreenGrid data={data} lock={lock} />}
+    >
+      <div className="arrange">
+        <div className="arrange-screen stack">
+          <SeenWith data={data} record={shown} first={first} onChange={setExample} />
+          {shown && (
+            <WithSupplied object={screen.object ?? ""} record={shown}>
+              {(supplied) => <Screen screen={screen.key} record={shown.id} supplied={supplied} />}
+            </WithSupplied>
+          )}
+        </div>
+      </div>
+    </Layout>
+  );
+}
+
+/** The record that the page is seen with, then its top, that nobody changes. */
+function SeenWith({
+  data,
+  record,
+  first,
+  onChange,
+}: {
+  data: Arrangement;
+  record: GuardRecord | null;
+  first: GuardRecord[] | undefined;
+  onChange: (id: string) => void;
+}) {
+  const { screen, objects } = data;
+  const texts = usePageTexts(data);
+  const { object, names } = screen;
+  if (object === null) return null;
+  const sees = objects.some((one) => one.object === object);
+  const none = sees && first?.length === 0 ? texts.createFirst : t.arrange.noRecord;
+  return (
+    <>
+      <div className="row">
+        <ExampleChoice
+          label={t.arrange.seenWith}
+          object={object}
+          record={record}
+          first={first}
+          onChange={onChange}
+        />
+      </div>
+      <div className="arrange-top">
+        <strong>{record?.name ?? named(names)}</strong>
+        <span>{record || !first ? t.arrange.fixed : none}</span>
+      </div>
+    </>
   );
 }
 
@@ -219,10 +302,14 @@ export function Arranging({
   const recordId = screen.object === null ? null : (shownRecord?.id ?? example);
 
   const look = modules.map(({ objects }) => objects?.[screen.object ?? ""]).find(Boolean);
+  /** Whoever comes from « Modules » stays there. */
+  const stays = own !== undefined || record === null;
   const back = path(
     own
       ? pathToModule(own.page.module)
-      : (record !== null && look?.path?.(record)) || look?.list || "",
+      : record === null
+        ? pathTo(screen.object ?? "")
+        : look?.path?.(record) || look?.list || "",
   );
   const changed =
     isChanged(draft, first) || (own !== undefined && page !== null && isPageChanged(page, own.page));
@@ -323,10 +410,9 @@ export function Arranging({
     {
       onSaved: () => {
         forget(tenant.id, screen.key);
-        if (!own) unsaved.release();
+        if (!stays) unsaved.release();
       },
-      // A page has no record to go back to.
-      onDone: () => (own ? void again(t.objects.saved) : unsaved.leave(back)),
+      onDone: () => (stays ? void again(t.objects.saved) : unsaved.leave(back)),
     },
   );
   const reset = useWidgetChange<string>(
@@ -424,14 +510,17 @@ export function Arranging({
       : {},
   };
 
+  const side = own ? own.side : besides(data);
   // Those of a page are told in its grid.
   const general = failure && (failure.key !== selected || (failure.key === null && !own));
   return (
     <EditorContext value={editor}>
       <Layout
-        {...(own && { side: own.side })}
+        {...(side && { side })}
         path={about}
-        grid={() => <Panels own={own} leaving={unsaved} />}
+        grid={() => (
+          <Panels own={own} leaving={unsaved} onReset={() => setQuestion({ type: "reset" })} />
+        )}
       >
         <div className="arrange">
           <div className="arrange-bar">
@@ -464,33 +553,10 @@ export function Arranging({
             <output className="visually-hidden" aria-live="assertive">
               {announced}
             </output>
-            <div className="row apart">
-              {screen.object !== null && (
-                <ExampleChoice
-                  label={t.arrange.seenWith}
-                  object={screen.object}
-                  record={shownRecord}
-                  first={examples}
-                  onChange={setExample}
-                />
-              )}
-              {!own && (
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => setQuestion({ type: "reset" })}
-                >
-                  {t.arrange.reset}
-                </button>
-              )}
-              {own && can(own.page.read) && (
+            <SeenWith data={data} record={shownRecord} first={examples} onChange={setExample} />
+            {own && can(own.page.read) && (
+              <div className="row">
                 <Link to={path(pageAt(own.page.module, own.page.key))}>{t.pages.see}</Link>
-              )}
-            </div>
-            {screen.object !== null && (
-              <div className="arrange-top">
-                <strong>{shownRecord?.name ?? named(screen.names)}</strong>
-                <span>{shownRecord || !examples ? t.arrange.fixed : t.arrange.noRecord}</span>
               </div>
             )}
             <WithSupplied object={screen.object ?? ""} record={shownRecord}>
@@ -561,9 +627,11 @@ export function Arranging({
 function Panels({
   own,
   leaving,
+  onReset,
 }: {
   own: Own | undefined;
   leaving: ReturnType<typeof useUnsavedChanges>;
+  onReset: () => void;
 }) {
   const editor = useContext(EditorContext)!;
   const { panel, draft } = editor;
@@ -583,7 +651,7 @@ function Panels({
       />
     );
   }
-  if (!found) return <ScreenGrid />;
+  if (!found) return <WholeGrid onReset={onReset} />;
   const { element } = found;
   switch (element.type) {
     case "section":

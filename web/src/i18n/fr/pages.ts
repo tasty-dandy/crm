@@ -5,6 +5,8 @@ export default {
   itsPages: "Ses pages",
   none: "Aucune page.",
   add: "Nouvelle page",
+  /** Beside those that the CRM supplies. */
+  madeInModules: (company: string) => `Une nouvelle page se crée dans un module de ${company}.`,
   create: "Créer la page",
   created: "La page est créée. Ajoutez une section, puis des widgets.",
   intro: "Une page rassemble des widgets. Vous la composez ensuite, et vous choisissez qui la voit.",

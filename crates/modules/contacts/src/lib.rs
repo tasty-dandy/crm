@@ -16,7 +16,7 @@ use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::records::Relation;
-use crm_kernel::screens::Supplied;
+use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::Structure;
 use crm_kernel::{
     Assignment, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
@@ -264,6 +264,10 @@ impl Module for Contacts {
 
     fn relations(&self) -> &'static [Relation] {
         structure::RELATIONS
+    }
+
+    fn screens(&self) -> &'static [Screen] {
+        structure::SCREENS
     }
 
     fn supplied(&self) -> &'static [Supplied] {

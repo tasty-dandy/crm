@@ -5,7 +5,6 @@ import type { Labels } from "../../../api/types/Labels.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { OwnPage } from "../../../api/types/OwnPage.ts";
 import type { OwnPageInput } from "../../../api/types/OwnPageInput.ts";
-import type { Structure } from "../../../api/types/Structure.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { t } from "../../../i18n/index.ts";
@@ -30,7 +29,7 @@ import {
   OtherError,
   renamed,
 } from "../../schemas/objects/Grid.tsx";
-import { ItsObjects, Layout, Side } from "../../schemas/objects/Layout.tsx";
+import { Layout } from "../../schemas/objects/Layout.tsx";
 import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
 import { useModuleLock } from "../../schemas/objects/ModuleGrid.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
@@ -43,25 +42,10 @@ import { Arranging } from "../arrange/ArrangePage.tsx";
 import { pageDraftOf } from "../arrange/pageDraft.ts";
 import { PageGrid } from "../arrange/PageGrid.tsx";
 import { useArrangement, useOwnPages, useWidgetChange } from "../arrange/queries.ts";
-import { ItsWidgets } from "../build/ItsWidgets.tsx";
-import { ItsPages } from "./ItsPages.tsx";
 import { Shown } from "./Shown.tsx";
+import { sideOf } from "./side.tsx";
 import "../settings.css";
 import "../arrange/arrange.css";
-
-interface Known {
-  structure: Structure;
-  modules: OwnModule[];
-}
-
-/** What is in the module, beside one of its pages. */
-const sideOf = ({ structure, modules }: Known, module: string) => (
-  <Side structure={structure} modules={modules} module={module}>
-    <ItsObjects structure={structure} modules={modules} module={module} current={null} />
-    <ItsWidgets structure={structure} module={module} />
-    <ItsPages module={module} />
-  </Side>
-);
 
 export function ComposePage() {
   const { module = "", page: key = "" } = useParams();

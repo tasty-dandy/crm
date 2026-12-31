@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::component::Component;
 use crate::data::Data;
-use crate::model::{Layout, LayoutInput, WidgetChange, WidgetDetail, WidgetDraft, WidgetInput};
+use crate::model::{LayoutInput, LayoutView, WidgetChange, WidgetDetail, WidgetDraft, WidgetInput};
 use crate::offer::ObjectView;
 use crate::page::Page;
 use crate::pages::{PageInput, PageUpdate, PageView};
@@ -248,14 +248,15 @@ async fn read_layout(
     State(db): State<Db>,
     ctx: Context,
     Path(screen): Path<String>,
-) -> Result<Json<Layout>> {
+) -> Result<Json<LayoutView>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
     if let Some(page) = screen.page.filter(|page| !pages::is_known(&ctx, page)) {
         ctx.require(page.read)?;
     }
-    Ok(Json(layout::get(&mut tx, screen).await?))
+    let layout = layout::get(&mut tx, screen).await?;
+    Ok(Json(layout::view(&mut tx, layout).await?))
 }
 
 /// A page of the tenant is saved whole, with who sees it: see [`update_page`].
@@ -273,13 +274,14 @@ async fn save_layout(
     ctx: Context,
     Path(screen): Path<String>,
     Json(input): Json<LayoutInput>,
-) -> Result<Json<Layout>> {
+) -> Result<Json<LayoutView>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     let components = forms::with_standard(&mut tx, standard).await?;
     let screens = tx.screens().await?;
     let screen = arranged_here(&screens, &screen)?;
     check_rights(&mut tx, &ctx, &input.widgets).await?;
     let saved = layout::save(&mut tx, &components, screen, input).await?;
+    let saved = layout::view(&mut tx, saved).await?;
     tx.commit().await?;
     Ok(Json(saved))
 }

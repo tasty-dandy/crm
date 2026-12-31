@@ -10,11 +10,14 @@ import {
   grid,
   information,
   type Json,
+  layoutOf,
   line,
   loaded,
   people,
+  placed,
   press,
   saved,
+  section,
   set,
   simple,
   SLOW,
@@ -272,7 +275,8 @@ test("un widget placé ne se supprime pas, et dit où il est", async ({ company,
   await set(page, "Équipe");
   await press(grid(page), "Retirer");
   await press(page.locator(".arrange-bar"), "Enregistrer");
-  await expect(page.locator(".arrange-bar")).toHaveCount(0, SLOW);
+  // Without a record to go back to, the page stays.
+  await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
 
   await openWidget(claire, page, "Équipe");
   await press(grid(page), "Supprimer");
@@ -288,14 +292,8 @@ test("changer un widget placé sur plusieurs fiches demande confirmation", async
   page,
 }) => {
   const { claire } = await simple(company, page);
-  // No other screen can be arranged yet.
-  const other = { object: "screen_layout", id: "other", labels: { fr: "Fiche d'un contact" } };
-  await page.route("**/api/widgets", async (route) => {
-    const response = await route.fetch();
-    const widgets = (await response.json()) as { used_by: Json[] }[];
-    const json = widgets.map((one) => ({ ...one, used_by: [...one.used_by, other] }));
-    return route.fulfill({ response, json });
-  });
+  const colleagues = [section("main", "full", [placed("equipe", ["accounts", "contacts"])])];
+  await claire.api("PUT", "/widgets/screens/contact/layout", layoutOf(colleagues));
   await openWidget(claire, page, "Équipe");
   await line(page, "Nom").fill("Les gens");
   await press(grid(page), "Enregistrer");
