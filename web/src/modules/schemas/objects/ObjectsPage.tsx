@@ -1,7 +1,9 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Link, Navigate, NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -55,13 +57,14 @@ import {
   selectionOf,
   tableOf,
   objectsOf,
+  withTargets,
 } from "./model.ts";
 import { isOwn } from "./ownLists.ts";
 import { ObjectGrid } from "./ObjectGrid.tsx";
 import { ARCHIVES, NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
 import { References, ReferenceOf, Tabs } from "./References.tsx";
 import { useArrange, useLayouts, useStructure, useValues } from "./queries.ts";
-import { type Arrival, CurrentObject, useObject } from "./scope.ts";
+import { type Arrival, CurrentObject, type Picking, useObject } from "./scope.ts";
 import { useFieldLock } from "./Grid.tsx";
 import { TableGrid } from "./TableGrid.tsx";
 import "./objects.css";
@@ -151,7 +154,31 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
   const asked = placeOf(rest, "");
   const shown = asked && "table" in asked ? asked.table : "";
   const scope = useMemo(() => whole && scopeFor(whole, shown), [whole, shown]);
-  const diagram = useMemo(() => scope && diagramOf(scope), [scope]);
+  const [asking, setAsking] = useState<Picking & { path: string }>();
+  // Given up with the field that asked for it.
+  const picking = asking?.path === pathname ? asking : undefined;
+  const pick = useCallback(
+    (picking: Picking) => setAsking({ ...picking, path: pathname }),
+    [pathname],
+  );
+  const diagram = useMemo(
+    () => scope && diagramOf(picking ? withTargets(scope, picking.targets) : scope),
+    [scope, picking],
+  );
+  const pointed = useMemo(
+    () =>
+      scope && picking && {
+        tables: objectsOf(scope.structure)
+          .filter(({ target }) => target && picking.targets.includes(target))
+          .map(({ key }) => key),
+        onPick(key: string) {
+          const table = scope.structure.tables.find((one) => one.key === key);
+          setAsking(undefined);
+          picking.onPick(table!.target!);
+        },
+      },
+    [scope, picking],
+  );
   const texts = useMemo(
     () => ({
       title: scope ? titleOf(scope) : "",
@@ -173,8 +200,8 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
     [navigate, object, tenant.id],
   );
   const context = useMemo(
-    () => scope && { scope, open, arrival: (state ?? {}) as Arrival },
-    [scope, open, state],
+    () => scope && { scope, open, pick, arrival: (state ?? {}) as Arrival },
+    [scope, open, pick, state],
   );
   const place = whole && placeOf(rest, whole.main.key);
   if (!whole || !scope || !diagram || !context || !place || !exists(place)) return <UnknownPage />;
@@ -235,7 +262,8 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
           ) : (
             <div className="objects-diagram">
               <ErrorNote error={arrange.error} />
-              {unkept === object && kept && !shared && (
+              {picking && <PickNote onCancel={() => setAsking(undefined)} />}
+              {!picking && unkept === object && kept && !shared && (
                 <output className="banner warm">
                   <span>
                     <strong>{t.objects.unkept}</strong> {allowed ? t.objects.unkeptTouch : lock}
@@ -246,6 +274,7 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
                 {...diagram}
                 selected={selectionOf(scope, place)}
                 onSelect={open}
+                picking={pointed ?? undefined}
                 opening={opening}
                 {...(kept && layouts[object] && { places: layouts[object] })}
                 onMove={shared ? arrange.mutate : () => setUnkept(object)}
@@ -276,6 +305,37 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
         )}
       </Layout>
     </CurrentObject>
+  );
+}
+
+/** Tells what to do in the diagram. The focus comes here, then goes back to the field. */
+function PickNote({ onCancel }: { onCancel: () => void }) {
+  const note = useRef<HTMLDivElement>(null);
+  const cancel = useRef(onCancel);
+  useEffect(() => {
+    cancel.current = onCancel;
+  });
+  useEffect(() => {
+    const from = document.activeElement;
+    // On a phone, the diagram is above the field.
+    note.current!.scrollIntoView({ block: "nearest" });
+    note.current!.querySelector("button")!.focus();
+    const onKey = ({ key }: KeyboardEvent) => {
+      if (key === "Escape") cancel.current();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      if (from instanceof HTMLElement) from.focus();
+    };
+  }, []);
+  return (
+    <div ref={note} className="banner objects-pick">
+      <output>
+        <strong>{t.links.picking}</strong>
+      </output>
+      <Button onClick={onCancel}>{t.common.cancel}</Button>
+    </div>
   );
 }
 

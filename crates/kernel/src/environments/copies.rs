@@ -486,7 +486,11 @@ pub(crate) async fn fill(
     drop(db.begin(&ctx.of(copy.source), Permission::Admin).await?);
     tools::apply(to, &[], &files).await?;
     let modules = db.settings().modules().iter();
-    let mut tables: Vec<_> = modules.flat_map(|module| module.copied(&state)).collect();
+    let mut tables: Vec<_> = (modules.clone())
+        .flat_map(|module| module.copied(&state))
+        .collect();
+    let links = modules.flat_map(|module| module.copied_links(&state));
+    copied::complete(&mut tables, links.collect());
     copied::follow(&mut tables);
     tools::copy(from, to, &tables).await?;
     Ok(version)

@@ -309,6 +309,16 @@ pub(crate) static OBJECTS: [ObjectType; 6] = [
                     "Nome utente",
                 ),
             },
+            Column {
+                key: "key_expires_on",
+                names: Names::new(
+                    "Expiration de la clé",
+                    "Key expiry",
+                    "Caducidad de la clave",
+                    "Ablauf des Schlüssels",
+                    "Scadenza della chiave",
+                ),
+            },
         ],
         archivable: false,
         parts: &[],

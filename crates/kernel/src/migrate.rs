@@ -123,7 +123,11 @@ const SYSTEM: &[Migration] = &[
     },
     Migration {
         version: 28,
-        sql: include_str!("../migrations/system/0028_service_access.sql"),
+        sql: include_str!("../migrations/system/0028_repository_key_expiry.sql"),
+    },
+    Migration {
+        version: 29,
+        sql: include_str!("../migrations/system/0029_service_access.sql"),
     },
 ];
 

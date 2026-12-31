@@ -15,7 +15,8 @@ const schemas: Texts["schemas"] = {
   groupDeletedToo: "También se eliminarán los campos de este grupo.",
 
   example: "Ejemplo: Facturación",
-  typeHelp: "Después ya no se podrá cambiar el tipo.",
+  typeHelp: "El tipo puede cambiar mientras ninguna ficha tenga un valor en este campo.",
+  typeInUse: "Hay fichas que ya tienen un valor en este campo: su tipo ya no puede cambiar.",
   groupExample:
     "Ejemplo: sedes, con una ciudad y una superficie. Elegirá sus campos a continuación.",
   repeatable: "Repetible en una ficha",

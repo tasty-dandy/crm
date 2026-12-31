@@ -24,11 +24,19 @@ export interface Arrival {
   };
 }
 
+/** An object to point at in the diagram. */
+export interface Picking {
+  /** Those that can be, as fields name them. */
+  targets: string[];
+  onPick: (target: string) => void;
+}
+
 /** The object on the screen, for its grids. */
 export const CurrentObject = createContext<{
   scope: Scope;
   arrival: Arrival;
   open: (place: Place) => void;
+  pick: (picking: Picking) => void;
 } | null>(null);
 
 export function useObject() {

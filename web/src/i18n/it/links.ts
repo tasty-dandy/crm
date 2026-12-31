@@ -4,7 +4,8 @@ import type fr from "../fr/links.ts";
 const links: typeof fr = {
   /** In the settings. */
   to: "Verso",
-  neverChanges: "L'oggetto non potrà più cambiare in seguito.",
+  pick: "Scegliere nel diagramma",
+  picking: "Nel diagramma, faccia clic sull'oggetto a cui porta questo campo.",
   missing: "Manca un oggetto? Il suo modulo non è selezionato in «Ha bisogno di».",
   chooseModules: "Scegliere i moduli necessari",
   saveAndReturn: "Salva e torna al campo",
