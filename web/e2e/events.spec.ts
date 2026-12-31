@@ -58,10 +58,22 @@ test("an event is made with its fields, and all of them are in one list", async 
   const standard = page.getByRole("table", { name: /^Standard/ });
   await expect(standard.getByRole("row", { name: /^Fiche créée/ })).toContainText("Installation");
   await expect(standard.getByRole("row", { name: /^Fiche archivée/ })).toContainText("Personne");
-  await page.getByRole("link", { name: "Nouvel évènement" }).click();
+  // They are of every module: the one where someone was stays on the left, and leads back.
+  const onLeft = page.getByRole("combobox", { name: "Module", exact: true }).first();
+  const left = onLeft.locator("option:checked");
+  await expect(left).toHaveText("Ventes");
+  await page.reload();
+  await expect(left).toHaveText("Ventes", SLOW);
+  await shot(page, "evenements-module");
+  await page.getByRole("link", { name: "Vers Ventes" }).click();
+  await expect(page).toHaveURL(/\/objets\/nos-modules\/sales$/);
+  await its.getByRole("link", { name: "Tous les évènements" }).click();
+  const create = page.locator(".building").getByRole("link", { name: "Nouvel évènement" });
+  await create.click();
 
   const making = grid(page, "Nouvel évènement");
   await expect(making).toBeVisible(SLOW);
+  await expect(making.getByLabel("Module", { exact: true })).toHaveValue("sales");
   await making.getByLabel("Nom", { exact: true }).fill("Installation demandée");
   await making.getByLabel("Nom en anglais", { exact: true }).fill("Installation requested");
   await expect(making.getByText("installation_requested", { exact: true })).toBeVisible();
@@ -112,7 +124,7 @@ test("an event is made with its fields, and all of them are in one list", async 
   await shot(page, "evenements-liste");
 
   // The same key again, whatever the module: it says where it is.
-  await page.getByRole("link", { name: "Nouvel évènement" }).click();
+  await create.click();
   await making.getByLabel("Nom", { exact: true }).fill("Autre");
   await making.getByLabel("Nom en anglais", { exact: true }).fill("Installation requested");
   await making.getByLabel("Module", { exact: true }).selectOption("Ventes");
@@ -128,7 +140,7 @@ test("an event is made with its fields, and all of them are in one list", async 
   await hugo.goto(`${recette}/objets/evenements`);
   await expect(hugo.getByRole("link", { name: "Installation voulue" })).toBeVisible(SLOW);
   await expect(hugo.getByRole("link", { name: "Nouvel évènement" })).toHaveCount(0);
-  await hugo.getByRole("link", { name: "Installation voulue" }).click();
+  await hugo.getByRole("table").getByRole("link", { name: "Installation voulue" }).click();
   await hugo.getByRole("link", { name: "Date souhaitée" }).click();
   await expect(grid(hugo, "Date souhaitée")).toBeVisible();
   await expect(grid(hugo, "Installation voulue").getByRole("button", { name: "Supprimer" })).toHaveCount(0);
@@ -140,12 +152,12 @@ test("an event is made with its fields, and all of them are in one list", async 
   await hugo.context().close();
   // Nor does the production.
   await page.goto(`${HOME}/${production.slug}/objets/evenements`);
-  await expect(page.getByRole("heading", { name: "Évènements" })).toBeVisible(SLOW);
+  await expect(page.getByRole("heading", { name: "Évènements", level: 2 })).toBeVisible(SLOW);
   await expect(page.getByRole("link", { name: "Nouvel évènement" })).toHaveCount(0);
 
   // A field goes, then the event.
   await page.goto(`${recette}/objets/evenements`);
-  await page.getByRole("link", { name: "Installation voulue" }).click(SLOW);
+  await own.getByRole("link", { name: "Installation voulue" }).click(SLOW);
   await fields.getByRole("link", { name: "E-mail du site" }).click();
   await grid(page, "E-mail du site").getByRole("button", { name: "Supprimer" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /^Supprimer/ }).click();

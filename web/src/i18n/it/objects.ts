@@ -13,6 +13,8 @@ const objects: Texts["objects"] = {
     company: "Comune a tutta l'azienda",
   },
   seeAll: "Vedi l'elenco",
+  /** Back to the module where someone was. */
+  backTo: (module) => `Vai a ${module}`,
   /** Those that the tenant made. */
   diagramOf: (object) => `Diagramma dell'oggetto ${object}`,
   diagramOfList: (list) => `Diagramma dell'elenco ${list}`,

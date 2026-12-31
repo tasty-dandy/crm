@@ -431,7 +431,7 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
     "conditions": [{ "type": "field", "field": "emails", "is": "filled" }] } ] }
 ```
 
-- **Leur page** est commune à toute l'entreprise, comme celle des presets. À gauche, « Modules » reste sur le module où l'on était (`lastModule.ts`).
+- **Leur page** est commune à toute l'entreprise, comme celle des presets. À gauche, « Modules » reste sur le module où l'on était (`lastModule.ts`). De même pour « Tous les évènements ».
 - **Une seule évaluation** : un guard devient toujours du SQL (`crates/modules/guards/src/query.rs`), pour une fiche enregistrée, une fiche en cours de saisie ou une longue liste. Rien d'autre n'évalue un guard, ni en Rust ni dans l'écran.
 - **Textes** : sans tenir compte des majuscules, des accents ni des espaces en trop. Chaque condition peut demander que les majuscules comptent (`"case_sensitive": true`), que les accents comptent (`"accent_sensitive": true`), ou les deux.
 - **Plusieurs valeurs** : une seule qui convient suffit. « N'est pas » demande qu'aucune ne soit égale.

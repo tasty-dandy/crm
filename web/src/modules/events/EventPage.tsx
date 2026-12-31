@@ -59,6 +59,7 @@ import { useLists, useOwnModules, useSchemaChange, useSchemas } from "../schemas
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly } from "../schemas/values.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
+import { lastModule } from "../schemas/objects/lastModule.ts";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { eventPath, EVENTS, eventsPath } from "./address.ts";
 import { EVENTS_API, useApplicationEvents } from "./queries.ts";
@@ -214,13 +215,12 @@ function Making({ modules, structure, first }: Data & { first: string }) {
       {leaving.dialog}
     </div>
   );
-  const module = modules.find((one) => one.key === first);
+  const module =
+    modules.find((one) => one.key === first)?.key ?? lastModule(tenant.id, { structure, modules });
   return (
     <Layout
       path={pathname}
-      {...(module && {
-        side: <ModuleSide structure={structure} modules={modules} module={module.key} />,
-      })}
+      side={<ModuleSide structure={structure} modules={modules} module={module} />}
     >
       {page}
     </Layout>
