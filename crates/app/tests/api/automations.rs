@@ -403,26 +403,20 @@ async fn it_sends_an_event_and_what_waits_for_it_is_known(pool: PgPool) {
 
     // Refused as for a workflow, but told by its box.
     let first = "definition.boxes[0]";
-    let refused: [(&dyn Fn(&mut Value), &str, &str); 3] = [
+    let empty = json!({ "mode": "constant", "value": "" });
+    for (part, key, value, reason) in [
+        ("values", "record", link("record.parent"), "unsuited_source"),
         (
-            &|one| one["values"]["record"] = link("record.parent"),
-            "values.record",
-            "unsuited_source",
-        ),
-        (
-            &|one| one["context"]["event"] = json!("m_follow_up.event:gone"),
-            "context.event",
+            "context",
+            "event",
+            json!("m_follow_up.event:gone"),
             "context_unknown",
         ),
-        (
-            &|one| one["values"]["extended.folder"] = json!({ "mode": "constant", "value": "" }),
-            "values.extended.folder",
-            "required",
-        ),
-    ];
-    for (change, on, reason) in refused {
-        let answer = recette.send("POST", SUPPORT, asked(change)).await;
-        let on = format!("{first}.{on}");
+        ("values", "extended.folder", empty, "required"),
+    ] {
+        let input = asked(&|one| one[part][key] = value.clone());
+        let answer = recette.send("POST", SUPPORT, input).await;
+        let on = format!("{first}.{part}.{key}");
         assert_eq!(why(&answer), refusal(422, &on, reason), "{answer:?}");
     }
     // Its module has to need the one of the event.
