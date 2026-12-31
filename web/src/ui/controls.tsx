@@ -157,6 +157,8 @@ interface LabeledProps {
   label: string;
   optional?: boolean;
   help?: string;
+  /** What to know about the value, which can stay as it is. */
+  warning?: string | undefined;
   error?: string | null;
   children: (attributes: {
     id: string;
@@ -166,9 +168,9 @@ interface LabeledProps {
 }
 
 /** A label, its control, and the help or error that goes with them. */
-export function Labeled({ label, optional, help, error, children }: LabeledProps) {
+export function Labeled({ label, optional, help, warning, error, children }: LabeledProps) {
   const id = useId();
-  const note = error ?? help;
+  const note = error ?? warning ?? help;
   return (
     <div className="field">
       <label htmlFor={id}>
@@ -181,7 +183,7 @@ export function Labeled({ label, optional, help, error, children }: LabeledProps
         "aria-invalid": error ? true : undefined,
       })}
       {note && (
-        <span id={`${id}-note`} className={error ? "error" : "help"}>
+        <span id={`${id}-note`} className={error ? "error" : warning ? "warning" : "help"}>
           {note}
         </span>
       )}
@@ -251,10 +253,12 @@ interface SelectOption {
   label: string;
   group?: string;
   disabled?: boolean;
+  /** The present one, that is not offered any more. */
+  withdrawn?: true;
 }
 
-const toOption = ({ value, label, disabled }: SelectOption) => (
-  <option key={value} value={value} disabled={disabled}>
+const toOption = ({ value, label, disabled, withdrawn }: SelectOption) => (
+  <option key={value} value={value} hidden={withdrawn} disabled={disabled || withdrawn}>
     {label}
   </option>
 );
@@ -270,11 +274,13 @@ function grouped(options: SelectOption[]) {
 }
 
 export function Select({ value, onChange, options, disabled, ...labeled }: SelectProps) {
+  const withdrawn = options.some((option) => option.withdrawn && option.value === value);
   return (
-    <Labeled {...labeled}>
+    <Labeled {...labeled} warning={withdrawn ? t.records.notOffered : undefined}>
       {(attributes) => (
         <select
           {...attributes}
+          className={withdrawn ? "to-change" : undefined}
           disabled={disabled}
           value={value}
           onChange={(event) => onChange(event.target.value)}

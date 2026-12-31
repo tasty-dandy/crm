@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
-use crate::common::{Client, as_tenant, client, db_of, inside};
+use crate::common::{Client, as_tenant, client, db_of, fill, inside};
 use crate::copies::silent_server;
 
 const NAMES: Names = Names::new("Note", "Note", "Nota", "Notiz", "Nota");
@@ -329,7 +329,7 @@ async fn an_event_tells_all_that_is_needed(pool: PgPool) {
         "account.address_removed",
         "contact.created",
         "contact.account_added",
-        "industry.deleted",
+        "list_value.deleted",
     ];
     let ear = Ear::new(&all, |_| Act::Nothing);
     let (client, dispatcher, _) = listening(&pool, &ear).await;
@@ -406,13 +406,20 @@ async fn an_event_tells_all_that_is_needed(pool: PgPool) {
     let alone = client.ok("POST", "/contacts", new).await;
     let accounts = format!("/contacts/{}/accounts", alone["id"].as_str().unwrap());
     client.ok("POST", &accounts, link).await;
-    let new = json!({ "labels": { "fr": "Bois" }, "parent_id": null });
-    let industries = client.ok("POST", "/accounts/industries", new).await;
-    let industry = format!(
-        "/accounts/industries/{}",
-        industries[0]["id"].as_str().unwrap()
-    );
-    client.ok("DELETE", &industry, Value::Null).await;
+    // A whole list goes with its values.
+    let schema = client
+        .ok("PUT", "/schemas/tables/accounts", Value::Null)
+        .await;
+    let fields = format!("/schemas/{}/fields", schema["id"].as_str().unwrap());
+    let field = json!({ "key": "wood", "labels": { "fr": "Bois" }, "type": "list",
+                        "new_list": { "labels": { "fr": "Essences" } } });
+    let wood = client.ok("POST", &fields, field).await;
+    fill(&client, "essences", &["Chêne"]).await;
+    let wood = format!("{fields}/{}", wood["id"].as_str().unwrap());
+    client.ok("DELETE", &wood, Value::Null).await;
+    client
+        .ok("DELETE", "/schemas/lists/essences", Value::Null)
+        .await;
     dispatcher.run_pending().await.unwrap();
     let seen = ear.seen();
     let related = |event: &Occurrence| {
@@ -426,7 +433,7 @@ async fn an_event_tells_all_that_is_needed(pool: PgPool) {
     assert_eq!(related(&seen[1]), []);
     assert_eq!(related(&seen[2]), account);
     // What no longer exists is told as it was.
-    assert_eq!(seen[3].state["labels"], json!({ "fr": "Bois" }));
+    assert_eq!(seen[3].state["labels"], json!({ "fr": "Chêne" }));
 }
 
 #[sqlx::test(migrations = false)]

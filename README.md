@@ -297,15 +297,13 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
 | `GET /api/accounts/address-types` | Les types d'adresse de l'entreprise. Au départ : `billing`, `shipping`, `other` |
 | `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter (`labels`, et `key` pour choisir sa clé), renommer (`labels`), ranger (`values`). Réservé aux administrateurs, comme les deux suivants |
-| `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Archiver, restaurer : les adresses qui ont ce type le gardent |
-| `DELETE /api/accounts/address-types/{id}` | Supprimer un type qu'aucune adresse n'utilise |
-| `GET /api/accounts/address-types/uses` | Combien d'adresses ont chaque type, par identifiant |
+| `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Retirer, remettre : les adresses qui ont ce type le gardent. Il en reste toujours un. Un type ne s'efface jamais |
+| `GET /api/accounts/address-types/uses` | Les fiches qui ont chaque type, par identifiant : `table` (celle des fiches, comme `accounts.accounts`), `count`, et `with_parts` avec celles qui ont une valeur qu'il contient. Une fiche ne compte qu'une fois. Un type que rien n'utilise n'y est pas |
 | `GET /api/accounts/industries` | Les secteurs d'activité de l'entreprise. `parent_id` : celui qui le contient. `key` : sa clé, qui ne change plus. Aucun au départ |
 | `POST /api/accounts/industries`, `PUT …/{id}` | Ajouter (avec `key` pour choisir sa clé), renommer (`labels`) ou déplacer (`parent_id`) un secteur, sur cinq niveaux au plus. Réservé aux administrateurs, comme les suivants |
 | `PUT /api/accounts/industries/order` | Ranger ceux d'un même secteur : `parent_id`, `values` |
-| `POST /api/accounts/industries/{id}/archive`, `…/restore` | Archiver, restaurer : ses sous-secteurs ne sont plus proposés non plus, les comptes qui les ont les gardent |
-| `DELETE /api/accounts/industries/{id}` | Supprimer un secteur qu'aucun compte n'utilise et qui n'en contient aucun |
-| `GET /api/accounts/industries/uses` | Combien de comptes ont chaque secteur, par identifiant |
+| `POST /api/accounts/industries/{id}/archive`, `…/restore` | Retirer, remettre : ses sous-secteurs partent et reviennent avec lui, sauf ceux retirés seuls avant. Les comptes qui les ont les gardent. Un secteur ne s'efface jamais |
+| `GET /api/accounts/industries/uses` | Les fiches qui ont chaque secteur, comme pour les types d'adresse |
 
 ### Contacts
 
@@ -354,7 +352,7 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `DELETE /api/schemas/{id}/fields/{id}` | Supprimer une propriété qu'aucune fiche n'utilise |
 | `PUT /api/schemas/{id}/order` | Ranger les propriétés : la liste de leurs identifiants, dans l'ordre voulu |
 | `POST …/archive`, `…/restore` | Archiver, restaurer un schéma ou une propriété |
-| `GET /api/schemas/lists` | Toutes les listes de valeurs, celles du CRM comprises (`own` : créée par l'entreprise), avec leurs valeurs et celles supprimées depuis (`former`). Ouvert à chaque membre |
+| `GET /api/schemas/lists` | Toutes les listes de valeurs, celles du CRM comprises (`own` : créée par l'entreprise), avec leurs valeurs, retirées comprises, et celles effacées par une ancienne version du programme (`former`). Ouvert à chaque membre |
 | `PUT /api/schemas/lists/{liste}` | Renommer ou traduire une liste créée par l'entreprise : `labels`. Demande le droit sur les propriétés, comme la supprimer |
 | `DELETE /api/schemas/lists/{liste}` | La supprimer avec ses valeurs. Refusé (`list_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
 | `/api/schemas/lists/{liste}/values` | Les valeurs d'une liste créée par l'entreprise, avec les mêmes appels que `/api/accounts/industries`. Les changer demande le droit sur les propriétés |
@@ -397,6 +395,11 @@ Un compte donne ses valeurs dans `extended` :
   - Une valeur déjà enregistrée qui ne respecte pas la règle reste, et sa fiche se modifie : seule une valeur changée est vérifiée. L'écran dit combien de fiches sont concernées et ouvre leur liste.
 - Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
 - Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée : sa colonne ou sa sous-table disparaît.
+- **Une valeur retirée d'une liste** (`archived_at`, `archived_by`) n'est jamais effacée, même inutilisée, et garde sa clé. Seule la suppression d'une liste entière emporte ses valeurs.
+  - Elle n'est plus proposée, ni ce qu'elle contient. La mettre sur une fiche qui ne l'avait pas est refusé (`value_archived`).
+  - Les fiches qui l'ont la gardent. Leur page dit « À changer » et permet d'en choisir une autre. Rien ne bloque : on peut changer autre chose et enregistrer, même si le champ est obligatoire.
+  - Ajouter une valeur du même nom au même endroit, ou de la même clé, est refusé : `value_exists` donne dans `withdrawn` l'identifiant de celle à remettre.
+  - Une nouvelle version des réglages ne la remet pas.
 - Le nom de la colonne ou de la sous-table vient de la clé et ne change jamais. Une nouvelle propriété qui reprend la clé d'une propriété supprimée a un autre nom, comme `x_effectif_2` : l'historique ne les confond pas.
 - Ajouter ou supprimer une propriété, ou changer « Plusieurs », demande un court instant sans autre travail sur la table. Si elle reste occupée 3 secondes, la demande est refusée (`table_busy`), sans rien changer.
 - Si un schéma évolue, les valeurs déjà enregistrées restent acceptées tant qu'on ne les modifie pas. Une propriété devenue obligatoire est demandée à la prochaine modification de la fiche.
@@ -436,7 +439,7 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 - **Tables liées** (adresses, e-mails, téléphones) : ce sont des relations, sous le nom de leur champ. Une relation qui passe par une table de lien donne aussi les colonnes de ce lien, sous la forme `link.<colonne>` : le rôle d'un contact dans un compte. Les champs que l'entreprise ajoute à ces tables et à ces liens servent aussi : `extended.<clé>` et `link.extended.<clé>`.
 - **Fiches reliées** : ni celles que la personne n'a pas le droit de voir, ni les archivées ne comptent. Une condition ne suit qu'une relation.
 - **Fiches de l'équipe ou les siennes** : quand un rôle limite les fiches vues, les autres n'existent pas pour un guard : ni dans les fiches reliées, ni dans les totaux, ni à l'essai, ni comme autre fiche à comparer. Un même guard peut donc répondre différemment selon la personne. `crm_guards::filter` ne donne que la condition du guard : la requête du module respecte elle-même `tx.owners_seen`.
-- **Ce qu'un guard utilise** (propriété, valeur d'une liste) s'archive, mais ne se supprime pas.
+- **Ce qu'un guard utilise** : une propriété s'archive, mais ne se supprime pas. Une valeur de liste se retire, et le guard la compte toujours.
 - **Écrans** : dans « Modules » (`objets/guards`). Changer un guard utilisé demande d'abord une confirmation, avec le nombre de fiches qui le remplissaient et qui le rempliront.
 
 ### Presets
@@ -458,7 +461,7 @@ Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact
 - **Les sources** (`crates/modules/presets/src/source.rs`) : l'entreprise (`company.country`, `company.name`), la personne connectée (`user.name`, `user.email`, `user.team` : l'équipe de son profil), la fiche parente (`parent.fields.name`, `parent.extended.brand`) et celle au-dessus (`parent.parent.fields.name`, le groupe du compte). La fiche parente est l'`object` de la `Table`, celle au-dessus une `Relation` du module vers une seule fiche (`Way::Column`) : un nouvel objet n'a rien à ajouter, sauf donner `parent` à `WithPresets` dans son formulaire. Une fiche que la personne ne voit pas ne donne rien, ni une fiche parente créée en même temps.
 - **Ce qui se remplit** vient de ce que chaque module déclare de ses tables (`crates/modules/presets/src/fillable.rs`). Ni une personne, ni une autre fiche, ni un champ de type objet.
 - **Changer de preset garde ce qui est saisi** : seuls les champs restés à leur valeur de départ changent (`web/src/modules/presets/start.ts`). Un preset ne s'applique jamais à ce qui existe déjà.
-- **Ce qu'un preset utilise** (champ ajouté, valeur d'une liste) s'archive, mais ne se supprime pas. Une valeur archivée n'est plus proposée, et revient si on la restaure.
+- **Ce qu'un preset utilise** : un champ ajouté s'archive, mais ne se supprime pas. Une valeur retirée de sa liste n'est plus proposée par le preset, et y revient si on la remet.
 - **Écrans** : dans « Modules » (`objets/presets`) pour les construire, dans « Réglages › Profils » pour les donner.
 
 ### Widgets et rangement des écrans
@@ -681,7 +684,7 @@ Règles à respecter :
   - **Table liée** (les adresses d'un compte) : elle est toujours dans une fiche. Sa colonne vers cette fiche est obligatoire, avec une clé étrangère, et ses changements sont dans l'historique de la fiche.
   - Ce qui manque est refusé, avec le nom de la table : au démarrage du programme pour ce que le module déclare, à l'ouverture de la base d'une entreprise pour ses colonnes. Les réglages, les listes de valeurs et les sous-tables des propriétés ne sont pas concernés.
 - **Écran « Modules »** : `structure()` dit sous quel module l'entreprise voit ses tables, leur nom et les champs à montrer. Tout le reste (nom des champs, liens) vient des types d'objets. Un objet ou un champ que le module n'a pas déclaré empêche le CRM de démarrer.
-- **Listes de valeurs** : elles sont toutes dans `schemas.list_values`, arbres compris. Un module n'en fait pas une table : une migration ajoute la sienne à `schemas.lists`, avec ses premières valeurs, et un objet la déclare avec `list`. La clé (`key`) d'une valeur est créée une fois pour toutes à partir de son nom : renommer ou traduire ne la change pas. La table qui utilise une valeur a une colonne fixe pour la liste et une clé étrangère sur les deux, comme `accounts.addresses` : la base refuse alors une valeur d'une autre liste. Pour une liste simple, `crm_schemas::TypeList` fait le reste.
+- **Listes de valeurs** : elles sont toutes dans `schemas.list_values`, arbres compris. Un module n'en fait pas une table : une migration ajoute la sienne à `schemas.lists`, avec ses premières valeurs, et un objet la déclare avec `list`. La clé (`key`) d'une valeur est créée une fois pour toutes à partir de son nom : renommer, traduire ou retirer ne la change pas. La table qui utilise une valeur a une colonne fixe pour la liste et une clé étrangère sur les deux, comme `accounts.addresses` : la base refuse alors une valeur d'une autre liste. Pour une liste simple, `crm_schemas::TypeList` fait le reste.
 - **Relations** : `relations()` dit par où aller d'un type de fiche à un autre, à travers une table du module. C'est le seul endroit où elles sont déclarées. Une relation fausse empêche le CRM de démarrer.
 - **Guards** : garder la clé d'un guard dans ses réglages après `crm_guards::check`, demander `crm_guards::is_met` pour une fiche, ou `crm_guards::filter` pour une condition à mettre dans sa propre requête. Dire dans `uses()` lesquels de ses réglages utilisent un guard. Une liste d'objets accepte `?guard=`, et `list` dans les `objects` de ses écrans donne son adresse.
 - **Widgets** : rien à faire pour que les fiches et les relations d'un module y soient proposées : tout vient des types d'objets et de `relations()`. `screens()` déclare un écran que l'entreprise range, `supplied()` un widget que le module fournit, avec le droit nécessaire. Une erreur empêche le CRM de démarrer.

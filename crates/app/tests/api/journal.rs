@@ -192,14 +192,14 @@ async fn the_journal_names_people_and_what_is_gone(pool: PgPool) {
     let industries = ada.ok("POST", "/accounts/industries", new).await;
     let industry = industries[0]["id"].as_str().unwrap();
     ada.ok(
-        "DELETE",
-        &format!("/accounts/industries/{industry}"),
+        "POST",
+        &format!("/accounts/industries/{industry}/archive"),
         Value::Null,
     )
     .await;
 
     let events = read(&ada, "?object=industry").await;
-    assert_eq!(kinds(&events), ["industry.deleted", "industry.added"]);
+    assert_eq!(kinds(&events), ["industry.archived", "industry.added"]);
     assert_eq!(events[0]["title"], json!({ "fr": "Bois" }));
     assert_eq!(events[0]["actor_name"], "Ada");
     // Named after the person.

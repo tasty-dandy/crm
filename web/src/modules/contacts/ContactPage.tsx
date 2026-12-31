@@ -77,7 +77,12 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
               schemas={schemas}
             />
           )}
-          <RecordProperties kind={CONTACTS} record={contact} schemas={schemas} />
+          <RecordProperties
+            kind={CONTACTS}
+            record={contact}
+            schemas={schemas}
+            frozen={state.frozen}
+          />
           <OwnerCard label={CONTACTS.labels.assigned_user_id} id={contact.assigned_user_id} />
           <LinkedTables
             kind={CONTACTS}

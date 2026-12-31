@@ -63,7 +63,7 @@ export default {
   itsFields: (count: string) => `Ses champs (${count})`,
   archivedFields: "Champs archivés",
   values: (count: string) => `Valeurs (${count})`,
-  archivedValues: "Valeurs archivées",
+  withdrawnValues: "Valeurs retirées",
 
   key: "Clé",
   history: "Historique",
@@ -98,10 +98,10 @@ export default {
   one: "1",
   manyShort: "n",
   removal: "Si on retire une valeur",
-  whenUsed: "Utilisée",
-  isArchived: "Elle est archivée",
-  whenUnused: "Inutilisée",
-  isDeleted: "Elle est supprimée",
+  onLists: "Dans la liste",
+  leftOut: "Elle n'est plus proposée",
+  onRecords: "Sur les fiches",
+  keptThere: "Elle reste, avec « À changer »",
   open: (name: string) => `Ouvrir ${name}`,
 
   addField: "Ajouter un champ",
@@ -118,12 +118,33 @@ export default {
   addValueIn: (name: string) => `Ajouter dans ${name}`,
   newValue: "Nouvelle valeur",
   valueCreated: (name: string) => `« ${name} » est ajoutée. On peut maintenant la choisir dans les fiches.`,
-  valueDeleted: (name: string) => `La valeur « ${name} » est supprimée.`,
-  deleteValue: "Supprimer la valeur",
-  valueUnused: "Rien ne l'utilise.",
-  valueArchived: "Valeur archivée : elle n'est plus proposée, mais les fiches qui l'ont la gardent.",
-  branchArchived:
-    "Valeur archivée : elle n'est plus proposée, ni ce qu'elle contient. Les fiches qui l'ont la gardent.",
+
+  withdraw: "Retirer",
+  putBack: "Remettre",
+  putBackThis: (name: string) => `Remettre « ${name} »`,
+  withdrawing: (name: string) => `Retirer « ${name} » ?`,
+  offeredNoMore: "Elle ne sera plus proposée.",
+  /** `records`: « 12 comptes ». */
+  keptOn: (records: string, count: number) =>
+    count === 1
+      ? `${records} l'a et la garde : sa fiche dira de la changer.`
+      : `${records} l'ont et la gardent : leur fiche dira de la changer.`,
+  onNoRecord: "Aucune fiche ne l'a.",
+  partsToo: (names: string) => `Ce qu'elle contient ne sera plus proposé non plus : ${names}.`,
+  others: (count: number) => plural(count, "autre valeur", "autres valeurs"),
+  partsKeptOn: (records: string) => `Fiches concernées, avec ce qu'elle contient : ${records}.`,
+  partsBack: (name: string) => `Remettre « ${name} » remettra aussi ce qu'elle contient.`,
+  valueWithdrawn: (name: string) => `« ${name} » est retirée.`,
+  valuePutBack: (name: string) => `« ${name} » est de nouveau proposée dans les fiches.`,
+  withdrawnValueOf: (list: string) => `${list} · valeur retirée`,
+  withdrawnOn: (day: string, person: string | null) =>
+    person ? `Retirée le ${day} par ${person}.` : `Retirée le ${day}.`,
+  inWithdrawn: (name: string) => `Elle fait partie de « ${name} », qui est retirée.`,
+  comesBackWith: (name: string) => `Remettre « ${name} » la remet aussi.`,
+  comesBackAfter: (name: string) => `Remettez d'abord « ${name} ».`,
+  /** « 12 comptes l'ont encore ». */
+  stillHave: (records: string, count: number) => `${records} ${count === 1 ? "l'a" : "l'ont"} encore`,
+
   noValue: "Aucune valeur pour le moment.",
   renameHelp: "Le nouveau nom s'affiche partout où cette valeur est utilisée.",
   moveHelp: "Ce qu'elle contient la suit.",

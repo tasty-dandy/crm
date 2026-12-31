@@ -6,9 +6,9 @@ import type { Labels } from "./Labels";
  */
 export type ListValueDetail = { 
 /**
- * Something has it: it can only be archived.
+ * Name of who withdrew it, if a person did and it is known.
  */
-used: boolean, id: string, 
+archived_by: string | null, id: string, 
 /**
  * What the records have. Never changes, whatever its name.
  */

@@ -12,7 +12,7 @@ import { useSchemas } from "../schemas/queries.ts";
 import type { OwnDetail, OwnKind } from "./kind.ts";
 import { useKinds } from "./queries.ts";
 
-type Props = RecordProps<OwnDetail> & { kind: OwnKind };
+type Props = RecordProps<OwnDetail> & { kind: OwnKind; frozen: boolean };
 
 const Owner = ({ kind, record }: Props) => (
   <OwnerCard label={kind.labels.assigned_user_id} id={record.assigned_user_id} />
@@ -55,18 +55,25 @@ export const ownWidgets = (props: Props): Record<string, ReactNode> =>
 export const supplied: Record<string, ComponentType<SuppliedProps>> = Object.fromEntries(
   Object.entries(OWN).map(([key, Widget]) => [
     key,
-    function Supplied({ object, id }: SuppliedProps) {
+    function Supplied({ object, id, frozen }: SuppliedProps) {
       const kind = useKinds().data?.find(({ name }) => name === object);
-      return kind ? <Read kind={kind} id={id} Widget={Widget} /> : null;
+      return kind ? <Read kind={kind} id={id} frozen={frozen} Widget={Widget} /> : null;
     },
   ]),
 );
 
-function Read({ kind, id, Widget }: { kind: OwnKind; id: string; Widget: ComponentType<Props> }) {
+function Read({
+  kind,
+  id,
+  frozen,
+  Widget,
+}: Pick<Props, "kind" | "frozen"> & { id: string; Widget: ComponentType<Props> }) {
   const record = useRecord<OwnDetail>(kind, id);
   const schemas = useSchemas();
   if (record.data && schemas.data) {
-    return <Widget kind={kind} record={record.data} at={null} schemas={schemas.data} />;
+    return (
+      <Widget kind={kind} record={record.data} at={null} schemas={schemas.data} frozen={frozen} />
+    );
   }
   const error = record.error ?? schemas.error;
   if (!error) return <Loading />;

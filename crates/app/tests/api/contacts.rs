@@ -372,7 +372,6 @@ async fn emails_and_phones_have_their_own_types(pool: PgPool) {
     let phone = json!({ "kind": "standard", "value": "01" });
     let phone = client.ok("POST", &phones, phone).await;
     let standard = format!("{PHONES}/{}", types[3]["id"].as_str().unwrap());
-    assert_eq!(client.status("DELETE", &standard, Value::Null).await, 409);
     client
         .ok("POST", &format!("{standard}/archive"), Value::Null)
         .await;
@@ -382,5 +381,6 @@ async fn emails_and_phones_have_their_own_types(pool: PgPool) {
     let phone = format!("{phones}/{}", phone["id"].as_str().unwrap());
     client.ok("PUT", &phone, another).await;
     client.ok("DELETE", &phone, Value::Null).await;
-    client.ok("DELETE", &standard, Value::Null).await;
+    // Nothing has it any more: it is still not deleted.
+    assert_eq!(client.status("DELETE", &standard, Value::Null).await, 405);
 }

@@ -6,7 +6,7 @@ import type { Property, Value } from "../../../property-grid/index.ts";
 import { expected } from "../expected.ts";
 import { readNumber, typedNumber } from "../numbers.ts";
 import type { ExtendedSchema } from "../schema.ts";
-import { type Draft, listOf } from "../values.ts";
+import { type Draft, listOf, withdrawnIn } from "../values.ts";
 import { keyOptions } from "../valueTree.ts";
 
 /** Before their keys, in the words of the server. */
@@ -41,6 +41,8 @@ export function propertyOf(
         type: "choice",
         choices: keyOptions(values, typeof draft === "string" ? draft : null),
         ...(values.length === 0 && { help: t.schemas.emptyList }),
+        ...(typeof draft === "string" &&
+          withdrawnIn(field, draft, schemas).length > 0 && { help: t.records.notOffered }),
       };
     }
     default:

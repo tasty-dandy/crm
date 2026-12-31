@@ -3,7 +3,9 @@
 //! Records hold the key of a value, which never changes.
 //!
 //! The values of some lists can be parts of others. Archiving one withdraws
-//! everything below it from the choices, and the records that have it keep it.
+//! everything below it from the choices, and the records that have it keep it. A
+//! value is never deleted alone, even when nothing has it: it can always be put
+//! back, with the same key. It only goes away with its whole list.
 //!
 //! A module that wants a list adds it to `schemas.lists` in a migration, with
 //! its first values, declares its [`ValueList`] with its events
@@ -23,10 +25,9 @@ use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Labels, Names};
 use crm_kernel::events::{Column, EventType, ListKey, ObjectType};
 use crm_kernel::http::{Json, Path};
-use crm_kernel::uses::{self, Setting};
 use crm_kernel::{
     Context, Db, Error, Held, Kept, Permission, Reason as Common, Removal, Result, SettingsState,
-    TenantTx, events, quoted,
+    TenantTx, actor_name, events, quoted,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -60,8 +61,8 @@ macro_rules! value_events {
             EventType::declared(concat!($object, ".added"), names::CREATED, &[]),
             EventType::declared(concat!($object, ".renamed"), names::RENAMED, &[]),
             EventType::declared(concat!($object, ".reordered"), names::REORDERED, &[]),
-            EventType::declared(concat!($object, ".archived"), names::ARCHIVED, &[]),
-            EventType::declared(concat!($object, ".restored"), names::RESTORED, &[]),
+            EventType::declared(concat!($object, ".archived"), names::WITHDRAWN, &[]),
+            EventType::declared(concat!($object, ".restored"), names::PUT_BACK, &[]),
             EventType::declared(concat!($object, ".deleted"), names::DELETED, &[]),
         ]
     }};
@@ -113,8 +114,20 @@ pub struct ListValue {
 pub struct ListValueDetail {
     #[serde(flatten)]
     value: ListValue,
-    /// Something has it: it can only be archived.
-    used: bool,
+    /// Name of who withdrew it, if a person did and it is known.
+    archived_by: Option<String>,
+}
+
+/// The records of a table that have a value.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct ValueUse {
+    /// Full name of the table of the records, as in the structure. Those of a
+    /// linked table count for the record that has them, once.
+    table: String,
+    count: i64,
+    /// With those that have a value below it.
+    with_parts: i64,
 }
 
 #[derive(Deserialize, TS)]
@@ -188,8 +201,20 @@ const POSITION: Column = Column {
     names: Names::new("Rang", "Position", "Posición", "Position", "Posizione"),
 };
 
+/// Not that of the other objects: a value is withdrawn, not archived.
+pub const WITHDRAWN_ON: Column = Column {
+    key: "archived_at",
+    names: Names::new(
+        "Retirée le",
+        "Withdrawn on",
+        "Retirado el",
+        "Zurückgezogen am",
+        "Ritirato il",
+    ),
+};
+
 /// What events tell of a value.
-const FIELDS: &[Column] = &[KEY, LABELS, POSITION];
+const FIELDS: &[Column] = &[KEY, LABELS, POSITION, WITHDRAWN_ON];
 
 /// The same when it can be a part of another.
 pub(crate) const OWN_FIELDS: &[Column] = &[
@@ -216,6 +241,7 @@ pub(crate) const OWN_FIELDS: &[Column] = &[
         ),
     },
     POSITION,
+    WITHDRAWN_ON,
 ];
 
 impl ValueList {
@@ -230,7 +256,7 @@ impl ValueList {
             title: &["labels"],
             links: &[],
             fields: FIELDS,
-            archivable: true,
+            archivable: false,
             parts: &[],
             properties: None,
             events: &self.events,
@@ -497,7 +523,7 @@ fn routes() -> Router<Db> {
         .route("/", get(list).post(add))
         .route("/uses", get(uses))
         .route("/order", put(reorder))
-        .route("/{id}", put(update).delete(delete))
+        .route("/{id}", put(update))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
 }
@@ -522,39 +548,99 @@ async fn values(tx: &mut TenantTx, list: &str) -> Result<Vec<ListValue>> {
     .await?)
 }
 
-/// How many times each value of a list is chosen, by key: in all the records
-/// of all the modules, native columns and custom properties alike.
-async fn used(tx: &mut TenantTx, list: &str) -> Result<HashMap<String, i64>> {
-    let holders: Vec<(String, String)> = sqlx::query_as("SELECT * FROM schemas.holders($1)")
-        .bind(list)
-        .fetch_all(tx.conn())
-        .await?;
-    if holders.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let held: Vec<_> = holders
-        .iter()
-        .map(|(table, column)| format!("SELECT {column} AS key FROM {table}"))
+/// The records that have each value of a list, in all the modules, native
+/// columns and custom properties alike.
+async fn used(tx: &mut TenantTx, list: &str) -> Result<HashMap<Uuid, Vec<ValueUse>>> {
+    // Where each table of records is counted, with the column that has the id.
+    let records = tx.records().await?;
+    let counted: HashMap<&str, (&str, &str)> = (records.iter())
+        .flat_map(|record| {
+            let object = record.object;
+            let parts = object.parts.iter();
+            let parts = parts.map(|part| (part.table, (object.table, part.owner)));
+            parts.chain([(object.table, (object.table, "id"))])
+        })
         .collect();
-    // These names come from the catalogue of the database, already quoted.
-    let counts: Vec<(String, i64)> = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT key, count(*) FROM ({}) held WHERE key IS NOT NULL GROUP BY key",
+    let holders: Vec<(String, String, Vec<String>)> =
+        sqlx::query_as("SELECT * FROM schemas.held_in($1)")
+            .bind(list)
+            .fetch_all(tx.conn())
+            .await?;
+    // These names come from the catalogue of the database, already quoted, and
+    // from what the modules tell.
+    let held = holders.iter().filter_map(|(table, column, owners)| {
+        let Some((root, between)) = owners.split_first() else {
+            let (object, id) = counted.get(table.as_str())?;
+            return Some(format!("SELECT '{object}', {id}, {column} FROM {table}"));
+        };
+        let (object, id) = counted.get(root.as_str())?;
+        let mut from = format!("{table} t0");
+        for (i, table) in between.iter().chain([root]).enumerate() {
+            from += &format!(" JOIN {table} t{0} ON t{0}.id = t{i}.parent_id", i + 1);
+        }
+        let last = owners.len();
+        Some(format!(
+            "SELECT '{object}', t{last}.{id}, t0.{column} FROM {from}"
+        ))
+    });
+    let told = "SELECT * FROM unnest($2::text[], $3::uuid[], $4::text[])".to_owned();
+    let held: Vec<_> = held.chain([told]).collect();
+    let mut tables = Vec::new();
+    let (mut ids, mut keys) = (Vec::new(), Vec::new());
+    for (table, id, key) in reference::uses_of_list(tx, list).await? {
+        tables.push(table);
+        ids.push(id);
+        keys.push(key);
+    }
+    let counts: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(AssertSqlSafe(format!(
+        "WITH RECURSIVE held (object, id, key) AS ({}), above (id, key) AS (
+             SELECT id, key FROM schemas.list_values WHERE list = $1
+             UNION ALL
+             SELECT v.parent_id, a.key
+             FROM above a JOIN schemas.list_values v ON v.id = a.id
+             WHERE v.parent_id IS NOT NULL
+         )
+         SELECT v.id, h.object, count(DISTINCT h.id) FILTER (WHERE h.key = v.key),
+                count(DISTINCT h.id)
+         FROM held h JOIN above USING (key) JOIN schemas.list_values v ON v.id = above.id
+         GROUP BY v.id, h.object ORDER BY v.id, count(DISTINCT h.id) DESC, h.object",
         held.join(" UNION ALL ")
     )))
+    .bind(list)
+    .bind(tables)
+    .bind(ids)
+    .bind(keys)
     .fetch_all(tx.conn())
     .await?;
-    let mut used: HashMap<_, _> = counts.into_iter().collect();
-    for (key, count) in reference::uses_of_list(tx, list).await? {
-        *used.entry(key).or_default() += count;
+    let mut used: HashMap<_, Vec<_>> = HashMap::new();
+    for (value, table, count, with_parts) in counts {
+        used.entry(value).or_default().push(ValueUse {
+            table,
+            count,
+            with_parts,
+        });
     }
     Ok(used)
 }
 
 async fn details(tx: &mut TenantTx, list: &str) -> Result<Vec<ListValueDetail>> {
-    let used = used(tx, list).await?;
+    let actors: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, archived_by FROM schemas.list_values
+         WHERE list = $1 AND archived_at IS NOT NULL AND archived_by IS NOT NULL",
+    )
+    .bind(list)
+    .fetch_all(tx.conn())
+    .await?;
+    let mut names: HashMap<&str, Option<String>> = HashMap::new();
+    for (_, actor) in &actors {
+        if !names.contains_key(actor.as_str()) {
+            names.insert(actor, actor_name(tx, actor).await?);
+        }
+    }
+    let actors: HashMap<Uuid, &str> = actors.iter().map(|(id, by)| (*id, by.as_str())).collect();
     let values = values(tx, list).await?.into_iter();
     let details = values.map(|value| ListValueDetail {
-        used: used.contains_key(&value.key),
+        archived_by: (actors.get(&value.id)).and_then(|by| names.get(by).cloned().flatten()),
         value,
     });
     Ok(details.collect())
@@ -632,12 +718,14 @@ async fn check_labels(
     parent_id: Option<Uuid>,
     except: Option<Uuid>,
 ) -> Result<()> {
-    let taken: Option<(String, String, bool)> = sqlx::query_as(
-        "SELECT language, theirs.value, archived_at IS NOT NULL
+    // One that is still offered comes first: nothing can be put back instead.
+    let taken: Option<(String, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT language, theirs.value, CASE WHEN archived_at IS NOT NULL THEN id END
          FROM schemas.list_values, jsonb_each_text(labels) theirs (language, value)
          JOIN jsonb_each_text($3) ours (language, value) USING (language)
          WHERE id IS DISTINCT FROM $1 AND list = $4 AND parent_id IS NOT DISTINCT FROM $2
              AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
+         ORDER BY archived_at IS NOT NULL
          LIMIT 1",
     )
     .bind(except)
@@ -648,8 +736,8 @@ async fn check_labels(
     .await?;
     match taken {
         None => Ok(()),
-        Some((language, name, archived)) => {
-            let reason = Reason::ValueExists { name, archived };
+        Some((language, name, withdrawn)) => {
+            let reason = Reason::ValueExists { name, withdrawn };
             Err(Error::conflict(reason).on(format!("labels.{language}")))
         }
     }
@@ -854,13 +942,14 @@ async fn list(
     Ok(Json(details(&mut tx, &list.key).await?))
 }
 
-/// How many times each value is chosen, by id.
-async fn uses(State(db): State<Db>, ctx: Context, list: Asked) -> Result<Json<HashMap<Uuid, i64>>> {
+/// The records that have each value, by id. Those that nothing has are not there.
+async fn uses(
+    State(db): State<Db>,
+    ctx: Context,
+    list: Asked,
+) -> Result<Json<HashMap<Uuid, Vec<ValueUse>>>> {
     let mut tx = list.read(&db, &ctx).await?;
-    let mut used = used(&mut tx, &list.key).await?;
-    let values = values(&mut tx, &list.key).await?.into_iter();
-    let counts = values.filter_map(|value| Some((value.id, used.remove(&value.key)?)));
-    Ok(Json(counts.collect()))
+    Ok(Json(used(&mut tx, &list.key).await?))
 }
 
 async fn add(
@@ -878,9 +967,15 @@ async fn add(
         if !is_key(key) {
             return Err(Error::invalid(Reason::ValueKeyFormat).on("key"));
         }
-        if tree.values.iter().any(|value| value.key == *key) {
-            let key = key.clone();
-            return Err(Error::conflict(Reason::KeyTaken { key }).on("key"));
+        if let Some(value) = tree.values.iter().find(|value| value.key == *key) {
+            let reason = match value.archived_at {
+                Some(_) => Reason::ValueExists {
+                    name: value.labels.get(language).unwrap_or(key).to_owned(),
+                    withdrawn: Some(value.id),
+                },
+                None => Reason::KeyTaken { key: key.clone() },
+            };
+            return Err(Error::conflict(reason).on("key"));
         }
     }
     let id = Uuid::now_v7();
@@ -962,40 +1057,7 @@ async fn reorder(
     list.done(tx, What::Reordered, *first).await
 }
 
-/// Deletes a value that nothing has, with nothing below it.
-async fn delete(
-    State(db): State<Db>,
-    ctx: Context,
-    list: Asked,
-    Path(One { id }): Path<One>,
-) -> Result<Json<Vec<ListValueDetail>>> {
-    let (mut tx, tree) = list.write(&db, &ctx).await?;
-    let value = tree.find(id)?;
-    if used(&mut tx, &list.key).await?.contains_key(&value.key) {
-        return Err(Error::conflict(Reason::ValueUsed));
-    }
-    if tree.children(Some(id)).next().is_some() {
-        return Err(Error::conflict(Reason::ValueNotEmpty));
-    }
-    list.check_not_last(&tree, id)?;
-    let setting = Setting {
-        kind: "list_value",
-        within: &list.key,
-        key: &value.key,
-    };
-    uses::check_none(&mut tx, setting).await?;
-    sqlx::query("DELETE FROM schemas.list_values WHERE id = $1")
-        .bind(id)
-        .execute(tx.conn())
-        .await
-        // Chosen for a property meanwhile.
-        .map_err(|error| match error.as_database_error() {
-            Some(cause) if cause.is_foreign_key_violation() => Error::conflict(Reason::ValueUsed),
-            _ => error.into(),
-        })?;
-    list.done(tx, What::Deleted, id).await
-}
-
+/// Withdraws a value, whether something has it or not.
 async fn archive(
     db: State<Db>,
     ctx: Context,
@@ -1005,6 +1067,7 @@ async fn archive(
     set_archived(db, ctx, list, id, true).await
 }
 
+/// Puts it back, with what is below it that was not withdrawn by itself.
 async fn restore(
     db: State<Db>,
     ctx: Context,
@@ -1029,7 +1092,10 @@ async fn set_archived(
         list.check_not_last(&tree, id)?;
     }
     sqlx::query(
-        "UPDATE schemas.list_values SET archived_at = CASE WHEN $2 THEN now() END WHERE id = $1",
+        "UPDATE schemas.list_values
+         SET archived_at = CASE WHEN $2 THEN now() END,
+             archived_by = CASE WHEN $2 THEN kernel.current_actor() END
+         WHERE id = $1",
     )
     .bind(id)
     .bind(archived)

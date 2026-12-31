@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use crate::batches::{CLOSE, norelia, open};
 use crate::common::{Client, app, client, db, fill, inside};
 use crate::copies::{count, reason};
-use crate::updates::{ended, update_of, used};
+use crate::updates::{ended, erase, update_of, used};
 
 const TABLES: [&str; 4] = [
     "accounts.addresses",
@@ -308,12 +308,7 @@ async fn a_version_tells_the_records_with_what_goes(pool: PgPool) {
     open(&recette).await;
     let (phone, _) = add(&recette, "contacts.phones", field("note", "text")).await;
     recette.ok("DELETE", &hours, Value::Null).await;
-    let values = format!("/schemas/lists/{list}/values");
-    let known = recette.ok("GET", &values, Value::Null).await;
-    let north = known.as_array().unwrap().iter();
-    let mut north = north.filter(|value| value["key"] == "nord");
-    let north = format!("{values}/{}", id(north.next().unwrap()));
-    recette.ok("DELETE", &north, Value::Null).await;
+    erase(&pool, "Recette", &["Nord"]).await;
     recette.ok("POST", CLOSE, json!({ "name": "Quais" })).await;
 
     // Two addresses, but one account to open.
