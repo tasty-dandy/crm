@@ -36,7 +36,8 @@ export const CurrentObject = createContext<{
   scope: Scope;
   arrival: Arrival;
   open: (place: Place) => void;
-  pick: (picking: Picking) => void;
+  /** `null`: gives up what was being chosen. */
+  pick: (picking: Picking | null) => void;
 } | null>(null);
 
 export function useObject() {

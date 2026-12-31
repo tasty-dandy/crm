@@ -23,6 +23,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::linked::{self, LINKED, Linked};
+use crate::links;
 use crate::modules::{self, MODULES};
 use crate::own::{self, OBJECTS, Object};
 use crate::reason::ModuleUse;
@@ -145,6 +146,7 @@ fn ids(usages: Vec<Usage>) -> HashSet<Uuid> {
 
 fn used(usage: Usage) -> ModuleUse {
     match usage.object {
+        links::FIELD => ModuleUse::Field(usage.labels),
         "guard" => ModuleUse::Guard(usage.labels),
         "widget" => ModuleUse::Widget(usage.labels),
         "page" => ModuleUse::Page(usage.labels),

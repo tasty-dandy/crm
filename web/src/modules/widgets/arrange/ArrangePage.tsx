@@ -34,7 +34,7 @@ import { ExampleChoice, useExample } from "../Examples.tsx";
 import { sideOf } from "../pages/side.tsx";
 import { Screen } from "../Screen.tsx";
 import { type Made, newWidgetPath, widgetPath } from "../roundTrip.ts";
-import { forget, keep, kept, RESUMED } from "../stash.ts";
+import { forget, keep, kept, RESUMED } from "../../../core/stash.ts";
 import { FormGrid, PathGrid, withPlaced } from "./AddGrids.tsx";
 import { Canvas, nameOf } from "./Canvas.tsx";
 import {

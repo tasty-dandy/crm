@@ -12,7 +12,6 @@ use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::auth::{Rights, Sight};
 use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
@@ -277,9 +276,7 @@ impl Db {
         let tx = TenantTx {
             tx,
             _seat: seat,
-            tenant_id: ctx.tenant_id,
-            rights: ctx.rights.clone(),
-            sight: ctx.sight.clone(),
+            ctx: ctx.clone(),
             system: self.0.system.clone(),
             looks: self.0.looks.clone(),
             db: self.clone(),
@@ -598,9 +595,7 @@ pub struct TenantTx {
     tx: Transaction<'static, Postgres>,
     /// After the transaction, for its connection to be given back first.
     _seat: Option<Seat>,
-    tenant_id: Uuid,
-    rights: Rights,
-    sight: Sight,
+    ctx: Context,
     /// For the reference data that the kernel checks on behalf of modules.
     pub(crate) system: PgPool,
     looks: Arc<Looks>,
@@ -613,13 +608,18 @@ impl TenantTx {
     }
 
     pub fn tenant_id(&self) -> Uuid {
-        self.tenant_id
+        self.ctx.tenant_id
+    }
+
+    /// Whoever asks.
+    pub fn context(&self) -> &Context {
+        &self.ctx
     }
 
     /// Whether whoever asks has a permission, for what depends on the records
     /// that it is about.
     pub fn allows(&self, permission: Permission) -> bool {
-        self.rights.allows(permission)
+        self.ctx.rights.allows(permission)
     }
 
     /// Every type of record, for what works with any of them: those of the
@@ -660,12 +660,12 @@ impl TenantTx {
     /// that have someone in charge must respect it:
     /// `($1::uuid[] IS NULL OR assigned_user_id = ANY ($1))`.
     pub fn owners_seen(&self, permission: Permission) -> Option<Vec<Uuid>> {
-        self.sight.owners(permission).map(<[Uuid]>::to_vec)
+        self.ctx.sight.owners(permission).map(<[Uuid]>::to_vec)
     }
 
     pub async fn commit(self) -> Result<()> {
         self.tx.commit().await?;
-        self.looks.now(self.tenant_id);
+        self.looks.now(self.ctx.tenant_id);
         Ok(())
     }
 }

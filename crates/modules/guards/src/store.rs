@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crm_kernel::conditions;
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, TenantTx, events};
@@ -423,6 +424,22 @@ pub async fn filter(
     Ok(Filter {
         sql: query.row(&guard, row).map_err(Error::conflict)?,
         input: query.input(other, None),
+    })
+}
+
+/// The same for a module that knows no guard, only their keys.
+pub async fn condition(
+    tx: &mut TenantTx,
+    asked: &conditions::Asked<'_>,
+) -> Result<conditions::Condition> {
+    let guard = suited(tx, asked.key, asked.object, |_| false).await?;
+    let catalogue = Catalogue::load(tx).await?;
+    let ctx = tx.context().clone();
+    let query = Query::new(&catalogue, &ctx, None, asked.parameter);
+    Ok(conditions::Condition {
+        sql: query.row(&guard, asked.row).map_err(Error::conflict)?,
+        input: query.input(None, None),
+        labels: guard.labels,
     })
 }
 

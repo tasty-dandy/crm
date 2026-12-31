@@ -11,7 +11,7 @@ import { Choices, useData } from "../../schemas/objects/ObjectsPage.tsx";
 import { useBuilding, usePlacements } from "../arrange/queries.ts";
 import { isOfProgram } from "../blocks.ts";
 import { MODULE, widgetTripOf } from "../roundTrip.ts";
-import { kept, RESUMED } from "../stash.ts";
+import { kept, RESUMED } from "../../../core/stash.ts";
 import { type Kept, type Loaded, stashOf, WidgetEditor } from "./WidgetEditor.tsx";
 import { NewSteps } from "./NewSteps.tsx";
 import "../settings.css";

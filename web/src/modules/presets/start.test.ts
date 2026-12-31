@@ -16,7 +16,7 @@ const property = (key: string, multiple = false): Field => ({
   nested_schema_id: null, target: null,
   norm: null,
   minimum: null,
-  maximum: null,
+  maximum: null, guard: null, search_guard: null,
   position: 0,
   archived_at: null,
   column_name: null,

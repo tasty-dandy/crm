@@ -28,4 +28,8 @@ norm?: string | null,
 /**
  * For a number or a date.
  */
-minimum?: JsonValue | null, maximum?: JsonValue | null, position: number, };
+minimum?: JsonValue | null, maximum?: JsonValue | null, 
+/**
+ * Keys of guards on the object that a link leads to: see [`Field`].
+ */
+guard?: string | null, search_guard?: string | null, position: number, };

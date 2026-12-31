@@ -92,7 +92,7 @@ const field = (id: string, schema_id: string, nested: string | null = null): Fie
   nested_schema_id: nested, target: null,
   norm: null,
   minimum: null,
-  maximum: null,
+  maximum: null, guard: null, search_guard: null,
   position: 0,
   archived_at: null,
 });

@@ -4,7 +4,7 @@ import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named, tableName } from "../../i18n/names.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
-import { isOwnTarget, ownTableName } from "./keys.ts";
+import { isOwnTarget, ownObjectOf, ownTableName } from "./keys.ts";
 import { useLinkedTables, useOwnObjects, useSchemas } from "./queries.ts";
 import { isObject, valueText } from "./values.ts";
 
@@ -55,6 +55,7 @@ const looks: Record<string, ObjectLook> = {
 function useLooks(): Record<string, ObjectLook> {
   const objects = useOwnObjects().data;
   const linked = useLinkedTables().data;
+  const fields = useSchemas().data ?? [];
   const nameOf = (target: string) => {
     const own = objects?.find((one) => target === ownTableName(one));
     return own ? named(own.plurals) : tableName(target);
@@ -65,6 +66,16 @@ function useLooks(): Record<string, ObjectLook> {
       ...looks.linked_table!,
       value: (field, value) => {
         return field === "object" && typeof value === "string" ? nameOf(value) : undefined;
+      },
+    },
+    // A field that uses a guard.
+    "schema.field": {
+      ...looks.schema!,
+      path: (id) => {
+        const its = fields.find((schema) => schema.fields.some((one) => one.id === id));
+        const target = its?.target;
+        const own = target && objects?.some((one) => ownTableName(one) === target);
+        return own ? `objets/${encodeURIComponent(ownObjectOf(target))}/liaisons/${id}` : "objets";
       },
     },
     schema: {

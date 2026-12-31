@@ -39,4 +39,14 @@ norm: string | null,
  * For a number, a number. For a date, `YYYY-MM-DD`, or `today` for the day
  * when it is typed.
  */
-minimum: JsonValue | null, maximum: JsonValue | null, nested_schema_id: string | null, position: number, archived_at: string | null, };
+minimum: JsonValue | null, maximum: JsonValue | null, 
+/**
+ * Key of a guard that the record of a link has to meet, each time the one
+ * that has it is saved.
+ */
+guard: string | null, 
+/**
+ * The same for the records that the search of a link offers, and only for
+ * them: nothing is refused.
+ */
+search_guard: string | null, nested_schema_id: string | null, position: number, archived_at: string | null, };

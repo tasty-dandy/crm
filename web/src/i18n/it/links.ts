@@ -7,6 +7,13 @@ const links: typeof fr = {
   pick: "Scegliere nel diagramma",
   picking: "Nel diagramma, faccia clic sull'oggetto a cui porta questo campo.",
   missing: "Manca un oggetto? Il suo modulo non è selezionato in «Ha bisogno di».",
+  /** The guards of a link. */
+  constraint: "Vincolo",
+  constraintHelp: "La scheda scelta deve soddisfare questo guard. Altrimenti non si salva nulla.",
+  noConstraint: "Nessuno",
+  searchFilter: "Filtro di ricerca",
+  searchFilterHelp: "La ricerca propone solo le schede che soddisfano questo guard. Non viene rifiutato nulla.",
+  noSearchFilter: "Nessuno",
   chooseModules: "Scegliere i moduli necessari",
   saveAndReturn: "Salva e torna al campo",
   modulesSaved: "I moduli necessari sono salvati. Continui con il suo campo.",

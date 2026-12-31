@@ -32,8 +32,8 @@ mod teams;
 mod tenant;
 mod tenant_database;
 
+pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
-pub(crate) use access::{Rights, authenticate};
 pub use client_address::{ClientAddress, with_client_address};
 pub(crate) use deletion::erase;
 pub(crate) use members::has_admin;
@@ -54,7 +54,6 @@ pub(crate) use profiles::{move_invitations, waiting_invitations};
 pub(crate) use providers::routes as provider_routes;
 pub(crate) use servers::{probe, sizes_by_server};
 pub(crate) use setup::routes as setup_routes;
-pub(crate) use sight::Sight;
 pub(crate) use sign_in::routes as sign_in_routes;
 pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};

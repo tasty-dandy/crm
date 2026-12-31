@@ -91,6 +91,9 @@ test("a field of an object leads to the records of another one", async ({ browse
   await button(page, "Créer le champ").click();
   await expect(gridOf(page).getByText("Le champ « Compte » est créé.")).toBeVisible(SLOW);
 
+  const schemas = await inCopy<{ fields: { id: string; key: string }[] }[]>("GET", "/schemas");
+  const link = schemas.flatMap(({ fields }) => fields).find(({ key }) => key === "account")!;
+
   // The diagram: an account is that of another module, and is not changed from here.
   await page.goto(`${recette}/objets/m_sales%3Aopportunity`);
   await shows(page, "Opportunités");
@@ -110,7 +113,11 @@ test("a field of an object leads to the records of another one", async ({ browse
   const save = button(page, "Enregistrer");
   await expect(save).toBeDisabled();
   await typed(page, "Type").selectOption("Lien vers un objet");
+  // Chosen in the list after all: nothing waits for the diagram any more.
+  await button(page, "Choisir dans le diagramme").click();
+  await expect(page.getByText("Cliquez dans le diagramme sur l'objet")).toBeVisible();
   await typed(page, "Vers").selectOption("Compte");
+  await expect(page.getByText("Cliquez dans le diagramme sur l'objet")).toHaveCount(0);
   await expect(save).toBeEnabled();
   await save.click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
@@ -205,6 +212,51 @@ test("a field of an object leads to the records of another one", async ({ browse
   await expect(ines.getByText("Aucune fiche ne correspond.")).toBeVisible();
   await ines.close();
 
+  // Only some accounts can be chosen: the guard is made on the way, from the link itself.
+  await inCopy("POST", "/environments/batch");
+  const wide = await pageOf(browser, all.token);
+  await wide.goto(`${recette}/objets/m_sales%3Aopportunity/liaisons/${link.id}`);
+  await shows(wide, "Opportunités → Comptes");
+  await expect(button(wide, "Enregistrer")).toBeDisabled();
+  await gridOf(wide).getByRole("button", { name: "Nouveau guard" }).first().click();
+  await nameIt(wide, "Prospect");
+  await wide.getByRole("button", { name: "Condition sur : compte" }).click();
+  await wide.getByLabel("Information", { exact: true }).selectOption("Statut");
+  await wide.getByLabel("Valeur", { exact: true }).selectOption("Prospect");
+  await wide.getByRole("button", { name: "Créer et revenir" }).click();
+  await shows(wide, "Opportunités → Comptes");
+  await expect(typed(wide, "Contrainte")).toHaveValue("prospect");
+  await expect(typed(wide, "Filtre de recherche")).toHaveValue("");
+  await button(wide, "Enregistrer").click();
+  await expect(gridOf(wide).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
+  await inCopy("POST", "/environments/batch/close", { name: "Prospects" });
+  await inCopy("POST", "/accounts", { name: "Atelier Morel", status: "prospect" });
+
+  // The constraint refuses, even an account that was there already.
+  await wide.goto(`${deal}/modifier`);
+  await wide.getByLabel("Nom", { exact: true }).fill("Refonte complète", SLOW);
+  await wide.locator("main form button[type=submit]").click();
+  await expect(wide.getByText("Cette fiche ne remplit pas « Prospect ».").first()).toBeVisible();
+  await inCopy("POST", "/environments/batch");
+  await wide.goto(`${recette}/objets/m_sales%3Aopportunity/liaisons/${link.id}`);
+  await button(wide, "Compte").click(SLOW);
+  await shows(wide, "Compte");
+  await typed(wide, "Contrainte").selectOption("Aucune", SLOW);
+  await typed(wide, "Filtre de recherche").selectOption("Prospect");
+  await button(wide, "Enregistrer").click();
+  await expect(gridOf(wide).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
+  await inCopy("POST", "/environments/batch/close", { name: "Recherche" });
+
+  // The filter only changes what is offered.
+  await wide.goto(`${deal}/modifier`);
+  await wide.getByLabel("Nom", { exact: true }).fill("Refonte complète", SLOW);
+  const offered = wide.getByRole("group", { name: /^Compte/ });
+  await offered.getByRole("button", { name: "Changer" }).click();
+  await expect(offered.getByRole("listitem")).toHaveText(["Atelier Morel"]);
+  await offered.getByRole("button", { name: "Atelier Morel" }).click();
+  await wide.locator("main form button[type=submit]").click();
+  await expect(wide.getByRole("link", { name: "Atelier Morel" })).toBeVisible();
+
   // What comes with a module leads to what does too.
   await inCopy("POST", "/environments/batch");
   await inCopy("POST", "/schemas/modules/sales/objects", {
@@ -217,7 +269,6 @@ test("a field of an object leads to the records of another one", async ({ browse
     inCopy("POST", `/schemas/${id}/fields`, { key, labels: { fr: name }, type: "link", target, required: true, multiple: false });
   await field("replaces", "Remplace", "m_sales.offer");
   await field("account", "Compte", "accounts");
-  const wide = await pageOf(browser, all.token);
   const add = async (name: string) => {
     await wide.goto(`${recette}/objets/m_sales%3Aoffer/donnees`);
     await wide.getByRole("link", { name: "＋ Ajouter une donnée" }).click(SLOW);

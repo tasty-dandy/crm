@@ -1,9 +1,14 @@
+import { useState } from "react";
+import type { FieldUpdate } from "../../../api/types/FieldUpdate.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
+import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
-import { Button } from "../../../ui/controls.tsx";
-import { Grid } from "./Grid.tsx";
+import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { useSchemaChange } from "../queries.ts";
+import { errorsOf, Grid, OtherError } from "./Grid.tsx";
+import { type LinkGuards, NO_GUARDS, useLinkGuards, useResumed } from "./linkGuards.ts";
 import {
   addedFields,
   addedType,
@@ -14,20 +19,57 @@ import {
   nativeType,
   tableOf,
 } from "./model.ts";
+import type { Place } from "./place.ts";
 import { useObject } from "./scope.ts";
 import { AddFieldButton, archivedGroup, useModuleName, useTableLock } from "./TableGrid.tsx";
 
 /** How two tables are linked, which the CRM decides, and the fields added to this link. */
 export function LinkGrid({ link }: { link: StructureLink }) {
+  const { api } = useTenant();
   const { scope, arrival, open } = useObject();
   const relation = scope.relations.find(({ key }) => key === link.key);
   const extendable = Boolean(relation?.target);
   const from = tableOf(scope, link.from)!;
   const tableLock = useTableLock(relation ?? from);
-  const lock = extendable && tableLock;
   const to = tableOf(scope, link.to)!;
   const module = useModuleName(from);
   const added = linkedField(scope, link);
+  /** A field of the tenant that leads to a record, and not to a value of a list. */
+  const guarded = added?.type === "link" && !added.archived_at ? added : null;
+  const lock = (extendable || guarded) && tableLock;
+  const place: Place = { kind: "link", link: link.key };
+  const saved: LinkGuards = guarded
+    ? { guard: guarded.guard, search_guard: guarded.search_guard }
+    : NO_GUARDS;
+  const [typed, setTyped] = useState(useResumed<LinkGuards>(place));
+  const [done, setDone] = useState(arrival.notice ?? null);
+  const draft = typed ?? saved;
+  const leaving = useUnsavedChanges(typed !== null);
+  const guards = useLinkGuards({
+    place,
+    from: linkName(scope, link),
+    target: guarded?.target ?? "",
+    group: "rules",
+    draft,
+    changed: typed !== null,
+    change(changes) {
+      setTyped({ ...draft, ...changes });
+      setDone(null);
+    },
+    locked: Boolean(lock),
+    leaving,
+  });
+  const save = useSchemaChange(
+    (entered: LinkGuards) => {
+      const { schema_id, id, labels, required, multiple, position } = guarded!;
+      const input: FieldUpdate = { labels, required, multiple, position, ...entered };
+      return api("PUT", `/schemas/${schema_id}/fields/${id}`, input);
+    },
+    () => {
+      setTyped(null);
+      setDone(t.objects.saved);
+    },
+  );
   const native = from.fields.find(({ key }) => key === link.field);
   const field = added
     ? { key: added.id, name: named(added.labels) }
@@ -58,6 +100,7 @@ export function LinkGrid({ link }: { link: StructureLink }) {
     { ...readOnly, key: "from", label: t.objects.per(inText(from.one)), group: "rules" },
     { ...readOnly, key: "back", label: t.objects.per(inText(to.one)), group: "rules" },
     { ...readOnly, key: "required", label: t.common.required, group: "rules", type: "boolean" },
+    ...guards.properties,
   ];
   if (from === to) {
     // Both ends have the same name: the field tells them apart.
@@ -70,65 +113,88 @@ export function LinkGrid({ link }: { link: StructureLink }) {
     );
   }
   return (
-    <Grid
-      subject={link.key}
-      kind={t.objects.link}
-      title={linkName(scope, link)}
-      lock={lock}
-      done={arrival.notice}
-      groups={[
-        { key: "general", label: t.objects.general },
-        { key: "rules", label: t.objects.rules },
-        ...(relation
-          ? [
-              {
-                key: "fields",
-                label: t.objects.fields,
-                rows: {
-                  items: [
-                    ...relation.fields.map((own) => ({
-                      key: own.key,
-                      label: ownName(own.names),
-                      detail: nativeType(own),
-                    })),
-                    ...addedFields(scope, relation).map((own) => ({
-                      key: own.id,
-                      label: named(own.labels),
-                      detail: addedType(scope, own),
-                    })),
-                  ],
-                  empty: "",
-                  onOpen: (key: string) => open({ kind: "field", table: relation.key, field: key }),
+    <>
+      <Grid
+        subject={link.key}
+        kind={t.objects.link}
+        title={linkName(scope, link)}
+        lock={lock}
+        done={done}
+        groups={[
+          { key: "general", label: t.objects.general },
+          { key: "rules", label: t.objects.rules },
+          ...(relation
+            ? [
+                {
+                  key: "fields",
+                  label: t.objects.fields,
+                  rows: {
+                    items: [
+                      ...relation.fields.map((own) => ({
+                        key: own.key,
+                        label: ownName(own.names),
+                        detail: nativeType(own),
+                      })),
+                      ...addedFields(scope, relation).map((own) => ({
+                        key: own.id,
+                        label: named(own.labels),
+                        detail: addedType(scope, own),
+                      })),
+                    ],
+                    empty: "",
+                    onOpen: (key: string) => open({ kind: "field", table: relation.key, field: key }),
+                  },
                 },
-              },
-              ...archivedGroup(scope, relation, open),
-            ]
-          : []),
-        ...(isList ? [{ key: "removal", label: t.objects.removal }] : []),
-      ]}
-      properties={properties}
-      values={{
-        field: field?.name ?? null,
-        to: ownName(to.names),
-        module,
-        from: many
-          ? t.objects.many(inText(to.names))
-          : link.required
-            ? t.objects.exactlyOne(inText(to.one))
-            : t.objects.oneAtMost(inText(to.one)),
-        back: t.objects.many(inText(from.names)),
-        required: link.required,
-        list: t.objects.leftOut,
-        records: t.objects.keptThere,
-      }}
-      footer={
-        <>
-          {relation && extendable && <AddFieldButton table={relation} />}
-          <Button onClick={() => open({ kind: "table", table: to.key })}>
-            {t.objects.open(ownName(to.names))}
-          </Button>
-        </>
-      }
-    />
+                ...archivedGroup(scope, relation, open),
+              ]
+            : []),
+          ...(isList ? [{ key: "removal", label: t.objects.removal }] : []),
+        ]}
+        properties={properties}
+        values={{
+          field: field?.name ?? null,
+          to: ownName(to.names),
+          module,
+          from: many
+            ? t.objects.many(inText(to.names))
+            : link.required
+              ? t.objects.exactlyOne(inText(to.one))
+              : t.objects.oneAtMost(inText(to.one)),
+          back: t.objects.many(inText(from.names)),
+          required: link.required,
+          list: t.objects.leftOut,
+          records: t.objects.keptThere,
+          ...guards.values,
+        }}
+        errors={errorsOf(save.error, properties)}
+        {...(guarded &&
+          !lock && {
+            onSubmit: () => {
+              if (!save.isPending) save.mutate(draft);
+            },
+          })}
+        footer={
+          <>
+            <OtherError error={save.error} properties={properties} />
+            {guarded && (
+              <Button
+                type={lock ? "button" : "submit"}
+                primary
+                locked={Boolean(lock)}
+                busy={save.isPending}
+                idle={!typed}
+              >
+                {t.common.save}
+              </Button>
+            )}
+            {relation && extendable && <AddFieldButton table={relation} />}
+            <Button onClick={() => open({ kind: "table", table: to.key })}>
+              {t.objects.open(ownName(to.names))}
+            </Button>
+          </>
+        }
+      />
+      {leaving.dialog}
+    </>
   );
 }
