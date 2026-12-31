@@ -171,7 +171,7 @@ test("tout se déplace, se retire et se remet, puis sert encore", async ({ compa
   const dialog = page.getByRole("dialog");
   await press(page, "Ajouter un téléphone");
   await dialog.getByLabel("Téléphone", { exact: true }).fill("01 02 03 04 05");
-  await dialog.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await press(dialog, "Enregistrer");
   await expect(page.getByRole("link", { name: "01 02 03 04 05" })).toBeVisible();
   await press(page, "Ajouter un compte");
   await dialog.getByRole("button", { name: "Hôtel des Dunes" }).click();

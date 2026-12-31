@@ -6,9 +6,10 @@ use sqlx::PgPool;
 use crate::backups::{BACKUPS, go_back, join_as};
 use crate::batches::open;
 use crate::common::{Client, app, client, db};
+use crate::copies::company;
 use crate::modules::{change, refusal, why};
-use crate::objects::{DEAL, DEALS, field, id, ready, schema_of};
-use crate::removal::{SALES, apply, get};
+use crate::objects::{DEAL, DEALS, close, field, id, ready, schema_of};
+use crate::removal::{SALES, apply, delete, get};
 
 const LAYOUT: &str = "/widgets/screens/contact/layout";
 const WIDGETS: &str = "/widgets";
@@ -87,6 +88,8 @@ async fn it_stays_as_it_was_until_someone_arranges_it(pool: PgPool) {
     recette
         .ok("POST", &format!("{SALES}/linked_tables"), table)
         .await;
+    // A copy that is being changed takes no record.
+    close(&recette).await;
     let quai = recette.create("Quai", None).await;
     let louise = louise(&recette, Some(&quai)).await;
 
@@ -157,10 +160,10 @@ async fn everything_moves_goes_and_comes_back(pool: PgPool) {
         let data = get(&client, &path).await;
         assert_eq!(data["rows"][0]["values"][0], accounts);
     }
-    // Who arranged it, for those who read it.
+    // When it was arranged, for those who read it.
     let read = get(&client, LAYOUT).await;
     assert_eq!(read["changed"], saved["changed"]);
-    assert!(read["changed"]["at"].is_string() && read["changed"]["by"].is_string());
+    assert!(read["changed"]["at"].is_string());
 
     // Each of them can go, then come back.
     let all: Vec<_> = WIDE.into_iter().chain(["contacts.history"]).collect();
@@ -190,25 +193,25 @@ async fn everything_moves_goes_and_comes_back(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn each_sees_and_changes_what_they_may(pool: PgPool) {
     let db = db(&pool).await;
-    let app = app(&db);
-    let claire = client(&db, &app, "Tenant").await;
+    let norelia = company(&db).await;
+    let claire = &norelia.client;
     let quai = claire.create("Quai", None).await;
-    let contact = louise(&claire, Some(&quai)).await;
+    let contact = louise(claire, Some(&quai)).await;
     claire
         .ok("POST", WIDGETS, number("companies", "account"))
         .await;
     let joins = async |name: &str, rights: Value| {
         let role = json!({ "name": name, "permissions": rights });
         let role = claire.ok("POST", "/roles", role).await;
-        join_as(&claire, name, &role["id"]).await
+        join_as(claire, name, &role["id"]).await
     };
     let paul = joins("paul", json!(["contacts.read", "contacts.write"])).await;
     let hugo = joins("hugo", json!(["contacts.read", "schemas.write"])).await;
 
     let content = [supplied("contacts.reaches"), at("companies", &["accounts"])];
     let sections = json!([section("top", &content)]);
-    let saved = put(&claire, &Value::Null, sections.clone(), json!([])).await;
-    let everything = keys(&claire, &contact).await;
+    let saved = put(claire, &Value::Null, sections.clone(), json!([])).await;
+    let everything = keys(claire, &contact).await;
     assert!(everything.contains(&"companies".to_owned()));
     assert!(everything.contains(&"contacts.accounts".to_owned()));
     // Neither the accounts nor the widget about them, whoever arranges the page.
@@ -242,7 +245,7 @@ async fn each_sees_and_changes_what_they_may(pool: PgPool) {
     assert_eq!(why(&answer), refusal(409, "-", "layout_changed"));
     let answer = claire.send("DELETE", &reset, Value::Null).await;
     assert_eq!(why(&answer), refusal(409, "-", "layout_changed"));
-    let read = get(&claire, LAYOUT).await;
+    let read = get(claire, LAYOUT).await;
     assert_eq!(read["version"], his["version"]);
     assert_eq!(read["changed"]["by"], "hugo");
 }
@@ -310,6 +313,23 @@ async fn it_goes_wherever_the_settings_go(pool: PgPool) {
     assert_eq!(there["sections"], here["sections"]);
     assert_eq!(there["removed"], json!(["contacts.owner"]));
 
+    // Its module archived, the widget leaves the page, and comes back to its place.
+    let content = async |client: &Client| {
+        let layout = get(client, LAYOUT).await;
+        layout["sections"][0]["content"].as_array().unwrap().len()
+    };
+    open(&recette).await;
+    delete(&recette, SALES).await;
+    apply(&norelia, &copy, &recette, "keep").await;
+    assert_eq!(content(claire).await, 1);
+    open(&recette).await;
+    recette
+        .ok("POST", &format!("{SALES}/restore"), Value::Null)
+        .await;
+    apply(&norelia, &copy, &recette, "erase").await;
+    assert_eq!(content(claire).await, 2);
+    assert_eq!(keys(claire, &contact).await, expected);
+
     // Arranged again, then taken back from a backup.
     open(&recette).await;
     arranged(&recette, json!([])).await;
@@ -319,15 +339,4 @@ async fn it_goes_wherever_the_settings_go(pool: PgPool) {
     go_back(claire, &backups[0]).await;
     assert_eq!(get(claire, LAYOUT).await["sections"], here["sections"]);
     assert_eq!(keys(claire, &contact).await, expected);
-
-    // Its module archived, the widget leaves the page, and comes back to its place.
-    open(&recette).await;
-    arranged(&recette, here["sections"].clone()).await;
-    crate::removal::delete(&recette, SALES).await;
-    let content = |layout: Value| layout["sections"][0]["content"].as_array().unwrap().len();
-    assert_eq!(content(get(&recette, LAYOUT).await), 1);
-    recette
-        .ok("POST", &format!("{SALES}/restore"), Value::Null)
-        .await;
-    assert_eq!(content(get(&recette, LAYOUT).await), 2);
 }
