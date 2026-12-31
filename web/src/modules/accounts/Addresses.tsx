@@ -5,7 +5,7 @@ import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import { useCountries, useCountryName } from "../../core/countries.ts";
 import { countryOptions } from "../../core/countryList.ts";
 import { useTenant } from "../../core/tenant.ts";
-import { Button, Dialog, ErrorNote, Select, TextInput } from "../../ui/controls.tsx";
+import { Button, Checkbox, Dialog, ErrorNote, Select, TextInput } from "../../ui/controls.tsx";
 import { typeOptions, useTypeNames, useTypes, useWithdrawnTypes } from "../schemas/typeLists.ts";
 import { ToChange } from "../schemas/Withdrawn.tsx";
 import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
@@ -50,6 +50,12 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
           <>
             {typeName(address.kind)}
             {withdrawn(address.kind) && <ToChange />}
+            {address.is_primary && (
+              <>
+                {" "}
+                <span className="chip primary">{t.accounts.isPrimary}</span>
+              </>
+            )}
           </>
         ),
         name: address.line1,
@@ -71,6 +77,7 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
             <AddressForm
               accountId={account.id}
               address={address}
+              primary={account.addresses.find((one) => one.is_primary && one.id !== address?.id)}
               presets={address ? [] : presets}
               schemas={schemas}
               onClose={close}
@@ -85,15 +92,21 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
   );
 }
 
+/** A form holds texts, as the presets give them. */
+const TICKED = "true";
+
 function AddressForm({
   accountId,
   address,
+  primary,
   presets,
   schemas,
   onClose,
 }: {
   accountId: string;
   address: ExtendedAddress | undefined;
+  /** Another one, which is the main one so far. */
+  primary: ExtendedAddress | undefined;
   presets: AvailablePreset[];
   schemas: ExtendedSchema[];
   onClose: () => void;
@@ -110,6 +123,7 @@ function AddressForm({
       postal_code: address?.postal_code ?? "",
       city: address?.city ?? "",
       country: address?.country ?? tenant.country,
+      is_primary: address?.is_primary ? TICKED : "",
     },
     saved: address?.extended,
   });
@@ -152,6 +166,7 @@ function AddressForm({
             postal_code: draft.postal_code || null,
             city: draft.city,
             country: draft.country,
+            is_primary: draft.is_primary === TICKED,
             extended: valuesOf(start.properties, start.extended, schemas),
           });
         }}
@@ -175,6 +190,16 @@ function AddressForm({
         />
         {text("postal_code", t.accounts.postalCode, true)}
         {text("city", t.accounts.city)}
+        <Checkbox
+          label={columnNames(ADDRESSES, ["is_primary"]).is_primary}
+          checked={draft.is_primary === TICKED}
+          onChange={(ticked) => set({ is_primary: ticked ? TICKED : "" })}
+          help={
+            primary
+              ? t.accounts.replacesPrimary(`${primary.line1}, ${primary.city}`)
+              : t.accounts.primaryHelp
+          }
+        />
         <AddedInputs
           fields={start.properties}
           drafts={start.extended}

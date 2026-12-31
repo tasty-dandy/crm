@@ -40,6 +40,7 @@ mod objects;
 mod oidc;
 mod pages;
 mod presets;
+mod primary_address;
 mod reference;
 mod removal;
 mod schemas;

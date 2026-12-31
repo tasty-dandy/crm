@@ -1,3 +1,4 @@
+import type { Address } from "../../api/types/Address.ts";
 import type { FormatCountry } from "../../api/types/FormatCountry.ts";
 import type { FormatKind } from "../../api/types/FormatKind.ts";
 import type { Status } from "../../api/types/Status.ts";
@@ -59,6 +60,14 @@ export const ACCOUNTS: RecordKind<AccountField> = {
 
 /** Table of the addresses, and name of their fields in the schemas. */
 export const ADDRESSES = "accounts.addresses";
+
+/** The city of an account: of its main address, or of the one that is most like it. */
+export const cityOf = (addresses: Address[]) =>
+  (
+    addresses.find(({ is_primary }) => is_primary) ??
+    addresses.find(({ kind }) => kind === "billing") ??
+    addresses[0]
+  )?.city;
 
 /** What addresses are used for. */
 export const ADDRESS_TYPES: TypeListKind = {

@@ -25,7 +25,7 @@ import { Screen } from "../widgets/Screen.tsx";
 import { IndustryInput } from "./IndustryInput.tsx";
 import { useIndustryNames, useWithdrawnIndustry } from "./industries.ts";
 import { ParentLink } from "./ParentLink.tsx";
-import { ACCOUNTS } from "./kind.ts";
+import { ACCOUNTS, cityOf } from "./kind.ts";
 import { inputOf } from "./queries.ts";
 import { ownWidgets } from "./supplied.tsx";
 import { t } from "../../i18n/index.ts";
@@ -77,8 +77,6 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
     );
   }
 
-  const city = (account.addresses.find(({ kind }) => kind === "billing") ?? account.addresses[0])
-    ?.city;
   const website = account.website && /^https?:\/\//i.test(account.website) && (
     <a href={account.website} target="_blank" rel="noreferrer">
       {account.website}
@@ -130,7 +128,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
               )
             }
           />
-          <Fact icon="pin" color="pink" label={t.accounts.city} value={city} />
+          <Fact icon="pin" color="pink" label={t.accounts.city} value={cityOf(account.addresses)} />
           {account.website && (
             <Fact icon="globe" color="teal" label={labels.website} value={website || account.website} />
           )}

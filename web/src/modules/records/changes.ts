@@ -128,7 +128,7 @@ function columnDifferences(
 }
 
 /** The rows of a table that an event is about, each as it was and as it became. */
-function rowsOf(event: Event, table: string): { id: string; before?: Values; after?: Values }[] {
+export function rowsOf(event: Event, table: string): { id: string; before?: Values; after?: Values }[] {
   const changes = event.changes.filter((change) => change.table_name === table);
   return [...new Set(changes.map(({ row_id }) => row_id))].map((id) => ({
     id,

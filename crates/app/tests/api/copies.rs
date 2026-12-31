@@ -215,7 +215,7 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         .await;
     let hours = json!({ "hours": "8 h", "days": ["lundi", "mardi"] });
     let address = json!({ "kind": "billing", "line1": "1 rue", "city": "Nantes",
-                          "country": "FR", "extended": hours });
+                          "country": "FR", "is_primary": true, "extended": hours });
     let addresses = format!("/accounts/{child}/addresses");
     claire.ok("POST", &addresses, address).await;
     let contact = json!({
@@ -286,6 +286,7 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
     );
     // Those of an address too.
     assert_eq!(account["addresses"][0]["extended"], hours);
+    assert_eq!(account["addresses"][0]["is_primary"], true);
     assert_eq!(account["assigned_user_id"], Value::Null);
     let contacts = recette.ok("GET", "/contacts", Value::Null).await;
     assert!(

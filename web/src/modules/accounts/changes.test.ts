@@ -6,7 +6,7 @@ import { authorOf, differences, originOf } from "../records/changes.ts";
 import { draftOf, inputOf, isTouched, merge } from "../records/form.ts";
 import { labelOf, type Words } from "../records/kind.ts";
 import { describe, ownWords } from "./changes.ts";
-import { type AccountField, ACCOUNTS, offFormat } from "./kind.ts";
+import { type AccountField, ACCOUNTS, cityOf, offFormat } from "./kind.ts";
 
 const account: AccountDetail = {
   id: "1",
@@ -145,6 +145,50 @@ test("the properties of an address are told with it", () => {
     "type billing, Brest",
     "Horaires : 8 h → 7 h",
   ]);
+});
+
+test("another main address tells which one it replaces", () => {
+  const row = (row_id: string, before: object | null, after: object | null) => ({
+    table_name: "accounts.addresses",
+    row_id,
+    before: before as never,
+    after: after as never,
+  });
+  const nantes = { kind: "billing", city: "Nantes" };
+  const brest = { kind: "shipping", city: "Brest" };
+  const main = { is_primary: true };
+  const not = { is_primary: false };
+  const told = (kind: string, ...changes: ReturnType<typeof row>[]) =>
+    describe(event(`account.address_${kind}`, changes), words, names).details;
+  const left = row("n", { ...nantes, ...main }, { ...nantes, ...not });
+  expect(told("updated", left, row("b", { ...brest, ...not }, { ...brest, ...main }))).toEqual([
+    "type shipping, Brest",
+    "Adresse principale : Non → Oui",
+    "type billing, Nantes n'est plus l'adresse principale",
+  ]);
+  expect(told("added", left, row("b", null, { ...brest, ...main }))).toEqual([
+    "type shipping, Brest",
+    "Adresse principale : Oui",
+    "type billing, Nantes n'est plus l'adresse principale",
+  ]);
+  expect(told("updated", left)).toEqual(["type billing, Nantes", "Adresse principale : Oui → Non"]);
+  expect(told("removed", row("n", { ...nantes, ...main }, null))).toEqual([
+    "type billing, Nantes",
+    "Adresse principale : Oui",
+  ]);
+  // From before there were main addresses.
+  expect(told("updated", row("n", nantes, { ...nantes, ...not }))).toEqual(["type billing, Nantes"]);
+});
+
+test("the city is the one of the main address, if there is one", () => {
+  const address = (city: string, kind: string, is_primary = false) => ({
+    id: city, kind, line1: "", line2: null, postal_code: null, city, country: "FR", is_primary,
+  });
+  const [lyon, nantes] = [address("Lyon", "other"), address("Nantes", "billing")];
+  expect(cityOf([])).toBeUndefined();
+  expect(cityOf([lyon])).toBe("Lyon");
+  expect(cityOf([lyon, nantes])).toBe("Nantes");
+  expect(cityOf([lyon, nantes, address("Brest", "shipping", true)])).toBe("Brest");
 });
 
 test("the properties of the time are still told", () => {

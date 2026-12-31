@@ -62,6 +62,12 @@ export default {
   country: "Pays",
   countryAtFirst: (tenant: string) => `Celui de ${tenant} au départ.`,
   withoutCountry: "Sans pays, rien n'est vérifié.",
+  /** Beside an address. */
+  isPrimary: "Principale",
+  primaryHelp: "Sa ville s'affiche en haut de la fiche.",
+  replacesPrimary: (which: string) => `Elle prendra la place de « ${which} ».`,
+  /** After an address, in the history. */
+  notPrimary: (which: string) => `${which} n'est plus l'adresse principale`,
   saveAddress: "Enregistrer l'adresse",
   removingAddress: "Retirer cette adresse ?",
   removeAddress: "Retirer l'adresse",
