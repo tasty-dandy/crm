@@ -1,5 +1,5 @@
 /** Making a page in a module, then composing it. */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
@@ -156,7 +156,8 @@ function NewPageGrid({ module }: { module: OwnModule }) {
   const lock = useModuleLock(t.pages.elsewhere);
   const [labels, setLabels] = useState<Labels>({});
   const [touched, setTouched] = useState(false);
-  const leaving = useUnsavedChanges(touched);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(touched, toSave);
   const goTo = useArrivals(leaving.leave);
   // One that is taken is refused: the key shown is always the one it gets.
   const key = keyOf(labels, [], objectKeyFor);
@@ -190,6 +191,7 @@ function NewPageGrid({ module }: { module: OwnModule }) {
   return (
     <>
       <Grid
+        form={toSave}
         subject={lock ? "new page locked" : "new page"}
         kind={t.pages.inModule(named(module.labels))}
         title={t.pages.add}

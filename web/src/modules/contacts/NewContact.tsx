@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ExtendedContact } from "../../api/types/ExtendedContact.ts";
@@ -151,11 +151,13 @@ function Form({
     usual: { job_title: "" },
     label: `${t.presets.one} · ${tableName(LINKS)}`,
   });
+  const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(
     start.typed ||
       link.typed ||
       CHANNELS.some(({ name }) => reaches[name].some((row) => isTyped(rowKinds[name], row))) ||
       account?.id !== from?.id,
+    form,
   );
   const create = useRecordChange(
     CONTACTS,
@@ -164,7 +166,7 @@ function Form({
     (contact) => unsaved.leave(from ? back : path(`contacts/${contact.id}`), { replace: true }),
     unsaved.release,
   );
-  const form = useFocusOnRefusal(create.error);
+  useFocusOnRefusal(create.error, form);
   const locked = useRecordLock(CONTACTS);
   return (
     <form

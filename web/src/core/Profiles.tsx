@@ -218,11 +218,13 @@ function Form({
   const [deleting, setDeleting] = useState(false);
   // Made by a first try, whose presets were refused.
   const made = useRef(profile?.id);
+  const toSave = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(
     draft.name !== before.name ||
       draft.role_id !== before.role_id ||
       draft.team_id !== before.team_id ||
       !sameGiven(given, givenBefore),
+    toSave,
   );
   const locked = useSettingsLock();
   const back = () => unsaved.leave(path("reglages/profils"), { replace: true });
@@ -253,6 +255,7 @@ function Form({
       <h2>{profile ? t.common.editing(profileName(profile)) : texts.create}</h2>
       <SettingsLockNote />
       <form
+        ref={toSave}
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();

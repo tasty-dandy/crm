@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ExtendedOwnRecord } from "../../api/types/ExtendedOwnRecord.ts";
 import type { OwnRecordInput } from "../../api/types/OwnRecordInput.ts";
@@ -68,14 +68,15 @@ function Form({
   const { draft, set, asked } = start;
   const [owner, setOwner] = useState(user.id);
   const owners = useOwnerOptions(kind, user.id);
-  const unsaved = useUnsavedChanges(start.typed);
+  const form = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(start.typed, form);
   const create = useRecordChange(
     kind,
     (input: OwnRecordInput) => api<ExtendedOwnRecord>("POST", apiOf(kind), input),
     (record) => unsaved.leave(path(`${kind.path}/${record.id}`), { replace: true }),
     unsaved.release,
   );
-  const form = useFocusOnRefusal(create.error);
+  useFocusOnRefusal(create.error, form);
   const locked = useRecordLock(kind);
   return (
     <form

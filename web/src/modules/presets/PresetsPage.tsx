@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Navigate, useLocation, useParams } from "react-router";
 import type { Field } from "../../api/types/Field.ts";
 import type { Labels } from "../../api/types/Labels.ts";
@@ -254,7 +254,8 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
   const [deleting, setDeleting] = useState(false);
   const object = objects.find(({ target }) => target === draft.target)!;
   const properties = propertiesIn(draft.target, fillable);
-  const unsaved = useUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before));
+  const form = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before), form);
   const back = () => unsaved.leave(path(PRESETS), { replace: true });
   const has = (key: string) => draft.filled.includes(key);
   const save = usePresetChange(
@@ -297,7 +298,7 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
         preset ? back() : unsaved.leave(path(`${PRESETS}/${id}`), { replace: true }),
     },
   );
-  const form = useFocusOnRefusal(save.error);
+  useFocusOnRefusal(save.error, form);
   const { error } = save;
   const shownBelow =
     isAboutNames(error, tenant) || draft.filled.some((key) => problemOf(error, pathOf(key)));

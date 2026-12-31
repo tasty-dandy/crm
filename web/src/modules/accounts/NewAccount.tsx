@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ExtendedAccount } from "../../api/types/ExtendedAccount.ts";
@@ -82,13 +82,14 @@ function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: Availa
   const [owner, setOwner] = useState(user.id);
   const industries = useIndustries().data ?? [];
   const owners = useOwnerOptions(ACCOUNTS, user.id);
-  const unsaved = useUnsavedChanges(start.typed);
+  const form = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(start.typed, form);
   const create = useAccountChange(
     (input: AccountInput) => api<ExtendedAccount>("POST", "/accounts", input),
     (account) => unsaved.leave(path(`comptes/${account.id}`), { replace: true }),
     unsaved.release,
   );
-  const form = useFocusOnRefusal(create.error);
+  useFocusOnRefusal(create.error, form);
   const locked = useRecordLock(ACCOUNTS);
   const { labels } = ACCOUNTS;
   return (

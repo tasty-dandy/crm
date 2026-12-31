@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import type { NewOidcProvider } from "../api/types/NewOidcProvider.ts";
 import type { OidcProvider } from "../api/types/OidcProvider.ts";
@@ -53,7 +53,8 @@ function Creation() {
   const test = useTest();
   const [kind, setKind] = useState<Kind>("microsoft");
   const [typed, setTyped] = useState({ name: "", issuer: "", clientId: "", secret: "", domains: "" });
-  const unsaved = useUnsavedChanges(Object.values(typed).some(Boolean));
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(Object.values(typed).some(Boolean), toSave);
   const usual = kind === "other" ? "" : KIND_NAMES[kind];
   // Two of the same kind must be told apart.
   const named =
@@ -102,6 +103,7 @@ function Creation() {
     <section className="card stack edit">
       <h2>{texts.adding}</h2>
       <form
+        ref={toSave}
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
@@ -221,7 +223,8 @@ function Edition({ provider }: { provider: OidcProvider }) {
   });
   const [typed, setTyped] = useState(initial);
   const [removing, setRemoving] = useState(false);
-  const unsaved = useUnsavedChanges(JSON.stringify(typed) !== JSON.stringify(initial));
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(JSON.stringify(typed) !== JSON.stringify(initial), toSave);
   const back = () => unsaved.leave(path(PROVIDERS_PAGE), { replace: true });
   const { kind, typed: issuer } = readIssuer(provider.issuer);
   // What a test is about.
@@ -263,6 +266,7 @@ function Edition({ provider }: { provider: OidcProvider }) {
         </div>
       )}
       <form
+        ref={toSave}
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();

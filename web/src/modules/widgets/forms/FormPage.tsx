@@ -1,5 +1,5 @@
 /** Writing a form in « Modules »: its code, its places, and what it may do. */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import type { FormDetail } from "../../../api/types/FormDetail.ts";
 import type { FormInput } from "../../../api/types/FormInput.ts";
@@ -167,7 +167,8 @@ function Editing({
   const [version, setVersion] = useState(form?.version ?? "");
   const [question, setQuestion] = useState<Question | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
-  const unsaved = useUnsavedChanges(JSON.stringify(settings) !== JSON.stringify(first));
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(JSON.stringify(settings) !== JSON.stringify(first), toSave);
   const key = form?.key ?? keyOf(settings.labels, [], objectKeyFor);
   const name = named(settings.labels) || t.forms.create;
   usePageTitle(name);
@@ -410,6 +411,7 @@ function Editing({
         path={pathname}
         grid={() => (
           <Grid
+            form={toSave}
             subject={`${form?.id ?? "new"}${readOnly ? " locked" : ""}`}
             kind={t.forms.kind(named(module.labels))}
             title={form ? name : t.forms.create}

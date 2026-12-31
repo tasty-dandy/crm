@@ -89,7 +89,8 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
     },
   ].filter(({ cards }) => cards.length > 0);
   const none = blocks.length === 0;
-  const own = data.screen.module !== null;
+  /** Whose records it shows is only told of a widget. */
+  const own = data.screen.module !== null && !none;
   const WHICH = { key: "which", label: t.arrange.data };
   const properties = blocks.map(
     ({ key, label, cards }): Property => ({

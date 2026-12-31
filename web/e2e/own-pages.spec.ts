@@ -104,8 +104,10 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await expect(gridOf(page).getByText("Toutes : cette page ne part pas d'une fiche.")).toBeVisible();
   await gridOf(page).getByRole("radio", { name: /^Affaires en cours/ }).check();
   await button(page, "Ajouter à la page").click();
-  await bar(page, "Enregistrer").click();
-  await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
+  // Leaving can save it, and goes on.
+  await menu(page).getByRole("link", { name: "Contacts" }).click();
+  await page.getByRole("button", { name: "Enregistrer et quitter" }).click();
+  await expect(page).toHaveURL(/\/contacts$/, SLOW);
   const module = `${recette}/objets/nos-modules/sales`;
   await page.goto(module);
   await gridOf(page).getByRole("checkbox", { name: /^Module de base/ }).check(SLOW);

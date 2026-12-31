@@ -43,6 +43,7 @@ const common: Texts["common"] = {
 
   leaving: "Leave without saving?",
   leavingLoses: "Your changes will be lost.",
+  saveAndLeave: "Save and leave",
   keepTyping: "Keep editing",
   leave: "Leave without saving",
 

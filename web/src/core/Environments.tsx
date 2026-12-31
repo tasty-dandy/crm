@@ -364,7 +364,8 @@ function Form({ all: { repository, environments } }: { all: Environments }) {
     branch: (repository && environments[0]?.branch) ?? BRANCH,
   });
   const [typed, setTyped] = useState(initial);
-  const unsaved = useUnsavedChanges(JSON.stringify(typed) !== JSON.stringify(initial));
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(JSON.stringify(typed) !== JSON.stringify(initial), toSave);
   const save = useAction({
     mutationFn: (body: GitRepositoryInput) =>
       api<GitRepository>("PUT", "/environments/repository", body),
@@ -406,6 +407,7 @@ function Form({ all: { repository, environments } }: { all: Environments }) {
       <h2>{linked ? texts.editing : texts.link}</h2>
       <p className="muted">{texts.formHelp}</p>
       <form
+        ref={toSave}
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { Button, Dialog } from "../../ui/controls.tsx";
@@ -41,8 +41,9 @@ export function ChooseAnother<Key extends string>({
   // As it was when this opened, even if it is read again meanwhile.
   const [base] = useState(record);
   const [draft, setDraft] = useState(() => draftOf(kind, base, fields, schemas));
+  const form = useRef<HTMLFormElement>(null);
   const save = useSave(kind, base.id, onClose);
-  const form = useFocusOnRefusal(save.error);
+  useFocusOnRefusal(save.error, form);
   return (
     <Dialog title={label} onClose={onClose}>
       <form

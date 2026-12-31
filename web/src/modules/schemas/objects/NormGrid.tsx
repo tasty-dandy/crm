@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError } from "../../../api/error.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
@@ -116,7 +116,8 @@ export function NormGrid({ norm }: { norm: Norm }) {
   const [typed, setTyped] = useState<Draft | null>(null);
   const [done, setDone] = useState(arrival.notice ?? null);
   const [deleting, setDeleting] = useState(false);
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);
   const { labels, example, messages } = norm;
   const draft = typed ?? { labels, pattern: norm.pattern ?? "", example, messages };
@@ -167,6 +168,7 @@ export function NormGrid({ norm }: { norm: Norm }) {
   return (
     <>
       <Grid
+        form={toSave}
         subject={norm.key}
         // A copy is one of the same company.
         kind={t.norms.oneOf((production ?? tenant).name)}
@@ -246,7 +248,8 @@ export function NewNormGrid() {
     messages: {} as Labels,
   });
   const [touched, setTouched] = useState(false);
-  const leaving = useUnsavedChanges(touched || Boolean(typing?.changed));
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(touched || Boolean(typing?.changed), toSave);
   const goTo = useArrivals(leaving.leave);
   const tried = useTry(locked ? null : { pattern: draft.pattern });
   const key = keyOf(draft.labels, norms?.map((norm) => norm.key) ?? [], normKeyFor);
@@ -283,6 +286,7 @@ export function NewNormGrid() {
   return (
     <>
       <Grid
+        form={toSave}
         subject="new"
         kind={t.norms.oneOf((production ?? tenant).name)}
         title={t.norms.add}

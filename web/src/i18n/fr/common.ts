@@ -43,6 +43,7 @@ export default {
 
   leaving: "Quitter sans enregistrer ?",
   leavingLoses: "Vos changements seront perdus.",
+  saveAndLeave: "Enregistrer et quitter",
   keepTyping: "Continuer la saisie",
   leave: "Quitter sans enregistrer",
 

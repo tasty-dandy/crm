@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError } from "../../../api/error.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
@@ -258,7 +258,8 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
   const [typed, setTyped] = useState<Labels | null>(null);
   const [done, setDone] = useState(arrival.notice ?? null);
   const [deleting, setDeleting] = useState(false);
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);
   const labels = typed ?? list.labels;
   const url = `/schemas/lists/${list.key}`;
@@ -309,6 +310,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
   return (
     <>
       <Grid
+        form={toSave}
         subject={table.key}
         kind={t.objects.list}
         title={named(list.labels)}
@@ -479,7 +481,8 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
   const [done, setDone] = useState(arrival.notice ?? null);
   const [withdrawing, setWithdrawing] = useState(false);
   const draft = typed ?? saved;
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const url = `${list}/${value.id}`;
   const save = useValueChange(
     list,
@@ -536,6 +539,7 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
   return (
     <>
       <Grid
+        form={toSave}
         subject={value.id}
         kind={
           withdrawn
@@ -710,7 +714,8 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
   const [touched, setTouched] = useState(false);
   const taken = values.map((value) => value.key);
   const key = typedKey ?? keyOf(draft.labels, taken, valueKeyFor);
-  const leaving = useUnsavedChanges(touched);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(touched, toSave);
   const goTo = useArrivals(leaving.leave);
   const { object } = scope.main;
   const add = useValueChange(
@@ -769,6 +774,7 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
   return (
     <>
       <Grid
+        form={toSave}
         subject="new"
         kind={ownName(table.names)}
         title={t.objects.newValue}

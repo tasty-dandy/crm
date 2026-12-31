@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useMemo, useState } from "react";
+import { type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/error.ts";
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
@@ -244,7 +244,8 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
   const about = typeOf(known, object)!;
   const definition = groupOf(about, draft);
   const typed = Object.values(labels).some((name) => name.trim());
-  const unsaved = useUnsavedChanges(typed || draft !== EMPTY);
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(typed || draft !== EMPTY, toSave);
   const key = keyOf(
     labels,
     guards.map((guard) => guard.key),
@@ -302,6 +303,7 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
   return (
     <>
       <Screen
+        form={toSave}
         title={texts.create}
         kind={texts.kind((production ?? tenant).name)}
         subject="new"
@@ -375,7 +377,8 @@ function Edit({
   const definition = groupOf(about, draft);
   const changed = !same(definition, guard.definition);
   const touched = changed || !same(labels, guard.labels);
-  const unsaved = useUnsavedChanges(touched);
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(touched, toSave);
   const [asking, setAsking] = useState<"save" | "delete" | null>(null);
   const [saved, setSaved] = useState(false);
   const save = useGuardChange(
@@ -400,6 +403,7 @@ function Edit({
   return (
     <>
       <Screen
+        form={toSave}
         title={named(guard.labels)}
         kind={texts.kind((production ?? tenant).name)}
         subject={guard.id}

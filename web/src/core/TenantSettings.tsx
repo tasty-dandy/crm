@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { TenantSettings as Settings } from "../api/types/TenantSettings.ts";
 import { useAction } from "../api/useAction.ts";
@@ -30,12 +30,17 @@ export function TenantSettings() {
   const { tenant } = useTenant();
   const [nameChanged, setNameChanged] = useState(false);
   const [languagesChanged, setLanguagesChanged] = useState(false);
-  const { dialog, release } = useUnsavedChanges(nameChanged || languagesChanged);
+  const form = useRef<HTMLFormElement>(null);
+  const { dialog, release } = useUnsavedChanges(
+    nameChanged || languagesChanged,
+    // The other form may read the whole page again.
+    languagesChanged ? null : form,
+  );
   return (
     <>
       {dialog}
       {tenant.is_admin && <FailedReactions />}
-      <SettingsForm onChanged={setNameChanged} release={release} />
+      <SettingsForm form={form} onChanged={setNameChanged} release={release} />
       <LanguageSettings
         onChanged={setLanguagesChanged}
         reload={() => {
@@ -49,9 +54,11 @@ export function TenantSettings() {
 }
 
 function SettingsForm({
+  form,
   onChanged,
   release,
 }: {
+  form: RefObject<HTMLFormElement | null>;
   onChanged: (changed: boolean) => void;
   /** Leaves without a warning. */
   release: () => void;
@@ -108,6 +115,7 @@ function SettingsForm({
   };
   return (
     <form
+      ref={form}
       className="card stack form"
       onSubmit={(event) => {
         event.preventDefault();

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, type RefObject } from "react";
 import { ApiError } from "../../api/error.ts";
 import type { Field } from "../../api/types/Field.ts";
 import { ErrorNote } from "../../ui/controls.tsx";
@@ -49,10 +49,8 @@ export function Refusal({
 }
 
 /** Takes the person to the value refused. */
-export function useFocusOnRefusal(error: unknown) {
-  const form = useRef<HTMLFormElement>(null);
+export function useFocusOnRefusal(error: unknown, form: RefObject<HTMLFormElement | null>) {
   useEffect(() => {
     if (error) form.current?.querySelector<HTMLElement>("[aria-invalid]")?.focus();
-  }, [error]);
-  return form;
+  }, [error, form]);
 }

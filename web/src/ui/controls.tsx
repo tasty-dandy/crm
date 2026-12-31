@@ -1,15 +1,17 @@
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import {
   type ButtonHTMLAttributes,
   createContext,
   type InputHTMLAttributes,
   type ReactNode,
+  type RefObject,
   useContext,
   useEffect,
   useId,
   useRef,
   useState,
 } from "react";
-import { Link, type NavigateOptions, useBlocker, useNavigate } from "react-router";
+import { Link, type Location, type NavigateOptions, useBlocker, useNavigate } from "react-router";
 import { t } from "../i18n/index.ts";
 import { messageOf } from "../i18n/messages.ts";
 import { Icon } from "./Icon.tsx";
@@ -469,21 +471,32 @@ interface LeavingTexts {
   leave?: string;
 }
 
+/** What the page is saved with. `null` when it cannot be from there. */
+type ToSave = RefObject<HTMLFormElement | null> | (() => void) | null;
+
 /**
- * Asks before leaving a page whose changes would be lost. The page shows what
- * `dialog` holds, and calls `release` once they are saved. It then goes
- * elsewhere with `leave`: someone who chose where to go meanwhile gets there.
+ * Asks before leaving a page whose changes would be lost, or saves them first.
+ * The page shows what `dialog` holds, and calls `release` once they are saved.
+ * It then goes elsewhere with `leave`: someone who chose where to go meanwhile
+ * gets there. What stays open once saved needs neither, as nothing is changed
+ * any more, or `kept` if it takes longer to show it.
  */
-export function useUnsavedChanges(changed: boolean, texts: LeavingTexts = {}) {
+export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: LeavingTexts = {}) {
   const released = useRef(false);
   const leaving = useRef(false);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const running = useIsMutating();
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
     if (currentLocation.pathname === nextLocation.pathname) return false;
     if (changed && !released.current) return true;
     leaving.current = true;
     return false;
   });
+  /** Where to go once it is saved. Going elsewhere meanwhile asks again. */
+  const [next, setNext] = useState<Location | null>(null);
+  const asked = useRef<(() => void) | null>(null);
+  const saving = blocker.state === "blocked" && blocker.location === next;
   useEffect(() => {
     if (!changed) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -497,11 +510,37 @@ export function useUnsavedChanges(changed: boolean, texts: LeavingTexts = {}) {
     leaving.current = true;
     blocker.proceed();
   };
-  const dialog = blocker.state === "blocked" && (
+  useEffect(() => {
+    if (!saving) return;
+    if (!changed) {
+      leaving.current = true;
+      blocker.proceed();
+      return;
+    }
+    // Not before the dialog is closed: nothing else can be reached until then.
+    asked.current?.();
+    asked.current = null;
+    // Refused, or something is to be answered first: the page tells what.
+    if (queryClient.isMutating() === 0) blocker.reset();
+  }, [saving, changed, running, blocker, queryClient]);
+  const saveAndLeave = () => {
+    if (blocker.state !== "blocked") return;
+    asked.current = () => {
+      if (typeof toSave === "function") toSave();
+      else toSave?.current?.requestSubmit();
+    };
+    setNext(blocker.location);
+  };
+  const dialog = blocker.state === "blocked" && !saving && (
     <Dialog title={t.common.leaving} onClose={blocker.reset}>
       <p>{texts.loses ?? t.common.leavingLoses}</p>
       <div className="row">
-        <Button primary onClick={blocker.reset}>
+        {toSave && (
+          <Button primary writes onClick={saveAndLeave}>
+            {t.common.saveAndLeave}
+          </Button>
+        )}
+        <Button primary={!toSave} onClick={blocker.reset}>
           {texts.stay ?? t.common.keepTyping}
         </Button>
         <Button onClick={proceed}>{texts.leave ?? t.common.leave}</Button>
@@ -514,6 +553,9 @@ export function useUnsavedChanges(changed: boolean, texts: LeavingTexts = {}) {
       released.current = true;
       // Asked to leave before the answer came: nothing is lost any more.
       proceed();
+    },
+    kept: () => {
+      if (saving) proceed();
     },
     leave: (to: string, options?: NavigateOptions) => {
       if (!leaving.current) void navigate(to, options);

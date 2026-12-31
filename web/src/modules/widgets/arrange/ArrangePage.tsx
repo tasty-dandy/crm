@@ -313,7 +313,7 @@ export function Arranging({
   );
   const changed =
     isChanged(draft, first) || (own !== undefined && page !== null && isPageChanged(page, own.page));
-  const unsaved = useUnsavedChanges(changed, {
+  const unsaved = useUnsavedChanges(changed, send, {
     loses: texts.leavingLoses,
     stay: t.arrange.keepArranging,
     leave: t.arrange.leave,
@@ -410,7 +410,9 @@ export function Arranging({
     {
       onSaved: () => {
         forget(tenant.id, screen.key);
-        if (!stays) unsaved.release();
+        // The page is read again.
+        if (stays) unsaved.kept();
+        else unsaved.release();
       },
       onDone: () => (stays ? void again(t.objects.saved) : unsaved.leave(back)),
     },
