@@ -104,6 +104,12 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await page.locator(".arrange-add").click();
   await button(page, "Widget").click();
   await expect(gridOf(page).getByRole("radio")).toHaveCount(2);
+  // The others are told apart, with what keeps them away.
+  const refused = gridOf(page).getByRole("list", { name: "Ne vont pas sur cette page" });
+  await expect(refused.getByRole("listitem")).toHaveCount(2);
+  await expect(refused.getByRole("listitem").filter({ hasText: "Nombre de comptes" })).toContainText(
+    "cochez ce module dans « A besoin de », dans « Ventes »",
+  );
   await expect(gridOf(page).getByText("Toutes : cette page ne part pas d'une fiche.")).toBeVisible();
   await gridOf(page).getByRole("radio", { name: /^Affaires en cours/ }).check();
   await button(page, "Ajouter à la page").click();
@@ -122,6 +128,9 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await button(page, "Widget").click();
   await expect(gridOf(page).getByRole("radio")).toHaveCount(3);
   await expect(gridOf(page).getByRole("radio", { name: /Étapes/ })).toHaveCount(0);
+  await expect(refused.getByRole("listitem")).toHaveCount(1);
+  await expect(refused).toContainText("Étapes du compte");
+  await expect(refused).toContainText("Il montre une seule fiche, et cette page les montre toutes.");
 
   // One that is not there yet is built on the way: nothing is lost.
   await button(page, "Nouveau widget").click();

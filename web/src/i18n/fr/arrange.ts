@@ -103,6 +103,18 @@ export default {
 
   addTo: (section: string) => `Dans « ${section} »`,
   noneSet: "Aucun widget ne va ici pour l'instant.",
+  refused: "Ne vont pas sur cette fiche",
+  /** Under each of them: what keeps it away, and what to do. */
+  refusals: {
+    hidden: "Vous n'avez pas accès à ses fiches.",
+    object: (module: string, home: string) =>
+      `Il montre des fiches du module « ${module} ». Pour l'ajouter, cochez ce module dans « A besoin de », dans « ${home} ».`,
+    form: (module: string, home: string) =>
+      `Sa forme vient du module « ${module} ». Pour l'ajouter, cochez ce module dans « A besoin de », dans « ${home} ».`,
+    apart: (object: string) => `Aucun chemin assez court ne mène de cette fiche à : ${object}.`,
+    single:
+      "Il montre une seule fiche, et d'ici on en atteint plusieurs. Changez sa forme, en « Liste » par exemple.",
+  },
   next: "Continuer",
   addHere: "Ajouter à la fiche",
   chooseWidget: "Choisissez un widget.",

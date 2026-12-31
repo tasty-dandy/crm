@@ -102,6 +102,18 @@ const arrange: Texts["arrange"] = {
 
   addTo: (section) => `In „${section}“`,
   noneSet: "Noch kein Widget passt hierher.",
+  refused: "Passen nicht auf diese Seite",
+  /** Under each of them: what keeps it away, and what to do. */
+  refusals: {
+    hidden: "Sie haben keinen Zugriff auf seine Einträge.",
+    object: (module, home) =>
+      `Es zeigt Einträge des Moduls „${module}“. Um es hinzuzufügen, kreuzen Sie dieses Modul unter „Benötigt“ in „${home}“ an.`,
+    form: (module, home) =>
+      `Seine Form kommt aus dem Modul „${module}“. Um es hinzuzufügen, kreuzen Sie dieses Modul unter „Benötigt“ in „${home}“ an.`,
+    apart: (object) => `Kein ausreichend kurzer Weg führt von diesem Eintrag zu: ${object}.`,
+    single:
+      "Es zeigt einen einzigen Eintrag, und von hier aus sind mehrere erreichbar. Ändern Sie seine Form, zum Beispiel in „Liste“.",
+  },
   next: "Weiter",
   addHere: "Zur Seite hinzufügen",
   chooseWidget: "Wählen Sie ein Widget.",

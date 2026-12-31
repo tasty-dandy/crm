@@ -85,6 +85,12 @@ const pages: Texts["pages"] = {
     removingHelp: arrange.removingHelp,
     noneSet:
       "Noch kein Widget passt hierher. Angeboten werden nur die dieses Moduls und der unter „Benötigt“ angekreuzten Module.",
+    refused: "Passen nicht auf diese Seite",
+    refusals: {
+      ...arrange.refusals,
+      single:
+        "Es zeigt einen einzigen Eintrag, und diese Seite zeigt alle. Ändern Sie seine Form, zum Beispiel in „Liste“, oder platzieren Sie es auf der Seite des Eintrags.",
+    },
     addHere: arrange.addHere,
   },
 };
