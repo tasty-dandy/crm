@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use crm_kernel::records::RecordType;
 use crm_kernel::{Error, Result, TenantTx, history};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -12,6 +13,24 @@ use uuid::Uuid;
 
 use crate::structure::{Holder, Storage, type_of};
 use crate::{Definition, Field, Reason, Table, links, store};
+
+async fn hold(tx: &mut TenantTx, table: &'static str) -> Result<()> {
+    sqlx::query(AssertSqlSafe(format!(
+        "LOCK TABLE {table} IN ACCESS SHARE MODE"
+    )))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// The same as [`Table::definition`], for whoever only knows the type of the records.
+pub async fn definition_of(tx: &mut TenantTx, record: &RecordType) -> Result<Option<Definition>> {
+    let Some(properties) = &record.object.properties else {
+        return Ok(None);
+    };
+    hold(tx, record.object.table).await?;
+    store::for_target(tx, properties.target).await
+}
 
 // The name of a `Table` only comes from literals in the code. Keys and columns
 // of the fields are made of [a-z0-9_]: see `FieldInput::validated`.
@@ -25,13 +44,7 @@ impl Table {
 
     /// None of its columns goes away until the end of the transaction.
     pub(crate) async fn hold(&self, tx: &mut TenantTx) -> Result<()> {
-        sqlx::query(AssertSqlSafe(format!(
-            "LOCK TABLE {} IN ACCESS SHARE MODE",
-            self.name
-        )))
-        .execute(tx.conn())
-        .await?;
-        Ok(())
+        hold(tx, self.name).await
     }
 
     /// Values of the active properties of a record, by property key.

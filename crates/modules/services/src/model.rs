@@ -72,13 +72,42 @@ pub enum Body {
     Form,
 }
 
-/// Something that whoever uses the service gives: a text.
+/// What an outside service can be given: it goes in a request as it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "ServiceInputType")]
+pub enum InputType {
+    #[default]
+    Text,
+    Number,
+    Boolean,
+    /// `YYYY-MM-DD`
+    Date,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// Something that whoever uses the service gives. What it does not say is left out, so
+/// that those saved before there was more than a text stay the same, to the letter.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "ServiceInputPart")]
 pub struct Input {
     pub key: String,
     pub labels: Labels,
+    /// A text by default.
+    #[serde(rename = "type", default, skip_serializing_if = "is_default")]
+    #[ts(optional, as = "Option<InputType>")]
+    pub input_type: InputType,
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[ts(optional, as = "Option<bool>")]
+    pub required: bool,
+    /// Key of the norm that a text respects.
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[ts(optional)]
+    pub norm: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -261,7 +290,14 @@ impl Definition {
     /// Whether it can fill what someone creates: they type one text, and nothing
     /// changes elsewhere while they do.
     pub fn suits_a_table(&self) -> bool {
-        self.effect == Effect::Reads && self.inputs.len() == 1
+        self.effect == Effect::Reads
+            && matches!(&self.inputs[..], [one] if one.input_type == InputType::Text)
+    }
+
+    /// Keys of the norms that its texts respect.
+    pub fn norms(&self) -> Vec<String> {
+        let norms = self.inputs.iter().filter_map(|input| input.norm.clone());
+        norms.collect()
     }
 
     pub fn url(&self) -> Result<Url> {
@@ -330,6 +366,10 @@ impl Definition {
             let field = format!("definition.inputs[{i}]");
             let labels = labels.validated("labels", language);
             input.labels = labels.map_err(|error| error.within(&field))?;
+            if input.norm.is_some() && input.input_type != InputType::Text {
+                let error = Error::invalid(crm_schemas::Reason::RuleMismatch);
+                return Err(error.on(format!("{field}.norm")));
+            }
         }
         for (i, output) in self.outputs.iter_mut().enumerate() {
             let field = format!("definition.outputs[{i}]");
@@ -427,11 +467,17 @@ impl Definition {
     }
 
     /// SHA-256 of all that tells where a request goes and what it has: what is kept
-    /// of the answer stays in the CRM.
+    /// of the answer stays in the CRM, and what is asked of a value sends nothing more.
     fn fingerprint(&self) -> Result<String> {
+        let asked = |input: &Input| Input {
+            required: false,
+            norm: None,
+            ..input.clone()
+        };
+        let inputs: Vec<_> = self.inputs.iter().map(asked).collect();
         let said = serde_json::to_vec(&(
             self.effect,
-            &self.inputs,
+            &inputs,
             self.method,
             &self.address,
             self.body,
@@ -618,9 +664,41 @@ pub struct ServiceDraft {
     /// Typed, and not saved yet.
     #[ts(optional)]
     pub access_key: Option<String>,
-    pub inputs: BTreeMap<String, String>,
+    #[ts(type = "Record<string, unknown>")]
+    pub inputs: Map<String, serde_json::Value>,
 }
 
 pub fn check_service_key(key: &str) -> Result<()> {
     check_key("key".to_owned(), key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A production only calls what was accepted: those of before the types have to stay
+    /// what they were.
+    #[test]
+    fn a_service_of_before_is_the_same() {
+        let kept = concat!(
+            r#"{"effect":"reads","several":true,"#,
+            r#""inputs":[{"key":"text","labels":{"fr":"Texte"}}],"#,
+            r#""method":"GET","address":"https://api.example.com/search","body":"json","#,
+            r#""sent":[{"place":"query","name":"q","value":{"input":"text"}}],"access":null,"#,
+            r#""rows":[],"outputs":[{"key":"city","labels":{"fr":"Ville"},"path":["city"],"example":""}]}"#
+        );
+        let mut definition: Definition = serde_json::from_str(kept).unwrap();
+        assert_eq!(serde_json::to_string(&definition).unwrap(), kept);
+        let accepted = hex::encode(Sha256::digest(concat!(
+            r#"["reads",[{"key":"text","labels":{"fr":"Texte"}}],"GET","#,
+            r#""https://api.example.com/search","json","#,
+            r#"[{"place":"query","name":"q","value":{"input":"text"}}],null]"#
+        )));
+        assert_eq!(definition.fingerprint().unwrap(), accepted);
+        definition.inputs[0].required = true;
+        definition.inputs[0].norm = Some("schemas.siret".to_owned());
+        assert_eq!(definition.fingerprint().unwrap(), accepted);
+        definition.inputs[0].input_type = InputType::Number;
+        assert_ne!(definition.fingerprint().unwrap(), accepted);
+    }
 }

@@ -8,6 +8,7 @@ use axum::routing::{get, post, put};
 use crm_kernel::culture::{self, Labels, Language};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::text::required;
+use crm_kernel::uses::{self, Setting};
 use crm_kernel::{
     Context, Db, Error, Kept, Permission, Reason as Common, Result, SettingsState, TenantTx, events,
 };
@@ -43,6 +44,9 @@ pub async fn find(tx: &mut TenantTx, keys: &[String]) -> Result<Vec<Norm>> {
             .await?,
     )
 }
+
+/// Kind of a norm among the settings that others use.
+pub const NORM: &str = "norm";
 
 /// Checks that a property can have this norm.
 pub async fn check(tx: &mut TenantTx, key: Option<&str>) -> Result<()> {
@@ -217,7 +221,7 @@ async fn update(
 }
 
 /// Deletes a norm of the tenant, unless a property has it, archived or in a
-/// group.
+/// group, or something of another module.
 async fn remove(State(db): State<Db>, ctx: Context, Path(key): Path<String>) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     // Nobody gives it to a property meanwhile.
@@ -231,6 +235,12 @@ async fn remove(State(db): State<Db>, ctx: Context, Path(key): Path<String>) -> 
     if used {
         return Err(Error::conflict(Reason::NormUsed));
     }
+    let setting = Setting {
+        kind: NORM,
+        within: "",
+        key: &key,
+    };
+    uses::check_none(&mut tx, setting).await?;
     sqlx::query("DELETE FROM schemas.norms WHERE id = $1")
         .bind(norm.id)
         .execute(tx.conn())
