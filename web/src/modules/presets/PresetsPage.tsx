@@ -11,6 +11,7 @@ import type { PresetUpdate } from "../../api/types/PresetUpdate.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import { isAboutNames, NameInputs } from "../../core/NameInputs.tsx";
 import { SettingsLockNote, useSettingsLock } from "../../core/SettingsLock.tsx";
+import { useOrigin } from "../../core/origin.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { culture, languageOf, t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -36,6 +37,7 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { readNumber, typedNumber } from "../schemas/numbers.ts";
 import { Deletion } from "../schemas/objects/Grid.tsx";
 import { Layout } from "../schemas/objects/Layout.tsx";
+import { objectsOf } from "../schemas/objects/model.ts";
 import { lastModule } from "../schemas/objects/lastModule.ts";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { useData } from "../schemas/objects/ObjectsPage.tsx";
@@ -59,6 +61,8 @@ const PRESETS = "objets/presets";
 interface Loaded {
   presets: PresetDetail[];
   fillable: Fillable;
+  /** Name in the schemas of the objects of the module beside them. */
+  usual: string[];
 }
 
 const nameOf = (object: PresetObject) => capital(ownName(object.one));
@@ -86,11 +90,14 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
   }
   // They are of no module: the one where someone was stays beside them.
   const module = lastModule(tenant.id, data);
+  const usual = objectsOf(data.structure).flatMap(({ block, target }) =>
+    block === module && target ? [target] : [],
+  );
   const side = <ModuleSide structure={data.structure} modules={data.modules} module={module} />;
   return (
     <Layout side={side} path={pathname}>
       <div className="guards-center stack">
-        {children({ presets: presets.data, fillable: fillable.data })}
+        {children({ presets: presets.data, fillable: fillable.data, usual })}
       </div>
     </Layout>
   );
@@ -177,7 +184,7 @@ export function NewPreset() {
   const locked = usePresetLock();
   usePageTitle(t.presets.create);
   if (locked) return <Navigate to={path(PRESETS)} replace />;
-  return <Frame>{({ fillable }) => <Form fillable={fillable} />}</Frame>;
+  return <Frame>{({ fillable, usual }) => <Form fillable={fillable} usual={usual} />}</Frame>;
 }
 
 export function EditPreset() {
@@ -221,13 +228,23 @@ function valueFor({ kind }: PresetField, text: string): JsonValue {
 }
 
 /** A name and an object to make it, then the fields to fill on its own page. */
-function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail }) {
+function Form({
+  fillable,
+  usual = [],
+  preset,
+}: {
+  fillable: Fillable;
+  usual?: string[];
+  preset?: PresetDetail;
+}) {
   const texts = t.presets;
   const { tenant, api, path } = useTenant();
   const locked = usePresetLock();
   const { objects, schemas } = fillable;
+  const origin = useOrigin();
   const [draft, setDraft] = useState<Draft>(() => {
-    const target = preset?.target ?? objects[0]!.target;
+    const target =
+      preset?.target ?? (objects.find((one) => usual.includes(one.target)) ?? objects[0]!).target;
     const { fields = {}, extended = {} } = preset ?? {};
     const [own, added] = [partsOf(fields), partsOf(extended)];
     const columns = objects.find((one) => one.target === target)!.fields;
@@ -351,7 +368,7 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
               <Button type="submit" primary writes locked={locked} busy={save.isPending}>
                 {preset ? t.common.save : texts.submit}
               </Button>
-              <LinkButton to={path(PRESETS)}>{t.common.cancel}</LinkButton>
+              <LinkButton to={path((!preset && origin) || PRESETS)}>{t.common.cancel}</LinkButton>
             </div>
             {preset && (
               <Button writes locked={locked} onClick={() => setDeleting(true)}>

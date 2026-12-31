@@ -43,7 +43,7 @@ test("going from one screen to the other never loses the place", async ({ browse
     claire<T>(copy.id, method, path, body);
   await inCopy("POST", "/environments/batch");
   const sales = { labels: { fr: "Ventes" }, descriptions: {} };
-  await inCopy("POST", "/schemas/modules", { key: "sales", needs: [], ...sales });
+  await inCopy("POST", "/schemas/modules", { key: "sales", needs: ["base"], ...sales });
   await inCopy("POST", "/schemas/modules/sales/objects", {
     key: "deal",
     labels: { fr: "Opportunité" },
@@ -124,6 +124,77 @@ test("going from one screen to the other never loses the place", async ({ browse
   // Its steps are over: nothing leads back to them.
   await page.goBack();
   await expect(page).not.toHaveURL(/widgets\/nouveau/);
+
+  // « Annuler » leads back to where a guard was asked for: the module, or the list of them all.
+  const company = page.getByRole("navigation", { name: "Guards", exact: true });
+  await page.goto(module);
+  await company.getByRole("link", { name: "Nouveau guard" }).click(SLOW);
+  // About the object of the module.
+  const about = (label: string) =>
+    gridOf(page).getByLabel(label, { exact: true }).locator("option:checked");
+  await expect(about("Porte sur")).toHaveText("Opportunité", SLOW);
+  await gridOf(page).getByRole("link", { name: "Annuler" }).click();
+  await expect(page).toHaveURL(module);
+  await page.goto(`${recette}/objets/guards`);
+  await page.locator(".guards-center").getByRole("link", { name: "Nouveau guard" }).first().click(SLOW);
+  await gridOf(page).getByRole("link", { name: "Annuler" }).click(SLOW);
+  await expect(page).toHaveURL(`${recette}/objets/guards`);
+  // The same for a norm, that is made beside an object.
+  await page.goto(module);
+  await page.getByRole("link", { name: "Nouvelle norme" }).click(SLOW);
+  await button(page, "Annuler").click(SLOW);
+  await expect(page).toHaveURL(module);
+  // A workflow is about the object of the module too.
+  await page.goto(module);
+  await page.getByRole("link", { name: "Nouveau workflow" }).click(SLOW);
+  await expect(about("Porte sur")).toHaveText("Opportunité", SLOW);
+
+  // From a page as it is seen, and back, even after a reload.
+  await inCopy("POST", "/widgets/pages/sales", {
+    key: "day",
+    labels: { fr: "Ma journée" },
+    kind: "widgets",
+    in_menu: true,
+  });
+  const seen = `${recette}/pages/sales/day`;
+  await page.goto(seen);
+  await page.getByRole("link", { name: "Composer la page" }).click(SLOW);
+  await expect(page).toHaveURL(/nos-modules\/sales\/pages\/day/);
+  await page.reload();
+  await page.locator(".arrange-bar").getByRole("link", { name: "Annuler" }).click(SLOW);
+  await expect(page).toHaveURL(seen);
+
+  // Each change leads to what changed.
+  const { id: deals } = await inCopy<{ id: string }>("PUT", "/schemas/tables/m_sales.deal");
+  const field = (key: string, name: string, more: object) =>
+    inCopy("POST", `/schemas/${deals}/fields`, { key, labels: { fr: name }, multiple: false, ...more });
+  await field("amount", "Montant", { type: "number" });
+  await field("origin", "Origine", {
+    type: "list",
+    new_list: { labels: { fr: "Origines" }, tree: false },
+  });
+  await inCopy("POST", "/roles", { name: "Vendeur", permissions: [] });
+  await inCopy("POST", "/guards", {
+    labels: { fr: "Nommée" },
+    object: "m_sales:deal",
+    definition: { matching: "all", conditions: [{ type: "field", field: "name", is: "filled" }] },
+  });
+  await page.goto(module);
+  await band(page).getByRole("link", { name: "Voir les changements" }).click(SLOW);
+  const changes = page.url();
+  for (const [change, where] of [
+    ["Propriété : Montant", /tables\/m_sales\.deal\/champs\//],
+    ["Liste de valeurs : Origines", /tables\/origins|tables\/origines/],
+    ["Rôle : Vendeur", /reglages\/roles\/[0-9a-f-]{36}$/],
+    ["Guard : Nommée", /objets\/guards\/[0-9a-f-]{36}$/],
+    ["Page : Ma journée", /pages\/day$/],
+    ["Widget : Total", /objets\/widgets\/[0-9a-f-]{36}$/],
+  ] as const) {
+    await page.goto(changes);
+    await page.getByRole("link", { name: change, exact: true }).click(SLOW);
+    await expect(page).toHaveURL(where);
+    await expect(page.getByText(change.split(" : ")[1]!).first()).toBeVisible(SLOW);
+  }
 
   // The version is saved without leaving the page either.
   await page.goto(module);

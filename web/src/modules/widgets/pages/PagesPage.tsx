@@ -8,6 +8,8 @@ import type { OwnPage } from "../../../api/types/OwnPage.ts";
 import type { OwnPageInput } from "../../../api/types/OwnPageInput.ts";
 import type { OwnPageKind } from "../../../api/types/OwnPageKind.ts";
 import type { OwnPageUpdate } from "../../../api/types/OwnPageUpdate.ts";
+import { openedFrom } from "../../../core/addresses.ts";
+import { useOrigin } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { t } from "../../../i18n/index.ts";
@@ -223,6 +225,7 @@ function Making({ kind }: { kind: OwnPageKind }) {
   usePageTitle(name);
   const { module: key } = useParams();
   const { pathname } = useLocation();
+  const origin = useOrigin();
   const structure = useStructure();
   const modules = useOwnModules();
   if (!structure.data || !modules.data) {
@@ -245,7 +248,7 @@ function Making({ kind }: { kind: OwnPageKind }) {
         <p className="muted">{isTitle ? t.pages.titleHelp : t.pages.intro}</p>
         {!isTitle && (
           <p>
-            <Link className="link" to={path(pathToNewTitle(module.key))}>
+            <Link className="link" to={path(openedFrom(pathToNewTitle(module.key), origin))}>
               {t.pages.addTitle}
             </Link>
           </p>
@@ -265,6 +268,7 @@ function NewPageGrid({ module, kind }: { module: OwnModule; kind: OwnPageKind })
   const title = isTitle ? t.pages.addTitle : t.pages.add;
   const { tenant, path } = useTenant();
   const navigate = useNavigate();
+  const origin = useOrigin();
   const lock = useModuleLock(t.pages.elsewhere);
   const [labels, setLabels] = useState<Labels>({});
   const [inMenu, setInMenu] = useState(false);
@@ -359,7 +363,7 @@ function NewPageGrid({ module, kind }: { module: OwnModule; kind: OwnPageKind })
                 </Button>
               </>
             )}
-            <Button onClick={() => void navigate(path(pathToModule(module.key)))}>
+            <Button onClick={() => void navigate(path(origin ?? pathToModule(module.key)))}>
               {t.common.cancel}
             </Button>
           </>

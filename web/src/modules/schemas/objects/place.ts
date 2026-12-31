@@ -25,6 +25,13 @@ export function pathTo(object: string, place?: Place): string {
   return ["objets", object, ...parts].map(encodeURIComponent).join("/");
 }
 
+/** Where a list of the CRM is shown, and one of its values that changed. */
+export const addressesOfList = (object: string, table: string) => ({
+  path: () => pathTo(object, { kind: "table", table }),
+  at: ({ id }: { [column: string]: string }) =>
+    pathTo(object, id ? { kind: "value", table, value: id } : { kind: "table", table }),
+});
+
 /** In the place of an object: no object has such a name. */
 export const OWN_MODULES = "nos-modules";
 export const NEW_MODULE = "nouveau-module";

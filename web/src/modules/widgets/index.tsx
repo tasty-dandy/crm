@@ -9,6 +9,7 @@ import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
+import { arrangePath } from "./address.ts";
 import { useNames } from "./arrange/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
 import { FORMS_PATH, formPath } from "./forms/address.ts";
@@ -43,7 +44,11 @@ function ToModules() {
 
 const widget: ObjectLook = { icon: "box", color: "purple", path: (id) => widgetPath(id) };
 const form: ObjectLook = { icon: "box", color: "purple", path: (id) => formPath(id) };
-const layout: ObjectLook = { icon: "sliders", color: "purple" };
+const layout: ObjectLook = {
+  icon: "sliders",
+  color: "purple",
+  at: ({ screen }) => screen && arrangePath(screen, null),
+};
 
 /** What each company puts on its screens. */
 export const widgets: ScreenModule = {
