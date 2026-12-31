@@ -22,6 +22,7 @@ export function inputOf(account: AccountDetail, changes: Partial<AccountInput>):
   return {
     name: account.name,
     status: account.status,
+    country: account.country,
     registration_number: account.registration_number,
     vat_number: account.vat_number,
     website: account.website,

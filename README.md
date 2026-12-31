@@ -264,7 +264,11 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 - **L'adresse d'un compte** n'accepte qu'un pays de cette liste.
 - **Les 13 cultures des écrans** en font partie. Les autres n'ont pas de traduction : une entreprise ne peut pas les ouvrir.
 - **Les jours fériés** viennent du package [calendarium](https://crates.io/crates/calendarium). La colonne `calendar` relie un pays à son calendrier dans le package. Il en couvre 110 ; les autres n'ont pas de jours fériés connus. Un test échoue si une nouvelle version du package ajoute un pays sans son lien.
-- **Le pays de référence** d'une entreprise se choisit dans « Réglages ». Tant que personne ne l'a choisi, c'est celui de sa langue de référence. Il est proposé pour chaque nouvelle adresse.
+- **Le pays de référence** d'une entreprise se choisit dans « Réglages ». Tant que personne ne l'a choisi, c'est celui de sa langue de référence. Il est proposé pour chaque nouveau compte et chaque nouvelle adresse.
+- **Les formats** : le pays d'un compte (`country`, facultatif) dit comment s'écrivent son numéro d'entreprise et son numéro de TVA, celui d'une adresse son code postal. Huit pays sont connus : FR, BE, CH, LU, DE, ES, IT, GB. Ailleurs, ou sans pays, rien n'est vérifié.
+  - Une valeur s'écrit avec ou sans espaces et points ; elle est gardée sous une seule forme. Une mauvaise est refusée (`off_format`, avec `country`, `kind`, `fault`, `kept` et un `example`).
+  - Changer le pays revérifie les valeurs. Une ancienne valeur fausse reste tant que personne n'y touche : `off_format`, dans la fiche, la signale.
+  - Ajouter un pays : une ligne dans `crates/modules/schemas/src/formats.rs`, puis ses textes dans `web/src/i18n/<langue>/formats.ts`. La clé de contrôle n'est vérifiée que si une règle officielle la décrit (IDE suisse, code italien de 11 chiffres), et pour le SIREN, comme la norme « SIREN » du CRM.
 - **Mettre à jour** : `crates/kernel/reference/countries.mjs` écrit les données, à placer dans une nouvelle migration.
 
 | Appel | Effet |
@@ -281,7 +285,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `GET /api/modules` | Modules installés |
 | `GET /api/structure` | Ce que montre l'écran « Modules » : modules, tables, champs du CRM et liens, avec leur nom dans chaque langue. Les champs ajoutés par l'entreprise sont dans `/api/schemas` |
 | `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry` : la clé d'un secteur (avec ses sous-secteurs), `off_rule` : l'identifiant d'une propriété (seulement les comptes dont une valeur ne respecte pas sa norme ou ses limites), `guard`, `archived`, `limit`, `offset` |
-| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry` : la clé de son secteur |
+| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry` : la clé de son secteur. `country` : le code ISO2 de son pays, qui décide du [format de ses numéros](#pays-cultures-et-langues) |
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |

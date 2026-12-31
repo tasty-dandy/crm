@@ -114,7 +114,7 @@ export default {
   address: "Adresse dans le CRM",
   addressHelp: "Minuscules sans accent, chiffres et tirets.",
   referenceCountry: "Pays de référence",
-  referenceCountryHelp: "Proposé par défaut pour chaque nouvelle adresse.",
+  referenceCountryHelp: "Proposé par défaut pour chaque nouveau compte et chaque nouvelle adresse.",
   ownAddress: "Adresse web",
   noOwnAddress: "Aucun host n'est réglé pour l'instant. Il se choisit dans « Administrer le CRM ».",
   ownAddressWaiting: "Pas encore utilisée : l'adresse ci-dessus reste la bonne en attendant.",
@@ -171,7 +171,7 @@ export default {
   reservedNameExample: "Exemple : doc",
 
   countries: "Pays",
-  countriesHelp: "Commun à toutes les entreprises. Les adresses choisissent leur pays dans cette liste.",
+  countriesHelp: "Commun à toutes les entreprises. Les comptes et les adresses choisissent leur pays dans cette liste.",
   searchCountries: "Pays, code, culture, langue ou LCID",
   countryCount: (count: number) => plural(count, "pays", "pays"),
   noCountry: "Aucun pays ne correspond.",

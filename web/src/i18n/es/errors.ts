@@ -2,8 +2,9 @@ import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
+import formats from "./formats.ts";
 import forms from "./forms.ts";
-import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import { enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "El servidor no responde. Compruebe su conexión y vuelva a intentarlo.",
@@ -305,6 +306,7 @@ export const reasons: ReasonTexts = {
   pattern_too_big: "Esta regla es demasiado pesada de comprobar. Escríbala de forma más sencilla.",
   example_refused: "El ejemplo no respeta la regla.",
   off_norm: ({ messages, example }) => `${sentence(named(messages))} Ejemplo: ${example}`,
+  off_format: (refusal) => offFormat(refusal, formats),
   norm_too_slow: "Esta ficha tiene demasiados valores que comprobar a la vez. Guárdelos en varias veces.",
   number_out_of_range: ({ min, max }) =>
     min === null

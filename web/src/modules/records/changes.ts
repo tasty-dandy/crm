@@ -6,7 +6,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
 import { activeOnly, type Values, valueText } from "../schemas/values.ts";
-import { type AnyRecord, fieldsOf, type RecordKind, type Words } from "./kind.ts";
+import { type AnyRecord, fieldsOf, labelOf, type RecordKind, type Words } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 
@@ -45,9 +45,10 @@ function ownDifferences<Key extends string>(
     if (value === undefined || value === null) return null;
     return words.own?.(key as Key, value) ?? String(value);
   };
-  return Object.entries<string>(kind.labels)
-    .filter(([key]) => !same(before[key] ?? null, after[key] ?? null))
-    .map(([key, label]) => {
+  return Object.keys(kind.labels)
+    .filter((key) => !same(before[key] ?? null, after[key] ?? null))
+    .map((key) => {
+      const label = labelOf(kind, key as Key, after);
       if (kind.opaque?.includes(key as Key)) return { key, label, text: t.records.fieldChanged };
       return { key, label, text: arrow(text(key, before[key]), text(key, after[key])) };
     });

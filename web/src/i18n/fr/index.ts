@@ -7,6 +7,7 @@ import core from "./core.tsx";
 import customers from "./customers.ts";
 import environments from "./environments.ts";
 import { failures, permissionHelp, permissions, reasons } from "./errors.ts";
+import formats from "./formats.ts";
 import forms from "./forms.ts";
 import guards from "./guards.ts";
 import journal from "./journal.ts";
@@ -29,4 +30,4 @@ import servers from "./servers.ts";
 import teams from "./teams.ts";
 import widgets from "./widgets.ts";
 
-export default { accounts, arrange, building, common, contacts, core, customers, environments, failures, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, reasons, records, reference, roles, schemas, servers, teams, widgets };
+export default { accounts, arrange, building, common, contacts, core, customers, environments, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, reasons, records, reference, roles, schemas, servers, teams, widgets };

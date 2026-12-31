@@ -54,6 +54,8 @@ export default {
   postalCode: "Code postal",
   city: "Ville",
   country: "Pays",
+  countryAtFirst: (tenant: string) => `Celui de ${tenant} au départ.`,
+  withoutCountry: "Sans pays, rien n'est vérifié.",
   saveAddress: "Enregistrer l'adresse",
   removingAddress: "Retirer cette adresse ?",
   removeAddress: "Retirer l'adresse",

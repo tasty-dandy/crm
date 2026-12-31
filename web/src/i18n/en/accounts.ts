@@ -55,6 +55,8 @@ const accounts: Texts["accounts"] = {
   postalCode: "Postcode",
   city: "City",
   country: "Country",
+  countryAtFirst: (tenant) => `The country of ${tenant} to start with.`,
+  withoutCountry: "Without a country, nothing is checked.",
   saveAddress: "Save the address",
   removingAddress: "Remove this address?",
   removeAddress: "Remove the address",

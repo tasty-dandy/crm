@@ -122,6 +122,8 @@ test("a new account and a new contact show what their presets fill", async ({ pa
 
   await claire.open(page, "comptes/nouveau");
   await expect(page.getByLabel("Site web")).toHaveValue("https://groupe.test");
+  // Its country is that of the company, whose number is not asked for.
+  await expect(page.getByLabel("Pays")).toHaveValue("FR");
   await expect(page.getByLabel("SIREN")).toHaveCount(0);
   await page.getByLabel("Nom", { exact: true }).fill("Filiale");
   await page.getByRole("button", { name: "Créer le compte" }).click();
