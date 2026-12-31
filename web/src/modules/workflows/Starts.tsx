@@ -19,6 +19,8 @@ export function Starts({
   values,
   guards,
   trip,
+  help = t.workflows.startsHelp,
+  optional = false,
   problem,
   onChange,
   onLeave,
@@ -31,6 +33,9 @@ export function Starts({
   values: Values;
   guards: GuardDetail[];
   trip: Omit<RoundTrip, "other">;
+  help?: string;
+  /** It can have none. */
+  optional?: boolean;
   /** Why the server refuses what is there. */
   problem: (field: string) => string | null;
   onChange: (starts: DraftStart[]) => void;
@@ -100,7 +105,7 @@ export function Starts({
             </Labeled>
           </>
         );
-        return starts.length === 1 ? (
+        return starts.length === 1 && !optional ? (
           <div key={id} className="stack tight">
             {fields}
           </div>
@@ -122,10 +127,10 @@ export function Starts({
       {problem("definition.starts") && <p className="error">{problem("definition.starts")}</p>}
       <div>
         <Button onClick={() => onChange([...starts, newStart(starts)])}>
-          <Icon name="plus" size={16} /> {texts.addStart}
+          <Icon name="plus" size={16} /> {starts.length === 0 ? t.automations.addStart : texts.addStart}
         </Button>
       </div>
-      <p className="muted">{texts.startsHelp}</p>
+      <p className="muted">{help}</p>
     </section>
   );
 }

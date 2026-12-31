@@ -664,6 +664,28 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 - **Ce qui sert à une version encore suivie** ne se supprime pas : champ, objet, liste ou guard.
 - **Les évènements** sont traités environ une seconde après l'enregistrement qui les a causés.
 
+### Automatismes
+
+Un automatisme est réglé dans un module, sous « Automatismes ». Il avance tout seul, case après case : chaque case appelle un service. **Pour l'instant, il se dessine et s'enregistre, mais rien ne le lance.**
+
+| Appel | Effet |
+|---|---|
+| `GET /api/workflows/module-automations` | Tous les automatismes. Ouvert à chaque membre |
+| `POST /api/workflows/module-automations/{module}` | Créer : `key`, `labels`, `object`, `definition` (`starts`, `boxes`), `places`. Demande le droit `schemas.create_modules`, comme les deux suivants |
+| `PUT /api/workflows/module-automations/{module}/{key}` | Modifier : `version`, `labels`, `definition`, `places`. Refusé (`automation_changed`) si quelqu'un l'a changé depuis |
+| `DELETE /api/workflows/module-automations/{module}/{key}` | Le supprimer |
+| `GET /api/workflows/automation-services/{module}` | Les services qu'une case peut appeler. Ouvert à chaque membre, comme le suivant |
+| `GET /api/workflows/automation-services/{module}/{name}/fields` | Les champs d'un service, avec son contexte en paramètres |
+
+- **Un seul moteur** : un automatisme est écrit pour `urban-workflow`, comme un workflow, et ses cases sont contrôlées par le même code que les actions d'une étape.
+- **Trois suites par case** : `started` (dès le départ), `succeeded` (réussi) et `failed` (en erreur). Chacune mène à une case au plus. Sans suite, il se termine là.
+- **La première case** de la liste est celle par où il commence.
+- **Revenir à une case déjà faite** demande `limit` : `max`, le nombre de fois où la flèche est prise au plus (1 à 100), et `exit`, la suite après ce nombre (une case, ou `end`). `exit` ne peut pas ramener au même endroit : un automatisme se termine toujours.
+- **Un refus désigne sa case** dans `field`, comme `definition.boxes[1].failed.limit.max`.
+- **Sans départ**, il est permis : il ne partira que si un autre automatisme le lance.
+- **La place des cases** (`places`) est gardée à part. La changer seule ne fait pas de nouvelle version.
+- **Ce qu'il utilise** ne se supprime pas (service, évènement, champ, objet, guard) : le refus dit où.
+
 ### Évènements d'une société
 
 Une société crée ses propres évènements, comme « Installation demandée », dans l'écran « Évènements » de « Modules ». Un module l'apporte, mais il appartient à toute l'application, et il n'est lié à aucun type de fiche. Ses champs sont ceux d'une table : même écran, mêmes types, mêmes normes.

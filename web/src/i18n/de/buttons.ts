@@ -37,6 +37,7 @@ const texts: Texts["buttons"] = {
   sends: (event) => `Sie löst das Ereignis „${event}“ aus.`,
   changesNothing: "Sie ändert nichts am Eintrag.",
   workflow: (name) => `Workflow „${name}“`,
+  automation: (name) => `Automatisierung „${name}“`,
   starts: "Start",
   atStep: (step) => `Schritt „${step}“`,
   unheard: "Derzeit reagiert nichts auf dieses Ereignis. Die Schaltfläche funktioniert trotzdem: Der Klick steht im Verlauf des Eintrags.",

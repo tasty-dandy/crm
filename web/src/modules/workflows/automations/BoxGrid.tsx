@@ -1,0 +1,267 @@
+/** On the right of an automation: one of its boxes, or the one being added. */
+import { type ReactNode, useState } from "react";
+import type { AutomationBox } from "../../../api/types/AutomationBox.ts";
+import type { PresetFill } from "../../../api/types/PresetFill.ts";
+import type { WorkflowEvent } from "../../../api/types/WorkflowEvent.ts";
+import { t } from "../../../i18n/index.ts";
+import { messageOf } from "../../../i18n/messages.ts";
+import { named } from "../../../i18n/names.ts";
+import type { Property } from "../../../property-grid/index.ts";
+import { Button } from "../../../ui/controls.tsx";
+import { Grid } from "../../schemas/objects/Grid.tsx";
+import { offersOf } from "../../services/offers.ts";
+import type { Building } from "../../widgets/arrange/queries.ts";
+import { FieldFill } from "../ActionFields.tsx";
+import { CREATE, insertablesOf, isMissing, isOutside, sourcesOf } from "../actions.ts";
+import type { DraftStart } from "../draft.ts";
+import { actionPart } from "../grids.tsx";
+import { useRelations, useServiceFields } from "../queries.ts";
+import { changedBox, freeOutcome, type Outcome, unsureOf } from "./graph.ts";
+import { NOWHERE, waysPart } from "./parts.ts";
+import { servicesOf } from "./queries.ts";
+import { actionOf, boxText, type Names, placesFor, providerText, serviceName } from "./words.ts";
+
+const AFTER = "after";
+
+/** Which service, and what it comes after. */
+export function NewBox({
+  names,
+  module,
+  onAdd,
+  onClose,
+}: {
+  names: Names;
+  module: string;
+  onAdd: (service: string, after: { box: string; outcome: Outcome } | null) => void;
+  onClose: () => void;
+}) {
+  const texts = t.automations;
+  const { boxes, offers } = names;
+  const free = boxes.flatMap((box) =>
+    (["succeeded", "failed", "started"] as const)
+      .filter((outcome) => !box[outcome])
+      .map((outcome) => ({
+        value: `${box.key}.${outcome}`,
+        box: box.key,
+        outcome,
+        label: texts.goes(boxText(names, box.key), texts.outcomes[outcome]),
+      })),
+  );
+  // After the last one, unless it already leads everywhere.
+  const last = boxes.at(-1);
+  const usual = last && freeOutcome(last);
+  const [after, setAfter] = useState(usual ? `${last.key}.${usual}` : NOWHERE);
+  const isFirst = boxes.length === 0;
+  return (
+    <Grid
+      subject="new box"
+      title={texts.newBox}
+      groups={[
+        ...(isFirst ? [] : [{ key: "general", label: t.objects.general }]),
+        {
+          key: "services",
+          label: texts.chooseService,
+          rows: {
+            items: offersOf(offers, module).map(({ name }) => ({
+              key: name,
+              label: serviceName(names, name),
+              detail: providerText(names, name),
+            })),
+            empty: "",
+            onOpen: (service) => onAdd(service, free.find(({ value }) => value === after) ?? null),
+          },
+        },
+      ]}
+      properties={
+        isFirst
+          ? []
+          : [
+              {
+                key: AFTER,
+                label: texts.after,
+                group: "general",
+                type: "choice",
+                required: true,
+                choices: [
+                  ...free.map(({ value, label }) => ({ value, label })),
+                  { value: NOWHERE, label: texts.afterNothing },
+                ],
+              },
+            ]
+      }
+      values={{ [AFTER]: after }}
+      onChange={(_key, value) => setAfter(String(value ?? NOWHERE))}
+      footer={<Button onClick={onClose}>{t.common.cancel}</Button>}
+    />
+  );
+}
+
+/** A box: its service, what it is given, and what comes next. */
+export function BoxGrid({
+  common,
+  names,
+  box,
+  module,
+  object,
+  starts,
+  events,
+  possible,
+  guards,
+  readOnly,
+  told,
+  problem,
+  onChange,
+  onLeave,
+  footer,
+}: {
+  common: Pick<Parameters<typeof Grid>[0], "form" | "lock" | "done" | "onSubmit">;
+  names: Names;
+  box: AutomationBox;
+  /** Key of the module of the automation. */
+  module: string;
+  /** Type of the records that it is about. */
+  object: string;
+  starts: DraftStart[];
+  events: WorkflowEvent[];
+  /** Types of records that it can make. */
+  possible: string[];
+  guards: { guards: Building["guards"]; back: string; from: string };
+  readOnly: boolean;
+  told: (properties: Property[]) => { placed: Record<string, string>; others: string[] };
+  /** Why the server refuses something, by its whole path. */
+  problem: (field: string) => string | null;
+  onChange: (boxes: AutomationBox[]) => void;
+  /** Goes to the page of a guard, for a case of this field. */
+  onLeave: (path: string, field: string, rank: number) => void;
+  footer: (others: string[]) => ReactNode;
+}) {
+  const texts = t.automations;
+  const { boxes, objects, offers } = names;
+  const { service, context } = box;
+  const rank = boxes.indexOf(box);
+  const at = `definition.boxes[${rank}]`;
+  const from = servicesOf(module);
+  /** All that a service has to know first is chosen. */
+  const isReady = (offers.find(({ name }) => name === service)?.context ?? []).every(
+    (key) => context[key],
+  );
+  const relations = useRelations(object, true);
+  const places = placesFor(names, box, object, relations.data ?? [], starts, events);
+  const reachable = [...new Set(places.map((place) => place.object))];
+  const [own] = useServiceFields(service, [context as Record<string, string>], isReady, from);
+  const contexts = reachable.map((one) => ({ object: one }));
+  const there = useServiceFields(CREATE, contexts, isReady, from);
+  const loading = !relations.data || own!.isPending || there.some(({ isPending }) => isPending);
+  const known = Object.fromEntries(reachable.map((one, place) => [one, there[place]!.data ?? []]));
+  const insertables = insertablesOf(places, known, null, objects);
+  const set = (more: Partial<Pick<AutomationBox, "context" | "values">>) =>
+    onChange(changedBox(boxes, box.key, more));
+
+  const part = actionPart({
+    action: actionOf(box),
+    at,
+    objects,
+    possible,
+    about: reachable,
+    guards: { ...guards, onLeave: () => {} },
+    object,
+    service: serviceName(names, service),
+    readOnly,
+  });
+  // The title says its service, and nothing makes a box conditional. The help is about steps.
+  const settings = part.properties
+    .filter(({ key }) => key !== `${at}.service` && key !== `${at}.guard`)
+    .map((property): Property => {
+      const { help: _, ...rest } = property;
+      return rest;
+    });
+  const ways = waysPart(names, box, at, readOnly);
+  const fields = (isReady && !loading && own!.data) || [];
+  const setFill = (field: string, fill: PresetFill | null) => {
+    const { [field]: _, ...others } = box.values;
+    set({ values: fill ? { ...others, [field]: fill } : others });
+  };
+  const fills = fields.map((field): Property => {
+    const path = `${at}.values.${field.key}`;
+    return {
+      key: path,
+      label: named(field.labels) + (field.required ? " *" : ""),
+      group: "fields",
+      type: "custom",
+      render: () => (
+        <fieldset disabled={readOnly} className="chart-field">
+          <FieldFill
+            field={field}
+            fill={box.values[field.key]}
+            moment={null}
+            places={places}
+            sources={sourcesOf(field, places, known)}
+            problem={problem(path)}
+            partProblem={(part) => problem(path + part)}
+            insertables={insertables}
+            guards={{ guards: guards.guards, trip: { object, back: guards.back, from: guards.from } }}
+            readOnly={readOnly}
+            empty={isOutside(service) ? texts.leftOut : texts.leftEmpty}
+            trying={null}
+            onChange={(fill) => setFill(field.key, fill)}
+            onLeave={(path, rank) => onLeave(path, field.key, rank)}
+          />
+        </fieldset>
+      ),
+    };
+  });
+  const properties = [...settings, ...fills, ...ways.properties];
+  const { placed, others } = told(properties);
+  // Each field already tells its own.
+  const errors = Object.fromEntries(
+    Object.entries(placed).filter(([key]) => !key.startsWith(`${at}.values.`)),
+  );
+  const missing = fields.filter((field) => isMissing(field, box.values[field.key]));
+  const warnings = [
+    ...(missing.length > 0 && !readOnly
+      ? [t.workflows.missing(missing.map(({ labels }) => named(labels)))]
+      : []),
+    ...unsureOf(boxes, box).map((key) => texts.unsure(boxText(names, key))),
+  ];
+  const fieldsHelp = own!.error ? messageOf(own!.error) : loading ? t.common.loading : null;
+  return (
+    <Grid
+      {...common}
+      subject={at}
+      kind={`${texts.boxNumber(rank + 1)} · ${providerText(names, service)}`}
+      title={serviceName(names, service)}
+      {...(warnings.length > 0 && {
+        warning: warnings.map((one) => (
+          <span key={one} className="chart-note">
+            {one}
+          </span>
+        )),
+      })}
+      groups={[
+        ...(settings.length > 0 ? [{ key: "general", label: texts.settings }] : []),
+        ...(isReady && (fieldsHelp || fields.length > 0)
+          ? [{ key: "fields", label: texts.fields, ...(fieldsHelp && { help: fieldsHelp }) }]
+          : []),
+        { key: "next", label: texts.next, ...(rank === 0 && { help: texts.isFirst }) },
+      ]}
+      properties={properties}
+      values={{ ...part.values, ...ways.values }}
+      errors={errors}
+      onChange={(key, value) => {
+        const next = ways.changed(key, value);
+        if (next) return onChange(next);
+        const more = part.changed(key, value);
+        if (!more?.context) return;
+        const { object: about } = more.context;
+        // It works on the first record of this type that there is.
+        const source = places.find((place) => place.object === about)?.key;
+        const works = service !== CREATE && box.values.record && source;
+        set({
+          context: more.context,
+          values: { ...more.values, ...(works && { record: { mode: "link", source } }) },
+        });
+      }}
+      footer={footer(others)}
+    />
+  );
+}

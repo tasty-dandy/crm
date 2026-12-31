@@ -75,6 +75,7 @@ function thing(use: ModuleUse): string {
   if ("form" in use) return `die Form „${named(use.form)}“`;
   if ("fill" in use) return `das Ausfüllen von „${named(use.fill)}“`;
   if ("workflow" in use) return `den Workflow „${named(use.workflow)}“`;
+  if ("automation" in use) return `die Automatisierung „${named(use.automation)}“`;
   if ("date_rule" in use) return `das Datum „${named(use.date_rule)}“ eines Ereignisses`;
   return `das Widget „${named(use.widget)}“`;
 }
@@ -493,6 +494,18 @@ export const reasons: ReasonTexts = {
   service_too_large: "Der Dienst sendet eine zu große Antwort.",
   service_unreadable: "Der Dienst sendet eine Antwort, die diese Einstellungen nicht lesen können.",
   service_too_many_calls: "Zu viele Aufrufe von Diensten in kurzer Zeit. Warten Sie eine Minute.",
+
+  automation_key_taken: ({ key, name }) =>
+    `Der Schlüssel „${key}“ gehört bereits zur Automatisierung „${named(name)}“ dieses Moduls.`,
+  automation_exists: ({ name }) => `Dieses Modul hat schon eine Automatisierung „${name}“.`,
+  automation_changed: ({ by }) => `${by ?? "Jemand"} hat diese Automatisierung gerade geändert`,
+  box_missing: "Fügen Sie mindestens ein Kästchen hinzu.",
+  box_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einem anderen Kästchen.`,
+  no_such_box: "Wählen Sie das Kästchen, zu dem es weitergeht.",
+  box_out_of_reach: "Kein Pfeil führt zu diesem Kästchen. Verbinden Sie es mit einem anderen, oder löschen Sie es.",
+  return_without_limit: "Dieser Pfeil führt zurück. Wählen Sie, wie oft höchstens und wie es danach weitergeht.",
+  exit_returns: "Das führt endlos wieder zurück. Wählen Sie ein Kästchen, das nicht zurückführt.",
+  box_done_after: ({ rank }) => `Dieser Wert kommt aus Kästchen ${rank}, das immer nach diesem ausgeführt wird.`,
 
   workflow_key_taken: ({ key, name }) =>
     `Der Schlüssel „${key}“ gehört bereits zum Workflow „${named(name)}“ dieses Moduls.`,

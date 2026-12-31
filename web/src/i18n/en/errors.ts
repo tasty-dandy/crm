@@ -75,6 +75,7 @@ function thing(use: ModuleUse): string {
   if ("form" in use) return `the form “${named(use.form)}”`;
   if ("fill" in use) return `the filling of “${named(use.fill)}”`;
   if ("workflow" in use) return `the workflow “${named(use.workflow)}”`;
+  if ("automation" in use) return `the automation “${named(use.automation)}”`;
   if ("date_rule" in use) return `the date “${named(use.date_rule)}” of an event`;
   return `the widget “${named(use.widget)}”`;
 }
@@ -490,6 +491,18 @@ export const reasons: ReasonTexts = {
   service_too_large: "The service sends too large an answer.",
   service_unreadable: "The service sends an answer that these settings cannot read.",
   service_too_many_calls: "Too many calls to services in a short time. Wait a minute.",
+
+  automation_key_taken: ({ key, name }) =>
+    `The key “${key}” is already that of the automation “${named(name)}” of this module.`,
+  automation_exists: ({ name }) => `This module already has an automation “${name}”.`,
+  automation_changed: ({ by }) => `${by ?? "Someone"} has just changed this automation`,
+  box_missing: "Add at least one box.",
+  box_key_taken: ({ key }) => `The key “${key}” is already that of another box.`,
+  no_such_box: "Choose the box to go to.",
+  box_out_of_reach: "No arrow leads to this box. Link it to another one, or delete it.",
+  return_without_limit: "This arrow goes back. Choose how many times at most, and what comes next.",
+  exit_returns: "This leads back again without end. Choose a box that does not come back.",
+  box_done_after: ({ rank }) => `This value comes from box ${rank}, which is always done after this one.`,
 
   workflow_key_taken: ({ key, name }) =>
     `The key “${key}” is already that of the workflow “${named(name)}” of this module.`,

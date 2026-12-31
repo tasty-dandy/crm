@@ -520,6 +520,7 @@ export function actionPart({
   at,
   objects,
   possible,
+  about: worksOn,
   guards,
   object,
   service,
@@ -530,6 +531,8 @@ export function actionPart({
   objects: WidgetObject[];
   /** Types of records that it can make. */
   possible: string[];
+  /** Those that the others can work on, when it is not always the one that follows it. */
+  about?: string[];
   guards: Omit<GuardSource, "onChange">;
   /** Type of record that follows the workflow. */
   object: string;
@@ -569,7 +572,20 @@ export function actionPart({
             } satisfies Property,
           ]
         : []),
-      ...(!creates && !outside
+      ...(!creates && !outside && worksOn
+        ? [
+            {
+              ...choice,
+              key: `${at}.context.object`,
+              label: texts.object,
+              choices: [...new Set([...worksOn, ...(about ? [about] : [])])].map((one) => ({
+                value: one,
+                label: objectText(objects, one),
+              })),
+            } satisfies Property,
+          ]
+        : []),
+      ...(!creates && !outside && !worksOn
         ? [
             {
               key: `${at}.context.object`,
@@ -617,7 +633,7 @@ export function actionPart({
       ),
     values: {
       [`${at}.service`]: service,
-      [`${at}.context.object`]: creates ? about || null : objectText(objects, about),
+      [`${at}.context.object`]: creates || worksOn ? about || null : objectText(objects, about),
       [`${at}.context.field`]: field || null,
       [`${at}.guard`]: guard ? named(guard.labels) : (action.guard ?? texts.noCondition),
     },

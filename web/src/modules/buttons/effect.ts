@@ -18,6 +18,7 @@ export function hearersOf(
 ): string[] {
   const name = `event.${key}`;
   return heard_by.map(({ object, id, labels }) => {
+    if (object === "automation") return t.buttons.automation(named(labels));
     if (object !== "workflow") return named(labels);
     const definition = workflows.find((one) => one.id === id)?.definition;
     const places = [

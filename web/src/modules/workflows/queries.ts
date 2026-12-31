@@ -58,18 +58,24 @@ export function useRelations(object: string, enabled: boolean) {
 }
 
 /** What a service has to be given, in each of these contexts. */
-export function useServiceFields(service: string, contexts: Record<string, string>[], enabled = true) {
+export function useServiceFields(
+  service: string,
+  contexts: Record<string, string>[],
+  enabled = true,
+  /** Where the services are read. */
+  offers = `${SERVICES}/offers`,
+) {
   const { tenant, api } = useTenant();
   return useQueries({
     queries: contexts.map((context) => {
       const query = new URLSearchParams(context).toString();
       return {
         // With the objects: they are read again when a field changes.
-        queryKey: [tenant.id, "schemas", "service fields", service, query],
+        queryKey: [tenant.id, "schemas", "service fields", offers, service, query],
         queryFn: () =>
           api<ServiceField[]>(
             "GET",
-            `${SERVICES}/offers/${encodeURIComponent(service)}/fields?${query}`,
+            `${offers}/${encodeURIComponent(service)}/fields?${query}`,
           ),
         enabled,
       };

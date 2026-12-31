@@ -39,7 +39,7 @@ import {
   anchored,
   GRID,
 } from "./layout.ts";
-import type { DiagramLink, DiagramProps, DiagramTable, Selection } from "./types.ts";
+import type { DiagramLink, DiagramProps, DiagramTable, DiagramTexts, Selection } from "./types.ts";
 import "@xyflow/react/dist/base.css";
 import "./diagram.css";
 
@@ -367,14 +367,15 @@ function Canvas({
   );
 }
 
-interface ZoomProps extends Pick<DiagramProps, "texts" | "locale"> {
+interface ZoomProps extends Pick<DiagramProps, "locale"> {
+  texts: Pick<DiagramTexts, "zoomIn" | "zoomOut" | "zoom" | "fit" | "focus" | "tidy">;
   /** The tables to go to. */
   focused: string[];
   /** Puts the tables back, if there are some to. */
   tidy: (() => void) | undefined;
 }
 
-function Zoom({ texts, locale, focused, tidy }: ZoomProps) {
+export function Zoom({ texts, locale, focused, tidy }: ZoomProps) {
   const flow = useReactFlow();
   const zoom = useViewportStore((state) => state.transform[2]);
   const percent = zoom.toLocaleString(locale, { style: "percent" });

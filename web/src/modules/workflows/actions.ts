@@ -207,7 +207,8 @@ export const sourcesOf = (
 export function insertablesOf(
   places: Place[],
   fields: Record<string, ServiceField[]>,
-  moment: WorkflowMoment,
+  /** `null` outside of the steps of a workflow. */
+  moment: WorkflowMoment | null,
   objects: Objects,
 ): Insertable[] {
   const texts = t.workflows;
@@ -222,6 +223,7 @@ export function insertablesOf(
         type,
       }));
   });
+  if (moment === null) return those;
   const facts = [
     { key: "step.name", label: texts.texts.step.name, type: "text" as const },
     { key: "step.entered", label: texts.texts.step.entered, type: "date" as const },

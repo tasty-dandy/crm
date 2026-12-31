@@ -77,6 +77,7 @@ function thing(use: ModuleUse): string {
   if ("form" in use) return `la forme « ${named(use.form)} »`;
   if ("fill" in use) return `le remplissage de « ${named(use.fill)} »`;
   if ("workflow" in use) return `le workflow « ${named(use.workflow)} »`;
+  if ("automation" in use) return `l'automatisme « ${named(use.automation)} »`;
   if ("date_rule" in use) return `la date « ${named(use.date_rule)} » d'un évènement`;
   return `le widget « ${named(use.widget)} »`;
 }
@@ -493,6 +494,18 @@ export const reasons: ReasonTexts = {
   service_too_large: "Le service envoie une réponse trop grosse.",
   service_unreadable: "Le service envoie une réponse que ce réglage ne sait pas lire.",
   service_too_many_calls: "Trop d'appels à des services en peu de temps. Attendez une minute.",
+
+  automation_key_taken: ({ key, name }) =>
+    `La clé « ${key} » est déjà celle de l'automatisme « ${named(name)} » de ce module.`,
+  automation_exists: ({ name }) => `Ce module a déjà un automatisme « ${name} ».`,
+  automation_changed: ({ by }) => `${by ?? "Quelqu'un"} vient de changer cet automatisme`,
+  box_missing: "Ajoutez au moins une case.",
+  box_key_taken: ({ key }) => `La clé « ${key} » est déjà celle d'une autre case.`,
+  no_such_box: "Choisissez la case où aller.",
+  box_out_of_reach: "Aucune flèche ne mène à cette case. Reliez-la à une autre, ou supprimez-la.",
+  return_without_limit: "Cette flèche revient en arrière. Choisissez combien de fois au plus, et la suite après.",
+  exit_returns: "Cette suite ramène en arrière sans fin. Choisissez une case qui n'y revient pas.",
+  box_done_after: ({ rank }) => `Cette valeur vient de la case ${rank}, qui se fait toujours après celle-ci.`,
 
   workflow_key_taken: ({ key, name }) =>
     `La clé « ${key} » est déjà celle du workflow « ${named(name)} » de ce module.`,

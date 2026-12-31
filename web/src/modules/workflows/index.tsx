@@ -1,5 +1,7 @@
 import { type ComponentType, lazy, Suspense } from "react";
+import type { AutomationDefinition } from "../../api/types/AutomationDefinition.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
+import type { WorkflowStart } from "../../api/types/WorkflowStart.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named, ownName } from "../../i18n/names.ts";
@@ -8,6 +10,7 @@ import { objectsOf } from "../schemas/objects/model.ts";
 import { useStructure } from "../schemas/objects/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
 import { workflowPath, WORKFLOWS_PATH } from "./address.ts";
+import { automationPath, AUTOMATIONS_PATH } from "./automations/address.ts";
 import { useWorkflowEvents } from "./queries.ts";
 import { eventText } from "./words.ts";
 
@@ -22,6 +25,16 @@ const List = lazy(() =>
 );
 const New = lazy(() => load().then((page) => ({ default: page.NewWorkflow }), failed));
 const Edit = lazy(() => load().then((page) => ({ default: page.EditWorkflow }), failed));
+const Automations = lazy(() =>
+  import("./automations/AutomationsPage.tsx").then((page) => ({ default: page.AutomationList }), failed),
+);
+const loadAutomation = () => import("./automations/AutomationPage.tsx");
+const NewAutomation = lazy(() =>
+  loadAutomation().then((page) => ({ default: page.NewAutomation }), failed),
+);
+const EditAutomation = lazy(() =>
+  loadAutomation().then((page) => ({ default: page.EditAutomation }), failed),
+);
 
 const shown = (Page: ComponentType) => (
   <Suspense fallback={<Loading />}>
@@ -30,6 +43,7 @@ const shown = (Page: ComponentType) => (
 );
 
 const workflow: ObjectLook = { icon: "tree", color: "blue", path: (id) => workflowPath(id) };
+const automation: ObjectLook = { icon: "tree", color: "teal", path: (id) => automationPath(id) };
 
 /** The steps that records go through, set by each company in its modules. */
 export const workflows: ScreenModule = {
@@ -39,30 +53,42 @@ export const workflows: ScreenModule = {
     { path: WORKFLOWS_PATH, element: shown(List) },
     { path: `${WORKFLOWS_PATH}/nouveau`, element: shown(New) },
     { path: `${WORKFLOWS_PATH}/:id`, element: shown(Edit) },
+    { path: AUTOMATIONS_PATH, element: shown(Automations) },
+    { path: `${AUTOMATIONS_PATH}/nouveau`, element: shown(NewAutomation) },
+    { path: `${AUTOMATIONS_PATH}/:id`, element: shown(EditAutomation) },
   ],
-  objects: { workflow, workflow_instance: { icon: "tree", color: "blue" } },
+  objects: { workflow, automation, workflow_instance: { icon: "tree", color: "blue" } },
   useObjects: () => {
     const modules = useOwnModules().data;
     const structure = useStructure().data;
     const events = useWorkflowEvents().data ?? [];
+    /** What both have: their module, and the records that they are about. */
+    const common = (field: string, value: unknown) => {
+      if (field === "module") {
+        const module = modules?.find(({ key }) => key === value);
+        return module && named(module.labels);
+      }
+      if (field !== "object") return undefined;
+      const object = structure && objectsOf(structure).find((one) => one.object === value);
+      return object && ownName(object.one);
+    };
+    const startsText = (starts: WorkflowStart[]) =>
+      starts.map(({ event }) => t.workflows.start(eventText({ events }, event)));
     return {
       workflow: {
         ...workflow,
         value: (field, value) => {
-          if (field === "module") {
-            const module = modules?.find(({ key }) => key === value);
-            return module && named(module.labels);
-          }
-          if (field === "object") {
-            const object = structure && objectsOf(structure).find((one) => one.object === value);
-            return object && ownName(object.one);
-          }
-          if (field !== "definition") return undefined;
+          if (field !== "definition") return common(field, value);
           const { starts, steps } = value as unknown as WorkflowDefinition;
-          return [
-            ...starts.map(({ event }) => t.workflows.start(eventText({ events }, event))),
-            ...steps.map(({ labels }) => named(labels)),
-          ].join(" → ");
+          return [...startsText(starts), ...steps.map(({ labels }) => named(labels))].join(" → ");
+        },
+      },
+      automation: {
+        ...automation,
+        value: (field, value) => {
+          if (field !== "definition") return common(field, value);
+          const { starts, boxes } = value as unknown as AutomationDefinition;
+          return [...startsText(starts), t.automations.boxCount(boxes.length)].join(" → ");
         },
       },
     };

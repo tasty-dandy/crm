@@ -135,7 +135,8 @@ export function ActionFields({
 interface FillProps {
   field: ServiceField;
   fill: PresetFill | undefined;
-  moment: WorkflowMoment;
+  /** `null` outside of the steps of a workflow. */
+  moment: WorkflowMoment | null;
   places: Place[];
   sources: Source[];
   problem: string | null;
@@ -152,7 +153,7 @@ interface FillProps {
 }
 
 /** A field: where its value comes from, then this value. */
-function FieldFill({ field, fill, moment, places, sources, problem, onChange, ...others }: FillProps) {
+export function FieldFill({ field, fill, moment, places, sources, problem, onChange, ...others }: FillProps) {
   const texts = t.workflows;
   const mode: Mode = fill?.mode ?? "empty";
   const links = linksOf(field, places);
@@ -258,7 +259,7 @@ function FieldFill({ field, fill, moment, places, sources, problem, onChange, ..
               label={texts.daysAfter}
               value={fill.since}
               options={[
-                { value: "entered", label: texts.daysSince.entered },
+                { value: "entered", label: moment ? texts.daysSince.entered : t.automations.sinceDone },
                 // It has not left it yet.
                 ...(moment === "exit" ? [{ value: "left", label: texts.daysSince.left }] : []),
               ]}

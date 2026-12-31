@@ -1,4 +1,4 @@
-export { Diagram } from "./Diagram.tsx";
+export { Diagram, Zoom } from "./Diagram.tsx";
 export type {
   DiagramLink,
   DiagramProps,

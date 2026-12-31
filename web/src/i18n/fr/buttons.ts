@@ -39,6 +39,7 @@ export default {
   sends: (event: string) => `Il déclenche l'évènement « ${event} ».`,
   changesNothing: "Il ne modifie rien sur la fiche.",
   workflow: (name: string) => `Workflow « ${name} »`,
+  automation: (name: string) => `Automatisme « ${name} »`,
   starts: "démarrage",
   atStep: (step: string) => `étape « ${step} »`,
   unheard: "Rien n'écoute cet évènement pour le moment. Le bouton marche quand même : le clic se voit dans l'historique de la fiche.",

@@ -37,6 +37,7 @@ const texts: Texts["buttons"] = {
   sends: (event) => `Attiva l'evento «${event}».`,
   changesNothing: "Non modifica nulla nella scheda.",
   workflow: (name) => `Workflow «${name}»`,
+  automation: (name) => `Automatismo «${name}»`,
   starts: "avvio",
   atStep: (step) => `fase «${step}»`,
   unheard: "Per ora nulla ascolta questo evento. Il pulsante funziona lo stesso: il clic si vede nella cronologia della scheda.",

@@ -76,6 +76,7 @@ function thing(use: ModuleUse): string {
   if ("form" in use) return `la forma «${named(use.form)}»`;
   if ("fill" in use) return `el relleno de «${named(use.fill)}»`;
   if ("workflow" in use) return `el workflow «${named(use.workflow)}»`;
+  if ("automation" in use) return `el automatismo «${named(use.automation)}»`;
   if ("date_rule" in use) return `la fecha «${named(use.date_rule)}» de un evento`;
   return `el widget «${named(use.widget)}»`;
 }
@@ -490,6 +491,18 @@ export const reasons: ReasonTexts = {
   service_too_large: "El servicio envía una respuesta demasiado grande.",
   service_unreadable: "El servicio envía una respuesta que estos ajustes no saben leer.",
   service_too_many_calls: "Demasiadas llamadas a servicios en poco tiempo. Espere un minuto.",
+
+  automation_key_taken: ({ key, name }) =>
+    `La clave «${key}» ya es la del automatismo «${named(name)}» de este módulo.`,
+  automation_exists: ({ name }) => `Este módulo ya tiene un automatismo «${name}».`,
+  automation_changed: ({ by }) => `${by ?? "Alguien"} acaba de cambiar este automatismo`,
+  box_missing: "Añada al menos una casilla.",
+  box_key_taken: ({ key }) => `La clave «${key}» ya es la de otra casilla.`,
+  no_such_box: "Elija la casilla a la que ir.",
+  box_out_of_reach: "Ninguna flecha lleva a esta casilla. Vincúlela a otra o elimínela.",
+  return_without_limit: "Esta flecha vuelve atrás. Elija cuántas veces como máximo y qué sigue después.",
+  exit_returns: "Esto vuelve atrás sin fin. Elija una casilla que no regrese.",
+  box_done_after: ({ rank }) => `Este valor viene de la casilla ${rank}, que siempre se hace después de esta.`,
 
   workflow_key_taken: ({ key, name }) =>
     `La clave «${key}» ya es la del workflow «${named(name)}» de este módulo.`,
