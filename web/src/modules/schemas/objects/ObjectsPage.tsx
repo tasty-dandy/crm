@@ -34,6 +34,7 @@ import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { LinkedGrid, NewLinkedGrid } from "./LinkedGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
 import { Layout } from "./Layout.tsx";
+import { lastModule, placeOfModule } from "./lastModule.ts";
 import { ModuleSide } from "./ModuleSide.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
 import { ModulePage, NewModulePage } from "./ModulePages.tsx";
@@ -99,11 +100,12 @@ export function useData() {
 export function ObjectsPage() {
   usePageTitle(t.objects.title);
   const { object } = useParams();
-  const { path } = useTenant();
+  const { tenant, path } = useTenant();
   const { data, waiting } = useData();
   if (!data) return waiting;
   if (!object) {
-    return <Navigate to={path(pathTo(objectsOf(data.structure)[0]!.object))} replace />;
+    const { to } = placeOfModule(data, lastModule(tenant.id, data));
+    return <Navigate to={path(to)} replace />;
   }
   if (object === NEW_MODULE) return <NewModulePage {...data} />;
   if (object === ARCHIVES) return <ArchivePage {...data} />;

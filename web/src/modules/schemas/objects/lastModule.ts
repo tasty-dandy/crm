@@ -1,6 +1,6 @@
 /**
  * The module that someone is in, for the pages that are of none: the guards and the presets of the
- * company, and the list of all the events. This tab remembers it, so that « Modules » stays where it was around them.
+ * company, the list of all the events, and « Modules » in the main menu. This tab remembers it, so that « Modules » stays where it was around them.
  */
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
@@ -20,10 +20,10 @@ export function lastModule(
   about?: string,
 ): string {
   const last = sessionStorage.getItem(keyOf(tenant));
-  if (last !== null && [...structure.blocks, ...modules].some(({ key }) => key === last)) {
-    return last;
-  }
   const objects = objectsOf(structure);
+  // One of the program only opens on an object.
+  const known = [...objects.map(({ block }) => block), ...modules.map(({ key }) => key)];
+  if (last !== null && known.includes(last)) return last;
   return (objects.find(({ object }) => object === about) ?? objects[0]!).block;
 }
 

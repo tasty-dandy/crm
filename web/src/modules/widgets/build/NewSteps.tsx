@@ -1,6 +1,6 @@
 /** A new widget: its form, its object, then what it shows, which are its settings. */
 import { useState } from "react";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
 import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
@@ -20,8 +20,9 @@ import type { WidgetTrip } from "../roundTrip.ts";
 import { reached } from "../tree/paths.ts";
 import { titleOf } from "./title.ts";
 import { WidgetExample } from "./WidgetExample.tsx";
-import { type Kept, type Loaded, Return, WidgetEditor } from "./WidgetEditor.tsx";
+import { type Kept, type Loaded, placeInHistory, Return, type Started, WidgetEditor } from "./WidgetEditor.tsx";
 
+/** Each one is in the state of the address: the browser goes back from one to the other. */
 type Step =
   | { type: "form"; component: string | null }
   | { type: "object"; component: string; module: string | null; object: string | null }
@@ -40,10 +41,22 @@ interface Props extends Omit<Loaded, "lock"> {
 export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }: Props) {
   const { data, side } = loaded;
   const { tenant, path, can } = useTenant();
-  const { pathname } = useLocation();
-  const [step, setStep] = useState<Step>(() =>
-    resumed ? { type: "settings", settings: resumed.first } : { type: "form", component: null },
+  const { pathname, search, state, key: address } = useLocation();
+  const navigate = useNavigate();
+  /** Back from the page of a guard, which knows nothing of the steps. */
+  const [back] = useState(() =>
+    resumed ? { address, step: { type: "settings", settings: resumed.first } as const } : null,
   );
+  /** What is chosen in each, by its address, while the next one is not there. */
+  const [chosen, setChosen] = useState<Record<string, Step>>({});
+  const step: Step =
+    chosen[address] ??
+    (state as { step?: Step } | null)?.step ??
+    (back?.address === address ? back.step : { type: "form", component: null });
+  const choose = (next: Step) => setChosen((before) => ({ ...before, [address]: next }));
+  /** Where the first one is in the history of the browser. */
+  const start = (state as Started | null)?.start ?? placeInHistory();
+  const go = (next: Step) => void navigate(pathname + search, { state: { step: next, start } });
   const [asked, setAsked] = useState(false);
   const languages = [...languagesOf(tenant), "en" as const];
   /** Those that a page can show, and whether it only shows several of them. */
@@ -112,7 +125,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
       setAsked(false);
       const all = homes(component);
       const only = all.length === 1 ? all[0]!.key : module;
-      return setStep({
+      return go({
         type: "object",
         component: component.key,
         module: only,
@@ -121,11 +134,12 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
     }
     const object = data.objects.find((one) => one.object === step.object);
     if (!object) return;
+    setAsked(false);
     const definition = {
       ...reshaped({}, component, object.information, onlyMany(object.object)),
       ...(component.opens && { opens: true }),
     };
-    setStep({
+    go({
       type: "settings",
       settings: {
         labels: titleOf(object, !needsOne(component), languages, component.reading === "button"),
@@ -165,7 +179,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                         name: named(names),
                         under: data.modules.find((one) => one.key === form?.module)?.labels,
                       }))}
-                    onChoose={(key) => setStep({ type: "form", component: key })}
+                    onChoose={(key) => choose({ type: "form", component: key })}
                   />
                 ),
               },
@@ -213,7 +227,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                           value={step.module}
                           cards={homes(component!)}
                           onChoose={(to) =>
-                            setStep({ ...step, module: to, object: onlyObject(component!, to) })
+                            choose({ ...step, module: to, object: onlyObject(component!, to) })
                           }
                         />
                       ),
@@ -234,7 +248,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                           key: object,
                           name: named(one),
                         }))}
-                        onChoose={(object) => setStep({ ...step, object })}
+                        onChoose={(object) => choose({ ...step, object })}
                       />
                     )}
                     {home && (
@@ -261,7 +275,12 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                 <Button type="submit" primary>
                   {t.arrange.next}
                 </Button>
-                <Button onClick={() => setStep({ type: "form", component: step.component })}>
+                <Button
+                  onClick={() => {
+                    setAsked(false);
+                    void navigate(-1);
+                  }}
+                >
                   {t.building.previous}
                 </Button>
                 {cancel}

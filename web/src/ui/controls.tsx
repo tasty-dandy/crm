@@ -10,8 +10,9 @@ import {
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
-import { Link, type Location, type NavigateOptions, useBlocker, useNavigate } from "react-router";
+import { Link, type Location, type NavigateOptions, useBlocker, useLocation, useNavigate } from "react-router";
 import { t } from "../i18n/index.ts";
 import { messageOf } from "../i18n/messages.ts";
 import { Icon } from "./Icon.tsx";
@@ -519,14 +520,36 @@ type ToSave = RefObject<HTMLFormElement | null> | (() => void) | null;
  * gets there. What stays open once saved needs neither, as nothing is changed
  * any more, or `kept` if it takes longer to show it.
  */
+/** The step of what is made in several ones, in the state of the address. */
+const stepOf = ({ state }: Location) =>
+  JSON.stringify((state as { step?: unknown } | null)?.step ?? null);
+
+/** What is typed and not saved yet, on the whole page. */
+const typed = new Set<object>();
+const listeners = new Set<() => void>();
+const listen = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** For what is outside of the page, and would take away what is being typed there. */
+export const useAnyUnsaved = () => useSyncExternalStore(listen, () => typed.size > 0);
+
+interface LeaveOptions extends NavigateOptions {
+  /** How many steps of what is made are left behind: going back never leads to them again. */
+  steps?: number;
+}
+
 export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: LeavingTexts = {}) {
   const released = useRef(false);
   const leaving = useRef(false);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const queryClient = useQueryClient();
   const running = useIsMutating();
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
-    if (currentLocation.pathname === nextLocation.pathname) return false;
+    const samePage = currentLocation.pathname === nextLocation.pathname;
+    if (samePage && stepOf(currentLocation) === stepOf(nextLocation)) return false;
     if (changed && !released.current) return true;
     leaving.current = true;
     return false;
@@ -542,6 +565,17 @@ export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: Leavi
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
+  }, [changed]);
+  useEffect(() => {
+    if (!changed) return;
+    const one = {};
+    const tell = () => listeners.forEach((listener) => listener());
+    typed.add(one);
+    tell();
+    return () => {
+      typed.delete(one);
+      tell();
+    };
   }, [changed]);
   const proceed = () => {
     if (blocker.state !== "blocked") return;
@@ -569,16 +603,19 @@ export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: Leavi
     };
     setNext(blocker.location);
   };
+  // Another step of the same thing: it cannot be saved, then go on being made.
+  const saves =
+    toSave && blocker.state === "blocked" && blocker.location.pathname !== pathname;
   const dialog = blocker.state === "blocked" && !saving && (
     <Dialog title={t.common.leaving} onClose={blocker.reset}>
       <p>{texts.loses ?? t.common.leavingLoses}</p>
       <div className="row">
-        {toSave && (
+        {saves && (
           <Button primary writes onClick={saveAndLeave}>
             {t.common.saveAndLeave}
           </Button>
         )}
-        <Button primary={!toSave} onClick={blocker.reset}>
+        <Button primary={!saves} onClick={blocker.reset}>
           {texts.stay ?? t.common.keepTyping}
         </Button>
         <Button onClick={proceed}>{texts.leave ?? t.common.leave}</Button>
@@ -595,8 +632,12 @@ export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: Leavi
     kept: () => {
       if (saving) proceed();
     },
-    leave: (to: string, options?: NavigateOptions) => {
-      if (!leaving.current) void navigate(to, options);
+    leave: (to: string, { steps = 0, ...options }: LeaveOptions = {}) => {
+      if (leaving.current) return;
+      const go = () => void navigate(to, options);
+      if (steps === 0) return go();
+      window.addEventListener("popstate", go, { once: true });
+      void navigate(-steps);
     },
   };
 }

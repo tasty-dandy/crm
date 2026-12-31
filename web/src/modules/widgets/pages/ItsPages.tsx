@@ -1,3 +1,4 @@
+import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
@@ -13,17 +14,20 @@ export function ItsPages({ structure, module }: { structure: Structure; module: 
   return ofProgram ? (
     <SuppliedPages structure={structure} module={module} />
   ) : (
-    <OwnPages module={module} />
+    <OwnPages structure={structure} module={module} />
   );
 }
 
-/** Those of a module that the tenant made. */
-function OwnPages({ module }: { module: string }) {
+/** Those of a module that the tenant made: those of the records of its objects, then the others. */
+function OwnPages({ structure, module }: { structure: Structure; module: string }) {
   const { tenant, can } = useTenant();
   const { data, error } = useOwnPages();
+  const screens = useScreens();
   const pages = (data ?? [])
     .filter((page) => page.module === module)
     .toSorted((a, b) => named(a.labels).localeCompare(named(b.labels), culture));
+  // They are only there to be composed.
+  const records = can("schemas.write") ? recordPages(screens.data, structure, module) : [];
   const creates = can("schemas.create_modules") && !tenant.settings_locked;
   return (
     <Family
@@ -31,20 +35,41 @@ function OwnPages({ module }: { module: string }) {
       title={t.pages.title}
       intro={t.pages.intro}
       usual
-      error={error}
+      error={error ?? screens.error}
       items={
         data &&
-        pages.map(({ id, key, labels, kind }) => ({
-          key: id,
-          label: named(labels),
-          detail: kind === "title" ? t.pages.titleShort : undefined,
-          to: pathToPage(module, key),
-        }))
+        screens.data && [
+          ...records
+            .map(({ key, names, layout }) => ({
+              key,
+              label: t.pages.ofRecord(named(names)),
+              detail: layout === null ? undefined : t.arrange.arranged,
+              to: arrangePath(key, null),
+            }))
+            .toSorted((a, b) => a.label.localeCompare(b.label, culture)),
+          ...pages.map(({ id, key, labels, kind }) => ({
+            key: id,
+            label: named(labels),
+            detail: kind === "title" ? t.pages.titleShort : undefined,
+            to: pathToPage(module, key),
+          })),
+        ]
       }
       add={creates && { label: t.pages.add, to: pathToNewPage(module) }}
     />
   );
 }
+
+/** The pages of the records of a module. */
+const recordPages = (
+  screens: ArrangedScreen[] | undefined,
+  structure: Structure,
+  module: string,
+) =>
+  (screens ?? []).filter(
+    ({ object, module: own }) =>
+      own === null && object !== null && blockOf(structure, object) === module,
+  );
 
 /** Those that the CRM supplies: the pages of its records. Others are made in a module of the tenant. */
 function SuppliedPages({ structure, module }: { structure: Structure; module: string }) {
@@ -52,10 +77,7 @@ function SuppliedPages({ structure, module }: { structure: Structure; module: st
   const { data, error } = useScreens();
   // They are only there to be composed.
   if (!can("schemas.write")) return null;
-  const pages = (data ?? []).filter(
-    ({ object, module: own }) =>
-      own === null && object !== null && blockOf(structure, object) === module,
-  );
+  const pages = recordPages(data, structure, module);
   return (
     <Family
       id="pages"
