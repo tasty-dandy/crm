@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::model::{
     Field, FieldInput, FieldType, FieldUpdate, ListInput, Schema, SchemaInput, check_choice,
-    check_multiple,
+    check_link_guards, check_multiple,
 };
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
@@ -305,6 +305,7 @@ pub async fn add_field(
     input.list = choose_list(tx, &before, schema_id, input.list, input.new_list).await?;
     if let Some(target) = &input.target {
         links::check_field(tables, table, target)?;
+        links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
     }
     norms::check(tx, input.norm.as_deref()).await?;
     let column_name = match table {
@@ -314,8 +315,9 @@ pub async fn add_field(
     let field: Field = sqlx::query_as(
         "INSERT INTO schemas.fields
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
-              column_name, norm, minimum, maximum, target, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, COALESCE($10,
+              column_name, norm, minimum, maximum, target, guard, search_guard,
+              position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
          ON CONFLICT (schema_id, key) DO NOTHING RETURNING *",
@@ -335,6 +337,8 @@ pub async fn add_field(
     .bind(&input.minimum)
     .bind(&input.maximum)
     .bind(&input.target)
+    .bind(&input.guard)
+    .bind(&input.search_guard)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -878,11 +882,16 @@ pub async fn update_field(
         Some(kind) => change_kind(tx, tables, &properties, before, kind, input.new_list).await?,
         None => before.clone(),
     };
+    check_link_guards(field_type, &input.guard, &input.search_guard)?;
+    if let Some(target) = &now.target {
+        links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
+    }
     let field: Field = sqlx::query_as(
         "UPDATE schemas.fields
          SET labels = $2, required = $3, position = $4, multiple = $5,
              norm = $6, minimum = $7, maximum = $8,
-             type = $9, list = $10, target = $11, column_name = $12
+             type = $9, list = $10, target = $11, column_name = $12,
+             guard = $13, search_guard = $14
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -897,6 +906,8 @@ pub async fn update_field(
     .bind(&now.list)
     .bind(&now.target)
     .bind(&now.column_name)
+    .bind(&input.guard)
+    .bind(&input.search_guard)
     .fetch_one(tx.conn())
     .await?;
     if !input.multiple {

@@ -625,6 +625,7 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 - **Listes de valeurs** : un champ choisit parmi les listes de son module et celles des modules cochés dans « A besoin de », le module de base compris. Décocher un module dont une liste sert est refusé (`list_out_of_reach`).
 - **Tables liées** : une entreprise lie une table à un objet de son module, ou à un objet du module de base si son module l'a coché dans « A besoin de ». La table est toujours dans le module de l'entreprise : `m_sales.deal__lines`, ou `m_sales.base__accounts__contracts` pour un compte. Celles du CRM ne changent pas. Elle suit le standard « Table liée » : les droits et l'historique sont ceux de la fiche.
 - **Liens** : un champ de type « Lien vers un objet » (`link`) mène d'un objet ou d'une table liée du module vers un objet du même module ou d'un module coché dans « A besoin de ». Les comptes et les contacts mènent aussi l'un vers l'autre, ou vers eux-mêmes : un compte et son compte parent. Jamais l'inverse : un objet du CRM ne mène pas vers celui d'une entreprise. Un groupe de champs ne contient pas de lien. L'objet se choisit dans « Vers », ou d'un clic dans le diagramme. La colonne garde l'id de la fiche, sans clé étrangère : le programme vérifie qu'elle existe, qu'on peut la voir et qu'elle n'est pas archivée. Son nom ne part qu'à ceux qui ont le droit de la voir. Une copie prend aussi les fiches visées, et une donnée de référence ne mène qu'à une autre donnée de référence.
+- **Guards d'un lien** : un lien peut avoir deux guards sur l'objet visé, indépendants, qui se choisissent sur la liaison ou sur son champ. « Contrainte » (`guard`) est évalué à chaque enregistrement de la fiche qui porte le lien, même si le lien n'a pas changé : s'il n'est pas rempli, rien ne s'enregistre (`linked_record_off_guard`). « Filtre de recherche » (`search_guard`) ne change que les fiches proposées. Les données de référence d'un module n'y sont pas soumises. `schemas` ne connaît pas `guards` : il passe par `crm_kernel::conditions`.
 - **Guards, widgets, presets, journal, « qui reprend ? », copies** : rien à ajouter, ils lisent les objets de l'entreprise en cours. Une copie reçoit les 1 000 dernières fiches, avec un nom inventé, sans responsable ni texte libre.
 
 | Adresse | Rôle |
@@ -642,7 +643,7 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 | `POST …/restore` (mêmes adresses) | Le rétablir, avec les modules archivés dont il a besoin. `GET …/restoration` dit ce qui revient |
 | `GET` et `POST /api/linked/{table}/{fiche}` | Ses lignes dans une fiche, aussi à une date passée (`?at=`), et en ajouter une : `{ "extended": { "number": "C-1" } }` |
 | `PUT` et `DELETE /api/linked/{table}/{fiche}/{id}` | Changer ou retirer une ligne |
-| `GET /api/schemas/links/{objet}?search=` | Les fiches à choisir pour un lien : 10 au plus, non archivées. `?ids=a,b` donne le nom de fiches déjà choisies, archivées comprises |
+| `GET /api/schemas/links/{objet}?search=` | Les fiches à choisir pour un lien : 10 au plus, non archivées. `&field=<id>` applique le filtre de recherche de ce champ. `?ids=a,b` donne le nom de fiches déjà choisies, archivées comprises |
 
 **Retirer et rétablir**
 

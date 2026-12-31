@@ -76,6 +76,12 @@ pub struct Field {
     /// when it is typed.
     pub minimum: Option<Value>,
     pub maximum: Option<Value>,
+    /// Key of a guard that the record of a link has to meet, each time the one
+    /// that has it is saved.
+    pub guard: Option<String>,
+    /// The same for the records that the search of a link offers, and only for
+    /// them: nothing is refused.
+    pub search_guard: Option<String>,
     pub nested_schema_id: Option<Uuid>,
     pub position: i32,
     pub archived_at: Option<DateTime<Utc>>,
@@ -143,6 +149,11 @@ pub struct FieldInput {
     pub minimum: Option<Value>,
     #[ts(optional = nullable)]
     pub maximum: Option<Value>,
+    /// Keys of guards on the object that a link leads to: see [`Field`].
+    #[ts(optional = nullable)]
+    pub guard: Option<String>,
+    #[ts(optional = nullable)]
+    pub search_guard: Option<String>,
     /// For an object. A new empty structure by default.
     pub nested_schema_id: Option<Uuid>,
     /// Last by default.
@@ -194,6 +205,7 @@ impl FieldInput {
         if self.field_type != FieldType::Text && self.norm.is_some() {
             return Err(Error::invalid(Reason::RuleMismatch).on("norm"));
         }
+        check_link_guards(self.field_type, &self.guard, &self.search_guard)?;
         rules::clean_limits(self.field_type, &mut self.minimum, &mut self.maximum)?;
         rules::check_order(&self.minimum, &self.maximum)?;
         Ok(self)
@@ -209,6 +221,20 @@ pub fn check_choice(field_type: FieldType, lists: [bool; 2], target: bool) -> Re
     }
     if target != (field_type == FieldType::Link) {
         return Err(Error::invalid(Reason::LinkMismatch).on("target"));
+    }
+    Ok(())
+}
+
+/// Only the record of a link meets guards.
+pub fn check_link_guards(
+    field_type: FieldType,
+    guard: &Option<String>,
+    search_guard: &Option<String>,
+) -> Result<()> {
+    for (given, name) in [(guard, "guard"), (search_guard, "search_guard")] {
+        if given.is_some() && field_type != FieldType::Link {
+            return Err(Error::invalid(Reason::RuleMismatch).on(name));
+        }
     }
     Ok(())
 }
@@ -250,5 +276,10 @@ pub struct FieldUpdate {
     pub minimum: Option<Value>,
     #[ts(optional = nullable)]
     pub maximum: Option<Value>,
+    /// Keys of guards on the object that a link leads to: see [`Field`].
+    #[ts(optional = nullable)]
+    pub guard: Option<String>,
+    #[ts(optional = nullable)]
+    pub search_guard: Option<String>,
     pub position: i32,
 }

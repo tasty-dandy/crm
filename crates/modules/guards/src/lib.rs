@@ -14,6 +14,9 @@
 //!
 //! Both answers come from the same SQL, so they always agree: see `query.rs`.
 //!
+//! A module that this one is made on names a guard through
+//! [`crm_kernel::conditions`]: the fields that lead to a record do.
+//!
 //! What a module does with several guards at once goes through [`Conditions`]. The
 //! [`Catalogue`] tells what every type of record says and leads to: the widgets
 //! read it too, for nothing to be declared twice.
@@ -28,6 +31,7 @@ mod routes;
 mod store;
 
 use axum::Router;
+use crm_kernel::conditions::{Asked, Condition};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
@@ -97,6 +101,14 @@ impl Module for Guards {
 
     fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
         Box::pin(store::unsound(tx))
+    }
+
+    fn condition<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        asked: &'a Asked<'a>,
+    ) -> BoxFuture<'a, Result<Option<Condition>>> {
+        Box::pin(async { store::condition(tx, asked).await.map(Some) })
     }
 
     fn uses<'a>(

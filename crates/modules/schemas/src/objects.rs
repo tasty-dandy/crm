@@ -489,6 +489,26 @@ const SCHEMA: ObjectType = ObjectType {
                 names: Names::new("Maximum", "Maximum", "Máximo", "Maximum", "Massimo"),
             },
             Column {
+                key: "guard",
+                names: Names::new(
+                    "Contrainte",
+                    "Constraint",
+                    "Restricción",
+                    "Bedingung",
+                    "Vincolo",
+                ),
+            },
+            Column {
+                key: "search_guard",
+                names: Names::new(
+                    "Filtre de recherche",
+                    "Search filter",
+                    "Filtro de búsqueda",
+                    "Suchfilter",
+                    "Filtro di ricerca",
+                ),
+            },
+            Column {
                 key: "nested_schema_id",
                 names: Names::new(
                     "Groupe de champs",

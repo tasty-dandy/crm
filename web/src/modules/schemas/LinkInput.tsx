@@ -33,10 +33,12 @@ function AnyRecord(props: LinkInputProps) {
   const target = props.field.target!;
   const { label } = useTarget(target);
   const [search, setSearch] = useState("");
+  // Its guard for the search, if it has one, is up to the server.
+  const { id: field, search_guard: guard } = props.field;
   const found = useQuery({
-    queryKey: [tenant.id, LINKS, target, search],
+    queryKey: [tenant.id, LINKS, target, search, guard && field],
     queryFn: () =>
-      api<LinkedRecord[]>("GET", `/schemas/links/${target}?${new URLSearchParams({ search })}`),
+      api<LinkedRecord[]>("GET", `/schemas/links/${target}?${new URLSearchParams({ search, ...(guard && { field }) })}`),
     placeholderData: keepPreviousData,
     enabled: props.value === "",
   });

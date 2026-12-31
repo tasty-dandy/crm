@@ -26,6 +26,10 @@ norm?: string | null,
  */
 minimum?: JsonValue | null, maximum?: JsonValue | null, 
 /**
+ * Keys of guards on the object that a link leads to: see [`Field`].
+ */
+guard?: string | null, search_guard?: string | null, 
+/**
  * For an object. A new empty structure by default.
  */
 nested_schema_id: string | null, 

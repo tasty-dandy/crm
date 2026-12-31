@@ -19,7 +19,7 @@ import {
   translations,
 } from "../../schemas/objects/Grid.tsx";
 import { nameOf } from "./Canvas.tsx";
-import { guardProperty } from "../guardProperty.tsx";
+import { guardProperty } from "../../guards/guardProperty.tsx";
 import { withGuard } from "./draft.ts";
 import { type Editor, homeOf, sorted, textsOf, useEditor } from "./editor.ts";
 import {

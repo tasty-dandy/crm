@@ -840,7 +840,7 @@ fn values_gone(
 }
 
 /// Gives the settings of a former version the form that the migrations 0005,
-/// 0008, 0011, 0013, 0014 and 0015 gave to the tables.
+/// 0008, 0011, 0013, 0014, 0015 and 0016 gave to the tables.
 pub fn upgrade(state: &mut SettingsState) {
     wholes::upgrade(state);
     for row in state.get_mut(FIELDS).into_iter().flatten() {
@@ -853,7 +853,14 @@ pub fn upgrade(state: &mut SettingsState) {
                 field.insert("type".to_owned(), "text".into());
             }
         }
-        for column in ["norm", "minimum", "maximum", "target"] {
+        for column in [
+            "norm",
+            "minimum",
+            "maximum",
+            "target",
+            "guard",
+            "search_guard",
+        ] {
             field.entry(column).or_insert(Value::Null);
         }
     }

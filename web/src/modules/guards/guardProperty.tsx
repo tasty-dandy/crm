@@ -1,6 +1,6 @@
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
 import type { Property } from "../../property-grid/index.ts";
-import { GuardChoice } from "../guards/GuardChoice.tsx";
+import { GuardChoice } from "./GuardChoice.tsx";
 
 interface Options {
   /** Key and group of the property. */
@@ -13,6 +13,7 @@ interface Options {
   value: string | undefined;
   /** Without any guard, e.g. « Tous ». */
   none: string;
+  help?: string;
   status?: string | undefined;
 }
 
@@ -30,13 +31,14 @@ export interface GuardSource {
 /** A guard, as a property of a grid. */
 export function guardProperty(
   { guards, back, from, onChange, onLeave }: GuardSource,
-  { property, group, label, object, value, none, status }: Options,
+  { property, group, label, object, value, none, help, status }: Options,
 ): Property {
   return {
     key: property,
     label,
     group,
     type: "custom",
+    ...(help && { help }),
     status: status ? { tone: "success", text: status } : undefined,
     render: (control) => (
       <GuardChoice

@@ -249,6 +249,7 @@ export const reasons: ReasonTexts = {
   group_expected: "Groupe de champs attendu.",
   unknown_record: "Cette fiche n'existe pas, ou vous ne pouvez pas la voir.",
   linked_record_archived: "Cette fiche est archivée : choisissez-en une autre.",
+  linked_record_off_guard: ({ guard }) => `Cette fiche ne remplit pas « ${named(guard)} ».`,
   not_reference: "Choisissez une donnée livrée avec le module.",
   reference_linked: ({ name }) => `« ${name} » a un lien vers cette donnée. Retirez-le d'abord.`,
 

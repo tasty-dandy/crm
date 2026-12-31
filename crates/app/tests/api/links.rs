@@ -399,6 +399,111 @@ async fn a_field_changes_its_type_while_nothing_has_a_value(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_link_only_leads_to_what_meets_its_guard(pool: PgPool) {
+    let db = db(&pool).await;
+    let (norelia, copy, recette) = ready(&db).await;
+    let claire = &norelia.client;
+    let base = copy["version"]["number"].as_i64().unwrap();
+    let (fields, made) = account(&recette).await;
+    let guard = async |object: &str, name: &str, field: &str, value: Value| {
+        let condition = json!({ "type": "field", "field": field, "is": "is", "value": value });
+        let definition = json!({ "matching": "all", "conditions": [condition] });
+        let input = json!({ "labels": { "fr": name }, "object": object, "key": name.to_lowercase(),
+                            "definition": definition });
+        recette.ok("POST", "/guards", input).await
+    };
+    let prospect = guard("account", "Prospect", "status", json!("prospect")).await;
+    guard("contact", "Durand", "last_name", json!("Durand")).await;
+    guard("account", "Morel", "name", json!("Morel")).await;
+
+    // Only a guard about the object, and only on a link.
+    let one = format!("{fields}/{}", id(&made));
+    let to = |guard: Value, search: Value| {
+        let guards = json!({ "target": "accounts", "guard": guard, "search_guard": search });
+        becoming(&made, "link", guards)
+    };
+    for (input, field) in [
+        (to(json!("durand"), Value::Null), "guard"),
+        (to(Value::Null, json!("nowhere")), "search_guard"),
+    ] {
+        let answer = recette.send("PUT", &one, input).await;
+        assert_eq!(why(&answer), refusal(422, field, "unknown_guard"));
+    }
+    let mut text = field("note", "Note", "text");
+    text["guard"] = json!("prospect");
+    let answer = recette.send("POST", &fields, text).await;
+    assert_eq!(why(&answer), refusal(422, "guard", "rule_mismatch"));
+    let answer = recette
+        .send("PUT", &one, {
+            let mut text = becoming(&made, "text", json!({}));
+            text["search_guard"] = json!("prospect");
+            text
+        })
+        .await;
+    assert_eq!(why(&answer), refusal(422, "search_guard", "rule_mismatch"));
+
+    // Each on its own: this one only looks for « Morel », that is no prospect.
+    let input = to(json!("prospect"), json!("morel"));
+    let changed = recette.ok("PUT", &one, input).await;
+    assert_eq!(changed["guard"], "prospect");
+    assert_eq!(changed["search_guard"], "morel");
+    // The guard says what uses it, and stays.
+    let path = format!("/guards/{}", id(&prospect));
+    let shown = recette.ok("GET", &path, Value::Null).await;
+    assert_eq!(shown["used_by"][0]["id"], made["id"]);
+    assert_eq!(shown["used_by"][0]["object"], "schema.field");
+    let answer = recette.send("DELETE", &path, Value::Null).await;
+    assert_eq!(answer.1["error"]["reason"], "setting_used");
+    close(&recette).await;
+
+    put(claire, &copy, base + 1).await;
+    let new = async |name: &str, status: &str| {
+        let account = json!({ "name": name, "status": status });
+        let made = claire.ok("POST", "/accounts", account).await;
+        id(&made).to_owned()
+    };
+    let durand = new("Durand", "prospect").await;
+    let morel = new("Morel", "customer").await;
+    let query = format!("search=&field={}", id(&made));
+    let found = names(claire, "accounts", &query).await;
+    assert_eq!(found, [("Morel".to_owned(), false)]);
+    assert_eq!(names(claire, "accounts", "search=").await.len(), 2);
+    // The names of those that are there already are told whatever they meet.
+    let query = format!("ids={durand}&field={}", id(&made));
+    assert_eq!(names(claire, "accounts", &query).await.len(), 1);
+    let path = format!("/schemas/links/contacts?field={}", id(&made));
+    assert_eq!(claire.status("GET", &path, Value::Null).await, 404);
+
+    let off = refusal(422, "extended.account", "linked_record_off_guard");
+    let body = deal("Brest", json!({ "account": morel }));
+    let answer = claire.send("POST", DEALS, body).await;
+    assert_eq!(why(&answer), off);
+    assert_eq!(answer.1["error"]["guard"]["fr"], "Prospect");
+    let body = deal("Lyon", json!({ "account": durand }));
+    let lyon = claire.ok("POST", DEALS, body).await;
+    let record = format!("{DEALS}/{}", id(&lyon));
+    let save = async |name: &str, extended: Value| {
+        let shown = claire.ok("GET", &record, Value::Null).await;
+        let body = json!({ "version": shown["version"], "record": deal(name, extended) });
+        claire.send("PUT", &record, body).await
+    };
+    let same = json!({ "account": durand });
+    assert_eq!(save("Lyon Est", same.clone()).await.0, 200);
+
+    // The account changes, whatever leads to it. Then the opportunity is only
+    // saved without it.
+    let path = format!("/accounts/{durand}");
+    let shown = claire.ok("GET", &path, Value::Null).await;
+    let account = json!({ "name": "Durand", "status": "customer" });
+    let body = json!({ "version": shown["version"], "account": account });
+    claire.ok("PUT", &path, body).await;
+    assert_eq!(why(&save("Lyon Ouest", same).await), off);
+    let shown = claire.ok("GET", &record, Value::Null).await;
+    assert_eq!(shown["name"], "Lyon Est");
+    assert_eq!(save("Lyon Ouest", json!({})).await.0, 200);
+}
+
+#[sqlx::test(migrations = false)]
 async fn production_is_told_what_another_type_loses(pool: PgPool) {
     let db = db(&pool).await;
     let (norelia, copy, recette) = ready(&db).await;
