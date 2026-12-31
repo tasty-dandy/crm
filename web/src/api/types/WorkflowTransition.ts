@@ -2,9 +2,11 @@
 import type { Labels } from "./Labels";
 import type { WorkflowButton } from "./WorkflowButton";
 import type { WorkflowChange } from "./WorkflowChange";
+import type { WorkflowRecords } from "./WorkflowRecords";
 
 /**
- * Either an event or a button.
+ * Either an event or a button. With neither, the record advances by itself, as soon as
+ * the records of the workflow are as expected.
  */
 export type WorkflowTransition = { event: string | null, button: WorkflowButton | null, 
 /**
@@ -15,6 +17,11 @@ guard: string | null,
  * The same as for a start. None with a button.
  */
 change?: WorkflowChange, 
+/**
+ * What the records of the workflow must be. Not kept when there is none: the
+ * versions made before it existed stay the same.
+ */
+records?: WorkflowRecords, 
 /**
  * What people read as long as it does not.
  */

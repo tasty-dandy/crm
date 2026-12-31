@@ -171,6 +171,25 @@ impl Asking {
     }
 }
 
+/// Whoever asks, while the system reads for them: see [`look`].
+#[must_use = "whoever asked would keep the rights of the system"]
+pub struct Looking(Context);
+
+/// The system reads from now on, with every right, on behalf of this listener: what it
+/// decides does not depend on who asks. Whoever calls this only tells people what they
+/// can see of it, and changes nothing until [`Looking::over`].
+pub fn look(tx: &mut TenantTx, listener: &str) -> Looking {
+    let system = Context::unrestricted(tx.tenant_id(), format!("{SYSTEM}:{listener}"));
+    Looking(tx.asked_by(system))
+}
+
+impl Looking {
+    /// Whoever asked goes on, whatever came of it.
+    pub fn over(self, tx: &mut TenantTx) {
+        tx.asked_by(self.0);
+    }
+}
+
 /// What the events that led one to another to this transaction are about, the latest
 /// first: only those of these kinds. None if a person does it.
 pub async fn chain(tx: &mut TenantTx, kinds: &[&str]) -> Result<Vec<Uuid>> {

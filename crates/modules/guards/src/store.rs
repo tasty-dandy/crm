@@ -372,6 +372,11 @@ impl<'a> Conditions<'a> {
         self.query.row(guard.ok_or(Reason::UnknownGuard)?, row)
     }
 
+    /// Name of one of them.
+    pub fn labels(&self, key: &str) -> Option<&Labels> {
+        self.guards.get(key).map(|guard| &guard.labels)
+    }
+
     /// Once all the SQL is made.
     pub fn input(&self) -> Json<Value> {
         self.query.input(None, None)

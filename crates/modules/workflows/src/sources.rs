@@ -142,8 +142,8 @@ pub fn relations(catalogue: &Catalogue, object: &str) -> Vec<Relation> {
 }
 
 /// The properties that a workflow uses, each with the name of its table in the schemas:
-/// those that its steps show, whose change it waits for, that its actions fill in, or
-/// that they read.
+/// those that its steps show, whose change it waits for, that it adds up, that its
+/// actions fill in, or that they read.
 pub fn properties<'a>(
     catalogue: &'a Catalogue,
     object: &'a str,
@@ -156,6 +156,10 @@ pub fn properties<'a>(
     };
     let mut used = BTreeSet::new();
     used.extend(definition.information().filter_map(|key| of(object, key)));
+    used.extend(definition.records().filter_map(|(_, records)| {
+        let total = records.total.as_ref()?;
+        of(&records.object, &total.field)
+    }));
     for (_, _, action) in definition.actions() {
         if let Some(object) = action.object() {
             used.extend(
@@ -181,13 +185,16 @@ pub fn properties<'a>(
     used
 }
 
-/// Types of record that the actions add, change or read.
+/// Types of record that the actions add, change or read, and those that a transition
+/// waits for.
 pub fn objects(definition: &Definition) -> impl Iterator<Item = &str> {
-    definition.actions().flat_map(|(_, _, action)| {
+    let expected = definition.records().map(|(_, one)| one.object.as_str());
+    let of_actions = definition.actions().flat_map(|(_, _, action)| {
         let events = action.sources();
         let events = events.filter_map(|(place, _)| place.strip_prefix("event."));
         action.object().into_iter().chain(events)
-    })
+    });
+    of_actions.chain(expected)
 }
 
 /// Checks what a tenant sets of the actions of a workflow.

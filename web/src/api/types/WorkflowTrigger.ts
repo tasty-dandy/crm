@@ -5,4 +5,8 @@ export type WorkflowTrigger = { "kind": "event", name: string,
 /**
  * Of its type of object, then its own.
  */
-object: Labels, labels: Labels, } | { "kind": "button", labels: Labels, };
+object: Labels, labels: Labels, } | { "kind": "button", labels: Labels, } | { "kind": "records", 
+/**
+ * Of their type.
+ */
+object: Labels, };

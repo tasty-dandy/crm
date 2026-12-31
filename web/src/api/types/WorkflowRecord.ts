@@ -2,7 +2,7 @@
 import type { Labels } from "./Labels";
 
 /**
- * A record that the workflow added. Its name is not told: not everyone sees it.
+ * A record of the workflow. Its name is not told: not everyone sees it.
  */
 export type WorkflowRecord = { object: string, id: string, 
 /**
