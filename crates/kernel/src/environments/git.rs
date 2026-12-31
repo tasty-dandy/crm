@@ -62,6 +62,10 @@ pub fn is_branch(name: &str) -> bool {
         })
 }
 
+pub fn branches(refs: &Refs) -> impl Iterator<Item = &str> {
+    refs.keys().filter_map(|name| name.strip_prefix(BRANCH))
+}
+
 /// Whether a branch holds something that is none of these versions.
 pub fn is_foreign(refs: &Refs, versions: &BTreeMap<i32, &str>, branch: &str) -> bool {
     refs.get(&format!("{BRANCH}{branch}"))

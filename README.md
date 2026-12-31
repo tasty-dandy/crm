@@ -223,6 +223,7 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `GET /api/environments/backups/{id}` | Ce que ferait un retour à cette sauvegarde. `lost` : combien de fiches ont changé depuis, par type |
 | `POST /api/environments/backups/{id}` | Y revenir. La suite se lit dans `update` de `GET /api/environments` |
 | `PUT /api/environments/repository` | Relier un dépôt ou changer sa clé : `url`, `username`, `key`, `key_expires_on` (facultatif) et `branch`, celle de la production (inchangée si absente, `crm` au départ). Rien n'est gardé si le CRM ne peut pas y écrire |
+| `POST /api/environments/repository/branches` | Les branches d'un dépôt, avant de le relier : `url`, `username`, `key`. `free` est faux si la branche contient autre chose, ou si c'est celle d'une copie |
 | `POST /api/environments/repository/check` | Vérifier de nouveau, et envoyer les versions en attente. `problem` dit ce qui ne va pas |
 
 - **Le CRM parle à git en `https`**, sans programme à installer. Il n'écrit que sur les branches des environnements et les étiquettes `v1`, `v2`… Un dépôt qui en a déjà, écrites par un autre, est refusé.
