@@ -1,15 +1,43 @@
 name: CI
 on:
-  # Pas dev, ni les PR qui y vont : Komodo y joue la suite complète, voir deploy/tests/.
-  # main ne doit jamais être cassé : une PR qui y va est testée avant d'être fusionnée.
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 permissions:
   contents: read
 jobs:
+  # Ce qui répond en deux minutes environ. Komodo joue la suite complète sur dev
+  # après chaque push : voir deploy/tests/.
+  quick:
+    if: github.event_name == 'pull_request' && github.base_ref != 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: python3 tests/test_komodo_stack.py
+      - run: python3 tests/test_notify_komodo.py
+      - run: python3 tests/test_report.py
+      - run: python3 tests/test_issue.py
+      - run: cargo fmt --all --check
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run lint
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      # Le plus long en dernier.
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  # main ne doit jamais être cassé : la suite complète, avant et après la fusion.
   check:
+    if: github.event_name == 'push' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     env:
       DATABASE_URL: postgres://crm:crm@localhost:5432/crm
