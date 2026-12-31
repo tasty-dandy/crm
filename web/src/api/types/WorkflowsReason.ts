@@ -15,4 +15,8 @@ step: Labels, moment: WorkflowMoment, rank: number, } | { "reason": "unknown_sou
 /**
  * The step that it goes to each time.
  */
-to: Labels, };
+to: Labels, } | { "reason": "automation_key_taken", key: string, name: Labels, } | { "reason": "automation_exists", name: string, } | { "reason": "automation_changed", by: string | null, } | { "reason": "box_missing" } | { "reason": "box_key_taken", key: string, } | { "reason": "no_such_box" } | { "reason": "box_out_of_reach" } | { "reason": "return_without_limit" } | { "reason": "exit_returns" } | { "reason": "box_done_after", 
+/**
+ * Rank of the box that makes it, from 1.
+ */
+rank: number, };

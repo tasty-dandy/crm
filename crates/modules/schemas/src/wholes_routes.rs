@@ -153,6 +153,7 @@ fn used(usage: Usage) -> ModuleUse {
         "page" => ModuleUse::Page(usage.labels),
         "form" => ModuleUse::Form(usage.labels),
         "workflow" => ModuleUse::Workflow(usage.labels),
+        "automation" => ModuleUse::Automation(usage.labels),
         "date_rule" => ModuleUse::DateRule(usage.labels),
         "service_fill" => ModuleUse::Fill(usage.labels),
         _ => ModuleUse::Screen(usage.labels),

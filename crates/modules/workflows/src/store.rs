@@ -21,12 +21,12 @@ use uuid::Uuid;
 use crate::model::{Change, Definition, Records, check_key};
 use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
 use crate::sources::{self, Checks};
-use crate::{Reason, WORKFLOW, WORKFLOWS, following};
+use crate::{AUTOMATION, AUTOMATIONS, Reason, WORKFLOW, WORKFLOWS, automations, following};
 
 const COLUMNS: &str = "id, module, key, labels, object, version, definition";
 
 /// What goes away with its module or its object is archived with them.
-const SHOWN: &str =
+pub const SHOWN: &str =
     "NOT schemas.is_archived('m_' || module || '.') AND NOT schemas.is_archived(object)";
 
 /// Kind of a property among the settings that others use.
@@ -226,7 +226,7 @@ async fn check_names(
 }
 
 /// What it leads to exists, and its module can use it.
-async fn check_links(
+pub async fn check_links(
     tx: &mut TenantTx,
     module: &str,
     object: &str,
@@ -474,8 +474,16 @@ fn usages(found: impl Iterator<Item = Held>) -> Vec<Usage> {
     found.map(Held::usage).collect()
 }
 
+/// The same for what [`automations`] tells as workflows.
+fn as_automations(mut found: Vec<Usage>) -> Vec<Usage> {
+    for usage in &mut found {
+        usage.object = AUTOMATION;
+    }
+    found
+}
+
 /// The workflows that rely on a setting, even if only a version that records still
-/// follow does.
+/// follow does, then the automations.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     if !matches!(
         setting.kind,
@@ -485,6 +493,18 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     }
     let mut held: Vec<Held> = all(tx).await?.into_iter().map(Held::from).collect();
     held.extend(following::held(tx).await?);
+    let mut found = relying_among(tx, setting, held).await?;
+    let held = automations::as_workflows(tx).await?;
+    let held = held.into_iter().map(Held::from).collect();
+    found.extend(as_automations(relying_among(tx, setting, held).await?));
+    Ok(found)
+}
+
+async fn relying_among(
+    tx: &mut TenantTx,
+    setting: &Setting<'_>,
+    held: Vec<Held>,
+) -> Result<Vec<Usage>> {
     if held.is_empty() {
         return Ok(Vec::new());
     }
@@ -520,7 +540,14 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
 
 /// Those that lost something they lead to.
 pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
-    let all = all(tx).await?;
+    let workflows = all(tx).await?;
+    let mut found = unsound_among(tx, workflows).await?;
+    let automations = automations::as_workflows(tx).await?;
+    found.extend(as_automations(unsound_among(tx, automations).await?));
+    Ok(found)
+}
+
+async fn unsound_among(tx: &mut TenantTx, all: Vec<Workflow>) -> Result<Vec<Usage>> {
     if all.is_empty() {
         return Ok(Vec::new());
     }
@@ -564,18 +591,20 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
     Ok(usages(lost.map(Held::from)))
 }
 
-/// Refuses settings where a workflow lacks its module or a service, or uses a module that
+/// Refuses settings where a workflow or an automation lacks its module or a service, or uses a module that
 /// its own does not need.
 pub fn check_settings(settings: &SettingsState) -> Result<()> {
     let rows = settings.get(WORKFLOWS).cloned().unwrap_or_default();
-    if rows.is_empty() {
+    let mut all: Vec<Workflow> = serde_json::from_value(Value::Array(rows))?;
+    all.extend(automations::kept(settings)?);
+    if all.is_empty() {
         return Ok(());
     }
     let needs = crm_schemas::needs_in(settings)?;
     let events = crm_schemas::events_in(settings);
     let services = crm_services::kept(settings)?;
     let services: BTreeSet<_> = services.iter().map(crm_services::Service::name).collect();
-    for one in serde_json::from_value::<Vec<Workflow>>(Value::Array(rows))? {
+    for one in all {
         let Some(needs) = needs.get(&one.module) else {
             return Err(Error::conflict(crm_schemas::Reason::NeededModuleMissing {
                 name: one.labels,
@@ -605,12 +634,13 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
 
 /// Those of a module go away with it, and those on an object with this one.
 pub fn take_away(state: &mut SettingsState, whole: &Whole) {
-    if let Some(workflows) = state.get_mut(WORKFLOWS) {
-        let gone = |row: &Value| {
-            let is =
-                |column: &str, gone: &dyn Fn(&str) -> bool| row[column].as_str().is_some_and(gone);
-            is("module", &|key| whole.is_module(key)) || is("object", &|name| whole.has(name))
-        };
-        workflows.retain(|row| !gone(row));
+    let gone = |row: &Value| {
+        let is = |column: &str, gone: &dyn Fn(&str) -> bool| row[column].as_str().is_some_and(gone);
+        is("module", &|key| whole.is_module(key)) || is("object", &|name| whole.has(name))
+    };
+    for table in [WORKFLOWS, AUTOMATIONS] {
+        if let Some(rows) = state.get_mut(table) {
+            rows.retain(|row| !gone(row));
+        }
     }
 }

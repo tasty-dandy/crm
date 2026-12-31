@@ -22,7 +22,7 @@ use crate::workflow_actions::{
     press, ready, step,
 };
 
-const SMS: &str = "m_postal:send_sms";
+pub const SMS: &str = "m_postal:send_sms";
 
 /// What handles the events and calls the services, as the server does.
 fn server(db: &Db) -> Dispatcher {
@@ -64,7 +64,7 @@ fn installation() -> Value {
 }
 
 /// The module « Support » needs the one of the service. `live`: the test really calls it.
-async fn set(pool: &PgPool, db: &Db, live: bool) -> (Company, Client, Site, Value) {
+pub async fn set(pool: &PgPool, db: &Db, live: bool) -> (Company, Client, Site, Value) {
     let (norelia, recette) = ready(db).await;
     let site = Site::start(pool).await;
     let postal = module("postal", "Adresses postales", &["base"]);

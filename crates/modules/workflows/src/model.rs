@@ -28,6 +28,11 @@ pub struct Definition {
     pub multiple: bool,
     pub starts: Vec<Start>,
     pub steps: Vec<Step>,
+    /// Whether each step still knows the event that started it: those of an automation do,
+    /// see [`crate::automations`]. Never kept.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub remembers: bool,
 }
 
 /// One is enough.
@@ -226,7 +231,7 @@ impl Action {
         })
     }
 
-    fn validate(&mut self, path: &str, moment: Moment) -> Result<()> {
+    pub fn validate(&mut self, path: &str, moment: Moment) -> Result<()> {
         check_key(&self.key).map_err(|error| error.on(format!("{path}.key")))?;
         if self.service.is_empty() {
             return Err(Error::invalid(Common::Required).on(format!("{path}.service")));
@@ -433,12 +438,7 @@ impl Definition {
             return Err(Error::invalid(Reason::StartMissing).on("starts"));
         }
         for (place, start) in self.starts.iter_mut().enumerate() {
-            if start.event.is_empty() {
-                return Err(Error::invalid(Common::Required).on(format!("starts[{place}].event")));
-            }
-            if let Some(change) = &mut start.change {
-                change.validate(&format!("starts[{place}].change"))?;
-            }
+            start.validate(&format!("starts[{place}]"))?;
         }
         if self.steps.is_empty() {
             return Err(Error::invalid(Reason::StepMissing).on("steps"));
@@ -605,7 +605,8 @@ impl Definition {
             .first()
             .is_some_and(|first| first.key == spot.step.key);
         let enters = spot.moment == Moment::Enter;
-        let starts = self.starts.iter().filter(move |_| enters && first);
+        let knows = enters && first || self.remembers;
+        let starts = self.starts.iter().filter(move |_| knows);
         let ways = self.steps.iter().flat_map(move |from| {
             let ways = from.transitions.iter();
             ways.filter(move |way| match enters {
@@ -689,6 +690,18 @@ impl Step {
             Moment::Enter => &mut self.actions,
             Moment::Exit => &mut self.exit_actions,
         }
+    }
+}
+
+impl Start {
+    pub fn validate(&mut self, path: &str) -> Result<()> {
+        if self.event.is_empty() {
+            return Err(Error::invalid(Common::Required).on(format!("{path}.event")));
+        }
+        if let Some(change) = &mut self.change {
+            change.validate(&format!("{path}.change"))?;
+        }
+        Ok(())
     }
 }
 

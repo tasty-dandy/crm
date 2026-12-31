@@ -2,6 +2,7 @@
 
 mod accounts;
 mod address_types;
+mod automations;
 mod backups;
 mod batches;
 mod business_events;

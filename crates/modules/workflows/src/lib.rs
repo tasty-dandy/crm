@@ -21,10 +21,13 @@
 //! - Two ways out for a record that is stuck: someone with the right to do so has it go on
 //!   without the condition, see [`forcing`], and an administrator has it follow the version
 //!   of today, see [`moving`].
+//! - An automation is another setting of a module, that the same engine moves: boxes that
+//!   call services by themselves, whatever the answers. See [`automations`].
 //! - Events have records start and advance a moment later, like all that reacts to
 //!   them. A button does at once.
 
 mod acting;
+mod automations;
 mod calling;
 mod composing;
 mod counting;
@@ -62,6 +65,8 @@ pub const WORKFLOW: &str = "workflow";
 const WORKFLOWS: &str = "workflows.workflows";
 const VERSIONS: &str = "workflows.versions";
 const INSTANCES: &str = "workflows.instances";
+const AUTOMATION: &str = "automation";
+const AUTOMATIONS: &str = "workflows.automations";
 const FAILURES: &str = "workflows.failures";
 const RECORDS: &str = "workflows.records";
 const CALLS: &str = "workflows.calls";
@@ -117,6 +122,11 @@ impl Module for Workflows {
             Migration {
                 version: 4,
                 sql: include_str!("../migrations/0004_calls.sql"),
+            },
+            // Those between are for other changes, made at the same time.
+            Migration {
+                version: 8,
+                sql: include_str!("../migrations/0008_automations.sql"),
             },
         ]
     }
@@ -184,9 +194,14 @@ impl Module for Workflows {
 
     fn settings(&self) -> &'static [SettingsTable] {
         const {
-            &[SettingsTable::new(WORKFLOWS)
-                .named_by(&["module", "key"])
-                .in_modules(|all| crm_schemas::rows_told(all, WORKFLOWS, "module"))]
+            &[
+                SettingsTable::new(WORKFLOWS)
+                    .named_by(&["module", "key"])
+                    .in_modules(|all| crm_schemas::rows_told(all, WORKFLOWS, "module")),
+                SettingsTable::new(AUTOMATIONS)
+                    .named_by(&["module", "key"])
+                    .in_modules(|all| crm_schemas::rows_told(all, AUTOMATIONS, "module")),
+            ]
         }
     }
 
@@ -239,6 +254,6 @@ impl Module for Workflows {
     }
 
     fn routes(&self) -> Router<Db> {
-        routes::routes()
+        routes::routes().merge(automations::routes())
     }
 }

@@ -99,6 +99,38 @@ pub enum Reason {
         /// The step that it goes to each time.
         to: Labels,
     },
+    /// Another automation of the module has this key.
+    AutomationKeyTaken {
+        key: String,
+        name: Labels,
+    },
+    /// Another automation of the module has this name.
+    AutomationExists {
+        name: String,
+    },
+    /// Someone saved the automation since it was read.
+    AutomationChanged {
+        by: Option<String>,
+    },
+    /// The automation does nothing.
+    BoxMissing,
+    BoxKeyTaken {
+        key: String,
+    },
+    /// Leads to a box that is not there.
+    NoSuchBox,
+    /// Nothing leads to this box.
+    BoxOutOfReach,
+    /// Goes back to a box already done, without a number of times and what comes next.
+    ReturnWithoutLimit,
+    /// What comes after the last return goes back too, without end.
+    ExitReturns,
+    /// Uses the record that a box makes, but this one is never done after it.
+    BoxDoneAfter {
+        /// Rank of the box that makes it, from 1.
+        #[ts(type = "number")]
+        rank: usize,
+    },
 }
 
 /// The action that failed, in the words of that day.

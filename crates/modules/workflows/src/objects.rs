@@ -5,7 +5,7 @@ use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::structure::MODULE;
 
-use crate::{CALLS, FAILURES, INSTANCES, RECORDS, WORKFLOW, WORKFLOWS};
+use crate::{AUTOMATION, AUTOMATIONS, CALLS, FAILURES, INSTANCES, RECORDS, WORKFLOW, WORKFLOWS};
 
 /// A record that follows a workflow.
 pub const INSTANCE: &str = "workflow_instance";
@@ -21,6 +21,12 @@ crm_kernel::declare_events! { WORKFLOW_EVENTS:
     WORKFLOW_CREATED = "workflow.created", CREATED;
     WORKFLOW_UPDATED = "workflow.updated", UPDATED;
     WORKFLOW_DELETED = "workflow.deleted", DELETED;
+}
+
+crm_kernel::declare_events! { AUTOMATION_EVENTS:
+    AUTOMATION_CREATED = "automation.created", CREATED;
+    AUTOMATION_UPDATED = "automation.updated", UPDATED;
+    AUTOMATION_DELETED = "automation.deleted", DELETED;
 }
 
 crm_kernel::declare_events! { INSTANCE_EVENTS:
@@ -104,7 +110,64 @@ crm_kernel::declare_events! { CALL_EVENTS:
 
 const OBJECT: Names = Names::new("Porte sur", "About", "Trata de", "Betrifft", "Riguarda");
 
-pub static OBJECTS: [ObjectType; 5] = [
+const AUTOMATION_OBJECT: ObjectType = ObjectType {
+    name: AUTOMATION,
+    names: Names::new(
+        "Automatisme",
+        "Automation",
+        "Automatización",
+        "Automatisierung",
+        "Automazione",
+    ),
+    table: AUTOMATIONS,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[("module", MODULE)],
+    fields: &[
+        Column {
+            key: "module",
+            names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
+        },
+        Column {
+            key: "key",
+            names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+        },
+        Column {
+            key: "labels",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+        Column {
+            key: "object",
+            names: OBJECT,
+        },
+        Column {
+            key: "version",
+            names: Names::new("Version", "Version", "Versión", "Version", "Versione"),
+        },
+        Column {
+            key: "definition",
+            names: Names::new("Contenu", "Content", "Contenido", "Inhalt", "Contenuto"),
+        },
+        Column {
+            key: "places",
+            names: Names::new(
+                "Place des cases",
+                "Position of the boxes",
+                "Posición de las casillas",
+                "Position der Kästchen",
+                "Posizione delle caselle",
+            ),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: AUTOMATION_EVENTS,
+};
+
+pub static OBJECTS: [ObjectType; 6] = [
+    AUTOMATION_OBJECT,
     ObjectType {
         name: WORKFLOW,
         names: Names::new("Workflow", "Workflow", "Workflow", "Workflow", "Workflow"),

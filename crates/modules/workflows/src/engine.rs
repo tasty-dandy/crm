@@ -26,8 +26,8 @@ pub enum Trigger<'a> {
 }
 
 /// Name of the script. The records follow versions, not names.
-const NAME: &str = "Followed";
-const START: &str = "start";
+pub const NAME: &str = "Followed";
+pub const START: &str = "start";
 /// The rule of every condition: the guards are looked at in the database first.
 const MET: &str = "Met";
 const RULE: &str = "transition";
@@ -185,8 +185,33 @@ impl Transaction for Nothing {
     }
 }
 
-fn failed(error: urban_workflow::Error) -> Error {
+pub fn failed(error: urban_workflow::Error) -> Error {
     Error::Internal(format!("workflow engine: {error}"))
+}
+
+/// Has the engine read a script, and tell it that something happens to what is at this
+/// state, or to something new. `told`: what the rules look at, by its name. `None` if
+/// nothing came of it.
+pub fn evaluate(
+    script: &str,
+    rules: RuleRegistry,
+    at: Option<String>,
+    name: &str,
+    told: (&str, serde_json::Value),
+) -> Result<Option<RunContext>> {
+    let config = WorkflowLoader::new()
+        .rules(rules)
+        .load(script)
+        .map_err(failed)?;
+    let known = at.map(|state| {
+        let mut known = Workflow::new(NAME, 1, NAME);
+        known.events.push(entered(&state));
+        known
+    });
+    let config = WorkflowsConfig::new().with(config).map_err(failed)?;
+    let told = json!({ "Name": name, "ExternalId": NAME, told.0: told.1 });
+    let contexts = Engine::new(config, One(known)).evaluate(told);
+    Ok(contexts.map_err(failed)?.pop())
 }
 
 fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> Result<Move> {
@@ -197,22 +222,10 @@ fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> 
             met.any(|rank| rank.as_str().is_some() && rank.as_str() == asked.str(RULE))
         })
         .map_err(failed)?;
-    let config = WorkflowLoader::new()
-        .rules(rules)
-        .load(&script(definition))
-        .map_err(failed)?;
-    let known = at.map(|step| {
-        let mut known = Workflow::new(NAME, 1, NAME);
-        known.events.push(entered(&state(step)));
-        known
-    });
-    let config = WorkflowsConfig::new().with(config).map_err(failed)?;
     let met: Vec<_> = met.iter().map(usize::to_string).collect();
-    let told = json!({ "Name": name, "ExternalId": NAME, MET: met });
-    let contexts = Engine::new(config, One(known))
-        .evaluate(told)
-        .map_err(failed)?;
-    let context = contexts.last();
+    let told = (MET, json!(met));
+    let context = evaluate(&script(definition), rules, at.map(state), name, told)?;
+    let context = context.as_ref();
     let now = context.and_then(|context| context.workflow.current_state().strip_prefix("s_"));
     let done = context.into_iter().flat_map(|context| &context.actions);
     let done = done.map(|done| {
