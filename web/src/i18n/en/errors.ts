@@ -247,6 +247,7 @@ export const reasons: ReasonTexts = {
   group_expected: "A group of fields is expected.",
   unknown_record: "This record does not exist, or you cannot see it.",
   linked_record_archived: "This record is archived: choose another one.",
+  linked_record_off_guard: ({ guard }) => `This record does not meet “${named(guard)}”.`,
   not_reference: "Choose data delivered with the module.",
   reference_linked: ({ name }) => `“${name}” has a link to this data. Remove it first.`,
 

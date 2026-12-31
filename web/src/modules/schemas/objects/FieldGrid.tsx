@@ -43,6 +43,7 @@ import {
   tableOf,
 } from "./model.ts";
 import { answersProperty, type KindDraft, kindOf, useKind } from "./kind.ts";
+import { NO_GUARDS, useLinkGuards, useResumed } from "./linkGuards.ts";
 import { keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { pathTo, pathToModule, type Place } from "./place.ts";
@@ -158,7 +159,10 @@ export function AddedFieldGrid({
     after: placeAmong(siblings, field.id),
     ...rulesOf(field),
   };
-  const [typed, setTyped] = useState(useReturned<Draft>());
+  const place: Place = { kind: "field", table: table.key, field: field.id };
+  const returned = useReturned<Draft>();
+  const resumed = useResumed<Draft>(place);
+  const [typed, setTyped] = useState(returned ?? resumed);
   const [done, setDone] = useState(arrival.notice ?? null);
   const [deleting, setDeleting] = useState(false);
   const draft = typed ?? saved;
@@ -172,7 +176,6 @@ export function AddedFieldGrid({
   const canTurn = !frozen && !used && field.type !== "object";
 
   const tried = useTry(draft.norm && !frozen ? { norm: draft.norm } : null);
-  const place: Place = { kind: "field", table: table.key, field: field.id };
   const kind = useKind({
     table,
     draft,
@@ -184,6 +187,17 @@ export function AddedFieldGrid({
         typing: { object, place, draft, changed: typed !== null },
       });
     },
+  });
+  const guards = useLinkGuards({
+    place,
+    from: named(draft.labels),
+    target: draft.type === "link" ? draft.target : "",
+    group: "entry",
+    draft,
+    changed: typed !== null,
+    change,
+    locked: frozen,
+    leaving,
   });
   const url = `/schemas/${field.schema_id}/fields/${field.id}`;
   const save = useSchemaChange(
@@ -197,6 +211,8 @@ export function AddedFieldGrid({
         labels,
         required,
         multiple,
+        guard: entered.guard,
+        search_guard: entered.search_guard,
         ...(turned && kind.sent(entered)),
         ...rulesToSend(rules),
         position: field.position,
@@ -206,6 +222,8 @@ export function AddedFieldGrid({
         labels !== saved.labels ||
         required !== saved.required ||
         multiple !== saved.multiple ||
+        rules.guard !== saved.guard ||
+        rules.search_guard !== saved.search_guard ||
         rules.norm !== saved.norm ||
         rules.minimum !== saved.minimum ||
         rules.maximum !== saved.maximum
@@ -319,6 +337,7 @@ export function AddedFieldGrid({
       required: true,
       readOnly: frozen,
     },
+    ...guards.properties,
     ...(draft.type === "list" || draft.type === "link"
       ? []
       : [
@@ -389,7 +408,7 @@ export function AddedFieldGrid({
       change(
         type === field.type
           ? { ...kindOf(field), ...rulesOf(field) }
-          : { type, multiple: false, ...NO_RULES },
+          : { type, multiple: false, ...NO_RULES, ...NO_GUARDS },
       );
     } else kind.onChange(key, value);
   };
@@ -414,6 +433,7 @@ export function AddedFieldGrid({
           key: field.key,
           type: draft.type,
           ...kind.values,
+          ...guards.values,
           home: group ? named(group.labels) : ownName(table.names),
           after: draft.after,
           required: draft.required,
@@ -536,7 +556,10 @@ export function NewFieldGrid({
     : schemaOf(scope, table);
   const siblings = activeOnly(schema?.fields ?? []);
   const last = placeAmong(siblings);
-  const [typed, setTyped] = useState(useReturned<NewDraft>());
+  const place: Place = { kind: "newField", table: table.key, group: group?.id ?? null };
+  const returned = useReturned<NewDraft>();
+  const resumed = useResumed<NewDraft>(place);
+  const [typed, setTyped] = useState(returned ?? resumed);
   const empty: NewDraft = {
     labels: {},
     type: "text",
@@ -548,6 +571,7 @@ export function NewFieldGrid({
     target: "",
     after: last,
     ...NO_RULES,
+    ...NO_GUARDS,
   };
   const draft = typed ?? empty;
   // What is pointed at in the diagram comes later than the rest.
@@ -559,7 +583,6 @@ export function NewFieldGrid({
   const goTo = useArrivals(leaving.leave);
   const key = keyOf(draft.labels, schema?.fields.map((field) => field.key) ?? [], keyFor);
   const { object } = scope.main;
-  const place: Place = { kind: "newField", table: table.key, group: group?.id ?? null };
   const kind = useKind({
     table,
     draft,
@@ -571,6 +594,17 @@ export function NewFieldGrid({
         typing: { object, place, draft, changed: typed !== null },
       });
     },
+  });
+  const guards = useLinkGuards({
+    place,
+    from: named(draft.labels) || t.objects.newField,
+    target: draft.type === "link" ? draft.target : "",
+    group: "entry",
+    draft,
+    changed: typed !== null,
+    change,
+    locked,
+    leaving,
   });
   const add = useSchemaChange(
     async (entered: NewDraft) => {
@@ -638,6 +672,7 @@ export function NewFieldGrid({
       required: true,
       readOnly: locked,
     },
+    ...guards.properties,
     ...(draft.type === "list" || draft.type === "link"
       ? []
       : [
@@ -685,6 +720,7 @@ export function NewFieldGrid({
           ...ruleValues(draft),
           ...tried.values,
           ...kind.values,
+          ...guards.values,
         }}
         onChange={(property, value) => {
           if (tried.onChange(property, value)) return;
@@ -700,7 +736,9 @@ export function NewFieldGrid({
           if (labels) change({ labels });
           else if (rules) change(rules);
           // What is asked of a text means nothing for a date.
-          else if (property === "type") change({ type: value as FieldType, multiple: false, ...NO_RULES });
+          else if (property === "type") {
+            change({ type: value as FieldType, multiple: false, ...NO_RULES, ...NO_GUARDS });
+          }
           else if (!kind.onChange(property, value)) change({ [property]: value });
         }}
         errors={errorsOf(add.error, properties)}

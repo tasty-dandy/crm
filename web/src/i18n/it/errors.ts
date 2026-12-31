@@ -245,6 +245,7 @@ export const reasons: ReasonTexts = {
   group_expected: "Occorre un gruppo di campi.",
   unknown_record: "Questa scheda non esiste, o lei non può vederla.",
   linked_record_archived: "Questa scheda è archiviata: ne scelga un'altra.",
+  linked_record_off_guard: ({ guard }) => `Questa scheda non soddisfa «${named(guard)}».`,
   not_reference: "Scelga un dato fornito con il modulo.",
   reference_linked: ({ name }) => `«${name}» ha un collegamento a questo dato. Prima lo rimuova.`,
 

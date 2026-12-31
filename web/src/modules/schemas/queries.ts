@@ -144,7 +144,13 @@ export function useSchemaChange<Input, Output>(
   const queryClient = useQueryClient();
   return useAction({
     mutationFn: change,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] }),
+    onSuccess: () =>
+      Promise.all(
+        // The guards tell what uses them.
+        ["schemas", "guards"].map((name) =>
+          queryClient.invalidateQueries({ queryKey: [tenant.id, name] }),
+        ),
+      ),
     onDone,
     // Someone else changed them: show what they are now.
     onError: () => void queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] }),

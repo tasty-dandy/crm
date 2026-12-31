@@ -86,6 +86,10 @@ pub enum Reason {
     UnknownRecord,
     /// It can no longer be chosen.
     LinkedRecordArchived,
+    /// It does not meet the guard of the field.
+    LinkedRecordOffGuard {
+        guard: Labels,
+    },
     /// What comes with a module only leads to what comes with one.
     NotReference,
     /// Another one that comes with a module leads to it.

@@ -8,18 +8,22 @@
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Extension, Router};
+use crm_kernel::conditions::{self, Asked as Named, Condition};
+use crm_kernel::culture::Labels;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::records::RecordType;
+use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
+use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::routes::Tables;
 use crate::structure::Properties;
-use crate::{Definition, FieldType, Reason, Table, own, reach};
+use crate::{Definition, Field, FieldType, Reason, Table, own, reach};
 
 /// Of the records whose names are asked for at once.
 const MAX_IDS: usize = 100;
@@ -68,8 +72,125 @@ async fn find(tx: &mut TenantTx, target: &str) -> Result<Option<RecordType>> {
     Ok(records.iter().find(is).cloned())
 }
 
+/// Kind of a field among the settings that rely on others.
+pub const FIELD: &str = "schema.field";
+
+/// The guard with this key, for the rows called `t` of the records of an object.
+async fn guard(
+    tx: &mut TenantTx,
+    key: &str,
+    record: &RecordType,
+    parameter: usize,
+) -> Result<Condition> {
+    let named = Named {
+        key,
+        object: record.object.name,
+        row: "t",
+        parameter,
+    };
+    conditions::find(tx, named).await
+}
+
+/// Refuses guards that are not about the object that a field leads to. They are
+/// not deleted until the end of the transaction.
+pub async fn check_guards(
+    tx: &mut TenantTx,
+    target: &str,
+    of_record: &Option<String>,
+    of_search: &Option<String>,
+) -> Result<()> {
+    for (key, name) in [(of_record, "guard"), (of_search, "search_guard")] {
+        let Some(key) = key else { continue };
+        uses::lock(tx).await?;
+        let record = find(tx, target).await?.ok_or(Error::NotFound)?;
+        let found = guard(tx, key, &record, 1).await;
+        found.map_err(|error| error.on(name))?;
+    }
+    Ok(())
+}
+
+/// The fields with a guard, archived ones included.
+pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
+    if setting.kind != "guard" {
+        return Ok(Vec::new());
+    }
+    let fields: Vec<(Uuid, Jsonb<Labels>)> = sqlx::query_as(
+        "SELECT id, labels FROM schemas.fields WHERE $1 IN (guard, search_guard) ORDER BY id",
+    )
+    .bind(setting.key)
+    .fetch_all(tx.conn())
+    .await?;
+    let usage = |(id, Jsonb(labels))| Usage {
+        object: FIELD,
+        id,
+        labels,
+    };
+    Ok(fields.into_iter().map(usage).collect())
+}
+
+/// The fields whose guard is no longer there, or no longer means anything.
+pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
+    let fields: Vec<Field> = sqlx::query_as(
+        "SELECT f.* FROM schemas.fields f JOIN schemas.schemas s ON s.id = f.schema_id
+         WHERE COALESCE(f.guard, f.search_guard) IS NOT NULL AND f.archived_at IS NULL
+             AND NOT schemas.is_archived(s.target)
+         ORDER BY f.id",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let mut unsound = Vec::new();
+    for field in fields {
+        let Some(record) = find(tx, field.target.as_deref().unwrap_or_default()).await? else {
+            continue;
+        };
+        for key in [&field.guard, &field.search_guard].into_iter().flatten() {
+            match guard(tx, key, &record, 1).await {
+                Ok(_) => {}
+                Err(error @ (Error::Database(_) | Error::Internal(_))) => return Err(error),
+                Err(_) => {
+                    unsound.push(Usage {
+                        object: FIELD,
+                        id: field.id,
+                        labels: field.labels.clone(),
+                    });
+                    break;
+                }
+            }
+        }
+    }
+    Ok(unsound)
+}
+
+/// Refuses a link to a record that does not meet the guard of its field, even one
+/// that was there already: the record may have changed since.
+async fn check_met(tx: &mut TenantTx, field: &Field, target: &str, id: Uuid) -> Result<()> {
+    let Some(key) = &field.guard else {
+        return Ok(());
+    };
+    let refused = |error: Error| error.on(format!("extended.{}", field.key));
+    let record = find(tx, target).await?.ok_or(Error::NotFound)?;
+    let guard = guard(tx, key, &record, 2).await.map_err(refused)?;
+    // Names only come from the code, or were checked: see `Object::table`.
+    let met: bool = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT EXISTS (SELECT FROM {} t WHERE t.id = $1 AND ({}))",
+        record.object.table, guard.sql
+    )))
+    .bind(id)
+    .bind(guard.input)
+    .fetch_one(tx.conn())
+    .await?;
+    if met {
+        return Ok(());
+    }
+    let guard = guard.labels;
+    Err(refused(Error::invalid(Reason::LinkedRecordOffGuard {
+        guard,
+    })))
+}
+
 /// Refuses a new link to a record that is not there, that whoever asks does not
-/// see, or that is archived. Those that were there already are kept as they are.
+/// see, or that is archived. Those that were there already are kept as they are,
+/// as long as they meet the guard of their field.
 pub async fn check_values(
     tx: &mut TenantTx,
     definition: &Definition,
@@ -80,11 +201,14 @@ pub async fn check_values(
         let (Some(target), Some(value)) = (&field.target, extended.get(&field.key)) else {
             continue;
         };
+        let id = value.as_str().and_then(|id| Uuid::parse_str(id).ok());
         if current.get(&field.key) == Some(value) {
+            if let Some(id) = id {
+                check_met(tx, field, target, id).await?;
+            }
             continue;
         }
         let refused = |reason| Error::invalid(reason).on(format!("extended.{}", field.key));
-        let id = value.as_str().and_then(|id| Uuid::parse_str(id).ok());
         let found = match id {
             Some(id) => seen(tx, target, Asked::Ids(&[id])).await?.pop(),
             None => None,
@@ -94,7 +218,7 @@ pub async fn check_values(
             Some(record) if record.archived => {
                 return Err(refused(Reason::LinkedRecordArchived));
             }
-            Some(_) => {}
+            Some(record) => check_met(tx, field, target, record.id).await?,
         }
     }
     Ok(())
@@ -125,8 +249,8 @@ struct LinkedRecord {
 
 enum Asked<'a> {
     Ids(&'a [Uuid]),
-    /// Ten at most, by name. None that is archived.
-    Search(&'a str),
+    /// Ten at most, by name. None that is archived, nor off this guard.
+    Search(&'a str, Option<&'a str>),
 }
 
 /// Those that whoever asks sees.
@@ -141,14 +265,21 @@ async fn seen(tx: &mut TenantTx, target: &str, asked: Asked<'_>) -> Result<Vec<L
         Some(assignment) => (tx.owners_seen(assignment.read), assignment.column),
         None => (None, "id"),
     };
-    let (search, ids) = match asked {
-        Asked::Ids(ids) => ("", Some(ids)),
-        Asked::Search(text) => (text, None),
+    let (search, key, ids) = match asked {
+        Asked::Ids(ids) => ("", None, Some(ids)),
+        Asked::Search(text, key) => (text, key, None),
+    };
+    let (met, input) = match key {
+        Some(key) => {
+            let guard = guard(tx, key, &record, 4).await?;
+            (guard.sql, guard.input)
+        }
+        None => ("$4::jsonb IS NOT NULL".to_owned(), Jsonb(Value::Null)),
     };
     // Names only come from the code, or were checked: see `Object::table`.
     Ok(sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT id, {name} AS name, archived_at IS NOT NULL AS archived FROM {table}
-         WHERE ($1::uuid[] IS NULL OR {in_charge} = ANY ($1)) AND CASE
+        "SELECT id, {name} AS name, archived_at IS NOT NULL AS archived FROM {table} t
+         WHERE ({met}) AND ($1::uuid[] IS NULL OR {in_charge} = ANY ($1)) AND CASE
                WHEN $2::uuid[] IS NOT NULL THEN id = ANY ($2)
                ELSE archived_at IS NULL
                     AND strpos(schemas.plain_label({name}), schemas.plain_label($3)) > 0
@@ -158,6 +289,7 @@ async fn seen(tx: &mut TenantTx, target: &str, asked: Asked<'_>) -> Result<Vec<L
     .bind(owners)
     .bind(ids)
     .bind(search)
+    .bind(input)
     .fetch_all(tx.conn())
     .await?)
 }
@@ -172,6 +304,8 @@ struct Search {
     search: String,
     /// Separated by commas: their names are asked for, and nothing is searched.
     ids: Option<String>,
+    /// The one that is being filled in: it may have a guard for the search.
+    field: Option<Uuid>,
 }
 
 /// The records of an object that a link can lead to, or the names of those that
@@ -202,9 +336,20 @@ async fn records(
     {
         return Err(Error::NotFound);
     }
+    let guard: Option<String> = match query.field {
+        Some(field) => sqlx::query_scalar(
+            "SELECT search_guard FROM schemas.fields WHERE id = $1 AND target = $2",
+        )
+        .bind(field)
+        .bind(&target)
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or(Error::NotFound)?,
+        None => None,
+    };
     let asked = match &ids {
         Some(ids) => Asked::Ids(ids),
-        None => Asked::Search(&query.search),
+        None => Asked::Search(&query.search, guard.as_deref()),
     };
     Ok(Json(seen(&mut tx, &target, asked).await?))
 }

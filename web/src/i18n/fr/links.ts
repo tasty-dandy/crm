@@ -5,6 +5,13 @@ export default {
   pick: "Choisir dans le diagramme",
   picking: "Cliquez dans le diagramme sur l'objet vers lequel mène ce champ.",
   missing: "Un objet manque ? Son module n'est pas coché dans « A besoin de ».",
+  /** The guards of a link. */
+  constraint: "Contrainte",
+  constraintHelp: "La fiche choisie doit remplir ce guard. Sinon, rien ne s'enregistre.",
+  noConstraint: "Aucune",
+  searchFilter: "Filtre de recherche",
+  searchFilterHelp: "La recherche ne propose que les fiches qui remplissent ce guard. Rien n'est refusé.",
+  noSearchFilter: "Aucun",
   chooseModules: "Choisir les modules nécessaires",
   saveAndReturn: "Enregistrer et revenir au champ",
   modulesSaved: "Les modules nécessaires sont enregistrés. Reprenez votre champ.",

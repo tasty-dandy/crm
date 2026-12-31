@@ -158,7 +158,8 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
   // Given up with the field that asked for it.
   const picking = asking?.path === pathname ? asking : undefined;
   const pick = useCallback(
-    (picking: Picking) => setAsking({ ...picking, path: pathname }),
+    (picking: Picking | null) =>
+      setAsking(picking ? { ...picking, path: pathname } : undefined),
     [pathname],
   );
   const diagram = useMemo(
@@ -326,7 +327,10 @@ function PickNote({ onCancel }: { onCancel: () => void }) {
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
-      if (from instanceof HTMLElement) from.focus();
+      // Not away from the list, for whoever chose there after all.
+      if (from instanceof HTMLElement && !(document.activeElement instanceof HTMLSelectElement)) {
+        from.focus();
+      }
     };
   }, []);
   return (

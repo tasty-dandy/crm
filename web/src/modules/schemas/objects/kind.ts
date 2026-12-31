@@ -11,13 +11,14 @@ import type { Property, Value } from "../../../property-grid/index.ts";
 import { listKeyFor } from "../keys.ts";
 import { useLists, useOwnModules } from "../queries.ts";
 import { nameValues, renamed } from "./Grid.tsx";
+import { type LinkGuards, NO_GUARDS } from "./linkGuards.ts";
 import { objectsOf, type Scope } from "./model.ts";
 import { englishName, keyOf, namesToSend } from "./naming.ts";
 import { listsFor, reachOf } from "./needs.ts";
 import { useObject } from "./scope.ts";
 
 /** What a field holds, while it is chosen: its type, with its list or its object. */
-export interface KindDraft extends Pick<Field, "type" | "multiple"> {
+export interface KindDraft extends Pick<Field, "type" | "multiple">, LinkGuards {
   /** Key of a list, or `NEW_LIST`. Empty until someone chooses. */
   list: string;
   listLabels: Labels;
@@ -26,13 +27,15 @@ export interface KindDraft extends Pick<Field, "type" | "multiple"> {
   target: string;
 }
 
-export const kindOf = ({ type, multiple, list, target }: Field): KindDraft => ({
+export const kindOf = ({ type, multiple, list, target, guard, search_guard }: Field): KindDraft => ({
   type,
   multiple,
   list: list ?? "",
   listLabels: {},
   tree: false,
   target: target ?? "",
+  guard,
+  search_guard,
 });
 
 /** Not the key of a list. */
@@ -87,6 +90,9 @@ export function useKind<Draft extends KindDraft>({
   const listKey = keyOf(draft.listLabels, lists.map((list) => list.key), listKeyFor);
   const common = { group: "general", required: true, readOnly: locked } as const;
 
+  /** The guards were about the former object. */
+  const turnTo = (target: string) =>
+    change({ target, ...(target !== draft.target && NO_GUARDS) });
   function targetProperty(): Property {
     const targets = targetsOf(scope, modules, table.block);
     return {
@@ -101,7 +107,7 @@ export function useKind<Draft extends KindDraft>({
           onClick: () =>
             pick({
               targets: targets.map(({ value }) => value),
-              onPick: (target) => change({ target }),
+              onPick: turnTo,
             }),
         },
       }),
@@ -192,15 +198,21 @@ export function useKind<Draft extends KindDraft>({
       if (listLabels) change({ listLabels });
       else if (key === "multiple") change({ multiple: value === true || value === SEVERAL });
       else if (key === "tree") change({ tree: value === true });
-      else if (key === "list" || key === "target") change({ [key]: String(value ?? "") });
+      else if (key === "list") change({ list: String(value ?? "") });
+      else if (key === "target") {
+        // Nothing is left to choose in the diagram.
+        pick(null);
+        turnTo(String(value ?? ""));
+      }
       else return false;
       return true;
     },
     /** For the server. */
-    sent({ type, list, listLabels, tree, target }: KindDraft) {
+    sent({ type, list, listLabels, tree, target, guard, search_guard }: KindDraft) {
       return {
         type,
         target: type === "link" ? target || null : null,
+        ...(type === "link" ? { guard, search_guard } : NO_GUARDS),
         list: type === "list" && !newList ? list || null : null,
         new_list: newList
           ? {

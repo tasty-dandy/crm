@@ -44,6 +44,7 @@ mod wholes_routes;
 use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::structure::Block;
+use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
     CopiedTable, Correction, Db, Delivery, Migration, Module, OwnObject, OwnPart, Permission,
     Removal, Result, SettingsState, SettingsTable, TenantTx, Whole,
@@ -176,6 +177,10 @@ impl Module for Schemas {
                 version: 16,
                 sql: include_str!("../migrations/0016_withdrawn_values.sql"),
             },
+            Migration {
+                version: 17,
+                sql: include_str!("../migrations/0017_link_guards.sql"),
+            },
         ]
     }
 
@@ -275,6 +280,18 @@ impl Module for Schemas {
 
     fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> Result<()> {
         modules::check(self.tables, settings, blocks)
+    }
+
+    fn uses<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(links::relying_on(tx, setting))
+    }
+
+    fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(links::unsound(tx))
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {

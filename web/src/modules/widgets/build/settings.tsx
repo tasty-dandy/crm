@@ -23,7 +23,7 @@ import {
   sortable,
   withGuard,
 } from "../definition.ts";
-import { guardProperty } from "../guardProperty.tsx";
+import { guardProperty } from "../../guards/guardProperty.tsx";
 
 const PLACES = "definition.places.";
 const STEPS = "definition.steps";

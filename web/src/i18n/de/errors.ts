@@ -248,6 +248,7 @@ export const reasons: ReasonTexts = {
   group_expected: "Eine Feldgruppe wird erwartet.",
   unknown_record: "Diesen Eintrag gibt es nicht, oder Sie dürfen ihn nicht sehen.",
   linked_record_archived: "Dieser Eintrag ist archiviert: Wählen Sie einen anderen.",
+  linked_record_off_guard: ({ guard }) => `Dieser Eintrag erfüllt „${named(guard)}“ nicht.`,
   not_reference: "Wählen Sie mit dem Modul gelieferte Daten.",
   reference_linked: ({ name }) => `„${name}“ ist mit diesen Daten verknüpft. Entfernen Sie das zuerst.`,
 

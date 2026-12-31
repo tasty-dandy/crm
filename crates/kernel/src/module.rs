@@ -7,6 +7,7 @@ use axum::{Extension, Router, middleware};
 use sqlx::PgPool;
 
 use crate::auth::{self, Oidc};
+use crate::conditions::{Asked, Condition};
 use crate::db::Content;
 use crate::environments::Settings;
 use crate::events::{BoxFuture, Catalogue, Dispatcher, Listener, ObjectType};
@@ -129,6 +130,17 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<Vec<Usage>>> {
         let _ = (tx, setting);
         Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The condition that it keeps under this key. `None` from the modules that
+    /// keep none, and an error if this one does not go with what is asked.
+    fn condition<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        asked: &'a Asked<'a>,
+    ) -> BoxFuture<'a, crate::Result<Option<Condition>>> {
+        let _ = (tx, asked);
+        Box::pin(async { Ok(None) })
     }
 
     /// Its tables that hold settings: what a tenant tries apart, then puts in
