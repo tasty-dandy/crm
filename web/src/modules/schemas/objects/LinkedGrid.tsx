@@ -1,5 +1,5 @@
 /** The tables that the modules of the tenant link to an object, its own or one of the CRM. */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError } from "../../../api/error.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
@@ -59,7 +59,8 @@ export function LinkedGrid({
   const locked = lock !== null;
   const [typed, setTyped] = useState<Labels | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const labels = typed ?? linked.labels;
   const owner = ownerOf(scope, table) ?? scope.main;
   const save = useSchemaChange(
@@ -99,6 +100,7 @@ export function LinkedGrid({
   return (
     <>
       <Grid
+        form={toSave}
         subject={locked ? `${table.key} locked` : table.key}
         kind={t.objects.part}
         title={named(linked.labels)}
@@ -236,7 +238,8 @@ function Form({ homes, own }: { homes: OwnModule[]; own: boolean }) {
   const [labels, setLabels] = useState<Labels>({});
   const [module, setModule] = useState(homes.length === 1 ? homes[0]!.key : null);
   const [touched, setTouched] = useState(false);
-  const leaving = useUnsavedChanges(touched);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(touched, toSave);
   const goTo = useArrivals(leaving.leave);
   // One that is taken is refused: the key shown is always the one it gets.
   const key = keyOf(labels, [], objectKeyFor);
@@ -283,6 +286,7 @@ function Form({ homes, own }: { homes: OwnModule[]; own: boolean }) {
   return (
     <>
       <Grid
+        form={toSave}
         subject="new table"
         kind={ownName(main.one)}
         title={t.linked.newTable}

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { ApiError } from "../../../api/error.ts";
 import type { WidgetDetail } from "../../../api/types/WidgetDetail.ts";
@@ -170,7 +170,8 @@ function Editing({
   const object = data.objects.find((one) => one.object === settings.object)!;
   const uses = widget?.used_by ?? [];
   const changed = !same(settings, first);
-  const unsaved = useUnsavedChanges(changed);
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(changed, toSave);
   /** Where it goes back to: a page of a module, or that of a record. */
   const screen = data.screens.find((one) => one.key === trip?.screen) ?? null;
   const module = screen?.module ?? null;
@@ -404,6 +405,7 @@ function Editing({
         path={pathname}
         grid={() => (
           <Grid
+            form={toSave}
             subject={widget?.id ?? "new"}
             kind={
               home

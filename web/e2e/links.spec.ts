@@ -227,8 +227,13 @@ test("a field of an object leads to the records of another one", async ({ browse
   await shows(wide, "Opportunités → Comptes");
   await expect(typed(wide, "Contrainte")).toHaveValue("prospect");
   await expect(typed(wide, "Filtre de recherche")).toHaveValue("");
-  await button(wide, "Enregistrer").click();
-  await expect(gridOf(wide).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
+  // Leaving can save it, and goes on.
+  await button(wide, "Ouvrir Comptes").click();
+  const leaving = wide.getByRole("dialog");
+  await leaving.getByRole("button", { name: "Enregistrer et quitter" }).click();
+  await shows(wide, "Comptes");
+  await wide.goBack();
+  await expect(typed(wide, "Contrainte")).toHaveValue("prospect", SLOW);
   await inCopy("POST", "/environments/batch/close", { name: "Prospects" });
   await inCopy("POST", "/accounts", { name: "Atelier Morel", status: "prospect" });
 

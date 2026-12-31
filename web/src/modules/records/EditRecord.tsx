@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { isRefused } from "../../api/error.ts";
 import type { Event } from "../../api/types/Event.ts";
@@ -113,7 +113,8 @@ function Form<Key extends string, Detail extends AnyRecord>({
   const [conflict, setConflict] = useState<Conflict<Detail> | null>(null);
 
   const baseDraft = draftOf(kind, base, fields, schemas);
-  const unsaved = useUnsavedChanges(!same(baseDraft, draft));
+  const form = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(!same(baseDraft, draft), form);
   const save = useSave(
     kind,
     id,
@@ -137,7 +138,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
     },
     onSuccess: setConflict,
   });
-  const form = useFocusOnRefusal(save.error);
+  useFocusOnRefusal(save.error, form);
   const locked = useRecordLock(kind);
   const busy = save.isPending || compare.isPending;
   const clash = isRefused(save.error, "record_changed");

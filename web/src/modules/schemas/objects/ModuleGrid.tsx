@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { ModuleInput } from "../../../api/types/ModuleInput.ts";
@@ -215,7 +215,8 @@ export function NeedsGrid({
   const { labels, descriptions } = module;
   const [needs, setNeeds] = useState<string[] | null>(null);
   const draft = { labels, descriptions, needs: needs ?? module.needs };
-  const leaving = useUnsavedChanges(needs !== null || typing.changed);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(needs !== null || typing.changed, toSave);
   const goTo = useArrivals(leaving.leave);
   const back = (arrival: Arrival) => {
     leaving.release();
@@ -231,6 +232,7 @@ export function NeedsGrid({
   return (
     <>
       <Grid
+        form={toSave}
         subject={`${module.key} needs${lock ? " locked" : ""}`}
         kind={named(labels)}
         title={t.links.chooseModules}
@@ -280,7 +282,8 @@ export function ModuleGrid({
   const rows = useRows();
   const [typed, setTyped] = useState<Draft | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const { labels, descriptions, needs } = module;
   const draft = typed ?? { labels, descriptions, needs };
   const save = useSchemaChange(
@@ -301,6 +304,7 @@ export function ModuleGrid({
   return (
     <>
       <Grid
+        form={toSave}
         // The button that starts the changes goes with the lock.
         subject={locked ? `${module.key} locked` : module.key}
         // A copy is one of the same company.
@@ -360,7 +364,8 @@ export function NewModuleGrid({ structure, modules }: Props) {
     needs: [],
   });
   const [touched, setTouched] = useState(false);
-  const leaving = useUnsavedChanges(touched);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(touched, toSave);
   const goTo = useArrivals(leaving.leave);
   // One that is taken is refused: the key shown is always the one it gets.
   const key = keyOf(draft.labels, [], moduleKeyFor);
@@ -394,6 +399,7 @@ export function NewModuleGrid({ structure, modules }: Props) {
   return (
     <>
       <Grid
+        form={toSave}
         subject={lock ? "new locked" : "new"}
         kind={
           production ? t.modules.testEnvironment(tenant.name) : t.modules.oneOf(tenant.name)

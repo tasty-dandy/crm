@@ -1,6 +1,6 @@
 /** What a module brings with it: the records of its objects that are typed with it. */
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import type { Field } from "../../../api/types/Field.ts";
 import type { OwnObject } from "../../../api/types/OwnObject.ts";
@@ -212,7 +212,8 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
   const [typed, setTyped] = useState<Draft | null>(null);
   const [done, setDone] = useState(arrival.notice ?? null);
   const [removing, setRemoving] = useState(false);
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);
   const texts = t.reference;
   const name = ownObjectName(object);
@@ -335,6 +336,7 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
   return (
     <LinkSource value={DeliveredLink}>
       <Grid
+        form={toSave}
         subject={`${one?.id ?? "new"}${lock ? " locked" : ""}`}
         kind={texts.one}
         title={one?.name ?? texts.add}

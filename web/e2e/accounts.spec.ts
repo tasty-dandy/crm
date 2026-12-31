@@ -124,6 +124,32 @@ test("leaving without saving asks first", async ({ page, company }) => {
   await expect(page.getByRole("heading", { name: "Brasserie" })).toBeVisible();
 });
 
+test("leaving can save first", async ({ page, company }) => {
+  const admin = await company.admin();
+  const { id } = await admin.account("Brasserie");
+  await admin.open(page, `comptes/${id}/modifier`);
+  const dialog = page.getByRole("dialog", { name: "Quitter sans enregistrer ?" });
+  const leave = async () => {
+    await page.getByRole("link", { name: "Contacts", exact: true }).click();
+    await dialog.getByRole("button", { name: "Enregistrer et quitter" }).click();
+  };
+
+  // Refused: nothing is lost, and one stays where it is told.
+  await page.getByLabel("Site web").fill("autre.example");
+  await page.getByLabel("Nom").fill(" ");
+  await leave();
+  await expect(page.getByLabel("Nom")).toHaveAttribute("aria-invalid", "true");
+  await expect(page).toHaveURL(new RegExp(`/comptes/${id}/modifier$`));
+  await expect(page.getByLabel("Site web")).toHaveValue("autre.example");
+
+  // Saved: on to where one was going, not to the record.
+  await page.getByLabel("Nom").fill("Autre");
+  await leave();
+  await expect(page).toHaveURL(/\/contacts$/);
+  await admin.open(page, `comptes/${id}`);
+  await expect(page.getByRole("heading", { name: "Autre" })).toBeVisible();
+});
+
 test("going back in time, archiving and restoring", async ({ page, company }) => {
   const admin = await company.admin();
   const { key: industry } = await admin.industry("Bar");

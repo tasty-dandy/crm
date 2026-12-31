@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router";
 import type { Grant } from "../api/types/Grant.ts";
 import type { Member } from "../api/types/Member.ts";
@@ -205,7 +205,8 @@ function Form({
   });
   const [deleting, setDeleting] = useState(false);
   const draft = { name, permissions, scopes: usefulScopes(scopes, permissions) };
-  const unsaved = useUnsavedChanges(!same(draft, initial));
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(!same(draft, initial), toSave);
   const locked = useSettingsLock();
   const role = existing?.role;
   const back = () => unsaved.leave(path("reglages/roles"), { replace: true });
@@ -235,6 +236,7 @@ function Form({
       <h2>{role ? t.common.editing(role.name) : texts.create}</h2>
       <SettingsLockNote />
       <form
+        ref={toSave}
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();

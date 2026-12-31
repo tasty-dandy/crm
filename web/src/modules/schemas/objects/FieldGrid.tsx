@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Field } from "../../../api/types/Field.ts";
 import type { FieldInput } from "../../../api/types/FieldInput.ts";
@@ -166,7 +166,8 @@ export function AddedFieldGrid({
   const [done, setDone] = useState(arrival.notice ?? null);
   const [deleting, setDeleting] = useState(false);
   const draft = typed ?? saved;
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   function change(changes: Partial<Draft>) {
     // What is pointed at in the diagram comes later than the rest.
     setTyped((now) => ({ ...(now ?? saved), ...changes }));
@@ -420,6 +421,7 @@ export function AddedFieldGrid({
   return (
     <>
       <Grid
+        form={toSave}
         subject={field.id}
         kind={t.objects.addedBy(tenant.name)}
         title={named(field.labels)}
@@ -579,7 +581,8 @@ export function NewFieldGrid({
     setTyped((now) => ({ ...(now ?? empty), ...changes }));
   const norms = useNorms().data ?? [];
   const tried = useTry(draft.norm && !locked ? { norm: draft.norm } : null);
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);
   const key = keyOf(draft.labels, schema?.fields.map((field) => field.key) ?? [], keyFor);
   const { object } = scope.main;
@@ -699,6 +702,7 @@ export function NewFieldGrid({
   return (
     <>
       <Grid
+        form={toSave}
         subject="new"
         kind={group ? named(group.labels) : ownName(table.names)}
         title={t.objects.newField}

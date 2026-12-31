@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
@@ -99,7 +99,8 @@ export function ObjectGrid({
   const locked = lock !== null;
   const [typed, setTyped] = useState<Draft | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const draft = typed ?? { labels: object.labels, plurals: object.plurals };
   const save = useSchemaChange(
     (input: Draft) => api("PUT", `/schemas/modules/${module.key}/objects/${object.key}`, input),
@@ -126,6 +127,7 @@ export function ObjectGrid({
   return (
     <>
       <Grid
+        form={toSave}
         subject={locked ? `${table.key} locked` : table.key}
         kind={t.objects.object}
         title={named(object.plurals)}
@@ -193,7 +195,8 @@ export function NewObjectGrid({ module }: { module: OwnModule }) {
   const lock = useModuleLock();
   const [draft, setDraft] = useState<Draft>({ labels: {} as Labels, plurals: {} as Labels });
   const [touched, setTouched] = useState(false);
-  const leaving = useUnsavedChanges(touched);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(touched, toSave);
   const goTo = useArrivals(leaving.leave);
   // One that is taken is refused: the key shown is always the one it gets.
   const key = keyOf(draft.labels, [], objectKeyFor);
@@ -228,6 +231,7 @@ export function NewObjectGrid({ module }: { module: OwnModule }) {
   return (
     <>
       <Grid
+        form={toSave}
         subject={lock ? "new object locked" : "new object"}
         kind={named(module.labels)}
         title={t.modules.newObject}

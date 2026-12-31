@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router";
 import type { CopyInput } from "../api/types/CopyInput.ts";
 import type { CopyOffer } from "../api/types/CopyOffer.ts";
@@ -324,7 +324,8 @@ function Form({ source, offer }: { source: Environment; offer: CopyOffer }) {
   const { servers, copies, count, space_gb, used } = offer;
   const [name, setName] = useState("");
   const [server, setServer] = useState(servers.find(({ problem }) => !problem)?.id ?? null);
-  const unsaved = useUnsavedChanges(name !== "");
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(name !== "", toSave);
   const create = useAction({
     mutationFn: (body: CopyInput) => api<Environments>("POST", "/environments", body),
     onSuccess: () => {
@@ -344,6 +345,7 @@ function Form({ source, offer }: { source: Environment; offer: CopyOffer }) {
   ].filter((part) => part !== false);
   return (
     <form
+      ref={toSave}
       className="stack"
       onSubmit={(event) => {
         event.preventDefault();

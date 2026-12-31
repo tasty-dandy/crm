@@ -43,6 +43,7 @@ const common: Texts["common"] = {
 
   leaving: "Uscire senza salvare?",
   leavingLoses: "Le modifiche andranno perse.",
+  saveAndLeave: "Salva ed esci",
   keepTyping: "Continua a scrivere",
   leave: "Esci senza salvare",
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FieldUpdate } from "../../../api/types/FieldUpdate.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
 import { useTenant } from "../../../core/tenant.ts";
@@ -44,7 +44,8 @@ export function LinkGrid({ link }: { link: StructureLink }) {
   const [typed, setTyped] = useState(useResumed<LinkGuards>(place));
   const [done, setDone] = useState(arrival.notice ?? null);
   const draft = typed ?? saved;
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const guards = useLinkGuards({
     place,
     from: linkName(scope, link),
@@ -115,6 +116,7 @@ export function LinkGrid({ link }: { link: StructureLink }) {
   return (
     <>
       <Grid
+        form={toSave}
         subject={link.key}
         kind={t.objects.link}
         title={linkName(scope, link)}

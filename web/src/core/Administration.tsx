@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { request } from "../api/client.ts";
 import { useToken } from "../api/session.ts";
@@ -190,7 +190,8 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
   const wanted = withTyped(names, typed);
   const wantedHost = host.trim().toLowerCase();
   const changed = wantedHost !== savedHost || wanted.join() !== saved.reserved_names.join();
-  const { dialog } = useUnsavedChanges(changed);
+  const toSave = useRef<HTMLFormElement>(null);
+  const { dialog } = useUnsavedChanges(changed, toSave);
   // It may start being used at any time.
   const inUse = site.general ? saved.host : null;
   useEffect(() => {
@@ -213,6 +214,7 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
   const general = site.general ?? window.location.origin;
   return (
     <form
+      ref={toSave}
       className="card stack form"
       onSubmit={(event) => {
         event.preventDefault();

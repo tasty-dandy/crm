@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router";
 import type { Member } from "../api/types/Member.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
@@ -135,7 +135,8 @@ function Form({ team, profiles = [] }: { team?: Team; profiles?: MemberProfile[]
   const [before] = useState(team?.name ?? "");
   const [name, setName] = useState(before);
   const [deleting, setDeleting] = useState(false);
-  const unsaved = useUnsavedChanges(name !== before);
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(name !== before, toSave);
   const locked = useSettingsLock();
   const back = () => unsaved.leave(path("reglages/equipes"), { replace: true });
   const save = useAction({
@@ -154,6 +155,7 @@ function Form({ team, profiles = [] }: { team?: Team; profiles?: MemberProfile[]
       <h2>{team ? t.common.editing(team.name) : texts.create}</h2>
       <SettingsLockNote />
       <form
+        ref={toSave}
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();

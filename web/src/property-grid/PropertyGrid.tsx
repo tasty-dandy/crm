@@ -16,6 +16,7 @@ export function PropertyGrid({
   onChange,
   errors,
   onSubmit,
+  form,
   footer,
   texts,
   locale,
@@ -114,6 +115,7 @@ export function PropertyGrid({
     >
       {onSubmit ? (
         <form
+          ref={form}
           // What is missing is told beside it, in the language of the person.
           noValidate
           className="pg-content"

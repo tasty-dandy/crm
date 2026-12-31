@@ -1,5 +1,5 @@
 /** Setting an outside service in « Modules »: what it is given, what is sent, what is kept. */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import type { KeyPlace } from "../../api/types/KeyPlace.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
@@ -138,7 +138,8 @@ function Editing({
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const [trial, setTrial] = useState<ServiceTrial | null>(null);
   const changed = JSON.stringify(settings) !== JSON.stringify(first);
-  const unsaved = useUnsavedChanges(changed || Boolean(accessKey));
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(changed || Boolean(accessKey), toSave);
   const key = service?.key ?? keyOf(settings.labels, [], objectKeyFor);
   const name = named(settings.labels) || t.services.create;
   usePageTitle(name);
@@ -449,6 +450,7 @@ function Editing({
         path={pathname}
         grid={() => (
           <Grid
+            form={toSave}
             subject={`${service?.id ?? "new"}${readOnly ? " locked" : ""}`}
             kind={t.services.kind(named(module.labels))}
             title={service ? name : t.services.create}

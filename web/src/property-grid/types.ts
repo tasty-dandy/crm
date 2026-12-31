@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 /** A date is written "2026-12-29". `null`: nothing entered. */
 export type Value = string | number | boolean | null;
@@ -108,6 +108,8 @@ export interface PropertyGridProps {
   errors?: Record<string, string>;
   /** With a submit button in the footer. */
   onSubmit?: () => void;
+  /** The form itself, when there is `onSubmit`. */
+  form?: Ref<HTMLFormElement>;
   /** The buttons. */
   footer?: ReactNode;
   texts: Texts;
