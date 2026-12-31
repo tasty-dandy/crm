@@ -49,7 +49,19 @@ step "notification komodo" python3 tests/test_notify_komodo.py
 step "format" cargo fmt --all --check
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 rm -r web/src/api/types
+# Les bases d'un test réussi partent sans attendre la fin : toutes gardées, elles
+# remplissaient le disque. `lowest` : la place libre au plus bas, en Mo.
+lowest=$logs/place
+df --output=avail -m /src | tail -1 > "$lowest"
+while sleep 15; do
+  sh /depot/deploy/tests/clean.sh finies > /dev/null 2>&1
+  { cat "$lowest"; df --output=avail -m /src | tail -1; } | sort -n | head -1 > "$lowest.new"
+  mv "$lowest.new" "$lowest"
+done &
+cleaner=$!
 step "tests rust" cargo test --workspace --locked --no-fail-fast
+kill "$cleaner"
+echo "Place libre au plus bas : $(cat "$lowest") Mo"
 clean bases
 step "types des écrans" types_up_to_date
 cd web || exit 1
