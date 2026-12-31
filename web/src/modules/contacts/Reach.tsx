@@ -10,12 +10,13 @@ import { problemOf } from "../../i18n/messages.ts";
 import { Button, Dialog, ErrorNote, Opener, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
-import { AddedInputs, AddedLines, isAboutAdded } from "../records/Added.tsx";
+import { ToChange } from "../schemas/Withdrawn.tsx";
+import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { valuesOf } from "../schemas/values.ts";
-import { typeOptions, useTypeNames, useTypes } from "../schemas/typeLists.ts";
+import { typeOptions, useTypeNames, useTypes, useWithdrawnTypes } from "../schemas/typeLists.ts";
 import { type Channel, CHANNELS, EMAILS, PHONES } from "./channels.ts";
 import { CONTACTS } from "./kind.ts";
 
@@ -68,6 +69,10 @@ export function Reaches({
 }) {
   const [open, setOpen] = useState<Open | null>(null);
   const names = useNames();
+  const withdrawn = {
+    emails: useWithdrawnTypes(EMAILS.types),
+    phones: useWithdrawnTypes(PHONES.types),
+  };
   const close = () => setOpen(null);
   return (
     <section className="card stack">
@@ -82,7 +87,10 @@ export function Reaches({
                 <span className="identity">
                   <IconTile icon={channel.icon} color={channel.color} />
                   <span className="lines">
-                    <span className="muted">{names[channel.name](reach.kind)}</span>
+                    <span className="muted">
+                      {names[channel.name](reach.kind)}
+                      {withdrawn[channel.name](reach.kind) && <ToChange />}
+                    </span>
                     <strong>
                       <ReachLink channel={channel} value={reach.value} />
                     </strong>
@@ -91,6 +99,17 @@ export function Reaches({
                 </span>
                 {!frozen && (
                   <span className="actions">
+                    {!locked &&
+                      (withdrawn[channel.name](reach.kind) ||
+                        hasWithdrawn(channel.table, reach.extended, schemas)) && (
+                        <Button
+                          writes
+                          aria-label={t.records.chooseAnotherFor(reach.value)}
+                          onClick={() => setOpen({ channel, reach })}
+                        >
+                          {t.records.chooseAnother}
+                        </Button>
+                      )}
                     <Button
                       aria-label={t.common.removeThis(reach.value)}
                       locked={locked}

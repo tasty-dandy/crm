@@ -8,6 +8,7 @@ import { Confetti } from "../../ui/art.tsx";
 import { Button, usePageTitle } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
+import { ChooseAnother } from "../records/ChooseAnother.tsx";
 import { labelOf } from "../records/kind.ts";
 import { useSave } from "../records/queries.ts";
 import {
@@ -18,14 +19,17 @@ import {
   type RecordProps,
   useRecordState,
 } from "../records/RecordPage.tsx";
+import { ToChange, ToChoose } from "../schemas/Withdrawn.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
+import { IndustryInput } from "./IndustryInput.tsx";
+import { useIndustryNames, useWithdrawnIndustry } from "./industries.ts";
 import { ParentLink } from "./ParentLink.tsx";
-import { useIndustryNames } from "./industries.ts";
 import { ACCOUNTS } from "./kind.ts";
 import { inputOf } from "./queries.ts";
 import { ownWidgets } from "./supplied.tsx";
 import { t } from "../../i18n/index.ts";
+import { problemOf } from "../../i18n/messages.ts";
 
 export function AccountPage() {
   return (
@@ -38,6 +42,10 @@ export function AccountPage() {
 function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   usePageTitle(account.name);
   const industry = useIndustryNames().full;
+  const withdrawn = useWithdrawnIndustry();
+  const toChange = account.industry !== null && withdrawn(account.industry);
+  /** Another industry is being chosen. */
+  const [choosing, setChoosing] = useState(false);
   const country = useCountryName();
   // What was just done here, and can be undone at once.
   const [statusBefore, setStatusBefore] = useState<Status | null>(null);
@@ -108,7 +116,19 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
             icon="building"
             color="blue"
             label={labels.industry}
-            value={account.industry && industry(account.industry)}
+            value={
+              account.industry && (
+                <>
+                  {industry(account.industry)}
+                  {toChange && <ToChange />}
+                  <ToChoose
+                    names={toChange ? [industry(account.industry)] : []}
+                    label={labels.industry}
+                    onChoose={frozen || locked ? undefined : () => setChoosing(true)}
+                  />
+                </>
+              )
+            }
           />
           <Fact icon="pin" color="pink" label={t.accounts.city} value={city} />
           {account.website && (
@@ -181,6 +201,24 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
               </Button>
             </output>
           </>
+        )}
+        {choosing && (
+          <ChooseAnother
+            kind={ACCOUNTS}
+            record={account}
+            schemas={schemas}
+            label={labels.industry}
+            onClose={() => setChoosing(false)}
+          >
+            {({ draft, set, error }) => (
+              <IndustryInput
+                value={draft.industry}
+                current={account.industry}
+                onChange={(industry) => set("industry", industry)}
+                error={problemOf(error, "industry")}
+              />
+            )}
+          </ChooseAnother>
         )}
       </section>
 

@@ -161,7 +161,7 @@ async fn schemas_evolve_without_breaking_existing_accounts(pool: PgPool) {
     let colors = "/schemas/lists/couleurs/values";
     let red = client.ok("GET", colors, Value::Null).await[0]["id"].clone();
     let red = format!("{colors}/{}", red.as_str().unwrap());
-    assert_eq!(client.status("DELETE", &red, Value::Null).await, 409);
+    assert_eq!(client.status("DELETE", &red, Value::Null).await, 405);
     client
         .ok("POST", &format!("{red}/archive"), Value::Null)
         .await;

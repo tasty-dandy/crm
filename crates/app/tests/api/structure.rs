@@ -149,13 +149,15 @@ async fn what_is_used_is_counted(pool: PgPool) {
         json!({ id(&size): 1, id(&floors): 0 })
     );
     let uses = async |path: &str| client.ok("GET", &format!("{path}/uses"), Value::Null).await;
+    let accounts =
+        |count: i64| json!([{ "table": "accounts.accounts", "count": count, "with_parts": count }]);
     assert_eq!(
         uses("/accounts/industries").await,
-        json!({ id(&industries[0]): 2 })
+        json!({ id(&industries[0]): accounts(2) })
     );
     assert_eq!(
         uses("/accounts/address-types").await,
-        json!({ id(&types[0]): 2 })
+        json!({ id(&types[0]): accounts(2) })
     );
     let unknown = client.get("/schemas/tables/x/counts").await.0;
     assert_eq!(unknown, StatusCode::NOT_FOUND);

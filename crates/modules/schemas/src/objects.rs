@@ -2,7 +2,7 @@
 
 use crm_kernel::culture::Names;
 use crm_kernel::events::names::{
-    ARCHIVED, CREATED, DELETED, RENAMED, REORDERED, RESTORED, UPDATED,
+    ARCHIVED, CREATED, DELETED, PUT_BACK, RENAMED, REORDERED, RESTORED, UPDATED, WITHDRAWN,
 };
 use crm_kernel::events::{Column, EventType, ListKey, ObjectType, Part};
 use crm_kernel::structure;
@@ -39,8 +39,8 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.added", CREATED, &[]),
     EventType::declared("list_value.updated", UPDATED, &[]),
     EventType::declared("list_value.reordered", REORDERED, &[]),
-    EventType::declared("list_value.archived", ARCHIVED, &[]),
-    EventType::declared("list_value.restored", RESTORED, &[]),
+    EventType::declared("list_value.archived", WITHDRAWN, &[]),
+    EventType::declared("list_value.restored", PUT_BACK, &[]),
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
@@ -381,7 +381,7 @@ const VALUE: ObjectType = ObjectType {
     title: &["labels"],
     links: &[("list", "list"), ("parent_id", "list_value")],
     fields: OWN_FIELDS,
-    archivable: true,
+    archivable: false,
     parts: &[],
     properties: None,
     events: &VALUE_EVENTS,

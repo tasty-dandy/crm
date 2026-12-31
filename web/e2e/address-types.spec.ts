@@ -24,11 +24,14 @@ test("choosing the types of address of the company", async ({ page, company }) =
   await expect(values.first()).toContainText("Siège social");
 
   await grid.getByRole("button", { name: "Autre" }).click();
-  await grid.getByRole("button", { name: "Supprimer" }).click();
+  await grid.getByRole("button", { name: "Retirer" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Supprimer la valeur" }).click();
-  await expect(grid.getByText("La valeur « Autre » est supprimée.")).toBeVisible();
-  await expect(values).toHaveCount(3);
+  await dialog.getByRole("button", { name: "Retirer" }).click();
+  await expect(grid.getByText("« Autre » est retirée.")).toBeVisible();
+  await list.click();
+  // Among those withdrawn.
+  await expect(values).toHaveCount(4);
+  await expect(values.last()).toContainText("Autre");
 
   // Offered in this order, the first by default.
   await page.goto(`/${company.slug}/comptes/${id}`);
@@ -43,31 +46,40 @@ test("choosing the types of address of the company", async ({ page, company }) =
   await dialog.getByRole("button", { name: "Enregistrer l'adresse" }).click();
   await expect(page.getByText("Siège social, Nantes")).toBeVisible();
 
-  // Used: it is archived, and the address keeps it.
+  // Used, it is withdrawn the same way, and the address keeps it.
   await page.getByRole("link", { name: "Modules" }).click();
   await list.click();
-  await expect(values.first()).toContainText("1 adresse");
+  await expect(values.first()).toContainText("1 compte");
   await grid.getByRole("button", { name: "Siège social" }).click();
   await label.fill("Siège");
   await grid.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByRole("heading", { name: "Siège", exact: true })).toBeVisible();
   await expect(grid.getByRole("button", { name: "Supprimer" })).toHaveCount(0);
-  await grid.getByRole("button", { name: "Archiver" }).click();
-  await expect(grid.getByText("Valeur archivée")).toBeVisible();
-  await expect(grid.getByRole("button", { name: "Restaurer" })).toBeVisible();
+  await grid.getByRole("button", { name: "Retirer" }).click();
+  await expect(dialog).toContainText(
+    "1 compte l'a et la garde : sa fiche dira de la changer.",
+  );
+  await dialog.getByRole("button", { name: "Retirer" }).click();
+  await expect(grid.getByRole("button", { name: "Remettre" })).toBeVisible();
   await page.goto(`/${company.slug}/comptes/${id}`);
   await expect(page.getByText("Siège, Nantes")).toBeVisible();
+  const address = page.getByRole("listitem").filter({ hasText: "3 quai des Brasseurs" });
+  await expect(address).toContainText("Siège À changer");
+  await address.getByRole("button", { name: "Choisir une autre valeur" }).click();
+  await expect(dialog.getByText("Cette valeur n'est plus proposée.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Annuler" }).click();
   await page.getByRole("button", { name: "Ajouter une adresse" }).click();
   await expect(dialog.getByLabel("Utilisée pour").getByRole("option")).toHaveCount(2);
 
   // One must remain.
   await page.goto(`/${company.slug}/objets/account/tables/accounts.address_types`);
   await grid.getByRole("button", { name: "Livraison" }).click();
-  await grid.getByRole("button", { name: "Supprimer" }).click();
-  await dialog.getByRole("button", { name: "Supprimer la valeur" }).click();
+  await grid.getByRole("button", { name: "Retirer" }).click();
+  await dialog.getByRole("button", { name: "Retirer" }).click();
+  await list.click();
   await grid.getByRole("button", { name: "Facturation" }).click();
   await expect(grid.getByText("Il faut garder au moins une valeur.")).toBeVisible();
-  await expect(grid.getByRole("button", { name: "Supprimer" })).toBeDisabled();
+  await expect(grid.getByRole("button", { name: "Retirer" })).toBeDisabled();
 });
 
 test("only administrators change the types of address", async ({ page, company }) => {

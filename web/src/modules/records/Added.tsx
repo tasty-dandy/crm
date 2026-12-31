@@ -1,15 +1,15 @@
 /** The fields that the tenant added to a row linked to a record: an address, an e-mail… */
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
 import { ApiError } from "../../api/error.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
-import { FieldText } from "../schemas/FieldText.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
-import { activeOnly, type DraftObject, draftsOf, type Values, valuesOf, valueText } from "../schemas/values.ts";
+import { activeOnly, type DraftObject, draftsOf, type Values, valuesOf, valueText, withdrawnIn } from "../schemas/values.ts";
+import { MarkedText, WithMark } from "../schemas/Withdrawn.tsx";
 import { fieldsOf } from "./kind.ts";
 
 /** What is typed for these fields, at the end of a form. `target`: their table. */
@@ -69,6 +69,10 @@ function Section({ children }: { children: React.ReactNode }) {
 export const isAboutAdded = (error: unknown) =>
   error instanceof ApiError && Boolean(error.field?.startsWith("extended."));
 
+/** Whether one of them has a value withdrawn from its list since. */
+export const hasWithdrawn = (target: string, values: Values, schemas: ExtendedSchema[]) =>
+  fieldsOf(target, schemas).some((field) => withdrawnIn(field, values[field.key], schemas).length > 0);
+
 /** Those that are filled, under the row. */
 export function AddedLines({
   target,
@@ -92,14 +96,23 @@ function Filled({ field, values, schemas }: { field: Field; values: Values; sche
   if (field.type !== "object" || !Array.isArray(value)) {
     return (
       <span className="pre">
-        <FieldText {...{ field, value, schemas }} />
+        <MarkedText {...{ field, value, schemas }} />
       </span>
     );
   }
   // Each one on its line, rather than how many there are.
   return (
     <span className="pre">
-      {value.map((item) => valueText(field, item, schemas)).join("\n")}
+      {value.map((item, index) => (
+        // Never reordered here, and without any identity of their own.
+        // oxlint-disable-next-line react/no-array-index-key
+        <Fragment key={index}>
+          {index > 0 && "\n"}
+          <WithMark field={field} value={item} schemas={schemas}>
+            {valueText(field, item, schemas)}
+          </WithMark>
+        </Fragment>
+      ))}
     </span>
   );
 }

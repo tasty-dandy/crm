@@ -151,7 +151,8 @@ async fn roles_limit_what_members_can_do(pool: PgPool) {
     );
     let label = json!({ "labels": { "fr": "x" } });
     assert_eq!(bob.status("PUT", &path, label).await, 403);
-    assert_eq!(bob.status("DELETE", &path, Value::Null).await, 403);
+    let path = format!("{path}/archive");
+    assert_eq!(bob.status("POST", &path, Value::Null).await, 403);
 
     // So does a removal.
     let users = admin.get("/users").await.1;

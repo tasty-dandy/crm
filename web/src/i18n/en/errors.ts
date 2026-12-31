@@ -258,12 +258,10 @@ export const reasons: ReasonTexts = {
   list_used: "A field uses this list: it cannot be deleted.",
   duplicate_value: "This value is already chosen.",
   unknown_value: "This value does not exist.",
-  value_archived: "This value is archived, or placed in an archived one.",
+  value_archived: "This value was withdrawn from the list, by itself or with the one that contains it.",
   value_key_format: "Key: lowercase letters without accents, digits or underscores.",
-  value_exists: ({ name, archived }) =>
-    `“${name}” already exists in this list.${archived ? " This value is archived: restore it." : ""}`,
-  value_used: "Some records use this value: archive it instead.",
-  value_not_empty: "This value contains others: move or delete them first.",
+  value_exists: ({ name, withdrawn }) =>
+    `“${name}” ${withdrawn ? "was withdrawn from this list: put it back." : "already exists in this list."}`,
   value_in_itself: "A value cannot be placed in itself.",
   too_many_levels: ({ max }) => `The hierarchy has ${max} levels at most.`,
   last_value: "At least one value must remain.",

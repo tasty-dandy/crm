@@ -19,8 +19,8 @@ import { ACCOUNTS, ADDRESS_TYPES } from "./kind.ts";
 
 type Props = RecordProps<AccountDetail> & { frozen: boolean };
 
-const Properties = ({ record, schemas }: Props) => (
-  <RecordProperties kind={ACCOUNTS} record={record} schemas={schemas} />
+const Properties = ({ record, schemas, frozen }: Props) => (
+  <RecordProperties kind={ACCOUNTS} record={record} schemas={schemas} frozen={frozen} />
 );
 
 const PostalAddresses = ({ record, schemas, frozen }: Props) => (

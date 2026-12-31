@@ -116,6 +116,21 @@ pub mod names {
         de: "Wiederherstellung",
         it: "Ripristino",
     };
+    /// Of what is no longer offered, and stays where it is chosen.
+    pub const WITHDRAWN: Names = Names {
+        fr: "Retrait",
+        en: "Withdrawal",
+        es: "Retirada",
+        de: "Zurückziehung",
+        it: "Ritiro",
+    };
+    pub const PUT_BACK: Names = Names {
+        fr: "Remise en place",
+        en: "Putting back",
+        es: "Reposición",
+        de: "Wiederaufnahme",
+        it: "Reinserimento",
+    };
     pub const DELETED: Names = Names {
         fr: "Suppression",
         en: "Deletion",

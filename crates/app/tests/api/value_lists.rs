@@ -113,19 +113,8 @@ async fn a_property_comes_with_its_list(pool: PgPool) {
     let answer = ada.send("POST", "/accounts", wrong).await;
     assert_eq!(why(&answer), (422, "extended.origin", "unknown_value"));
     let uses = ada.ok("GET", &format!("{ORIGINS}/uses"), Value::Null).await;
-    assert_eq!(uses, json!({ all[1]["id"].as_str().unwrap(): 1 }));
-    let answer = ada.send("DELETE", &fair, Value::Null).await;
-    assert_eq!(why(&answer), (409, "-", "value_used"));
-
-    // Used no more, it can go: the history still has its name.
-    let change = json!({ "version": 1, "account": account("ACME", json!({})) });
-    ada.ok("PUT", &acme, change).await;
-    ada.ok("DELETE", &fair, Value::Null).await;
-    let former = list(&ada, "origines").await["former"].clone();
-    assert_eq!(
-        former,
-        json!([{ "key": "fair", "labels": { "fr": "Foire" } }])
-    );
+    let one = json!([{ "table": "accounts.accounts", "count": 1, "with_parts": 1 }]);
+    assert_eq!(uses, json!({ all[1]["id"].as_str().unwrap(): one }));
 
     // The lists of the modules are not changed here, nor these there.
     let industries = "/schemas/lists/accounts.industries/values";
@@ -215,13 +204,6 @@ async fn several_values_of_a_tree(pool: PgPool) {
 
     // Withdrawn with the one above it: kept where it is, no longer given.
     let shops = format!("/accounts/industries/{}", shops.as_str().unwrap());
-    let used = ada.ok("GET", "/accounts/industries", Value::Null).await;
-    assert!(
-        used.as_array()
-            .unwrap()
-            .iter()
-            .all(|one| one["used"] == true)
-    );
     ada.ok("POST", &format!("{shops}/archive"), Value::Null)
         .await;
     assert_eq!(save(2, json!(["bar"])).await.0, 200);
@@ -230,8 +212,8 @@ async fn several_values_of_a_tree(pool: PgPool) {
     assert_eq!(why(&answer), archived);
 }
 
-/// A list, its property and its values go to production, then what was taken
-/// away there.
+/// A list, its property and its values go to production, then what was withdrawn
+/// there. The versions after it do not put it back.
 #[sqlx::test(migrations = false)]
 async fn a_list_goes_to_production(pool: PgPool) {
     let db = db(&pool).await;
@@ -273,35 +255,48 @@ async fn a_list_goes_to_production(pool: PgPool) {
     let several = json!({ "origin": ["salon", "site_web", "presse"] });
     let acme = create(claire, "ACME", several).await;
 
-    // Two of them go away, and what the property can have.
+    // Two of them are withdrawn: nothing is asked, the records keep them.
     open(&recette).await;
     for key in ["salon", "presse"] {
         let path = path(&recette, ORIGINS, key).await;
-        recette.ok("DELETE", &path, Value::Null).await;
+        recette
+            .ok("POST", &format!("{path}/archive"), Value::Null)
+            .await;
     }
+    let told = lines(&recette.ok("GET", BATCH, Value::Null).await);
+    assert_eq!(told.len(), 2, "{told:?}");
     recette.ok("POST", CLOSE, json!({ "name": "Moins" })).await;
     let shown = claire.ok("GET", &update, Value::Null).await;
-    let used = used(&shown);
-    let names: Vec<_> = used.iter().map(|one| (one.0.as_str(), one.1)).collect();
-    assert_eq!(names, [("Presse", 1), ("Salon", 1)]);
-    let choices = json!({ used[0].2.as_str().unwrap(): "keep",
-                          used[1].2.as_str().unwrap(): "erase" });
-    let shown = apply(base + 2, choices).await;
-    assert_eq!(named(&shown, "Norélia")["version"]["number"], base + 3);
+    assert!(used(&shown).is_empty(), "{shown}");
+    let shown = apply(base + 2, json!({})).await;
+    assert_eq!(named(&shown, "Norélia")["version"]["number"], base + 2);
     let read = claire.ok("GET", &acme, Value::Null).await;
-    assert_eq!(read["extended"]["origin"], json!(["site_web", "presse"]));
-    let made = list(claire, "origines").await;
-    let values = made["values"].as_array().unwrap().iter();
-    let values: Vec<_> = values
-        .map(|value| (value["key"].clone(), value["archived_at"].is_null()))
-        .collect();
     assert_eq!(
-        values,
-        [(json!("site_web"), true), (json!("presse"), false)]
+        read["extended"]["origin"],
+        json!(["salon", "site_web", "presse"])
     );
-    assert_eq!(made["former"][0]["key"], "salon");
+    let offered = async || {
+        let made = list(claire, "origines").await;
+        let values = made["values"].as_array().unwrap().iter();
+        values
+            .filter(|value| value["archived_at"].is_null())
+            .map(|value| value["key"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(offered().await, ["site_web"]);
+    // Who did it is known there too.
+    let detail = claire.ok("GET", ORIGINS, Value::Null).await;
+    assert_eq!(detail[0]["archived_by"], "Claire");
 
-    // The first was erased: what is left still counts as several, then as one.
+    // A version that adds others does not bring them back.
+    open(&recette).await;
+    fill(&recette, "origines", &["Partenaire"]).await;
+    recette.ok("POST", CLOSE, json!({ "name": "Plus" })).await;
+    apply(base + 3, json!({})).await;
+    assert_eq!(offered().await, ["site_web", "partenaire"]);
+    assert_eq!(list(claire, "origines").await["former"], json!([]));
+
+    // What is withdrawn still counts as several, then as one.
     open(&recette).await;
     let (field, detail) = {
         let path = format!("/schemas/{}", schema(&recette).await.as_str().unwrap());
