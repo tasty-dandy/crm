@@ -145,19 +145,24 @@
   // What the page does, if the person and the form may: `null` otherwise.
   const waiting = new Map();
   let asked = 0;
-  const ask = (action, row) =>
+  const ask = (action, details) =>
     new Promise((resolve) => {
       waiting.set(++asked, resolve);
-      tell({ type: "ask", id: asked, action, ...(row !== undefined && { row }) });
+      tell({ type: "ask", id: asked, action, ...details });
     });
   const actions = {
     open: (row) => {
       const index = indexes.get(row);
       if (index === undefined) throw new TypeError("open: not a row of the widget");
-      return ask("open", index);
+      return ask("open", { row: index });
     },
     create: () => ask("create"),
     position: () => ask("position"),
+    // An outside service: the server calls it. The results, or `null`.
+    call: (service, inputs = {}) => {
+      const given = Object.entries(inputs).map(([key, value]) => [key, String(value ?? "")]);
+      return ask("call", { service: String(service), inputs: Object.fromEntries(given) });
+    },
   };
 
   const element = (name, className, text) => {

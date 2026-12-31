@@ -6,23 +6,9 @@ use std::collections::{BTreeSet, HashMap};
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::Setting;
 use crm_kernel::{Error, Result, SettingsState, TenantTx};
-use crm_schemas::{BASE, block_of};
+use crm_schemas::{BASE, block_of, link};
 
 use crate::{Reason, WIDGETS};
-
-/// Which module uses another one, when a widget on this type of record has this
-/// component. A widget is in the module of its records. The base one needs nothing:
-/// on its records, the module of the form is the one that uses the other.
-fn link<'a>(object: &'a str, component: &'a str) -> Option<(&'a str, &'a str)> {
-    // The key of a form is made like the name of an object.
-    let form = block_of(component);
-    match block_of(object) {
-        _ if form == BASE => None,
-        BASE => Some((form, BASE)),
-        module if module == form => None,
-        module => Some((module, form)),
-    }
-}
 
 fn refusal(by: &str, module: &str) -> Error {
     let (by, module) = (by.to_owned(), module.to_owned());

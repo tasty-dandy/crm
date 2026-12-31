@@ -37,6 +37,8 @@ export interface FormSettings {
   labels: Labels;
   places: DraftPlace[];
   rights: FormRight[];
+  /** Full names of the outside services that it may have called. */
+  services: string[];
   /** The code itself. Its file has the key of the form, which may still change. */
   main: string;
   /** The files that it imports, by name. */
@@ -45,9 +47,11 @@ export interface FormSettings {
 
 export const mainOf = (key: string) => `${key}.ts`;
 
-export function settingsOf({ key, labels, places, rights, files }: FormDetail): FormSettings {
+export function settingsOf(form: FormDetail): FormSettings {
+  const { key, labels, places, rights, services, files } = form;
   const { [mainOf(key)]: main = "", ...others } = files;
-  return { labels, places: places.map((place, id) => ({ ...place, id })), rights, main, others };
+  const drafts = places.map((place, id) => ({ ...place, id }));
+  return { labels, places: drafts, rights, services, main, others };
 }
 
 /** With their keys, that come from their names in English until they are saved. */

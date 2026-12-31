@@ -1,11 +1,16 @@
 /** The code of a company only runs in its production once an administrator has read and accepted it. */
 import { useState } from "react";
+import type { AskedRight } from "../api/types/AskedRight.ts";
 import type { NewCode } from "../api/types/NewCode.ts";
 import { t } from "../i18n/index.ts";
-import { named, ownName } from "../i18n/names.ts";
+import { named } from "../i18n/names.ts";
 import { enumeration } from "../i18n/words.ts";
 import { Code } from "../ui/code/index.tsx";
 import { Button, Checkbox } from "../ui/controls.tsx";
+
+/** A form also has the services that it ticked called. */
+const rightName = ({ key, names }: AskedRight) =>
+  key.startsWith("service:") ? t.services.toCall(named(names)) : named(names);
 
 export function CodeAcceptance({
   code,
@@ -58,8 +63,8 @@ export function CodeAcceptance({
           <>
             <p>{t.forms.can}</p>
             <ul className="bullets">
-              {rights.map(({ key, names: words }) => (
-                <li key={key}>{ownName(words)}</li>
+              {rights.map((right) => (
+                <li key={right.key}>{rightName(right)}</li>
               ))}
             </ul>
           </>
@@ -70,8 +75,8 @@ export function CodeAcceptance({
         <p className="banner warm">
           {t.forms.asksMore(
             enumeration(
-              added.map(({ names: words }) => {
-                const said = ownName(words);
+              added.map((right) => {
+                const said = rightName(right);
                 return said.charAt(0).toLocaleLowerCase() + said.slice(1);
               }),
             ),

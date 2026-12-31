@@ -40,6 +40,7 @@ mod reference;
 mod removal;
 mod schemas;
 mod servers;
+mod services;
 mod setup;
 mod sign_up;
 mod site;

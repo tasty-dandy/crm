@@ -24,6 +24,21 @@ pub fn block_of(object: &str) -> &str {
     own::module_of(object).unwrap_or(BASE)
 }
 
+/// Which module uses another one, when something about this type of record uses a
+/// setting whose full name is like this: a form on a widget, a service on a table. The
+/// base one needs nothing: on its records, the module of the setting is the one that
+/// uses the other.
+pub fn link<'a>(object: &'a str, setting: &'a str) -> Option<(&'a str, &'a str)> {
+    // The key of a setting is made like the name of an object.
+    let from = block_of(setting);
+    match block_of(object) {
+        _ if from == BASE => None,
+        BASE => Some((from, BASE)),
+        module if module == from => None,
+        module => Some((module, from)),
+    }
+}
+
 /// A field with the values of a list, or that leads to an object, in the records
 /// of a module.
 pub struct Choice<'a> {

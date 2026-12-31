@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Field } from "../../api/types/Field.ts";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
-import { filledBy, restarted, startWith, typedIn } from "./start.ts";
+import { chosen, filledBy, restarted, startWith, typedIn } from "./start.ts";
 
 const property = (key: string, multiple = false): Field => ({
   id: key,
@@ -66,5 +66,23 @@ describe("a form that starts with a preset", () => {
     expect(typedIn(now, start(spain))).toEqual(["extended.door", "extended.tags"]);
     const other = preset({}, { door: "C" });
     expect(restarted(now, start(spain), start(other)).extended).toEqual({ door: "", tags: [] });
+  });
+
+  test("takes a result of a service, then another one, and keeps what was corrected", () => {
+    const quai = { fields: { city: "Marseille" }, extended: { door: "B" } };
+    const rue = { fields: { country: "BE" }, extended: {} };
+    const opened = start(spain);
+    const first = chosen(opened, opened, quai, null, properties, []);
+    expect(first).toEqual({
+      fields: { city: "Marseille", country: "ES" },
+      extended: { door: "B", tags: ["a"] },
+    });
+    // What only the first one had goes.
+    expect(chosen(first, opened, rue, quai, properties, []).fields).toEqual({
+      city: "",
+      country: "BE",
+    });
+    const corrected = { ...first, fields: { ...first.fields, city: "Aix" } };
+    expect(chosen(corrected, opened, rue, quai, properties, []).fields.city).toBe("Aix");
   });
 });

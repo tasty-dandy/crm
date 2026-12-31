@@ -1,7 +1,8 @@
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
+import type { FillProposal } from "../../api/types/FillProposal.ts";
 import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
-import { type Draft, type DraftObject, draftsOf } from "../schemas/values.ts";
+import { type Draft, type DraftObject, draftsOf, type Values } from "../schemas/values.ts";
 
 /** What a form contains, before anything is typed or after. */
 export interface Content<Key extends string> {
@@ -10,18 +11,21 @@ export interface Content<Key extends string> {
   extended: DraftObject;
 }
 
+/** What fills in a form: a preset, or what an outside service found. */
+type Given = Pick<AvailablePreset, "fields" | "extended"> | Pick<FillProposal, "fields" | "extended">;
+
 const PROPERTY = "extended.";
 /** Name of a property among those a preset fills. */
 export const propertyKey = (key: string) => PROPERTY + key;
 
 /** What it fills: `country`, `extended.headcount`. */
-export const filledBy = (preset: AvailablePreset | null): string[] =>
+export const filledBy = (preset: Given | null): string[] =>
   preset ? [...Object.keys(preset.fields), ...Object.keys(preset.extended).map(propertyKey)] : [];
 
 /** The form as it opens: what it always has, then what the preset gives. */
 export function startWith<Key extends string>(
   usual: Content<Key>,
-  preset: AvailablePreset | null,
+  preset: Given | null,
   properties: Field[],
   schemas: ExtendedSchema[],
 ): Content<Key> {
@@ -34,7 +38,7 @@ export function startWith<Key extends string>(
   const given = properties.filter(({ key }) => preset.extended[key] !== undefined);
   return {
     fields,
-    extended: { ...usual.extended, ...draftsOf(given, preset.extended, schemas) },
+    extended: { ...usual.extended, ...draftsOf(given, preset.extended as Values, schemas) },
   };
 }
 
@@ -67,4 +71,35 @@ export function restarted<Key extends string>(
     fields: { ...to.fields, ...kept(now.fields) },
     extended: { ...to.extended, ...kept(now.extended, PROPERTY) },
   };
+}
+
+/**
+ * With what was chosen among the results of a service: it replaces what is there. What another
+ * result had given before goes, unless someone changed it since. `start`: how the form opened.
+ */
+export function chosen<Key extends string>(
+  now: Content<Key>,
+  start: Content<Key>,
+  result: Given,
+  before: Given | null,
+  properties: Field[],
+  schemas: ExtendedSchema[],
+): Content<Key> {
+  let left = now;
+  if (before) {
+    const changed = new Set(typedIn(now, startWith(start, before, properties, schemas)));
+    const given = new Set(filledBy(before).filter((key) => !changed.has(key)));
+    const without = <Drafts extends DraftObject>(now: Drafts, start: DraftObject, prefix = "") =>
+      Object.fromEntries(
+        Object.entries(now).map(([key, draft]) => [
+          key,
+          given.has(prefix + key) ? (start[key] ?? "") : draft,
+        ]),
+      ) as Drafts;
+    left = {
+      fields: without(now.fields, start.fields),
+      extended: without(now.extended, start.extended, PROPERTY),
+    };
+  }
+  return startWith(left, result, properties, schemas);
 }

@@ -1,0 +1,120 @@
+//! Outside services: a site that a tenant describes in one of its modules, without any
+//! code, so that the CRM asks it something and keeps what it says.
+//!
+//! - A service is a setting: where to ask, what is sent, what is kept. It goes with its
+//!   module, and is changed in a copy only.
+//! - Its key is not: each environment has its own. See [`crm_kernel::services`], which
+//!   is also the only way out.
+//! - What it sends is accepted like code is, when it reaches a production: see
+//!   [`crm_kernel::Sends`]. Until then it is never called there.
+//! - Nobody calls a service for itself: they call it with something that they may use.
+//!   Here, a table whose new rows it fills in (`fills`); elsewhere, a form that says
+//!   that it needs it.
+//!
+//! No transaction is ever open while a site is waited for.
+
+mod call;
+mod fills;
+mod model;
+mod objects;
+mod reason;
+mod routes;
+mod store;
+
+use axum::Router;
+use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::structure::Block;
+use crm_kernel::uses::{Setting, Usage};
+use crm_kernel::{
+    Code, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx, Whole,
+};
+use crm_schemas::Table;
+
+pub use call::{Inputs, call};
+pub use model::{Found, Service, name_of};
+pub use reason::Reason;
+pub use store::{all, check_reach, kept, named, out_of_reach, relies};
+
+/// Kind of a service among the settings that others use.
+pub const SERVICE: &str = "service";
+const FILL: &str = "service_fill";
+
+const SERVICES: &str = "services.services";
+const FILLS: &str = "services.fills";
+
+pub struct Services {
+    /// What can be filled, in the order shown to people.
+    pub tables: &'static [Table],
+}
+
+impl Module for Services {
+    fn name(&self) -> &'static str {
+        "services"
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["schemas", "presets"]
+    }
+
+    fn migrations(&self) -> &'static [Migration] {
+        &[Migration {
+            version: 1,
+            sql: include_str!("../migrations/0001_services.sql"),
+        }]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
+    }
+
+    fn settings(&self) -> &'static [SettingsTable] {
+        const {
+            &[
+                SettingsTable::new(SERVICES)
+                    .named_by(&["module", "key"])
+                    .in_modules(|all| crm_schemas::rows_told(all, SERVICES, "module")),
+                SettingsTable::new(FILLS)
+                    .named_by(&["target"])
+                    .in_modules(fills::in_modules),
+            ]
+        }
+    }
+
+    fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
+        let text =
+            |row: &serde_json::Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
+        if let Some(rows) = state.get_mut(SERVICES) {
+            rows.retain(|row| !whole.is_module(&text(row, "module")));
+        }
+        if let Some(rows) = state.get_mut(FILLS) {
+            rows.retain(|row| {
+                !whole.has(&text(row, "target")) && !whole.has(&text(row, "service"))
+            });
+        }
+    }
+
+    fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(fills::unsound(tx, self.tables))
+    }
+
+    fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
+        store::check_settings(settings)?;
+        fills::check_settings(settings)
+    }
+
+    fn code(&self, settings: &SettingsState) -> Result<Vec<Code>> {
+        store::code(settings)
+    }
+
+    fn uses<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(fills::relying_on(tx, self.tables, setting))
+    }
+
+    fn routes(&self) -> Router<Db> {
+        routes::routes(self.tables)
+    }
+}

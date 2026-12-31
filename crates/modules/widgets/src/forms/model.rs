@@ -85,6 +85,8 @@ pub struct Form {
     /// Keys of its [`Right`]s.
     #[ts(as = "Vec<Right>")]
     pub rights: Vec<String>,
+    /// Full names of the outside services that it may have called.
+    pub services: Vec<String>,
     /// SHA-256 of its files.
     pub fingerprint: String,
     /// What it is now, to give back when it is saved.
@@ -112,6 +114,9 @@ pub struct FormInput {
     pub labels: Labels,
     pub places: Vec<FormPlace>,
     pub rights: Vec<Right>,
+    #[serde(default)]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub services: Vec<String>,
     /// The one named after its key comes first, and can import the others.
     pub files: Files,
     /// Saves even if some widgets lose what they had in a place, or lack something in

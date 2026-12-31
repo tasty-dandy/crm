@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 crm-kernel.workspace = true
 crm-schemas.workspace = true
+crm-services.workspace = true
 crm-guards.workspace = true
 crm-accounts.workspace = true
 crm-contacts.workspace = true

@@ -1,19 +1,21 @@
 use std::sync::Arc;
 
-use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
+use axum::{Extension, Router};
 use crm_kernel::http::{Json, Path, Query};
+use crm_kernel::services::Caller;
 use crm_kernel::{Context, Db, Permission, Result, culture};
 use crm_schemas::{CREATE_MODULES, WRITE, begin_module};
+use crm_services::Found;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use super::code::Script;
 use super::model::{Form, FormDetail, FormDraft, FormInput, check_files, check_key, check_places};
-use super::rights::{self, Action, Right};
+use super::rights::{self, Action, Call, Right};
 use super::store;
 use crate::data::Data;
 use crate::model::{Definition, WidgetDraft};
@@ -26,6 +28,7 @@ pub fn routes() -> Router<Db> {
         .route("/{id}", get(detail).put(update).delete(delete))
         .route("/{id}/code", get(code))
         .route("/{id}/action", post(act))
+        .route("/{id}/call", post(call))
 }
 
 async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Form>>> {
@@ -137,6 +140,24 @@ async fn act(
         .collect();
     rights::check(&mut tx, &ctx, &ticked, &asked).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Calls a service that a form ticked, for whoever looks at it. The screen asks, and
+/// gives the form what is kept of the answer: nothing else of the service.
+async fn call(
+    State(db): State<Db>,
+    ctx: Context,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<Uuid>,
+    Json(Call { service, inputs }): Json<Call>,
+) -> Result<Json<Vec<Found>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let (form, _) = store::runnable(&db, &mut tx, &ctx, id).await?;
+    let service = store::callable(&mut tx, &ctx, &form, &service).await?;
+    // Nothing is kept waiting while the site answers.
+    drop(tx);
+    let found = crm_services::call(&db, &caller, &ctx, &service, &inputs).await?;
+    Ok(Json(found))
 }
 
 #[derive(Serialize, TS)]

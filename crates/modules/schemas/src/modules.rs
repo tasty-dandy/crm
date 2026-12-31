@@ -295,6 +295,8 @@ async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec
     let others = uses::of(tx, need).await?.into_iter();
     found.extend(others.map(|other| match other.object {
         "widget" => ModuleUse::Widget(other.labels),
+        "form" => ModuleUse::Form(other.labels),
+        "service_fill" => ModuleUse::Fill(other.labels),
         _ => ModuleUse::Page(other.labels),
     }));
     Ok(found)

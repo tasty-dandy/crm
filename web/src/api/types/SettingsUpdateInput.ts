@@ -13,4 +13,9 @@ choices: { [key in string]: SettingChoice },
 /**
  * The fingerprint of each code that is accepted, by its id.
  */
-accepted?: { [key in string]: string }, };
+accepted?: { [key in string]: string }, 
+/**
+ * The keys to outside services, by the id of each one. Kept for the production
+ * only, encrypted, and never shown again.
+ */
+keys?: { [key in string]: string }, };

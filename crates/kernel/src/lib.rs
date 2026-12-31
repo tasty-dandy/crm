@@ -21,6 +21,7 @@ mod reason;
 pub mod records;
 pub mod screens;
 mod secrets;
+pub mod services;
 mod standard;
 pub mod structure;
 pub mod text;
@@ -32,10 +33,10 @@ pub use auth::{Context, Permission, actor_name};
 pub use db::{Db, TenantTx};
 pub use environments::{
     Code, CodeRight, CopiedTable, Correction, Delivered, DeliveredField, Delivery, Emptied, Held,
-    HeldRows, Kept, Mask, Removal, SettingAction, SettingChange, SettingsState, SettingsTable,
-    Whole, change_settings, check_batch, check_code, check_settings, describe_settings,
-    finish_deletions, finish_updates, keep_finishing_deletions, keep_finishing_updates,
-    module_with, quoted, settings_now, settings_without,
+    HeldRows, Kept, Mask, Removal, Sends, SettingAction, SettingChange, SettingsState,
+    SettingsTable, Whole, change_settings, check_batch, check_code, check_settings,
+    describe_settings, finish_deletions, finish_updates, keep_finishing_deletions,
+    keep_finishing_updates, module_with, quoted, settings_now, settings_without,
 };
 pub use error::{Error, Result};
 pub use migrate::Migration;

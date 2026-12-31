@@ -115,6 +115,8 @@ fn modules(screens: Screens) -> Vec<Box<dyn Module>> {
     vec![
         Box::new(crm_schemas::Schemas { tables: TABLES }),
         Box::new(crm_guards::Guards),
+        Box::new(crm_presets::Presets { tables: TABLES }),
+        Box::new(crm_services::Services { tables: TABLES }),
         Box::new(crm_widgets::Widgets {
             components: &COMPONENTS,
         }),

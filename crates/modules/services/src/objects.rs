@@ -1,0 +1,105 @@
+//! What the events of this module are about.
+
+use crm_kernel::culture::Names;
+use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
+use crm_kernel::events::{Column, ObjectType};
+use crm_kernel::structure::MODULE;
+
+use crate::{FILL, FILLS, SERVICE, SERVICES};
+
+crm_kernel::declare_events! { SERVICE_EVENTS:
+    SERVICE_CREATED = "service.created", CREATED;
+    SERVICE_UPDATED = "service.updated", UPDATED;
+    SERVICE_DELETED = "service.deleted", DELETED;
+}
+
+crm_kernel::declare_events! { FILL_EVENTS:
+    FILL_CREATED = "service_fill.created", CREATED;
+    FILL_UPDATED = "service_fill.updated", UPDATED;
+    FILL_DELETED = "service_fill.deleted", DELETED;
+}
+
+pub static OBJECTS: [ObjectType; 2] = [
+    ObjectType {
+        name: SERVICE,
+        names: Names::new(
+            "Service extérieur",
+            "Outside service",
+            "Servicio externo",
+            "Externer Dienst",
+            "Servizio esterno",
+        ),
+        table: SERVICES,
+        list: None,
+        id: "id",
+        title: &["labels"],
+        links: &[("module", MODULE)],
+        fields: &[
+            Column {
+                key: "module",
+                names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
+            },
+            Column {
+                key: "key",
+                names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+            },
+            Column {
+                key: "labels",
+                names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+            },
+            Column {
+                key: "definition",
+                names: Names::new(
+                    "Réglage",
+                    "Settings",
+                    "Ajustes",
+                    "Einstellung",
+                    "Impostazione",
+                ),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: SERVICE_EVENTS,
+    },
+    ObjectType {
+        name: FILL,
+        names: Names::new(
+            "Remplissage avec un service",
+            "Filling with a service",
+            "Relleno con un servicio",
+            "Ausfüllen mit einem Dienst",
+            "Compilazione con un servizio",
+        ),
+        table: FILLS,
+        list: None,
+        id: "id",
+        title: &["target"],
+        links: &[],
+        fields: &[
+            Column {
+                key: "target",
+                names: Names::new("Table", "Table", "Tabla", "Tabelle", "Tabella"),
+            },
+            Column {
+                key: "service",
+                names: Names::new("Service", "Service", "Servicio", "Dienst", "Servizio"),
+            },
+            Column {
+                key: "fields",
+                names: Names::new(
+                    "Champs remplis",
+                    "Fields filled",
+                    "Campos rellenados",
+                    "Ausgefüllte Felder",
+                    "Campi compilati",
+                ),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: FILL_EVENTS,
+    },
+];

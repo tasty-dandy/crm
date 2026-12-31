@@ -1,6 +1,7 @@
 import { useContext, useState } from "react";
 import { useNavigate } from "react-router";
 import type { FormAction } from "../../../api/types/FormAction.ts";
+import type { FormCall } from "../../../api/types/FormCall.ts";
 import { Modules } from "../../../core/module.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
@@ -34,9 +35,18 @@ export function FormDrawing({ widget, data }: DrawingProps) {
   }
 
   /** The server says whether the form, then the person, may do it. The page does it. */
-  async function ask({ action, row }: Asked): Promise<unknown> {
+  async function ask(asks: Asked): Promise<unknown> {
     setRefusal(null);
     setLost(false);
+    if (asks.action === "call") {
+      const { service, inputs } = asks;
+      const call: FormCall = { service, inputs };
+      return api("POST", `/widgets/forms/${widget.form}/call`, call).catch((error: unknown) => {
+        setRefusal(error);
+        return null;
+      });
+    }
+    const { action, row } = asks;
     const record = row === null ? null : (data.type === "rows" && data.rows[row]?.id) || null;
     if (action === "open" && !record) return null;
     const { object } = widget;

@@ -3,9 +3,14 @@ import { useState } from "react";
 import type { FormPlace } from "../../../api/types/FormPlace.ts";
 import type { FormPreview } from "../../../api/types/FormPreview.ts";
 import type { FormRight } from "../../../api/types/FormRight.ts";
+import type { Service } from "../../../api/types/Service.ts";
+import type { ServiceTrial } from "../../../api/types/ServiceTrial.ts";
 import type { WidgetObject } from "../../../api/types/WidgetObject.ts";
+import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
+import { messageOf, textOf } from "../../../i18n/messages.ts";
 import { named } from "../../../i18n/names.ts";
+import { fullName, serviceAddress } from "../../services/queries.ts";
 import { choicesFor } from "./draft.ts";
 import { type Asked, FormFrame } from "./FormFrame.tsx";
 import { readPosition } from "./position.ts";
@@ -20,6 +25,8 @@ interface Props {
   onObject: (object: string) => void;
   onPlug: (place: string, information: string) => void;
   rights: FormRight[];
+  /** The outside services that it ticked. */
+  services: Service[];
   /** `null` while something is missing or wrong. */
   shown: FormPreview | null;
   /** Why nothing is shown. */
@@ -33,11 +40,35 @@ const said = (right: FormRight) => {
 };
 
 export function FormTry(props: Props) {
-  const { name, places, objects, object, plugged, onObject, onPlug, rights, shown, why } = props;
+  const { name, places, objects, object, plugged, onObject, onPlug, rights, services, shown, why } =
+    props;
+  const { api } = useTenant();
   const [told, setTold] = useState<{ text: string; refused: boolean } | null>(null);
   const data = shown?.data.type === "rows" ? shown.data : null;
 
-  async function ask({ action }: Asked): Promise<unknown> {
+  async function ask(asked: Asked): Promise<unknown> {
+    if (asked.action === "call") {
+      const service = services.find((one) => fullName(one) === asked.service);
+      if (!service) {
+        setTold({ text: t.forms.refused(t.services.calling(asked.service)), refused: true });
+        return null;
+      }
+      try {
+        const address = `${serviceAddress(service.id)}/try`;
+        const { failure, example, results } = await api<ServiceTrial>("POST", address, asked.inputs);
+        const text = failure && textOf(failure);
+        setTold(
+          text
+            ? { text, refused: true }
+            : { text: t.services.called(named(service.labels), example), refused: false },
+        );
+        return failure ? null : results;
+      } catch (error) {
+        setTold({ text: messageOf(error), refused: true });
+        return null;
+      }
+    }
+    const { action } = asked;
     if (!rights.includes(action)) {
       setTold({ text: t.forms.refused(said(action)), refused: true });
       return null;

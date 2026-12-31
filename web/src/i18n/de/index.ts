@@ -28,8 +28,9 @@ import removal from "./removal.ts";
 import roles from "./roles.ts";
 import schemas from "./schemas.ts";
 import servers from "./servers.ts";
+import services from "./services.ts";
 import teams from "./teams.ts";
 import widgets from "./widgets.ts";
 
-const texts: Texts = { accounts, arrange, building, common, contacts, core, customers, environments, failures, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, reasons, records, reference, removal, roles, schemas, servers, teams, widgets };
+const texts: Texts = { accounts, arrange, building, common, contacts, core, customers, environments, failures, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, reasons, records, reference, removal, roles, schemas, servers, services, teams, widgets };
 export default texts;

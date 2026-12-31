@@ -2,6 +2,7 @@
 import type { Labels } from "../../api/types/Labels.ts";
 import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
+import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
@@ -68,9 +69,12 @@ function thing(use: ModuleUse): string {
   if ("page" in use) return `la page « ${named(use.page)} »`;
   if ("guard" in use) return `le guard « ${named(use.guard)} »`;
   if ("screen" in use) return `l'écran « ${named(use.screen)} »`;
+  if ("form" in use) return `la forme « ${named(use.form)} »`;
+  if ("fill" in use) return `le remplissage de « ${named(use.fill)} »`;
   return `le widget « ${named(use.widget)} »`;
 }
 
+const uses = (all: Usage[]) => enumeration(all.map(({ labels }) => `« ${named(labels)} »`));
 const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
 
 /** Without a name, that of the program. */
@@ -427,6 +431,40 @@ export const reasons: ReasonTexts = {
   action_refused: ({ action }) => `Cette forme n'a pas le droit de faire cela : ${named(action)}.`,
   code_not_accepted: ({ name }) => `Le code de « ${named(name)} » n'est pas accepté, ou il vient de changer. Relisez-le.`,
   code_stopped: "Ce widget est arrêté : son code a changé depuis qu'il a été accepté. Prévenez un administrateur.",
+
+  address_unreadable: "Ce n'est pas une adresse web.",
+  address_not_secure: "Cette adresse ne commence pas par « https:// » : ce qui est envoyé pourrait être lu en chemin.",
+  address_not_public: "Cette adresse mène à un réseau privé, ou n'existe pas. Le CRM n'appelle que des sites publics.",
+  address_too_full: "Pas de « ? », de « # » ni de mot de passe dans l'adresse : ajoutez chaque paramètre au-dessous, et la clé dans « Accès ».",
+  placeholder_empty: ({ name }) => `Rien ne remplit « {${name}} » : ajoutez une information qui va dans « Partie de l'adresse ».`,
+  placeholder_unknown: ({ name }) => `L'adresse n'a pas de « {${name}} ».`,
+  header_refused: ({ name }) => `L'en-tête « ${name} » n'est pas possible : le CRM l'écrit lui-même, ou ce n'est pas un nom d'en-tête.`,
+  body_refused: "Cette méthode n'envoie pas de corps. Choisissez POST, PUT ou PATCH.",
+  sent_twice: ({ name }) => `« ${name} » est déjà envoyé au même endroit.`,
+  service_key_taken: ({ key }) => `La clé « ${key} » est déjà prise par un autre service de ce module.`,
+  part_key_twice: ({ key }) => `La clé « ${key} » est utilisée deux fois. Changez le nom en anglais.`,
+  too_many_parts: ({ max }) => `${number(max)} au maximum.`,
+  unknown_input: ({ key }) => `Le service ne reçoit pas « ${key} ».`,
+  unknown_output: ({ key }) => `Le service ne garde pas « ${key} ».`,
+  unknown_service: "Ce service n'existe plus.",
+  service_changed: "Quelqu'un vient de changer ce service",
+  service_in_use: ({ used_by }) => `Ce service est utilisé par ${uses(used_by)}.`,
+  service_needed: ({ used_by }) => `Ce service ne pourrait plus remplir ${uses(used_by)}.`,
+  service_unsuited: "Pour remplir une table, un service lit seulement et reçoit un seul texte.",
+  service_out_of_reach: ({ by, module }) =>
+    module === "base"
+      ? `Le module de clé « ${by} » n'a pas coché le module de base dans « A besoin de ».`
+      : `Le module de clé « ${by} » n'a pas coché celui de clé « ${module} » dans « A besoin de ».`,
+  unknown_fill_target: "Un service ne peut pas remplir cette table.",
+  field_filled_twice: "Ce champ reçoit déjà quelque chose.",
+  service_silent: "Le service ne répond pas, ou trop lentement.",
+  service_not_public: "L'adresse du service ne mène plus à un site public.",
+  service_key_missing: "La clé d'accès manque dans cet environnement.",
+  service_key_refused: "Le service refuse la clé d'accès.",
+  service_refuses: ({ status }) => `Le service refuse la demande (code ${status}).`,
+  service_too_large: "Le service envoie une réponse trop grosse.",
+  service_unreadable: "Le service envoie une réponse que ce réglage ne sait pas lire.",
+  service_too_many_calls: "Trop d'appels à des services en peu de temps. Attendez une minute.",
 
   preset_exists: ({ name }) => `Le preset « ${name} » existe déjà pour cet objet.`,
   unknown_preset_object: "Cet objet ne peut pas avoir de preset.",

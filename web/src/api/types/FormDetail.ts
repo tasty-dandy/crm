@@ -21,6 +21,10 @@ module: string, key: string, labels: Labels, places: Array<FormPlace>,
  */
 rights: Array<FormRight>, 
 /**
+ * Full names of the outside services that it may have called.
+ */
+services: Array<string>, 
+/**
  * SHA-256 of its files.
  */
 fingerprint: string, 

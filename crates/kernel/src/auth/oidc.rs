@@ -3,6 +3,8 @@
 //! Tenants declare any provider they like, so nothing here trusts one: see
 //! [`crate::outside`].
 
+use std::time::Duration;
+
 use openidconnect::core::{
     CoreAuthenticationFlow, CoreClient, CoreErrorResponseType, CoreProviderMetadata,
 };
@@ -15,7 +17,7 @@ use openidconnect::{
 use uuid::Uuid;
 
 use super::site::GeneralAddress;
-use crate::outside::{Http, is_local_http};
+use crate::outside::{Http, Limits, is_local_http};
 use crate::secrets::SecretKey;
 use crate::{Error, Reason, Result};
 
@@ -125,6 +127,16 @@ impl Oidc {
             Some(service) => Ok(service.http.clone()),
             None => Http::new(false).map_err(|error| Error::Internal(error.to_string())),
         }
+    }
+
+    /// The same for the services that people wait for while they type.
+    pub(crate) fn outside_services(&self) -> Result<Http> {
+        let limits = Limits {
+            time: Duration::from_secs(5),
+            size: 512 * 1024,
+        };
+        let private = (self.0.as_ref()).is_some_and(|service| service.http.allow_private_network);
+        Http::within(private, limits).map_err(|error| Error::Internal(error.to_string()))
     }
 
     pub(super) fn general_address(&self) -> Option<GeneralAddress<'_>> {

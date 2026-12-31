@@ -1,13 +1,15 @@
 import { type ReactNode, useState } from "react";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
+import type { FillProposal } from "../../api/types/FillProposal.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { Loading, Select } from "../../ui/controls.tsx";
 import { fieldsOf } from "../records/kind.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, draftsOf, type Values } from "../schemas/values.ts";
+import { FillSearch } from "../services/FillSearch.tsx";
 import { useAvailable } from "./queries.ts";
-import { filledBy, propertyKey, restarted, startWith, typedIn } from "./start.ts";
+import { chosen, type Content, filledBy, propertyKey, restarted, startWith, typedIn } from "./start.ts";
 
 /** Those that someone can use for new rows of a table. `target`: its name in the schemas. */
 export const presetsFor = (presets: AvailablePreset[] | undefined, target: string) =>
@@ -64,6 +66,15 @@ export function WithPresets({
   return available.isPending ? <Loading /> : children(presetsFor(available.data, target));
 }
 
+interface State<Key extends string> {
+  preset: AvailablePreset | null;
+  now: Content<Key>;
+  /** Keys of what a form that asks for little shows too. */
+  filled: Set<string>;
+  /** The last result chosen among those of a service. */
+  found: FillProposal | null;
+}
+
 /**
  * What a form contains, from a preset if there is one.
  *
@@ -75,7 +86,7 @@ export function useStart<Key extends string>({
   schemas,
   usual,
   presets,
-  saved = {},
+  saved,
   label = t.presets.one,
 }: {
   target: string;
@@ -89,20 +100,21 @@ export function useStart<Key extends string>({
   const properties = activeOnly(fieldsOf(target, schemas));
   // Neither what is offered nor where it starts changes while someone types.
   const [offered] = useState(presets);
-  const [bare] = useState(() => ({ fields: usual, extended: draftsOf(properties, saved, schemas) }));
+  const [bare] = useState(() => ({ fields: usual, extended: draftsOf(properties, saved ?? {}, schemas) }));
   const startOf = (preset: AvailablePreset | null) =>
     startWith(bare, preset, properties, schemas);
-  const [state, setState] = useState(() => {
+  const [state, setState] = useState<State<Key>>(() => {
     const preset = defaultOf(offered);
-    return { preset, now: startOf(preset), filled: new Set(filledBy(preset)) };
+    return { preset, now: startOf(preset), filled: new Set(filledBy(preset)), found: null };
   });
-  const { preset, now, filled } = state;
+  const { preset, now, filled, found } = state;
   const typed = typedIn(now, startOf(preset));
   const choose = (next: AvailablePreset | null) =>
     setState({
       preset: next,
       now: restarted(now, startOf(preset), startOf(next)),
       filled: new Set([...filledBy(next), ...typed]),
+      found,
     });
   return {
     draft: now.fields,
@@ -118,13 +130,29 @@ export function useStart<Key extends string>({
     /** Whether something would be lost. */
     typed: typed.length > 0,
     choice: (
-      <PresetChoice
-        presets={offered}
-        chosen={preset}
-        onChoose={choose}
-        label={label}
-        help={t.presets.chooseHelp}
-      />
+      <>
+        <PresetChoice
+          presets={offered}
+          chosen={preset}
+          onChoose={choose}
+          label={label}
+          help={t.presets.chooseHelp}
+        />
+        {/* Only for something new: what exists already was filled in. */}
+        {!saved && (
+          <FillSearch
+            target={target}
+            onChoose={(result) =>
+              setState({
+                preset,
+                now: chosen(now, startOf(preset), result, found, properties, schemas),
+                filled: new Set([...filled, ...filledBy(result)]),
+                found: result,
+              })
+            }
+          />
+        )}
+      </>
     ),
   };
 }

@@ -1,6 +1,7 @@
 import type { Labels } from "../../api/types/Labels.ts";
 import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
+import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
@@ -66,9 +67,12 @@ function thing(use: ModuleUse): string {
   if ("page" in use) return `die Seite „${named(use.page)}“`;
   if ("guard" in use) return `den Guard „${named(use.guard)}“`;
   if ("screen" in use) return `den Bildschirm „${named(use.screen)}“`;
+  if ("form" in use) return `die Form „${named(use.form)}“`;
+  if ("fill" in use) return `das Ausfüllen von „${named(use.fill)}“`;
   return `das Widget „${named(use.widget)}“`;
 }
 
+const uses = (all: Usage[]) => enumeration(all.map(({ labels }) => `„${named(labels)}“`));
 const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
 
 /** Without a name, that of the program. */
@@ -425,6 +429,40 @@ export const reasons: ReasonTexts = {
   action_refused: ({ action }) => `Diese Form darf das nicht tun: ${named(action)}.`,
   code_not_accepted: ({ name }) => `Der Code von „${named(name)}“ ist nicht angenommen oder hat sich gerade geändert. Lesen Sie ihn noch einmal.`,
   code_stopped: "Dieses Widget ist angehalten: Sein Code hat sich geändert, seit er angenommen wurde. Benachrichtigen Sie einen Administrator.",
+
+  address_unreadable: "Das ist keine Webadresse.",
+  address_not_secure: "Diese Adresse beginnt nicht mit „https://“: Was gesendet wird, könnte unterwegs gelesen werden.",
+  address_not_public: "Diese Adresse führt in ein privates Netz oder existiert nicht. Das CRM ruft nur öffentliche Websites auf.",
+  address_too_full: "Kein „?“, „#“ oder Passwort in der Adresse: Fügen Sie jeden Parameter darunter hinzu und den Schlüssel unter „Zugang“.",
+  placeholder_empty: ({ name }) => `Nichts füllt „{${name}}“: Fügen Sie eine Angabe für „Teil der Adresse“ hinzu.`,
+  placeholder_unknown: ({ name }) => `Die Adresse hat kein „{${name}}“.`,
+  header_refused: ({ name }) => `Der Header „${name}“ ist nicht möglich: Das CRM schreibt ihn selbst, oder das ist kein Header-Name.`,
+  body_refused: "Diese Methode sendet keinen Inhalt. Wählen Sie POST, PUT oder PATCH.",
+  sent_twice: ({ name }) => `„${name}“ wird schon an derselben Stelle gesendet.`,
+  service_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört schon einem anderen Dienst dieses Moduls.`,
+  part_key_twice: ({ key }) => `Der Schlüssel „${key}“ wird zweimal verwendet. Ändern Sie den englischen Namen.`,
+  too_many_parts: ({ max }) => `Höchstens ${number(max)}.`,
+  unknown_input: ({ key }) => `Der Dienst bekommt kein „${key}“.`,
+  unknown_output: ({ key }) => `Der Dienst behält kein „${key}“.`,
+  unknown_service: "Diesen Dienst gibt es nicht mehr.",
+  service_changed: "Jemand hat diesen Dienst gerade geändert",
+  service_in_use: ({ used_by }) => `Dieser Dienst wird verwendet: ${uses(used_by)}.`,
+  service_needed: ({ used_by }) => `Dieser Dienst könnte Folgendes nicht mehr ausfüllen: ${uses(used_by)}.`,
+  service_unsuited: "Um eine Tabelle auszufüllen, liest ein Dienst nur und bekommt einen einzigen Text.",
+  service_out_of_reach: ({ by, module }) =>
+    module === "base"
+      ? `Das Modul mit dem Schlüssel „${by}“ hat das Basismodul unter „Benötigt“ nicht angehakt.`
+      : `Das Modul mit dem Schlüssel „${by}“ hat das mit dem Schlüssel „${module}“ unter „Benötigt“ nicht angehakt.`,
+  unknown_fill_target: "Ein Dienst kann diese Tabelle nicht ausfüllen.",
+  field_filled_twice: "Dieses Feld erhält schon etwas.",
+  service_silent: "Der Dienst antwortet nicht oder zu langsam.",
+  service_not_public: "Die Adresse des Dienstes führt nicht mehr zu einer öffentlichen Website.",
+  service_key_missing: "Der Zugangsschlüssel fehlt in dieser Umgebung.",
+  service_key_refused: "Der Dienst lehnt den Zugangsschlüssel ab.",
+  service_refuses: ({ status }) => `Der Dienst lehnt die Anfrage ab (Code ${status}).`,
+  service_too_large: "Der Dienst sendet eine zu große Antwort.",
+  service_unreadable: "Der Dienst sendet eine Antwort, die diese Einstellungen nicht lesen können.",
+  service_too_many_calls: "Zu viele Aufrufe von Diensten in kurzer Zeit. Warten Sie eine Minute.",
 
   preset_exists: ({ name }) => `Das Preset „${name}“ gibt es für dieses Objekt schon.`,
   unknown_preset_object: "Für dieses Objekt kann es keine Presets geben.",
