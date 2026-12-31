@@ -63,6 +63,12 @@ const accounts: Texts["accounts"] = {
   country: "Country",
   countryAtFirst: (tenant) => `The country of ${tenant} to start with.`,
   withoutCountry: "Without a country, nothing is checked.",
+  /** Beside an address. */
+  isPrimary: "Main",
+  primaryHelp: "Its city is shown at the top of the record.",
+  replacesPrimary: (which: string) => `It will take the place of “${which}”.`,
+  /** After an address, in the history. */
+  notPrimary: (which: string) => `${which} is no longer the main address`,
   saveAddress: "Save the address",
   removingAddress: "Remove this address?",
   removeAddress: "Remove the address",

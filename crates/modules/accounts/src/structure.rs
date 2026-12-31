@@ -163,6 +163,7 @@ pub const STRUCTURE: Structure = Structure {
                     Shown::text("postal_code"),
                     Shown::text("city").required(),
                     Shown::new("country", FieldKind::Country).required(),
+                    Shown::new("is_primary", FieldKind::Boolean).required(),
                 ],
                 look: PartLook::Table(ADDRESSES.names),
             }],

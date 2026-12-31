@@ -294,7 +294,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
 | `GET /api/accounts/{id}/history` | Derniers changements, avec chaque ligne de la fiche avant et après, sans celles des autres fiches changées en même temps. `limit` : 100 au plus. `before` : ceux qui précèdent cet événement |
-| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse, `extended` les champs ajoutés par l'entreprise |
+| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse, `extended` les champs ajoutés par l'entreprise. `is_primary` en fait l'adresse principale, à la place de celle qui l'était. Un compte en a une au plus, et sans ce champ elle ne l'est pas |
 | `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
 | `GET /api/accounts/address-types` | Les types d'adresse de l'entreprise. Au départ : `billing`, `shipping`, `other` |
 | `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter (`labels`, et `key` pour choisir sa clé), renommer (`labels`), ranger (`values`). Réservé aux administrateurs, comme les deux suivants |

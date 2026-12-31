@@ -812,6 +812,10 @@ li.opens:not(.card) {
   background: #ddf3e5;
   color: #145c32;
 }
+.chip.primary {
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+}
 .chip.prospect {
   background: #ffebcf;
   color: #7d3a06;

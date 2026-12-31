@@ -11,6 +11,10 @@ kind: string, line1: string, line2: string | null, postal_code: string | null, c
  */
 country: string, 
 /**
+ * The one that was the main one no longer is.
+ */
+is_primary: boolean, 
+/**
  * Values of the custom properties, by property key.
  */
 extended: { [key in string]: JsonValue }, };

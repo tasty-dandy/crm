@@ -210,6 +210,16 @@ pub const ADDRESSES: Table = Table {
             key: "country",
             names: COUNTRY,
         },
+        Column {
+            key: "is_primary",
+            names: Names::new(
+                "Adresse principale",
+                "Main address",
+                "Dirección principal",
+                "Hauptadresse",
+                "Indirizzo principale",
+            ),
+        },
     ],
     name: "accounts.addresses",
     object: "accounts.accounts",
@@ -275,6 +285,10 @@ impl Module for Accounts {
             Migration {
                 version: 7,
                 sql: include_str!("../migrations/0007_country.sql"),
+            },
+            Migration {
+                version: 8,
+                sql: include_str!("../migrations/0008_primary_address.sql"),
             },
         ]
     }

@@ -115,6 +115,13 @@ export const TABLES = {
         "fr": "Pays",
         "it": "Paese"
       },
+      "is_primary": {
+        "de": "Hauptadresse",
+        "en": "Main address",
+        "es": "Dirección principal",
+        "fr": "Adresse principale",
+        "it": "Indirizzo principale"
+      },
       "kind": {
         "de": "Art",
         "en": "Type",
