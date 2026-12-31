@@ -7,6 +7,8 @@ export interface RoundTrip {
   object: string;
   /** Type of the other record that the setting gives, if it gives one. */
   other: string | null;
+  /** What it can be about instead. */
+  also?: string[];
   /** Where it was asked for, inside the tenant. */
   back: string;
   /** Name of this place. */
@@ -25,9 +27,10 @@ export const newGuardPath = (trip: RoundTrip) => `objets/guards/nouveau?${queryO
 /** The same for the page of a guard. */
 export const guardPath = (id: string, trip: RoundTrip) => `objets/guards/${id}?${queryOf(trip)}`;
 
-function queryOf({ object, other, back, from }: RoundTrip) {
+function queryOf({ object, other, also, back, from }: RoundTrip) {
   const query = new URLSearchParams({ pour: object, retour: back, depuis: from });
   if (other) query.set("autre", other);
+  for (const one of also ?? []) query.append("ou", one);
   return query;
 }
 
@@ -35,7 +38,8 @@ function queryOf({ object, other, back, from }: RoundTrip) {
 export function roundTripOf(params: URLSearchParams): RoundTrip | null {
   const [object, back, from] = ["pour", "retour", "depuis"].map((name) => params.get(name));
   if (!object || !back || !from || !isInside(back)) return null;
-  return { object, other: params.get("autre"), back, from };
+  const also = params.getAll("ou");
+  return { object, other: params.get("autre"), ...(also.length > 0 && { also }), back, from };
 }
 
 /** Only inside the tenant: a link made by someone else leads nowhere else. */

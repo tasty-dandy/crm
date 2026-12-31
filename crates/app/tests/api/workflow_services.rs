@@ -22,7 +22,7 @@ use crate::workflow_actions::{
     press, ready, step,
 };
 
-const SMS: &str = "m_postal:send_sms";
+pub const SMS: &str = "m_postal:send_sms";
 
 /// What handles the events and calls the services, as the server does.
 fn server(db: &Db) -> Dispatcher {
@@ -37,7 +37,7 @@ fn server(db: &Db) -> Dispatcher {
         .calling(&Oidc::new(config).unwrap())
 }
 
-async fn settle(db: &Db) {
+pub async fn settle(db: &Db) {
     server(db).run_pending().await.unwrap();
 }
 
@@ -138,7 +138,7 @@ fn ids(site: &Site) -> Vec<String> {
         .collect()
 }
 
-fn bodies(site: &Site) -> Vec<Value> {
+pub fn bodies(site: &Site) -> Vec<Value> {
     let received = site.received.lock().unwrap();
     let bodies = received.iter();
     bodies

@@ -26,7 +26,7 @@ use uuid::Uuid;
 use crate::db::SystemTx;
 use crate::{Context, Error, Reason, Result, TenantTx};
 
-pub use business::{BUSINESS, ModuleTold, SentEvent, SentField, is_sent, send};
+pub use business::{BUSINESS, ModuleTold, Sent, SentEvent, SentField, is_sent, send, sent};
 pub use catalogue::{
     BoxFuture, Catalogue, Column, EventType, ListKey, ObjectType, Part, Properties,
     PropertyColumns, names,

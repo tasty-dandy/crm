@@ -165,6 +165,13 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
       steps: [{ key: "call", labels: labels("À appeler"), transitions: [] }],
     },
   });
+  // A text there depends on what the event says.
+  const known = { type: "field", field: "extended.client", is: "is", value: "ACME" };
+  await inCopy("POST", "/guards", {
+    labels: labels("Client ACME"),
+    object: "m_follow_up.event:installation_done",
+    definition: { matching: "all", conditions: [known] },
+  });
   await page.reload();
   await expect(closed).toContainText("1. Déclencher « Installation terminée »", SLOW);
   await closed.click();
@@ -202,5 +209,56 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
     SLOW,
   );
   await shot(hugo, "4-loop");
+
+  // A record chosen as an example says nothing of the event: the trial tells it.
+  await inCopy("POST", "/environments/batch");
+  await inCopy("POST", "/workflows/follow_up", {
+    key: "thanks",
+    labels: labels("Remerciement"),
+    object: "account",
+    definition: {
+      multiple: false,
+      starts: [{ event: "event.installation_done" }],
+      steps: [
+        {
+          key: "thanked",
+          labels: labels("À remercier"),
+          transitions: [],
+          actions: [
+            {
+              key: "contact",
+              service: "crm:create_record",
+              context: { object: "contact" },
+              values: {
+                last_name: {
+                  mode: "cases",
+                  cases: [{ guard: "client_acme", text: [{ text: "Service ACME" }] }],
+                  otherwise: [{ text: "Service client" }],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    },
+  });
+  await page.goto(`${recette}/objets/nos-modules/follow_up`);
+  await (await opened(page, "Workflows"))
+    .getByRole("link", { name: "Remerciement", exact: true })
+    .click(SLOW);
+  await page
+    .getByRole("list", { name: "Étapes" })
+    .getByRole("button", { name: /^À remercier/ })
+    .click(SLOW);
+  await gridOf(page).getByRole("button", { name: /Créer une fiche.*Contact/ }).click();
+  const name = page.getByRole("group", { name: "Nom", exact: true });
+  await name.getByRole("button", { name: "Essayer avec une fiche d'exemple" }).click();
+  const example = name.getByRole("group", { name: "Fiche d'exemple" });
+  await example.getByRole("searchbox").fill("ACME");
+  await example.getByRole("button", { name: "ACME" }).click();
+  const result = name.getByRole("status");
+  await expect(result).toContainText("Le cas 1 ne peut pas être essayé ici");
+  await expect(result).toContainText("Service client");
+  await shot(page, "5-trial");
   expect(failures).toEqual([]);
 });

@@ -18,6 +18,8 @@
 //! - A step can wait for the records of the workflow: those that its actions made, and
 //!   those that people added. See [`counting`]. It then goes on by a button, an event, or
 //!   by itself.
+//! - An event that the tenant made does not say which record follows a workflow: each start
+//!   does. See [`origin`].
 //! - Two ways out for a record that is stuck: someone with the right to do so has it go on
 //!   without the condition, see [`forcing`], and an administrator has it follow the version
 //!   of today, see [`moving`].
@@ -34,6 +36,7 @@ mod forcing;
 mod model;
 mod moving;
 mod objects;
+mod origin;
 mod reason;
 mod routes;
 mod sending;
@@ -65,6 +68,7 @@ const VERSIONS: &str = "workflows.versions";
 const INSTANCES: &str = "workflows.instances";
 const FAILURES: &str = "workflows.failures";
 const RECORDS: &str = "workflows.records";
+const REFUSALS: &str = "workflows.refusals";
 const CALLS: &str = "workflows.calls";
 
 /// Columns of what follows a record with the type of what it follows, and its id.
@@ -119,6 +123,11 @@ impl Module for Workflows {
                 version: 4,
                 sql: include_str!("../migrations/0004_calls.sql"),
             },
+            // 5 is not used.
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_origins.sql"),
+            },
         ]
     }
 
@@ -150,6 +159,11 @@ impl Module for Workflows {
             Follower {
                 object: objects::CALL,
                 table: CALLS,
+                to: TO,
+            },
+            Follower {
+                object: objects::REFUSAL,
+                table: REFUSALS,
                 to: TO,
             },
         ]
@@ -220,6 +234,7 @@ impl Module for Workflows {
             CopiedTable::new(INSTANCES).following(TO.0, TO.1),
             CopiedTable::new(FAILURES).following(TO.0, TO.1),
             CopiedTable::new(RECORDS).following(TO.0, TO.1),
+            CopiedTable::new(REFUSALS).following(TO.0, TO.1),
         ]
     }
 

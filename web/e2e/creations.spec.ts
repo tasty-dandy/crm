@@ -50,7 +50,7 @@ test("a creation that failed is tried again", async ({ page, company }) => {
   await claire.open(page, "../");
   // It holds the only place until it is given up.
   await expect(page.getByText("1 sur 1")).toBeVisible();
-  await expect(page.getByText(/a atteint sa limite : 1 entreprise\./)).toBeVisible();
+  await expect(page.getByText(/a atteint sa limite\s: 1 entreprise\./)).toBeVisible();
   await expect(page.getByRole("alert")).toContainText(`${name}La création n'a pas abouti.`);
   await expect(page.getByText("Le serveur n'a pas répondu.")).toBeVisible();
   await page.getByRole("button", { name: "Réessayer" }).click();

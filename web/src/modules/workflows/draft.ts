@@ -19,6 +19,9 @@ export interface DraftStart {
   /** What must have changed. `null` when anything will do. */
   change: DraftChange | null;
   guard: string | null;
+  /** For an event of the company, by type of the record that sends it: where the one that
+   * follows the workflow is. The record itself when nothing is said of its own type. */
+  follows: Record<string, string>;
 }
 
 /** What a way waits for, among the records of the workflow. */
@@ -96,6 +99,7 @@ export const newStart = (starts: DraftStart[]): DraftStart => ({
   event: "",
   change: null,
   guard: null,
+  follows: {},
 });
 
 export const newStep = (steps: DraftStep[]): DraftStep => ({
@@ -191,11 +195,12 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
   return {
     labels,
     multiple,
-    starts: starts.map(({ event, change, guard }, id) => ({
+    starts: starts.map(({ event, change, guard, follows }, id) => ({
       id,
       event,
       change: change ? changeDraft(change) : null,
       guard,
+      follows: follows ?? {},
     })),
     steps: steps.map(({ key, labels, fields, transitions, actions, exit_actions }, id) => ({
       id,
@@ -242,10 +247,11 @@ const buttonOf = ({
 export function definitionOf({ multiple, starts, steps }: WorkflowDraft): WorkflowDefinition {
   return {
     multiple,
-    starts: starts.map(({ event, change, guard }) => ({
+    starts: starts.map(({ event, change, guard, follows }) => ({
       event,
       ...(change && { change: changeOf(change) }),
       guard,
+      ...(Object.keys(follows).length > 0 && { follows }),
     })),
     steps: steps.map(({ key, labels, fields, ways, actions }) => ({
       key,

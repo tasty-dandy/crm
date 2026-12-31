@@ -107,7 +107,7 @@ test("a role makes modules in a copy, and an administrator puts them in producti
   const refused = box(page, "Opportunités");
   await expect(refused).toBeDisabled();
   await expect(refused).toHaveAccessibleDescription(
-    /« Opportunités » a déjà besoin de « Devis »\. Deux modules ne peuvent pas avoir besoin l'un de l'autre\./,
+    /«\sOpportunités\s» a déjà besoin de «\sDevis\s»\. Deux modules ne peuvent pas avoir besoin l'un de l'autre\./,
   );
   await gridOf(page).getByLabel("Description", { exact: true }).fill("Ce que l'on propose.");
   await button(page, "Enregistrer").click();

@@ -8,6 +8,11 @@ export type ComposedText = {
  */
 case: number | null, 
 /**
+ * Those before it that a record alone does not tell: their guard is about the event, or
+ * about the record that it was sent from. The text is the one if none of them is met.
+ */
+unsure: Array<number>, 
+/**
  * Empty for an empty text.
  */
 parts: Array<WrittenPart>, 

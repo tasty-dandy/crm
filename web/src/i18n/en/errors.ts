@@ -535,6 +535,12 @@ export const reasons: ReasonTexts = {
   unknown_source: "This value comes from something that does not exist here. Choose another one.",
   unsuited_source: "This source does not suit this field.",
   unsuited_look: "This format does not go with this information.",
+  follows_several: ({ link, instead }) =>
+    `“${named(link)}” can lead to several records: the workflow would not know which one to follow. ` +
+    (instead.length > 0
+      ? `Choose ${enumeration(instead.map((one) => `“${named(one)}”`))} instead, which leads to a single one.`
+      : "Add a “Link” field to a single record to this type of record, then choose it."),
+  follows_another: "This link leads to another type of record than the one of the workflow.",
   no_fixed_record: "A setting never names a given record or person. Choose where it comes from.",
   too_many_days: ({ max }) => `${number(max)} days at most.`,
   action_failed: (details) =>

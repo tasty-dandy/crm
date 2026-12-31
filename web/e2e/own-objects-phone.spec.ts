@@ -84,7 +84,7 @@ test("an object is made and used by keyboard, on a phone, then goes to productio
 
   const wide = await pageOf(browser, all.token);
   await wide.goto(`${HOME}/${production.slug}/reglages/environnements/${copy.id}/production`);
-  await expect(wide.getByText(/^Objet : /).first()).toBeVisible(SLOW);
+  await expect(wide.getByText(/^Objet\s: /).first()).toBeVisible(SLOW);
   await wide.getByRole("button", { name: "Mettre en production", exact: true }).click();
   await expect(wide.getByRole("button", { name: "Mettre en production", exact: true })).toHaveCount(
     0,

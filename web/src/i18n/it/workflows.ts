@@ -250,6 +250,11 @@ const workflows: Texts["workflows"] = {
       left: "Data di uscita",
     },
     caseNumber: (rank) => `Caso ${rank}`,
+    /** Those whose condition is not about this record. */
+    unsure: (ranks) =>
+      ranks.length === 1
+        ? `Il caso ${ranks[0]} non si può provare qui: la sua condizione riguarda l'evento o la scheda di origine. Questo è il testo se non si applica.`
+        : `I casi ${enumeration(ranks.map(String))} non si possono provare qui: la loro condizione riguarda l'evento o la scheda di origine. Questo è il testo se non si applicano.`,
     if: "Se",
     met: "Allora",
     otherwise: "Altrimenti",
@@ -338,6 +343,30 @@ const workflows: Texts["workflows"] = {
   failedAt: (what, when) => `${what} · ${when}`,
   correctThenRetry: "Corregga ciò che manca, poi riprovi.",
 
+  /** Which record is followed, by type of the one that sends an event of the company. */
+  origins: {
+    title: "La scheda seguita",
+    sentFrom: (object: string) => `Inviato da: ${object}`,
+    itsOwn: (object: string) => `Inviato da: ${object}. È questa scheda a essere seguita.`,
+    itself: "Questa stessa scheda",
+    linked: (link: string) => `La scheda collegata da «${link}»`,
+    several: (link: string) => `«${link}» (più schede)`,
+    help: "Da un altro tipo di scheda, o senza scheda, non si avvia nulla: la cronologia dice perché.",
+    /** What stays known of it all along the workflow. */
+    sender: (object: string) => `${object} che ha inviato l'evento`,
+    click: (event: string) => `Evento di avvio «${event}»`,
+  },
+  /** Why such an event had nothing start. */
+  refused: {
+    no_record: "L'evento non è stato inviato da nessuna scheda.",
+    not_foreseen: (object: string) => `L'avvio non dice quale scheda seguire da questo tipo di scheda: ${object}.`,
+    no_linked: (link: string) => `«${link}» è vuoto su questa scheda: non c'è nessuna scheda da seguire.`,
+    archived: "Questa scheda è archiviata.",
+    linkedArchived: (link: string) => `La scheda collegata da «${link}» è archiviata.`,
+    condition_unmet: "La condizione dell'avvio non è soddisfatta.",
+    already_followed: "La scheda da seguire è già in corso in questo workflow.",
+    action_refused: "Un'azione non è stata possibile. La cronologia della scheda da seguire dice quale.",
+  },
   /** The outside services that a workflow calls. */
   calls: {
     waiting: (services) => `Chiamata in corso: ${enumeration(services)}.`,

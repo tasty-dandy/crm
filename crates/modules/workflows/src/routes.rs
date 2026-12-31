@@ -7,6 +7,7 @@ use crm_kernel::culture::Labels;
 use crm_kernel::events::BUSINESS;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, OWN_PREFIX, Permission, Result, TenantTx};
+use crm_services::Field;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -130,6 +131,9 @@ struct WorkflowEvent {
     /// The types of record that it is about: those that can start or advance with it. None
     /// for one that the tenant made.
     about: Vec<&'static str>,
+    /// What people give with one that the tenant made, under the keys that an action reads
+    /// them with. None for the others.
+    fields: Vec<Field>,
 }
 
 async fn all_events(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<WorkflowEvent>>> {
@@ -148,6 +152,7 @@ async fn all_events(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Workf
                 .into_iter()
                 .chain(event.related().iter().copied())
                 .collect(),
+            fields: Vec::new(),
         })
     });
     let mut events: Vec<_> = events.collect();
@@ -160,6 +165,7 @@ async fn all_events(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Workf
             labels: event.labels,
             module: Some(event.module),
             about: Vec::new(),
+            fields: sources::event_fields(&mut tx, &event.key).await?,
         });
     }
     Ok(Json(events))

@@ -28,4 +28,4 @@ made?: Array<WorkflowRecord>,
 /**
  * The events of the tenant that its actions sent then, in order.
  */
-sent?: Array<WorkflowSentEvent>, };
+sent_events?: Array<WorkflowSentEvent>, };

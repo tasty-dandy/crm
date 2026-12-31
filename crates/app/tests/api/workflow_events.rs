@@ -153,14 +153,20 @@ async fn the_end_of_a_workflow_starts_another_one(pool: PgPool) {
     assert_eq!(started["by"]["from"], from);
     let (kind, advanced, _) = &told[1];
     assert_eq!(kind, "advanced");
-    assert_eq!(advanced["sent"][0]["labels"]["fr"], "Installation terminée");
+    assert_eq!(
+        advanced["sent_events"][0]["labels"]["fr"],
+        "Installation terminée"
+    );
     // Nothing sent the creation of the account.
     assert_eq!(told[2].1["by"]["from"], Value::Null);
 
     // The event has what it was given, and who sent it.
     let sent = sent(&recette, &acme, "installation_done").await;
     assert_eq!(sent.len(), 1);
-    let path = format!("/events/{}", advanced["sent"][0]["id"].as_str().unwrap());
+    let path = format!(
+        "/events/{}",
+        advanced["sent_events"][0]["id"].as_str().unwrap()
+    );
     let kept = recette.ok("GET", &path, Value::Null).await.to_string();
     for value in ["D-7", "Chez ACME", "\"mark\":4", "Support"] {
         assert!(kept.contains(value), "{value}: {kept}");

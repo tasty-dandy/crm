@@ -88,6 +88,7 @@ import {
 } from "./queries.ts";
 import { sendablesOf } from "./sending.ts";
 import { SentEvent } from "./SentEvent.tsx";
+import { guardSubjects } from "./origins.ts";
 import { Starts } from "./Starts.tsx";
 import { Versions } from "./Versions.tsx";
 import { type Known, recordsText } from "./words.ts";
@@ -402,11 +403,13 @@ function Editing({
       (action.service === SEND ? (["object", "event"] as const) : (["object"] as const))
     ).every((key) => action.context[key]);
 
+  const also = guardSubjects(draft.starts, allEvents, data.objects, object);
   const starts = (
     <Starts
       starts={draft.starts}
       events={events}
       object={object}
+      objects={data.objects}
       values={values}
       guards={data.guards}
       trip={{ object, back, from: name }}
@@ -855,7 +858,7 @@ function Editing({
                     data.objects,
                   )}
                   objects={data.objects}
-                  guards={{ guards: data.guards, trip: { object, back, from: name } }}
+                  guards={{ guards: data.guards, trip: { object, back, from: name }, also }}
                   step={step.labels}
                   example={
                     table?.target

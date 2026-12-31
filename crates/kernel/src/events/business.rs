@@ -109,3 +109,41 @@ pub async fn send(
     .await?;
     Ok(())
 }
+
+/// One that was sent, as the journal has it for good.
+#[derive(Clone, Debug)]
+pub struct Sent {
+    pub id: Uuid,
+    /// That of the event: `installation_requested`.
+    pub key: String,
+    /// The record that it was sent from: its type, and its id.
+    pub record: Option<(String, Uuid)>,
+    /// By key of field, as they were then.
+    pub values: Map<String, Value>,
+}
+
+/// Reads one again. `None` if the journal here does not have it: a copy of a tenant takes
+/// its records, and nothing of what happened to them.
+pub async fn sent(tx: &mut TenantTx, id: Uuid) -> Result<Option<Sent>> {
+    type Row = (String, Option<String>, Option<Uuid>, Option<Value>);
+    let found: Option<Row> = sqlx::query_as(
+        "SELECT kind, entity_type, entity_id, payload -> 'values' FROM kernel.events
+         WHERE uid = $1",
+    )
+    .bind(id)
+    .fetch_optional(tx.conn())
+    .await?;
+    let sent = found.and_then(|(kind, object, record, values)| {
+        let key = kind.strip_prefix(BUSINESS)?.strip_prefix('.')?;
+        Some(Sent {
+            id,
+            key: key.to_owned(),
+            record: object.zip(record),
+            values: match values {
+                Some(Value::Object(values)) => values,
+                _ => Map::new(),
+            },
+        })
+    });
+    Ok(sent)
+}

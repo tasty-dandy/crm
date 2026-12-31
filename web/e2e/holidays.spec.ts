@@ -76,7 +76,7 @@ test("the holidays of a country are in a calendar", async ({ page }) => {
 
   // Nothing optional, nothing told about it.
   const germany = await openCountry(page, "Allemagne");
-  await expect(germany.getByText(/Obligatoire : \d+$/)).toBeVisible();
+  await expect(germany.getByText(/Obligatoire\s: \d+$/)).toBeVisible();
   await expect(germany.getByText(/Optionnel/)).toHaveCount(0);
   await germany.getByRole("button", { name: "Fermer" }).click();
 

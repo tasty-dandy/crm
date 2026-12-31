@@ -624,7 +624,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | Appel | Effet |
 |---|---|
 | `GET /api/workflows` | Tous les workflows, avec les fiches en cours par version (`in_progress`), parmi celles que la personne voit. Ouvert à chaque membre |
-| `GET /api/workflows/events` | Les évènements qu'un workflow peut attendre, avec les types de fiches que chacun concerne (`about`) |
+| `GET /api/workflows/events` | Les évènements qu'un workflow peut attendre, avec les types de fiches que chacun concerne (`about`) et, pour ceux de la société, leurs champs (`fields`) |
 | `POST /api/workflows/{module}` | Créer : `key`, `labels`, `object`, `definition` (`multiple`, `starts`, `steps`). Demande le droit `schemas.create_modules`, comme les deux suivants |
 | `PUT /api/workflows/{module}/{key}` | Modifier : `version`, `labels`, `definition`. Refusé (`workflow_changed`) si quelqu'un l'a changé depuis. Chaque changement est une nouvelle version : les fiches en cours finissent sur la leur |
 | `DELETE /api/workflows/{module}/{key}` | Le supprimer. Les fiches en cours le finissent |
@@ -640,10 +640,10 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | `GET /api/workflows/relations/{object}` | Les fiches reliées à celle qui suit un workflow, dont une action peut se servir |
 | `POST /api/workflows/failures/{id}/retry` | Réessayer ce qu'un évènement n'a pas pu faire. Demande le droit de modifier la fiche |
 | `POST /api/workflows/calls/{id}/retry` | Appeler tout de suite un service extérieur qui n'a pas répondu. Demande le droit de modifier la fiche |
-| `POST /api/workflows/compose/{object}/{id}` | Essayer un texte sur une fiche : `fill`, `step` (nom de l'étape), `into` (le champ à remplir). Ne change rien. Répond avec les droits de la personne : ce qu'elle ne peut pas lire est signalé (`hidden`), jamais montré |
+| `POST /api/workflows/compose/{object}/{id}` | Essayer un texte sur une fiche : `fill`, `step` (nom de l'étape), `into` (le champ à remplir). Ne change rien. Répond avec les droits de la personne : ce qu'elle ne peut pas lire est signalé (`hidden`), jamais montré. `unsure` donne les cas dont le guard porte sur l'évènement ou la fiche d'origine : une fiche d'exemple n'en dit rien, et le texte rendu est celui qui vaut s'ils ne s'appliquent pas |
 
 - **Une étape a deux listes d'actions** : `actions`, faites en y entrant, et `exit_actions`, faites en en sortant, avant celles de l'étape suivante. Une action appelle un service (`service`, `context`, `values`), avec un `guard` si on veut : s'il n'est pas rempli, elle est passée et les suivantes se font.
-- **Une valeur** est fixe, copiée, vide, une date calculée, un lien ou un texte composé. Une source est la fiche suivie (`record`), une fiche reliée (`record.<relation>`), une fiche faite par une action placée avant (`made.<action>`) ou celle de l'évènement (`event.<objet>`). Jamais une fiche ni une personne précise.
+- **Une valeur** est fixe, copiée, vide, une date calculée, un lien ou un texte composé. Une source est la fiche suivie (`record`), une fiche reliée (`record.<relation>`), une fiche faite par une action placée avant (`made.<action>`) ou celle de l'évènement (`event.<objet>`). Après un départ sur un évènement de la société, aussi la fiche qui l'a envoyé (`origin.<objet>`) et ses champs (`started.<clé>`). Une date peut se compter depuis une autre (`days_after`). Jamais une fiche ni une personne précise.
 - **Un texte composé** (`text`) est une suite de morceaux : `{"text": "Livrer chez "}` ou `{"hole": {"source", "look", "otherwise"}}`. Un trou lit les mêmes sources qu'une copie, ou l'étape (`step.name`, `step.entered`, `step.left`). `look` dit comment l'écrire (`as_is`, `uppercase`, `short_date`, `long_date`, `amount`) et `otherwise` quoi écrire s'il est vide. Des accolades tapées par quelqu'un restent des accolades : rien n'est cherché dans un texte.
 - **Un texte selon le cas** (`cases`) prend le texte du premier guard rempli, sinon `otherwise`.
 - **Le résultat** est écrit dans la langue de référence de l'entreprise, libellés et dates compris. S'il est trop long pour le champ, l'action échoue et le dit : rien n'est coupé.
@@ -659,7 +659,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 - **Forcer** remplace la condition, rien d'autre : les actions se font, tout ou rien, et un bouton réservé à des rôles le reste. L'historique garde la raison et ce qui manquait, sans nommer de fiche.
 - **Déplacer vers la nouvelle version** se fait à la main, fiche par fiche. Aucune action n'est lancée, les fiches déjà créées restent reliées, et les étapes passées gardent leurs champs. Ensuite, la fiche suit cette version comme les autres : si son étape avance toute seule et que ses fiches sont déjà prêtes, elle avance aussitôt, et la fenêtre le dit avant.
 - **Une étape peut déclencher un évènement de la société**, toujours depuis la fiche suivie, avec l'action `crm:send_event`. Le module du workflow doit déclarer qu'il a besoin de celui de l'évènement. Il part avec le passage : si une autre action échoue, il ne part pas. Personne ne l'écoute : l'action réussit, et l'écran de réglage le signale. À la fin d'un workflow, le CRM ne déclenche rien de lui-même.
-- **L'historique relie les deux workflows** : le passage dit ce qu'il a déclenché (`sent`), et le départ de l'autre dit quel workflow l'a causé (`by.from`).
+- **L'historique relie les deux workflows** : le passage dit ce qu'il a déclenché (`sent_events`), et le départ de l'autre dit quel workflow l'a causé (`by.from`).
 - **Un workflow qui se relance lui-même**, seul ou par d'autres (`with`), est arrêté à la quatrième fois (`workflow_loop`), et le dit. Si la chaîne atteint avant 20 réactions, l'action qui déclenche l'évènement échoue (`chain_too_long`), et la fiche le dit aussi.
 
 `<objet>.updated`, dans un départ ou un passage, peut préciser ce qui a changé : `change` (`field`, puis `from` et `to`, facultatifs). « Statut passe de Prospect à Client » ne réagit qu'à ce passage ; sans `from`, « devient Client » ; sans `to`, « n'est plus Prospect » ; sans aucun des deux, tout changement du champ. Dans une liste à plusieurs valeurs, `from` est une valeur qui part et `to` une valeur qui arrive. Les liaisons et les groupes ne se précisent pas, et d'une personne on sait seulement qu'elle change. Un champ attendu ainsi ne se supprime pas (`setting_used`).
@@ -682,7 +682,10 @@ Une société crée ses propres évènements, comme « Installation demandée »
 - **Pour en déclencher un**, un module du programme appelle `crm_schemas::send` : les valeurs sont vérifiées, puis l'évènement `event.<clé>` est écrit avec elles, le module d'origine, la personne, et la fiche s'il y en a une. Ce module déclare dans `uses` ce qui le déclenche (`event.sent`) ou l'écoute (`event.heard`).
 - **Le journal garde les valeurs telles quelles**, avec les noms du jour, même si l'évènement est supprimé ensuite.
 
-- **Un workflow l'écoute** quand il part d'une fiche du type suivi : il démarre pour cette fiche, ou la fait avancer. Il en déclenche avec une action.
+- **Un workflow l'écoute** : il démarre, ou fait avancer la fiche d'où l'évènement est parti. Il en déclenche avec une action.
+- **La fiche suivie** : parti d'une fiche du type suivi, l'évènement démarre pour elle, sans réglage. Pour les autres types, `follows` dit dans le départ le lien à prendre : `{"contact": "record.extended.main_account"}`. Un lien qui peut mener à plusieurs fiches est refusé (`follows_several`), avec ceux qui mènent à une seule.
+- **Ce qu'on sait du clic reste connu** jusqu'à la fin : la fiche d'origine et les champs de l'évènement qui a démarré le workflow, dans les guards, les textes, les copies et les dates. Un évènement suivant fait avancer la fiche, sans remplacer ces valeurs. Le workflow ne garde que l'identifiant de l'évènement (`event_id`) : les valeurs sont lues dans le journal.
+- **Quand rien ne démarre**, l'historique de la fiche d'origine dit pourquoi, sans nommer d'autre fiche. Sans fiche d'origine, le journal le dit.
 
 ### Boutons
 

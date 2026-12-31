@@ -63,7 +63,7 @@ pub fn sender(event: &Occurrence, changes: &[Change]) -> Option<Sender> {
     #[derive(Deserialize)]
     struct Last {
         #[serde(default)]
-        sent: Vec<EventSent>,
+        sent_events: Vec<EventSent>,
         #[serde(flatten)]
         sender: Sender,
     }
@@ -72,7 +72,7 @@ pub fn sender(event: &Occurrence, changes: &[Change]) -> Option<Sender> {
         let last = one.after.as_ref()?.get("last")?;
         Last::deserialize(last).ok()
     });
-    let passage = passages.find(|last| last.sent.iter().any(|one| one.id == event.id))?;
+    let passage = passages.find(|last| last.sent_events.iter().any(|one| one.id == event.id))?;
     Some(passage.sender)
 }
 

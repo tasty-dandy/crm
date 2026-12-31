@@ -166,7 +166,7 @@ test("the event that a workflow sends links it to the one that it starts", () =>
     from: { fr: "En cours" },
     to: { fr: "Terminée" },
     by: { kind: "button", labels: { fr: "Terminer" } },
-    sent: [{ id: "e", labels }],
+    sent_events: [{ id: "e", labels }],
   };
   expect(passage("advanced", ended)).toEqual([
     "a fait avancer « Installation » : En cours → Terminée",
@@ -214,4 +214,42 @@ test("how the call of a service by a workflow went is told", () => {
   expect(why).toContain("503");
   expect(line("failed", { reason: { reason: "code_stopped" } })[1]).toMatch(/^Ce service est arrêté/);
   expect(line("failed", {})[1]).toBe("Une erreur est survenue dans le CRM.");
+});
+
+test("why an event had nothing start is told, without naming another record", () => {
+  const refused = (why: object) =>
+    describeCommon(
+      kind,
+      {
+        kind: "workflow_refusal.created",
+        changes: [
+          change(
+            "1",
+            null,
+            {
+              labels: { fr: "Installation" },
+              by: {
+                kind: "event",
+                name: "event.requested",
+                object: { fr: "Ventes" },
+                labels: { fr: "Installation demandée" },
+              },
+              why,
+            } as never,
+            "workflows.refusals",
+          ),
+        ],
+      } as unknown as Event,
+      words as never,
+    );
+  const line = refused({ reason: "no_linked", link: { fr: "Compte principal" } });
+  expect(line.verb).toBe("n'a pas pu démarrer le workflow « Installation »");
+  expect(line.details).toEqual([
+    "« Compte principal » est vide sur cette fiche : il n'y a aucune fiche à suivre.",
+    "Évènement : Ventes · Installation demandée",
+  ]);
+  expect(refused({ reason: "not_foreseen", object: { fr: "Contact" } }).details[0]).toBe(
+    "Le départ ne dit pas quelle fiche suivre depuis ce type de fiche : Contact.",
+  );
+  expect(refused({ reason: "archived", link: null }).details[0]).toBe("Cette fiche est archivée.");
 });

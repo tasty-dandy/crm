@@ -343,6 +343,19 @@ button.workflow-pill[aria-pressed="true"] {
   color: var(--muted);
   font-weight: 400;
 }
+.workflow-origin {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.workflow-origin > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+/* Beside the field, under its label, even when a sentence follows it. */
+.workflow-origin > .button {
+  margin-top: 28px;
+}
 
 /* Read aloud when it fills in: until then, it takes no place among the cards. */
 .workflow-calls:empty {

@@ -538,6 +538,12 @@ export const reasons: ReasonTexts = {
   unknown_source: "Dieser Wert kommt von etwas, das es hier nicht gibt. Wählen Sie einen anderen.",
   unsuited_source: "Diese Quelle passt nicht zu diesem Feld.",
   unsuited_look: "Diese Darstellung passt nicht zu dieser Information.",
+  follows_several: ({ link, instead }) =>
+    `„${named(link)}“ kann zu mehreren Einträgen führen: Der Workflow wüsste nicht, welchem er folgen soll. ` +
+    (instead.length > 0
+      ? `Wählen Sie stattdessen ${enumeration(instead.map((one) => `„${named(one)}“`))}, das zu einem einzigen führt.`
+      : "Fügen Sie dieser Art von Eintrag ein Feld „Verknüpfung“ zu einem einzigen Eintrag hinzu und wählen Sie es dann."),
+  follows_another: "Diese Verknüpfung führt zu einer anderen Art von Eintrag als der des Workflows.",
   no_fixed_record: "Eine Einstellung nennt nie einen bestimmten Eintrag oder eine bestimmte Person. Wählen Sie, woher der Wert kommt.",
   too_many_days: ({ max }) => `Höchstens ${number(max)} Tage.`,
   action_failed: (details) =>

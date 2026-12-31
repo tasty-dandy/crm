@@ -133,7 +133,7 @@ test("what a service is given has a type and a norm, and each one says who propo
   const claims = `${recette}/objets/nos-modules/claims`;
   await page.goto(claims);
   await opened(page, "Services");
-  await expect(its).toHaveCount(3, SLOW);
+  await expect(its).toHaveCount(4, SLOW);
   await expect(itsServices(page).getByText("Prévenir")).toHaveCount(0);
   await claire(copy.id, "PUT", "/schemas/modules/claims", {
     labels: { fr: "Réclamations" },
@@ -146,7 +146,7 @@ test("what a service is given has a type and a norm, and each one says who propo
   await gridOf(page).getByRole("checkbox", { name: /^Adresses postales/ }).uncheck(SLOW);
   await button(page, "Enregistrer").click();
   await opened(page, "Services");
-  await expect(its).toHaveCount(3, SLOW);
+  await expect(its).toHaveCount(4, SLOW);
   await expect(itsServices(page).getByText("Prévenir")).toHaveCount(0);
   expect(failures).toEqual([]);
   await page.close();

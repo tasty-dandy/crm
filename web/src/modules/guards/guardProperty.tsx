@@ -1,6 +1,6 @@
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
 import type { Property } from "../../property-grid/index.ts";
-import { GuardChoice } from "./GuardChoice.tsx";
+import { GuardChoice, type GuardSubject } from "./GuardChoice.tsx";
 
 interface Options {
   /** Key and group of the property. */
@@ -23,6 +23,8 @@ export interface GuardSource {
   /** Where a guard made on the way leads back, and its name. */
   back: string;
   from: string;
+  /** What a guard can be about besides the object of the property. */
+  also?: GuardSubject[];
   onChange: (guard: string | null) => void;
   /** Goes to the page of a guard. */
   onLeave: (path: string) => void;
@@ -30,7 +32,7 @@ export interface GuardSource {
 
 /** A guard, as a property of a grid. */
 export function guardProperty(
-  { guards, back, from, onChange, onLeave }: GuardSource,
+  { guards, back, from, also, onChange, onLeave }: GuardSource,
   { property, group, label, object, value, none, help, status }: Options,
 ): Property {
   return {
@@ -47,6 +49,7 @@ export function guardProperty(
         guards={guards}
         none={none}
         trip={{ object, back, from }}
+        {...(also && { also })}
         onChange={onChange}
         onLeave={onLeave}
       />

@@ -1,9 +1,12 @@
+import type { Labels } from "../../api/types/Labels.ts";
 import type { Change } from "../../api/types/Change.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
 import type { WorkflowCall } from "../../api/types/WorkflowCall.ts";
 import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
 import type { WorkflowPassage } from "../../api/types/WorkflowPassage.ts";
+import type { WorkflowRefused } from "../../api/types/WorkflowRefused.ts";
+import type { WorkflowTrigger } from "../../api/types/WorkflowTrigger.ts";
 import type { WorkflowRecord } from "../../api/types/WorkflowRecord.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
@@ -14,6 +17,7 @@ import { placeOf, whyOf } from "../workflows/calls.ts";
 import { type AnyRecord, fieldsOf, labelOf, type RecordKind, type Words } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
+import { whyText } from "../workflows/refused.ts";
 import { named } from "../../i18n/names.ts";
 import { capital, type Reason } from "../../i18n/words.ts";
 import { unmetText } from "../workflows/words.ts";
@@ -318,9 +322,29 @@ function callLine(event: Event): Line | null {
       };
 }
 
+/** Why an event that was sent from a record had nothing start. */
+function refusalLine(event: Event): Line | null {
+  type Refusal = { labels: Labels; by: WorkflowTrigger; why: WorkflowRefused };
+  const refusal = rowOf<Refusal>(event, "workflows.refusals").after;
+  if (!refusal) return null;
+  const { by } = refusal;
+  return {
+    icon: "tree",
+    color: "orange",
+    verb: t.workflows.told.notStarted(named(refusal.labels)),
+    details: [
+      whyText(refusal.why),
+      ...(by.kind === "event"
+        ? [t.workflows.told.event(t.workflows.eventOf(named(by.object), named(by.labels)))]
+        : []),
+    ],
+  };
+}
+
 /** Where a record goes in a workflow, and why. */
 function passageLine(event: Event): Line | null {
   if (event.kind === "workflow_failure.created") return failureLine(event);
+  if (event.kind === "workflow_refusal.created") return refusalLine(event);
   if (event.kind.startsWith("workflow_call.")) return callLine(event);
   const passage = rowOf<{ last: WorkflowPassage }>(event, "workflows.instances").after?.last;
   if (!passage) return null;
@@ -338,7 +362,7 @@ function passageLine(event: Event): Line | null {
   // Another workflow sent it, or this one did.
   const from =
     by.kind === "event" && by.from ? [told.sentBy(named(by.from.workflow), named(by.from.to))] : [];
-  const sent = (passage.sent ?? []).map(({ labels }) => told.sent(named(labels)));
+  const sent = (passage.sent_events ?? []).map(({ labels }) => told.sent(named(labels)));
   const reasons = [why, ...from, ...sent];
   const look = {
     icon: "tree",

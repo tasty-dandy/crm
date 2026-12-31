@@ -11,6 +11,7 @@ import { named } from "../../i18n/names.ts";
 import { capital } from "../../i18n/words.ts";
 import type { Insertable } from "./Composer.tsx";
 import type { DraftAction, DraftStep, WorkflowDraft } from "./draft.ts";
+import { originPlaces } from "./origins.ts";
 import { isBlank, outline } from "./texts.ts";
 
 export const CREATE = "crm:create_record";
@@ -98,6 +99,8 @@ export interface Place {
   key: string;
   object: string;
   label: string;
+  /** Its own, if no service tells them: those of an event. */
+  fields?: ServiceField[];
 }
 
 /** Whether something leads from the end of a step to another one, maybe itself. */
@@ -171,6 +174,7 @@ export function placesAt(
     const label = texts.eventRecord(objectText(objects, other));
     places.push({ key: `event.${other}`, object: other, label });
   }
+  places.push(...originPlaces(draft.starts, events, objects));
   return places;
 }
 
@@ -203,7 +207,7 @@ export const sourcesOf = (
   fields: Record<string, ServiceField[]>,
 ): Source[] =>
   places.flatMap((place) =>
-    (fields[place.object] ?? [])
+    (place.fields ?? fields[place.object] ?? [])
       .filter((there) => suits(field, there))
       .map((there) => ({
         key: sourceKey(place.key, there.key),
@@ -222,7 +226,7 @@ export function insertablesOf(
   const texts = t.workflows;
   const those = places.flatMap((place) => {
     const group = place.key === FOLLOWED ? objectText(objects, place.object) : place.label;
-    return (fields[place.object] ?? [])
+    return (place.fields ?? fields[place.object] ?? [])
       .filter(({ type }) => type !== "record" && type !== "group")
       .map(({ key, labels, type }) => ({
         key: sourceKey(place.key, key),
@@ -242,11 +246,18 @@ export function insertablesOf(
   return [...those, ...facts.map((fact) => ({ ...fact, group: texts.texts.step.itself }))];
 }
 
-/** `empty`: nothing is given. */
-export type Mode = PresetFill["mode"] | "empty";
+/** `empty`: nothing is given. A date counted from a field is still a date to people. */
+export type Mode = Exclude<PresetFill["mode"], "days_after"> | "empty";
 
 /** Kinds of fields that a fixed value never goes to: another environment may not have it. */
 const NEVER_FIXED = ["record", "member", "group"];
+
+/** The single dates that others can be counted from. */
+export const datesOf = (
+  field: ServiceField,
+  places: Place[],
+  fields: Record<string, ServiceField[]>,
+): Source[] => (field.type === "date" ? sourcesOf({ ...field, multiple: false }, places, fields) : []);
 
 export const linksOf = (field: ServiceField, places: Place[]) =>
   field.type === "record" ? places.filter(({ object }) => object === field.object) : [];

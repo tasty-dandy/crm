@@ -250,6 +250,11 @@ const workflows: Texts["workflows"] = {
       left: "Date of exit",
     },
     caseNumber: (rank) => `Case ${rank}`,
+    /** Those whose condition is not about this record. */
+    unsure: (ranks) =>
+      ranks.length === 1
+        ? `Case ${ranks[0]} cannot be tried here: its condition is about the event or the record it came from. This is the text if it does not apply.`
+        : `Cases ${enumeration(ranks.map(String))} cannot be tried here: their condition is about the event or the record it came from. This is the text if they do not apply.`,
     if: "If",
     met: "Then",
     otherwise: "Otherwise",
@@ -338,6 +343,30 @@ const workflows: Texts["workflows"] = {
   failedAt: (what, when) => `${what} · ${when}`,
   correctThenRetry: "Correct what is missing, then try again.",
 
+  /** Which record is followed, by type of the one that sends an event of the company. */
+  origins: {
+    title: "The record that is followed",
+    sentFrom: (object: string) => `Sent from: ${object}`,
+    itsOwn: (object: string) => `Sent from: ${object}. This record is the one that is followed.`,
+    itself: "This record itself",
+    linked: (link: string) => `The record linked by “${link}”`,
+    several: (link: string) => `“${link}” (several records)`,
+    help: "From another type of record, or without any record, nothing starts: the history says why.",
+    /** What stays known of it all along the workflow. */
+    sender: (object: string) => `${object} that sent the event`,
+    click: (event: string) => `Starting event “${event}”`,
+  },
+  /** Why such an event had nothing start. */
+  refused: {
+    no_record: "The event was sent from no record.",
+    not_foreseen: (object: string) => `The start does not say which record to follow from this type of record: ${object}.`,
+    no_linked: (link: string) => `“${link}” is empty on this record: there is no record to follow.`,
+    archived: "This record is archived.",
+    linkedArchived: (link: string) => `The record linked by “${link}” is archived.`,
+    condition_unmet: "The condition of the start is not met.",
+    already_followed: "The record to follow is already in progress in this workflow.",
+    action_refused: "An action could not be done. The history of the record to follow says which one.",
+  },
   /** The outside services that a workflow calls. */
   calls: {
     waiting: (services) => `Being called: ${enumeration(services)}.`,
