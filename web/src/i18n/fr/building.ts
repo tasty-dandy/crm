@@ -9,6 +9,26 @@ export default {
   intro:
     "Un widget montre des données sur une fiche. Choisissez sa forme, son objet, puis ce qu'il montre.",
   chooseForm: "Choisissez une forme.",
+  /** What a form looks like, before anything is chosen for it. */
+  example: {
+    label: "Exemple de widget",
+    note: "Exemple avec des données inventées. L'objet et ce qu'il montre se choisissent ensuite.",
+    titles: {
+      number: "Nouvelles affaires",
+      details: "En bref",
+      list: "Affaires en cours",
+      table: "Affaires à suivre",
+      bars: "Montant par étape",
+      timeline: "Dernières activités",
+      rail: "Avancement",
+    },
+    detail: "ce mois-ci",
+    labels: { customer: "Client", amount: "Montant", date: "Signature prévue", city: "Ville" },
+    cities: ["Lyon", "Nantes", "Lille"],
+    deals: ["Rénovation du siège", "Contrat annuel", "Extension du site"],
+    steps: ["À qualifier", "Proposition", "Négociation", "Signature"],
+    events: ["Appel", "Rendez-vous", "Proposition envoyée"],
+  },
   previous: "Retour",
   objectHelp:
     "Vous ne choisissez pas encore la fiche : le même widget pourra servir sur plusieurs.",

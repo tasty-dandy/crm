@@ -113,6 +113,8 @@ test("a form is written, tried, used, then accepted for the production", async (
   const widgets = page.getByRole("navigation", { name: "Widgets", exact: true });
   await widgets.getByRole("link", { name: "Nouveau widget" }).click(SLOW);
   await page.getByRole("radio", { name: /^Entonnoir/ }).check();
+  // What it looks like, with made-up data.
+  await expect(frameOf(page).getByText("Rénovation du siège")).toBeVisible(SLOW);
   await button(page, "Continuer").click();
   await gridOf(page).getByRole("radio", { name: "Compte", exact: true }).check();
   await button(page, "Continuer").click();

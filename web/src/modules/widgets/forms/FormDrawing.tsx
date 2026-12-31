@@ -1,6 +1,7 @@
-import { useContext, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { useNavigate } from "react-router";
 import type { FormAction } from "../../../api/types/FormAction.ts";
+import type { FormCode } from "../../../api/types/FormCode.ts";
 import type { FormCall } from "../../../api/types/FormCall.ts";
 import { Modules } from "../../../core/module.ts";
 import { useTenant } from "../../../core/tenant.ts";
@@ -14,25 +15,34 @@ import { type Asked, FormFrame } from "./FormFrame.tsx";
 import { readPosition } from "./position.ts";
 import { useFormCode } from "./queries.ts";
 
+/** Reads the code of a form, or tells why there is none. */
+export function WithCode({
+  form,
+  children,
+}: {
+  form: string;
+  children: (code: FormCode) => ReactNode;
+}) {
+  const code = useFormCode(form);
+  if (code.data) return children(code.data);
+  // Trying again would change nothing.
+  const stopped = code.error instanceof ApiError && code.error.reason?.reason === "code_stopped";
+  if (stopped) return <p role="alert">{messageOf(code.error)}</p>;
+  return code.error ? (
+    <LoadFailure error={code.error} retry={() => void code.refetch()} />
+  ) : (
+    <Loading />
+  );
+}
+
 /** A widget whose form was written by the company. */
 export function FormDrawing({ widget, data }: DrawingProps) {
   const { api, path } = useTenant();
   const navigate = useNavigate();
   const modules = useContext(Modules);
-  const code = useFormCode(widget.form!);
   const [refusal, setRefusal] = useState<unknown>(null);
   const [lost, setLost] = useState(false);
   if (data.type !== "rows") return <Nothing />;
-  if (!code.data) {
-    // Trying again would change nothing.
-    const stopped = code.error instanceof ApiError && code.error.reason?.reason === "code_stopped";
-    if (stopped) return <p role="alert">{messageOf(code.error)}</p>;
-    return code.error ? (
-      <LoadFailure error={code.error} retry={() => void code.refetch()} />
-    ) : (
-      <Loading />
-    );
-  }
 
   /** The server says whether the form, then the person, may do it. The page does it. */
   async function ask(asks: Asked): Promise<unknown> {
@@ -72,7 +82,11 @@ export function FormDrawing({ widget, data }: DrawingProps) {
 
   return (
     <>
-      <FormFrame name={named(widget.labels)} code={code.data} data={data} ask={ask} />
+      <WithCode form={widget.form!}>
+        {(code) => (
+          <FormFrame name={named(widget.labels)} code={code} data={data} ask={ask} />
+        )}
+      </WithCode>
       <ErrorNote error={refusal} />
       {lost && <p role="alert">{t.forms.noPosition}</p>}
     </>
