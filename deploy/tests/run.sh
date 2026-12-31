@@ -6,6 +6,11 @@ set -uo pipefail
 rsync -rlpc --delete --exclude /target --exclude node_modules /depot/ /src/ || exit 1
 git config --global --add safe.directory /src
 cd /src || exit 1
+clean() {
+  sh /depot/deploy/tests/clean.sh "$1" || echo "nettoyage raté : $1"
+}
+clean compilation
+df -h /src
 echo "Commit testé : $(git log -1 --format='%h %s')"
 
 failed=()
@@ -27,6 +32,7 @@ step "format" cargo fmt --all --check
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 rm -r web/src/api/types
 step "tests rust" cargo test --workspace --locked --no-fail-fast
+clean bases
 step "types des écrans" types_up_to_date
 cd web || exit 1
 step "npm ci" npm ci
@@ -37,6 +43,9 @@ cd ..
 step "programme" cargo build --locked
 cd web || exit 1
 step "navigateur" npm run e2e
+clean bases
+clean compilation
+df -h /src
 
 if [ ${#failed[@]} -gt 0 ]; then
   printf 'ÉCHEC : %s\n' "${failed[@]}"

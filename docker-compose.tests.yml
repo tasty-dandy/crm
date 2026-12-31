@@ -6,6 +6,8 @@ services:
       context: .
       dockerfile: deploy/tests/Dockerfile
       target: base
+    # Base jetable : écrire sur le disque à chaque opération ne sert à rien.
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
     environment:
       POSTGRES_PASSWORD: postgres
       # Hors du volume de l'image : la base disparaît avec le conteneur.
@@ -31,6 +33,9 @@ services:
         condition: service_healthy
     environment:
       CI: "true"
+      # Des fichiers compilés bien plus petits.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
       DATABASE_URL: postgres://crm:crm@localhost:5432/crm
     shm_size: 1gb
     volumes:
