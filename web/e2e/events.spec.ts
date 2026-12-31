@@ -67,6 +67,11 @@ test("an event is made with its fields, and all of them are in one list", async 
   await shot(page, "evenements-module");
   await page.getByRole("link", { name: "Vers Ventes" }).click();
   await expect(page).toHaveURL(/\/objets\/nos-modules\/sales$/);
+  // So does the main menu, whatever was opened meanwhile.
+  await page.getByRole("link", { name: "Comptes", exact: true }).click();
+  await expect(page).toHaveURL(/\/comptes$/);
+  await page.getByRole("link", { name: "Modules", exact: true }).click();
+  await expect(page).toHaveURL(/\/objets\/nos-modules\/sales$/);
   await its.getByRole("link", { name: "Tous les évènements" }).click();
   const create = page.locator(".building").getByRole("link", { name: "Nouvel évènement" });
   await create.click();

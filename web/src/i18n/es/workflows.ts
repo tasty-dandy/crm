@@ -147,7 +147,6 @@ const workflows: Texts["workflows"] = {
   when: "Cuando",
   whenButton: "Se hace clic en un botón de la ficha",
   buttonName: "Nombre del botón",
-  confirm: "Preguntar «¿Está seguro?»",
   otherwise: "Si no",
   otherwiseHelp: "Lo que la gente lee mientras no se cumple la condición.",
   goesTo: "Entonces, ir a",
@@ -279,7 +278,6 @@ const workflows: Texts["workflows"] = {
   noFieldThere: "Esta etapa no tiene ningún campo.",
   onlyNow: "Vuelva a la ficha de hoy para ver por dónde van sus workflows.",
   saveFirst: "Guarde primero lo que acaba de escribir.",
-  sure: "¿Está seguro?",
   sureHelp: (button, workflow) => `«${button}» cambia de etapa en el workflow «${workflow}».`,
 
   notAdvanced: (workflow) => `«${workflow}» no ha podido avanzar`,

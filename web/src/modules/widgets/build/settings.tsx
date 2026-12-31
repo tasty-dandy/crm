@@ -1,6 +1,8 @@
 /** What a widget is and shows, as properties of a grid. The server tells what suits each form. */
+import type { BusinessEvent } from "../../../api/types/BusinessEvent.ts";
 import type { GuardDetail } from "../../../api/types/GuardDetail.ts";
 import type { Language } from "../../../api/types/Language.ts";
+import type { WidgetButton } from "../../../api/types/WidgetButton.ts";
 import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import type { WidgetDefinition } from "../../../api/types/WidgetDefinition.ts";
 import type { WidgetInformation } from "../../../api/types/WidgetInformation.ts";
@@ -23,10 +25,13 @@ import {
   sortable,
   withGuard,
 } from "../definition.ts";
+import { targetOf } from "../../buttons/effect.ts";
 import { guardProperty } from "../../guards/guardProperty.tsx";
+import { nameValues, renamed } from "../../schemas/objects/Grid.tsx";
 
 const PLACES = "definition.places.";
 const STEPS = "definition.steps";
+const BUTTON = "definition.button.";
 const PER_GUARD = "guards";
 
 export interface Filling {
@@ -39,6 +44,8 @@ export interface Filling {
   /** Those of the company, the main one first. */
   languages: Language[];
   guards: GuardDetail[];
+  /** Those that a button of this object can send, by key of module. */
+  events: { module: string; events: BusinessEvent[] }[];
   readOnly: boolean;
   /** « 1 sur 2. », for its guard. */
   met: string | undefined;
@@ -60,12 +67,16 @@ function defined(settings: Settings, more: { [key in keyof WidgetDefinition]?: u
 const filled = (settings: Settings, place: string, plugs: WidgetPlug[]) =>
   defined(settings, { places: { ...settings.definition.places, [place]: plugs } });
 
+export const withButton = (settings: Settings, button: WidgetButton): Settings =>
+  defined(settings, { button });
+
 const nameOfGuard = (guards: GuardDetail[], key: string) => {
   const found = guards.find((one) => one.key === key);
   return found ? named(found.labels) : key;
 };
 
 export function definitionGroups({ component }: Filling) {
+  if (component.reading === "button") return [{ key: "button", label: t.buttons.does }];
   return component.reading === "steps"
     ? [{ key: "steps", label: t.arrange.steps }]
     : [{ key: "what", label: t.arrange.what }];
@@ -75,6 +86,10 @@ export function definitionGroups({ component }: Filling) {
 export function definitionProperties(filling: Filling): Property[] {
   const { component, settings, readOnly } = filling;
   const { definition } = settings;
+  if (component.reading === "button") {
+    const properties = buttonProperties(filling);
+    return readOnly ? properties.flatMap(shown) : properties;
+  }
   const rail = component.reading === "steps";
   const properties: Property[] = [
     ...(rail
@@ -140,7 +155,16 @@ function guardOf(
 
 export function definitionValues(filling: Filling): Record<string, Value> {
   const { component, information, settings, guards, languages } = filling;
-  const { places, guard, opens, sort, limit, steps } = settings.definition;
+  const { places, guard, opens, sort, limit, steps, button } = settings.definition;
+  if (component.reading === "button" && button) {
+    return {
+      [`${BUTTON}event`]: button.event || null,
+      [`${BUTTON}guard`]: button.guard
+        ? nameOfGuard(guards, button.guard)
+        : t.buttons.noCondition,
+      ...nameValues(button.otherwise ?? {}, `${BUTTON}otherwise.`),
+    };
+  }
   const values: Record<string, Value> = {
     "definition.guard": guard ? nameOfGuard(guards, guard) : t.arrange.all,
     "definition.opens": opens ? "opens" : "nothing",
@@ -177,8 +201,15 @@ export function definitionValues(filling: Filling): Record<string, Value> {
 
 /** The settings once a property is changed. */
 export function redefined(settings: Settings, name: string, value: Value): Settings {
-  const { places, steps } = settings.definition;
+  const { places, steps, button } = settings.definition;
   const text = String(value ?? "");
+  if (button && name === `${BUTTON}event`) {
+    // Nothing of what the other one was given means anything.
+    const { values: _, ...rest } = button;
+    return withButton(settings, { ...rest, event: text });
+  }
+  const otherwise = button && renamed(button.otherwise ?? {}, name, value, `${BUTTON}otherwise.`);
+  if (otherwise) return withButton(settings, { ...button, otherwise });
   switch (name) {
     case "definition.opens":
       return defined(settings, { opens: value === "opens" || undefined });
@@ -424,6 +455,48 @@ function listProperties(information: WidgetInformation[], definition: WidgetDefi
       type: "number",
       help: t.arrange.limitHelp,
     },
+  ];
+}
+
+/** What it sends, and when. The rest needs more room: it is in the middle. */
+function buttonProperties(filling: Filling): Property[] {
+  const { settings, events, languages, readOnly } = filling;
+  const { event = "", guard } = settings.definition.button ?? {};
+  const texts = t.buttons;
+  const choices = events.flatMap(({ module, events }) =>
+    events.map((one) => ({ value: targetOf(one), label: named(one.labels), group: module })),
+  );
+  const known = !event || choices.some(({ value }) => value === event);
+  return [
+    {
+      key: `${BUTTON}event`,
+      label: texts.event,
+      group: "button",
+      type: "choice",
+      required: true,
+      ...(choices.length === 0 && !readOnly && { help: texts.noEvent }),
+      choices: known ? choices : [...choices, { value: event, label: event, withdrawn: true }],
+    },
+    guardOf(filling, { type: "button" }, {
+      property: `${BUTTON}guard`,
+      group: "button",
+      label: texts.condition,
+      value: guard,
+      none: texts.noCondition,
+      status: filling.met,
+    }),
+    ...(guard
+      ? languages.map(
+          (language, index): Property => ({
+            key: `${BUTTON}otherwise.${language}`,
+            label: index === 0 ? texts.otherwise : capital(languageName(language)),
+            group: "button",
+            type: "text",
+            required: index === 0,
+            ...(index === 0 && { help: texts.otherwiseHelp }),
+          }),
+        )
+      : []),
   ];
 }
 

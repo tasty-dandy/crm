@@ -21,7 +21,11 @@ use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
 use crate::text::normalized_email;
 use crate::text::required;
+use crate::uses::{self, Setting};
 use crate::{Db, Error, Reason, Result, TenantTx, events, own};
+
+/// Kind of a role among the settings that others use. The key is its id.
+pub const ROLE: &str = "role";
 
 type Permissions = Extension<Arc<[Permission]>>;
 type Assignments = Extension<Arc<[&'static Assignment]>>;
@@ -589,6 +593,22 @@ pub async fn roles_with(tx: &mut TenantTx, permission: &str) -> Result<Vec<Uuid>
     .await?)
 }
 
+/// Refuses a role that is not there, for a setting that names some. To call once
+/// [`uses::lock`] is held: none goes away before the setting is saved.
+pub async fn check_roles(tx: &mut TenantTx, roles: &[Uuid]) -> Result<()> {
+    if roles.is_empty() {
+        return Ok(());
+    }
+    let known: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM kernel.roles WHERE id = ANY ($1)")
+        .bind(roles)
+        .fetch_all(tx.conn())
+        .await?;
+    match roles.iter().position(|role| !known.contains(role)) {
+        None => Ok(()),
+        Some(place) => Err(Error::invalid(Reason::UnknownRole).on(format!("roles[{place}]"))),
+    }
+}
+
 /// Gives a permission to these roles, and takes it from the others. For one that
 /// lets do nothing by itself: whoever makes a page says who opens it. The roles
 /// that every tenant has never change.
@@ -640,6 +660,12 @@ async fn delete_role(
     .fetch_optional(tx.conn())
     .await?;
     own.ok_or(Error::NotFound)?;
+    let role = Setting {
+        kind: ROLE,
+        within: "",
+        key: &id.to_string(),
+    };
+    uses::check_none(&mut tx, role).await?;
     if let Some(successor) = successor {
         if successor == id {
             return Err(Error::invalid(Reason::UnknownRole).on("successor"));

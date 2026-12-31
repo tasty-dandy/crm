@@ -288,7 +288,7 @@ interface FixedProps {
 }
 
 /** A value that is always the same: one, or as many as one wants. */
-function Fixed({ field, value, problem, onChange }: FixedProps) {
+export function Fixed({ field, value, problem, onChange }: FixedProps) {
   if (!field.multiple) {
     return (
       <One field={field} label={t.presets.value} value={value} problem={problem} onChange={onChange} />

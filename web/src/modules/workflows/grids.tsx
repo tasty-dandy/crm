@@ -416,18 +416,7 @@ export function wayPart(options: WayOptions): Part<DraftWay> {
           ...eventChoices(events, way.event).map((one) => ({ ...one, group: one.group ?? texts.event })),
         ],
       },
-      ...(isButton
-        ? [
-            ...textProperties(tenant, readOnly, names, texts.buttonName),
-            {
-              key: `${at}.button.confirm`,
-              label: texts.confirm,
-              group: "general",
-              type: "check",
-              disabled: readOnly,
-            } satisfies Property,
-          ]
-        : []),
+      ...(isButton ? textProperties(tenant, readOnly, names, texts.buttonName) : []),
       ...parts.map(
         ({ key, label, help, type, choices }): Property => ({
           key: change + key,
@@ -493,7 +482,6 @@ export function wayPart(options: WayOptions): Part<DraftWay> {
         ]),
       ),
       ...text(way.button, names),
-      [`${at}.button.confirm`]: way.confirm,
       [`${at}.guard`]: guard ? named(guard.labels) : (way.guard ?? texts.noCondition),
       ...text(way.otherwise, otherwise),
       [`${at}.to`]: way.to === null ? null : String(way.to),
@@ -520,7 +508,6 @@ export function wayPart(options: WayOptions): Part<DraftWay> {
       }
       const part = parts.find((one) => change + one.key === key);
       if (part) return { change: part.after(String(value ?? "")) };
-      if (key === `${at}.button.confirm`) return { confirm: value === true };
       if (key === `${at}.to`) return { to: value === null || value === NOWHERE ? null : Number(value) };
       return null;
     },

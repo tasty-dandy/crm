@@ -167,7 +167,9 @@ impl Error {
             &mut self
             && let Some(field) = &mut refusal.field
         {
-            *field = format!("{parent}.{field}");
+            // The rank in a list goes right after its name.
+            let between = if field.starts_with('[') { "" } else { "." };
+            *field = format!("{parent}{between}{field}");
         }
         self
     }

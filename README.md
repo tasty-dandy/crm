@@ -13,6 +13,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
 | `crates/modules/presets` | Les presets : des valeurs de départ pour ce qu'on crée, données par le profil |
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
+| `crates/modules/filling` | Ce que les réglages ont en commun pour remplir et demander : copies d'une fiche, textes composés, boutons. Pas un module : il ne garde rien |
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
 | `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise décrit dans ses modules, sans code, avec les tables qu'ils remplissent |
@@ -433,7 +434,7 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
     "conditions": [{ "type": "field", "field": "emails", "is": "filled" }] } ] }
 ```
 
-- **Leur page** est commune à toute l'entreprise, comme celle des presets. À gauche, « Modules » reste sur le module où l'on était (`lastModule.ts`). De même pour « Tous les évènements ».
+- **Leur page** est commune à toute l'entreprise, comme celle des presets. À gauche, « Modules » reste sur le module où l'on était (`lastModule.ts`). De même pour « Tous les évènements », et le menu « Modules » rouvre ce module.
 - **Une seule évaluation** : un guard devient toujours du SQL (`crates/modules/guards/src/query.rs`), pour une fiche enregistrée, une fiche en cours de saisie ou une longue liste. Rien d'autre n'évalue un guard, ni en Rust ni dans l'écran.
 - **Textes** : sans tenir compte des majuscules, des accents ni des espaces en trop. Chaque condition peut demander que les majuscules comptent (`"case_sensitive": true`), que les accents comptent (`"accent_sensitive": true`), ou les deux.
 - **Plusieurs valeurs** : une seule qui convient suffit. « N'est pas » demande qu'aucune ne soit égale.
@@ -626,7 +627,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | `PUT /api/workflows/{module}/{key}` | Modifier : `version`, `labels`, `definition`. Refusé (`workflow_changed`) si quelqu'un l'a changé depuis. Chaque changement est une nouvelle version : les fiches en cours finissent sur la leur |
 | `DELETE /api/workflows/{module}/{key}` | Le supprimer. Les fiches en cours le finissent |
 | `GET /api/workflows/with_guard/{key}` | Les workflows dont des fiches en cours regardent ce guard |
-| `GET /api/workflows/records/{object}/{id}` | Ce que suit une fiche : ses étapes, et ses boutons si la personne peut la modifier |
+| `GET /api/workflows/records/{object}/{id}` | Ce que suit une fiche : ses étapes, et les boutons que la personne peut utiliser |
 | `POST /api/workflows/instances/{id}/press` | Cliquer sur un bouton : `transition`, avec `step` et `entered_at` tels qu'ils ont été montrés. Refusé (`step_changed`) si la fiche a avancé depuis |
 | `POST /api/workflows/instances/{id}/records` | Ajouter une fiche (`object`, `id`) à celles du workflow. Demande le droit de modifier la fiche suivie et de voir l'autre. Refusé (`record_not_counted`) si aucun passage n'attend de fiche de cet objet |
 | `GET /api/workflows/relations/{object}` | Les fiches reliées à celle qui suit un workflow, dont une action peut se servir |
@@ -669,6 +670,27 @@ Une société crée ses propres évènements, comme « Installation demandée »
 - **Ses champs** passent par `/api/schemas/{schema_id}/fields`. En rendre un obligatoire est refusé (`event_not_filled`) avec la liste de ce qui ne le remplit pas, sauf avec `confirmed: true`.
 - **Pour en déclencher un**, un module du programme appelle `crm_schemas::send` : les valeurs sont vérifiées, puis l'évènement `event.<clé>` est écrit avec elles, le module d'origine, la personne, et la fiche s'il y en a une. Ce module déclare dans `uses` ce qui le déclenche (`event.sent`) ou l'écoute (`event.heard`).
 - **Le journal garde les valeurs telles quelles**, avec les noms du jour, même si l'évènement est supprimé ensuite.
+
+- **Un workflow l'écoute** quand il part d'une fiche du type suivi : il démarre pour cette fiche, ou la fait avancer.
+
+### Boutons
+
+Deux sortes de boutons se règlent : le widget « Bouton », qui déclenche un évènement de la société depuis une fiche, et celui d'une étape de workflow. Leur réglage commun est un seul composant (`web/src/modules/buttons/ButtonRules.tsx`), comme leur fenêtre (`PressDialog.tsx`) et le contrôle du serveur (`check_press`, dans `crates/modules/filling/src/buttons.rs`).
+
+- **Confirmation** : `confirm`, éteinte au départ, et `question`, un texte composé lu avec les droits de la personne.
+- **Qui peut cliquer** : sans `roles`, ceux qui peuvent modifier la fiche. Avec des rôles, eux seuls, même s'ils ne peuvent pas la modifier. Il faut toujours pouvoir voir la fiche. Un administrateur peut toujours cliquer. Les autres ne voient pas le bouton, et le serveur refuse (`role_not_allowed`).
+- **Un rôle utilisé** par un bouton ne se supprime pas (`setting_used`, avec ce qui l'utilise). Les rôles suivent les versions des réglages, comme les boutons. Si un rôle manque quand même à l'arrivée, le bouton reste fermé à tous sauf aux administrateurs, et son réglage le signale.
+
+Le widget « Bouton » a dans sa `definition` un `button` : `event` (`m_installation.event:installation_requested`), `values` par champ de l'évènement (`constant`, `copy`, `text` ou `ask`), `guard` et `otherwise`, `confirm`, `question`, `roles`.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/widgets/sources?object=&event=` | Ce que les champs de cet évènement peuvent copier de ce type de fiche |
+| `POST /api/widgets/screens/{écran}/press/{clé}?record=` | Cliquer : `id`, choisi par le navigateur, et `values` pour les champs demandés. Le même `id` deux fois ne déclenche qu'une fois |
+
+- **Il ne change rien sur la fiche** : il écrit l'évènement, avec la fiche et la personne. Le reste est fait par ce qui l'écoute.
+- **Tout est revu au clic** : le droit, le guard, les valeurs. Si une valeur ne convient pas, rien ne part.
+- **Un champ de type lien** ne peut qu'être demandé à la personne.
 
 ### Évènements à une date
 

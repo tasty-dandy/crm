@@ -464,11 +464,11 @@ type Uses = BTreeSet<String>;
 
 /// Those of a widget, for the page that has it.
 pub fn uses(widget: &Widget) -> Uses {
-    owned(&widget.object, &widget.component)
+    owned(&widget.object, &widget.component, widget.definition.event())
 }
 
-fn owned(object: &str, component: &str) -> Uses {
-    let modules = reach::modules(object, component).into_iter();
+fn owned(object: &str, component: &str, event: Option<&str>) -> Uses {
+    let modules = reach::modules(object, component, event).into_iter();
     modules.map(str::to_owned).collect()
 }
 
@@ -653,7 +653,8 @@ pub fn check(settings: &SettingsState) -> Result<()> {
     let uses_of = |key: &str| {
         let widget = rows(WIDGETS).iter().find(|widget| widget["key"] == key)?;
         let component = widget["component"].as_str()?;
-        Some(owned(widget["object"].as_str()?, component))
+        let event = reach::event_of(widget);
+        Some(owned(widget["object"].as_str()?, component, event))
     };
     let sections_of = |layout: &Value| {
         // One that cannot be read is told when the screen opens.

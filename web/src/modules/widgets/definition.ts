@@ -1,5 +1,7 @@
 /** What a widget is, before it is saved or placed: its form, its object, and what it shows. */
 import type { Labels } from "../../api/types/Labels.ts";
+import type { TextPart } from "../../api/types/TextPart.ts";
+import type { WidgetButton } from "../../api/types/WidgetButton.ts";
 import type { WidgetComponent } from "../../api/types/WidgetComponent.ts";
 import type { WidgetDefinition } from "../../api/types/WidgetDefinition.ts";
 import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
@@ -46,6 +48,7 @@ export const accepts = (place: WidgetPlace, type: "calculation" | "text") =>
 /** Whether it only means something for a single record. */
 export const needsOne = ({ reading, places }: WidgetComponent) =>
   reading === "steps" ||
+  reading === "button" ||
   (reading === "one" && !places.some((place) => accepts(place, "calculation")));
 
 /** The same for a widget that is set. */
@@ -128,7 +131,9 @@ export function reshaped(
     const kept = (definition.places?.[place.key] ?? []).filter(fits(place)).slice(0, place.most);
     return kept.length > 0 ? [[place.key, kept] as const] : [];
   });
-  const { guard, sort, limit, opens, steps } = definition;
+  const { guard, sort, limit, opens, steps, button } = definition;
+  // It has a guard of its own, that tells why it waits.
+  if (to.reading === "button") return { button: button ?? { event: "" } };
   return {
     ...(guard && { guard }),
     ...(many && sort && { sort }),
@@ -142,10 +147,26 @@ export function reshaped(
 }
 
 /** About other records: nothing of what it read is there any more. */
-export const emptied = ({ limit, opens }: WidgetDefinition): WidgetDefinition => ({
+export const emptied = ({ limit, opens, button }: WidgetDefinition): WidgetDefinition => ({
   ...(limit && { limit }),
   ...(opens && { opens }),
+  ...(button && { button: emptiedButton(button) }),
 });
+
+/** What it says and gives without reading anything of the record. */
+function emptiedButton(given: WidgetButton): WidgetButton {
+  const { guard: _guard, otherwise: _otherwise, ...button } = given;
+  const isTyped = (text: TextPart[]) => text.every((part) => "text" in part);
+  const values = Object.entries(button.values ?? {}).filter(
+    ([, given]) => given.mode !== "copy" && (given.mode !== "text" || isTyped(given.text)),
+  );
+  const { question = [] } = button;
+  return {
+    ...button,
+    ...(button.values && { values: Object.fromEntries(values) }),
+    ...(button.question && { question: isTyped(question) ? question : [] }),
+  };
+}
 
 export const isEmptied = (definition: WidgetDefinition) =>
   same(definition, emptied(definition));
@@ -153,7 +174,7 @@ export const isEmptied = (definition: WidgetDefinition) =>
 export const MIN_STEPS = 2;
 export const MAX_STEPS = 10;
 
-export type Problem = "title" | "place" | "steps" | "step" | "text";
+export type Problem = "title" | "event" | "place" | "steps" | "step" | "text";
 
 /** What is missing in a widget, by path on the server. */
 export function problemsOf(
@@ -184,11 +205,18 @@ export function problemsOf(
       });
     }
   }
+  if (component.reading === "button") {
+    const { event, guard, otherwise } = definition.button ?? { event: "" };
+    if (!event) problems["definition.button.event"] = "event";
+    if (guard && !otherwise?.[own]?.trim()) {
+      problems[`definition.button.otherwise.${own}`] = "text";
+    }
+  }
   return problems;
 }
 
-/** Where a guard goes: of the widget, or of one of its steps. */
-export type GuardPlace = { type: "widget" } | { type: "step"; step: string };
+/** Where a guard goes: of the widget, of its button, or of one of its steps. */
+export type GuardPlace = { type: "widget" } | { type: "button" } | { type: "step"; step: string };
 
 export function withGuard(widget: Settings, place: GuardPlace, guard: string | null): Settings {
   const { definition } = widget;
@@ -196,7 +224,13 @@ export function withGuard(widget: Settings, place: GuardPlace, guard: string | n
     const { guard: _, ...rest } = definition;
     return { ...widget, definition: { ...rest, ...(guard && { guard }) } };
   }
-  const { steps } = definition;
+  const { steps, button } = definition;
+  if (place.type === "button") {
+    if (!button) return widget;
+    const { guard: _, otherwise, ...rest } = button;
+    const next = guard ? { ...rest, guard, otherwise: otherwise ?? {} } : rest;
+    return { ...widget, definition: { ...definition, button: next } };
+  }
   if (steps?.type !== "guards") return widget;
   const next = steps.steps.map((step) =>
     step.key === place.step ? { ...step, guard: guard ?? "" } : step,

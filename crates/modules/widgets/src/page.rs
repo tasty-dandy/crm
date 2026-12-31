@@ -15,11 +15,12 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::button::Press;
 use crate::component::Component;
 use crate::model::{
     Arrangement, Item, PageLink, Placed, RecordList, Section, Size, Tab, Widget, WidgetDraft, Width,
 };
-use crate::{check, data, layout, offer, pages, store};
+use crate::{button, check, data, layout, offer, pages, store};
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "ScreenPage")]
@@ -139,7 +140,18 @@ pub async fn of(
         });
     }
     let widgets = layout::widgets_of(tx, &sections).await?;
-    let met = met(tx, ctx, &catalogue, screen.screen.object, record, &sections).await?;
+    let met = met(
+        tx,
+        ctx,
+        &catalogue,
+        screen.screen.object,
+        record,
+        &layout::guards(&sections)
+            .iter()
+            .map(|(_, key)| *key)
+            .collect::<Vec<_>>(),
+    )
+    .await?;
     let screens = tx.screens().await?;
     let mut shown = Shown {
         ctx,
@@ -163,7 +175,7 @@ pub async fn of(
         else {
             continue;
         };
-        if !path.is_seen(ctx) {
+        if !path.is_seen(ctx) || !is_for(ctx, &catalogue, widget) {
             shown.hidden.insert(one.key.clone());
         } else if one.hide_when_empty {
             asked.push((one, widget, path));
@@ -207,7 +219,16 @@ pub async fn of(
     Ok(Page { sections, placed })
 }
 
-/// The guards of the layout that the record of the screen meets. Fails if the
+/// Whether the person has the right to use a widget, once they see its record.
+fn is_for(ctx: &Context, catalogue: &Catalogue, widget: &Widget) -> bool {
+    let Some(button) = &widget.definition.button else {
+        return true;
+    };
+    let record = catalogue.record(&widget.object);
+    record.is_ok_and(|record| crm_filling::may_press(ctx, record, &button.roles))
+}
+
+/// Those of these guards that the record of the screen meets. Fails if the
 /// person does not see this record.
 async fn met(
     tx: &mut TenantTx,
@@ -215,16 +236,13 @@ async fn met(
     catalogue: &Catalogue,
     central: Option<&str>,
     record: Option<Uuid>,
-    sections: &[Section],
+    guards: &[&str],
 ) -> Result<HashSet<String>> {
     let Some(object) = central else {
         return Ok(HashSet::new());
     };
     let id = record.ok_or(Error::NotFound)?;
-    let mut keys: Vec<_> = layout::guards(sections)
-        .iter()
-        .map(|(_, key)| (*key).to_owned())
-        .collect();
+    let mut keys: Vec<_> = guards.iter().map(|&key| key.to_owned()).collect();
     keys.sort();
     keys.dedup();
     let table = catalogue.record(object).map_err(Error::conflict)?;
@@ -408,20 +426,57 @@ pub async fn data(
 ) -> Result<data::Data> {
     let catalogue = Catalogue::load(tx).await?;
     ctx.require(to_open(&catalogue, screen))?;
-    let sections = layout::get(tx, screen).await?.sections;
-    let placed = layout::placed(&sections).into_iter();
-    let placed = placed.into_iter().find(|placed| placed.key == key);
-    let placed = placed.ok_or(Error::NotFound)?;
-    let widgets = store::by_key(tx, std::slice::from_ref(&placed.widget)).await?;
-    let widget = widgets.get(&placed.widget).ok_or(Error::NotFound)?;
+    let (placed, widget) = placed_at(tx, screen, key).await?;
     let asker = Asker {
         ctx,
         components,
         catalogue: &catalogue,
         central: screen.screen.object,
         record,
+        tries: false,
     };
-    read(tx, asker, placed, widget).await
+    read(tx, asker, &placed, &widget).await
+}
+
+/// What is placed there on a screen, under this key.
+async fn placed_at(tx: &mut TenantTx, screen: &ScreenType, key: &str) -> Result<(Placed, Widget)> {
+    let sections = layout::get(tx, screen).await?.sections;
+    let mut placed = layout::placed(&sections).into_iter();
+    let placed = placed.find(|placed| placed.key == key).cloned();
+    let placed = placed.ok_or(Error::NotFound)?;
+    let mut widgets = store::by_key(tx, std::slice::from_ref(&placed.widget)).await?;
+    let widget = widgets.remove(&placed.widget).ok_or(Error::NotFound)?;
+    Ok((placed, widget))
+}
+
+/// Someone presses a button of a screen, on the page of this record. Refused wherever the
+/// page does not show it to them.
+pub async fn press(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    components: &[Component],
+    screen: &ScreenType,
+    key: &str,
+    record: Uuid,
+    press: Press,
+) -> Result<()> {
+    let catalogue = Catalogue::load(tx).await?;
+    ctx.require(to_open(&catalogue, screen))?;
+    let (placed, widget) = placed_at(tx, screen, key).await?;
+    let button = widget.definition.button.as_ref().ok_or(Error::NotFound)?;
+    let central = screen.screen.object;
+    let path = check::path(&catalogue, components, central, &placed, &widget)?;
+    for read in path.permissions() {
+        ctx.require(read)?;
+    }
+    let guards = placed.guard.as_deref().into_iter().collect::<Vec<_>>();
+    let met = met(tx, ctx, &catalogue, central, Some(record), &guards).await?;
+    if guards.iter().any(|guard| !met.contains(*guard)) {
+        return Err(Error::NotFound);
+    }
+    let from = data::single(tx, &path, record).await?;
+    let from = from.ok_or(Error::NotFound)?;
+    button::press(tx, &catalogue, (&widget.object, from), button, press).await
 }
 
 /// What a widget would show, before it is saved or placed: exactly what this
@@ -471,6 +526,7 @@ pub async fn preview(
         catalogue: &catalogue,
         central,
         record,
+        tries: true,
     };
     read(tx, asker, &placed, &widget).await
 }
@@ -483,6 +539,8 @@ struct Asker<'a> {
     /// Type of the record that the widget starts from.
     central: Option<&'a str>,
     record: Option<Uuid>,
+    /// They are setting it: it is shown even if it is for others.
+    tries: bool,
 }
 
 /// What a widget shows from the end of a path, to whoever may follow it.
@@ -498,6 +556,7 @@ async fn read(
         catalogue,
         central,
         record,
+        tries,
     } = asker;
     let path = check::path(catalogue, components, central, placed, widget)?;
     for read in path.permissions() {
@@ -506,6 +565,19 @@ async fn read(
     // Even when everything behind it is seen, an unknown record shows nothing.
     if central.is_some() {
         met(tx, ctx, catalogue, central, record, &[]).await?;
+    }
+    if let Some(button) = &widget.definition.button {
+        let from = match record {
+            Some(record) if tries || is_for(ctx, catalogue, widget) => {
+                data::single(tx, &path, record).await?
+            }
+            _ => None,
+        };
+        let button = match from {
+            Some(id) => Some(button::view(tx, catalogue, (&widget.object, id), button).await?),
+            None => None,
+        };
+        return Ok(data::Data::Button { button });
     }
     let asked = data::Asked {
         catalogue,

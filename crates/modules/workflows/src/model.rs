@@ -2,13 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+pub use crm_filling::copied;
 use crm_kernel::culture::{Labels, Language};
 use crm_kernel::{Error, Reason as Common, Result};
-use crm_presets::{Fill, Fills, Since};
+use crm_presets::{Composed, Fill, Fills, Since};
 use crm_schemas::{MAX_OBJECT_KEY as MAX_LENGTH, is_key};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
+use uuid::Uuid;
 
 use crate::Reason;
 use crate::composing::{self, Origin};
@@ -279,18 +281,6 @@ fn is_empty(fill: &Fill) -> bool {
     }
 }
 
-/// The place of what is copied, and the key of the field there: `record` and
-/// `extended.size` for `record.extended.size`, `made.delivery` and `name` for
-/// `made.delivery.fields.name`. A place can have dots too.
-pub fn copied(source: &str) -> Option<(&str, &str)> {
-    let (rest, key) = source.rsplit_once('.')?;
-    match rest.rsplit_once('.')? {
-        (place, "fields") => Some((place, key)),
-        (place, "extended") => Some((place, &source[place.len() + 1..])),
-        _ => None,
-    }
-}
-
 /// Either an event or a button. With neither, the record advances by itself, as soon as
 /// the records of the workflow are as expected.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -328,6 +318,15 @@ pub struct Button {
     /// Asks « Are you sure? » first.
     #[serde(default)]
     pub confirm: bool,
+    /// What it asks then, as a text with holes. Like the next one, not kept when there is
+    /// none: the versions made before it existed stay the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Composed>")]
+    pub question: Composed,
+    /// The roles that it is for, instead of those that can change the record.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<Uuid>>")]
+    pub roles: Vec<Uuid>,
 }
 
 /// What is expected of the records that a workflow made for the one that follows it, or
@@ -619,6 +618,13 @@ impl Definition {
             .chain(ways.filter_map(|way| way.event.as_deref()))
     }
 
+    /// Every button, with where it is.
+    pub fn buttons(&self) -> impl Iterator<Item = (String, &Button)> {
+        self.transitions().filter_map(|(path, transition)| {
+            Some((format!("{path}.button"), transition.button.as_ref()?))
+        })
+    }
+
     /// Every event, with where it is.
     pub fn events(&self) -> impl Iterator<Item = (String, &str)> {
         let starts = self.starts.iter().enumerate();
@@ -751,7 +757,13 @@ impl Transition {
             (None, None) if self.records.is_some() => {}
             (None, Some(button)) => {
                 let labels = std::mem::take(&mut button.labels);
-                button.labels = labels.validated(&format!("{path}.button.labels"), reference)?;
+                let path = format!("{path}.button");
+                button.labels = labels.validated(&format!("{path}.labels"), reference)?;
+                button.question.retain(|_| button.confirm);
+                crm_filling::texts::clean_text(&mut button.question)
+                    .map_err(|error| error.within(&format!("{path}.question")))?;
+                button.roles.sort();
+                button.roles.dedup();
             }
             _ => {
                 let refused = Error::invalid(Reason::TriggerMissing);
@@ -1136,25 +1148,5 @@ mod tests {
         assert_eq!(events(spot(1, Moment::Enter, 0)), [""; 0]);
         assert_eq!(events(spot(1, Moment::Exit, 0)), ["account.updated"]);
         assert_eq!(events(spot(2, Moment::Enter, 0)), ["account.updated"]);
-    }
-
-    #[test]
-    fn a_place_can_have_dots() {
-        for (source, expected) in [
-            ("record.fields.name", Some(("record", "name"))),
-            ("record.extended.size", Some(("record", "extended.size"))),
-            (
-                "record.extended.site.extended.size",
-                Some(("record.extended.site", "extended.size")),
-            ),
-            (
-                "event.m_x:deal.fields.name",
-                Some(("event.m_x:deal", "name")),
-            ),
-            ("record", None),
-            ("record.group", None),
-        ] {
-            assert_eq!(copied(source), expected, "{source}");
-        }
     }
 }

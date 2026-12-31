@@ -52,6 +52,13 @@ import {
   waysFor,
   withGuard,
 } from "../definition.ts";
+import { ButtonSettings } from "../../buttons/ButtonSettings.tsx";
+import { targetOf } from "../../buttons/effect.ts";
+import { askedAtFirst } from "../../buttons/given.ts";
+import { useApplicationEvents } from "../../events/queries.ts";
+import { reachOf } from "../../schemas/objects/needs.ts";
+import { useSchemas } from "../../schemas/queries.ts";
+import { activeFields } from "../../schemas/values.ts";
 import { ExampleChoice, useExample } from "../Examples.tsx";
 import { WidgetPreview } from "../Preview.tsx";
 import { type Made, WIDGETS_PATH, type WidgetTrip, widgetPath } from "../roundTrip.ts";
@@ -64,6 +71,7 @@ import {
   definitionValues,
   type Filling,
   redefined,
+  withButton,
 } from "./settings.tsx";
 import { titleOf } from "./title.ts";
 
@@ -83,7 +91,16 @@ export interface Kept {
   example: Example | null;
   /** Where the guard goes. */
   target: GuardPlace;
+  start: number | null;
 }
+
+/** In the state of the address, for a widget that is made in steps. */
+export interface Started {
+  /** Where the first step is in the history of the browser. */
+  start?: number;
+}
+
+export const placeInHistory = () => (history.state as { idx?: number } | null)?.idx ?? 0;
 
 /** Record that the widget is seen with, and its type. */
 interface Example {
@@ -145,7 +162,7 @@ function Editing({
   again,
 }: Props & { again: () => Promise<void> }) {
   const { tenant, production, path } = useTenant();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const languages = languagesOf(tenant);
   const [own] = languages;
   const readOnly = Boolean(lock);
@@ -158,6 +175,13 @@ function Editing({
     return guard ? withGuard(resumed.settings, resumed.target, guard) : resumed.settings;
   });
   const [example, setExample] = useState(resumed?.example ?? null);
+  /** `null` when it was not made in steps. */
+  const [start] = useState(() => resumed?.start ?? (state as Started | null)?.start ?? null);
+  /** To leave them all behind. */
+  const leaving = () => ({
+    replace: true,
+    steps: start === null ? 0 : Math.max(0, placeInHistory() - start),
+  });
   const [asked, setAsked] = useState(false);
   const [question, setQuestion] = useState<Question | null>(null);
   const [done, setDone] = useState(() =>
@@ -167,6 +191,7 @@ function Editing({
 
   const formOf = (of: Settings) => data.components.find(({ key }) => key === of.component)!;
   const component = formOf(settings);
+  const isButton = component.reading === "button";
   const several = typeof severalOf === "function" ? severalOf(settings.object) : severalOf;
   const object = data.objects.find((one) => one.object === settings.object)!;
   const uses = widget?.used_by ?? [];
@@ -190,9 +215,11 @@ function Editing({
     if (!resumed) return;
     const query = new URLSearchParams(location.search);
     query.delete(RESUMED);
-    history.replaceState({ ...history.state, usr: null }, "", addressWith(location.pathname, query));
+    // For a new one, a reload stays at this step.
+    const usr = widget ? null : { step: { type: "settings", settings: given }, start };
+    history.replaceState({ ...history.state, usr }, "", addressWith(location.pathname, query));
     forget(tenant.id, stashOf(widget?.id ?? null));
-  }, [resumed, tenant.id, widget?.id]);
+  }, [resumed, tenant.id, widget, given, start]);
   // The button that was pressed is gone with the steps, or with the page that made it.
   useEffect(() => {
     if (readOnly || document.activeElement !== document.body) return;
@@ -205,7 +232,8 @@ function Editing({
   const { can } = useTenant();
   const tries = can("schemas.write");
   const shown = tries && seen.record ? { from: way.from, record: seen.record.id } : null;
-  const { guard } = settings.definition;
+  const { button } = settings.definition;
+  const guard = button?.guard ?? settings.definition.guard;
   const asks = guard ? { object: settings.object, path: way.path } : null;
   const total = useRecordCount(shown, asks);
   const met = useRecordCount(shown, asks, guard);
@@ -239,11 +267,11 @@ function Editing({
       onDone: (saved) => {
         if (trip) {
           const state: Made = widget ? {} : { widget: saved.key };
-          return unsaved.leave(path(trip.back), { replace: true, state });
+          return unsaved.leave(path(trip.back), { ...leaving(), state });
         }
         if (!widget) {
           const state: Arrival = { made: true };
-          return unsaved.leave(path(widgetPath(saved.id)), { replace: true, state });
+          return unsaved.leave(path(widgetPath(saved.id)), { ...leaving(), state });
         }
         shows(saved, t.building.saved);
       },
@@ -268,6 +296,24 @@ function Editing({
     send();
   };
 
+  const { own: sendable = [] } = useApplicationEvents(isButton).data ?? {};
+  const block = blockOf(data.structure, settings.object) ?? "";
+  const reach = reachOf(data.modules, block);
+  // Those of the base object: every module knows it.
+  const isOwn = data.modules.some(({ key }) => key === block);
+  const events = data.modules
+    .filter(({ key }) => !isOwn || reach.includes(key))
+    .map(({ key, labels }) => ({
+      module: named(labels),
+      events: sendable.filter(({ module }) => module === key),
+    }));
+  const event = sendable.find((one) => targetOf(one) === button?.event);
+  const schemas = useSchemas().data;
+  const fieldsOf = (of: string | undefined) => {
+    const sent = sendable.find((one) => targetOf(one) === of);
+    return activeFields(schemas?.find(({ id }) => id === sent?.schema_id));
+  };
+
   const here = `${WIDGETS_PATH}/${widget?.id ?? "nouveau"}`;
   const query = new URLSearchParams(location.search);
   query.set(RESUMED, "1");
@@ -278,13 +324,14 @@ function Editing({
     several,
     languages,
     guards: data.guards,
+    events,
     readOnly,
     met: guard && met !== null && total !== null ? t.arrange.met(met, total) : undefined,
     change,
     back: addressWith(here, query),
     from: named(settings.labels) || t.building.create,
     toGuard: (to, target) => {
-      const stash: Kept = { first, settings, example, target };
+      const stash: Kept = { first, settings, example, target, start };
       keep(tenant.id, stashOf(widget?.id ?? null), stash);
       // For whoever comes back with the button of the browser.
       history.replaceState(history.state, "", addressWith(location.pathname, query));
@@ -373,11 +420,17 @@ function Editing({
     error && question === null
       ? { [(error instanceof ApiError && error.field) || ""]: messageOf(error) }
       : {};
-  const { placed: errors, others } = sorted({ ...missing, ...refused }, properties);
+  const { placed: errors, others } = sorted({ ...missing, ...refused }, [
+    ...properties,
+    // Told in the middle.
+    ...(isButton ? ["values", "question", "roles"] : []).map(
+      (key): Property => ({ key: `definition.button.${key}`, label: "", group: "", type: "text" }),
+    ),
+  ]);
   if (Object.keys(missing).length > 0) others.unshift(t.arrange.toFix);
 
   const usualNames = (of: WidgetObject) =>
-    titleOf(of, !needsOne(component), [...languages, "en"]);
+    titleOf(of, !needsOne(component), [...languages, "en"], isButton);
   /** Whether nobody named it yet. */
   const isUsual = (of: WidgetObject) => same(settings.labels, usualNames(of));
   /** About other records: what it read of the former ones means nothing any more. */
@@ -456,7 +509,12 @@ function Editing({
                 if (isEmptied(settings.definition)) return showOther(to);
                 return setQuestion({ type: "object", to });
               }
-              change(redefined(settings, property, value));
+              const next = redefined(settings, property, value);
+              const sends = next.definition.button;
+              if (sends && sends.event !== button?.event) {
+                return change(withButton(next, { ...sends, values: askedAtFirst(fieldsOf(sends.event)) }));
+              }
+              change(next);
             }}
             {...(!readOnly && { onSubmit: submit })}
             footer={
@@ -529,6 +587,18 @@ function Editing({
             </>
           ) : (
             <p className="card muted">{t.building.noPreview}</p>
+          )}
+          {button && isButton && (
+            <ButtonSettings
+              button={button}
+              object={settings.object}
+              objects={data.objects}
+              event={event}
+              fields={fieldsOf(button.event)}
+              readOnly={readOnly}
+              problem={(path) => refused[`definition.button.${path}`] ?? null}
+              onChange={(more) => change(withButton(settings, { ...button, ...more }))}
+            />
           )}
         </div>
       </Layout>

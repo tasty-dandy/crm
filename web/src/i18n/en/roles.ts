@@ -39,5 +39,6 @@ const roles: Texts["roles"] = {
       : `The ${number(count)} profiles that have this role will move to`,
   changesAtOnce: "What they can do will change at once.",
   unused: "No profile has this role.",
+  used: (names) => `These settings use this role: ${names.join(", ")}. Take it off their buttons first.`,
 };
 export default roles;

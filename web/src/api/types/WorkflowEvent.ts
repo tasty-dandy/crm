@@ -10,10 +10,17 @@ export type WorkflowEvent = {
  */
 name: string, 
 /**
- * Its type of record, then what it is called.
+ * Its type of record, then what it is called. One that the tenant made has its module
+ * instead.
  */
 of: string, object: Labels, labels: Labels, 
 /**
- * The types of record that it is about: those that can start or advance with it.
+ * Key of the module that brings it, when the tenant made it: it can be sent from any
+ * record, which then starts or advances.
+ */
+module: string | null, 
+/**
+ * The types of record that it is about: those that can start or advance with it. None
+ * for one that the tenant made.
  */
 about: Array<string>, };

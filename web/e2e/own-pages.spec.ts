@@ -86,7 +86,7 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   // Its name and its key.
   const page = await pageOf(browser, all.token);
   await page.goto(`${recette}/objets/nos-modules/sales`);
-  await expect(its(page).getByText("Une page rassemble des widgets.")).toBeVisible(SLOW);
+  await expect(its(page).getByRole("link", { name: "Fiche « Opportunité »" })).toBeVisible(SLOW);
   await its(page).getByRole("link", { name: "Nouvelle page", exact: true }).click();
   await shows(page, "Nouvelle page");
   await expect(gridOf(page).getByText("Au départ, seul l'administrateur la voit.")).toBeVisible();

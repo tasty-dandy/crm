@@ -232,6 +232,12 @@ pub async fn check_exists(tx: &mut TenantTx, key: &str) -> Result<()> {
     }
 }
 
+/// What the modules of the tenant are called, by key.
+pub async fn names(tx: &mut TenantTx) -> Result<HashMap<String, Labels>> {
+    let all = find_all(tx).await?.into_iter();
+    Ok(all.map(|one| (one.key, one.labels)).collect())
+}
+
 /// What a module of the tenant needs. Nothing if there is no such module.
 pub async fn needs_of(tx: &mut TenantTx, key: &str) -> Result<Vec<String>> {
     let needs = sqlx::query_scalar("SELECT needs FROM schemas.modules WHERE key = $1");

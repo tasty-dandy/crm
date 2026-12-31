@@ -33,6 +33,9 @@ test("every form of the program has an example of its own", () => {
     }
     expect(sampleTitle(component(key)), key).toBeTruthy();
   }
+  const button = sampleOf(component("button", { reading: "button" }), today);
+  expect(button.type === "button" && button.button?.met).toBe(true);
+  expect(sampleTitle(component("button"))).toBeTruthy();
   const steps = sampleOf(component("rail"), today);
   expect(steps.type === "steps" && steps.steps.map(({ state }) => state)).toEqual([
     "done",

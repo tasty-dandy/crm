@@ -30,6 +30,8 @@ import {
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { ButtonRules } from "../buttons/ButtonRules.tsx";
+import { insertablesOn } from "../buttons/sources.ts";
 import type { Known as Values } from "../guards/definition.ts";
 import { useKnown } from "../guards/queries.ts";
 import type { Returned } from "../guards/roundTrip.ts";
@@ -276,9 +278,12 @@ function Editing({
   const table = objects.find((one) => one.object === object);
   const known: Known = { events: allEvents, guards: data.guards, values, objects: data.objects };
   const events = allEvents.filter(
-    ({ about, of }) =>
-      about.includes(object) &&
-      reach.includes(objects.find((one) => one.object === of)?.block ?? ""),
+    ({ about, of, module: by }) =>
+      by !== null
+        ? // Those of the company are sent from any record.
+          reach.includes(by)
+        : about.includes(object) &&
+          reach.includes(objects.find((one) => one.object === of)?.block ?? ""),
   );
   const nameOf = (id: number | null) => {
     const step = draft.steps.find((one) => one.id === id);
@@ -431,6 +436,7 @@ function Editing({
       [
         ...properties,
         ...(refusal?.field?.startsWith("definition.starts") ? [hidden("definition.starts")] : []),
+        ...(way ? ["question", "roles"].map((key) => hidden(`${wayAt}.button.${key}`)) : []),
         ...(action && isReady && reads ? [hidden(`${actionAt}.values`)] : []),
       ],
     );
@@ -841,6 +847,16 @@ function Editing({
                   onChange={(values) =>
                     change(changedAction(draft, step, moment, action.id, { values }))
                   }
+                />
+              )}
+              {step && way?.by === "button" && (
+                <ButtonRules
+                  key={wayAt}
+                  rules={way}
+                  insertables={insertablesOn(data.objects, object)}
+                  readOnly={readOnly}
+                  problem={(path) => problem(`${wayAt}.button.${path}`)}
+                  onChange={(more) => change(changedWay(draft, step, way.id, more))}
                 />
               )}
               <Diagram

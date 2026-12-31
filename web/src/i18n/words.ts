@@ -8,6 +8,7 @@ import type { FormatCountry } from "../api/types/FormatCountry.ts";
 import type { FormatKind } from "../api/types/FormatKind.ts";
 import type { AgendaReason } from "../api/types/AgendaReason.ts";
 import type { GuardsReason } from "../api/types/GuardsReason.ts";
+import type { FillingReason } from "../api/types/FillingReason.ts";
 import type { KernelReason } from "../api/types/KernelReason.ts";
 import type { PresetsReason } from "../api/types/PresetsReason.ts";
 import type { SchemasReason } from "../api/types/SchemasReason.ts";
@@ -31,7 +32,7 @@ export function plural(count: number, one: string, several: string): string {
 }
 
 /** Why the server refuses something. */
-export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | WorkflowsReason | AgendaReason | ServiceFailure;
+export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | WorkflowsReason | AgendaReason | FillingReason | ServiceFailure;
 
 type Details<Name> = Omit<Extract<Reason, { reason: Name }>, "reason">;
 

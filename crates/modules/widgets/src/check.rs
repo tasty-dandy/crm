@@ -89,6 +89,16 @@ pub fn definition(
     if definition.opens && !component.opens {
         return refuse("opens", Reason::UnsuitedSetting);
     }
+    if component.reading == Reading::Button {
+        if definition.guard.is_some() {
+            return refuse("guard", Reason::UnsuitedSetting);
+        }
+        if definition.button.is_none() {
+            return refuse("button", Reason::ButtonNeeded);
+        }
+    } else if definition.button.is_some() {
+        return refuse("button", Reason::UnsuitedSetting);
+    }
     match (&mut definition.steps, component.reading) {
         (None, Reading::Steps) => refuse("steps", Reason::StepsNeeded),
         (None, _) => Ok(()),
@@ -224,7 +234,7 @@ pub fn path<'a>(
 fn needs_one(component: &Component, definition: &Definition) -> bool {
     let of_record = |plug: &Plug| matches!(plug, Plug::Information { .. });
     match component.reading {
-        Reading::Steps => true,
+        Reading::Steps | Reading::Button => true,
         Reading::One => definition.places.values().flatten().any(of_record),
         Reading::Many | Reading::Groups => false,
     }
