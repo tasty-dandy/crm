@@ -216,6 +216,10 @@ export function resultText(result: Partial<Record<string, string>>, keys: string
   return keys.flatMap((key) => result[key] ?? []).join(", ");
 }
 
+/** Whether it can fill in a table, where only one text is typed: the server refuses the others. */
+export const takesOneText = ({ inputs }: Pick<ServiceDefinition, "inputs">) =>
+  inputs.length === 1 && (inputs[0]!.type ?? "text") === "text";
+
 /** What was typed, as the service takes it. The server says why it refuses the rest. */
 export function givenAs(type: ServiceInputType, text: string): unknown {
   if (type === "number") return readNumber(text) ?? text;

@@ -19,6 +19,7 @@ import { isElsewhere, schemaOf } from "../schemas/objects/model.ts";
 import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 import { reachOf } from "../schemas/objects/needs.ts";
 import { useObject } from "../schemas/objects/scope.ts";
+import { takesOneText } from "./draft.ts";
 import { fillAddress, fullName, useFills, useServiceChange, useServices } from "./queries.ts";
 import "./services.css";
 
@@ -52,7 +53,7 @@ export function useFillGroup(table: StructureTable): { groups: Group[]; properti
     (service) =>
       fullName(service) === fill?.service ||
       (service.definition.effect === "reads" &&
-        service.definition.inputs.length === 1 &&
+        takesOneText(service.definition) &&
         (!own || reach.includes(service.module))),
   );
   if (!fill && (locked || suited.length === 0)) return { groups: [], properties: [] };
