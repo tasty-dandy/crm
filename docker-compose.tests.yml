@@ -45,6 +45,8 @@ services:
       - src:/src
       - cargo:/usr/local/cargo/registry
       - npm:/root/.npm
+      # Le dernier commit où tout passait, pour le rapport.
+      - suivi:/suivi
     # Au déploiement, ne fait rien : la suite est lancée par la Procedure Komodo.
     command: ["true"]
 
@@ -52,3 +54,4 @@ volumes:
   src:
   cargo:
   npm:
+  suivi:

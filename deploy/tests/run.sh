@@ -14,11 +14,14 @@ df -h /src
 echo "Commit testé : $(git log -1 --format='%h %s')"
 
 failed=()
+logs=$(mktemp -d)
+# Gardé d'un passage à l'autre : le dernier commit où tout passait.
+green=/suivi/dernier-vert
 step() {
   local name=$1; shift
   echo "=== $name"
   local start=$SECONDS
-  "$@" || failed+=("$name")
+  "$@" 2>&1 | tee "$logs/$name.log" || failed+=("$name")
   echo "--- $name : $((SECONDS - start)) s"
 }
 types_up_to_date() {
@@ -26,6 +29,7 @@ types_up_to_date() {
   [ -z "$(git status --porcelain web/src/api/types)" ]
 }
 
+step "rapport" python3 tests/test_report.py
 step "stack komodo" python3 tests/test_komodo_stack.py
 step "notification komodo" python3 tests/test_notify_komodo.py
 step "format" cargo fmt --all --check
@@ -48,7 +52,9 @@ clean compilation
 df -h /src
 
 if [ ${#failed[@]} -gt 0 ]; then
+  python3 /depot/deploy/tests/report.py "$logs" "$(cat "$green" 2>/dev/null)" "${failed[@]}"
   printf 'ÉCHEC : %s\n' "${failed[@]}"
   exit 1
 fi
+git rev-parse HEAD > "$green"
 echo "TOUT PASSE"
