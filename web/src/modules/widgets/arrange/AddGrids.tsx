@@ -19,6 +19,7 @@ import {
   componentOf,
   formInReach,
   inReach,
+  objectsOn,
   type Panel,
   rootsOf,
   startOf,
@@ -36,7 +37,7 @@ const codeOf = (choice: Choice) => JSON.stringify(choice);
 const waysTo = (data: Arrangement, widget: WidgetDetail) =>
   inReach(data, widget.object) &&
   formInReach(data, componentOf(data, widget.component), widget.object)
-    ? waysFor(widget, componentOf(data, widget.component), reached(data.objects, rootsOf(data)))
+    ? waysFor(widget, componentOf(data, widget.component), reached(objectsOn(data), rootsOf(data)))
     : [];
 
 type FormPanel = Extract<Panel, { type: "form" }>;
@@ -204,7 +205,7 @@ export function PathGrid({ panel }: { panel: PathPanel }) {
         <div className="wide">
           <DataTree
             label={t.arrange.relatedObjects}
-            objects={data.objects}
+            objects={objectsOn(data)}
             roots={rootsOf(data)}
             value={way}
             onChoose={({ from, path }) => setWay({ from, path })}

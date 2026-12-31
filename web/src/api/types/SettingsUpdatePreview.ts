@@ -3,6 +3,7 @@ import type { Delivery } from "./Delivery";
 import type { NewCode } from "./NewCode";
 import type { PlannedChange } from "./PlannedChange";
 import type { SettingsVersion } from "./SettingsVersion";
+import type { WidgetDelivery } from "./WidgetDelivery";
 
 /**
  * What putting the version of a copy in production would do.
@@ -19,4 +20,8 @@ code: Array<NewCode>,
 /**
  * The records that come with it.
  */
-deliveries: Array<Delivery>, };
+deliveries: Array<Delivery>, 
+/**
+ * The widgets that come with it, by module.
+ */
+widgets: Array<WidgetDelivery>, };

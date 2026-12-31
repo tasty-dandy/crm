@@ -37,6 +37,7 @@ import { arrangePath } from "../address.ts";
 import { formInReach, sorted } from "../arrange/editor.ts";
 import { Others } from "../arrange/grids.tsx";
 import { type Building, useRecordCount, useWidgetChange } from "../arrange/queries.ts";
+import { blockOf } from "../blocks.ts";
 import {
   emptied,
   type GuardPlace,
@@ -55,6 +56,7 @@ import { WidgetPreview } from "../Preview.tsx";
 import { type Made, WIDGETS_PATH, type WidgetTrip, widgetPath } from "../roundTrip.ts";
 import { forget, keep, RESUMED } from "../stash.ts";
 import { type Node, nodesOf, reached, rootOf, told } from "../tree/paths.ts";
+import { Changed } from "./Delivered.tsx";
 import {
   definitionGroups,
   definitionProperties,
@@ -162,7 +164,8 @@ function Editing({
   );
   usePageTitle(named(settings.labels) || t.building.create);
 
-  const component = data.components.find(({ key }) => key === settings.component)!;
+  const formOf = (of: Settings) => data.components.find(({ key }) => key === of.component)!;
+  const component = formOf(settings);
   const several = typeof severalOf === "function" ? severalOf(settings.object) : severalOf;
   const object = data.objects.find((one) => one.object === settings.object)!;
   const uses = widget?.used_by ?? [];
@@ -210,6 +213,14 @@ function Editing({
     setDone(null);
     if (save.error) save.reset();
   };
+  /** As the server wrote it: nothing is left to save. */
+  const shows = (saved: WidgetDetail, told: string) => {
+    setFirst(settingsOf(saved));
+    setSettings(settingsOf(saved));
+    setVersion(saved.version);
+    setQuestion(null);
+    setDone(told);
+  };
   const save = useWidgetChange<WidgetInput, WidgetDetail>(
     (api, input) =>
       widget
@@ -232,12 +243,7 @@ function Editing({
           const state: Arrival = { made: true };
           return unsaved.leave(path(widgetPath(saved.id)), { replace: true, state });
         }
-        // As the server wrote it: nothing is left to save.
-        setFirst(settingsOf(saved));
-        setSettings(settingsOf(saved));
-        setVersion(saved.version);
-        setQuestion(null);
-        setDone(t.building.saved);
+        shows(saved, t.building.saved);
       },
     },
   );
@@ -387,6 +393,10 @@ function Editing({
 
   const name = named(settings.labels) || t.building.create;
   const company = (production ?? tenant).name;
+  /** The one that the company made, which it comes with. */
+  const home = data.modules.find(
+    ({ key: one }) => one === blockOf(data.structure, settings.object),
+  );
   return (
     <>
       <Layout
@@ -395,7 +405,13 @@ function Editing({
         grid={() => (
           <Grid
             subject={widget?.id ?? "new"}
-            kind={widget ? t.building.addedBy(company) : named(component.names)}
+            kind={
+              home
+                ? t.building.ofModule(named(home.labels))
+                : widget
+                  ? t.building.addedBy(company)
+                  : named(component.names)
+            }
             title={widget ? name : t.building.create}
             lock={lock}
             done={done}
@@ -472,6 +488,15 @@ function Editing({
             <Return trip={trip}>
               {widget ? t.guards.waiting(trip.from) : t.building.comeBack(trip.from)}
             </Return>
+          )}
+          {widget && home && !readOnly && !trip && (
+            <Changed
+              widget={{ ...widget, ...first, version }}
+              data={data}
+              filling={{ ...filling, settings: first, component: formOf(first) }}
+              idle={changed || save.isPending}
+              onDone={(saved) => shows(saved, t.building.takenBack)}
+            />
           )}
           {tries ? (
             <>
@@ -639,7 +664,7 @@ function Delete({
     return (
       <Dialog title={t.guards.kept(name)} onClose={onClose}>
         <p>{t.building.placedOn}</p>
-        <Places data={data} uses={widget.used_by} linked={false} />
+        <Places data={data} uses={widget.used_by} linked />
         <p className="muted">{t.building.removeFirst}</p>
         <div className="row">
           <Button onClick={onClose}>{t.common.close}</Button>

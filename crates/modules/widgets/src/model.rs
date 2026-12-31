@@ -35,11 +35,12 @@ pub struct WidgetDetail {
     pub used_by: Vec<Usage>,
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct WidgetInput {
     /// Made from its name by default, when it is added.
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub key: Option<String>,
     pub labels: Labels,
@@ -320,24 +321,77 @@ pub enum WidgetChange {
 #[serde(untagged)]
 pub enum Kept {
     Sections(Vec<Section>),
-    Whole {
-        sections: Vec<Section>,
-        removed: Vec<String>,
-    },
+    Whole(Whole),
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Whole {
+    /// None: the screen is as it comes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sections: Option<Vec<Section>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
+    /// What waits there for something archived to come back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aside: Vec<Aside>,
+}
+
+/// What left a screen when what it shows was archived.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Aside {
+    pub item: Item,
+    /// None for what a module supplies and people had removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spot: Option<Spot>,
+}
+
+/// Where something was, by the keys of what was around: it is found again though
+/// the screen changed meanwhile.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spot {
+    pub section: String,
+    /// What came before it in this section, in order, then after.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
+}
+
+impl Item {
+    /// Among everything on the screen.
+    pub fn key(&self) -> &str {
+        match self {
+            Self::Section(section) => &section.key,
+            Self::Widget(placed) => &placed.key,
+            Self::Supplied { key, .. } => key,
+        }
+    }
 }
 
 impl Kept {
-    pub fn new(sections: Vec<Section>, removed: Vec<String>) -> Self {
-        match removed.is_empty() {
-            true => Self::Sections(sections),
-            false => Self::Whole { sections, removed },
+    pub fn whole(self) -> Whole {
+        match self {
+            Self::Sections(sections) => Whole {
+                sections: Some(sections),
+                ..Whole::default()
+            },
+            Self::Whole(whole) => whole,
         }
     }
+}
 
-    pub fn parts(self) -> (Vec<Section>, Vec<String>) {
-        match self {
-            Self::Sections(sections) => (sections, Vec::new()),
-            Self::Whole { sections, removed } => (sections, removed),
+impl From<Whole> for Kept {
+    fn from(whole: Whole) -> Self {
+        match whole {
+            Whole {
+                sections: Some(sections),
+                removed,
+                aside,
+            } if removed.is_empty() && aside.is_empty() => Self::Sections(sections),
+            whole => Self::Whole(whole),
         }
     }
 }

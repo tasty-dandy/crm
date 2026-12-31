@@ -167,6 +167,21 @@ pub(super) async fn show(
     })))
 }
 
+/// What the settings of a copy were when someone started to change them. `None` if
+/// they are not being changed.
+pub async fn settings_since(db: &Db, ctx: &Context) -> Result<Option<SettingsState>> {
+    if copies::production_of(db, ctx.tenant_id).await?.is_none() {
+        return Ok(None);
+    }
+    let Sides { copy, production } = sides(db, ctx).await?;
+    let mut tx = db.begin_system(&production, Permission::Admin).await?;
+    let Some(batch) = find(&mut tx, copy.tenant_id).await? else {
+        return Ok(None);
+    };
+    let state = versions::state(&mut tx, db.settings(), batch.base_id).await?;
+    Ok(Some(state))
+}
+
 /// Starts changing the settings, or goes on.
 pub(super) async fn open(State(db): State<Db>, ctx: Context) -> Result<StatusCode> {
     let Sides { copy, production } = sides(&db, &ctx).await?;

@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use crm_guards::Catalogue;
+use crm_guards::{Catalogue, way_back_from};
 use crm_kernel::culture::{self, Labels, Language};
 use crm_kernel::screens::Screen;
 use crm_kernel::structure::MODULE;
@@ -21,8 +21,9 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::aside::{self, Gone};
 use crate::component::Component;
-use crate::model::{Item, Kept, LayoutInput, Section, Widget};
+use crate::model::{Kept, LayoutInput, Section, Widget};
 use crate::objects::{PAGE, PAGE_CREATED, PAGE_DELETED, PAGE_UPDATED};
 use crate::{LAYOUTS, PAGES, Reason, WIDGETS, layout, reach, store};
 
@@ -371,13 +372,15 @@ fn owned(object: &str, component: &str) -> Uses {
     modules.map(str::to_owned).collect()
 }
 
-/// Keys of the modules that a page uses.
-fn modules_on(sections: &[Section], uses: impl Fn(&str) -> Option<Uses>) -> Uses {
+/// Keys of the modules that a screen uses.
+pub fn modules_on(sections: &[Section], uses: impl Fn(&str) -> Option<Uses>) -> Uses {
     let mut modules = BTreeSet::new();
     for placed in layout::placed(sections) {
         modules.extend(uses(&placed.widget).unwrap_or_default());
         let start = placed.from.as_deref().map(crm_schemas::block_of);
         modules.extend(start.map(str::to_owned));
+        let through = placed.path.iter().filter_map(|key| way_back_from(key));
+        modules.extend(through.map(|object| crm_schemas::block_of(object).to_owned()));
     }
     modules
 }
@@ -408,14 +411,26 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     Ok(pages.into_iter().map(usage).collect())
 }
 
+/// Whether some settings have the page with this screen.
+pub fn is_in(settings: &SettingsState, screen: &str) -> bool {
+    let mut pages = settings.get(PAGES).into_iter().flatten();
+    pages.any(|page| screen_of(page) == screen)
+}
+
+/// Key of its screen, from its row.
+pub fn screen_of(page: &Value) -> String {
+    let text = |key: &str| page[key].as_str().unwrap_or_default();
+    format!("{OWN_PREFIX}{}{MARK}{}", text("module"), text("key"))
+}
+
+pub fn is_page(screen: &str) -> bool {
+    screen.contains(MARK)
+}
+
 /// Takes the pages of a module out of some settings, with what is arranged on the
 /// screens of what goes away.
 fn take_pages(state: &mut SettingsState, whole: &Whole) {
     let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
-    let screen = |row: &Value| {
-        let (module, key) = (text(row, "module"), text(row, "key"));
-        format!("{OWN_PREFIX}{module}{MARK}{key}")
-    };
     // Where to come in the menu, for what came after one that goes.
     let mut before: HashMap<String, Option<String>> = HashMap::new();
     if let Some(pages) = state.get_mut(PAGES) {
@@ -423,7 +438,7 @@ fn take_pages(state: &mut SettingsState, whole: &Whole) {
             let gone = whole.is_module(&text(page, "module"));
             if gone {
                 let follows = page["follows"].as_str().map(str::to_owned);
-                before.insert(screen(page), follows);
+                before.insert(screen_of(page), follows);
             }
             !gone
         });
@@ -455,49 +470,15 @@ pub fn take_away(state: &mut SettingsState, whole: &Whole) {
         });
     }
     take_pages(state, whole);
-    let mut gone = BTreeSet::new();
+    let gone = Gone::of(state, whole);
     if let Some(widgets) = state.get_mut(WIDGETS) {
-        widgets.retain(|widget| {
-            let mut names = ["object", "component"].into_iter();
-            let leaves = names.any(|name| widget[name].as_str().is_some_and(|n| whole.has(n)));
-            if leaves {
-                gone.extend(widget["key"].as_str().map(str::to_owned));
-            }
-            !leaves
-        });
+        widgets.retain(|widget| !gone.is_widget(widget));
     }
-    let stays = |item: &Item| match item {
-        Item::Widget(placed) => {
-            let from = placed.from.as_deref();
-            !gone.contains(&placed.widget) && !from.is_some_and(|from| whole.has(from))
-        }
-        Item::Supplied { key, .. } => {
-            let table = key.strip_prefix(LINKED);
-            !table.is_some_and(|table| whole.has(table))
-        }
-        Item::Section(_) => true,
-    };
-    for layout in state.get_mut(LAYOUTS).into_iter().flatten() {
-        // One that cannot be read is told when the screen opens.
-        let Ok(kept) = Kept::deserialize(&layout["definition"]) else {
-            continue;
-        };
-        let (mut sections, mut removed) = kept.parts();
-        let is_gone = |key: &String| {
-            let table = key.strip_prefix(LINKED);
-            table.is_some_and(|table| whole.has(table))
-        };
-        if layout::retain(&mut sections, &stays) || removed.iter().any(is_gone) {
-            removed.retain(|key| !is_gone(key));
-            layout["definition"] = serde_json::json!(Kept::new(sections, removed));
-        }
-    }
+    aside::take_away(state, &gone);
 }
 
-/// Starts the key of the widget that the program supplies for a linked table.
-const LINKED: &str = "linked.";
-
-/// Refuses settings where a page lacks its module, or one that this module needs.
+/// Refuses settings where a page lacks its module, or where a screen that comes with
+/// a module lacks one that this module needs.
 pub fn check(settings: &SettingsState) -> Result<()> {
     #[derive(Deserialize)]
     struct Row {
@@ -506,7 +487,7 @@ pub fn check(settings: &SettingsState) -> Result<()> {
         labels: Labels,
     }
     let rows = |table: &str| settings.get(table).map_or(&[][..], Vec::as_slice);
-    if rows(PAGES).is_empty() {
+    if rows(PAGES).is_empty() && rows(LAYOUTS).is_empty() {
         return Ok(());
     }
     let needs = crm_schemas::needs_in(settings)?;
@@ -515,6 +496,19 @@ pub fn check(settings: &SettingsState) -> Result<()> {
         let component = widget["component"].as_str()?;
         Some(owned(widget["object"].as_str()?, component))
     };
+    let sections_of = |layout: &Value| {
+        // One that cannot be read is told when the screen opens.
+        let kept = Kept::deserialize(&layout["definition"]).ok();
+        let sections = kept.and_then(|kept| kept.whole().sections);
+        sections.unwrap_or_default()
+    };
+    for layout in rows(LAYOUTS) {
+        let screen = layout["screen"].as_str().unwrap_or_default();
+        let module = crm_schemas::module_of(screen).filter(|_| !is_page(screen));
+        if let Some((module, needs)) = module.and_then(|key| needs.get_key_value(key)) {
+            check_reach(module, needs, &sections_of(layout), uses_of)?;
+        }
+    }
     for page in rows(PAGES) {
         let page = Row::deserialize(page)?;
         let Some(needs) = needs.get(&page.module) else {
@@ -526,9 +520,7 @@ pub fn check(settings: &SettingsState) -> Result<()> {
         let screen = format!("{OWN_PREFIX}{}{MARK}{}", page.module, page.key);
         let mut layouts = rows(LAYOUTS).iter();
         let layout = layouts.find(|layout: &&Value| layout["screen"] == screen);
-        // One that cannot be read is told when the page opens.
-        let kept = layout.and_then(|layout| Kept::deserialize(&layout["definition"]).ok());
-        let sections = kept.map(|kept| kept.parts().0).unwrap_or_default();
+        let sections = layout.map(sections_of).unwrap_or_default();
         check_reach(&page.module, needs, &sections, uses_of)?;
     }
     Ok(())

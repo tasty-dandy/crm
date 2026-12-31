@@ -32,6 +32,25 @@ pub struct Delivered {
     pub fields: Vec<DeliveredField>,
 }
 
+/// The widgets of a module of the tenant that a version brings or corrects. They
+/// never go on a screen by themselves.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct WidgetDelivery {
+    /// Names of the module.
+    pub labels: Labels,
+    pub added: Vec<DeliveredWidget>,
+    pub corrected: Vec<DeliveredWidget>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct DeliveredWidget {
+    pub labels: Labels,
+    /// Names of the screens that have it. None: it is still to be placed.
+    pub screens: Vec<Labels>,
+}
+
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct DeliveredField {
@@ -79,6 +98,19 @@ impl Settings {
         let mut all = Vec::new();
         for module in self.modules() {
             all.extend(module.deliveries(tx, before, after).await?);
+        }
+        Ok(all)
+    }
+
+    pub(super) async fn widgets(
+        &self,
+        tx: &mut TenantTx,
+        before: &SettingsState,
+        after: &SettingsState,
+    ) -> Result<Vec<WidgetDelivery>> {
+        let mut all = Vec::new();
+        for module in self.modules() {
+            all.extend(module.widgets(tx, before, after).await?);
         }
         Ok(all)
     }

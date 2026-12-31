@@ -17,18 +17,18 @@ use crate::modules::{MODULES, change, module, refusal, why};
 use crate::objects::{DEAL, DEALS, add, close, deal, field, id, object, ready, schema_of};
 use crate::updates::{ended, update_of, used};
 
-const SALES: &str = "/schemas/modules/sales";
+pub const SALES: &str = "/schemas/modules/sales";
 const DEAL_OBJECT: &str = "/schemas/modules/sales/objects/deal";
-const LINES: &str = "m_sales.deal__lines";
-const CONTRACTS: &str = "m_sales.base__accounts__contracts";
+pub const LINES: &str = "m_sales.deal__lines";
+pub const CONTRACTS: &str = "m_sales.base__accounts__contracts";
 const ARCHIVES: &str = "/schemas/archives";
 const SEE_PAGE: &str = "m_sales:page:follow_up.read";
 
-async fn delete(client: &Client, path: &str) {
+pub async fn delete(client: &Client, path: &str) {
     client.ok("DELETE", path, Value::Null).await;
 }
 
-async fn get(client: &Client, path: &str) -> Value {
+pub async fn get(client: &Client, path: &str) -> Value {
     client.ok("GET", path, Value::Null).await
 }
 
@@ -86,7 +86,7 @@ async fn dressed(recette: &Client) {
     }
 }
 
-async fn record(client: &Client, name: &str) -> Value {
+pub async fn record(client: &Client, name: &str) -> Value {
     let deal = json!({ "name": name, "assigned_user_id": null });
     client.ok("POST", DEALS, deal).await
 }
@@ -106,14 +106,14 @@ async fn role(client: &Client, name: &str) -> (String, Value) {
 }
 
 /// Closes the batch of the copy and gives its number.
-async fn ended_batch(recette: &Client) -> i64 {
+pub async fn ended_batch(recette: &Client) -> i64 {
     let closed = json!({ "name": "Retrait" });
     let made = recette.ok("POST", crate::batches::CLOSE, closed).await;
     made["number"].as_i64().unwrap()
 }
 
 /// Puts a copy in production with one answer to all that is asked.
-async fn apply(norelia: &Company, copy: &Value, recette: &Client, answer: &str) {
+pub async fn apply(norelia: &Company, copy: &Value, recette: &Client, answer: &str) {
     let version = ended_batch(recette).await;
     let claire = &norelia.client;
     let update = update_of(copy);
@@ -129,7 +129,7 @@ async fn apply(norelia: &Company, copy: &Value, recette: &Client, answer: &str) 
 }
 
 /// The module in production: two opportunities, three rows, one contract.
-async fn sold(db: &crm_kernel::Db) -> (Company, Value, Client, String) {
+pub async fn sold(db: &crm_kernel::Db) -> (Company, Value, Client, String) {
     let (norelia, copy, recette) = ready(db).await;
     dressed(&recette).await;
     apply(&norelia, &copy, &recette, "erase").await;
@@ -169,7 +169,7 @@ fn change_of<'a>(shown: &'a Value, name: &str) -> &'a Value {
 }
 
 /// Archived in production, then in the copy, with a batch open there.
-async fn archived(db: &crm_kernel::Db) -> (Company, Value, Client, String) {
+pub async fn archived(db: &crm_kernel::Db) -> (Company, Value, Client, String) {
     let (norelia, copy, recette, durand) = sold(db).await;
     delete(&recette, SALES).await;
     apply(&norelia, &copy, &recette, "keep").await;
@@ -628,6 +628,10 @@ async fn what_it_needs_comes_back_with_it(pool: PgPool) {
 
     let back = get(&recette, &format!("{quotes}/restoration")).await;
     assert_eq!(back["with"], json!([{ "fr": "Ventes" }]));
+    let mut names: Vec<_> = back["names"].as_array().unwrap().iter().collect();
+    names.sort_by_key(|name| name["fr"].to_string());
+    let all = ["Contrats", "Devis", "Lignes", "Opportunités"];
+    assert_eq!(json!(names), json!(all.map(|name| json!({ "fr": name }))));
     recette
         .ok("POST", &format!("{quotes}/restore"), Value::Null)
         .await;

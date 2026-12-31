@@ -311,6 +311,8 @@ struct RelationView {
     /// Type of record that it leads to.
     to: &'static str,
     many: bool,
+    /// Put away: still there for the paths that go through it.
+    archived: bool,
 }
 
 /// Only the types of record that this person may see.
@@ -320,7 +322,7 @@ pub fn views(catalogue: &Catalogue, ctx: &crm_kernel::Context) -> Vec<ObjectView
     seen.map(|record| {
         let object = record.object.name;
         let offers = of(catalogue, object).into_iter();
-        let links = catalogue.links(object).iter();
+        let links = catalogue.ways(object);
         ObjectView {
             object,
             one: record.object.names.into(),
@@ -341,6 +343,7 @@ pub fn views(catalogue: &Catalogue, ctx: &crm_kernel::Context) -> Vec<ObjectView
                         labels: link.labels.clone(),
                         to: object,
                         many: link.many,
+                        archived: link.archived,
                     }),
                     _ => None,
                 })

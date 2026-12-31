@@ -10,6 +10,7 @@ const relation = (key: string, name: string, to: string, many: boolean) => ({
   labels: { fr: name },
   to,
   many,
+  archived: false,
 });
 const object = (name: string, one: string, relations: WidgetObject["relations"]) => ({
   object: name,
@@ -62,4 +63,17 @@ test("what matches is found whatever the accents", () => {
   expect(matchIn("Pièce Élan", "elan")).toEqual([6, 10]);
   expect(matchIn("Pièce", "ece")).toEqual([2, 5]);
   expect(matchIn("Pièce", "x")).toBeNull();
+});
+
+test("a link that was put away is only there for the paths that have it", () => {
+  const [contacts] = objects[0]!.relations.filter(({ key }) => key === "contacts");
+  const away = [
+    object("account", "Compte", [{ ...contacts!, archived: true }]),
+    object("contact", "Contact", []),
+  ];
+  const root = rootOf(away, "account", false)!;
+  expect(reached(away, [root])).toEqual([root]);
+  expect(told(nodesOf(away, { from: "account", path: ["contacts"] }, false)!)).toBe(
+    "Compte › Contacts",
+  );
 });

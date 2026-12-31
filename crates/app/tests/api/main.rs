@@ -30,6 +30,7 @@ mod linked_fields;
 mod linked_tables;
 mod links;
 mod lists;
+mod module_widgets;
 mod modules;
 mod norms;
 mod objects;
