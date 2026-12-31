@@ -24,6 +24,8 @@ import { isOwn } from "./ownLists.ts";
 type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice"> & {
   /** Why nothing can be changed. */
   lock?: ReactNode;
+  /** What it is now, whatever can be done with it. */
+  about?: string;
   /** What to know about the subject. */
   warning?: ReactNode;
   /** What was just done. */

@@ -12,7 +12,7 @@ use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
     Context, Error, OWN_PREFIX, OwnPage, Permission, Reason as Common, Result, SettingsState,
-    TenantTx, auth, events,
+    TenantTx, Whole, auth, events,
 };
 use crm_schemas::{MAX_OBJECT_KEY as MAX_LENGTH, is_key};
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::component::Component;
-use crate::model::{Kept, LayoutInput, Section, Widget};
+use crate::model::{Item, Kept, LayoutInput, Section, Widget};
 use crate::objects::{PAGE, PAGE_CREATED, PAGE_DELETED, PAGE_UPDATED};
 use crate::{LAYOUTS, PAGES, Reason, WIDGETS, layout, reach, store};
 
@@ -128,7 +128,8 @@ impl Page {
 
 pub async fn find_all(tx: &mut TenantTx) -> Result<Vec<Page>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM widgets.pages ORDER BY id"
+        "SELECT {COLUMNS} FROM widgets.pages
+         WHERE NOT schemas.is_archived('m_' || module || '.') ORDER BY id"
     )))
     .fetch_all(tx.conn())
     .await?)
@@ -406,6 +407,95 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     };
     Ok(pages.into_iter().map(usage).collect())
 }
+
+/// Takes the pages of a module out of some settings, with what is arranged on the
+/// screens of what goes away.
+fn take_pages(state: &mut SettingsState, whole: &Whole) {
+    let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
+    let screen = |row: &Value| {
+        let (module, key) = (text(row, "module"), text(row, "key"));
+        format!("{OWN_PREFIX}{module}{MARK}{key}")
+    };
+    // Where to come in the menu, for what came after one that goes.
+    let mut before: HashMap<String, Option<String>> = HashMap::new();
+    if let Some(pages) = state.get_mut(PAGES) {
+        pages.retain(|page| {
+            let gone = whole.is_module(&text(page, "module"));
+            if gone {
+                let follows = page["follows"].as_str().map(str::to_owned);
+                before.insert(screen(page), follows);
+            }
+            !gone
+        });
+        for page in pages {
+            let mut follows = page["follows"].as_str().map(str::to_owned);
+            for _ in 0..=before.len() {
+                follows = match follows {
+                    Some(key) if before.contains_key(&key) => before[&key].clone(),
+                    Some(key) if whole.has(&key) => None,
+                    other => other,
+                };
+            }
+            page["follows"] = follows.into();
+        }
+    }
+    if let Some(layouts) = state.get_mut(LAYOUTS) {
+        layouts.retain(|layout| !whole.has(&text(layout, "screen")));
+    }
+}
+
+/// Takes out of some settings what goes away with a module, an object or a table:
+/// its forms, its pages, its widgets, and these wherever they were placed.
+pub fn take_away(state: &mut SettingsState, whole: &Whole) {
+    if let Some(forms) = state.get_mut(crate::FORMS) {
+        forms.retain(|form| {
+            !form["module"]
+                .as_str()
+                .is_some_and(|key| whole.is_module(key))
+        });
+    }
+    take_pages(state, whole);
+    let mut gone = BTreeSet::new();
+    if let Some(widgets) = state.get_mut(WIDGETS) {
+        widgets.retain(|widget| {
+            let mut names = ["object", "component"].into_iter();
+            let leaves = names.any(|name| widget[name].as_str().is_some_and(|n| whole.has(n)));
+            if leaves {
+                gone.extend(widget["key"].as_str().map(str::to_owned));
+            }
+            !leaves
+        });
+    }
+    let stays = |item: &Item| match item {
+        Item::Widget(placed) => {
+            let from = placed.from.as_deref();
+            !gone.contains(&placed.widget) && !from.is_some_and(|from| whole.has(from))
+        }
+        Item::Supplied { key, .. } => {
+            let table = key.strip_prefix(LINKED);
+            !table.is_some_and(|table| whole.has(table))
+        }
+        Item::Section(_) => true,
+    };
+    for layout in state.get_mut(LAYOUTS).into_iter().flatten() {
+        // One that cannot be read is told when the screen opens.
+        let Ok(kept) = Kept::deserialize(&layout["definition"]) else {
+            continue;
+        };
+        let (mut sections, mut removed) = kept.parts();
+        let is_gone = |key: &String| {
+            let table = key.strip_prefix(LINKED);
+            table.is_some_and(|table| whole.has(table))
+        };
+        if layout::retain(&mut sections, &stays) || removed.iter().any(is_gone) {
+            removed.retain(|key| !is_gone(key));
+            layout["definition"] = serde_json::json!(Kept::new(sections, removed));
+        }
+    }
+}
+
+/// Starts the key of the widget that the program supplies for a linked table.
+const LINKED: &str = "linked.";
 
 /// Refuses settings where a page lacks its module, or one that this module needs.
 pub fn check(settings: &SettingsState) -> Result<()> {

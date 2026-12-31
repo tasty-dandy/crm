@@ -241,8 +241,31 @@ export function PasswordInput({ label, help, error, value, onChange, ...rest }: 
 interface SelectProps extends Omit<LabeledProps, "children"> {
   value: string;
   onChange: (value: string) => void;
-  options: { value: string; label: string }[];
+  /** Those with the same `group`, one after the other, are under its name. */
+  options: SelectOption[];
   disabled?: boolean;
+}
+
+interface SelectOption {
+  value: string;
+  label: string;
+  group?: string;
+}
+
+const toOption = ({ value, label }: SelectOption) => (
+  <option key={value} value={value}>
+    {label}
+  </option>
+);
+
+function grouped(options: SelectOption[]) {
+  const groups: { group: string | undefined; options: SelectOption[] }[] = [];
+  for (const option of options) {
+    const last = groups.at(-1);
+    if (last && last.group === option.group) last.options.push(option);
+    else groups.push({ group: option.group, options: [option] });
+  }
+  return groups;
 }
 
 export function Select({ value, onChange, options, disabled, ...labeled }: SelectProps) {
@@ -255,11 +278,15 @@ export function Select({ value, onChange, options, disabled, ...labeled }: Selec
           value={value}
           onChange={(event) => onChange(event.target.value)}
         >
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
+          {grouped(options).map(({ group, options: those }) =>
+            group ? (
+              <optgroup key={group} label={group}>
+                {those.map(toOption)}
+              </optgroup>
+            ) : (
+              those.map(toOption)
+            ),
+          )}
         </select>
       )}
     </Labeled>

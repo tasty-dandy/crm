@@ -76,11 +76,12 @@ async fn add(
     modules::check_exists(&mut tx, &module).await?;
     let input = ObjectUpdate { labels, plurals };
     let input = input.validated(&mut tx).await?;
-    let others = own::find_all(&mut tx).await?;
-    check_key(&module, &key, &others)?;
+    let others = own::find_every(&mut tx).await?;
+    let present = own::find_all(&mut tx).await?;
+    check_key(&module, &key, &others, &present)?;
     // A table linked to another object may have the name that its own would.
     let table = own::name_of_table(&module, &key);
-    let linked = linked::find_all(&mut tx).await?;
+    let linked = linked::find_every(&mut tx).await?;
     if linked.iter().any(|one| one.table() == table) {
         return Err(Error::conflict(Reason::ObjectKeyReserved { key }).on("key"));
     }
@@ -136,7 +137,7 @@ async fn update(
     Ok(Json(object))
 }
 
-fn check_key(module: &str, key: &str, others: &[Object]) -> Result<()> {
+fn check_key(module: &str, key: &str, others: &[Object], present: &[Object]) -> Result<()> {
     let mut others = others.iter().filter(|object| object.module == module);
     let refused = if key.is_empty() {
         Error::invalid(Common::Required)
@@ -145,8 +146,11 @@ fn check_key(module: &str, key: &str, others: &[Object]) -> Result<()> {
     } else if !is_key(key) || !key.starts_with(|c: char| c.is_ascii_lowercase()) {
         Error::invalid(Reason::KeyFormat)
     } else if let Some(other) = others.find(|object| object.key == key) {
-        let (key, name) = (key.to_owned(), other.labels.clone());
-        Error::conflict(Reason::ObjectKeyTaken { key, name })
+        Error::conflict(Reason::ObjectKeyTaken {
+            key: key.to_owned(),
+            name: other.labels.clone(),
+            archived: !present.iter().any(|one| one.id == other.id),
+        })
     } else if own::is_reserved(key) {
         let key = key.to_owned();
         Error::conflict(Reason::ObjectKeyReserved { key })

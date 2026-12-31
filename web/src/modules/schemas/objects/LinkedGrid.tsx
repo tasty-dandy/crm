@@ -34,6 +34,7 @@ import { useModuleLock } from "./ModuleGrid.tsx";
 import { keyOf, namesToSend } from "./naming.ts";
 import { neededBy } from "./needs.ts";
 import { newModulePath, pathTo, pathToModule } from "./place.ts";
+import { RemoveButton } from "./Removal.tsx";
 import { type Arrival, useObject } from "./scope.ts";
 import { AddFieldButton, archivedGroup, linksGroup } from "./TableGrid.tsx";
 
@@ -141,6 +142,18 @@ export function LinkedGrid({
               </>
             )}
             <AddFieldButton table={table} />
+            {!lock && (
+              <RemoveButton
+                what={{
+                  kind: "table",
+                  module: module.key,
+                  object: linked.object,
+                  key: linked.key,
+                }}
+                name={named(linked.labels)}
+                to={pathTo(scope.main.object)}
+              />
+            )}
           </>
         }
       />

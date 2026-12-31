@@ -18,9 +18,12 @@ use crate::{Reason, WIDGET, check, layout, objects, pages, reach};
 const COLUMNS: &str = "id, key, labels, component, object, definition,
      md5(concat_ws(' ', labels, component, object, definition)) AS version";
 
+/// Not those of what is archived, nor those with one of its forms.
+const SHOWN: &str = "NOT schemas.is_archived(object) AND NOT schemas.is_archived(component)";
+
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Widget>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM widgets.widgets ORDER BY id"
+        "SELECT {COLUMNS} FROM widgets.widgets WHERE {SHOWN} ORDER BY id"
     )))
     .fetch_all(tx.conn())
     .await?)
@@ -32,7 +35,7 @@ pub async fn by_key(tx: &mut TenantTx, keys: &[String]) -> Result<HashMap<String
         return Ok(HashMap::new());
     }
     let widgets: Vec<Widget> = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM widgets.widgets WHERE key = ANY ($1)"
+        "SELECT {COLUMNS} FROM widgets.widgets WHERE key = ANY ($1) AND {SHOWN}"
     )))
     .bind(keys)
     .fetch_all(tx.conn())
@@ -43,7 +46,7 @@ pub async fn by_key(tx: &mut TenantTx, keys: &[String]) -> Result<HashMap<String
 
 pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Widget> {
     sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM widgets.widgets WHERE id = $1"
+        "SELECT {COLUMNS} FROM widgets.widgets WHERE id = $1 AND {SHOWN}"
     )))
     .bind(id)
     .fetch_optional(tx.conn())
@@ -139,10 +142,7 @@ pub async fn create(
         if !crm_schemas::is_key(key) {
             return Err(Error::invalid(Reason::ElementKeyFormat).on("key"));
         }
-        if by_key(tx, std::slice::from_ref(key))
-            .await?
-            .contains_key(key)
-        {
+        if is_taken(tx, key).await? {
             let key = key.clone();
             return Err(Error::conflict(Reason::WidgetKeyTaken { key }).on("key"));
         }
@@ -165,6 +165,39 @@ pub async fn create(
     Ok(saved)
 }
 
+/// One that is archived keeps its key.
+async fn is_taken(tx: &mut TenantTx, key: &str) -> Result<bool> {
+    let query = "SELECT EXISTS (SELECT FROM widgets.widgets WHERE key = $1)";
+    Ok(sqlx::query_scalar(query)
+        .bind(key)
+        .fetch_one(tx.conn())
+        .await?)
+}
+
+/// Those that cannot be used as they are.
+pub async fn unsound(tx: &mut TenantTx, components: &[Component]) -> Result<Vec<Usage>> {
+    let mut unsound = Vec::new();
+    for widget in all(tx).await? {
+        let input = WidgetInput {
+            key: None,
+            labels: widget.labels.clone(),
+            component: widget.component,
+            object: widget.object,
+            definition: widget.definition.0,
+        };
+        match checked(tx, components, input).await {
+            Ok(_) => {}
+            Err(Error::Database(error)) => return Err(Error::Database(error)),
+            Err(_) => unsound.push(Usage {
+                object: WIDGET,
+                id: widget.id,
+                labels: widget.labels,
+            }),
+        }
+    }
+    Ok(unsound)
+}
+
 /// With a screen that is being saved, which is checked afterwards.
 pub async fn save_with(
     tx: &mut TenantTx,
@@ -174,8 +207,8 @@ pub async fn save_with(
     match change {
         WidgetChange::New { mut widget } => {
             if let Some(key) = &widget.key {
-                let taken = by_key(tx, std::slice::from_ref(key)).await?;
-                widget.key = widget.key.filter(|_| taken.is_empty());
+                let taken = is_taken(tx, key).await?;
+                widget.key = widget.key.filter(|_| !taken);
             }
             create(tx, components, widget).await
         }

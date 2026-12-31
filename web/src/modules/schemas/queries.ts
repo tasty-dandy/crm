@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useSyncExternalStore } from "react";
 import { useTenant } from "../../core/tenant.ts";
 import type { LinkedTable } from "../../api/types/LinkedTable.ts";
+import type { ModuleArchive } from "../../api/types/ModuleArchive.ts";
 import type { Norm } from "../../api/types/Norm.ts";
 import type { OwnObject } from "../../api/types/OwnObject.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
@@ -94,6 +95,16 @@ export function useOwnModules() {
   return useQuery({
     queryKey: [tenant.id, "schemas", "modules"],
     queryFn: () => api<OwnModule[]>("GET", "/schemas/modules"),
+  });
+}
+
+/** What is archived, of its modules: only for those who may change the fields. */
+export function useArchives() {
+  const { tenant, api, can } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "archives"],
+    queryFn: () => api<ModuleArchive[]>("GET", "/schemas/archives"),
+    enabled: can("schemas.write"),
   });
 }
 

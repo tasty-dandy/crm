@@ -1,9 +1,11 @@
+import type { Labels } from "../../api/types/Labels.ts";
+import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import forms from "./forms.ts";
-import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import { capital, enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Der Server antwortet nicht. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
@@ -56,6 +58,21 @@ const patternProblems: Record<PatternProblem, string> = {
 };
 
 const day = (date: string) => (date === "today" ? "heute" : `dem ${calendarDate(date)}`);
+
+/** What leads from a module to another one. */
+function thing(use: ModuleUse): string {
+  if ("field" in use) return `das Feld „${named(use.field)}“`;
+  if ("table" in use) return `die Tabelle „${named(use.table)}“`;
+  if ("page" in use) return `die Seite „${named(use.page)}“`;
+  if ("guard" in use) return `den Guard „${named(use.guard)}“`;
+  if ("screen" in use) return `den Bildschirm „${named(use.screen)}“`;
+  return `das Widget „${named(use.widget)}“`;
+}
+
+const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
+
+/** Without a name, that of the program. */
+const owner = (by: Labels | null) => (by ? `das Modul „${named(by)}“` : "das Basismodul");
 
 export const reasons: ReasonTexts = {
   required: "Bitte ausfüllen.",
@@ -243,8 +260,10 @@ export const reasons: ReasonTexts = {
   too_many_levels: ({ max }) => `Die Hierarchie hat höchstens ${max} Ebenen.`,
   last_value: "Mindestens ein Wert muss bleiben.",
 
-  module_key_taken: ({ key, name }) =>
-    `Der Schlüssel „${key}“ gehört bereits zum Modul „${named(name)}“. Ändern Sie den englischen Namen.`,
+  module_key_taken: ({ key, name, archived }) =>
+    archived
+      ? "Ein archiviertes Modul hat bereits diesen Schlüssel. Stellen Sie es wieder her, oder wählen Sie einen anderen englischen Namen."
+      : `Der Schlüssel „${key}“ gehört bereits zum Modul „${named(name)}“. Ändern Sie den englischen Namen.`,
   module_key_reserved: ({ key }) =>
     `Der Schlüssel „${key}“ ist dem CRM vorbehalten. Ändern Sie den englischen Namen.`,
   module_exists: ({ name }) => `Ein Modul heißt bereits „${name}“: Wählen Sie einen anderen Namen.`,
@@ -260,22 +279,25 @@ export const reasons: ReasonTexts = {
     const through = enumeration(between);
     return `„${from}“ benötigt bereits „${to}“, über ${through}. Zwei Module können sich nicht gegenseitig benötigen.`;
   },
-  module_in_use: ({ by, uses }) => {
-    const things = enumeration(
-      uses.map((use) =>
-        "field" in use
-          ? `das Feld „${named(use.field)}“`
-          : "table" in use
-            ? `die Tabelle „${named(use.table)}“`
-            : "page" in use
-              ? `die Seite „${named(use.page)}“`
-              : `das Widget „${named(use.widget)}“`,
-      ),
-    );
-    return `„${named(by)}“ verwendet dieses Modul noch: ${things}. Entfernen Sie das zuerst.`;
+  module_in_use: ({ by, uses }) =>
+    `„${named(by)}“ verwendet dieses Modul noch: ${things(uses)}. Entfernen Sie das zuerst.`,
+  module_archived: "Dieses Modul ist archiviert: Stellen Sie es zuerst wieder her.",
+  module_needed: ({ by, archived, uses }) => {
+    if (archived) {
+      return `Das ebenfalls archivierte Modul „${named(by)}“ benötigt dieses. Löschen Sie es zuerst endgültig.`;
+    }
+    return uses.length > 0
+      ? `Das Modul „${named(by)}“ benötigt dieses für ${things(uses)}. Löschen Sie zuerst „${named(by)}“, oder entfernen Sie das und nehmen Sie dann bei „Benötigt“ das Häkchen dieses Moduls weg.`
+      : `Das Modul „${named(by)}“ benötigt dieses. Löschen Sie zuerst „${named(by)}“, oder nehmen Sie bei „Benötigt“ das Häkchen dieses Moduls weg.`;
   },
-  object_key_taken: ({ key, name }) =>
-    `Der Schlüssel „${key}“ gehört bereits zum Objekt „${named(name)}“. Ändern Sie den englischen Namen.`,
+  guard_needed: ({ guard, by, used }) =>
+    `Der Guard „${named(guard)}“ würde auch gelöscht, aber ${owner(by)} verwendet ihn für ${thing(used)}. Entfernen Sie ihn zuerst dort.`,
+  object_needed: ({ by, used }) =>
+    `${capital(owner(by))} verwendet es noch für ${thing(used)}. Entfernen Sie das zuerst.`,
+  object_key_taken: ({ key, name, archived }) =>
+    archived
+      ? "Ein archiviertes Objekt hat bereits diesen Schlüssel. Stellen Sie es wieder her, oder wählen Sie einen anderen englischen Namen."
+      : `Der Schlüssel „${key}“ gehört bereits zum Objekt „${named(name)}“. Ändern Sie den englischen Namen.`,
   object_key_reserved: ({ key }) =>
     `Der Schlüssel „${key}“ ist dem CRM vorbehalten. Ändern Sie den englischen Namen.`,
   object_exists: ({ name }) => `Ein Objekt heißt bereits „${name}“: Wählen Sie einen anderen Namen.`,

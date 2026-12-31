@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
 use crate::{
     Table, WRITE, layouts, linked_routes, links, lists, modules, norms, own, own_routes,
-    reference_routes, store,
+    reference_routes, store, wholes_routes,
 };
 
 pub type Tables = Extension<&'static [Table]>;
@@ -30,6 +30,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .nest("/modules", modules::routes())
         .merge(own_routes::routes())
         .merge(linked_routes::routes())
+        .merge(wholes_routes::routes())
         .merge(links::routes())
         .merge(reference_routes::routes())
         .nest("/layouts", layouts::routes())

@@ -218,7 +218,7 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `POST /api/environments/batch/close` | Finir : `name` devient le nom de la nouvelle version. `number` est `null` si rien n'a changé |
 | `POST /api/environments/version` | Dans une copie : prendre la dernière version, faite dans une autre. La suite se lit dans `update` de `GET /api/environments` |
 | `GET /api/environments/{id}/update` | En production : ce que la version de cette copie y changerait. `used` : le réglage disparaît, mais des fiches l'ont |
-| `POST /api/environments/{id}/update` | La mettre en production : `version`, le numéro qui a été montré, et `choices`, `keep` ou `erase` pour chaque réglage utilisé. La suite se lit dans `update` de `GET /api/environments` |
+| `POST /api/environments/{id}/update` | La mettre en production : `version`, le numéro qui a été montré, et `choices`, `keep` ou `erase` pour chaque réglage utilisé (pour un module, un objet ou une table : archiver ou supprimer pour de bon, et la réponse est obligatoire). La suite se lit dans `update` de `GET /api/environments` |
 | `GET /api/environments/backups` | En production : les 5 dernières sauvegardes, avec la version ou le retour qui les a suivies |
 | `GET /api/environments/backups/{id}` | Ce que ferait un retour à cette sauvegarde. `lost` : combien de fiches ont changé depuis, par type |
 | `POST /api/environments/backups/{id}` | Y revenir. La suite se lit dans `update` de `GET /api/environments` |
@@ -601,9 +601,20 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 | `GET …/{id}/history` | Son historique |
 | `GET /api/schemas/linked_tables` | Les tables liées de l'entreprise, avec leur nom complet (`table`) |
 | `POST /api/schemas/modules/{module}/linked_tables` | En créer une : `{ "object": "accounts", "key": "contracts", "labels": { "fr": "Contrats" } }`. `PUT …/{objet}/{clé}` la renomme |
+| `DELETE /api/schemas/modules/{module}`, `…/objects/{objet}`, `…/linked_tables/{objet}/{clé}` | Retirer un module, un objet ou une table liée, dans un lot. `GET …/removal` dit d'abord ce qui part avec. Sur un archivé : le supprimer pour de bon |
+| `GET /api/schemas/archives` | Ce qui est archivé : quand, par qui, et combien de fiches étaient gardées ce jour-là |
+| `POST …/restore` (mêmes adresses) | Le rétablir, avec les modules archivés dont il a besoin. `GET …/restoration` dit ce qui revient |
 | `GET` et `POST /api/linked/{table}/{fiche}` | Ses lignes dans une fiche, aussi à une date passée (`?at=`), et en ajouter une : `{ "extended": { "number": "C-1" } }` |
 | `PUT` et `DELETE /api/linked/{table}/{fiche}/{id}` | Changer ou retirer une ligne |
 | `GET /api/schemas/links/{objet}?search=` | Les fiches à choisir pour un lien : 10 au plus, non archivées. `?ids=a,b` donne le nom de fiches déjà choisies, archivées comprises |
+
+**Retirer et rétablir**
+
+- **Ce qui part avec** : ses objets, ses tables liées, ses listes, guards, presets, widgets, formes, pages et données de référence, et les droits des rôles. L'écran le dit avant. Le module de base ne se supprime pas.
+- **Refusé** si un autre module en a besoin (`module_needed`), si un lien y mène (`object_needed`) ou si l'un de ses guards sert ailleurs (`guard_needed`) : l'erreur nomme qui.
+- **Mis en production** : s'il y a des fiches ou des lignes, il faut choisir entre archiver et supprimer pour de bon. Sinon, rien n'est demandé.
+- **Archivé** : ses réglages et ses tables restent, avec une marque (`archived_at`) sur le module, l'objet ou la table. `schemas.is_archived(nom)` dit si un nom en dépend : tout ce qui propose des réglages l'écarte. Sa clé reste prise, et l'historique reste lisible.
+- **Rétabli** : la marque disparaît, les fiches et les droits des rôles reviennent tels quels. Ses widgets placés sur les écrans d'autres modules sont à replacer.
 
 Dans le code :
 
@@ -636,6 +647,7 @@ Règles à respecter :
 - **Widgets** : rien à faire pour que les fiches et les relations d'un module y soient proposées : tout vient des types d'objets et de `relations()`. `screens()` déclare un écran que l'entreprise range, `supplied()` un widget que le module fournit, avec le droit nécessaire. Une erreur empêche le CRM de démarrer.
 - **Un composant de plus** : l'ajouter à la liste donnée à `Widgets` (`STANDARD` dans `component.rs`), et son dessin dans `web/src/modules/widgets/components.tsx`. Ni les widgets, ni les rangements ne changent.
 - **Réglages qui en utilisent d'autres** : `uses()` les donne. Avant de supprimer un réglage, appeler `uses::check_none` ; avant d'en enregistrer un qui dépend d'un autre, `uses::lock`.
+- **Ce qui disparaît avec un module, un objet ou une table** : un module qui garde des réglages sur des objets les retire dans `take_away()`, dit dans `unsound()` ceux qui ne tiennent plus, et écarte partout ceux qui sont archivés (`schemas.is_archived`). `former_objects()` donne à l'historique les objets disparus.
 - **Suivi** : chaque table a une colonne `id` et appelle `kernel.track_table`, qui crée sa table d'historique, puis `kernel.guard_settings` pour des réglages ou `kernel.guard_records` pour des fiches. Une table qui dit seulement comment montrer quelque chose, sans que le travail en dépende, n'a pas de verrou : le module la donne dans `unlocked()`. Sinon, aucune base d'entreprise ne s'ouvre. Les sous-tables des propriétés appellent seulement `kernel.add_inner` : ce qui y change est écrit dans l'historique de la fiche, avec elle.
 - **Droits** : les déclarer dans `permissions()`, sous la forme `<module>.<action>`. Chaque transaction demande le sien : `db.begin(&ctx, DROIT)`.
 - **Personnes** : pour désigner un membre, clé étrangère vers `kernel.members (user_id)`.

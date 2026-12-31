@@ -68,11 +68,15 @@ pub fn upgrade(state: &mut SettingsState) {
     }
 }
 
+/// Not those of what is archived.
 async fn presets(tx: &mut TenantTx) -> Result<Vec<Preset>> {
+    let hidden = crm_schemas::hidden_tables(tx).await?;
     let presets = sqlx::query_as(
         "SELECT id, target, labels, fields, extended FROM presets.presets ORDER BY id",
     );
-    Ok(presets.fetch_all(tx.conn()).await?)
+    let mut presets: Vec<Preset> = presets.fetch_all(tx.conn()).await?;
+    presets.retain(|preset| !hidden.contains(&preset.target));
+    Ok(presets)
 }
 
 /// With the profiles that have them.
@@ -454,7 +458,10 @@ pub async fn give(tx: &mut TenantTx, profile: Uuid, given: &[GivenPreset]) -> Re
     .await?
     .into_iter()
     .collect();
-    let gone = current.keys().filter(|id| !wanted.contains_key(id));
+    // Those of what is archived are not shown: they stay as they are.
+    let gone = current
+        .keys()
+        .filter(|id| !wanted.contains_key(id) && targets.contains_key(id));
     let gone: Vec<Uuid> = gone.copied().collect();
     let changed = wanted.iter().filter(|(id, d)| current.get(id) != Some(d));
     let mut changed: Vec<(Uuid, bool)> = changed.map(|(id, d)| (*id, *d)).collect();

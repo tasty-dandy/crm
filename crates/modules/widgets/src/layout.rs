@@ -147,6 +147,55 @@ fn supplied_in(sections: &[Section]) -> Vec<&str> {
     placed
 }
 
+/// Keeps what is told to, at any depth. Says whether something went.
+pub fn retain(sections: &mut [Section], stays: &impl Fn(&Item) -> bool) -> bool {
+    let mut changed = false;
+    for section in sections {
+        let count = section.content.len();
+        section.content.retain(stays);
+        changed |= section.content.len() < count;
+        for item in &mut section.content {
+            if let Item::Section(inner) = item {
+                changed |= retain(std::slice::from_mut(inner), stays);
+            }
+        }
+        for tab in &mut section.tabs {
+            changed |= retain(&mut tab.sections, stays);
+        }
+    }
+    changed
+}
+
+/// The screens that cannot be saved again as they are.
+pub async fn unsound(tx: &mut TenantTx, components: &[Component]) -> Result<Vec<Usage>> {
+    let screens = tx.screens().await?;
+    let mut unsound = Vec::new();
+    for saved in all(tx).await? {
+        // Of what is archived: nobody sees it.
+        let Ok(screen) = screen(&screens, &saved.screen) else {
+            continue;
+        };
+        let Some(mut sections) = saved.sections() else {
+            continue;
+        };
+        let checked = check_sections(tx, components, screen, &mut sections).await;
+        let guarded = match (&checked, screen.screen.object) {
+            (Ok(()), Some(object)) => crm_guards::check_all(tx, object, &guards(&sections)).await,
+            _ => checked,
+        };
+        match guarded {
+            Ok(()) => {}
+            Err(Error::Database(error)) => return Err(Error::Database(error)),
+            Err(_) => unsound.push(Usage {
+                object: SCREEN_LAYOUT,
+                id: saved.id,
+                labels: screen.screen.names.into(),
+            }),
+        }
+    }
+    Ok(unsound)
+}
+
 /// All the widgets placed there.
 pub fn placed(sections: &[Section]) -> Vec<&Placed> {
     let mut placed = Vec::new();

@@ -11,9 +11,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use crm_kernel::culture::{self, Labels, Language};
 use crm_kernel::events::{Column, Part};
 use crm_kernel::structure::{PartLook, PartTable};
-use crm_kernel::{
-    CopiedTable, Held, Mask, OWN_PREFIX, OwnPart, Removal, Result, SettingsState, TenantTx, quoted,
-};
+use crm_kernel::{CopiedTable, Mask, OWN_PREFIX, OwnPart, Result, SettingsState, TenantTx, quoted};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -191,8 +189,19 @@ struct Known {
 /// Those told so far: see that of the objects.
 static TOLD: LazyLock<Mutex<HashMap<Known, &'static OwnTable>>> = LazyLock::new(Mutex::default);
 
-/// Those of the tenant, the oldest first.
+/// Those of the tenant, the oldest first. As for the objects, not what is
+/// archived.
 pub async fn find_all(tx: &mut TenantTx) -> Result<Vec<Linked>> {
+    let all = sqlx::query_as(
+        "SELECT * FROM schemas.linked_tables
+         WHERE archived_at IS NULL AND NOT schemas.is_archived('m_' || module || '.')
+             AND NOT schemas.is_archived(object) ORDER BY id",
+    );
+    Ok(all.fetch_all(tx.conn()).await?)
+}
+
+/// The same with what is archived.
+pub async fn find_every(tx: &mut TenantTx) -> Result<Vec<Linked>> {
     let all = sqlx::query_as("SELECT * FROM schemas.linked_tables ORDER BY id");
     Ok(all.fetch_all(tx.conn()).await?)
 }
@@ -294,25 +303,6 @@ SELECT kernel.allow_inner({0});",
             quoted(table)
         ),
     ]
-}
-
-/// Those that go away while records may have rows there. With its object, the
-/// records say it all.
-pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
-    let objects = |settings: &SettingsState| -> Vec<String> {
-        let rows = settings.get(own::OBJECTS).into_iter().flatten();
-        let objects = rows.filter_map(|row| own::Object::deserialize(row).ok());
-        objects.filter_map(|object| object.table()).collect()
-    };
-    let (old, new) = (objects(before), objects(after));
-    let gone = missing(before, after).into_iter();
-    gone.filter(|(_, one)| !old.contains(&one.object) || new.contains(&one.object))
-        .filter_map(|(row, one)| {
-            let table = one.table()?;
-            let removal = Removal::new(row, Held::Part)?;
-            Some(removal.used(format!("SELECT count(DISTINCT {OWNER}) FROM {table}")))
-        })
-        .collect()
 }
 
 /// The rows of the records that a copy has. Nothing that was typed by hand: it

@@ -35,6 +35,8 @@ import { objectsOf } from "./model.ts";
 import { keyOf, namesToSend } from "./naming.ts";
 import { neededBy, wayBetween } from "./needs.ts";
 import { pathTo, pathToModule } from "./place.ts";
+import { RemoveButton } from "./Removal.tsx";
+import { SeeArchived } from "./SeeArchived.tsx";
 import type { Arrival } from "./scope.ts";
 import { type Use, usesOf } from "./uses.ts";
 
@@ -51,7 +53,10 @@ interface Props {
 }
 
 /** Why modules cannot be changed here, if they cannot, and what to do about it. */
-export function useModuleLock(elsewhere = t.modules.elsewhere): { why: ReactNode; action: ReactNode } | null {
+export function useModuleLock(
+  elsewhere = t.modules.elsewhere,
+  notOpen = t.modules.notOpen,
+): { why: ReactNode; action: ReactNode } | null {
   const { tenant, production, can } = useTenant();
   if (!can("schemas.create_modules")) {
     return {
@@ -67,7 +72,7 @@ export function useModuleLock(elsewhere = t.modules.elsewhere): { why: ReactNode
     // Only administrators have this page.
     return { why: elsewhere, action: tenant.is_admin && <EnvironmentsButton /> };
   }
-  return tenant.settings_locked ? { why: t.modules.notOpen, action: <OpenBatch /> } : null;
+  return tenant.settings_locked ? { why: notOpen, action: <OpenBatch /> } : null;
 }
 
 function OpenBatch() {
@@ -331,6 +336,11 @@ export function ModuleGrid({
               <Button type="submit" primary busy={save.isPending}>
                 {t.common.save}
               </Button>
+              <RemoveButton
+                what={{ kind: "module", module: module.key, object: null, key: module.key }}
+                name={named(module.labels)}
+                to="objets"
+              />
             </>
           )
         }
@@ -406,6 +416,9 @@ export function NewModuleGrid({ structure, modules }: Props) {
             ) : (
               <>
                 <OtherError error={add.error} properties={properties} />
+                {asked === key && (
+                  <SeeArchived error={add.error} what={{ kind: "module", module: key, key }} />
+                )}
                 <Button type="submit" primary busy={add.isPending}>
                   {t.modules.create}
                 </Button>

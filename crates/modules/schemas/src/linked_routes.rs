@@ -117,7 +117,7 @@ async fn add(
     let object = object(&mut tx, tables, &module, &input.object).await?;
     let record = record(&mut tx, object).await?;
     check_key(&record, &input.key)?;
-    let others = linked::find_all(&mut tx).await?;
+    let others = linked::find_every(&mut tx).await?;
     check_name(&mut tx, &record, &labels, None).await?;
     let one = Linked {
         id: Uuid::now_v7(),
@@ -126,7 +126,7 @@ async fn add(
         key: input.key,
         labels,
     };
-    let own = own::find_all(&mut tx).await?;
+    let own = own::find_every(&mut tx).await?;
     let table = one.table().filter(|table| {
         let own = own.iter().filter_map(|object| object.table());
         let others = others.iter().filter_map(Linked::table);

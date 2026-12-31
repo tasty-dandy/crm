@@ -1,10 +1,12 @@
 /** Every reason the server has to refuse something. */
+import type { Labels } from "../../api/types/Labels.ts";
+import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import forms from "./forms.ts";
-import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import { capital, enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.",
@@ -58,6 +60,21 @@ const patternProblems: Record<PatternProblem, string> = {
 };
 
 const day = (date: string) => (date === "today" ? "aujourd'hui" : `le ${calendarDate(date)}`);
+
+/** What leads from a module to another one. */
+function thing(use: ModuleUse): string {
+  if ("field" in use) return `le champ « ${named(use.field)} »`;
+  if ("table" in use) return `la table « ${named(use.table)} »`;
+  if ("page" in use) return `la page « ${named(use.page)} »`;
+  if ("guard" in use) return `le guard « ${named(use.guard)} »`;
+  if ("screen" in use) return `l'écran « ${named(use.screen)} »`;
+  return `le widget « ${named(use.widget)} »`;
+}
+
+const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
+
+/** Without a name, that of the program. */
+const owner = (by: Labels | null) => (by ? `le module « ${named(by)} »` : "le module de base");
 
 export const reasons: ReasonTexts = {
   required: "À remplir.",
@@ -245,8 +262,10 @@ export const reasons: ReasonTexts = {
   too_many_levels: ({ max }) => `La hiérarchie a ${max} niveaux au plus.`,
   last_value: "Il faut garder au moins une valeur.",
 
-  module_key_taken: ({ key, name }) =>
-    `La clé « ${key} » est déjà celle du module « ${named(name)} ». Changez le nom en anglais.`,
+  module_key_taken: ({ key, name, archived }) =>
+    archived
+      ? "Un module archivé a déjà cette clé. Rétablissez-le, ou choisissez un autre nom anglais."
+      : `La clé « ${key} » est déjà celle du module « ${named(name)} ». Changez le nom en anglais.`,
   module_key_reserved: ({ key }) =>
     `La clé « ${key} » est réservée au CRM. Changez le nom en anglais.`,
   module_exists: ({ name }) => `Un module s'appelle déjà « ${name} » : choisissez un autre nom.`,
@@ -262,22 +281,25 @@ export const reasons: ReasonTexts = {
     const through = enumeration(between);
     return `« ${from} » a déjà besoin de « ${to} », à travers ${through}. Deux modules ne peuvent pas avoir besoin l'un de l'autre.`;
   },
-  module_in_use: ({ by, uses }) => {
-    const things = enumeration(
-      uses.map((use) =>
-        "field" in use
-          ? `le champ « ${named(use.field)} »`
-          : "table" in use
-            ? `la table « ${named(use.table)} »`
-            : "page" in use
-              ? `la page « ${named(use.page)} »`
-              : `le widget « ${named(use.widget)} »`,
-      ),
-    );
-    return `« ${named(by)} » utilise encore ce module : ${things}. Retirez-les d'abord.`;
+  module_in_use: ({ by, uses }) =>
+    `« ${named(by)} » utilise encore ce module : ${things(uses)}. Retirez-les d'abord.`,
+  module_archived: "Ce module est archivé : rétablissez-le d'abord.",
+  module_needed: ({ by, archived, uses }) => {
+    if (archived) {
+      return `Le module « ${named(by)} », lui-même archivé, a besoin de celui-ci. Supprimez-le d'abord pour de bon.`;
+    }
+    return uses.length > 0
+      ? `Le module « ${named(by)} » a besoin de celui-ci : ${things(uses)}. Supprimez d'abord « ${named(by)} », ou retirez cela, puis décochez ce module dans « A besoin de ».`
+      : `Le module « ${named(by)} » a besoin de celui-ci. Supprimez d'abord « ${named(by)} », ou décochez ce module dans « A besoin de ».`;
   },
-  object_key_taken: ({ key, name }) =>
-    `La clé « ${key} » est déjà celle de l'objet « ${named(name)} ». Changez le nom en anglais.`,
+  guard_needed: ({ guard, by, used }) =>
+    `Le guard « ${named(guard)} » partirait aussi, mais ${owner(by)} l'utilise : ${thing(used)}. Retirez-le d'abord de là.`,
+  object_needed: ({ by, used }) =>
+    `${capital(owner(by))} l'utilise encore : ${thing(used)}. Retirez d'abord ce lien.`,
+  object_key_taken: ({ key, name, archived }) =>
+    archived
+      ? "Un objet archivé a déjà cette clé. Rétablissez-le, ou choisissez un autre nom anglais."
+      : `La clé « ${key} » est déjà celle de l'objet « ${named(name)} ». Changez le nom en anglais.`,
   object_key_reserved: ({ key }) =>
     `La clé « ${key} » est réservée au CRM. Changez le nom en anglais.`,
   object_exists: ({ name }) => `Un objet s'appelle déjà « ${name} » : choisissez un autre nom.`,

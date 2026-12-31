@@ -10,6 +10,7 @@ import type { UsedSetting } from "../api/types/UsedSetting.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { textOf } from "../i18n/messages.ts";
+import { heldText } from "../modules/schemas/held.ts";
 import {
   BackLink,
   Button,
@@ -108,10 +109,15 @@ function Update({ copy }: { copy: Environment }) {
             <h2>{texts.whatChanges}</h2>
             <SettingChanges
               changes={changes}
-              below={({ used, several }) => (
+              below={({ used, several, back }) => (
                 <>
                   {several !== null && (
                     <p className="error">{textOf({ reason: "several_values", count: several })}</p>
+                  )}
+                  {back.length > 0 && (
+                    <p className="banner info">
+                      <span>{t.removal.comesBack(heldText(back))}</span>
+                    </p>
                   )}
                   {used && (
                     <Choice
@@ -167,12 +173,17 @@ function Update({ copy }: { copy: Environment }) {
   );
 }
 
-/** Nothing is erased unless someone asks for it. */
-const choiceOf = ({ id, can_keep }: UsedSetting, chosen: Record<string, SettingChoice>) =>
-  chosen[id] ?? (can_keep ? "keep" : null);
+/**
+ * Nothing is erased unless someone asks for it. What becomes of the records of a whole table is
+ * always answered by someone.
+ */
+const choiceOf = (
+  { id, held, can_keep }: UsedSetting,
+  chosen: Record<string, SettingChoice>,
+) => chosen[id] ?? (can_keep && held !== "records" ? "keep" : null);
 
 function Choice({
-  used: { count, held, can_keep },
+  used: { count, held, can_keep, archived, tables },
   value,
   onChange,
 }: {
@@ -181,6 +192,28 @@ function Choice({
   onChange: (choice: SettingChoice) => void;
 }) {
   const texts = t.environments;
+  if (held === "records") {
+    return (
+      <Radios
+        label={t.removal.contains(heldText(tables))}
+        value={value}
+        onChange={onChange}
+        options={[
+          {
+            value: "keep",
+            label: texts.archive,
+            help: can_keep
+              ? t.removal.archiveHelp
+              : archived
+                ? t.removal.alreadyArchived
+                : texts.cannotKeep,
+            disabled: !can_keep,
+          },
+          { value: "erase", label: texts.erase, help: t.removal.eraseHelp },
+        ]}
+      />
+    );
+  }
   const profile = held === "profile";
   return (
     <Radios

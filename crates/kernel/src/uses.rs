@@ -48,6 +48,16 @@ pub async fn of(tx: &mut TenantTx, setting: Setting<'_>) -> Result<Vec<Usage>> {
     Ok(uses)
 }
 
+/// Everything saved that cannot be used as it is, in all the modules.
+pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
+    let settings = tx.settings();
+    let mut unsound = Vec::new();
+    for module in settings.modules() {
+        unsound.extend(module.unsound(tx).await?);
+    }
+    Ok(unsound)
+}
+
 /// To call before deleting a setting: refuses if something relies on it, and
 /// tells what.
 pub async fn check_none(tx: &mut TenantTx, setting: Setting<'_>) -> Result<()> {
