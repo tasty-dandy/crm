@@ -2,7 +2,7 @@
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
-import { named, tableName, titleText } from "../names.ts";
+import { named, tableName, titleText, ownName } from "../names.ts";
 import {
   enumeration,
   type FailureTexts,
@@ -279,6 +279,17 @@ export const reasons: ReasonTexts = {
   object_key_reserved: ({ key }) =>
     `La clé « ${key} » est réservée au CRM. Changez le nom en anglais.`,
   object_exists: ({ name }) => `Un objet s'appelle déjà « ${name} » : choisissez un autre nom.`,
+  unknown_object: "Cet objet n'existe plus.",
+  object_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "Cet objet est celui du module de base : cochez-le dans « A besoin de »."
+      : `Cet objet est celui d'un autre module, de clé « ${module} ».`,
+  table_key_taken: ({ key, name }) =>
+    name
+      ? `La clé « ${key} » est déjà celle de « ${ownName(name)} », dans cet objet. Changez le nom en anglais.`
+      : `La clé « ${key} » est réservée au CRM. Changez le nom en anglais.`,
+  table_exists: ({ name }) => `Une table de cet objet s'appelle déjà « ${name} » : choisissez un autre nom.`,
+  archived_record: "Cette fiche est archivée : restaurez-la pour la changer.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `Le champ « ${named(name)} » utilise une liste du module de base : cochez-le dans « A besoin de ».`

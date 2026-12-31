@@ -43,6 +43,8 @@ export const valueKeyFor = (label: string, taken: string[]) => free(plain(label)
 /** Of an object that the tenant made, on the server: in its events and its permissions. */
 export const ownObjectName = ({ module, key }: { module: string; key: string }) =>
   `m_${module}:${key}`;
+/** The same from the name of its fields in the schemas, or of those of an object of the CRM. */
+export const ownObjectOf = (target: string) => target.replace(".", ":");
 /** The same for its table. */
 export const ownTableName = ({ module, key }: { module: string; key: string }) =>
   `m_${module}.${key}`;

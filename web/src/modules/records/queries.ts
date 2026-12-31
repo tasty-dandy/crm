@@ -71,7 +71,7 @@ export function useHistory(kind: Kind, id: string) {
  * `onSaved` does not wait for that: leaving no longer loses anything.
  */
 export function useRecordChange<Input, Output>(
-  kind: Kind,
+  kind: Pick<Kind, "name">,
   change: (input: Input) => Promise<Output>,
   onDone?: (output: Output) => void,
   onSaved?: () => void,

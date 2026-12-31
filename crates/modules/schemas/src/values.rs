@@ -180,14 +180,14 @@ impl Table {
     }
 }
 
-/// The values of the row `r` of this table, as [`Table::read`] gives them, in
-/// SQL.
-pub(crate) fn current(table: &Table, definition: Option<&Definition>) -> String {
+/// The values of the row of this table with this name, as [`Table::read`] gives
+/// them, in SQL.
+pub(crate) fn current(table: &Table, definition: Option<&Definition>, row: &str) -> String {
     let columns: Vec<String> = named(definition)
         .map(|(field, name)| match Storage::of(field) {
-            Storage::Column => format!("r.\"{name}\" AS \"{}\"", field.key),
+            Storage::Column => format!("{row}.\"{name}\" AS \"{}\"", field.key),
             _ => format!(
-                "{}_inner(r.id) -> '{name}' AS \"{}\"",
+                "{}_inner({row}.id) -> '{name}' AS \"{}\"",
                 table.name, field.key
             ),
         })
@@ -203,14 +203,18 @@ pub(crate) fn current(table: &Table, definition: Option<&Definition>) -> String 
 
 /// The statement that gives many records their name and all their values at
 /// once: those of the rows of `from`, by the columns `id`, `name` and
-/// `extended`. It has `is_new` for those that were just made.
+/// `extended`. It has `is_new` for those that were just made. The rows of a linked table only have values: `from` tells
+/// their record.
 pub(crate) fn write_all(table: &Table, definition: Option<&Definition>, from: &str) -> String {
     let mut inner = Writing::default();
-    let mut columns = vec![
-        "name = d.name".to_owned(),
-        "version = r.version + CASE WHEN d.is_new THEN 0 ELSE 1 END".to_owned(),
-        "updated_at = now()".to_owned(),
-    ];
+    let mut columns = match &table.owner {
+        Some(owner) => vec![format!("{0} = d.{0}", owner.key)],
+        None => vec![
+            "name = d.name".to_owned(),
+            "version = r.version + CASE WHEN d.is_new THEN 0 ELSE 1 END".to_owned(),
+            "updated_at = now()".to_owned(),
+        ],
+    };
     if let Some(definition) = definition {
         let record = Holder::new(table, definition.schema.id);
         for (field, name) in named(Some(definition)) {

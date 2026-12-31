@@ -29,8 +29,9 @@ import { Icon } from "../../../ui/Icon.tsx";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
 import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
-import { useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
+import { useLinkedTables, useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
+import { LinkedGrid, NewLinkedGrid } from "./LinkedGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
 import { ItsObjects, Layout, Side } from "./Layout.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
@@ -193,6 +194,8 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
         return norms.some(({ key }) => key === place.norm);
       case "newNorm":
         return true;
+      case "newTable":
+        return whole!.main.target !== null && can("schemas.create_modules");
       case "references":
       case "reference":
       case "newReference":
@@ -432,6 +435,7 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
     return <NormGrid norm={norms.find(({ key }) => key === place.norm)!} />;
   }
   if (place.kind === "newNorm") return <NewNormGrid />;
+  if (place.kind === "newTable") return <NewLinkedGrid modules={modules} />;
   if (place.kind === "references") return null;
   if (place.kind === "reference") return <ReferenceOf id={place.reference} />;
   if (place.kind === "newReference") return <ReferenceOf id={null} />;
@@ -463,15 +467,14 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
   }
 }
 
-/** An object can be named again when the tenant made it. */
+/** An object can be named again when the tenant made it, and so can a table that it linked. */
 function OwnOr({ table, modules }: { table: StructureTable; modules: OwnModule[] }) {
   const object = useOwnObjects().data?.find((one) => ownTableName(one) === table.key);
-  const module = modules.find(({ key }) => key === object?.module);
-  return object && module ? (
-    <ObjectGrid table={table} object={object} module={module} />
-  ) : (
-    <TableGrid table={table} />
-  );
+  const linked = useLinkedTables().data?.find((one) => one.table === table.key);
+  const module = modules.find(({ key }) => key === (object ?? linked)?.module);
+  if (module && object) return <ObjectGrid table={table} object={object} module={module} />;
+  if (module && linked) return <LinkedGrid table={table} linked={linked} module={module} />;
+  return <TableGrid table={table} />;
 }
 
 /** A list, or one of its values. */

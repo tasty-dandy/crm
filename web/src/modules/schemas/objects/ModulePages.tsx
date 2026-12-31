@@ -2,10 +2,12 @@ import { type ReactNode, useLayoutEffect } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
+import type { ValueList } from "../../../api/types/ValueList.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { t } from "../../../i18n/index.ts";
 import { ownName } from "../../../i18n/names.ts";
+import type { ExtendedSchema } from "../schema.ts";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
 import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { LinkButton } from "../../../ui/controls.tsx";
@@ -22,7 +24,7 @@ interface Props {
 }
 
 /** A module that the tenant made, or an object to make in it. */
-export function ModulePage(props: Props) {
+export function ModulePage(props: Props & { schemas: ExtendedSchema[]; lists: ValueList[] }) {
   const [key, what, ...more] = useParams()["*"]!.split("/");
   const module = props.modules.find((one) => one.key === key);
   if (!module || more.length > 0 || (what && what !== NEW_OBJECT)) return <UnknownPage />;

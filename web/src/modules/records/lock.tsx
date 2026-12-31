@@ -10,7 +10,7 @@ export function usePause() {
 }
 
 /** Whether the records of a type cannot be changed, by this person or by anyone. */
-export function useRecordLock(kind: RecordKind<string>) {
+export function useRecordLock(kind: Pick<RecordKind<string>, "name">) {
   const { can } = useTenant();
   const paused = usePause();
   return paused || !can(writeOf(kind));

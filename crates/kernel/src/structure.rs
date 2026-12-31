@@ -8,8 +8,8 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::culture::Names;
-use crate::events::{Catalogue, Column, Links, ListKey, ObjectType, link_of};
-use crate::{OwnObject, Permission, RegistryError};
+use crate::events::{Catalogue, Column, Links, ListKey, ObjectType, Part, link_of};
+use crate::{OwnObject, OwnPart, Permission, RegistryError};
 
 /// A module as people know it. Several modules of the program can make one.
 #[derive(Clone, Copy, Debug, Serialize, TS)]
@@ -32,7 +32,7 @@ pub struct Structure {
 /// Where the values of an object live: its table, and its parts. A table of
 /// records shown here follows the standard « Objet »; its parts follow the
 /// standard « Table liée ».
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct ObjectTable {
     /// Name of its [`ObjectType`].
     pub object: &'static str,
@@ -56,7 +56,7 @@ pub struct Values {
     pub tree: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct PartTable {
     /// Of the [`Part`](crate::events::Part).
     pub field: &'static str,
@@ -281,16 +281,19 @@ const DATES: [Column; 2] = [
 ];
 
 impl View {
-    /// With the objects that a tenant made, which its own modules arrange.
+    /// With the objects that a tenant made, which its own modules arrange, and
+    /// the tables that these modules link to any object.
     pub(crate) fn with(
         &self,
         own: &[&'static OwnObject],
+        parts: &[&'static OwnPart],
         catalogue: &Catalogue,
     ) -> crate::Result<Self> {
+        let failed = |error: RegistryError| crate::Error::Internal(error.to_string());
         let mut view = self.clone();
         for one in own {
             view.add(one.module, &one.table, &one.object, catalogue)
-                .map_err(|error| crate::Error::Internal(error.to_string()))?;
+                .map_err(failed)?;
             if let Some(table) = view.tables.last_mut() {
                 table.fields.extend(DATES.map(|date| FieldView {
                     key: date.key,
@@ -300,6 +303,19 @@ impl View {
                     target: None,
                 }));
             }
+        }
+        for one in parts {
+            let mut tables = view.tables.iter();
+            let object = tables.find(|t| t.kind == TableKind::Object && t.key == one.to);
+            let Some(object) = object.cloned() else {
+                continue;
+            };
+            let module = TableView {
+                block: one.module,
+                ..object
+            };
+            view.add_part(&module, &one.part, &one.table, catalogue)
+                .map_err(failed)?;
         }
         let known: Vec<_> = view.tables.iter().map(|table| table.key).collect();
         view.links.retain(|link| known.contains(&link.to));
@@ -342,65 +358,88 @@ impl View {
         for described in table.parts {
             let part = object.parts.iter().find(|p| p.field == described.field);
             let part = part.ok_or(shown(described.field))?;
-            let whole = TableView {
-                key: part.table,
-                kind: TableKind::Part,
-                one: part.names,
-                target: part.properties.as_ref().map(|p| p.target),
-                ..one.clone()
-            };
-            let names = match described.look {
-                PartLook::Table(names) => names,
-                PartLook::Relation { to: column, names } => {
-                    let other = link_of(part.links, column).and_then(|name| catalogue.object(name));
-                    let fields =
-                        self.fields(key, described.fields, part.columns, part.links, catalogue);
-                    self.links.push(LinkView {
-                        key: part.table.to_owned(),
-                        kind: LinkKind::Relation,
-                        from: key,
-                        to: key_of(other.ok_or(shown(column))?),
-                        field: None,
-                        required: false,
-                    });
-                    self.tables.push(TableView {
-                        kind: TableKind::Relation,
-                        names,
-                        fields: fields.map_err(shown)?,
-                        ..whole
-                    });
-                    continue;
-                }
-            };
-            self.links.push(LinkView {
-                key: format!("{}.{}", part.table, part.owner),
-                kind: LinkKind::Part,
-                from: part.table,
-                to: key,
-                field: Some(part.owner),
-                required: true,
-            });
-            let mut fields = vec![FieldView {
-                key: part.owner,
-                names: object.names,
-                kind: FieldKind::Object,
-                required: true,
-                target: Some(object.names),
-            }];
-            let own = self.fields(
-                part.table,
-                described.fields,
-                part.columns,
-                part.links,
-                catalogue,
-            );
-            fields.extend(own.map_err(shown)?);
-            self.tables.push(TableView {
-                names,
-                fields,
-                ..whole
-            });
+            self.add_part(&one, part, described, catalogue)?;
         }
+        Ok(())
+    }
+
+    /// Adds the rows that each record of `one` has in another table.
+    fn add_part(
+        &mut self,
+        one: &TableView,
+        part: &'static Part,
+        described: &PartTable,
+        catalogue: &Catalogue,
+    ) -> Result<(), RegistryError> {
+        let shown = |what: &'static str| RegistryError::UnknownShown {
+            object: one.object,
+            what,
+        };
+        let whole = TableView {
+            key: part.table,
+            kind: TableKind::Part,
+            one: part.names,
+            target: part.properties.as_ref().map(|p| p.target),
+            values: None,
+            fields: Vec::new(),
+            ..one.clone()
+        };
+        let names = match described.look {
+            PartLook::Table(names) => names,
+            PartLook::Relation { to: column, names } => {
+                let other = link_of(part.links, column).and_then(|name| catalogue.object(name));
+                let fields = self.fields(
+                    one.key,
+                    described.fields,
+                    part.columns,
+                    part.links,
+                    catalogue,
+                );
+                self.links.push(LinkView {
+                    key: part.table.to_owned(),
+                    kind: LinkKind::Relation,
+                    from: one.key,
+                    to: key_of(other.ok_or(shown(column))?),
+                    field: None,
+                    required: false,
+                });
+                self.tables.push(TableView {
+                    kind: TableKind::Relation,
+                    names,
+                    fields: fields.map_err(shown)?,
+                    ..whole
+                });
+                return Ok(());
+            }
+        };
+        self.links.push(LinkView {
+            key: format!("{}.{}", part.table, part.owner),
+            kind: LinkKind::Part,
+            from: part.table,
+            to: one.key,
+            field: Some(part.owner),
+            required: true,
+        });
+        let mut fields = vec![FieldView {
+            key: part.owner,
+            names: one.one,
+            kind: FieldKind::Object,
+            required: true,
+            target: Some(one.one),
+        }];
+        let own = self.fields(
+            part.table,
+            described.fields,
+            part.columns,
+            part.links,
+            catalogue,
+        );
+        fields.extend(own.map_err(shown)?);
+        self.tables.push(TableView {
+            names,
+            fields,
+            ..whole
+        });
         Ok(())
     }
 

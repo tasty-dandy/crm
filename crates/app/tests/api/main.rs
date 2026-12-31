@@ -26,6 +26,7 @@ mod inner_tables;
 mod journal;
 mod layouts;
 mod linked_fields;
+mod linked_tables;
 mod lists;
 mod modules;
 mod norms;

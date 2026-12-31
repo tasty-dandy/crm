@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { ExtendedAddress } from "../../api/types/ExtendedAddress.ts";
 import type { AddressInput } from "../../api/types/AddressInput.ts";
@@ -6,11 +5,10 @@ import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import { useCountries, useCountryName } from "../../core/countries.ts";
 import { countryOptions } from "../../core/countryList.ts";
 import { useTenant } from "../../core/tenant.ts";
-import { Button, Dialog, ErrorNote, Opener, Select, TextInput } from "../../ui/controls.tsx";
-import { Icon } from "../../ui/Icon.tsx";
-import { IconTile } from "../../ui/tiles.tsx";
+import { Button, Dialog, ErrorNote, Select, TextInput } from "../../ui/controls.tsx";
 import { typeOptions, useTypeNames, useTypes } from "../schemas/typeLists.ts";
 import { AddedInputs, AddedLines, isAboutAdded } from "../records/Added.tsx";
+import { RemoveRow, RowsCard } from "../records/Rows.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { valuesOf } from "../schemas/values.ts";
@@ -29,82 +27,53 @@ interface Props {
 }
 
 export function Addresses({ account, frozen, locked, schemas }: Props) {
-  const [open, setOpen] = useState<{ address?: ExtendedAddress; removing?: boolean } | null>(null);
   const typeName = useTypeNames(ADDRESS_TYPES);
   const countryName = useCountryName();
   const { tenant } = useTenant();
-  const close = () => setOpen(null);
   return (
-    <section className="card stack">
-      <div className="row apart">
-        <h2>{columnNames("accounts", ["addresses"]).addresses}</h2>
-        {!frozen && (
-          <Button writes locked={locked} onClick={() => setOpen({})}>
-            {t.accounts.addAddress}
-          </Button>
-        )}
-      </div>
-      {account.addresses.length === 0 ? (
-        <p className="muted">{t.accounts.noAddress}</p>
-      ) : (
-        <ul className="stack tight">
-          {account.addresses.map((address) => (
-            <li key={address.id} className="row apart opens">
-              <span className="identity">
-                <IconTile icon="pin" color="pink" />
-                <span className="lines">
-                  <span className="muted">{typeName(address.kind)}</span>
-                  <strong>
-                    {frozen ? (
-                      address.line1
-                    ) : (
-                      <Opener writes locked={locked} onOpen={() => setOpen({ address })}>
-                        {address.line1}
-                      </Opener>
-                    )}
-                  </strong>
-                  {address.line2 && <span>{address.line2}</span>}
-                  <span>
-                    {address.postal_code} {address.city}
-                  </span>
-                  {address.country !== tenant.country && <span>{countryName(address.country)}</span>}
-                  <AddedLines target={ADDRESSES} values={address.extended} schemas={schemas} />
-                </span>
-              </span>
-              {!frozen && (
-                <span className="actions">
-                  <Button
-                    aria-label={t.accounts.removeThisAddress(address.line1)}
-                    locked={locked}
-                    onClick={() => setOpen({ address, removing: true })}
-                  >
-                    {t.common.remove}
-                  </Button>
-                  <Icon name="right" />
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+    <RowsCard<ExtendedAddress>
+      title={columnNames("accounts", ["addresses"]).addresses}
+      rows={account.addresses}
+      icon="pin"
+      color="pink"
+      texts={{
+        add: t.accounts.addAddress,
+        empty: t.accounts.noAddress,
+        removeThis: t.accounts.removeThisAddress,
+      }}
+      frozen={frozen}
+      locked={locked}
+      look={(address) => ({
+        above: typeName(address.kind),
+        name: address.line1,
+        below: (
+          <>
+            {address.line2 && <span>{address.line2}</span>}
+            <span>
+              {address.postal_code} {address.city}
+            </span>
+            {address.country !== tenant.country && <span>{countryName(address.country)}</span>}
+            <AddedLines target={ADDRESSES} values={address.extended} schemas={schemas} />
+          </>
+        ),
+      })}
+      form={(address, close) => (
+        <WithPresets target={ADDRESSES} parent={account.id}>
+          {(presets) => (
+            <AddressForm
+              accountId={account.id}
+              address={address}
+              presets={address ? [] : presets}
+              schemas={schemas}
+              onClose={close}
+            />
+          )}
+        </WithPresets>
       )}
-      {open?.address && open.removing ? (
-        <RemoveAddress accountId={account.id} address={open.address} onClose={close} />
-      ) : (
-        open && (
-          <WithPresets target={ADDRESSES} parent={account.id}>
-            {(presets) => (
-              <AddressForm
-                accountId={account.id}
-                address={open.address}
-                presets={open.address ? [] : presets}
-                schemas={schemas}
-                onClose={close}
-              />
-            )}
-          </WithPresets>
-        )
+      removal={(address, close) => (
+        <RemoveAddress accountId={account.id} address={address} onClose={close} />
       )}
-    </section>
+    />
   );
 }
 
@@ -229,17 +198,13 @@ function RemoveAddress({
     onClose,
   );
   return (
-    <Dialog title={t.accounts.removingAddress} onClose={onClose}>
-      <p>
-        {address.line1}, {address.city}. {t.records.staysInHistory}
-      </p>
-      <ErrorNote error={remove.error} />
-      <div className="row">
-        <Button primary busy={remove.isPending} onClick={() => remove.mutate(undefined)}>
-          {t.accounts.removeAddress}
-        </Button>
-        <Button onClick={onClose}>{t.common.cancel}</Button>
-      </div>
-    </Dialog>
+    <RemoveRow
+      title={t.accounts.removingAddress}
+      confirm={t.accounts.removeAddress}
+      remove={{ ...remove, mutate: () => remove.mutate(undefined) }}
+      onClose={onClose}
+    >
+      {address.line1}, {address.city}
+    </RemoveRow>
   );
 }

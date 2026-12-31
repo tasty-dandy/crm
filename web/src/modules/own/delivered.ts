@@ -1,4 +1,5 @@
 import type { Field } from "../../api/types/Field.ts";
+import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { same } from "../records/changes.ts";
@@ -11,6 +12,7 @@ export function ofModule(
   { name, extended, delivered }: Pick<OwnDetail, "name" | "extended" | "delivered">,
   fields: Field[],
   schemas: ExtendedSchema[],
+  linked: LinkedTable[] = [],
 ): { key: string; label: string; text: string }[] {
   if (!delivered?.changed) return [];
   const its = activeOnly(fields)
@@ -23,6 +25,14 @@ export function ofModule(
         text: value === null ? t.common.notFilled : valueText(field, value, schemas),
       };
     });
+  const tables = linked.filter(({ key }) => delivered.changed_tables.includes(key));
+  its.push(
+    ...tables.map(({ table, labels }) => ({
+      key: table,
+      label: named(labels),
+      text: t.linked.otherRows,
+    })),
+  );
   return name === delivered.name
     ? its
     : [{ key: "", label: t.common.name, text: delivered.name }, ...its];

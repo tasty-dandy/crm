@@ -91,6 +91,7 @@ impl Sites {
                 column: "assigned_user_id",
                 changed: UPDATED,
                 read: READ,
+                write: READ,
             }],
             migrations: &[],
         }

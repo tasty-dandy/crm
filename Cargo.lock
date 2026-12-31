@@ -519,6 +519,7 @@ dependencies = [
  "crm-contacts",
  "crm-guards",
  "crm-kernel",
+ "crm-linked",
  "crm-presets",
  "crm-records",
  "crm-schemas",
@@ -595,6 +596,21 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "tracing",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
+name = "crm-linked"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "crm-kernel",
+ "crm-schemas",
+ "serde",
+ "serde_json",
+ "sqlx",
  "ts-rs",
  "uuid",
 ]

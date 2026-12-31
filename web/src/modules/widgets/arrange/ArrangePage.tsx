@@ -608,7 +608,7 @@ function WithSupplied({
   children: (supplied: Record<string, ReactNode>) => ReactNode;
 }) {
   const { id = "", name = "" } = record ?? {};
-  const supplied = useSupplied({ object, id, name, frozen: true });
+  const supplied = useSupplied({ object, id, name, frozen: true, at: null });
   return children(record ? supplied : {});
 }
 

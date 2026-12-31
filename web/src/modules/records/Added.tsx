@@ -31,7 +31,12 @@ export function useAdded(target: string, saved: Values = {}) {
   };
 }
 
-export function AddedInputs(props: {
+export function AddedInputs({
+  bare = false,
+  ...props
+}: {
+  /** Alone in the form: nothing to tell them from. */
+  bare?: boolean;
   fields: Field[];
   drafts: DraftObject;
   onChange: (drafts: DraftObject) => void;
@@ -39,6 +44,7 @@ export function AddedInputs(props: {
   /** Answer of the server. */
   error: unknown;
 }) {
+  if (bare) return <ExtendedInput {...props} path="extended" />;
   return (
     props.fields.length > 0 && (
       <Section>

@@ -14,6 +14,8 @@ pub struct Table {
     /// table, its full name: those of another module can have the same one.
     pub target: &'static str,
     pub names: Names,
+    /// One of its rows.
+    pub one: Names,
     /// What every record already has: a property cannot bear the same name.
     pub columns: &'static [Column],
     /// Full name of the table of the records, e.g. `accounts.accounts`. A

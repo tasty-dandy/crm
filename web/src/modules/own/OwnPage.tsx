@@ -30,7 +30,7 @@ function Page({ kind, record, at, schemas }: RecordProps<OwnDetail> & { kind: Ow
   usePageTitle(name);
   const state = useRecordState(kind, record, at);
   const taking = useTakingBack(kind, record);
-  const supplied = useSupplied({ object: kind.name, id, name, frozen: state.frozen });
+  const supplied = useSupplied({ object: kind.name, id, name, frozen: state.frozen, at });
   return (
     <>
       <RecordNotices

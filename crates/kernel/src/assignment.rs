@@ -63,6 +63,8 @@ pub struct Assignment {
     /// Lets see them. Roles can limit it to those of a team, or of the person:
     /// see [`TenantTx::owners_seen`].
     pub read: Permission,
+    /// Lets change them, and what is linked to them.
+    pub write: Permission,
 }
 
 /// Those of the modules, then those of the objects that the tenant made.

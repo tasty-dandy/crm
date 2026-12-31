@@ -4,7 +4,7 @@
 //!
 //! The objects of a module can only lead to those of the modules it needs.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use axum::Router;
 use axum::extract::State;
@@ -26,10 +26,11 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::is_key;
-use crate::own::{OBJECTS, Object};
+use crate::own::{self, OBJECTS, Object};
+use crate::reach::block_of;
 use crate::reason::ModuleUse;
 use crate::structure::Properties;
-use crate::{CREATE_MODULES, Reason, WRITE, objects, reach, store};
+use crate::{CREATE_MODULES, Reason, Table, WRITE, linked, objects, reach, store};
 
 /// Full name of the table.
 pub const MODULES: &str = "schemas.modules";
@@ -250,7 +251,8 @@ fn needs(modules: &[Module]) -> HashMap<&str, &[String]> {
 
 /// What a module has that leads to another one: it needs that one for as long as
 /// there is any. The only place that tells it: the fields with one of its lists,
-/// even archived, then the pages with one of its widgets.
+/// even archived, the tables linked to one of its objects, then the pages with one
+/// of its widgets.
 async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec<ModuleUse>> {
     let (properties, lists) = (store::properties(tx).await?, reach::lists(tx).await?);
     let choices = reach::choices(&properties, &lists).into_iter();
@@ -261,6 +263,9 @@ async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec
     choices.sort_by_key(|field| (field.schema_id, field.position, field.id));
     let labels = choices.into_iter().map(|field| field.labels.clone());
     let mut found: Vec<_> = labels.map(ModuleUse::Field).collect();
+    let linked = linked::find_all(tx).await?.into_iter();
+    let linked = linked.filter(|one| one.module == module.key && block_of(&one.object) == needed);
+    found.extend(linked.map(|one| ModuleUse::Table(one.labels)));
     let need = Setting {
         kind: MODULE,
         within: &module.key,
@@ -398,7 +403,7 @@ impl<'a> Modules<'a> {
 }
 
 /// Refuses settings where a module lacks another one that it needs.
-pub fn check(settings: &SettingsState, blocks: &[Block]) -> Result<()> {
+pub fn check(tables: &'static [Table], settings: &SettingsState, blocks: &[Block]) -> Result<()> {
     let own = modules_in(settings)?;
     let modules = Modules::new(&own, blocks);
     for module in &own {
@@ -410,10 +415,11 @@ pub fn check(settings: &SettingsState, blocks: &[Block]) -> Result<()> {
         }
         modules.check_needs(&module.key, &module.labels, &module.needs)?;
     }
+    let mut names = HashSet::new();
     let objects = settings.get(OBJECTS).into_iter().flatten();
     for object in objects {
         let object: Object = serde_json::from_value(object.clone())?;
-        if object.table().is_none() {
+        if !object.table().is_some_and(|table| names.insert(table)) {
             return Err(Error::conflict(Reason::ObjectKeyReserved {
                 key: object.key,
             }));
@@ -423,6 +429,28 @@ pub fn check(settings: &SettingsState, blocks: &[Block]) -> Result<()> {
                 name: object.labels,
                 needed: object.module,
             }));
+        }
+    }
+    let known = own::objects(tables, settings);
+    for linked in linked::rows(settings) {
+        if !linked.table().is_some_and(|table| names.insert(table)) {
+            return Err(Error::conflict(Reason::ObjectKeyReserved {
+                key: linked.key,
+            }));
+        }
+        let missing = |needed: &str| {
+            Err(Error::conflict(Reason::NeededModuleMissing {
+                name: linked.labels.clone(),
+                needed: needed.to_owned(),
+            }))
+        };
+        let Some(module) = modules.own.get(linked.module.as_str()) else {
+            return missing(&linked.module);
+        };
+        let block = block_of(&linked.object);
+        let needed = block == linked.module || module.needs.iter().any(|key| key == block);
+        if !needed || !known.iter().any(|object| object.target == linked.object) {
+            return missing(block);
         }
     }
     let (properties, lists) = (Properties::of(settings), reach::lists_in(settings));

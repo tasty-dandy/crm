@@ -63,6 +63,7 @@ pub const TABLE: Table = Table {
         de: "Firmen",
         it: "Aziende",
     },
+    one: ACCOUNT,
     columns: &[
         Column {
             key: "name",
@@ -164,6 +165,7 @@ pub const ADDRESSES: Table = Table {
         "Adressen",
         "Indirizzi",
     ),
+    one: Names::new("Adresse", "Address", "Dirección", "Adresse", "Indirizzo"),
     columns: &[
         Column {
             key: "kind",
@@ -297,6 +299,7 @@ impl Module for Accounts {
             column: IN_CHARGE.key,
             changed: objects::ACCOUNT_UPDATED,
             read: READ,
+            write: WRITE,
         }]
     }
 

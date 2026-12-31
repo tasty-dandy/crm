@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::events::EventType;
 use crm_kernel::{Context, Error, Reason, Result, TenantTx, check_in_charge, events, history};
-use crm_schemas::{Definition, Own};
+use crm_schemas::Own;
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
@@ -29,7 +29,7 @@ enum What {
     Restored,
 }
 
-async fn tell(tx: &mut TenantTx, own: &Own, what: What, id: Uuid) -> Result<()> {
+async fn tell(tx: &mut TenantTx, own: &'static Own, what: What, id: Uuid) -> Result<()> {
     let [created, updated, archived, restored] = own.object.object.events else {
         return Err(Error::Internal("an object without its events".to_owned()));
     };
@@ -42,12 +42,12 @@ async fn tell(tx: &mut TenantTx, own: &Own, what: What, id: Uuid) -> Result<()> 
     events::record(tx, *event, id).await
 }
 
-fn owners(tx: &TenantTx, own: &Own) -> Option<Vec<Uuid>> {
+fn owners(tx: &TenantTx, own: &'static Own) -> Option<Vec<Uuid>> {
     tx.owners_seen(own.table.read)
 }
 
 /// Archived or not. Not found too if the person does not see it.
-pub async fn get(tx: &mut TenantTx, own: &Own, id: Uuid) -> Result<Record> {
+pub async fn get(tx: &mut TenantTx, own: &'static Own, id: Uuid) -> Result<Record> {
     let owners = owners(tx, own);
     let found = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM {}
@@ -98,12 +98,14 @@ impl Sort {
 pub async fn list(
     tx: &mut TenantTx,
     ctx: &Context,
-    own: &Own,
+    own: &'static Own,
     filter: &Filter,
 ) -> Result<(Vec<Extended>, i64)> {
     let only: Option<Vec<Uuid>> = match filter.off_rule {
         Some(field) => {
-            let found = crm_schemas::off_rule(tx, &[&own.table], field, filter.archived).await?;
+            let mut tables = vec![&own.table];
+            tables.extend(crm_schemas::linked_to(tx, &own.table).await?);
+            let found = crm_schemas::off_rule(tx, &tables, field, filter.archived).await?;
             Some(found.0.into_iter().collect())
         }
         None => None,
@@ -153,7 +155,7 @@ pub async fn list(
     let ids: Vec<Uuid> = records.iter().map(|record| record.id).collect();
     let definition = own.table.definition(tx).await?;
     let mut values = own.table.read_all(tx, &ids, definition.as_ref()).await?;
-    let mut delivered = crm_schemas::delivered(tx, &ids, definition.as_ref()).await?;
+    let mut delivered = crm_schemas::delivered(tx, own, &ids).await?;
     let records = records.into_iter().map(|record| {
         let extended = values.remove(&record.id).unwrap_or_default();
         let delivered = delivered.remove(&record.id);
@@ -169,11 +171,11 @@ pub async fn list(
 /// The same record, with what its module says of it.
 async fn told(
     tx: &mut TenantTx,
-    definition: Option<&Definition>,
+    own: &'static Own,
     record: Record,
     extended: Map<String, Value>,
 ) -> Result<Extended> {
-    let mut delivered = crm_schemas::delivered(tx, &[record.id], definition).await?;
+    let mut delivered = crm_schemas::delivered(tx, own, &[record.id]).await?;
     let delivered = delivered.remove(&record.id);
     Ok(Extended {
         delivered: delivered.map(|one| Delivered::of(one, &record, &extended)),
@@ -182,7 +184,7 @@ async fn told(
     })
 }
 
-pub async fn create(tx: &mut TenantTx, own: &Own, input: Input) -> Result<Extended> {
+pub async fn create(tx: &mut TenantTx, own: &'static Own, input: Input) -> Result<Extended> {
     let input = input.validated()?;
     let id = Uuid::now_v7();
     check_in_charge(tx, own.table.read, input.assigned_user_id, None).await?;
@@ -201,14 +203,14 @@ pub async fn create(tx: &mut TenantTx, own: &Own, input: Input) -> Result<Extend
         .save(tx, id, definition.as_ref(), &extended, &Map::new())
         .await?;
     tell(tx, own, What::Created, id).await?;
-    told(tx, definition.as_ref(), record, extended).await
+    told(tx, own, record, extended).await
 }
 
 /// Replaces all editable fields, provided nobody changed the record since the
 /// client read `version`. Does nothing if they are already as requested.
 pub async fn update(
     tx: &mut TenantTx,
-    own: &Own,
+    own: &'static Own,
     id: Uuid,
     version: i32,
     input: Input,
@@ -229,7 +231,7 @@ pub async fn update(
     let current = own.table.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
     if input.matches(&before) && extended == current {
-        return told(tx, definition.as_ref(), before, extended).await;
+        return told(tx, own, before, extended).await;
     }
     let (name, owner) = (input.name, input.assigned_user_id);
     let record = write(tx, own, (id, version), &name, owner).await?;
@@ -237,23 +239,28 @@ pub async fn update(
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
     tell(tx, own, What::Updated, id).await?;
-    told(tx, definition.as_ref(), record, extended).await
+    told(tx, own, record, extended).await
 }
 
 /// Gives back to a record the name and the values that its module has for it.
 /// Nothing is asked of them: they were checked when they were typed. Whoever is
 /// in charge of it stays so.
-pub async fn take_back(tx: &mut TenantTx, own: &Own, id: Uuid, version: i32) -> Result<Extended> {
+pub async fn take_back(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    id: Uuid,
+    version: i32,
+) -> Result<Extended> {
     let before = get(tx, own, id).await?;
     let definition = own.table.definition(tx).await?;
-    let mut delivered = crm_schemas::delivered(tx, &[id], definition.as_ref()).await?;
+    let mut delivered = crm_schemas::delivered(tx, own, &[id]).await?;
     let delivered = delivered.remove(&id).ok_or(Error::NotFound)?;
     if before.version != version {
         return Err(Error::conflict(Reason::RecordChanged));
     }
     let current = own.table.read(tx, id, definition.as_ref()).await?;
     if !Delivered::of(delivered.clone(), &before, &current).changed {
-        return told(tx, definition.as_ref(), before, current).await;
+        return told(tx, own, before, current).await;
     }
     let owner = before.assigned_user_id;
     let record = write(tx, own, (id, version), &delivered.name, owner).await?;
@@ -261,14 +268,15 @@ pub async fn take_back(tx: &mut TenantTx, own: &Own, id: Uuid, version: i32) -> 
     own.table
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
+    crm_schemas::take_back_rows(tx, own, id).await?;
     tell(tx, own, What::Updated, id).await?;
-    told(tx, definition.as_ref(), record, extended).await
+    told(tx, own, record, extended).await
 }
 
 /// Changes what a record has of its own.
 async fn write(
     tx: &mut TenantTx,
-    own: &Own,
+    own: &'static Own,
     (id, version): (Uuid, i32),
     name: &str,
     owner: Option<Uuid>,
@@ -292,7 +300,7 @@ async fn write(
 /// Archives or restores a record. Does nothing if already in that state.
 pub async fn set_archived(
     tx: &mut TenantTx,
-    own: &Own,
+    own: &'static Own,
     id: Uuid,
     archived: bool,
 ) -> Result<Record> {
@@ -322,15 +330,20 @@ pub async fn set_archived(
     Ok(record)
 }
 
-pub async fn get_extended(tx: &mut TenantTx, own: &Own, id: Uuid) -> Result<Extended> {
+pub async fn get_extended(tx: &mut TenantTx, own: &'static Own, id: Uuid) -> Result<Extended> {
     let record = get(tx, own, id).await?;
     let definition = own.table.definition(tx).await?;
     let extended = own.table.read(tx, id, definition.as_ref()).await?;
-    told(tx, definition.as_ref(), record, extended).await
+    told(tx, own, record, extended).await
 }
 
 /// The whole record as it was at a past time, for those who see it now.
-pub async fn get_at(tx: &mut TenantTx, own: &Own, id: Uuid, at: DateTime<Utc>) -> Result<Extended> {
+pub async fn get_at(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    id: Uuid,
+    at: DateTime<Utc>,
+) -> Result<Extended> {
     get(tx, own, id).await?;
     let record = history::row_at(tx, own.table.name, id, at).await?;
     let record = record.ok_or(Error::NotFound)?;

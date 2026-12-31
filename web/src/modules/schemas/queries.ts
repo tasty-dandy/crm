@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTenant } from "../../core/tenant.ts";
+import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import type { Norm } from "../../api/types/Norm.ts";
 import type { OwnObject } from "../../api/types/OwnObject.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
@@ -63,6 +64,15 @@ export function useOwnObjects() {
   return useQuery({
     queryKey: [tenant.id, "schemas", "objects"],
     queryFn: () => api<OwnObject[]>("GET", "/schemas/objects"),
+  });
+}
+
+/** The tables that the modules of the tenant link to objects, its own or those of the CRM. */
+export function useLinkedTables() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "linked"],
+    queryFn: () => api<LinkedTable[]>("GET", "/schemas/linked_tables"),
   });
 }
 

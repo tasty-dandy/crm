@@ -1,7 +1,7 @@
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
-import { named, tableName, titleText } from "../names.ts";
+import { named, tableName, titleText, ownName } from "../names.ts";
 import {
   enumeration,
   type FailureTexts,
@@ -276,6 +276,17 @@ export const reasons: ReasonTexts = {
   object_key_reserved: ({ key }) =>
     `The key “${key}” is reserved for the CRM. Change the name in English.`,
   object_exists: ({ name }) => `An object is already called “${name}”: choose another name.`,
+  unknown_object: "This object no longer exists.",
+  object_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "This object belongs to the base module: tick it in “Needs”."
+      : `This object belongs to another module, with the key “${module}”.`,
+  table_key_taken: ({ key, name }) =>
+    name
+      ? `The key “${key}” is already that of “${ownName(name)}”, in this object. Change the name in English.`
+      : `The key “${key}” is reserved for the CRM. Change the name in English.`,
+  table_exists: ({ name }) => `A table of this object is already called “${name}”: choose another name.`,
+  archived_record: "This record is archived: restore it to change it.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `The field “${named(name)}” uses a list of the base module: tick it in “Needs”.`

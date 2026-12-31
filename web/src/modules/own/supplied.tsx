@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 import type { SuppliedProps } from "../../core/module.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
+import { useTablesOf } from "../linked/tables.ts";
 import { describeCommon } from "../records/changes.ts";
 import { History } from "../records/History.tsx";
 import { propertiesOf } from "../records/kind.ts";
@@ -22,6 +23,7 @@ function Changes({ kind, record, at, schemas }: Props) {
   const words = {
     schemas,
     fields: propertiesOf(kind, schemas),
+    linked: useTablesOf(kind),
     own: ownWords(member),
   };
   return (

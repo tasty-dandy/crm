@@ -14,14 +14,15 @@ use std::fmt::Write;
 
 use crm_kernel::{Correction, Held, Kept, Removal, SettingsState, quoted};
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType, Schema};
+use crate::reference::REFERENCE;
 use crate::table::Inner;
-use crate::{Table, lists, norms, own};
+use crate::{Table, linked, lists, norms, own};
 
 const SCHEMAS: &str = "schemas.schemas";
 pub const FIELDS: &str = "schemas.fields";
@@ -416,13 +417,15 @@ pub fn restructure(
     before: &SettingsState,
     after: &SettingsState,
 ) -> Vec<String> {
-    let tables = own::tables_in(tables, &[before, after]);
     let mut all = own::made(before, after);
+    all.extend(linked::made(tables, before, after));
+    let tables = own::tables_in(tables, &[before, after]);
     all.extend(changes(
         &tables,
         &Properties::of(before),
         &Properties::of(after),
     ));
+    all.extend(linked::gone(before, after));
     all.extend(own::gone(before, after));
     all
 }
@@ -732,6 +735,7 @@ pub fn removals(
     let (old, new) = (Properties::of(before), Properties::of(after));
     let rows = before.get(FIELDS).map_or(&[][..], Vec::as_slice);
     let mut removals = own::removals(before, after);
+    removals.extend(linked::removals(before, after));
     for field in &old.fields {
         if new.field(field.id).is_some() {
             continue;
@@ -811,7 +815,7 @@ fn values_gone(
 }
 
 /// Gives the settings of a former version the form that the migrations 0005,
-/// 0008 and 0011 gave to the tables.
+/// 0008, 0011 and 0013 gave to the tables.
 pub fn upgrade(state: &mut SettingsState) {
     for row in state.get_mut(FIELDS).into_iter().flatten() {
         let Some(field) = row.as_object_mut() else {
@@ -825,6 +829,12 @@ pub fn upgrade(state: &mut SettingsState) {
         }
         for column in ["norm", "minimum", "maximum"] {
             field.entry(column).or_insert(Value::Null);
+        }
+    }
+    for row in state.get_mut(REFERENCE).into_iter().flatten() {
+        if let Some(reference) = row.as_object_mut() {
+            let linked = reference.entry("linked");
+            linked.or_insert_with(|| Value::Object(Map::new()));
         }
     }
     for row in state.get_mut(LISTS).into_iter().flatten() {

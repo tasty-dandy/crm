@@ -2,6 +2,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
+import type { Field } from "../../../api/types/Field.ts";
 import type { OwnObject } from "../../../api/types/OwnObject.ts";
 import type { ReferenceRecord } from "../../../api/types/ReferenceRecord.ts";
 import type { ReferenceRecordInput } from "../../../api/types/ReferenceRecordInput.ts";
@@ -24,14 +25,17 @@ import {
 } from "../../../ui/controls.tsx";
 import { ExtendedInput } from "../ExtendedInput.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
-import { useOwnObjects, useSchemaChange, useSchemas } from "../queries.ts";
-import { activeFields, type DraftObject, draftsOf, valuesOf, valueText } from "../values.ts";
+import { useLinkedTables, useOwnObjects, useSchemaChange, useSchemas } from "../queries.ts";
+import type { ExtendedSchema } from "../schema.ts";
+import { fieldsOf } from "../../records/kind.ts";
+import { activeFields, activeOnly, type DraftObject, draftsOf, valuesOf, valueText } from "../values.ts";
 import { useArrivals } from "./FieldGrid.tsx";
 import { errorsOf, Grid, OtherError } from "./Grid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { pathTo } from "./place.ts";
 import { referencesOf, useReferences } from "./queries.ts";
+import { type DraftRow, isInRow, ReferenceRows, rowsDraft } from "./ReferenceRows.tsx";
 import { EXTENDED, propertyOf, typedAs, valueIn } from "./referenceFields.ts";
 import { useObject } from "./scope.ts";
 
@@ -64,12 +68,34 @@ function useFields(object: OwnObject) {
   return { schemas, fields: activeFields(schema) };
 }
 
+interface TableOf {
+  /** Its name on the server, and its key among those of the object. */
+  table: string;
+  key: string;
+  name: string;
+  fields: Field[];
+}
+
+/** The tables linked to the object, with their fields. */
+function useTables(object: OwnObject, schemas: ExtendedSchema[]): TableOf[] {
+  const linked = useLinkedTables().data ?? [];
+  return linked
+    .filter((one) => one.object === ownTableName(object))
+    .map(({ table, key, labels }) => ({
+      table,
+      key,
+      name: named(labels),
+      fields: activeOnly(fieldsOf(table, schemas)),
+    }));
+}
+
 /** All of them, in place of the diagram. */
 export function References({ object, selected }: { object: OwnObject; selected: string | null }) {
   const { path } = useTenant();
   const { arrival } = useObject();
   const { data, error, refetch } = useReferences(object);
   const { schemas, fields } = useFields(object);
+  const tables = useTables(object, schemas);
   const lock = useModuleLock(t.reference.elsewhere);
   const texts = t.reference;
   if (!data) {
@@ -108,6 +134,11 @@ export function References({ object, selected }: { object: OwnObject; selected: 
                       {named(field.labels)}
                     </th>
                   ))}
+                  {tables.map(({ key, name }) => (
+                    <th key={key} scope="col">
+                      {name}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
@@ -126,6 +157,11 @@ export function References({ object, selected }: { object: OwnObject; selected: 
                         </td>
                       );
                     })}
+                    {tables.map(({ key, name }) => (
+                      <td key={key} data-label={name}>
+                        {t.linked.rows(one.linked[key]?.length ?? 0)}
+                      </td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
@@ -158,13 +194,18 @@ function Loaded({ object, id }: { object: OwnObject; id: string | null }) {
 interface Draft {
   name: string;
   extended: DraftObject;
+  /** By key of the table. */
+  linked: Record<string, DraftRow[]>;
 }
+
+const LINKED = "linked.";
 
 function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecord | null }) {
   const { tenant, path, api } = useTenant();
   const { arrival } = useObject();
   const queryClient = useQueryClient();
   const { schemas, fields } = useFields(object);
+  const tables = useTables(object, schemas);
   const lock = useModuleLock(t.reference.elsewhere);
   const [typed, setTyped] = useState<Draft | null>(null);
   const [done, setDone] = useState(arrival.notice ?? null);
@@ -177,12 +218,27 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
   const draft = typed ?? {
     name: one?.name ?? "",
     extended: draftsOf(fields, one?.extended ?? {}, schemas),
+    linked: Object.fromEntries(
+      tables.map(({ key, fields }) => [key, rowsDraft(one?.linked[key] ?? [], fields, schemas)]),
+    ),
   };
   // The records follow at once.
   const refresh = () => void queryClient.invalidateQueries({ queryKey: [tenant.id, name] });
   const save = useSchemaChange(
-    async ({ name, extended }: Draft) => {
-      const input: ReferenceRecordInput = { name, extended: valuesOf(fields, extended, schemas) };
+    async ({ name, extended, linked }: Draft) => {
+      const input: ReferenceRecordInput = {
+        name,
+        extended: valuesOf(fields, extended, schemas),
+        linked: Object.fromEntries(
+          tables.map(({ key, fields }) => [
+            key,
+            (linked[key] ?? []).map(({ id, extended }) => ({
+              id,
+              extended: valuesOf(fields, extended, schemas),
+            })),
+          ]),
+        ),
+      };
       return one
         ? api<ReferenceRecord>("PUT", `${address}/${one.id}`, input)
         : api<ReferenceRecord>("POST", address, input);
@@ -241,6 +297,27 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
         }
       );
     }),
+    ...tables.map(({ key, name, fields }): Property => ({
+      key: LINKED + key,
+      label: name,
+      group: "tables",
+      type: "custom",
+      render: (control) => (
+        <ReferenceRows
+          id={control.id}
+          name={name}
+          fields={fields}
+          schemas={schemas}
+          rows={draft.linked[key] ?? []}
+          {...(lock === null && {
+            onChange: (rows: DraftRow[]) =>
+              change({ linked: { ...draft.linked, [key]: rows } }),
+          })}
+          error={save.error}
+          path={LINKED + key}
+        />
+      ),
+    })),
   ];
   const values = Object.fromEntries(
     fields.map((field) => {
@@ -264,6 +341,7 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
         groups={[
           { key: "general", label: t.objects.general },
           ...(fields.length > 0 ? [{ key: "fields", label: t.objects.fields }] : []),
+          ...(tables.length > 0 ? [{ key: "tables", label: t.linked.tables }] : []),
         ]}
         properties={properties}
         values={{ name: draft.name, ...values }}
@@ -281,7 +359,8 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
             lock.action
           ) : (
             <>
-              <OtherError error={save.error} properties={properties} />
+              {/* What is refused in a row is told in it. */}
+              {!isInRow(save.error) && <OtherError error={save.error} properties={properties} />}
               <Button type="submit" primary busy={save.isPending}>
                 {one ? t.common.save : t.common.add}
               </Button>

@@ -6,6 +6,8 @@ import type { ModuleUpdate } from "../../../api/types/ModuleUpdate.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
+import type { ValueList } from "../../../api/types/ValueList.ts";
+import type { ExtendedSchema } from "../schema.ts";
 import { useOpenBatch } from "../../../core/Batch.tsx";
 import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
@@ -34,6 +36,7 @@ import { keyOf, namesToSend } from "./naming.ts";
 import { neededBy, wayBetween } from "./needs.ts";
 import { pathTo, pathToModule } from "./place.ts";
 import type { Arrival } from "./scope.ts";
+import { type Use, usesOf } from "./uses.ts";
 
 /** What can be typed for a module. */
 type Draft = ModuleUpdate;
@@ -178,9 +181,30 @@ function useRows(): (key: string, label: string, items: Omit<Needable, "refused"
   });
 }
 
+/** What it has that leads to the modules that it needs. */
+const itsUses = (uses: Use[], open: (to: string) => void): Group => ({
+  key: "uses",
+  label: t.linked.uses,
+  rows: {
+    items: uses.map(({ key, label, detail }) => ({ key, label, detail })),
+    empty: t.linked.nothing,
+    onOpen: (opened) => {
+      const to = uses.find(({ key }) => key === opened)?.to;
+      if (to) open(to);
+    },
+  },
+});
+
 /** A module that the tenant made: its key never changes. */
-export function ModuleGrid({ structure, modules, module }: Props & { module: OwnModule }) {
-  const { tenant, production, api } = useTenant();
+export function ModuleGrid({
+  structure,
+  modules,
+  module,
+  schemas,
+  lists,
+}: Props & { module: OwnModule; schemas: ExtendedSchema[]; lists: ValueList[] }) {
+  const { tenant, production, path, api } = useTenant();
+  const navigate = useNavigate();
   const { state } = useLocation();
   const lock = useModuleLock();
   const locked = lock !== null;
@@ -220,6 +244,9 @@ export function ModuleGrid({ structure, modules, module }: Props & { module: Own
           locked
             ? rows("needs", t.modules.needs, all.filter(({ key }) => needs.includes(key)))
             : NEEDED(),
+          ...(needs.length > 0
+            ? [itsUses(usesOf(structure, schemas, lists, module), (to) => void navigate(path(to)))]
+            : []),
           rows("neededBy", t.modules.neededBy, all.filter(({ key }) => usedBy.includes(key))),
           ...translations(tenant),
         ]}

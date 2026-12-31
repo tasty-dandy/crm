@@ -43,6 +43,7 @@ pub const TABLE: Table = Table {
         de: "Kontakte",
         it: "Contatti",
     },
+    one: CONTACT,
     columns: &[
         Column {
             key: "first_name",
@@ -124,6 +125,7 @@ pub const EMAIL_TABLE: Table = Table {
         "E-Mails",
         "E-mail",
     ),
+    one: Names::new("E-mail", "Email", "Correo electrónico", "E-Mail", "E-mail"),
     columns: &[
         Column {
             key: "kind",
@@ -153,6 +155,7 @@ pub const PHONE_TABLE: Table = Table {
         "Telefonnummern",
         "Telefoni",
     ),
+    one: Names::new("Téléphone", "Phone", "Teléfono", "Telefon", "Telefono"),
     columns: &[
         Column {
             key: "kind",
@@ -181,6 +184,13 @@ pub const LINKS: Table = Table {
         "Vínculos con una cuenta",
         "Verknüpfungen mit einer Firma",
         "Legami con un'azienda",
+    ),
+    one: Names::new(
+        "Lien avec un compte",
+        "Link to an account",
+        "Vínculo con una cuenta",
+        "Verknüpfung mit einer Firma",
+        "Legame con un'azienda",
     ),
     columns: &[
         Column {
@@ -268,6 +278,7 @@ impl Module for Contacts {
             column: IN_CHARGE.key,
             changed: objects::CONTACT_UPDATED,
             read: READ,
+            write: WRITE,
         }]
     }
 

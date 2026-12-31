@@ -618,22 +618,29 @@ impl TenantTx {
     /// installed modules, then those of the tenant.
     pub async fn records(&mut self) -> Result<Arc<[RecordType]>> {
         let own = own::all(self).await?;
+        let parts = own::parts(self).await?;
         let known = &self.db.0.content.records;
-        if own.is_empty() {
+        if own.is_empty() && parts.is_empty() {
             return Ok(known.clone());
         }
         let own = own.into_iter().map(OwnObject::record);
-        Ok(known.iter().cloned().chain(own).collect())
+        let all = known.iter().cloned().chain(own);
+        Ok(all.map(|one| own::record_with(one, &parts)).collect())
     }
 
     /// Every screen that a tenant arranges, in the same order.
     pub async fn screens(&mut self) -> Result<Arc<[ScreenType]>> {
         let own = own::screens(self).await?;
-        let known = &self.db.0.content.screens;
-        if own.is_empty() {
-            return Ok(known.clone());
+        let parts = own::parts(self).await?;
+        let known = self.db.0.content.screens.clone();
+        if own.is_empty() && parts.is_empty() {
+            return Ok(known);
         }
-        Ok(known.iter().cloned().chain(own).collect())
+        let records = self.records().await?;
+        let all = known.iter().cloned().chain(own);
+        Ok(all
+            .map(|one| own::screen_with(one, &records, &parts))
+            .collect())
     }
 
     pub(crate) fn settings(&self) -> Settings {

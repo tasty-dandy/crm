@@ -15,7 +15,7 @@ import {
   tableOf,
 } from "./model.ts";
 import { useObject } from "./scope.ts";
-import { AddFieldButton, archivedGroup, blockName } from "./TableGrid.tsx";
+import { AddFieldButton, archivedGroup, useModuleName } from "./TableGrid.tsx";
 
 /** How two tables are linked, which the CRM decides, and the fields added to this link. */
 export function LinkGrid({ link }: { link: StructureLink }) {
@@ -26,6 +26,7 @@ export function LinkGrid({ link }: { link: StructureLink }) {
   const lock = extendable && fieldLock;
   const from = tableOf(scope, link.from)!;
   const to = tableOf(scope, link.to)!;
+  const module = useModuleName(from);
   const added = linkedField(scope, link);
   const native = from.fields.find(({ key }) => key === link.field);
   const field = added
@@ -109,7 +110,7 @@ export function LinkGrid({ link }: { link: StructureLink }) {
       values={{
         field: field?.name ?? null,
         to: ownName(to.names),
-        module: blockName(scope, from),
+        module,
         from: many
           ? t.objects.many(inText(to.names))
           : link.required

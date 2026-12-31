@@ -15,7 +15,7 @@ use crate::{
     SecretKey, SettingsState, SettingsTable, TenantTx, countries, environments, events,
     http::Json,
     migrate,
-    own::{self, OwnObject, OwnPage},
+    own::{self, OwnObject, OwnPage, OwnPart},
     records::{self, RecordType, Relation},
     screens::{self, Screen, ScreenType, Supplied},
     standard,
@@ -71,6 +71,16 @@ pub trait Module: Send + Sync {
         &'a self,
         tx: &'a mut TenantTx,
     ) -> BoxFuture<'a, crate::Result<Vec<&'static OwnObject>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The tables that this tenant linked to types of record: theirs, or those of
+    /// the program.
+    fn own_parts<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<&'static OwnPart>>> {
         let _ = tx;
         Box::pin(async { Ok(Vec::new()) })
     }
@@ -515,7 +525,8 @@ impl Registry {
                 get(async move |State(db): State<Db>, ctx: Context| {
                     let mut tx = db.begin(&ctx, Permission::Member).await?;
                     let own = own::all(&mut tx).await?;
-                    structure.with(&own, &catalogue).map(Json)
+                    let parts = own::parts(&mut tx).await?;
+                    structure.with(&own, &parts, &catalogue).map(Json)
                 }),
             )
             .merge(auth::member_routes(self.permissions(), self.assignments()))
