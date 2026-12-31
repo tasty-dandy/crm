@@ -72,6 +72,7 @@ function thing(use: ModuleUse): string {
   if ("screen" in use) return `l'écran « ${named(use.screen)} »`;
   if ("form" in use) return `la forme « ${named(use.form)} »`;
   if ("fill" in use) return `le remplissage de « ${named(use.fill)} »`;
+  if ("workflow" in use) return `le workflow « ${named(use.workflow)} »`;
   return `le widget « ${named(use.widget)} »`;
 }
 
@@ -473,6 +474,27 @@ export const reasons: ReasonTexts = {
   service_too_large: "Le service envoie une réponse trop grosse.",
   service_unreadable: "Le service envoie une réponse que ce réglage ne sait pas lire.",
   service_too_many_calls: "Trop d'appels à des services en peu de temps. Attendez une minute.",
+
+  workflow_key_taken: ({ key, name }) =>
+    `La clé « ${key} » est déjà celle du workflow « ${named(name)} » de ce module.`,
+  workflow_exists: ({ name }) => `Ce module a déjà un workflow « ${name} ».`,
+  workflow_changed: ({ by }) => `${by ?? "Quelqu'un"} vient de changer ce workflow`,
+  start_missing: "Ajoutez au moins un départ.",
+  step_missing: "Ajoutez au moins une étape.",
+  step_key_taken: ({ key }) => `La clé « ${key} » est déjà celle d'une autre étape.`,
+  trigger_missing: "Choisissez ce qui fait passer à cette étape.",
+  no_such_step: "Choisissez l'étape où aller.",
+  step_out_of_reach: ({ name }) => `On ne peut jamais arriver à l'étape « ${named(name)} ».`,
+  unknown_event: "Cet évènement n'existe pas pour cet objet. Choisissez-en un autre.",
+  unknown_field: "Cet objet n'a pas ce champ. Il a peut-être été supprimé.",
+  workflow_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "Ce module n'a pas coché le module de base dans « A besoin de »."
+      : `Ce module n'a pas coché celui de clé « ${module} » dans « A besoin de ».`,
+  step_changed: "La fiche a changé d'étape entre-temps. Voici où elle en est.",
+  condition_unmet: ({ otherwise }) =>
+    otherwise ? sentence(named(otherwise)) : "La condition de ce passage n'est pas remplie.",
+  followed_archived: "Cette fiche est archivée : elle n'avance plus. Restaurez-la d'abord.",
 
   preset_exists: ({ name }) => `Le preset « ${name} » existe déjà pour cet objet.`,
   unknown_preset_object: "Cet objet ne peut pas avoir de preset.",

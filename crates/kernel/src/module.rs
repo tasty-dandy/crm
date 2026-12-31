@@ -21,7 +21,7 @@ use crate::{
     own::{self, OwnObject, OwnPage, OwnPart},
     records::{self, RecordType, Relation},
     screens::{self, Screen, ScreenType, Supplied},
-    standard,
+    standard::{self, Follower},
     structure::{self, Block, Structure},
     uses::{Setting, Usage},
 };
@@ -111,6 +111,11 @@ pub trait Module: Send + Sync {
         &[]
     }
 
+    /// Its tables of records that follow those of any type: see [`Follower`].
+    fn followers(&self) -> &'static [Follower] {
+        &[]
+    }
+
     /// Its screens that each tenant arranges.
     fn screens(&self) -> &'static [Screen] {
         &[]
@@ -185,6 +190,18 @@ pub trait Module: Send + Sync {
     fn corrections(&self, before: &SettingsState, after: &SettingsState) -> Vec<Correction> {
         let _ = (before, after);
         Vec::new()
+    }
+
+    /// Refuses such a change as long as records need what goes away: nothing can be
+    /// chosen for them, unlike with [`Module::removals`].
+    fn check_held<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(()) })
     }
 
     /// Takes out of these settings what goes away with something that the tenant

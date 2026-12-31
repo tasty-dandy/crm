@@ -70,6 +70,7 @@ function thing(use: ModuleUse): string {
   if ("screen" in use) return `la schermata «${named(use.screen)}»`;
   if ("form" in use) return `la forma «${named(use.form)}»`;
   if ("fill" in use) return `la compilazione di «${named(use.fill)}»`;
+  if ("workflow" in use) return `il workflow «${named(use.workflow)}»`;
   return `il widget «${named(use.widget)}»`;
 }
 
@@ -467,6 +468,27 @@ export const reasons: ReasonTexts = {
   service_too_large: "Il servizio invia una risposta troppo grande.",
   service_unreadable: "Il servizio invia una risposta che queste impostazioni non sanno leggere.",
   service_too_many_calls: "Troppe chiamate a servizi in poco tempo. Attenda un minuto.",
+
+  workflow_key_taken: ({ key, name }) =>
+    `La chiave «${key}» è già quella del workflow «${named(name)}» di questo modulo.`,
+  workflow_exists: ({ name }) => `Questo modulo ha già un workflow «${name}».`,
+  workflow_changed: ({ by }) => `${by ?? "Qualcuno"} ha appena modificato questo workflow`,
+  start_missing: "Aggiunga almeno un avvio.",
+  step_missing: "Aggiunga almeno una fase.",
+  step_key_taken: ({ key }) => `La chiave «${key}» è già quella di un'altra fase.`,
+  trigger_missing: "Scelga ciò che porta a questa fase.",
+  no_such_step: "Scelga la fase in cui andare.",
+  step_out_of_reach: ({ name }) => `Non si può mai arrivare alla fase «${named(name)}».`,
+  unknown_event: "Questo evento non esiste per questo oggetto. Ne scelga un altro.",
+  unknown_field: "Questo oggetto non ha questo campo. Forse è stato eliminato.",
+  workflow_out_of_reach: ({ module }) =>
+    module === "base"
+      ? "Questo modulo non ha spuntato il modulo di base in «Ha bisogno di»."
+      : `Questo modulo non ha spuntato quello con chiave «${module}» in «Ha bisogno di».`,
+  step_changed: "La scheda ha cambiato fase nel frattempo. Ecco a che punto è.",
+  condition_unmet: ({ otherwise }) =>
+    otherwise ? sentence(named(otherwise)) : "La condizione di questo passaggio non è soddisfatta.",
+  followed_archived: "Questa scheda è archiviata: non avanza più. La ripristini prima.",
 
   preset_exists: ({ name }) => `Il preset «${name}» esiste già per questo oggetto.`,
   unknown_preset_object: "Questo oggetto non può avere preset.",

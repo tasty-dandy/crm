@@ -8,6 +8,7 @@ import type { GuardOutcome } from "../../api/types/GuardOutcome.ts";
 import type { GuardRecord } from "../../api/types/GuardRecord.ts";
 import type { GuardUpdate } from "../../api/types/GuardUpdate.ts";
 import type { Labels } from "../../api/types/Labels.ts";
+import type { WorkflowWithGuard } from "../../api/types/WorkflowWithGuard.ts";
 import { Modules } from "../../core/module.ts";
 import { SettingsLockNote, SettingsLockText } from "../../core/SettingsLock.tsx";
 import { useTenant } from "../../core/tenant.ts";
@@ -50,6 +51,9 @@ import { Layout } from "../schemas/objects/Layout.tsx";
 import { scopeOf, objectsOf } from "../schemas/objects/model.ts";
 import { keyOf, namesToSend } from "../schemas/objects/naming.ts";
 import { Choices, useData } from "../schemas/objects/ObjectsPage.tsx";
+import { useStructure } from "../schemas/objects/queries.ts";
+import { useWorkflowsWithGuard } from "../workflows/queries.ts";
+import { recordsText } from "../workflows/words.ts";
 import { Group } from "./Conditions.tsx";
 import {
   draftOf,
@@ -381,6 +385,7 @@ function Edit({
   const unsaved = useUnsavedChanges(touched, toSave);
   const [asking, setAsking] = useState<"save" | "delete" | null>(null);
   const [saved, setSaved] = useState(false);
+  const inProgress = useWorkflowsWithGuard(guard.key);
   const save = useGuardChange(
     (input: GuardUpdate) => api<GuardDetail>("PUT", `/guards/${guard.id}`, input),
     {
@@ -442,7 +447,8 @@ function Edit({
         onSubmit={() => {
           setSaved(false);
           // Everything that uses it follows at once.
-          if (guard.used_by.length > 0 && changed) setAsking("save");
+          const used = guard.used_by.length > 0 || (inProgress.data?.length ?? 0) > 0;
+          if (used && changed) setAsking("save");
           else send();
         }}
         buttons={
@@ -457,6 +463,7 @@ function Edit({
       {asking === "save" && (
         <Change
           guard={guard}
+          inProgress={inProgress.data ?? []}
           definition={definition}
           busy={save.isPending}
           error={save.error}
@@ -480,6 +487,7 @@ function Edit({
 /** Before a guard that something uses is changed. */
 function Change({
   guard,
+  inProgress,
   definition,
   busy,
   error,
@@ -487,6 +495,8 @@ function Change({
   onClose,
 }: {
   guard: GuardDetail;
+  /** The workflows whose records in progress look at it. */
+  inProgress: WorkflowWithGuard[];
   definition: GuardGroup;
   busy: boolean;
   error: unknown;
@@ -505,6 +515,7 @@ function Change({
       {before && after && <p>{texts.beforeAfter(before.met, after.met)}</p>}
       <p>{texts.changeUsedHelp}</p>
       <Uses uses={guard.used_by} />
+      {inProgress.length > 0 && <InProgress workflows={inProgress} />}
       <ErrorNote error={error} />
       <div className="row">
         <Button primary busy={busy} onClick={onConfirm}>
@@ -513,6 +524,29 @@ function Change({
         <Button onClick={onClose}>{t.common.cancel}</Button>
       </div>
     </Dialog>
+  );
+}
+
+/** The records that a change of a guard concerns at once. */
+function InProgress({ workflows }: { workflows: WorkflowWithGuard[] }) {
+  const objects = objectsOf(useStructure().data ?? { blocks: [], tables: [], links: [] });
+  return (
+    <>
+      <p>{t.workflows.guardInUse}</p>
+      <ul className="stack tight">
+        {workflows.map(({ id, labels, object, records }) => (
+          <li key={id}>
+            {t.workflows.usedIn(
+              named(labels),
+              recordsText(
+                records,
+                objects.find((one) => one.object === object),
+              ),
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

@@ -1,0 +1,419 @@
+//! The workflows that a tenant sets, in its modules.
+
+use std::collections::{BTreeSet, HashMap};
+
+use crm_guards::{Catalogue, GUARD};
+use crm_kernel::culture::{self, Labels};
+use crm_kernel::structure::MODULE;
+use crm_kernel::uses::{Setting, Usage};
+use crm_kernel::{Error, Result, SettingsState, TenantTx, Whole, events};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::AssertSqlSafe;
+use sqlx::types::Json;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::model::{Definition, check_key};
+use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
+use crate::{Reason, WORKFLOW, WORKFLOWS, following};
+
+const COLUMNS: &str = "id, module, key, labels, object, version, definition";
+
+/// What goes away with its module or its object is archived with them.
+const SHOWN: &str =
+    "NOT schemas.is_archived('m_' || module || '.') AND NOT schemas.is_archived(object)";
+
+/// Kind of a property among the settings that others use.
+const PROPERTY: &str = "schema.field";
+
+#[derive(Clone, Debug, sqlx::FromRow, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Workflow {
+    pub id: Uuid,
+    /// Key of its module.
+    pub module: String,
+    pub key: String,
+    #[sqlx(json)]
+    pub labels: Labels,
+    /// Type of the records that follow it.
+    pub object: String,
+    /// One more each time it is saved.
+    pub version: i32,
+    #[sqlx(json)]
+    pub definition: Definition,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WorkflowInput {
+    /// Made from its name in English. It never changes.
+    key: String,
+    labels: Labels,
+    /// Never changes.
+    object: String,
+    definition: Definition,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WorkflowUpdate {
+    /// The one that was read.
+    version: i32,
+    labels: Labels,
+    definition: Definition,
+}
+
+pub async fn all(tx: &mut TenantTx) -> Result<Vec<Workflow>> {
+    let sql = format!("SELECT {COLUMNS} FROM workflows.workflows WHERE {SHOWN} ORDER BY id");
+    let all = sqlx::query_as(AssertSqlSafe(sql));
+    Ok(all.fetch_all(tx.conn()).await?)
+}
+
+/// Those that this event can start, on records of this type. They do not change until
+/// the end of the transaction.
+pub async fn started_by(tx: &mut TenantTx, event: &str, object: &str) -> Result<Vec<Workflow>> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM workflows.workflows
+         WHERE object = $1 AND {SHOWN}
+             AND definition -> 'starts' @> jsonb_build_array(jsonb_build_object('event', $2::text))
+         ORDER BY id FOR SHARE"
+    );
+    let found = sqlx::query_as(AssertSqlSafe(sql)).bind(object).bind(event);
+    Ok(found.fetch_all(tx.conn()).await?)
+}
+
+async fn find(tx: &mut TenantTx, module: &str, key: &str) -> Result<Workflow> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM workflows.workflows
+         WHERE module = $1 AND key = $2 AND {SHOWN} FOR UPDATE"
+    );
+    let found = sqlx::query_as(AssertSqlSafe(sql)).bind(module).bind(key);
+    found
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or(Error::NotFound)
+}
+
+pub async fn create(tx: &mut TenantTx, module: String, input: WorkflowInput) -> Result<Workflow> {
+    crm_schemas::check_module(tx, &module).await?;
+    let reference = culture::reference(tx).await?.language();
+    let labels = input.labels.validated("labels", reference)?;
+    check_key(&input.key).map_err(|error| error.on("key"))?;
+    let taken = "SELECT labels FROM workflows.workflows WHERE module = $1 AND key = $2";
+    let taken: Option<Json<Labels>> = sqlx::query_scalar(taken)
+        .bind(&module)
+        .bind(&input.key)
+        .fetch_optional(tx.conn())
+        .await?;
+    if let Some(Json(name)) = taken {
+        let key = input.key;
+        return Err(Error::conflict(Reason::WorkflowKeyTaken { key, name }).on("key"));
+    }
+    check_names(tx, &module, &labels, None).await?;
+    let definition = input.definition.validated(reference);
+    let definition = definition.map_err(|error| error.within("definition"))?;
+    check_links(tx, &module, &input.object, &definition).await?;
+    let created: Workflow = sqlx::query_as(AssertSqlSafe(format!(
+        "INSERT INTO workflows.workflows ({COLUMNS})
+         VALUES ($1, $2, $3, $4, $5, 1, $6) RETURNING {COLUMNS}"
+    )))
+    .bind(Uuid::now_v7())
+    .bind(module)
+    .bind(input.key)
+    .bind(Json(labels))
+    .bind(input.object)
+    .bind(Json(definition))
+    .fetch_one(tx.conn())
+    .await?;
+    events::record(tx, WORKFLOW_CREATED, created.id).await?;
+    Ok(created)
+}
+
+/// Makes a new version: the records in progress finish on theirs. Nothing if it is the
+/// same.
+pub async fn update(
+    tx: &mut TenantTx,
+    (module, key): (&str, &str),
+    input: WorkflowUpdate,
+) -> Result<Workflow> {
+    let before = find(tx, module, key).await?;
+    if before.version != input.version {
+        let last = events::history(tx, before.id, None, 1).await?;
+        let by = last.into_iter().next().and_then(|event| event.actor_name);
+        return Err(Error::conflict(Reason::WorkflowChanged { by }));
+    }
+    let reference = culture::reference(tx).await?.language();
+    let labels = input.labels.validated("labels", reference)?;
+    check_names(tx, module, &labels, Some(before.id)).await?;
+    let definition = input.definition.validated(reference);
+    let definition = definition.map_err(|error| error.within("definition"))?;
+    if labels == before.labels && definition == before.definition {
+        return Ok(before);
+    }
+    check_links(tx, module, &before.object, &definition).await?;
+    let saved: Workflow = sqlx::query_as(AssertSqlSafe(format!(
+        "UPDATE workflows.workflows SET labels = $2, definition = $3, version = version + 1
+         WHERE id = $1 RETURNING {COLUMNS}"
+    )))
+    .bind(before.id)
+    .bind(Json(labels))
+    .bind(Json(definition))
+    .fetch_one(tx.conn())
+    .await?;
+    events::record(tx, WORKFLOW_UPDATED, saved.id).await?;
+    Ok(saved)
+}
+
+/// The records in progress finish on the version that they follow.
+pub async fn delete(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
+    let found = find(tx, module, key).await?;
+    sqlx::query("DELETE FROM workflows.workflows WHERE id = $1")
+        .bind(found.id)
+        .execute(tx.conn())
+        .await?;
+    events::record(tx, WORKFLOW_DELETED, found.id).await
+}
+
+/// Two workflows of a module never have the same name, in the same language.
+async fn check_names(
+    tx: &mut TenantTx,
+    module: &str,
+    labels: &Labels,
+    except: Option<Uuid>,
+) -> Result<()> {
+    let taken: Option<(String, String)> = sqlx::query_as(
+        "SELECT language, theirs.value
+         FROM workflows.workflows w, jsonb_each_text(w.labels) theirs (language, value)
+         JOIN jsonb_each_text($1) ours (language, value) USING (language)
+         WHERE w.module = $2 AND w.id IS DISTINCT FROM $3
+             AND schemas.plain_label(theirs.value) = schemas.plain_label(ours.value)
+         LIMIT 1",
+    )
+    .bind(Json(labels))
+    .bind(module)
+    .bind(except)
+    .fetch_optional(tx.conn())
+    .await?;
+    match taken {
+        None => Ok(()),
+        Some((language, name)) => {
+            let error = Error::conflict(Reason::WorkflowExists { name });
+            Err(error.on(format!("labels.{language}")))
+        }
+    }
+}
+
+/// What it leads to exists, and its module can use it.
+async fn check_links(
+    tx: &mut TenantTx,
+    module: &str,
+    object: &str,
+    definition: &Definition,
+) -> Result<()> {
+    let guards: Vec<_> = definition.guards().collect();
+    let guards: Vec<_> = guards
+        .into_iter()
+        .map(|(path, key)| (format!("definition.{path}"), key))
+        .collect();
+    let catalogue = Catalogue::load(tx).await?;
+    if let Err(reason) = catalogue.record(object) {
+        return Err(Error::invalid(reason).on("object"));
+    }
+    for (path, event) in definition.events() {
+        if !is_about(&catalogue, event, object) {
+            return Err(Error::invalid(Reason::UnknownEvent).on(format!("definition.{path}")));
+        }
+    }
+    for (path, key) in definition.fields() {
+        if !has_field(&catalogue, object, key) {
+            return Err(Error::invalid(Reason::UnknownField).on(format!("definition.{path}")));
+        }
+    }
+    let needs = crm_schemas::needs_of(tx, module).await?;
+    if let Some(used) = out_of_reach(module, &needs, object, definition) {
+        return Err(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on("object"));
+    }
+    crm_guards::check_all(tx, object, &guards).await
+}
+
+/// Whether an event tells something of a record of this type: about it, or given with
+/// it.
+pub fn is_about(catalogue: &Catalogue, event: &str, object: &str) -> bool {
+    let mut objects = catalogue.records().iter().map(|record| record.object);
+    objects.any(|of| {
+        let mut events = of.events.iter().filter(|one| one.name() == event);
+        events.any(|one| of.name == object || one.related().contains(&object))
+    })
+}
+
+/// Among those that the tenant gave to this type of record: the others are filled in
+/// where they always are.
+fn has_field(catalogue: &Catalogue, object: &str, key: &str) -> bool {
+    let mut fields = catalogue.all_of(object).iter();
+    key.starts_with("extended.") && fields.any(|field| field.key == key && !field.of_link)
+}
+
+/// Types of record that it is about: its own, then those of its events.
+pub fn objects<'a>(object: &'a str, definition: &'a Definition) -> BTreeSet<&'a str> {
+    let events = definition.events();
+    let of_events = events.filter_map(|(_, event)| Some(event.split_once('.')?.0));
+    of_events.chain([object]).collect()
+}
+
+/// Key of a module that it uses and that its own does not say it needs.
+fn out_of_reach(
+    module: &str,
+    needs: &[String],
+    object: &str,
+    definition: &Definition,
+) -> Option<String> {
+    let objects = objects(object, definition).into_iter();
+    let mut modules = objects.map(crm_schemas::block_of);
+    let lost = modules.find(|used| *used != module && !needs.iter().any(|need| need == used));
+    lost.map(str::to_owned)
+}
+
+/// Something with the settings of a workflow: a workflow as it is now, or a version
+/// that records still follow.
+pub struct Held {
+    pub id: Uuid,
+    pub module: String,
+    pub labels: Labels,
+    pub object: String,
+    pub definition: Definition,
+}
+
+impl From<Workflow> for Held {
+    fn from(workflow: Workflow) -> Self {
+        Self {
+            id: workflow.id,
+            module: workflow.module,
+            labels: workflow.labels,
+            object: workflow.object,
+            definition: workflow.definition,
+        }
+    }
+}
+
+impl Held {
+    fn usage(self) -> Usage {
+        Usage {
+            object: WORKFLOW,
+            id: self.id,
+            labels: self.labels,
+        }
+    }
+
+    /// Whether one of its steps has this property.
+    fn has_property(&self, catalogue: &Catalogue, target: &str, key: &str) -> bool {
+        let fields = catalogue.all_of(&self.object);
+        self.definition.fields().any(|(_, field)| {
+            let field = fields.iter().find(|one| one.key == field);
+            let property = field.and_then(|field| field.property.as_ref());
+            property.is_some_and(|one| one.target == target && one.key == key)
+        })
+    }
+}
+
+/// Each workflow is told once, whatever the versions that rely on it.
+fn usages(found: impl Iterator<Item = Held>) -> Vec<Usage> {
+    let mut known = BTreeSet::new();
+    let found = found.filter(|held| known.insert(held.id));
+    found.map(Held::usage).collect()
+}
+
+/// The workflows that rely on a setting, even if only a version that records still
+/// follow does.
+pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
+    if !matches!(setting.kind, PROPERTY | GUARD | MODULE) {
+        return Ok(Vec::new());
+    }
+    let mut held: Vec<Held> = all(tx).await?.into_iter().map(Held::from).collect();
+    held.extend(following::held(tx).await?);
+    if held.is_empty() {
+        return Ok(Vec::new());
+    }
+    let catalogue = Catalogue::load(tx).await?;
+    let relies = |held: &Held| match setting.kind {
+        PROPERTY => held.has_property(&catalogue, setting.within, setting.key),
+        GUARD => held.definition.guards().any(|(_, key)| key == setting.key),
+        _ => {
+            let mut used = objects(&held.object, &held.definition).into_iter();
+            held.module == setting.within
+                && used.any(|object| crm_schemas::block_of(object) == setting.key)
+        }
+    };
+    Ok(usages(held.into_iter().filter(relies)))
+}
+
+/// Those that lost something they lead to.
+pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
+    let all = all(tx).await?;
+    if all.is_empty() {
+        return Ok(Vec::new());
+    }
+    let catalogue = Catalogue::load(tx).await?;
+    let guards = "SELECT key, object FROM guards.guards";
+    let guards: HashMap<String, String> = sqlx::query_as(guards)
+        .fetch_all(tx.conn())
+        .await?
+        .into_iter()
+        .collect();
+    let is_sound = |one: &Workflow| {
+        let Workflow {
+            object, definition, ..
+        } = one;
+        catalogue.record(object).is_ok()
+            && definition
+                .guards()
+                .all(|(_, key)| guards.get(key) == Some(object))
+            && definition
+                .events()
+                .all(|(_, event)| is_about(&catalogue, event, object))
+            && definition
+                .fields()
+                .all(|(_, key)| has_field(&catalogue, object, key))
+    };
+    let lost = all.into_iter().filter(|one| !is_sound(one));
+    Ok(usages(lost.map(Held::from)))
+}
+
+/// Refuses settings where a workflow lacks its module, or uses one that this module
+/// does not need.
+pub fn check_settings(settings: &SettingsState) -> Result<()> {
+    let rows = settings.get(WORKFLOWS).cloned().unwrap_or_default();
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let needs = crm_schemas::needs_in(settings)?;
+    for one in serde_json::from_value::<Vec<Workflow>>(Value::Array(rows))? {
+        let Some(needs) = needs.get(&one.module) else {
+            return Err(Error::conflict(crm_schemas::Reason::NeededModuleMissing {
+                name: one.labels,
+                needed: one.module,
+            }));
+        };
+        if let Some(needed) = out_of_reach(&one.module, needs, &one.object, &one.definition) {
+            return Err(Error::conflict(crm_schemas::Reason::NeededModuleMissing {
+                name: one.labels,
+                needed,
+            }));
+        }
+    }
+    Ok(())
+}
+
+/// Those of a module go away with it, and those on an object with this one.
+pub fn take_away(state: &mut SettingsState, whole: &Whole) {
+    if let Some(workflows) = state.get_mut(WORKFLOWS) {
+        let gone = |row: &Value| {
+            let is =
+                |column: &str, gone: &dyn Fn(&str) -> bool| row[column].as_str().is_some_and(gone);
+            is("module", &|key| whole.is_module(key)) || is("object", &|name| whole.has(name))
+        };
+        workflows.retain(|row| !gone(row));
+    }
+}

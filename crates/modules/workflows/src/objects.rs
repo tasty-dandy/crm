@@ -1,0 +1,164 @@
+//! What the events of this module are about.
+
+use crm_kernel::culture::Names;
+use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
+use crm_kernel::events::{Column, ObjectType};
+use crm_kernel::structure::MODULE;
+
+use crate::{INSTANCES, WORKFLOW, WORKFLOWS};
+
+/// A record that follows a workflow.
+pub const INSTANCE: &str = "workflow_instance";
+
+crm_kernel::declare_events! { WORKFLOW_EVENTS:
+    WORKFLOW_CREATED = "workflow.created", CREATED;
+    WORKFLOW_UPDATED = "workflow.updated", UPDATED;
+    WORKFLOW_DELETED = "workflow.deleted", DELETED;
+}
+
+crm_kernel::declare_events! { INSTANCE_EVENTS:
+    STARTED = "workflow_instance.started", Names::new(
+        "Départ d'un workflow",
+        "Workflow started",
+        "Inicio de un workflow",
+        "Workflow gestartet",
+        "Avvio di un workflow",
+    );
+    ADVANCED = "workflow_instance.advanced", Names::new(
+        "Changement d'étape",
+        "Step changed",
+        "Cambio de etapa",
+        "Schrittwechsel",
+        "Cambio di fase",
+    );
+    START_REFUSED = "workflow_instance.start_refused", Names::new(
+        "Workflow déjà en cours",
+        "Workflow already in progress",
+        "Workflow ya en curso",
+        "Workflow läuft bereits",
+        "Workflow già in corso",
+    );
+}
+
+const OBJECT: Names = Names::new("Porte sur", "About", "Trata de", "Betrifft", "Riguarda");
+
+pub static OBJECTS: [ObjectType; 2] = [
+    ObjectType {
+        name: WORKFLOW,
+        names: Names::new("Workflow", "Workflow", "Workflow", "Workflow", "Workflow"),
+        table: WORKFLOWS,
+        list: None,
+        id: "id",
+        title: &["labels"],
+        links: &[("module", MODULE)],
+        fields: &[
+            Column {
+                key: "module",
+                names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
+            },
+            Column {
+                key: "key",
+                names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+            },
+            Column {
+                key: "labels",
+                names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+            },
+            Column {
+                key: "object",
+                names: OBJECT,
+            },
+            Column {
+                key: "version",
+                names: Names::new("Version", "Version", "Versión", "Version", "Versione"),
+            },
+            Column {
+                key: "definition",
+                names: Names::new("Contenu", "Content", "Contenido", "Inhalt", "Contenuto"),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: WORKFLOW_EVENTS,
+    },
+    ObjectType {
+        name: INSTANCE,
+        names: Names::new(
+            "Fiche dans un workflow",
+            "Record in a workflow",
+            "Ficha en un workflow",
+            "Eintrag in einem Workflow",
+            "Scheda in un workflow",
+        ),
+        table: INSTANCES,
+        list: None,
+        id: "id",
+        title: &["step"],
+        links: &[],
+        fields: &[
+            Column {
+                key: "object",
+                names: OBJECT,
+            },
+            Column {
+                key: "step",
+                names: Names::new("Étape", "Step", "Etapa", "Schritt", "Fase"),
+            },
+            Column {
+                key: "passed",
+                names: Names::new(
+                    "Étapes passées",
+                    "Past steps",
+                    "Etapas pasadas",
+                    "Vergangene Schritte",
+                    "Fasi passate",
+                ),
+            },
+            Column {
+                key: "started_at",
+                names: Names::new(
+                    "Démarré le",
+                    "Started",
+                    "Iniciado el",
+                    "Gestartet",
+                    "Avviato il",
+                ),
+            },
+            Column {
+                key: "entered_at",
+                names: Names::new(
+                    "À cette étape depuis",
+                    "At this step since",
+                    "En esta etapa desde",
+                    "In diesem Schritt seit",
+                    "In questa fase dal",
+                ),
+            },
+            Column {
+                key: "ended_at",
+                names: Names::new(
+                    "Terminé le",
+                    "Ended",
+                    "Terminado el",
+                    "Beendet",
+                    "Terminato il",
+                ),
+            },
+            Column {
+                key: "last",
+                names: Names::new(
+                    "Dernier passage",
+                    "Last change",
+                    "Último paso",
+                    "Letzter Wechsel",
+                    "Ultimo passaggio",
+                ),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: INSTANCE_EVENTS,
+    },
+];

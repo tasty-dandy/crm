@@ -20,6 +20,7 @@ crm-records = { path = "crates/modules/records" }
 crm-services = { path = "crates/modules/services" }
 crm-schemas = { path = "crates/modules/schemas" }
 crm-widgets = { path = "crates/modules/widgets" }
+crm-workflows = { path = "crates/modules/workflows" }
 anyhow = "1"
 argon2 = "0.6"
 axum = { version = "0.8", features = ["macros"] }
@@ -57,6 +58,7 @@ tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 ts-rs = { version = "12", features = ["chrono-impl", "serde-json-impl", "uuid-impl"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+urban-workflow = { version = "0.3", default-features = false }
 uuid = { version = "1", features = ["v7", "serde"] }
 
 [workspace.lints.rust]

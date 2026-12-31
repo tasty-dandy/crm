@@ -278,6 +278,19 @@ pub fn check_settings(tx: &TenantTx, state: &SettingsState) -> Result<()> {
     tx.settings().check(state)
 }
 
+/// Refuses to go from some settings to others while records need what goes away.
+pub async fn check_held(
+    tx: &mut TenantTx,
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Result<()> {
+    let settings = tx.settings();
+    for module in settings.modules() {
+        module.check_held(tx, before, after).await?;
+    }
+    Ok(())
+}
+
 /// What differs between two settings, in the words of those who change them.
 pub fn describe_settings(
     tx: &TenantTx,

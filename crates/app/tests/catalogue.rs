@@ -19,7 +19,8 @@ fn write_the_catalogue_for_the_screens() {
                 .iter()
                 .map(|column| (column.key, json!(column.names)))
                 .collect();
-            let table_names = json!({ "names": table.names, "columns": columns });
+            let mut table_names = json!({ "names": table.names, "columns": columns });
+            table_names.sort_all_objects();
             (table.target, table_names)
         })
         .collect();

@@ -5,7 +5,9 @@ use crm_kernel::auth;
 use crm_kernel::culture::{Culture, Names};
 use crm_kernel::events::{ObjectType, Part, names};
 use crm_kernel::structure::{Block, ObjectTable, PartLook, PartTable, Structure};
-use crm_kernel::{Assignment, Db, Error, Migration, Module, Permission, Registry, RegistryError};
+use crm_kernel::{
+    Assignment, Db, Error, Follower, Migration, Module, Permission, Registry, RegistryError,
+};
 use sqlx::PgPool;
 
 use crate::common::db_of;
@@ -16,6 +18,9 @@ const READ: Permission = Permission::new("sites.read");
 crm_kernel::declare_events! { EVENTS:
     UPDATED = "site.updated", names::UPDATED;
 }
+crm_kernel::declare_events! { VISITS:
+    VISITED = "visit.updated", names::UPDATED;
+}
 
 /// A module like the next ones, whose code or tables forget something.
 struct Sites {
@@ -23,6 +28,7 @@ struct Sites {
     tables: &'static [ObjectTable],
     assignments: &'static [Assignment],
     migrations: &'static [Migration],
+    followers: &'static [Follower],
 }
 
 const OBJECT: ObjectType = ObjectType {
@@ -94,6 +100,7 @@ impl Sites {
                 write: READ,
             }],
             migrations: &[],
+            followers: &[],
         }
     }
 
@@ -126,6 +133,9 @@ impl Module for Sites {
     }
     fn permissions(&self) -> &'static [Permission] {
         &[READ]
+    }
+    fn followers(&self) -> &'static [Follower] {
+        self.followers
     }
     fn assignments(&self) -> &'static [Assignment] {
         self.assignments
@@ -238,4 +248,50 @@ async fn no_database_opens_with_a_table_out_of_the_standards(pool: PgPool) {
         assert!(why.contains(table) && why.contains(lack), "{why}");
     }
     make(SQL.to_owned()).await.unwrap();
+}
+
+/// Rows that each follow a record of any type.
+#[sqlx::test(migrations = false)]
+async fn what_follows_a_record_tells_which_one(pool: PgPool) {
+    let make = async |sql: &'static str| {
+        let sites = Sites {
+            object: Box::leak(Box::new(ObjectType {
+                name: "visit",
+                table: "sites.visits",
+                archivable: false,
+                title: &[],
+                parts: &[],
+                events: VISITS,
+                ..OBJECT
+            })),
+            tables: &[],
+            assignments: &[],
+            followers: &[Follower {
+                object: "visit",
+                table: "sites.visits",
+                to: ("object", "record_id"),
+            }],
+            migrations: Box::leak(Box::new([Migration { version: 1, sql }])),
+        };
+        let db = db_of(&pool, &sites.registry().unwrap()).await;
+        auth::create_tenant(&db, "Tenant", None, Culture::DEFAULT).await
+    };
+    let Err(Error::Internal(why)) = make(
+        "CREATE TABLE sites.visits (id uuid PRIMARY KEY, object text NOT NULL, record_id uuid);
+         SELECT kernel.track_table('sites.visits', 'record_id');
+         SELECT kernel.guard_records('sites.visits');",
+    )
+    .await
+    else {
+        panic!("accepted without what it follows");
+    };
+    assert!(why.contains("record_id must be NOT NULL"), "{why}");
+    make(
+        "CREATE TABLE sites.visits (id uuid PRIMARY KEY, object text NOT NULL,
+                                    record_id uuid NOT NULL);
+         SELECT kernel.track_table('sites.visits', 'record_id');
+         SELECT kernel.guard_records('sites.visits');",
+    )
+    .await
+    .unwrap();
 }

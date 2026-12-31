@@ -14,6 +14,7 @@ import { OwnerCard, useMemberNames } from "../records/owner.tsx";
 import { recordQuery, useHistory } from "../records/queries.ts";
 import { RecordProperties } from "../records/RecordPage.tsx";
 import { drawn, type OwnProps, suppliedBy } from "../records/supplied.tsx";
+import { RecordWorkflows } from "../workflows/RecordWorkflows.tsx";
 import { Accounts } from "./Accounts.tsx";
 import { describe, ownWords } from "./changes.ts";
 import { CONTACTS, LINKS } from "./kind.ts";
@@ -90,12 +91,15 @@ function useAccountNames(contact: ContactDetail): (id: string) => string {
   return (id) => names.get(id) ?? "…";
 }
 
+const Workflows = (props: Props) => <RecordWorkflows kind={CONTACTS} {...props} />;
+
 const OWN = {
   "contacts.reaches": HowToReach,
   "contacts.accounts": ItsAccounts,
   "contacts.properties": Properties,
   "contacts.owner": Owner,
   "contacts.history": Changes,
+  "workflows.contact": Workflows,
 };
 
 /** On the page of a contact, which has already read it. */

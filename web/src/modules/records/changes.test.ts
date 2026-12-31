@@ -48,3 +48,28 @@ test("several lines are told one by one", () => {
   );
   expect(line.details).toEqual(["Contrats, ligne retirée : C-1", "Contrats, ligne ajoutée : C-2"]);
 });
+
+test("a record that goes through a workflow tells from where, to where and why", () => {
+  const passage = (kind_: string, more: object) => {
+    const last = { workflow: { fr: "Installation" }, from: null, to: { fr: "En cours" }, ...more };
+    const changes = [change("1", null, { last }, "workflows.instances")];
+    const event = { kind: `workflow_instance.${kind_}`, changes } as unknown as Event;
+    const { verb, details } = describeCommon(kind, event, words as never);
+    return [verb, ...details];
+  };
+  const created = { kind: "event", object: { fr: "Compte" }, labels: { fr: "Création" } };
+  expect(passage("started", { by: created })).toEqual([
+    "a démarré le workflow « Installation » à l'étape « En cours »",
+    "Évènement : Compte · Création",
+  ]);
+  const button = { kind: "button", labels: { fr: "Lancer" } };
+  expect(passage("advanced", { from: { fr: "À préparer" }, by: button })).toEqual([
+    "a fait avancer « Installation » : À préparer → En cours",
+    "Bouton « Lancer »",
+  ]);
+  expect(passage("start_refused", { by: created })).toEqual([
+    "n'a pas redémarré le workflow « Installation »",
+    "Il est déjà en cours, à l'étape « En cours ».",
+    "Évènement : Compte · Création",
+  ]);
+});

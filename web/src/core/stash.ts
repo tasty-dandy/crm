@@ -24,3 +24,7 @@ export const forget = (tenant: string, name: string) =>
   sessionStorage.removeItem(nameOf(tenant, name));
 
 const nameOf = (tenant: string, name: string) => `crm.arrange.${tenant}.${name}`;
+
+/** Without a question mark when there is nothing after it. */
+export const addressWith = (path: string, query: URLSearchParams) =>
+  query.size > 0 ? `${path}?${query}` : path;

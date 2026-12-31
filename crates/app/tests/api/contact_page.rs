@@ -17,7 +17,8 @@ const WIDGETS: &str = "/widgets";
 const ITS_DEALS: &str = "m_sales:deal.buyer";
 
 /// What the program shows, in the order that the page had before it was arranged.
-const WIDE: [&str; 4] = [
+const WIDE: [&str; 5] = [
+    "workflows.contact",
     "contacts.reaches",
     "contacts.accounts",
     "contacts.properties",
@@ -101,8 +102,11 @@ async fn it_stays_as_it_was_until_someone_arranges_it(pool: PgPool) {
         ("third".to_owned(), vec!["contacts.history".to_owned()]),
     ];
     assert_eq!(shown(&recette, &louise, "").await, expected);
-    // As it was at some time: the same.
-    assert_eq!(shown(&recette, &louise, "&past=true").await, expected);
+    // As it was at some time: the same, without what is only about today.
+    let [(two_thirds, mut wide), third] = expected;
+    wide.remove(0);
+    let past = shown(&recette, &louise, "&past=true").await;
+    assert_eq!(past, [(two_thirds, wide), third]);
     let layout = get(&recette, LAYOUT).await;
     assert_eq!(
         (&layout["version"], &layout["changed"]),
@@ -150,6 +154,7 @@ async fn everything_moves_goes_and_comes_back(pool: PgPool) {
         "contacts.accounts",
         "contacts.reaches",
         "companies",
+        "workflows.contact",
     ];
     // Every contact is shown that way.
     for contact in [&first, &other] {
@@ -170,7 +175,11 @@ async fn everything_moves_goes_and_comes_back(pool: PgPool) {
     let saved = put(&client, &saved["version"], json!([]), json!(all)).await;
     assert_eq!(keys(&client, &first).await, Vec::<String>::new());
     let back = json!([section("mine", &[supplied("contacts.reaches")])]);
-    let saved = put(&client, &saved["version"], back, json!(all[1..])).await;
+    let others: Vec<_> = all
+        .iter()
+        .filter(|key| **key != "contacts.reaches")
+        .collect();
+    let saved = put(&client, &saved["version"], back, json!(others)).await;
     assert_eq!(keys(&client, &first).await, ["contacts.reaches"]);
 
     // Those of an account are not for it.
@@ -220,6 +229,7 @@ async fn each_sees_and_changes_what_they_may(pool: PgPool) {
             keys(person, &contact).await,
             [
                 "contacts.reaches",
+                "workflows.contact",
                 "contacts.properties",
                 "contacts.owner",
                 "contacts.history"
@@ -299,6 +309,7 @@ async fn it_goes_wherever_the_settings_go(pool: PgPool) {
     let expected = [
         "contacts.history",
         "open_deals",
+        "workflows.contact",
         "contacts.reaches",
         "contacts.accounts",
         "contacts.properties",

@@ -14,8 +14,8 @@ use crm_kernel::http::{Json, Path};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{
     Context, Db, Error, HeldRows, Result, SettingAction, SettingChange, SettingsState, TenantTx,
-    Whole, actor_name, change_settings, check_settings, come_back, describe_settings, events,
-    module_with, settings_now, settings_without,
+    Whole, actor_name, change_settings, check_held, check_settings, come_back, describe_settings,
+    events, module_with, settings_now, settings_without,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -122,6 +122,7 @@ async fn take_away(tx: &mut TenantTx, asked: &Asked) -> Result<(Root, Removal)> 
         modules::check_unneeded(tx, &asked.key).await?;
     }
     check_links(&before, &after, &whole)?;
+    check_held(tx, &before, &after).await?;
     // Whatever stays must mean what it did: a guard, a widget, a screen.
     let known: HashSet<Uuid> = ids(uses::unsound(tx).await?);
     change_settings(tx, &before, &after).await.map_err(busy)?;
@@ -151,6 +152,7 @@ fn used(usage: Usage) -> ModuleUse {
         "widget" => ModuleUse::Widget(usage.labels),
         "page" => ModuleUse::Page(usage.labels),
         "form" => ModuleUse::Form(usage.labels),
+        "workflow" => ModuleUse::Workflow(usage.labels),
         "service_fill" => ModuleUse::Fill(usage.labels),
         _ => ModuleUse::Screen(usage.labels),
     }

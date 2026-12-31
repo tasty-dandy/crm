@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use axum::http::{HeaderValue, Request, header};
 use crm_kernel::services::{self, Caller, Opened, Secret, ServiceFailure, Url};
 use crm_kernel::{Context, Db, Error, Reason as Common, Result, check_code};
-use serde_json::{Map, Value as Json};
+use serde_json::Value as Json;
 use uuid::Uuid;
 
 use crate::Reason;
@@ -123,8 +123,8 @@ pub fn request(
         _ if !has_body => Vec::new(),
         Body::Json => {
             request = request.header(header::CONTENT_TYPE, "application/json");
-            let pairs = pairs.map(|(name, value)| (name, Json::String(value)));
-            serde_json::to_vec(&pairs.collect::<Map<_, _>>())?
+            // Always in the same order.
+            serde_json::to_vec(&pairs.collect::<BTreeMap<_, _>>())?
         }
         Body::Form => {
             let form = "application/x-www-form-urlencoded";
@@ -397,7 +397,11 @@ fn trial(
     answer: std::result::Result<Json, ServiceFailure>,
 ) -> ServiceTrial {
     let answer = match answer {
-        Ok(answer) => answer,
+        Ok(mut answer) => {
+            // What is offered is always in the same order, to be found again.
+            answer.sort_all_objects();
+            answer
+        }
         Err(failure) => {
             return ServiceTrial {
                 failure: Some(failure),

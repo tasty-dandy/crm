@@ -16,6 +16,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
 | `crates/modules/services` | Les services extérieurs que chaque entreprise décrit dans ses modules, sans code, et les tables qu'ils remplissent |
+| `crates/modules/workflows` | Les workflows que chaque entreprise règle dans ses modules, sans code, et les fiches qui les suivent étape par étape. Moteur : `urban-workflow` |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
@@ -588,6 +589,24 @@ Il sert à deux choses : remplir ce qu'on saisit dans une table (groupe « Rempl
 - **En production, seul ce qui a été accepté part.** L'administrateur voit le site et les informations envoyées, et accepte, par le même mécanisme que le code des formes. Tout changement de ce qui est envoyé le redemande ; ce qu'on garde de la réponse et les noms, non. Sans clé d'accès, le service attend : ses réglages le disent.
 - **Pour remplir une table**, un service « lit seulement » et reçoit un seul texte. Ce qu'il trouve n'est que proposé : la personne corrige, puis enregistre avec ses droits et les normes des champs. S'il échoue, elle saisit à la main, et qui règle le service voit pourquoi et depuis quand.
 - **À portée de son module**, comme les formes : une table ou une forme prend les services de son module et de ceux de son « A besoin de ». Un service part, s'archive et revient avec son module.
+
+### Workflows
+
+Un workflow est réglé dans un module, sous « Ses workflows ». Il démarre sur un évènement d'une fiche, puis un bouton ou un autre évènement la fait passer d'une étape à la suivante, avec un guard si on veut.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/workflows` | Tous les workflows, avec les fiches en cours par version (`in_progress`), parmi celles que la personne voit. Ouvert à chaque membre |
+| `GET /api/workflows/events` | Les évènements qu'un workflow peut attendre, avec les types de fiches que chacun concerne (`about`) |
+| `POST /api/workflows/{module}` | Créer : `key`, `labels`, `object`, `definition` (`multiple`, `starts`, `steps`). Demande le droit `schemas.create_modules`, comme les deux suivants |
+| `PUT /api/workflows/{module}/{key}` | Modifier : `version`, `labels`, `definition`. Refusé (`workflow_changed`) si quelqu'un l'a changé depuis. Chaque changement est une nouvelle version : les fiches en cours finissent sur la leur |
+| `DELETE /api/workflows/{module}/{key}` | Le supprimer. Les fiches en cours le finissent |
+| `GET /api/workflows/with_guard/{key}` | Les workflows dont des fiches en cours regardent ce guard |
+| `GET /api/workflows/records/{object}/{id}` | Ce que suit une fiche : ses étapes, et ses boutons si la personne peut la modifier |
+| `POST /api/workflows/instances/{id}/press` | Cliquer sur un bouton : `transition`, avec `step` et `entered_at` tels qu'ils ont été montrés. Refusé (`step_changed`) si la fiche a avancé depuis |
+
+- **Ce qui sert à une version encore suivie** ne se supprime pas : champ, objet, liste ou guard.
+- **Les évènements** sont traités environ une seconde après l'enregistrement qui les a causés.
 
 ### Suivi des changements
 

@@ -54,6 +54,7 @@ import { MODULE } from "../widgets/roundTrip.ts";
 import { servicePath } from "./address.ts";
 import { definitionOf, EMPTY, outputFrom, type ServiceSettings, settingsOf, siteOf } from "./draft.ts";
 import { ItsServices } from "./ItsServices.tsx";
+import { ItsWorkflows } from "../workflows/ItsWorkflows.tsx";
 import { Given, Kept, SentCard } from "./parts.tsx";
 import { SERVICES, serviceAddress, useService, useServiceChange } from "./queries.ts";
 import { Trial } from "./Trial.tsx";
@@ -445,6 +446,7 @@ function Editing({
             <ItsWidgets structure={data.structure} module={module.key} />
             <ItsForms module={module.key} />
             <ItsServices module={module.key} />
+            <ItsWorkflows module={module.key} />
           </Side>
         }
         path={pathname}

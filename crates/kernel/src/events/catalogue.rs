@@ -50,6 +50,15 @@ impl EventType {
     pub const fn name(&self) -> &'static str {
         self.name
     }
+
+    pub const fn names(&self) -> Names {
+        self.names
+    }
+
+    /// Types of the other objects given with it.
+    pub const fn related(&self) -> &'static [&'static str] {
+        self.related
+    }
 }
 
 /// Declares the events of a type of object: a constant for each, and the list

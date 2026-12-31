@@ -67,7 +67,7 @@ pub use reference::{Original, delivered, same_values, take_back_rows};
 pub use store::{fields_by_target, off_rule};
 pub use table::{Inner, Table};
 pub use values::validate;
-pub use wholes::{archived, modules_in, object_in, present};
+pub use wholes::{archived, modules_in, object_in, objects_in, present};
 pub use wholes_routes::hidden_tables;
 
 /// Definitions are visible to every member: forms need them.
