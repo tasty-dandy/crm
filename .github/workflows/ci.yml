@@ -1,7 +1,8 @@
 name: CI
 on:
+  # Pas dev : Komodo y joue la suite complète, voir deploy/tests/.
   push:
-    branches: [dev, main]
+    branches: [main]
   pull_request:
 permissions:
   contents: read
