@@ -46,8 +46,8 @@ pub(crate) use settings::Settings;
 pub use settings::{SettingsState, SettingsTable};
 pub use updates::{finish_all as finish_updates, keep_finishing as keep_finishing_updates};
 pub use wholes::{
-    HeldRows, Whole, change_settings, check_settings, come_back, describe_settings, module_with,
-    settings_now, settings_without,
+    HeldRows, Whole, change_settings, check_held, check_settings, come_back, describe_settings,
+    module_with, settings_now, settings_without,
 };
 
 pub(crate) fn routes(oidc: Arc<Oidc>) -> Router<Db> {

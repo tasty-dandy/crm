@@ -24,6 +24,9 @@ pub struct Event {
     pub origin: Option<String>,
     pub origin_name: Option<String>,
     pub kind: String,
+    /// The record, or what follows it.
+    #[serde(skip)]
+    entity_id: Uuid,
     /// What the same operation changed in the record: its row and those of its
     /// parts, in order.
     #[sqlx(skip)]
@@ -42,26 +45,37 @@ pub struct Change {
     pub after: Option<Value>,
 }
 
-/// Latest events of a record, newest first. `before` is the id of the last
-/// event already read, to go further back.
+/// Latest events of a record and of what follows it ([`crate::Follower`]), newest
+/// first. `before` is the id of the last event already read, to go further back.
 pub async fn history(
     tx: &mut TenantTx,
     entity_id: Uuid,
     before: Option<i64>,
     limit: i64,
 ) -> Result<Vec<Event>> {
+    let settings = tx.settings();
+    let followers = settings.modules().iter().flat_map(|m| m.followers());
+    let followers: Vec<&str> = followers.map(|follower| follower.object).collect();
     let mut events: Vec<Event> = sqlx::query_as(
         "SELECT e.id, e.operation_id, e.occurred_at, e.actor, u.name AS actor_name, e.kind,
+                e.entity_id,
                 e.root_actor AS origin, o.name AS origin_name
          FROM kernel.events e
              LEFT JOIN kernel.members u ON e.actor = 'user:' || u.user_id
              LEFT JOIN kernel.members o ON e.root_actor = 'user:' || o.user_id
-         WHERE e.entity_id = $1 AND ($2::bigint IS NULL OR e.id < $2)
+         WHERE e.id IN (SELECT id FROM kernel.events WHERE entity_id = $1
+                        UNION ALL
+                        -- What follows the record.
+                        SELECT id FROM kernel.events
+                        WHERE related <> '[]' AND related @> $4 AND object_type = ANY ($5))
+             AND ($2::bigint IS NULL OR e.id < $2)
          ORDER BY e.id DESC LIMIT $3",
     )
     .bind(entity_id)
     .bind(before)
     .bind(limit)
+    .bind(super::about(entity_id))
+    .bind(followers)
     .fetch_all(tx.conn())
     .await?;
 
@@ -74,7 +88,14 @@ pub async fn history(
             .or_default()
             .push(change);
     }
-    for event in &mut events {
+    // Each of those that follow it only tells its own.
+    for event in events.iter_mut().filter(|one| one.entity_id != entity_id) {
+        if let Some(changes) = by_operation.get_mut(&event.operation_id) {
+            let own = changes.extract_if(.., |change| change.row_id == event.entity_id);
+            event.changes = own.collect();
+        }
+    }
+    for event in events.iter_mut().filter(|one| one.entity_id == entity_id) {
         let changes = by_operation.remove(&event.operation_id).unwrap_or_default();
         event.changes = about(entity_id, changes);
     }

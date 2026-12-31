@@ -30,7 +30,7 @@ use super::deliveries::{Delivery, WidgetDelivery};
 use super::profiles;
 use super::removed::{self, Held, Removal};
 use super::settings::{SettingsState, literal};
-use super::wholes::{self, HeldRows, Mark};
+use super::wholes::{self, HeldRows, Mark, check_held};
 use super::{backups, batches, objects, repository, tools, versions};
 use crate::auth::{self, Oidc};
 use crate::db::SystemTx;
@@ -296,13 +296,15 @@ async fn several(
     Ok(found)
 }
 
-/// Refuses such changes, naming the first one.
+/// Refuses such changes, naming the first one, and those that take away what records
+/// still need.
 async fn check_several(
     db: &Db,
     company: &mut TenantTx,
     before: &SettingsState,
     after: &SettingsState,
 ) -> Result<()> {
+    check_held(company, before, after).await?;
     let found = several(db, company, before, after).await?;
     if found.is_empty() {
         return Ok(());

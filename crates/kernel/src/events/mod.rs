@@ -29,7 +29,7 @@ pub use catalogue::{
 };
 pub(crate) use catalogue::{Links, link_of};
 pub(crate) use dispatch::register;
-pub use dispatch::{Dispatcher, Listener, Running};
+pub use dispatch::{Dispatcher, Listener, Running, is_waiting};
 pub(crate) use failures::routes;
 pub use history::{Change, Event, history};
 pub use journal::Title;
@@ -44,6 +44,11 @@ pub(crate) const SYSTEM: &str = "system";
 /// Longest chain of events leading to one another. Beyond, the last one is set
 /// aside: two processes are answering each other without end.
 pub const MAX_CHAIN: i32 = 20;
+
+/// What the events that name this object among others contain.
+fn about(id: Uuid) -> Value {
+    json!([{ "id": id }])
+}
 
 /// Records an event in the current transaction: it exists if and only if the
 /// change it describes is committed. Does nothing if nothing changed.

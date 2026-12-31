@@ -33,6 +33,14 @@ pub trait Listener: Send + Sync {
     /// Names of the events it wants, which modules declare.
     fn events(&self) -> Vec<&'static str>;
 
+    /// The full name of an SQL function of its module, that says whether it wants the
+    /// events of a name: `f(kind text) RETURNS boolean`. For one whose events depend on
+    /// the settings of the tenant, those of its own objects included. Then
+    /// [`Listener::events`] is empty.
+    fn chosen_by(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Whether it also wants those recorded before it exists.
     fn wants_past(&self) -> bool {
         false
@@ -91,12 +99,15 @@ pub(crate) async fn register(
                 .await?;
         }
         sqlx::query(
-            "INSERT INTO kernel.listeners AS l (name, kinds) VALUES ($1, $2)
-             ON CONFLICT (name) DO UPDATE SET kinds = EXCLUDED.kinds, active = true
-             WHERE (l.kinds, l.active) IS DISTINCT FROM (EXCLUDED.kinds, true)",
+            "INSERT INTO kernel.listeners AS l (name, kinds, chosen_by) VALUES ($1, $2, $3)
+             ON CONFLICT (name) DO UPDATE
+                 SET kinds = EXCLUDED.kinds, chosen_by = EXCLUDED.chosen_by, active = true
+             WHERE (l.kinds, l.chosen_by, l.active)
+                 IS DISTINCT FROM (EXCLUDED.kinds, EXCLUDED.chosen_by, true)",
         )
         .bind(listener.name())
         .bind(listener.events())
+        .bind(listener.chosen_by())
         .execute(&mut *tx)
         .await?;
         if past {
@@ -111,6 +122,21 @@ pub(crate) async fn register(
         }
     }
     tx.commit().await
+}
+
+/// Whether a listener still has to handle something that just happened to this object,
+/// or to another with it. What is set aside does not count: nobody knows until when.
+pub async fn is_waiting(tx: &mut TenantTx, listener: &str, object: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM kernel.deliveries d JOIN kernel.events e ON e.id = d.event_id
+                        WHERE d.listener = $1 AND d.set_aside_at IS NULL AND d.attempts = 0
+                            AND (d.object_id = $2 OR e.related @> $3))",
+    )
+    .bind(listener)
+    .bind(object)
+    .bind(super::about(object))
+    .fetch_one(tx.conn())
+    .await?)
 }
 
 /// Finds what is waiting, and has it handled.

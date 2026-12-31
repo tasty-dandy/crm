@@ -36,7 +36,7 @@ pub use environments::{
     Code, CodeRight, CopiedTable, Correction, Delivered, DeliveredField, DeliveredWidget, Delivery,
     Emptied, Held, HeldRows, Kept, Mask, Removal, Sends, SettingAction, SettingChange,
     SettingsState, SettingsTable, Whole, WidgetDelivery, change_settings, check_batch, check_code,
-    check_settings, come_back, describe_settings, finish_deletions, finish_updates,
+    check_held, check_settings, come_back, describe_settings, finish_deletions, finish_updates,
     keep_finishing_deletions, keep_finishing_updates, keep_sending_branches, module_with, quoted,
     send_branches, settings_now, settings_since, settings_without,
 };
@@ -46,4 +46,5 @@ pub use module::{Module, Registry, RegistryError};
 pub use own::{OwnObject, OwnPage, OwnPart, PREFIX as OWN_PREFIX};
 pub use reason::Reason;
 pub use secrets::{InvalidSecretKey, SecretKey};
+pub use standard::Follower;
 pub use upgrades::{TenantUpgrade, tenant_upgrades, upgrade_tenants};

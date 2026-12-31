@@ -1,7 +1,7 @@
-//! The two standards that every table of records follows. Its place in the
+//! The standards that every table of records follows. Its place in the
 //! [`structure`](crate::structure) of its module tells which: an object of its
-//! own, or a part of one. The values of lists, and the inner tables of the
-//! properties, are not records and follow none.
+//! own, or a part of one. [`Follower`] is the third. The values of lists, and the inner
+//! tables of the properties, are not records and follow none.
 //!
 //! What the code tells is checked when the program starts, and the columns
 //! when a database is opened.
@@ -14,6 +14,20 @@ use crate::{Module, RegistryError};
 
 /// Of every object, besides its name and the person in charge.
 const DATES: [&str; 3] = ["created_at", "updated_at", "archived_at"];
+
+/// A table whose rows each follow a record of any type, that of a tenant included: no
+/// key of the database can lead there. They have no page, no name and nobody in charge:
+/// the history of the record tells their events, which name it among what they are
+/// about.
+#[derive(Clone, Copy, Debug)]
+pub struct Follower {
+    /// Type of object of its rows.
+    pub object: &'static str,
+    /// Full name of the table.
+    pub table: &'static str,
+    /// The columns with the type of the record, and its id.
+    pub to: (&'static str, &'static str),
+}
 
 enum Standard {
     /// Exists on its own, with a page and a list. It has a name, someone in
@@ -28,6 +42,7 @@ enum Standard {
         /// Table of the record.
         to: &'static str,
     },
+    Follower(&'static Follower),
 }
 
 /// The tables of records that a module declares, each with its standard. Fails
@@ -40,6 +55,11 @@ fn declared(module: &dyn Module) -> Result<Vec<(&'static str, Standard)>, Regist
             continue;
         }
         if module.unlocked().contains(&object.table) {
+            continue;
+        }
+        let mut followers = module.followers().iter();
+        if let Some(follower) = followers.find(|follower| follower.table == object.table) {
+            tables.push((object.table, Standard::Follower(follower)));
             continue;
         }
         let place = shown.iter().find(|table| table.object == object.name);
@@ -164,6 +184,17 @@ impl Table {
                     return Err(lacks(format!(
                         "the choice of nobody: {in_charge} is NOT NULL"
                     )));
+                }
+            }
+            Standard::Follower(Follower { to, .. }) => {
+                for column in [to.0, to.1] {
+                    if !has(&self.required, column) {
+                        return Err(RegistryError::Substandard {
+                            table,
+                            standard: "a follower",
+                            lacks: format!("what it follows: {column} must be NOT NULL"),
+                        });
+                    }
                 }
             }
             Standard::Linked { owner, to } => {

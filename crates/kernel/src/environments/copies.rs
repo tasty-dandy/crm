@@ -500,6 +500,9 @@ pub(crate) async fn fill(
     let links = modules.flat_map(|module| module.copied_links(&state));
     copied::complete(&mut tables, links.collect());
     copied::follow(&mut tables);
+    let objects = db.settings().objects().filter(|one| one.list.is_none());
+    let objects: Vec<_> = objects.map(|one| (one.name, one.table)).collect();
+    copied::with_followers(&mut tables, &objects);
     tools::copy(from, to, &tables).await?;
     Ok(version)
 }
