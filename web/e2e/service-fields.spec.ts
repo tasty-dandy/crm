@@ -117,6 +117,13 @@ test("what a service is given has a type and a norm, and each one says who propo
   await expect(given.getByLabel("Norme")).toHaveValue("phone", SLOW);
   await expect(given.getByLabel("Obligatoire").first()).toBeChecked();
   await expect(given.getByLabel("Type").nth(1)).toHaveValue("number");
+  // On a usual screen, each one holds on a line.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const index of [0, 1]) {
+    const name = await given.getByLabel("Nom", { exact: true }).nth(index).boundingBox();
+    const remove = await given.getByRole("button", { name: /^Retirer/ }).nth(index).boundingBox();
+    expect(Math.abs(remove!.y - name!.y)).toBeLessThan(5);
+  }
   const its = itsServices(page).getByRole("listitem");
   await expect(its.first()).toHaveText("PrévenirProposé par le module « Adresses postales »");
   await expect(its.nth(1)).toHaveText("Créer une ficheProposé par le CRM");
@@ -133,6 +140,11 @@ test("what a service is given has a type and a norm, and each one says who propo
   });
   await page.goto(claims);
   await expect(its.first()).toHaveText("PrévenirProposé par le module « Adresses postales »", SLOW);
+  // Said on the page, the list follows at once.
+  await gridOf(page).getByRole("checkbox", { name: /^Adresses postales/ }).uncheck(SLOW);
+  await button(page, "Enregistrer").click();
+  await expect(its).toHaveCount(4, SLOW);
+  await expect(itsServices(page).getByText("Prévenir")).toHaveCount(0);
   expect(failures).toEqual([]);
   await page.close();
 });
