@@ -608,7 +608,7 @@ function ListFrame({ list }: { list: Listing }) {
         <Icon name="pen" size={16} />
       </Handle>
       {known ? (
-        <div inert>
+        <div className="arrange-list" inert>
           <ListOnPage list={list} page={named(data.screen.names)} />
         </div>
       ) : (
