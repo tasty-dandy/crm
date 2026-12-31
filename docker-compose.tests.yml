@@ -10,6 +10,8 @@ services:
     command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
     environment:
       POSTGRES_PASSWORD: postgres
+      # Sans cela, l'image accepte tout mot de passe venant de 127.0.0.1.
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
       # Hors du volume de l'image : la base disparaît avec le conteneur.
       PGDATA: /pgdata
     # Des centaines de bases, avec leurs statistiques en mémoire partagée.
