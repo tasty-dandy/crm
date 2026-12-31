@@ -85,16 +85,15 @@ test("what a workflow made or could not do is told", () => {
     by: { kind: "button", labels: { fr: "Lancer" } },
     made,
   };
-  const names = { get: () => ({ id: "9", name: "Livrer la tireuse", archived: false }) };
   const line = (kind_: string, table: string, after: object) =>
     describeCommon(
       kind,
       { kind: kind_, changes: [change("1", null, after as never, table)] } as unknown as Event,
-      { ...words, schemas: [{ names }] } as never,
+      words as never,
     );
   const advanced = line("workflow_instance.advanced", "workflows.instances", { last });
   expect(advanced.records).toEqual([
-    { target: "m_support.ticket", id: "9", text: "Ticket : Livrer la tireuse" },
+    { target: "m_support.ticket", id: "9", object: "Ticket" },
   ]);
   const ofTicket = line("workflow_instance.records_made", "workflows.instances", { last });
   expect(ofTicket.verb).toBe(

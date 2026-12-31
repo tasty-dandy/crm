@@ -74,14 +74,11 @@ export const namesOf = (field: Field, schemas: ExtendedSchema[]) =>
 export const linkedRecord = (field: Field, value: JsonValue, schemas: ExtendedSchema[]) =>
   namesOf(field, schemas)?.get(field.target!, String(value));
 
-/** The name of any record, by its table in the schemas: all of them know the same ones. */
-export const recordName = (target: string, id: string, schemas: ExtendedSchema[]) =>
-  nameText(schemas[0]?.names?.get(target, id));
-
 const linkText = (field: Field, value: JsonValue, schemas: ExtendedSchema[]) =>
   nameText(linkedRecord(field, value, schemas));
 
-function nameText(record: LinkedRecord | null | undefined): string {
+/** The name of a record, as far as it is known: see `LinkNames.get`. */
+export function nameText(record: LinkedRecord | null | undefined): string {
   if (!record) return record === null ? t.links.hidden : t.links.reading;
   return record.archived ? t.links.archived(record.name) : record.name;
 }
