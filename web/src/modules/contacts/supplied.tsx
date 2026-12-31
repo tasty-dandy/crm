@@ -1,0 +1,104 @@
+import { useQueries } from "@tanstack/react-query";
+import type { ContactDetail } from "../../api/types/ContactDetail.ts";
+import type { Event } from "../../api/types/Event.ts";
+import { useTenant } from "../../core/tenant.ts";
+import { t } from "../../i18n/index.ts";
+import { tableName } from "../../i18n/names.ts";
+import { ACCOUNTS } from "../accounts/kind.ts";
+import { useTablesOf } from "../linked/tables.ts";
+import { rowOf } from "../records/changes.ts";
+import { History } from "../records/History.tsx";
+import { propertiesOf, readOf } from "../records/kind.ts";
+import { useRecordLock } from "../records/lock.tsx";
+import { OwnerCard, useMemberNames } from "../records/owner.tsx";
+import { recordQuery, useHistory } from "../records/queries.ts";
+import { RecordProperties } from "../records/RecordPage.tsx";
+import { drawn, type OwnProps, suppliedBy } from "../records/supplied.tsx";
+import { Accounts } from "./Accounts.tsx";
+import { describe, ownWords } from "./changes.ts";
+import { CONTACTS, LINKS } from "./kind.ts";
+import { Reaches, useNames } from "./Reach.tsx";
+
+type Props = OwnProps<ContactDetail>;
+
+const HowToReach = ({ record, schemas, frozen }: Props) => (
+  <Reaches
+    contact={record}
+    frozen={frozen}
+    locked={useRecordLock(CONTACTS)}
+    schemas={schemas}
+  />
+);
+
+function ItsAccounts({ record, schemas, frozen }: Props) {
+  const { can } = useTenant();
+  const locked = useRecordLock(CONTACTS);
+  if (can(readOf(ACCOUNTS))) {
+    return <Accounts contact={record} frozen={frozen} locked={locked} schemas={schemas} />;
+  }
+  // Only for who composes the page: the server does not put it on the page itself.
+  return (
+    <section className="card stack">
+      <h2>{tableName(ACCOUNTS.name)}</h2>
+      <p className="muted">{t.arrange.hiddenObject}</p>
+    </section>
+  );
+}
+
+const Properties = ({ record, schemas }: Props) => (
+  <RecordProperties kind={CONTACTS} record={record} schemas={schemas} />
+);
+
+const Owner = ({ record }: Props) => (
+  <OwnerCard label={CONTACTS.labels.assigned_user_id} id={record.assigned_user_id} />
+);
+
+function Changes({ record, at, schemas }: Props) {
+  const account = useAccountNames(record);
+  const own = ownWords({ member: useMemberNames() });
+  const linked = useTablesOf(CONTACTS);
+  const words = { schemas, fields: propertiesOf(CONTACTS, schemas), linked, own };
+  const typeNames = useNames();
+  return (
+    <History
+      kind={CONTACTS}
+      id={record.id}
+      at={at}
+      describe={(event) => describe(event, words, { account, ...typeNames })}
+    />
+  );
+}
+
+/** Names of the accounts of a contact, and of those the history is about. */
+function useAccountNames(contact: ContactDetail): (id: string) => string {
+  const { tenant, api } = useTenant();
+  const events: Event[] = useHistory(CONTACTS, contact.id).data?.pages.flat() ?? [];
+  const names = new Map(contact.accounts.map(({ account_id, name }) => [account_id, name]));
+  const past = events.flatMap((event) => {
+    const { before, after } = rowOf<{ account_id: string }>(event, LINKS);
+    const id = (after ?? before)?.account_id;
+    return id && !names.has(id) ? [id] : [];
+  });
+  const missing = [...new Set(past)];
+  const found = useQueries({
+    queries: missing.map((id) => recordQuery<{ name: string }>(ACCOUNTS, id, null, { tenant, api })),
+  });
+  missing.forEach((id, index) => {
+    const name = found[index]?.data?.name;
+    if (name) names.set(id, name);
+  });
+  return (id) => names.get(id) ?? "…";
+}
+
+const OWN = {
+  "contacts.reaches": HowToReach,
+  "contacts.accounts": ItsAccounts,
+  "contacts.properties": Properties,
+  "contacts.owner": Owner,
+  "contacts.history": Changes,
+};
+
+/** On the page of a contact, which has already read it. */
+export const ownWidgets = (props: Props) => drawn(OWN, props);
+
+export const supplied = suppliedBy(CONTACTS, OWN);

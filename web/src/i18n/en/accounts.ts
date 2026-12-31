@@ -12,6 +12,12 @@ const accounts: Texts["accounts"] = {
     unknown: "Account not found",
     unknownHelp: "Check the address, or look for the account in the list.",
   },
+  /** Its page, for those who compose it. */
+  page: {
+    from: "An account",
+    seenBy: "The roles that may see accounts.",
+    createFirst: "Create an account to see the page with real data.",
+  },
   list: {
     search: "Search for a name",
     create: "New account",

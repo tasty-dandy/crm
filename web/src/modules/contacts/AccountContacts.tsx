@@ -10,7 +10,7 @@ import { AddedLines } from "../records/Added.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { usePause, useRecordLock } from "../records/lock.tsx";
 import { useRecords } from "../records/queries.ts";
-import { LinkActions, LinkDialog } from "./ContactPage.tsx";
+import { LinkActions, LinkDialog } from "./Accounts.tsx";
 import { CONTACTS, fullName, LINKS } from "./kind.ts";
 import { AddLink, type LinkShown } from "./LinkDialogs.tsx";
 import { ReachLines } from "./Reach.tsx";

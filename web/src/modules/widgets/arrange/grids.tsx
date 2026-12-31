@@ -21,7 +21,8 @@ import {
 import { nameOf } from "./Canvas.tsx";
 import { guardProperty } from "../guardProperty.tsx";
 import { withGuard } from "./draft.ts";
-import { type Editor, homeOf, sorted, textsOf, useEditor } from "./editor.ts";
+import { type Editor, sorted, textsOf, useEditor } from "./editor.ts";
+import { ScreenGrid } from "./ScreenGrid.tsx";
 import {
   arrange,
   canAddSection,
@@ -62,28 +63,19 @@ const contentGroup = (editor: Editor, within: string | null, label: string) => (
 });
 
 /** Before anything is selected. */
-export function ScreenGrid() {
+export function WholeGrid({ onReset }: { onReset: () => void }) {
   const editor = useEditor();
-  const { screen } = editor.data;
-  const name = named(screen.names);
-  // That of an object that the company made.
-  const ofModule = screen.module === null && homeOf(editor.data) !== null;
   return (
-    <Grid
-      subject="screen"
-      kind={t.arrange.screen}
-      title={name}
-      {...(ofModule && { about: t.building.screenOfModule })}
-      groups={[
-        { key: "general", label: t.objects.general, help: t.arrange.pick },
-        contentGroup(editor, null, t.arrange.content),
-      ]}
-      properties={[]}
-      values={{}}
+    <ScreenGrid
+      data={editor.data}
+      more={[contentGroup(editor, null, t.arrange.content)]}
       footer={
-        <Button onClick={() => editor.addSection(null)}>
-          <Icon name="plus" size={18} /> {t.arrange.section}
-        </Button>
+        <>
+          <Button onClick={() => editor.addSection(null)}>
+            <Icon name="plus" size={18} /> {t.arrange.section}
+          </Button>
+          <Button onClick={onReset}>{t.arrange.reset}</Button>
+        </>
       }
     />
   );

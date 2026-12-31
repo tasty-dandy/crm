@@ -1,9 +1,10 @@
 //! How the objects of this module are shown to those who add fields to them.
 
 use crm_accounts::BASE;
+use crm_kernel::IN_CHARGE;
 use crm_kernel::culture::Names;
 use crm_kernel::records::{Relation, Way};
-use crm_kernel::screens::Supplied;
+use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::{ObjectTable, PartLook, PartTable, Shown, Structure, Values};
 
 use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, READ, TABLE};
@@ -45,16 +46,81 @@ pub const RELATIONS: &[Relation] = &[
     },
 ];
 
-/// On the page of an account.
-pub const SUPPLIED: &[Supplied] = &[Supplied {
-    key: "contacts.contacts",
-    names: TABLE.names,
-    screen: "account",
-    read: Some(crate::READ),
-    aside: false,
-    // Only known as they are now.
-    past: false,
+/// The page of a contact.
+pub const SCREENS: &[Screen] = &[Screen {
+    key: "contact",
+    names: Names::new(
+        "Fiche d'un contact",
+        "Page of a contact",
+        "Ficha de un contacto",
+        "Seite eines Kontakts",
+        "Scheda di un contatto",
+    ),
+    object: Some("contact"),
 }];
+
+/// On the page of a contact.
+const fn own(key: &'static str, names: Names) -> Supplied {
+    Supplied {
+        key,
+        names,
+        screen: "contact",
+        read: None,
+        aside: false,
+        past: true,
+    }
+}
+
+pub const SUPPLIED: &[Supplied] = &[
+    // On the page of an account.
+    Supplied {
+        key: "contacts.contacts",
+        names: TABLE.names,
+        screen: "account",
+        read: Some(READ),
+        aside: false,
+        // Only known as they are now.
+        past: false,
+    },
+    own(
+        "contacts.reaches",
+        Names::new(
+            "Coordonnées",
+            "Contact details",
+            "Datos de contacto",
+            "Kontaktdaten",
+            "Recapiti",
+        ),
+    ),
+    Supplied {
+        read: Some(crm_accounts::READ),
+        ..own("contacts.accounts", crm_accounts::TABLE.names)
+    },
+    own(
+        "contacts.properties",
+        Names::new(
+            "Champs ajoutés",
+            "Added fields",
+            "Campos añadidos",
+            "Hinzugefügte Felder",
+            "Campi aggiunti",
+        ),
+    ),
+    own("contacts.owner", IN_CHARGE.names),
+    Supplied {
+        aside: true,
+        ..own(
+            "contacts.history",
+            Names::new(
+                "Historique",
+                "History",
+                "Historial",
+                "Verlauf",
+                "Cronologia",
+            ),
+        )
+    },
+];
 
 pub const STRUCTURE: Structure = Structure {
     block: BASE,

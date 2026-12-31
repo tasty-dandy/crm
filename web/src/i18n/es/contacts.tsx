@@ -11,6 +11,12 @@ const contacts: Texts["contacts"] = {
     unknown: "Contacto no encontrado",
     unknownHelp: "Compruebe la dirección o busque el contacto en la lista.",
   },
+  /** Its page, for those who compose it. */
+  page: {
+    from: "Un contacto",
+    seenBy: "Los roles que tienen derecho a ver los contactos.",
+    createFirst: "Cree un contacto para ver la ficha con datos reales.",
+  },
   list: {
     search: "Buscar un nombre, un correo, un número",
     create: "Nuevo contacto",

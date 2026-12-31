@@ -15,7 +15,8 @@ use uuid::Uuid;
 use crate::check::{self, Element};
 use crate::component::Component;
 use crate::model::{
-    Arrangement, Item, Kept, Layout, LayoutInput, Placed, Section, Size, Whole, WidgetChange, Width,
+    Arrangement, Item, Kept, Layout, LayoutInput, LayoutView, Placed, Section, Size, Whole,
+    WidgetChange, Width,
 };
 use crate::objects::{LAYOUT_CHANGED, LAYOUT_RESET, SCREEN_LAYOUT};
 use crate::store::PROPERTY;
@@ -106,6 +107,15 @@ pub async fn get(tx: &mut TenantTx, screen: &ScreenType) -> Result<Layout> {
         removed,
         version: saved.map(|saved| saved.version),
     })
+}
+
+/// The same, with when it was arranged last.
+pub async fn view(tx: &mut TenantTx, layout: Layout) -> Result<LayoutView> {
+    let changed = match layout.id {
+        Some(id) => store::last_change(tx, id).await?,
+        None => None,
+    };
+    Ok(LayoutView { layout, changed })
 }
 
 /// The screen as it comes: what the modules supply, in a wide column and a narrow

@@ -11,7 +11,9 @@ use uuid::Uuid;
 
 use crate::component::Component;
 use crate::forms::{self, FORM};
-use crate::model::{Definition, Plug, Steps, Widget, WidgetChange, WidgetDetail, WidgetInput};
+use crate::model::{
+    Definition, LastChange, Plug, Steps, Widget, WidgetChange, WidgetDetail, WidgetInput,
+};
 use crate::offer::{self, Offer};
 use crate::{Reason, WIDGET, check, layout, objects, pages, reach};
 
@@ -234,10 +236,18 @@ async fn check_version(tx: &mut TenantTx, id: Uuid, version: &str) -> Result<()>
     Err(Error::conflict(Reason::WidgetChanged { key: now.key, by }))
 }
 
+/// When a setting was changed last, and by whom.
+pub async fn last_change(tx: &mut TenantTx, id: Uuid) -> Result<Option<LastChange>> {
+    let last = events::history(tx, id, None, 1).await?;
+    Ok(last.into_iter().next().map(|event| LastChange {
+        at: event.occurred_at,
+        by: event.actor_name,
+    }))
+}
+
 /// Name of the person who changed a setting last.
 pub async fn author(tx: &mut TenantTx, id: Uuid) -> Result<Option<String>> {
-    let last = events::history(tx, id, None, 1).await?;
-    Ok(last.into_iter().next().and_then(|event| event.actor_name))
+    Ok(last_change(tx, id).await?.and_then(|last| last.by))
 }
 
 /// The screens that have it change too: they are checked again. Its key stays.

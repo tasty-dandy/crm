@@ -33,7 +33,25 @@ const arrange: Texts["arrange"] = {
   quoted: (name) => `„${name}“`,
   toFix: "Eine Einstellung fehlt oder passt nicht.",
 
-  screen: "Bildschirm",
+  /** About the page itself, and where it cannot be composed. */
+  ofBase: "Seite des Basismoduls",
+  startsFrom: "Geht aus von",
+  suppliedBy: "Bereitgestellt von",
+  byCrm: "Dem CRM: Sie lässt sich gestalten, aber nicht löschen",
+  sameForAll: "Das ganze Unternehmen sieht dieselbe Anordnung.",
+  layout: "Anordnung",
+  asItCame: "Das ist die ursprüngliche Seite.",
+  noLongerAsItCame: "Das ist nicht mehr die ursprüngliche Seite.",
+  changedByLabel: "Geändert von",
+  changedAt: "Geändert am",
+  arranged: "geändert",
+  original: "ursprünglich",
+  elsewhere: "Die Seite eines Eintrags wird in einer Testumgebung gestaltet und dann in die Produktion übernommen.",
+  notOpen: "Um die Seite eines Eintrags zu gestalten, beginnen Sie zuerst, die Einstellungen dieser Umgebung zu ändern.",
+  createFirst: "Legen Sie einen ersten Eintrag an, um die Seite mit echten Daten zu sehen.",
+  /** `names`: « Opportunités ». */
+  seenByRoles: (names) => `Die Rollen, die Folgendes sehen dürfen: ${names}.`,
+
   section: "Abschnitt",
   unnamed: "Abschnitt ohne Namen",
   name: "Name",

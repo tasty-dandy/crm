@@ -1,14 +1,12 @@
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType } from "react";
 import type { SuppliedProps } from "../../core/module.ts";
-import { LoadFailure, Loading } from "../../ui/controls.tsx";
 import { useTablesOf } from "../linked/tables.ts";
 import { describeCommon } from "../records/changes.ts";
 import { History } from "../records/History.tsx";
 import { propertiesOf } from "../records/kind.ts";
 import { OwnerCard, useMemberNames } from "../records/owner.tsx";
-import { useRecord } from "../records/queries.ts";
 import { RecordProperties, type RecordProps } from "../records/RecordPage.tsx";
-import { useSchemas } from "../schemas/queries.ts";
+import { drawn, ReadRecord } from "../records/supplied.tsx";
 import type { OwnDetail, OwnKind } from "./kind.ts";
 import { useKinds } from "./queries.ts";
 
@@ -48,8 +46,7 @@ const OWN = {
 };
 
 /** On the page of a record, which has already read it. */
-export const ownWidgets = (props: Props): Record<string, ReactNode> =>
-  Object.fromEntries(Object.entries(OWN).map(([key, Widget]) => [key, <Widget key={key} {...props} />]));
+export const ownWidgets = (props: Props) => drawn(OWN, props);
 
 /** For the screens that only know which record it is. */
 export const supplied: Record<string, ComponentType<SuppliedProps>> = Object.fromEntries(
@@ -57,19 +54,12 @@ export const supplied: Record<string, ComponentType<SuppliedProps>> = Object.fro
     key,
     function Supplied({ object, id }: SuppliedProps) {
       const kind = useKinds().data?.find(({ name }) => name === object);
-      return kind ? <Read kind={kind} id={id} Widget={Widget} /> : null;
+      if (!kind) return null;
+      return (
+        <ReadRecord<OwnDetail> kind={kind} id={id}>
+          {(props) => <Widget kind={kind} {...props} />}
+        </ReadRecord>
+      );
     },
   ]),
 );
-
-function Read({ kind, id, Widget }: { kind: OwnKind; id: string; Widget: ComponentType<Props> }) {
-  const record = useRecord<OwnDetail>(kind, id);
-  const schemas = useSchemas();
-  if (record.data && schemas.data) {
-    return <Widget kind={kind} record={record.data} at={null} schemas={schemas.data} />;
-  }
-  const error = record.error ?? schemas.error;
-  if (!error) return <Loading />;
-  const retry = () => void Promise.all([record.refetch(), schemas.refetch()]);
-  return <LoadFailure error={error} retry={retry} />;
-}

@@ -6,6 +6,7 @@ mod backups;
 mod batches;
 mod common;
 mod connections;
+mod contact_page;
 mod contacts;
 mod copies;
 mod countries;
