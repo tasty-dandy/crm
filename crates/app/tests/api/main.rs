@@ -18,6 +18,7 @@ mod databases;
 mod deletions;
 mod environments;
 mod events;
+mod formats;
 mod forms;
 mod git;
 mod guards;

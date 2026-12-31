@@ -37,12 +37,12 @@ test("adding fields, and filling them", async ({ page, company }) => {
   await page.getByLabel("Place", { exact: true }).selectOption("En premier");
   await create.click();
   await expect(page.getByText("Le champ « Origine » est créé.")).toBeVisible();
-  await expect(rows.nth(9)).toContainText("Origine");
-  await expect(rows.nth(10)).toContainText("Effectif");
+  await expect(rows.nth(10)).toContainText("Origine");
+  await expect(rows.nth(11)).toContainText("Effectif");
   await page.getByLabel("Place", { exact: true }).selectOption("Après Effectif");
   await save.click();
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
-  await expect(rows.nth(10)).toContainText("Origine");
+  await expect(rows.nth(11)).toContainText("Origine");
 
   // Neither a field of the table itself, nor twice the same.
   await table.click();

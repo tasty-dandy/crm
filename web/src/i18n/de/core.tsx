@@ -114,7 +114,7 @@ const core: Texts["core"] = {
   address: "Adresse im CRM",
   addressHelp: "Kleinbuchstaben ohne Umlaute, Ziffern und Bindestriche.",
   referenceCountry: "Referenzland",
-  referenceCountryHelp: "Wird für jede neue Adresse vorgeschlagen.",
+  referenceCountryHelp: "Wird für jede neue Firma und jede neue Adresse vorgeschlagen.",
   ownAddress: "Webadresse",
   noOwnAddress: "Es ist noch kein Host eingestellt. Er wird unter „CRM verwalten“ gewählt.",
   ownAddressWaiting: "Noch nicht verwendet: Bis dahin gilt weiterhin die Adresse oben.",
@@ -171,7 +171,7 @@ const core: Texts["core"] = {
   reservedNameExample: "Beispiel: doc",
 
   countries: "Länder",
-  countriesHelp: "Für alle Unternehmen gleich. Adressen wählen ihr Land aus dieser Liste.",
+  countriesHelp: "Für alle Unternehmen gleich. Firmen und Adressen wählen ihr Land aus dieser Liste.",
   searchCountries: "Land, Code, Kultur, Sprache oder LCID",
   countryCount: (count) => plural(count, "Land", "Länder"),
   noCountry: "Kein passendes Land.",

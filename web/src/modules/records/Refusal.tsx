@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import { ApiError } from "../../api/error.ts";
 import type { Field } from "../../api/types/Field.ts";
 import { ErrorNote } from "../../ui/controls.tsx";
-import type { RecordKind } from "./kind.ts";
+import type { Values } from "../schemas/values.ts";
+import { labelOf, type RecordKind } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 import { messageOf } from "../../i18n/messages.ts";
 import { columnName, named, type TableName } from "../../i18n/names.ts";
@@ -12,11 +13,14 @@ export function Refusal({
   kind,
   error,
   fields,
+  record = {},
   parts = {},
 }: {
   kind: RecordKind<string>;
   error: unknown;
   fields: Field[];
+  /** What was sent. */
+  record?: Values;
   /** What was sent with the record, by its name there: its table, and its properties. */
   parts?: Record<string, { target: TableName; fields: Field[] }>;
 }) {
@@ -30,7 +34,7 @@ export function Refusal({
   const property = (part?.fields ?? fields).find((field) => field.key === key);
   const label = property
     ? named(property.labels)
-    : (kind.labels[column] ??
+    : (labelOf(kind, column, record) ??
       (kind.made ? undefined : columnName(kind.name, column)) ??
       (part && columnName(part.target, inside)));
   return (

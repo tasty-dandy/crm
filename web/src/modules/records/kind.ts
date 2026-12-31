@@ -28,6 +28,8 @@ export interface RecordKind<Key extends string> {
   fields: readonly Key[];
   /** Their names. As all texts here, in the language of the moment. */
   readonly labels: Record<Key, string>;
+  /** The name that one has in this record, when it depends on what is there. */
+  labelIn?: (key: string, record: Values) => string | undefined;
   required: Key[];
   /** Those whose value means nothing to people. */
   opaque?: Key[];
@@ -74,6 +76,10 @@ export interface Words<Key extends string> {
   /** A value of one of its own fields, when it is not shown as it is. */
   own?: (key: Key, value: JsonValue) => string | undefined;
 }
+
+/** Name of a field in this record. */
+export const labelOf = <Key extends string>(kind: RecordKind<Key>, key: Key, record: Values) =>
+  kind.labelIn?.(key, record) ?? kind.labels[key];
 
 export function keysOf<Key extends string>(kind: RecordKind<Key>): readonly Key[] {
   return kind.fields;

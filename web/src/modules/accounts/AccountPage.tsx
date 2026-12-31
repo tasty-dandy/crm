@@ -2,11 +2,13 @@ import { useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
 import type { Status } from "../../api/types/Status.ts";
+import { useCountryName } from "../../core/countries.ts";
 import { useSupplied } from "../../core/module.ts";
 import { Confetti } from "../../ui/art.tsx";
 import { Button, usePageTitle } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
+import { labelOf } from "../records/kind.ts";
 import { useSave } from "../records/queries.ts";
 import {
   Fact,
@@ -36,6 +38,7 @@ export function AccountPage() {
 function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   usePageTitle(account.name);
   const industry = useIndustryNames().full;
+  const country = useCountryName();
   // What was just done here, and can be undone at once.
   const [statusBefore, setStatusBefore] = useState<Status | null>(null);
   const save = useSave<AccountInput>(ACCOUNTS, account.id);
@@ -111,11 +114,14 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
           {account.website && (
             <Fact icon="globe" color="teal" label={labels.website} value={website || account.website} />
           )}
+          {account.country && (
+            <Fact icon="pin" color="teal" label={labels.country} value={country(account.country)} />
+          )}
           {account.registration_number && (
             <Fact
               icon="box"
               color="purple"
-              label={labels.registration_number}
+              label={labelOf(ACCOUNTS, "registration_number", { country: account.country })}
               value={account.registration_number}
             />
           )}

@@ -107,9 +107,14 @@ pub const TABLE: Table = Table {
             },
         },
         Column {
+            key: "country",
+            names: COUNTRY,
+        },
+        // The screens call it as the country of the account does: SIREN, NIF.
+        Column {
             key: "registration_number",
             names: Names {
-                fr: "SIREN",
+                fr: "Numéro d'entreprise",
                 en: "Company number",
                 es: "Número de registro",
                 de: "Registernummer",
@@ -153,6 +158,7 @@ pub const TABLE: Table = Table {
     owner: None,
 };
 
+const COUNTRY: Names = Names::new("Pays", "Country", "País", "Land", "Paese");
 const ACCOUNT: Names = Names::new("Compte", "Account", "Cuenta", "Firma", "Azienda");
 
 /// The addresses of an account.
@@ -201,7 +207,7 @@ pub const ADDRESSES: Table = Table {
         },
         Column {
             key: "country",
-            names: Names::new("Pays", "Country", "País", "Land", "Paese"),
+            names: COUNTRY,
         },
     ],
     name: "accounts.addresses",
@@ -264,6 +270,10 @@ impl Module for Accounts {
             Migration {
                 version: 6,
                 sql: include_str!("../migrations/0006_address_properties.sql"),
+            },
+            Migration {
+                version: 7,
+                sql: include_str!("../migrations/0007_country.sql"),
             },
         ]
     }

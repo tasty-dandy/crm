@@ -79,7 +79,7 @@ async fn a_preset_fills_what_the_modules_and_the_tenant_have(pool: PgPool) {
         told,
         [
             "accounts: name text, status choice, industry list accounts.industries, website text, \
-             registration_number text, vat_number text",
+             country country, registration_number text, vat_number text",
             "accounts.addresses: kind list accounts.address_types, line1 text, line2 text, \
              postal_code text, city text, country country",
             "contacts: first_name text, last_name text",

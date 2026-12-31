@@ -34,6 +34,13 @@ export const TABLES = {
         "fr": "Responsable",
         "it": "Responsabile"
       },
+      "country": {
+        "de": "Land",
+        "en": "Country",
+        "es": "País",
+        "fr": "Pays",
+        "it": "Paese"
+      },
       "industry": {
         "de": "Branche",
         "en": "Industry",
@@ -59,7 +66,7 @@ export const TABLES = {
         "de": "Registernummer",
         "en": "Company number",
         "es": "Número de registro",
-        "fr": "SIREN",
+        "fr": "Numéro d'entreprise",
         "it": "Numero di registro"
       },
       "status": {
