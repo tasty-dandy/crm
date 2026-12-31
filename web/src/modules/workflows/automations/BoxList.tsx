@@ -41,7 +41,7 @@ export function BoxList({
             ...unsureOf(names.boxes, box).map((key) => texts.unsure(boxText(names, key))),
           ];
           return (
-            <li key={box.key} className={chosen ? "chosen" : undefined}>
+            <li key={box.key}>
               <button
                 type="button"
                 className={`chart-box${isRefused && !refused.outcome ? " refused" : ""}`}

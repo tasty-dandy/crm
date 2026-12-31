@@ -568,6 +568,21 @@ pub mod tests {
     }
 
     #[test]
+    fn only_an_event_of_the_company_says_which_record_to_follow() {
+        let with = |event: &str| {
+            let mut automation = welcome();
+            let follows = json!({ "contact": "record.extended.main" });
+            automation["starts"][0] = json!({ "event": event, "follows": follows });
+            let kept = read(automation).validated().unwrap();
+            // The same for all that looks at what a workflow uses.
+            assert_eq!(kept.starts, kept.as_steps().starts);
+            kept.starts[0].follows.len()
+        };
+        assert_eq!(with("event.signed"), 1);
+        assert_eq!(with("account.created"), 0);
+    }
+
+    #[test]
     fn a_text_says_nothing_of_a_step() {
         let hole = json!([{ "hole": { "source": "step.name" } }]);
         assert_refused(

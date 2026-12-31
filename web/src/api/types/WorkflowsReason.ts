@@ -11,7 +11,11 @@ export type WorkflowsReason = { "reason": "workflow_key_taken", key: string, nam
 /**
  * The step of the action that makes it, and its rank there, from 1.
  */
-step: Labels, moment: WorkflowMoment, rank: number, } | { "reason": "unknown_source" } | { "reason": "unsuited_source" } | { "reason": "unsuited_look" } | { "reason": "no_fixed_record" } | { "reason": "too_many_days", max: number, } | { "reason": "action_failed" } & FailedAction | { "reason": "workflow_loop", 
+step: Labels, moment: WorkflowMoment, rank: number, } | { "reason": "unknown_source" } | { "reason": "unsuited_source" } | { "reason": "unsuited_look" } | { "reason": "follows_several", link: Labels, 
+/**
+ * Those that lead to a single one of the right type.
+ */
+instead: Array<Labels>, } | { "reason": "follows_another" } | { "reason": "no_fixed_record" } | { "reason": "too_many_days", max: number, } | { "reason": "action_failed" } & FailedAction | { "reason": "workflow_loop", 
 /**
  * The step that it goes to each time.
  */

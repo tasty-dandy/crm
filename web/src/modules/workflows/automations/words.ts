@@ -11,6 +11,7 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { CREATE, FILL, FOLLOWED, madeText, objectText, type Place } from "../actions.ts";
 import type { DraftAction, DraftStart } from "../draft.ts";
+import { originPlaces } from "../origins.ts";
 import { type Known, startText } from "../words.ts";
 import type { Spot } from "./draft.ts";
 import { END, exitOf, leads, type Outcome } from "./graph.ts";
@@ -149,5 +150,6 @@ export function placesFor(
     const label = t.workflows.eventRecord(objectText(names.objects, other));
     places.push({ key: `event.${other}`, object: other, label });
   }
+  places.push(...originPlaces(starts, events, names.objects));
   return places;
 }

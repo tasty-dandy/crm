@@ -236,8 +236,9 @@ function recordsPart({
         text: found ? named(found.labels) : (value ?? none),
       };
     }
+    const { also: _, ...ofRecords } = guards;
     const source = {
-      ...guards,
+      ...ofRecords,
       onChange: (guard: string | null) => onGuard(which, guard),
       onLeave: (to: string) => onLeave(to, which),
     };

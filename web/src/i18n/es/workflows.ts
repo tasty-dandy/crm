@@ -327,6 +327,30 @@ const workflows: Texts["workflows"] = {
   failedAt: (what, when) => `${what} · ${when}`,
   correctThenRetry: "Corrija lo que falta y vuelva a intentarlo.",
 
+  /** Which record is followed, by type of the one that sends an event of the company. */
+  origins: {
+    title: "La ficha seguida",
+    sentFrom: (object: string) => `Enviado desde: ${object}`,
+    itsOwn: (object: string) => `Enviado desde: ${object}. Es esta ficha la que se sigue.`,
+    itself: "Esta misma ficha",
+    linked: (link: string) => `La ficha vinculada por «${link}»`,
+    several: (link: string) => `«${link}» (varias fichas)`,
+    help: "Desde otro tipo de ficha, o sin ficha, no se inicia nada: el historial dice por qué.",
+    /** What stays known of it all along the workflow. */
+    sender: (object: string) => `${object} que envió el evento`,
+    click: (event: string) => `Evento de inicio «${event}»`,
+  },
+  /** Why such an event had nothing start. */
+  refused: {
+    no_record: "El evento no se envió desde ninguna ficha.",
+    not_foreseen: (object: string) => `El inicio no dice qué ficha seguir desde este tipo de ficha: ${object}.`,
+    no_linked: (link: string) => `«${link}» está vacío en esta ficha: no hay ninguna ficha que seguir.`,
+    archived: "Esta ficha está archivada.",
+    linkedArchived: (link: string) => `La ficha vinculada por «${link}» está archivada.`,
+    condition_unmet: "No se cumple la condición del inicio.",
+    already_followed: "La ficha que se debe seguir ya está en curso en este workflow.",
+    action_refused: "No se pudo realizar una acción. El historial de la ficha que se debe seguir dice cuál.",
+  },
   /** The outside services that a workflow calls. */
   calls: {
     waiting: (services) => `Llamada en curso: ${enumeration(services)}.`,

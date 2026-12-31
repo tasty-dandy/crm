@@ -2,10 +2,11 @@ use std::collections::HashMap;
 
 use crm_kernel::conditions;
 use crm_kernel::culture::{self, Labels};
+use crm_kernel::records::EXTENDED;
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, TenantTx, events};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use ts_rs::TS;
@@ -332,6 +333,47 @@ pub async fn check_all(tx: &mut TenantTx, object: &str, guards: &[(String, &str)
     Ok(())
 }
 
+/// The same where several things are known: each guard comes with all that it can be about
+/// there.
+pub async fn check_among(tx: &mut TenantTx, guards: &[(String, &str, Vec<&str>)]) -> Result<()> {
+    if guards.is_empty() {
+        return Ok(());
+    }
+    uses::lock(tx).await?;
+    let keys: Vec<_> = guards.iter().map(|(_, key, _)| (*key).to_owned()).collect();
+    let known = find_all(tx, &keys).await?;
+    for (path, key, among) in guards {
+        let guard = known.get(*key);
+        let reason = match guard.filter(|guard| among.contains(&guard.object.as_str())) {
+            None => Reason::UnknownGuard,
+            Some(guard) if guard.other.is_some() => Reason::OtherRecordNeeded,
+            Some(_) => continue,
+        };
+        return Err(Error::invalid(reason).on(path));
+    }
+    Ok(())
+}
+
+/// Whether a guard is met where several things are known, each with what it is: the first
+/// one that the guard can be about says it. Without any, or if it is not there for this
+/// person, the guard is not met.
+pub async fn is_met_among(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    key: &str,
+    known: &[(&str, Subject<'_>)],
+) -> Result<bool> {
+    let guard = find(tx, key).await?;
+    let guard = guard.ok_or_else(|| Error::invalid(Reason::UnknownGuard))?;
+    let Some((object, subject)) = known.iter().find(|(object, _)| *object == guard.object) else {
+        return Ok(false);
+    };
+    match is_met(tx, ctx, key, object, *subject, None).await {
+        Err(Error::NotFound) => Ok(false),
+        met => met,
+    }
+}
+
 async fn find_all(tx: &mut TenantTx, keys: &[String]) -> Result<HashMap<String, Guard>> {
     let guards: Vec<Guard> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM guards.guards WHERE key = ANY ($1) AND {SHOWN}"
@@ -463,6 +505,7 @@ pub async fn is_met(
     let query = Query::new(&catalogue, ctx, guard.other.as_deref(), 1);
     let id = match subject {
         Subject::Saved(id) => Some(id),
+        Subject::Sent(_) => None,
         Subject::Draft(draft) => draft["id"].as_str().and_then(|id| id.parse().ok()),
     };
     if let Some(id) = id
@@ -486,6 +529,12 @@ pub async fn is_met(
         Subject::Draft(draft) => {
             let met = query.draft(&guard, draft).map_err(Error::conflict)?;
             (format!("SELECT {met}"), query.input(other, Some(draft)))
+        }
+        Subject::Sent(values) => {
+            // Its fields are those of a schema, as the properties of a record.
+            let draft = json!({ EXTENDED: values });
+            let met = query.draft(&guard, &draft).map_err(Error::conflict)?;
+            (format!("SELECT {met}"), query.input(other, Some(&draft)))
         }
     };
     sqlx::query_scalar(AssertSqlSafe(sql))

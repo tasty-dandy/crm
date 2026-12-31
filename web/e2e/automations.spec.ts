@@ -282,6 +282,82 @@ test("an arrow is drawn from a box to another one", async ({ browser }) => {
   await expect(typed(page, "Combien de fois au plus")).toBeVisible();
 });
 
+test("it starts from the button of a contact, for its account", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const inCopy = <T>(method: string, path: string, body?: unknown) =>
+    all.claire<T>(all.copy.id, method, path, body);
+  const event = await inCopy<{ schema_id: string }>("POST", "/schemas/events", {
+    module: "support",
+    key: "call_asked",
+    labels: labels("Appel demandé"),
+  });
+  const day = { key: "wished_date", type: "date", labels: labels("Date souhaitée") };
+  await inCopy("POST", `/schemas/${event.schema_id}/fields`, day);
+  const contacts = await inCopy<{ id: string }>("PUT", "/schemas/tables/contacts");
+  await inCopy("POST", `/schemas/${contacts.id}/fields`, {
+    key: "main_account",
+    type: "link",
+    target: "accounts",
+    labels: labels("Compte principal"),
+  });
+
+  const page = await pageOf(browser, all.token);
+  const failures: string[] = [];
+  page.on("pageerror", (error) => failures.push(error.message));
+  await page.goto(`${recette}/objets/automatismes/nouveau?module=support`);
+  await typed(page, "Nom").fill("Rappeler");
+  await typed(page, "Clé").fill("call_back");
+  await typed(page, "Porte sur").selectOption("Compte");
+  const starts = page.getByRole("region", { name: "Démarre quand" });
+  await starts.getByLabel("Évènement", { exact: true }).selectOption("event.call_asked");
+  const followed = starts.getByRole("group", { name: "La fiche suivie" });
+  // Nothing runs it yet: no history is promised.
+  await expect(followed).toContainText("Depuis un autre type de fiche, ou sans fiche, il ne part pas.");
+  await followed.getByRole("button", { name: /Envoyé depuis : contact/i }).click();
+  const link = followed.getByRole("combobox", { name: /Envoyé depuis : contact/i });
+  await expect(link).toHaveValue("record.extended.main_account");
+  await picture(page, "depart-fiche-suivie");
+
+  // Its box says who asked, and when.
+  await addTicket(page, "-");
+  await fill(page, "Nom", "Texte à composer");
+  const name = gridOf(page).getByRole("group", { name: "Nom", exact: true });
+  await name.getByRole("textbox", { name: "Texte", exact: true }).fill("Rappeler ");
+  const insert = async (what: string) => {
+    await name.getByRole("button", { name: "Insérer une information" }).click();
+    await name.getByLabel("Information", { exact: true }).selectOption(what);
+    await name.getByRole("button", { name: "Insérer", exact: true }).click();
+  };
+  await insert("origin.contact.fields.last_name");
+  await insert("started.call_asked.extended.wished_date");
+  await picture(page, "case-fiche-d-origine");
+
+  // A guard made on the way can be about the event, and nothing typed is lost.
+  await button(page, "Voir l'automatisme").click();
+  await starts.getByRole("button", { name: "Nouveau guard" }).click();
+  await page.getByRole("textbox", { name: "Nom", exact: true }).fill("Date connue", SLOW);
+  await page.getByRole("textbox", { name: "Nom en anglais" }).fill("Known date");
+  await gridOf(page).getByLabel("Porte sur", { exact: true }).selectOption("Appel demandé");
+  await page.getByRole("button", { name: "Condition sur : appel demandé" }).click();
+  await page.getByLabel("Information", { exact: true }).selectOption("Date souhaitée");
+  await page.getByLabel("Comparaison").selectOption("est rempli");
+  await page.getByRole("button", { name: "Créer et revenir" }).click();
+  await expect(starts.locator(".workflow-guard select")).toHaveValue(/.+/, SLOW);
+  await expect(link).toHaveValue("record.extended.main_account");
+  await button(page, "Créer l'automatisme").click();
+  await expect(gridOf(page).getByText("L'automatisme est créé.")).toBeVisible(SLOW);
+  await page.reload();
+  await expect(link).toHaveValue("record.extended.main_account", SLOW);
+  type Saved = { key: string; definition: { boxes: unknown[]; starts: object[] } };
+  const kept = await inCopy<Saved[]>("GET", "/workflows/module-automations");
+  const { starts: saved, boxes } = kept.find(({ key }) => key === "call_back")!.definition;
+  expect(saved).toEqual([
+    expect.objectContaining({ follows: { contact: "record.extended.main_account" } }),
+  ]);
+  expect(JSON.stringify(boxes)).toContain("origin.contact.fields.last_name");
+  expect(failures).toEqual([]);
+});
+
 test("without the right or while the settings are locked, all of it is read and nothing changes", async ({ browser }) => {
   test.setTimeout(240_000);
   const { claire, copy } = all;

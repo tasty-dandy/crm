@@ -334,6 +334,15 @@ fn own_field(record: &RecordType, shown: &Shown) -> Option<Field> {
     })
 }
 
+/// What a schema asks for, as fields of a service.
+pub async fn schema_fields(tx: &mut TenantTx, definition: &Definition) -> Result<Vec<Field>> {
+    let records = tx.records().await?;
+    let fields = definition.active_fields();
+    Ok(fields
+        .map(|field| property_field(&records, definition, field))
+        .collect())
+}
+
 fn property_field(
     records: &[RecordType],
     definition: &Definition,

@@ -25,7 +25,7 @@ use crate::modules::{MODULES, change, files, module, refusal, why};
 use crate::objects::{DEAL, DEALS, close, field, id, ready as with_deals};
 
 const EVENTS: &str = "/schemas/events";
-const SEND: &str = "/sender/send";
+pub const SEND: &str = "/sender/send";
 
 /// Something that sends an event, and the fields that it fills in.
 type Sender = (&'static str, &'static [&'static str]);
@@ -123,18 +123,18 @@ async fn send(State(db): State<Db>, ctx: Context, Json(input): Json<Value>) -> R
     Ok(Json(sent))
 }
 
-struct Place {
-    db: Db,
+pub struct Place {
+    pub db: Db,
     registry: Registry,
     shared: Arc<Shared>,
     norelia: Company,
     copy: Value,
     /// The copy being changed: « Ventes » has opportunities and needs « Installation ».
-    recette: Client,
+    pub recette: Client,
 }
 
 impl Place {
-    async fn settle(&self) -> Vec<Occurrence> {
+    pub async fn settle(&self) -> Vec<Occurrence> {
         let dispatcher = self.registry.dispatcher(self.db.clone());
         dispatcher.run_pending().await.unwrap();
         std::mem::take(&mut self.shared.seen.lock().unwrap())
@@ -145,7 +145,7 @@ impl Place {
     }
 }
 
-async fn ready(pool: &PgPool) -> Place {
+pub async fn ready(pool: &PgPool) -> Place {
     let shared = Arc::<Shared>::default();
     let mut modules = crm_app::modules();
     modules.push(Box::new(Probe(shared.clone())));
@@ -178,16 +178,16 @@ fn event(module: &str, key: &str, name: &str) -> Value {
     json!({ "module": module, "key": key, "labels": { "fr": name } })
 }
 
-fn path(event: &Value) -> String {
+pub fn path(event: &Value) -> String {
     format!("{EVENTS}/{}", id(event))
 }
 
-fn fields(event: &Value) -> String {
+pub fn fields(event: &Value) -> String {
     format!("/schemas/{}/fields", event["schema_id"].as_str().unwrap())
 }
 
 /// « Installation demandée », with a date that is required, an e-mail and an urgency.
-async fn requested(client: &Client) -> Value {
+pub async fn requested(client: &Client) -> Value {
     let made = event(
         "installation",
         "installation_requested",

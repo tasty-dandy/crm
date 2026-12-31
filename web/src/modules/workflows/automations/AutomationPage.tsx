@@ -48,6 +48,7 @@ import { MODULE } from "../../widgets/roundTrip.ts";
 import { called } from "../actions.ts";
 import { newStart } from "../draft.ts";
 import { textProperties } from "../grids.tsx";
+import { guardSubjects } from "../origins.ts";
 import { useWorkflowChange, useWorkflowEvents } from "../queries.ts";
 import { Starts } from "../Starts.tsx";
 import type { Known } from "../words.ts";
@@ -384,7 +385,12 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
         starts={draft.starts}
         events={allEvents}
         possible={possible.map((one) => one.object)}
-        guards={{ guards: data.guards, back, from: name }}
+        guards={{
+          guards: data.guards,
+          back,
+          from: name,
+          also: guardSubjects(draft.starts, allEvents, data.objects, object),
+        }}
         readOnly={readOnly}
         told={told}
         problem={problem}
@@ -532,10 +538,12 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
               starts={draft.starts}
               events={events}
               object={object}
+              objects={data.objects}
               values={values}
               guards={data.guards}
               trip={{ object, back, from: name }}
               help={draft.starts.length === 0 ? texts.noStart : texts.startsHelp}
+              originsHelp={texts.originsHelp}
               optional
               problem={problem}
               onChange={(starts) => change({ starts })}

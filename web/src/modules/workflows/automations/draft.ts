@@ -36,21 +36,23 @@ export const draftOf = ({
   places,
 }: Pick<Automation, "labels" | "definition" | "places">): Draft => ({
   labels,
-  starts: starts.map(({ event, change, guard }, id) => ({
+  starts: starts.map(({ event, change, guard, follows }, id) => ({
     id,
     event,
     change: change ? changeDraft(change) : null,
     guard,
+    follows: follows ?? {},
   })),
   boxes,
   places,
 });
 
 export const definitionOf = ({ starts, boxes }: Draft): Automation["definition"] => ({
-  starts: starts.map(({ event, change, guard }) => ({
+  starts: starts.map(({ event, change, guard, follows }) => ({
     event,
     ...(change && { change: changeOf(change) }),
     guard,
+    ...(Object.keys(follows).length > 0 && { follows }),
   })),
   boxes,
 });

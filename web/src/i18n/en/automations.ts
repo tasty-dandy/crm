@@ -27,6 +27,7 @@ const automations: Texts["automations"] = {
   noStart: "Without a start, it will only run if another automation launches it.",
   noStartShort: "Launched by another automation",
   startsHelp: "One start is enough. With several, any of them can launch it.",
+  originsHelp: "From another type of record, or without any record, it does not start.",
   when: (event) => `When: ${event}`,
   if: (guard) => `If “${guard}”`,
   others: (count) => `and ${plural(count, "other start", "other starts")}`,

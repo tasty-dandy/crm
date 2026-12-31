@@ -37,7 +37,7 @@ fn server(db: &Db) -> Dispatcher {
         .calling(&Oidc::new(config).unwrap())
 }
 
-async fn settle(db: &Db) {
+pub async fn settle(db: &Db) {
     server(db).run_pending().await.unwrap();
 }
 
@@ -138,7 +138,7 @@ fn ids(site: &Site) -> Vec<String> {
         .collect()
 }
 
-fn bodies(site: &Site) -> Vec<Value> {
+pub fn bodies(site: &Site) -> Vec<Value> {
     let received = site.received.lock().unwrap();
     let bodies = received.iter();
     bodies

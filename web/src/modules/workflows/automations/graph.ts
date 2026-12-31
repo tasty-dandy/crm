@@ -168,6 +168,7 @@ function sourcesIn(fill: PresetFill): string[] {
     parts.flatMap((part) => ("hole" in part ? [part.hole.source] : []));
   switch (fill.mode) {
     case "copy":
+    case "days_after":
     case "link":
       return [fill.source];
     case "text":

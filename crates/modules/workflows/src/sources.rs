@@ -5,6 +5,9 @@
 //!   leads to, when there can only be one.
 //! - `made.<action>`: the one that an action done before made.
 //! - `event.<type>`: another one that the event was about.
+//! - `origin.<type>`: the one that the event of the tenant that started the workflow was
+//!   sent from, if it is of this type.
+//! - `started.<event>`: this event itself, which has fields as a record does.
 //!
 //! A link takes the record itself, and a copy one of its fields: see [`copied`]. A hole in
 //! a text reads one too, or something of the step: `step.name`.
@@ -29,7 +32,7 @@ use crate::composing::{self, Origin, StepFact};
 use crate::model::{Action, CREATE, Definition, Maker, Moment, Spot, copied};
 use crate::store::{changing, is_about};
 
-const RECORD: &str = "record";
+pub const RECORD: &str = "record";
 
 /// A record that is only known when the action is done.
 #[derive(Debug)]
@@ -47,6 +50,10 @@ pub enum At<'a> {
     /// Key of the action.
     Made(&'a str),
     Event,
+    /// With its type.
+    Origin(&'a str),
+    /// Key of the event. No record is there: only its fields can be read.
+    Started(&'a str),
 }
 
 /// What a place is, whatever the spot that asks for it. `None` if it is not there.
@@ -79,6 +86,22 @@ pub fn place<'a>(
             object: record.object.name,
             at: At::Event,
         }),
+        "origin" => {
+            let mut starts = definition.starts.iter();
+            let object = starts.find_map(|start| Some(start.follows.get_key_value(rest)?.0))?;
+            Some(Place {
+                object,
+                at: At::Origin(object),
+            })
+        }
+        "started" => {
+            let mut starts = definition.starts.iter();
+            starts.find(|start| crm_schemas::key_of(&start.event) == Some(rest))?;
+            Some(Place {
+                object: catalogue.event(rest)?.target,
+                at: At::Started(rest),
+            })
+        }
         _ => None,
     }
 }
@@ -112,6 +135,19 @@ pub fn followed<'a>(
     let key = place.strip_prefix(RECORD)?.strip_prefix('.')?;
     let (object, column) = relation(catalogue, object, key)?;
     Some((object, Some(column)))
+}
+
+/// The information that a place has with this key, of a record or of an event.
+pub fn information<'a>(
+    catalogue: &'a Catalogue,
+    place: &Place<'_>,
+    key: &str,
+) -> Option<&'a crm_guards::Information> {
+    match place.at {
+        // Nothing changes there: every field can be read.
+        At::Started(_) => crm_guards::find(catalogue.all_of(place.object), key).ok(),
+        _ => changing(catalogue, place.object, key),
+    }
 }
 
 /// What a record leads to, for the screens: only what leads to a single one.
@@ -178,18 +214,26 @@ pub fn properties<'a>(
                 .and_then(|key| key.strip_prefix('.'));
             used.extend(way.and_then(|key| of(object, key)));
             let there = place(catalogue, object, definition, key);
-            used.extend(
-                there
-                    .zip(field)
-                    .and_then(|(there, field)| of(there.object, field)),
-            );
+            used.extend(there.zip(field).and_then(|(there, field)| match there.at {
+                At::Started(event) => {
+                    let event = catalogue.event(event)?;
+                    let key = field.strip_prefix(EXTENDED)?.strip_prefix('.')?;
+                    Some((event.target, key))
+                }
+                _ => of(there.object, field),
+            }));
         }
+    }
+    for (from, place) in definition.starts.iter().flat_map(|start| &start.follows) {
+        let way = place.strip_prefix(RECORD);
+        let way = way.and_then(|key| key.strip_prefix('.'));
+        used.extend(way.and_then(|key| of(from, key)));
     }
     used
 }
 
-/// Types of record that the actions add, change or read, and those that a transition
-/// waits for.
+/// Types of record that the actions add, change or read, those that a transition waits
+/// for, and those that an event can be sent from.
 pub fn objects(definition: &Definition) -> impl Iterator<Item = &str> {
     let expected = definition.records().map(|(_, one)| one.object.as_str());
     let of_actions = definition.actions().flat_map(|(_, _, action)| {
@@ -197,7 +241,13 @@ pub fn objects(definition: &Definition) -> impl Iterator<Item = &str> {
         let events = events.filter_map(|(place, _)| place.strip_prefix("event."));
         action.object().into_iter().chain(events)
     });
-    of_actions.chain(expected)
+    let origins = definition
+        .starts
+        .iter()
+        .flat_map(|start| start.follows.keys());
+    of_actions
+        .chain(expected)
+        .chain(origins.map(String::as_str))
 }
 
 /// Checks what a tenant sets of the actions of a workflow.
@@ -289,20 +339,32 @@ impl<'a> Checks<'a> {
             Fill::Constant { .. } | Fill::Text { .. } | Fill::Cases { .. } => Ok(()),
             Fill::Date { .. } => is(field.kind == Kind::Date),
             Fill::Link { source } => {
-                let object = self.place(spot, source)?;
-                is(field.kind == Kind::Record && field.object.as_deref() == Some(object))
+                let there = self.place(spot, source)?;
+                let is_record = !matches!(there.at, At::Started(_));
+                let there = is_record.then_some(there.object);
+                is(field.kind == Kind::Record
+                    && there.is_some()
+                    && field.object.as_deref() == there)
             }
             Fill::Copy { source } => {
-                let (place, key) = copied(source).ok_or_else(unsuited)?;
-                let object = self.place(spot, place)?;
-                let there = self.fields_of(tx, object).await?.iter();
-                let mut there = there.filter(|field| field.key == key);
-                let there = there
-                    .next()
-                    .ok_or_else(|| Error::invalid(Reason::UnknownSource))?;
+                let there = self.read(tx, spot, source).await?;
                 is(same(field, there))
             }
+            Fill::DaysAfter { source, .. } => {
+                let there = self.read(tx, spot, source).await?;
+                is(field.kind == Kind::Date && there.kind == Kind::Date && !there.multiple)
+            }
         }
+    }
+
+    /// The field that a source reads.
+    async fn read(&mut self, tx: &mut TenantTx, spot: Spot<'_>, source: &'a str) -> Result<&Field> {
+        let unsuited = || Error::invalid(Reason::UnsuitedSource);
+        let (place, key) = copied(source).ok_or_else(unsuited)?;
+        let place = self.place(spot, place)?;
+        let mut there = self.fields_of(tx, &place).await?.iter();
+        let there = there.find(|field| field.key == key);
+        there.ok_or_else(|| Error::invalid(Reason::UnknownSource))
     }
 
     /// Whether the texts of a value can go in this field, and what each hole reads.
@@ -342,16 +404,16 @@ impl<'a> Checks<'a> {
             Origin::Step(StepFact::Left) if spot.moment == Moment::Enter => Err(unknown()),
             Origin::Step(_) => Ok(Information::Date),
             Origin::Field(place, key) => {
-                let object = self.place(spot, place)?;
-                let field = changing(self.catalogue, object, key);
+                let place = self.place(spot, place)?;
+                let field = information(self.catalogue, &place, key);
                 let field = field.filter(|field| !field.archived);
                 field.map(|field| field.kind).ok_or_else(unknown)
             }
         }
     }
 
-    /// The type of the record of a place, which has to be known at this spot.
-    fn place(&self, spot: Spot<'_>, key: &'a str) -> Result<&'a str> {
+    /// A place, which has to be known at this spot.
+    fn place(&self, spot: Spot<'_>, key: &'a str) -> Result<Place<'a>> {
         let unknown = || Error::invalid(Reason::UnknownSource);
         let found = place(self.catalogue, self.object, self.definition, key);
         let found = found.ok_or_else(unknown)?;
@@ -370,17 +432,23 @@ impl<'a> Checks<'a> {
                 let mut events = self.definition.events_to(spot);
                 let told = found.object != self.object
                     && events.any(|event| is_about(self.catalogue, event, found.object));
-                told.then_some(found.object).ok_or_else(unknown)
+                told.then_some(found).ok_or_else(unknown)
             }
-            _ => Ok(found.object),
+            _ => Ok(found),
         }
     }
 
-    /// Those that a record of this type has, as an action would fill them in.
-    async fn fields_of(&mut self, tx: &mut TenantTx, object: &str) -> Result<&[Field]> {
+    /// Those that a place has: of a record, as an action would fill them in.
+    async fn fields_of(&mut self, tx: &mut TenantTx, place: &Place<'_>) -> Result<&[Field]> {
+        let object = place.object;
         if !self.fields.contains_key(object) {
-            let given = Given::from([("object".to_owned(), object.to_owned())]);
-            let fields = self.creation.fields(tx, &given).await?;
+            let fields = match place.at {
+                At::Started(event) => event_fields(tx, event).await?,
+                _ => {
+                    let given = Given::from([("object".to_owned(), object.to_owned())]);
+                    self.creation.fields(tx, &given).await?
+                }
+            };
             self.fields.insert(object.to_owned(), fields);
         }
         Ok(&self.fields[object])
@@ -431,6 +499,21 @@ impl<'a> Checks<'a> {
         }
         limits(tx, self.catalogue, action, &values).await
     }
+}
+
+/// What people give with an event, under the keys that a place has them.
+pub async fn event_fields(tx: &mut TenantTx, key: &str) -> Result<Vec<Field>> {
+    let Some((_, definition)) = crm_schemas::event_with_fields(tx, key).await? else {
+        return Ok(Vec::new());
+    };
+    let fields = crm_services::schema_fields(tx, &definition)
+        .await?
+        .into_iter();
+    let named = fields.map(|field| Field {
+        key: format!("{EXTENDED}.{}", field.key),
+        ..field
+    });
+    Ok(named.collect())
 }
 
 /// The values once their norms are applied.

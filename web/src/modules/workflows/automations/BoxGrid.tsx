@@ -8,11 +8,12 @@ import { messageOf } from "../../../i18n/messages.ts";
 import { named } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
+import type { GuardSubject } from "../../guards/GuardChoice.tsx";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { offersOf } from "../../services/offers.ts";
 import type { Building } from "../../widgets/arrange/queries.ts";
 import { FieldFill } from "../ActionFields.tsx";
-import { CREATE, insertablesOf, isMissing, isOutside, sourcesOf } from "../actions.ts";
+import { CREATE, datesOf, insertablesOf, isMissing, isOutside, sourcesOf } from "../actions.ts";
 import type { DraftStart } from "../draft.ts";
 import { actionPart } from "../grids.tsx";
 import { useRelations, useServiceFields } from "../queries.ts";
@@ -125,7 +126,7 @@ export function BoxGrid({
   events: WorkflowEvent[];
   /** Types of records that it can make. */
   possible: string[];
-  guards: { guards: Building["guards"]; back: string; from: string };
+  guards: { guards: Building["guards"]; back: string; from: string; also: GuardSubject[] };
   readOnly: boolean;
   told: (properties: Property[]) => { placed: Record<string, string>; others: string[] };
   /** Why the server refuses something, by its whole path. */
@@ -147,7 +148,10 @@ export function BoxGrid({
   );
   const relations = useRelations(object, true);
   const places = placesFor(names, box, object, relations.data ?? [], starts, events);
-  const reachable = [...new Set(places.map((place) => place.object))];
+  const reachable = [
+    // The fields of an event are told with it.
+    ...new Set(places.filter(({ fields }) => !fields).map((place) => place.object)),
+  ];
   const [own] = useServiceFields(service, [context as Record<string, string>], isReady, from);
   const contexts = reachable.map((one) => ({ object: one }));
   const there = useServiceFields(CREATE, contexts, isReady, from);
@@ -196,10 +200,11 @@ export function BoxGrid({
             moment={null}
             places={places}
             sources={sourcesOf(field, places, known)}
+            dates={datesOf(field, places, known)}
             problem={problem(path)}
             partProblem={(part) => problem(path + part)}
             insertables={insertables}
-            guards={{ guards: guards.guards, trip: { object, back: guards.back, from: guards.from } }}
+            guards={{ guards: guards.guards, also: guards.also, trip: { object, back: guards.back, from: guards.from } }}
             readOnly={readOnly}
             empty={isOutside(service) ? texts.leftOut : texts.leftEmpty}
             trying={null}

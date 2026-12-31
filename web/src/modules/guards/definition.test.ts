@@ -38,6 +38,7 @@ const known: Known = {
   types: [
     {
       object: "account",
+      is_event: false,
       one: { fr: "Compte" },
       many: { fr: "Comptes" },
       read: "accounts.read",
@@ -70,6 +71,7 @@ const known: Known = {
     },
     {
       object: "contact",
+      is_event: false,
       one: { fr: "Contact" },
       many: { fr: "Contacts" },
       read: "contacts.read",

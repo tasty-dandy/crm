@@ -66,6 +66,8 @@ it("tells the results that may not be there", () => {
   expect(unsureOf(link, link[3]!)).toEqual([]);
   // This one comes when it could not be.
   expect(unsureOf(link, link[2]!)).toEqual(["box_1"]);
+  const date = uses({ mode: "days_after", days: 2, source: "made.box_1.extended.day" });
+  expect(unsureOf(date, date[2]!)).toEqual(["box_1"]);
   const text = uses({
     mode: "text",
     text: [{ text: "Bonjour " }, { hole: { source: "made.box_2.fields.name", look: "as_is", otherwise: null } }],

@@ -544,6 +544,12 @@ export const reasons: ReasonTexts = {
   unknown_source: "Questo valore viene da qualcosa che non esiste qui. Ne scelga un altro.",
   unsuited_source: "Questa fonte non è adatta a questo campo.",
   unsuited_look: "Questa presentazione non va con questa informazione.",
+  follows_several: ({ link, instead }) =>
+    `«${named(link)}» può portare a più schede: non si saprebbe quale seguire. ` +
+    (instead.length > 0
+      ? `Scelga piuttosto ${enumeration(instead.map((one) => `«${named(one)}»`))}, che porta a una sola.`
+      : "Aggiunga a questo tipo di scheda un campo «Collegamento» verso una sola scheda, poi lo scelga."),
+  follows_another: "Questo collegamento porta a un altro tipo di scheda rispetto a quello da seguire.",
   no_fixed_record: "Un'impostazione non indica mai una scheda o una persona precisa. Scelga da dove viene.",
   too_many_days: ({ max }) => `Al massimo ${number(max)} giorni.`,
   action_failed: (details) =>

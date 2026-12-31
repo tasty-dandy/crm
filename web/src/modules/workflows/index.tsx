@@ -1,6 +1,7 @@
 import { type ComponentType, lazy, Suspense } from "react";
 import type { AutomationDefinition } from "../../api/types/AutomationDefinition.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
+import type { WorkflowRefused } from "../../api/types/WorkflowRefused.ts";
 import type { WorkflowStart } from "../../api/types/WorkflowStart.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
@@ -12,6 +13,7 @@ import { useOwnModules } from "../schemas/queries.ts";
 import { workflowPath, WORKFLOWS_PATH } from "./address.ts";
 import { automationPath, AUTOMATIONS_PATH } from "./automations/address.ts";
 import { useWorkflowEvents } from "./queries.ts";
+import { whyText } from "./refused.ts";
 import { eventText } from "./words.ts";
 
 /** They only come when someone sets a workflow. */
@@ -45,6 +47,13 @@ const shown = (Page: ComponentType) => (
 const workflow: ObjectLook = { icon: "tree", color: "blue", path: (id) => workflowPath(id) };
 const automation: ObjectLook = { icon: "tree", color: "teal", path: (id) => automationPath(id) };
 
+const refusal: ObjectLook = {
+  icon: "tree",
+  color: "orange",
+  value: (field, value) =>
+    field === "why" && value ? whyText(value as unknown as WorkflowRefused) : undefined,
+};
+
 /** The steps that records go through, set by each company in its modules. */
 export const workflows: ScreenModule = {
   // Under « Modules ».
@@ -57,7 +66,12 @@ export const workflows: ScreenModule = {
     { path: `${AUTOMATIONS_PATH}/nouveau`, element: shown(NewAutomation) },
     { path: `${AUTOMATIONS_PATH}/:id`, element: shown(EditAutomation) },
   ],
-  objects: { workflow, automation, workflow_instance: { icon: "tree", color: "blue" } },
+  objects: {
+    workflow,
+    automation,
+    workflow_instance: { icon: "tree", color: "blue" },
+    workflow_refusal: refusal,
+  },
   useObjects: () => {
     const modules = useOwnModules().data;
     const structure = useStructure().data;
@@ -75,6 +89,7 @@ export const workflows: ScreenModule = {
     const startsText = (starts: WorkflowStart[]) =>
       starts.map(({ event }) => t.workflows.start(eventText({ events }, event)));
     return {
+      workflow_refusal: refusal,
       workflow: {
         ...workflow,
         value: (field, value) => {

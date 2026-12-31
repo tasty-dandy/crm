@@ -24,6 +24,8 @@ pub enum Fill {
     Link { source: String },
     /// With a day, counted from something that just happened.
     Date { days: u16, since: Since },
+    /// The same, counted from the day that a source has.
+    DaysAfter { days: u16, source: String },
     /// With a text that has holes.
     Text { text: Composed },
     /// With the text of the first case that the record is in.

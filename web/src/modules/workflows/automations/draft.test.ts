@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 import type { Automation } from "../../../api/types/Automation.ts";
 import { definitionOf, draftOf, placeOf, withGuard } from "./draft.ts";
 import { newBox } from "./graph.ts";
-import { boxText, detailText, type Names, startTexts, wayText } from "./words.ts";
+import { t } from "../../../i18n/index.ts";
+import { boxText, detailText, type Names, placesFor, startTexts, wayText } from "./words.ts";
 import { waysPart } from "./parts.ts";
 
 const box = {
@@ -73,4 +74,29 @@ it("asks how many times, and what comes next, for what goes back", () => {
   expect(part.changed("at.failed.limit.max", 1.5)![0]!.failed!.limit!.max).toBeNull();
   expect(part.changed("at.failed", "·")![0]!.failed).toBeNull();
   expect(part.changed("at.other", "x")).toBeNull();
+});
+
+it("knows who sent the event of the company that starts it, and what it says", () => {
+  const event = {
+    name: "event.asked",
+    of: "m_support.event",
+    labels: { fr: "Demande" },
+    about: [],
+    fields: [{ key: "extended.day", type: "date" }],
+  } as never;
+  const follows = { contact: "record.extended.main_account" };
+  const start = { event: "event.asked", guard: null, follows };
+  const { starts } = draftOf({ labels: {}, definition: { starts: [start], boxes: [box] }, places: {} });
+  expect(definitionOf({ labels: {}, starts, boxes: [box], places: {} }).starts).toEqual([start]);
+  const places = placesFor(names, box, "account", [], starts, [event]);
+  const sent = places.filter(({ key }) => /^(origin|started)/.test(key));
+  expect(sent.map(({ key }) => key)).toEqual(["origin.contact", "started.asked"]);
+  expect(sent[1]).toMatchObject({
+    label: t.workflows.origins.click("Demande"),
+    fields: [{ key: "extended.day" }],
+  });
+  // Any other event tells nothing more.
+  expect(placesFor(names, box, "account", [], starts.map((one) => ({ ...one, event: "account.created" })), [event])).not.toContainEqual(
+    expect.objectContaining({ key: "origin.contact" }),
+  );
 });
