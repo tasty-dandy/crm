@@ -1,5 +1,6 @@
-//! Fields that lead to a record of another object: only from the objects and the
-//! tables of the modules of the tenant, to an object within their reach.
+//! Fields that lead to a record of another object, or of their own: only to an
+//! object within the reach of the module that has them. Those of the program only
+//! reach each other.
 //!
 //! Nobody learns the name of a record that they do not see: whatever shows a link
 //! asks for the names here.
@@ -26,7 +27,7 @@ const MAX_IDS: usize = 100;
 /// Refuses a link to this object for a field of a table, or of a group without
 /// one.
 pub fn check_field(tables: &[&Table], table: Option<&Table>, target: &str) -> Result<()> {
-    if table.is_none_or(|table| own::module_of(table.target).is_none()) {
+    if table.is_none() {
         return Err(Error::invalid(Reason::LinkNotHere).on("type"));
     }
     let mut objects = tables.iter().filter(|table| table.owner.is_none());
@@ -44,8 +45,7 @@ pub fn check(properties: &Properties, objects: &[&Table]) -> Result<()> {
         };
         let mut schemas = properties.schemas.iter();
         let schema = schemas.find(|schema| schema.id == field.schema_id);
-        let of = schema.and_then(|schema| schema.target.as_deref());
-        if of.and_then(own::module_of).is_none() {
+        if schema.is_none_or(|schema| schema.target.is_none()) {
             return Err(Error::conflict(Reason::LinkNotHere));
         }
         if !objects.iter().any(|object| object.target == target) {
