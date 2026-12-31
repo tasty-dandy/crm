@@ -77,7 +77,7 @@ test("differences are told with the words of the screens", () => {
     "Responsable : vide → membre 7",
     "Secteur : vide → secteur 3",
     "Site web : a.fr → vide",
-    "Groupe : modifié",
+    "Compte parent : modifié",
     "Effectif : 10 → 12",
   ]);
   const saved = { ...account, version: 2, updated_at: "x" };

@@ -32,7 +32,7 @@ test("going through an object with the mouse", async ({ page, company }) => {
 
   // The links are followed from the grid too, the one of a table with itself included.
   await diagram.getByRole("button", { name: "Comptes, Objet" }).click();
-  await grid.getByRole("button", { name: "Groupe" }).click();
+  await grid.getByRole("button", { name: "Compte parent" }).click();
   await expect(page.getByRole("heading", { name: "Comptes → Comptes" })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Comptes", exact: true })).toBeVisible();

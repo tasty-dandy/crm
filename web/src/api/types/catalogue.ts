@@ -49,11 +49,11 @@ export const TABLES = {
         "it": "Nome"
       },
       "parent_id": {
-        "de": "Konzern",
-        "en": "Group",
-        "es": "Grupo",
-        "fr": "Groupe",
-        "it": "Gruppo"
+        "de": "Übergeordnete Firma",
+        "en": "Parent account",
+        "es": "Cuenta principal",
+        "fr": "Compte parent",
+        "it": "Azienda madre"
       },
       "registration_number": {
         "de": "Registernummer",

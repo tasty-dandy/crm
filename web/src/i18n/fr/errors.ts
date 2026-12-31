@@ -249,7 +249,7 @@ export const reasons: ReasonTexts = {
   reference_linked: ({ name }) => `« ${name} » a un lien vers cette donnée. Retirez-le d'abord.`,
 
   unknown_account: "Ce compte n'existe pas.",
-  group_in_itself: "Un compte ne peut pas faire partie de son propre groupe.",
+  group_in_itself: "Un compte ne peut pas être rattaché à lui-même, ni à un compte qui lui est déjà rattaché.",
 
   list_mismatch: "Choisissez une liste de valeurs.",
   list_exists: ({ name }) => `La liste « ${name} » existe déjà : choisissez-la, ou changez de nom.`,

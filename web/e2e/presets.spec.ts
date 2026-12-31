@@ -305,7 +305,7 @@ test("a new address copies from its account and from the group above", async ({ 
   await claire.open(page, `objets/presets/${id}`);
   for (const [field, source] of [
     ["Rue", "Compte › Nom"],
-    ["Complément", "Compte › Groupe › Nom"],
+    ["Complément", "Compte › Compte parent › Nom"],
   ] as const) {
     await page.getByLabel("Ajouter un champ").selectOption(field);
     const filled = page.getByRole("group", { name: field });
@@ -313,7 +313,7 @@ test("a new address copies from its account and from the group above", async ({ 
     await filled.getByLabel("Source").selectOption(source);
   }
   await page.getByRole("button", { name: "Enregistrer" }).click();
-  await expect(row(page, "Rue : Compte › Nom")).toContainText("Complément : Compte › Groupe › Nom");
+  await expect(row(page, "Rue : Compte › Nom")).toContainText("Complément : Compte › Compte parent › Nom");
 
   const dialog = page.getByRole("dialog");
   const opened = async (line1: string, line2: string) => {

@@ -42,8 +42,8 @@ const accounts: Texts["accounts"] = {
   bravo: "Glückwunsch!",
   nowCustomer: (name) => `${name} ist jetzt Ihr Kunde.`,
   customerAgain: (name) => `${name} ist wieder Ihr Kunde.`,
-  seeGroup: "Konzern ansehen",
-  hiddenGroup: "Ein Konzern, den Sie nicht sehen",
+  seeParent: "Übergeordnete Firma ansehen",
+  hiddenParent: "Eine Firma, die Sie nicht sehen",
 
   addAddress: "Adresse hinzufügen",
   editAddress: "Adresse bearbeiten",

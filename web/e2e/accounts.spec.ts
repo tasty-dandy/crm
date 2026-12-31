@@ -322,3 +322,37 @@ test("what is typed stays while the production gets new settings", async ({ page
   await save.click();
   await expect(page.getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
 });
+
+test("an account is put under its parent", async ({ page, company }) => {
+  const admin = await company.admin();
+  const parent = await admin.account("Quai Holding");
+  const child = await admin.account("Quai Brasserie");
+  await admin.open(page, `comptes/${child.id}/modifier`);
+  const box = page.getByRole("group", { name: /^Compte parent/ });
+  const save = page.getByRole("button", { name: "Enregistrer la fiche" });
+
+  // Never itself.
+  await box.getByLabel("Rechercher dans « Comptes »").fill("quai");
+  await expect(box.getByRole("listitem")).toHaveText(["Quai Holding"]);
+  await box.getByRole("button", { name: "Quai Holding" }).click();
+  await expect(box.getByRole("button", { name: "Changer" })).toBeFocused();
+  await save.click();
+  const above = page.getByRole("link", { name: "Quai Holding" });
+  await expect(above).toBeVisible();
+  await above.click();
+  await expect(page.getByRole("heading", { name: "Quai Holding" })).toBeVisible();
+
+  // Nor one that is already under it.
+  await page.goto(`/${company.slug}/comptes/${parent.id}/modifier`);
+  await box.getByRole("button", { name: "Quai Brasserie" }).click();
+  await save.click();
+  await expect(box.getByText("ni à un compte qui lui est déjà rattaché")).toBeVisible();
+
+  // Read again, then taken away.
+  await page.goto(`/${company.slug}/comptes/${child.id}/modifier`);
+  await expect(box.getByText("Quai Holding")).toBeVisible();
+  await box.getByRole("button", { name: "Changer" }).click();
+  await save.click();
+  await expect(page.getByRole("heading", { name: "Quai Brasserie" })).toBeVisible();
+  await expect(above).toHaveCount(0);
+});
