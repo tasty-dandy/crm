@@ -22,6 +22,7 @@ const modules: Texts["modules"] = {
   addObject: "Add an object",
   createObject: "Create the object",
   objectCreated: "The object is created. Only the administrator sees it, and can open it to the roles they choose.",
+  seeRecords: "See the records",
   plural: "Plural",
   pluralIn: (language) => `${language}, plural`,
   supplied: "Supplied by the CRM",

@@ -89,7 +89,8 @@ async fn a_page_is_made_and_composed(pool: PgPool) {
     let made = hugo.ok("POST", SALES, new("follow_up", "Suivi")).await;
     assert_eq!(made["screen"], "m_sales:page:follow_up");
     assert_eq!(made["read"], "m_sales:page:follow_up.read");
-    assert_eq!(made["in_menu"], true);
+    // Only in the menu when asked.
+    assert_eq!(made["in_menu"], false);
     assert_eq!(made["roles"], json!([]));
     for (key, name, status, field, reason) in [
         ("", "A", 422, "key", "required"),

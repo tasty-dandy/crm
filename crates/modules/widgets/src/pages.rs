@@ -75,6 +75,9 @@ pub struct PageInput {
     /// Made from its name in English. It never changes.
     key: String,
     labels: Labels,
+    /// Not unless someone asks for it.
+    #[serde(default)]
+    in_menu: bool,
 }
 
 /// What may change once it exists, all at once or not at all.
@@ -196,12 +199,13 @@ pub async fn create(tx: &mut TenantTx, module: String, input: PageInput) -> Resu
     check_names(tx, &module, &labels, None).await?;
     let page: Page = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO widgets.pages (id, module, key, labels, in_menu)
-         VALUES ($1, $2, $3, $4, true) RETURNING {COLUMNS}"
+         VALUES ($1, $2, $3, $4, $5) RETURNING {COLUMNS}"
     )))
     .bind(Uuid::now_v7())
     .bind(module)
     .bind(input.key)
     .bind(Json(labels))
+    .bind(input.in_menu)
     .fetch_one(tx.conn())
     .await?;
     events::record(tx, PAGE_CREATED, page.id).await?;

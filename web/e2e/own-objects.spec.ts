@@ -74,7 +74,13 @@ test("an object made in a module is used at once like an account", async ({ brow
     "aria-current",
     "true",
   );
-  await expect(menu(page).getByRole("link", { name: "Opportunités", exact: true })).toBeVisible();
+  // Nothing goes in the menu by itself: its records are opened from here.
+  await expect(menu(page).getByRole("link", { name: "Comptes", exact: true })).toBeVisible();
+  await expect(menu(page).getByRole("link", { name: "Opportunités", exact: true })).toHaveCount(0);
+  await expect(gridOf(page).getByRole("link", { name: "Voir les fiches", exact: true })).toHaveAttribute(
+    "href",
+    /\/fiches\/sales\/deal$/,
+  );
 
   // Its fields: only the lists of its module, until it needs another one.
   await button(page, "Ajouter un champ").click();
@@ -100,7 +106,6 @@ test("an object made in a module is used at once like an account", async ({ brow
   const reader = await pageOf(browser, ines);
   await reader.goto(recette);
   await expect(menu(reader).getByRole("link", { name: "Comptes", exact: true })).toBeVisible(SLOW);
-  await expect(menu(reader).getByRole("link", { name: "Affaires", exact: true })).toHaveCount(0);
   await reader.goto(list);
   await expect(reader.getByText("Vous n'avez pas le droit de faire cela.")).toBeVisible();
   await page.goto(`${recette}/reglages/roles`);
@@ -111,7 +116,7 @@ test("an object made in a module is used at once like an account", async ({ brow
   await expect(page.getByText("Affaires : voir.")).toBeVisible();
   await reader.goto(list);
   await expect(reader.getByRole("heading", { name: "Affaires", exact: true })).toBeVisible();
-  await expect(menu(reader).getByRole("link", { name: "Affaires", exact: true })).toBeVisible();
+  await expect(menu(reader).getByRole("link", { name: "Affaires", exact: true })).toHaveCount(0);
   await reader.close();
 
   // Its list and its records.

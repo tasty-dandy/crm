@@ -155,6 +155,7 @@ function NewPageGrid({ module }: { module: OwnModule }) {
   const navigate = useNavigate();
   const lock = useModuleLock(t.pages.elsewhere);
   const [labels, setLabels] = useState<Labels>({});
+  const [inMenu, setInMenu] = useState(false);
   const [touched, setTouched] = useState(false);
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(touched, toSave);
@@ -164,7 +165,7 @@ function NewPageGrid({ module }: { module: OwnModule }) {
   const [asked, setAsked] = useState(key);
   const add = useWidgetChange<Labels, OwnPage>(
     async (api, names) => {
-      const input: OwnPageInput = { key, labels: namesToSend(tenant, names, LABELS) };
+      const input: OwnPageInput = { key, labels: namesToSend(tenant, names, LABELS), in_menu: inMenu };
       return api("POST", `/widgets/pages/${module.key}`, input);
     },
     {
@@ -179,6 +180,7 @@ function NewPageGrid({ module }: { module: OwnModule }) {
     : [
         ...newNameProperties(tenant, false),
         { ...READ_ONLY, key: "key", label: t.objects.key, help: t.objects.keyHelp },
+        { key: "in_menu", label: t.pages.inMenu, group: "menu", type: "boolean", required: true },
       ];
   const errors = errorsOf(add.error, properties);
   // It was about another key.
@@ -201,13 +203,15 @@ function NewPageGrid({ module }: { module: OwnModule }) {
             ? []
             : [
                 { key: "general", label: t.objects.general, help: t.pages.atFirst },
+                { key: "menu", label: t.pages.menu },
                 ...newTranslations(tenant),
               ]
         }
         properties={properties}
-        values={{ ...nameValues(labels), key }}
+        values={{ ...nameValues(labels), key, in_menu: inMenu }}
         onChange={(property, value) => {
-          setLabels(renamed(labels, property, value) ?? labels);
+          if (property === "in_menu") setInMenu(value === true);
+          else setLabels(renamed(labels, property, value) ?? labels);
           setTouched(true);
         }}
         errors={errors}

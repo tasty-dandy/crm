@@ -90,7 +90,7 @@ export interface MenuItem {
   name?: string;
   /** Name of the entry that it comes after. */
   follows?: string;
-  /** Not in the menu, though roles can allow it. */
+  /** Not in the menu, though roles can allow it: nothing that a tenant makes goes there by itself. */
   hidden?: boolean;
 }
 
