@@ -231,6 +231,21 @@ impl Module for Schemas {
         tables
     }
 
+    /// Through the fields that the tenant added to the tables of the program.
+    fn copied_links(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        let settings = &wholes::present(settings);
+        let objects = own::objects(self.tables, settings);
+        let tables = self.tables.iter().map(|table| {
+            let rows = CopiedTable::new(table.name);
+            let rows = match &table.owner {
+                Some(owner) => rows.part_of(owner.key, table.object),
+                None => rows,
+            };
+            table.with_links(rows, settings, &objects)
+        });
+        tables.collect()
+    }
+
     /// Each property of a table is one of its columns, or a table of its own. Once
     /// they are there, the reference data can be.
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {

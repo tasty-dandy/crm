@@ -11,7 +11,8 @@ key: string,
 /**
  * Column of the records that holds its value, or name of the table that
  * holds its values: a change in the history bears this name. None inside a
- * structure. Never changes.
+ * structure. Another one when the type changes: the history still holds the
+ * values of the former one.
  */
 column_name: string | null, 
 /**
@@ -27,7 +28,7 @@ multiple: boolean, required: boolean,
  */
 list: string | null, 
 /**
- * Name of the object that a link leads to. Never changes.
+ * Name of the object that a link leads to.
  */
 target: string | null, 
 /**

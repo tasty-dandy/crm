@@ -14,7 +14,8 @@ export default {
   groupDeletedToo: "Les champs de ce groupe seront supprimés aussi.",
 
   example: "Exemple : Chiffre d'affaires",
-  typeHelp: "Le type ne pourra plus changer ensuite.",
+  typeHelp: "Le type peut changer tant qu'aucune fiche n'a de valeur dans ce champ.",
+  typeInUse: "Des fiches ont déjà une valeur dans ce champ : son type ne peut plus changer.",
   groupExample:
     "Exemple : des sites, avec une ville et une surface. Vous choisirez ses champs juste après.",
   repeatable: "Répétable dans une fiche",

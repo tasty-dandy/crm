@@ -60,9 +60,27 @@ impl CopiedTable {
         self
     }
 
+    /// What another module adds to the same table: see
+    /// [`crate::Module::copied_links`].
+    fn with(&mut self, other: Self) {
+        if self.owner.is_none() {
+            self.owner = other.owner;
+        }
+        self.leads.extend(other.leads);
+    }
+
     pub fn mask(mut self, mask: Mask) -> Self {
         self.masks.push(mask);
         self
+    }
+}
+
+/// Puts what these tell with the tables of the same name.
+pub(super) fn complete(tables: &mut [CopiedTable], links: Vec<CopiedTable>) {
+    for link in links {
+        if let Some(table) = tables.iter_mut().find(|table| table.name == link.name) {
+            table.with(link);
+        }
     }
 }
 
