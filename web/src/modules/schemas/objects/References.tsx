@@ -21,6 +21,7 @@ import {
   LoadFailure,
   Loading,
   Opener,
+  SaveButton,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
 import { ExtendedInput } from "../ExtendedInput.tsx";
@@ -365,9 +366,13 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
             <>
               {/* What is refused in a row is told in it. */}
               {!isInRow(save.error) && <OtherError error={save.error} properties={properties} />}
-              <Button type="submit" primary busy={save.isPending} idle={one !== null && !typed}>
-                {one ? t.common.save : t.common.add}
-              </Button>
+              {one ? (
+                <SaveButton changed={typed !== null} busy={save.isPending} />
+              ) : (
+                <Button type="submit" primary busy={save.isPending}>
+                  {t.common.add}
+                </Button>
+              )}
               {one ? (
                 <Button onClick={() => setRemoving(true)}>{texts.remove}</Button>
               ) : (

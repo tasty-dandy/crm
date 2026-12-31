@@ -13,7 +13,7 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { languageName } from "../../../i18n/words.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
-import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { Button, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { normKeyFor } from "../keys.ts";
 import { useNorms, useSchemaChange } from "../queries.ts";
 import { useArrivals } from "./FieldGrid.tsx";
@@ -198,15 +198,7 @@ export function NormGrid({ norm }: { norm: Norm }) {
           ) : (
             <>
               <OtherError error={save.error} properties={properties} />
-              <Button
-                type={locked ? "button" : "submit"}
-                primary
-                locked={locked}
-                busy={save.isPending}
-                idle={!typed}
-              >
-                {t.common.save}
-              </Button>
+              <SaveButton changed={typed !== null} busy={save.isPending} locked={locked} />
               {users.length === 0 && (
                 <Button locked={locked} onClick={() => setDeleting(true)}>
                   {t.common.delete}

@@ -20,6 +20,7 @@ import {
   ErrorNote,
   LinkButton,
   Loading,
+  SaveButton,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
 import { dayOf, list } from "../../../ui/format.ts";
@@ -341,15 +342,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
           ) : (
             <>
               <OtherError error={save.error} properties={properties} />
-              <Button
-                type={locked ? "button" : "submit"}
-                primary
-                locked={locked}
-                busy={save.isPending}
-                idle={!typed}
-              >
-                {t.common.save}
-              </Button>
+              <SaveButton changed={typed !== null} busy={save.isPending} locked={locked} />
               <Button
                 writes
                 locked={locked}
@@ -590,15 +583,7 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
               </Button>
             ) : (
               <>
-                <Button
-                  type={locked ? "button" : "submit"}
-                  primary
-                  locked={locked}
-                  busy={save.isPending}
-                  idle={!typed}
-                >
-                  {t.common.save}
-                </Button>
+                <SaveButton changed={typed !== null} busy={save.isPending} locked={locked} />
                 {tree && (
                   <Button
                     writes

@@ -19,6 +19,7 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
@@ -166,9 +167,7 @@ function Bare({ page }: { page: OwnPage }) {
             </p>
             <div className="row">
               <LinkButton to={path(pathToModule(page.module))}>{t.common.cancel}</LinkButton>
-              <Button primary writes busy={save.isPending} onClick={send}>
-                {t.common.save}
-              </Button>
+              <SaveButton changed={isPageChanged(draft, page)} busy={save.isPending} onClick={send} />
             </div>
           </div>
         )}
