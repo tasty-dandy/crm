@@ -5,4 +5,8 @@ export type OwnPageInput = {
 /**
  * Made from its name in English. It never changes.
  */
-key: string, labels: Labels, };
+key: string, labels: Labels, 
+/**
+ * Not unless someone asks for it.
+ */
+in_menu: boolean, };

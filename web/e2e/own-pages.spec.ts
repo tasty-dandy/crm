@@ -95,7 +95,9 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await shows(page, "Suivi commercial");
   await expect(page.getByText("La page est créée.")).toBeVisible();
   await expect(page.getByText(EMPTY)).toBeVisible();
-  await expect(menu(page).getByRole("link", { name: "Suivi commercial" })).toBeVisible();
+  // Not in the menu unless someone asks for it.
+  await expect(typed(page, "Y figurer")).toHaveValue("false");
+  await expect(menu(page).getByRole("link", { name: "Suivi commercial" })).toHaveCount(0);
 
   // Only the widgets in reach, and none that needs a record.
   await page.locator(".arrange-add").click();
@@ -144,6 +146,7 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await bar(page, "Enregistrer").click();
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await shows(page, "Suivi commercial");
+  await typed(page, "Y figurer").selectOption("Oui");
   await typed(page, "Placée après").selectOption("Contacts");
   const administrator = gridOf(page).getByRole("checkbox", { name: "Administrateur" });
   await expect(administrator).toBeChecked();
@@ -161,7 +164,6 @@ test("a page is made in a module, composed, then seen by the roles that are tick
     "Comptes",
     "Contacts",
     "Suivi commercial",
-    "Opportunités",
     "Modules",
     "Réglages",
   ]);
@@ -232,6 +234,9 @@ test("a page is made in a module, composed, then seen by the roles that are tick
     gridOf(phone).getByText("La clé « sales_follow_up » est déjà celle de la page"),
   ).toBeVisible();
   await typed(phone, "Nom en anglais").fill("Review");
+  // It can go in the menu as soon as it is made.
+  await typed(phone, "Y figurer").selectOption("Oui");
+  await typed(phone, "Nom en anglais").focus();
   await fits();
   await phone.keyboard.press("Enter");
   await shows(phone, "Bilan");

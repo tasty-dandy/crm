@@ -99,7 +99,10 @@ test("a module is archived, looked at and restored, then one of its objects is e
       conditions: [{ type: "field", field: "name", is: "filled" }],
     },
   });
-  await inCopy("POST", "/widgets/pages/sales", named("follow_up", "Suivi"));
+  await inCopy("POST", "/widgets/pages/sales", {
+    ...named("follow_up", "Suivi"),
+    in_menu: true,
+  });
   const { number: first } = await closed("Opportunités");
   const update = `/environments/${copy.id}/update`;
   await live("POST", update, { version: first, choices: {} });
@@ -118,7 +121,7 @@ test("a module is archived, looked at and restored, then one of its objects is e
   const page = await pageOf(browser, all.token);
   await page.goto(`${norelie}/objets/nos-modules/sales`);
   await shows(page, "Opportunités");
-  await expect(inMenu(page, "Opportunités")).toBeVisible();
+  await expect(inMenu(page, "Suivi")).toBeVisible();
   await expect(button(page, "Supprimer")).toHaveCount(0);
   await expect(gridOf(page).getByText("Un module se crée et se change dans")).toBeVisible();
   await expect(gridOf(page).getByRole("link", { name: "Voir les environnements" })).toBeVisible();
@@ -154,7 +157,7 @@ test("a module is archived, looked at and restored, then one of its objects is e
   await dialog.getByRole("button", { name: "Supprimer" }).click();
   await expect(dialog).toHaveCount(0, SLOW);
   await expect(moduleChoice(page).getByRole("option", { name: "Opportunités" })).toHaveCount(0);
-  await expect(inMenu(page, "Opportunités")).toHaveCount(0);
+  await expect(inMenu(page, "Suivi")).toHaveCount(0);
   await closed("Sans les opportunités");
 
   // The production has records: nothing goes without an answer.
@@ -179,7 +182,7 @@ test("a module is archived, looked at and restored, then one of its objects is e
   // Archived in production: only there, looked at, and nothing to restore it.
   await page.goto(`${norelie}/objets`);
   await expect(moduleChoice(page)).toBeVisible(SLOW);
-  await expect(inMenu(page, "Opportunités")).toHaveCount(0);
+  await expect(inMenu(page, "Suivi")).toHaveCount(0);
   await expect(page.locator("optgroup")).toHaveAttribute("label", "Archivés");
   await moduleChoice(page).selectOption("Opportunités");
   await shows(page, "Opportunités");
@@ -238,7 +241,8 @@ test("a module is archived, looked at and restored, then one of its objects is e
   ).toBeVisible(SLOW);
   await puts();
   await page.goto(norelie);
-  await inMenu(page, "Opportunités").click();
+  await expect(inMenu(page, "Suivi")).toBeVisible(SLOW);
+  await page.goto(`${norelie}/fiches/sales/opportunity`);
   await expect(page.getByRole("link", { name: "Refonte 24", exact: true })).toBeVisible(SLOW);
 
   // An object alone: archived below the others of its module, then erased for good.

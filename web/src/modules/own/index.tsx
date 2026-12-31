@@ -40,7 +40,8 @@ export const own: ScreenModule = {
       const known = kindsOf(objects);
       return {
         waiting: isPending,
-        menu: () => known.map(menuItemOf),
+        // Only the pages of a module are in the menu. Roles and the journal need these names.
+        menu: () => known.map((kind) => ({ ...menuItemOf(kind), hidden: true })),
         successor: Object.fromEntries(
           objects.map((object) => [
             ownObjectName(object),

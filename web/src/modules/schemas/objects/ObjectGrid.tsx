@@ -13,7 +13,7 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { capital, languageName } from "../../../i18n/words.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
-import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { Button, LinkButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor, ownObjectName } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
@@ -91,7 +91,7 @@ export function ObjectGrid({
   object: OwnObject;
   module: OwnModule;
 }) {
-  const { tenant, path, api } = useTenant();
+  const { tenant, path, api, can } = useTenant();
   const { scope, open } = useObject();
   const navigate = useNavigate();
   const { state } = useLocation();
@@ -170,6 +170,9 @@ export function ObjectGrid({
                   </Button>
                 )}
               </>
+            )}
+            {can(`${ownObjectName(object)}.read`) && (
+              <LinkButton to={path(`fiches/${object.module}/${object.key}`)}>{t.modules.seeRecords}</LinkButton>
             )}
             <AddFieldButton table={table} />
             <AddTableButton table={table} />

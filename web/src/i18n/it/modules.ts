@@ -22,6 +22,7 @@ const modules: Texts["modules"] = {
   addObject: "Aggiungi un oggetto",
   createObject: "Crea l'oggetto",
   objectCreated: "L'oggetto è stato creato. Lo vede solo l'amministratore, che può aprirlo ai ruoli che sceglie.",
+  seeRecords: "Vedi le schede",
   plural: "Al plurale",
   pluralIn: (language) => `${language}, al plurale`,
   supplied: "Fornito dal CRM",
