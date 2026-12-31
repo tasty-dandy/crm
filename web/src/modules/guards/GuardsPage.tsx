@@ -51,6 +51,7 @@ import {
 import { Layout } from "../schemas/objects/Layout.tsx";
 import { objectsOf } from "../schemas/objects/model.ts";
 import { keyOf, namesToSend } from "../schemas/objects/naming.ts";
+import { lastModule } from "../schemas/objects/lastModule.ts";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { useData } from "../schemas/objects/ObjectsPage.tsx";
 import { useStructure } from "../schemas/objects/queries.ts";
@@ -94,6 +95,8 @@ function useGuardLock(): ReactNode {
 
 /** Loads what the screen of the objects needs to show guards instead of one of them. */
 function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
+  const { tenant } = useTenant();
+  const [params] = useSearchParams();
   const { data, waiting } = useData();
   const guards = useGuards();
   const known = useKnown();
@@ -111,7 +114,8 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
       />
     );
   }
-  const module = objectsOf(data.structure)[0]!.block;
+  // They are of no module: the one where someone was stays beside them.
+  const module = lastModule(tenant.id, data, roundTripOf(params)?.object);
   const side = <ModuleSide structure={data.structure} modules={data.modules} module={module} />;
   return children({ guards: guards.data, known: known.data, side });
 }

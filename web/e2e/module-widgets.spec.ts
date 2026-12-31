@@ -119,7 +119,23 @@ test("a module brings its widgets, which leave the screens and come back with it
   await expect(gridOf(page).getByText("current_amount", { exact: true })).toBeVisible();
   await typed(page, "Valeur").selectOption("Nombre de fiches");
   await expect(page.locator(".building .arrange-widget")).toContainText("2", SLOW);
+  // The guards and the presets are of the whole company: its module stays on the left.
+  const onLeft = page.getByRole("combobox", { name: "Module", exact: true }).locator("option:checked");
+  await gridOf(page).getByRole("button", { name: "Nouveau guard" }).click();
+  await shows(page, "Nouveau guard");
+  await expect(onLeft).toHaveText("Opportunités");
+  await page.reload();
+  await shows(page, "Nouveau guard");
+  await expect(onLeft).toHaveText("Opportunités");
+  await gridOf(page).getByRole("link", { name: "Annuler" }).click();
+  await expect(typed(page, "Nom")).toHaveValue("Montant en cours");
+  await expect(onLeft).toHaveText("Opportunités");
   await button(page, "Créer le widget").click();
+  await shows(page, "Montant en cours");
+  await (await opened(page, "Presets")).getByRole("link", { name: "Nouveau preset" }).click();
+  await expect(page.getByRole("heading", { name: "Nouveau preset" })).toBeVisible();
+  await expect(onLeft).toHaveText("Opportunités");
+  await page.goBack();
   await shows(page, "Montant en cours");
   await expect(gridOf(page).getByText("Il n'est sur aucune fiche.")).toBeVisible();
 
