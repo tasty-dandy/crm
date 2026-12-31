@@ -5,7 +5,10 @@ import { t } from "../../i18n/index.ts";
 import { named, tableName } from "../../i18n/names.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
 import { isEventTarget, isOwnTarget, ownObjectOf, ownTableName } from "./keys.ts";
-import { useLinkedTables, useOwnObjects, useSchemas } from "./queries.ts";
+import { useApplicationEvents } from "../events/queries.ts";
+import { useStructure } from "./objects/queries.ts";
+import { useLinkedTables, useLists, useOwnModules, useOwnObjects, useSchemas } from "./queries.ts";
+import { settingAddresses } from "./settingAddresses.ts";
 import { isObject, valueText } from "./values.ts";
 
 /** The diagram is heavy: it only comes with the screen that shows it. */
@@ -104,7 +107,21 @@ export const schemas: ScreenModule = {
   useObjects: () => {
     const schemas = useSchemas().data ?? [];
     const tables = useLinkedTables().data ?? [];
-    const looks = useLooks();
+    const known = {
+      structure: useStructure().data,
+      schemas,
+      tables,
+      lists: useLists().data ?? [],
+      modules: useOwnModules().data ?? [],
+      objects: useOwnObjects().data ?? [],
+      events: useApplicationEvents().data?.own ?? [],
+    };
+    const looks = Object.fromEntries(
+      Object.entries(useLooks()).map(([object, look]) => {
+        const at = settingAddresses(known)[object];
+        return [object, at ? { ...look, at } : look];
+      }),
+    );
     return {
       ...looks,
       reference_record: {

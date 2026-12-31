@@ -1,5 +1,7 @@
 import { type ReactNode, useId, useState } from "react";
 import { Link, useLocation } from "react-router";
+import { openedFrom } from "../../../core/addresses.ts";
+import { useHere, useOrigin } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { number } from "../../../i18n/words.ts";
 import { ErrorNote } from "../../../ui/controls.tsx";
@@ -58,6 +60,8 @@ export function Family({
 }: Props) {
   const { path } = useTenant();
   const { pathname } = useLocation();
+  const here = useHere();
+  const origin = useOrigin();
   const list = useId();
   const stored = `crm.modules.${id}`;
   const [chosen, setChosen] = useState(() => localStorage.getItem(stored));
@@ -105,7 +109,8 @@ export function Family({
         {add && (
           <Link
             className="family-add"
-            to={path(add.to)}
+            // Already there: it still leads back to the page before.
+            to={path(openedFrom(add.to, adds ? origin : here))}
             state={add.state}
             aria-label={add.label}
             title={add.label}

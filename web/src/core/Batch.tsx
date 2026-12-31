@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
+import { Link } from "react-router";
 import type { NewVersion } from "../api/types/NewVersion.ts";
 import type { SettingAction } from "../api/types/SettingAction.ts";
 import type { SettingChange } from "../api/types/SettingChange.ts";
@@ -20,7 +21,7 @@ import {
   useAnyUnsaved,
 } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
-import { lookOf, titleIn, told } from "./events.ts";
+import { lookOf, placeOfSetting, titleIn, told } from "./events.ts";
 import { type ScreenModule, useTellingModules } from "./module.ts";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
@@ -48,9 +49,12 @@ const CHIPS: Record<SettingAction, string> = {
 /** What the settings were, and what they are, in plain words. */
 export function SettingChanges<Change extends SettingChange>({
   changes,
+  opens = false,
   below,
 }: {
   changes: Change[];
+  /** They are those of the tenant on the screen: each one leads to what changed. */
+  opens?: boolean;
   /** What to add to one of them. */
   below?: (change: Change) => ReactNode;
 }) {
@@ -60,7 +64,7 @@ export function SettingChanges<Change extends SettingChange>({
       {changes.map((change, index) => (
         // Two of them can look the same.
         // oxlint-disable-next-line react/no-array-index-key
-        <Line key={index} change={change} modules={modules}>
+        <Line key={index} change={change} modules={modules} opens={opens}>
           {below?.(change)}
         </Line>
       ))}
@@ -71,12 +75,15 @@ export function SettingChanges<Change extends SettingChange>({
 function Line({
   change,
   modules,
+  opens,
   children,
 }: {
   change: SettingChange;
   modules: ScreenModule[];
+  opens: boolean;
   children: ReactNode;
 }) {
+  const { path } = useTenant();
   const texts = t.environments;
   const { action, object, names, title, old_title, owner, fields } = change;
   const look = lookOf(object, modules);
@@ -109,13 +116,20 @@ function Line({
       else if (["list", "profile_id"].includes(field.key) && list) details.push(titleText(list));
     }
   }
+  const to = opens ? placeOfSetting(look, change) : undefined;
+  const what = ownName(names) + (name ? t.common.colon + name : "");
   return (
     <li className="stack tight">
       <div className="row apart">
       <span className="lines grow">
         <strong>
-          {ownName(names)}
-          {name && `${t.common.colon}${name}`}
+          {to ? (
+            <Link className="link" to={path(to)}>
+              {what}
+            </Link>
+          ) : (
+            what
+          )}
         </strong>
         {details.length > 0 && <span className="muted">{details.join(" · ")}</span>}
       </span>
@@ -192,7 +206,7 @@ function Opened({ onEnd }: { onEnd: (made: NewVersion | null) => void }) {
       ) : found.length === 0 ? (
         <p>{texts.noChangeYet}</p>
       ) : (
-        <SettingChanges changes={found} />
+        <SettingChanges changes={found} opens />
       )}
       {!ending && <ErrorNote error={stop.error} />}
       <div className="row">

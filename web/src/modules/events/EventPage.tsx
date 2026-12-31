@@ -19,6 +19,7 @@ import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { Structure } from "../../api/types/Structure.ts";
 import type { StructureTable } from "../../api/types/StructureTable.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
+import { useOrigin } from "../../core/origin.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { UnknownPage } from "../../core/TenantShell.tsx";
 import { culture, t } from "../../i18n/index.ts";
@@ -130,6 +131,7 @@ function Making({ modules, structure, first }: Data & { first: string }) {
   const { pathname } = useLocation();
   const lock = useModuleLock();
   const readOnly = lock !== null;
+  const origin = useOrigin();
   usePageTitle(t.events.create);
   const only = modules.length === 1 ? modules[0]!.key : "";
   const empty = {
@@ -209,7 +211,7 @@ function Making({ modules, structure, first }: Data & { first: string }) {
                   <Button type="submit" primary busy={add.isPending}>
                     {t.events.submit}
                   </Button>
-                  <LinkButton to={path(eventsPath)}>{t.common.cancel}</LinkButton>
+                  <LinkButton to={path(origin ?? eventsPath)}>{t.common.cancel}</LinkButton>
                 </>
               )
             }

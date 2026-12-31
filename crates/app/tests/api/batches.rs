@@ -223,6 +223,9 @@ async fn settings_change_while_records_wait(pool: PgPool) {
     let added = added.unwrap();
     assert_eq!(added["object"], "schema");
     assert_eq!(added["owner"]["target"], "accounts");
+    // What leads to it.
+    assert_eq!(added["place"]["key"], "budget");
+    assert_eq!(added["place"]["id"], budget);
     let fields = added["fields"].as_array().unwrap();
     let kind = fields.iter().find(|field| field["key"] == "type").unwrap();
     assert_eq!(kind["after"], "number");

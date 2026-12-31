@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useLocation, useParams } from "react-router";
 import type { OwnPage } from "../../../api/types/OwnPage.ts";
+import { openedFrom } from "../../../core/addresses.ts";
+import { useHere } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { t } from "../../../i18n/index.ts";
@@ -28,6 +30,7 @@ export function SeenPage() {
 
 function Seen({ page }: { page: OwnPage }) {
   const { path, can } = useTenant();
+  const here = useHere();
   // It stays there while the address changes, with a search for instance.
   const [from] = useState((useLocation().state as Linked | null)?.from);
   const name = named(page.labels);
@@ -38,7 +41,7 @@ function Seen({ page }: { page: OwnPage }) {
       <div className="row apart">
         <h1>{name}</h1>
         {can("schemas.create_modules") && (
-          <LinkButton to={path(pathToPage(page.module, page.key))}>
+          <LinkButton to={path(openedFrom(pathToPage(page.module, page.key), here))}>
             <Icon name="pen" /> {t.pages.compose}
           </LinkButton>
         )}

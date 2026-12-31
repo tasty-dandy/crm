@@ -5,6 +5,7 @@ import type { Labels } from "../../../api/types/Labels.ts";
 import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
 import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import { languagesOf } from "../../../core/languages.ts";
+import { useOrigin } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
@@ -57,6 +58,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
   /** Where the first one is in the history of the browser. */
   const start = (state as Started | null)?.start ?? placeInHistory();
   const go = (next: Step) => void navigate(pathname + search, { state: { step: next, start } });
+  const origin = useOrigin();
   const [asked, setAsked] = useState(false);
   const languages = [...languagesOf(tenant), "en" as const];
   /** Those that a page can show, and whether it only shows several of them. */
@@ -117,7 +119,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
   };
   /** Of the page that asks: it only shows what this module needs. */
   const home = homeOf({ ...data, screen });
-  const cancel = <LinkButton to={path(trip?.back ?? "objets")}>{t.common.cancel}</LinkButton>;
+  const cancel = <LinkButton to={path(trip?.back ?? origin ?? "objets")}>{t.common.cancel}</LinkButton>;
   const next = () => {
     setAsked(true);
     if (!component) return;

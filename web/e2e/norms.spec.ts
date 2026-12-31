@@ -312,7 +312,7 @@ test("a new norm is asked for from the left", async ({ page, company }) => {
   await add.focus();
   await page.keyboard.press("Enter");
   await shows(page, "Nouvelle norme");
-  await expect(page).toHaveURL(/\/objets\/contact\/nouvelle-norme$/);
+  await expect(page).toHaveURL(/\/objets\/contact\/nouvelle-norme\?retour=/);
   await expect(add).toHaveAttribute("aria-current", "true");
   await button(page, "Annuler").click();
   await shows(page, "Contacts");

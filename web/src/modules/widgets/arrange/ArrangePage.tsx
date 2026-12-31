@@ -35,7 +35,9 @@ import { ExampleChoice, useExample } from "../Examples.tsx";
 import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import { Screen } from "../Screen.tsx";
 import { type Made, newWidgetPath, widgetPath } from "../roundTrip.ts";
-import { forget, keep, kept, RESUMED } from "../../../core/stash.ts";
+import { openedFrom } from "../../../core/addresses.ts";
+import { useOrigin } from "../../../core/origin.ts";
+import { addressWith, forget, keep, kept, RESUMED } from "../../../core/stash.ts";
 import { AddLinkGrid, FormGrid, PathGrid, withPlaced } from "./AddGrids.tsx";
 import { Canvas, nameOf } from "./Canvas.tsx";
 import {
@@ -262,6 +264,7 @@ export function Arranging({
   const modules = useContext(Modules);
   const { screen } = data;
   const [params] = useSearchParams();
+  const origin = useOrigin();
   const returned = useLocation().state as (Returned & Made) | null;
   const languages = languagesOf(tenant);
   const [language] = languages;
@@ -316,7 +319,13 @@ export function Arranging({
   // Another draft starts from here: this one is only taken back once.
   useEffect(() => {
     if (!resumed) return;
-    history.replaceState({ ...history.state, usr: null }, "", location.pathname);
+    const query = new URLSearchParams(location.search);
+    query.delete(RESUMED);
+    history.replaceState(
+      { ...history.state, usr: null },
+      "",
+      addressWith(location.pathname, query),
+    );
     forget(tenant.id, screen.key);
   }, [resumed, tenant.id, screen.key]);
 
@@ -327,11 +336,12 @@ export function Arranging({
   /** Whoever comes from « Modules » stays there. */
   const stays = own !== undefined || record === null;
   const back = path(
-    own
-      ? pathToModule(own.page.module)
-      : record === null
-        ? pathTo(screen.object ?? "")
-        : look?.path?.(record) || look?.list || "",
+    origin ??
+      (own
+        ? pathToModule(own.page.module)
+        : record === null
+          ? pathTo(screen.object ?? "")
+          : look?.path?.(record) || look?.list || ""),
   );
   const changed =
     isChanged(draft, first) || (own !== undefined && page !== null && isPageChanged(page, own.page));
@@ -521,12 +531,13 @@ export function Arranging({
   };
 
   const nameIn = (key: string) => nameOf(find(draft.sections, key)!.element, { data });
-  const backHere = `${arrangePath(screen.key, record)}?${RESUMED}=1`;
+  const resuming = openedFrom(`?${RESUMED}=1`, origin);
+  const backHere = arrangePath(screen.key, record) + resuming;
   /** Goes to another page, which leads back to all that is here. */
   const leaveFor = (to: string, target: string | null) => {
     keep(tenant.id, screen.key, { draft, panel, example, tabs, page, changes, target } satisfies Kept);
     // For whoever comes back with the button of the browser.
-    history.replaceState(history.state, "", `${location.pathname}?${RESUMED}=1`);
+    history.replaceState(history.state, "", location.pathname + resuming);
     unsaved.release();
     unsaved.leave(path(to));
   };
