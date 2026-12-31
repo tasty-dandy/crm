@@ -1,0 +1,161 @@
+use axum::Router;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::{get, post, put};
+use crm_guards::Catalogue;
+use crm_kernel::culture::Labels;
+use crm_kernel::http::{Json, Path};
+use crm_kernel::{Context, Db, Permission, Result, TenantTx};
+use serde::Serialize;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::following::{self, Followed, InProgress, Press, WithGuard};
+use crate::store::{self, Workflow, WorkflowInput, WorkflowUpdate};
+
+pub fn routes() -> Router<Db> {
+    Router::new()
+        .route("/", get(list))
+        .route("/events", get(all_events))
+        .route("/with_guard/{key}", get(with_guard))
+        .route("/records/{object}/{id}", get(followed))
+        .route("/instances/{id}/press", post(press))
+        .route("/{module}", post(create))
+        .route("/{module}/{key}", put(update).delete(delete))
+}
+
+/// A workflow, and the records that follow it.
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct WorkflowDetail {
+    #[serde(flatten)]
+    workflow: Workflow,
+    /// The latest version first. None for whoever does not see these records.
+    in_progress: Option<Vec<InProgress>>,
+}
+
+async fn details(tx: &mut TenantTx, workflows: Vec<Workflow>) -> Result<Vec<WorkflowDetail>> {
+    if workflows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let records = tx.records().await?;
+    let mut in_progress = following::in_progress(tx).await?;
+    let sees = |object: &str| {
+        let mut records = records.iter();
+        let record = records.find(|record| record.object.name == object);
+        record.is_some_and(|record| tx.allows(record.table.read))
+    };
+    let detail = |workflow: Workflow| WorkflowDetail {
+        in_progress: sees(&workflow.object)
+            .then(|| in_progress.remove(&workflow.id).unwrap_or_default()),
+        workflow,
+    };
+    Ok(workflows.into_iter().map(detail).collect())
+}
+
+/// Every member can read them, as the other settings.
+async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<WorkflowDetail>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let all = store::all(&mut tx).await?;
+    Ok(Json(details(&mut tx, all).await?))
+}
+
+async fn create(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(module): Path<String>,
+    Json(input): Json<WorkflowInput>,
+) -> Result<(StatusCode, Json<Workflow>)> {
+    let mut tx = crm_schemas::begin_module(&db, &ctx).await?;
+    let created = store::create(&mut tx, module, input).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn update(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((module, key)): Path<(String, String)>,
+    Json(input): Json<WorkflowUpdate>,
+) -> Result<Json<Workflow>> {
+    let mut tx = crm_schemas::begin_module(&db, &ctx).await?;
+    let saved = store::update(&mut tx, (&module, &key), input).await?;
+    tx.commit().await?;
+    Ok(Json(saved))
+}
+
+async fn delete(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((module, key)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    let mut tx = crm_schemas::begin_module(&db, &ctx).await?;
+    store::delete(&mut tx, &module, &key).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// An event that a workflow can wait for.
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct WorkflowEvent {
+    /// E.g. `account.created`.
+    name: String,
+    /// Its type of record, then what it is called.
+    of: &'static str,
+    object: Labels,
+    labels: Labels,
+    /// The types of record that it is about: those that can start or advance with it.
+    about: Vec<&'static str>,
+}
+
+async fn all_events(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<WorkflowEvent>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let catalogue = Catalogue::load(&mut tx).await?;
+    let objects = catalogue.records().iter().map(|record| record.object);
+    let events = objects.flat_map(|object| {
+        let events = object.events.iter();
+        events.map(|event| WorkflowEvent {
+            name: event.name().to_owned(),
+            of: object.name,
+            object: object.names.into(),
+            labels: event.names().into(),
+            about: [object.name]
+                .into_iter()
+                .chain(event.related().iter().copied())
+                .collect(),
+        })
+    });
+    Ok(Json(events.collect()))
+}
+
+/// The workflows whose records in progress look at this guard.
+async fn with_guard(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(key): Path<String>,
+) -> Result<Json<Vec<WithGuard>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(following::with_guard(&mut tx, &key).await?))
+}
+
+async fn followed(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((object, id)): Path<(String, Uuid)>,
+) -> Result<Json<Followed>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(following::followed(&mut tx, &object, id).await?))
+}
+
+async fn press(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<Press>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    following::press(&mut tx, id, input).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}

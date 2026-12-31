@@ -271,8 +271,8 @@ fn needs(modules: &[Module]) -> HashMap<&str, &[String]> {
 /// What a module has that leads to another one: it needs that one for as long as
 /// there is any. The only place that tells it: the fields with one of its lists or
 /// that lead to one of its objects, even archived, the tables linked to one of its
-/// objects, then the widgets with one of its forms and the pages with one of its
-/// widgets.
+/// objects, then the widgets with one of its forms, the pages with one of its
+/// widgets and the workflows on one of its objects.
 async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec<ModuleUse>> {
     let (properties, lists) = (store::properties(tx).await?, reach::lists(tx).await?);
     let choices = reach::choices(&properties, &lists).into_iter();
@@ -296,6 +296,7 @@ async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec
     found.extend(others.map(|other| match other.object {
         "widget" => ModuleUse::Widget(other.labels),
         "form" => ModuleUse::Form(other.labels),
+        "workflow" => ModuleUse::Workflow(other.labels),
         "service_fill" => ModuleUse::Fill(other.labels),
         _ => ModuleUse::Page(other.labels),
     }));

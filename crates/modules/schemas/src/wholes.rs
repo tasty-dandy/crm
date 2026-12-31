@@ -150,6 +150,16 @@ pub fn object_in(state: &SettingsState, name: &str) -> Option<Labels> {
     Labels::deserialize(&object["labels"]).ok()
 }
 
+/// The objects of some settings, even put aside: the id of each one, and its name.
+pub fn objects_in(state: &SettingsState) -> Vec<(String, String)> {
+    let rows = rows(state, OBJECTS).iter();
+    let named = rows.filter_map(|row| {
+        let table = table_of_object(row)?;
+        Some((text(row, "id").to_owned(), table.replacen('.', ":", 1)))
+    });
+    named.collect()
+}
+
 /// The settings `before` without the objects and the tables that others with the
 /// same keys replace in `after`: they are not the same, and neither are their
 /// records. `None` if there are none.

@@ -1,0 +1,161 @@
+//! Workflows: the steps that records go through, set by each tenant.
+//!
+//! - A workflow is a setting of a module: what starts it, its steps, and what leads
+//!   from one to another, an event or a button. It is about one type of record,
+//!   whichever module has it.
+//! - Each change makes a new version. A record finishes on the one that it started
+//!   with, which is kept aside as it was: see [`following`].
+//! - The `urban-workflow` engine decides where a record goes, and stores nothing: see
+//!   [`engine`].
+//! - Events have records start and advance a moment later, like all that reacts to
+//!   them. A button does at once.
+
+mod engine;
+mod following;
+mod model;
+mod objects;
+mod reason;
+mod routes;
+mod store;
+
+use std::sync::Arc;
+
+use axum::Router;
+use crm_kernel::culture::Names;
+use crm_kernel::events::{BoxFuture, Listener, ObjectType};
+use crm_kernel::screens::Supplied;
+use crm_kernel::structure::Block;
+use crm_kernel::uses::{Setting, Usage};
+use crm_kernel::{
+    CopiedTable, Db, Follower, Migration, Module, Result, SettingsState, SettingsTable, TenantTx,
+    Whole,
+};
+
+pub use reason::Reason;
+
+/// Kind of a workflow among the settings that others use.
+pub const WORKFLOW: &str = "workflow";
+
+const WORKFLOWS: &str = "workflows.workflows";
+const VERSIONS: &str = "workflows.versions";
+const INSTANCES: &str = "workflows.instances";
+
+/// Columns of a record in progress with the type of what it follows, and its id.
+const TO: (&str, &str) = ("object", "record_id");
+
+const NAMES: Names = Names::new(
+    "Workflows",
+    "Workflows",
+    "Workflows",
+    "Workflows",
+    "Workflow",
+);
+
+/// On the page of a record of the program. The objects of the tenant have theirs.
+const fn supplied(key: &'static str, screen: &'static str) -> Supplied {
+    Supplied {
+        key,
+        names: NAMES,
+        screen,
+        read: None,
+        aside: false,
+        past: false,
+    }
+}
+
+pub struct Workflows;
+
+impl Module for Workflows {
+    fn name(&self) -> &'static str {
+        "workflows"
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["schemas", "guards"]
+    }
+
+    fn migrations(&self) -> &'static [Migration] {
+        &[Migration {
+            version: 1,
+            sql: include_str!("../migrations/0001_workflows.sql"),
+        }]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
+    }
+
+    fn followers(&self) -> &'static [Follower] {
+        &[Follower {
+            object: objects::INSTANCE,
+            table: INSTANCES,
+            to: TO,
+        }]
+    }
+
+    fn supplied(&self) -> &'static [Supplied] {
+        const {
+            &[
+                supplied("workflows.account", "account"),
+                supplied("workflows.contact", "contact"),
+            ]
+        }
+    }
+
+    fn settings(&self) -> &'static [SettingsTable] {
+        const {
+            &[SettingsTable::new(WORKFLOWS)
+                .named_by(&["module", "key"])
+                .in_modules(|all| crm_schemas::rows_told(all, WORKFLOWS, "module"))]
+        }
+    }
+
+    fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
+        store::take_away(state, whole);
+    }
+
+    fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
+        store::check_settings(settings)
+    }
+
+    fn check_held<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(following::check_held(tx, before, after))
+    }
+
+    fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
+        following::restructure(before, after)
+    }
+
+    /// The records of a copy stay where they are. No version says anything of them.
+    fn copied(&self, _: &SettingsState) -> Vec<CopiedTable> {
+        vec![
+            CopiedTable::new(VERSIONS),
+            CopiedTable::new(INSTANCES).following(TO.0, TO.1),
+        ]
+    }
+
+    fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(store::unsound(tx))
+    }
+
+    fn uses<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(store::relying_on(tx, setting))
+    }
+
+    fn listeners(&self) -> Vec<Arc<dyn Listener>> {
+        following::listeners()
+    }
+
+    fn routes(&self) -> Router<Db> {
+        routes::routes()
+    }
+}

@@ -274,6 +274,17 @@ fn own(object: &Object, known: &Known) -> Own {
                 ),
                 supplied("records.owner", IN_CHARGE.names, false),
                 supplied(
+                    "records.workflows",
+                    Names::new(
+                        "Workflows",
+                        "Workflows",
+                        "Workflows",
+                        "Workflows",
+                        "Workflow",
+                    ),
+                    false,
+                ),
+                supplied(
                     "records.history",
                     Names::new(
                         "Historique",

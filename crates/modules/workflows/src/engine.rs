@@ -1,0 +1,278 @@
+//! What moves a record from a step to another: the `urban-workflow` engine. It is
+//! given a workflow and where the record is, and says where the record goes. It
+//! stores nothing: whoever calls it saves that in its own transaction, or not.
+
+use crm_kernel::{Error, Result};
+use serde_json::json;
+use urban_workflow::dsl::surface::{Event, Function, Handler, Initializer, Parameter, State};
+use urban_workflow::dsl::surface::{Surface, Transition};
+use urban_workflow::{
+    BoxError, Engine, Output, RuleRegistry, RunContext, Transaction, Workflow, WorkflowLoader,
+    WorkflowStore, WorkflowsConfig,
+};
+
+use crate::model::Definition;
+
+/// What happens to a record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trigger<'a> {
+    /// E.g. `account.updated`.
+    Event(&'a str),
+    /// Rank of its transition among those of the step.
+    Button(usize),
+}
+
+/// Name of the script. The records follow versions, not names.
+const NAME: &str = "Followed";
+const START: &str = "start";
+/// The rule of every condition: the guards are looked at in the database first.
+const MET: &str = "Met";
+const RULE: &str = "transition";
+
+/// The engine only takes simple words, and none of its own.
+fn state(step: &str) -> String {
+    format!("s_{step}")
+}
+
+fn event(definition: &Definition, name: &str) -> Option<String> {
+    let mut events = definition.events();
+    let place = events.position(|(_, event)| event == name)?;
+    Some(format!("e_{place}"))
+}
+
+fn button(step: &str, transition: usize) -> String {
+    format!("b_{transition}_{step}")
+}
+
+/// The workflow as the engine reads it.
+fn script(definition: &Definition) -> String {
+    let mut surface = Surface {
+        name: NAME.to_owned(),
+        version: 1,
+        concurrency: 1,
+        rules: vec![Function {
+            name: MET.to_owned(),
+            params: vec![Parameter {
+                kind: "TEXT".to_owned(),
+                name: RULE.to_owned(),
+            }],
+            ..Function::default()
+        }],
+        ..Surface::default()
+    };
+    let mut events = vec![START.to_owned()];
+    if let Some(first) = definition.steps.first() {
+        surface.initializers.push(Initializer {
+            event: START.to_owned(),
+            switch: state(&first.key),
+            ..Initializer::default()
+        });
+    }
+    for step in &definition.steps {
+        let mut handlers: Vec<Handler> = Vec::new();
+        for (rank, one) in step.transitions.iter().enumerate() {
+            let name = match &one.event {
+                Some(name) => event(definition, name).unwrap_or_default(),
+                None => button(&step.key, rank),
+            };
+            let transition = Transition {
+                when: match one.guard {
+                    Some(_) => format!("{MET}({RULE} = '{rank}')"),
+                    None => String::new(),
+                },
+                switch: state(&one.to),
+                ..Transition::default()
+            };
+            match handlers.iter_mut().find(|handler| handler.event == name) {
+                Some(handler) => handler.transitions.push(transition),
+                None => handlers.push(Handler {
+                    event: name.clone(),
+                    transitions: vec![transition],
+                    ..Handler::default()
+                }),
+            }
+            if !events.contains(&name) {
+                events.push(name);
+            }
+        }
+        surface.states.push(State {
+            name: state(&step.key),
+            handlers,
+            ..State::default()
+        });
+    }
+    surface.events = events
+        .into_iter()
+        .map(|name| Event {
+            name,
+            ..Event::default()
+        })
+        .collect();
+    surface.render()
+}
+
+/// The only record that the engine knows, and nothing written.
+struct One(Option<Workflow>);
+
+impl WorkflowStore for One {
+    fn load(&self, _: &str) -> std::result::Result<Vec<Workflow>, BoxError> {
+        Ok(self.0.iter().cloned().collect())
+    }
+}
+
+impl Output for One {
+    fn begin(&self) -> std::result::Result<Box<dyn Transaction + '_>, BoxError> {
+        Ok(Box::new(Nothing))
+    }
+}
+
+struct Nothing;
+
+impl Transaction for Nothing {
+    fn write(&mut self, _: &RunContext) -> std::result::Result<(), BoxError> {
+        Ok(())
+    }
+
+    fn commit(self: Box<Self>) -> std::result::Result<(), BoxError> {
+        Ok(())
+    }
+}
+
+fn failed(error: urban_workflow::Error) -> Error {
+    Error::Internal(format!("workflow engine: {error}"))
+}
+
+fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> Result<String> {
+    let rules = RuleRegistry::new()
+        .with(MET, [RULE], |context, asked| {
+            let met = context.incoming_event.extended_datas.get(MET);
+            let mut met = met.and_then(|met| met.as_array()).into_iter().flatten();
+            met.any(|rank| rank.as_str().is_some() && rank.as_str() == asked.str(RULE))
+        })
+        .map_err(failed)?;
+    let config = WorkflowLoader::new()
+        .rules(rules)
+        .load(&script(definition))
+        .map_err(failed)?;
+    let known = at.map(|step| {
+        let mut known = Workflow::new(NAME, 1, NAME);
+        known.events.push(entered(&state(step)));
+        known
+    });
+    let config = WorkflowsConfig::new().with(config).map_err(failed)?;
+    let met: Vec<_> = met.iter().map(usize::to_string).collect();
+    let told = json!({ "Name": name, "ExternalId": NAME, MET: met });
+    let contexts = Engine::new(config, One(known))
+        .evaluate(told)
+        .map_err(failed)?;
+    let now = contexts
+        .last()
+        .map(|context| context.workflow.current_state());
+    let step = now.and_then(|state| state.strip_prefix("s_"));
+    Ok(step.or(at).unwrap_or_default().to_owned())
+}
+
+/// How it came to the step where it is: the engine asks nothing more of the past.
+fn entered(state: &str) -> urban_workflow::Event {
+    urban_workflow::Event {
+        name: START.to_owned(),
+        uuid: uuid::Uuid::now_v7(),
+        creation_date: None,
+        event_date: None,
+        integration_date: None,
+        from_state: String::new(),
+        to_state: state.to_owned(),
+        dedup_hash: String::new(),
+        actions: Vec::new(),
+        extended_datas: serde_json::Map::new(),
+    }
+}
+
+/// The step where a record starts.
+pub fn start(definition: &Definition) -> Result<String> {
+    run(definition, None, START, &[])
+}
+
+/// The step where a record at `step` goes, if it goes anywhere. `met`: the ranks of
+/// the transitions of this step whose guard is met.
+pub fn advance(
+    definition: &Definition,
+    step: &str,
+    trigger: Trigger<'_>,
+    met: &[usize],
+) -> Result<Option<String>> {
+    let name = match trigger {
+        Trigger::Event(name) => event(definition, name),
+        Trigger::Button(rank) => Some(button(step, rank)),
+    };
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    let now = run(definition, Some(step), &name, met)?;
+    Ok((now != step).then_some(now))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn definition() -> Definition {
+        serde_json::from_value(json!({
+            "starts": [{ "event": "account.created" }],
+            "steps": [
+                // Words of the engine, and a key that starts with a letter only.
+                { "key": "state", "labels": {}, "transitions": [
+                    { "button": { "labels": {} }, "to": "on" },
+                    { "button": { "labels": {} }, "guard": "g", "to": "end_2" },
+                ] },
+                { "key": "on", "labels": {}, "transitions": [
+                    { "event": "account.updated", "guard": "a", "to": "end_2" },
+                    { "event": "account.updated", "guard": "b", "to": "state" },
+                    { "event": "m_x:deal.created", "to": "end_2" },
+                ] },
+                { "key": "end_2", "labels": {}, "transitions": [] },
+            ],
+        }))
+        .unwrap()
+    }
+
+    fn go(step: &str, trigger: Trigger<'_>, met: &[usize]) -> Option<String> {
+        advance(&definition(), step, trigger, met).unwrap()
+    }
+
+    #[test]
+    fn it_starts_at_the_first_step() {
+        assert_eq!(start(&definition()).unwrap(), "state");
+    }
+
+    #[test]
+    fn a_button_only_works_at_its_step_and_once_its_guard_is_met() {
+        assert_eq!(go("state", Trigger::Button(0), &[]).as_deref(), Some("on"));
+        assert_eq!(go("on", Trigger::Button(0), &[]), None);
+        assert_eq!(go("state", Trigger::Button(1), &[]), None);
+        assert_eq!(
+            go("state", Trigger::Button(1), &[1]).as_deref(),
+            Some("end_2")
+        );
+    }
+
+    #[test]
+    fn an_event_takes_the_first_way_whose_guard_is_met() {
+        let updated = Trigger::Event("account.updated");
+        assert_eq!(go("on", updated, &[]), None);
+        assert_eq!(go("on", updated, &[1]).as_deref(), Some("state"));
+        assert_eq!(go("on", updated, &[0, 1]).as_deref(), Some("end_2"));
+        let made = Trigger::Event("m_x:deal.created");
+        assert_eq!(go("on", made, &[]).as_deref(), Some("end_2"));
+    }
+
+    #[test]
+    fn an_event_without_effect_changes_nothing() {
+        for name in ["account.created", "account.updated", "account.archived"] {
+            assert_eq!(go("state", Trigger::Event(name), &[0, 1]), None, "{name}");
+            assert_eq!(go("end_2", Trigger::Event(name), &[]), None, "{name}");
+        }
+    }
+}

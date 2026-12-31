@@ -22,6 +22,8 @@ pub enum ModuleUse {
     /// Filled in with one of its services.
     Fill(Labels),
     Guard(Labels),
+    /// On one of its objects.
+    Workflow(Labels),
     Screen(Labels),
 }
 
