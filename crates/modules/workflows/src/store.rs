@@ -249,9 +249,11 @@ pub fn is_about(catalogue: &Catalogue, event: &str, object: &str) -> bool {
     })
 }
 
+/// Among those that the tenant gave to this type of record: the others are filled in
+/// where they always are.
 fn has_field(catalogue: &Catalogue, object: &str, key: &str) -> bool {
     let mut fields = catalogue.all_of(object).iter();
-    fields.any(|field| field.key == key && !field.of_link)
+    key.starts_with("extended.") && fields.any(|field| field.key == key && !field.of_link)
 }
 
 /// Types of record that it is about: its own, then those of its events.

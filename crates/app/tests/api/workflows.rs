@@ -232,7 +232,7 @@ async fn a_workflow_is_set_in_its_module(pool: PgPool) {
         (
             json!([["definition", "starts", "0", "event"], ""]),
             422,
-            "definition.starts.0.event",
+            "definition.starts[0].event",
             "required",
         ),
         (
@@ -241,37 +241,37 @@ async fn a_workflow_is_set_in_its_module(pool: PgPool) {
                 "m_sales:deal.created"
             ]),
             422,
-            "definition.starts.0.event",
+            "definition.starts[0].event",
             "unknown_event",
         ),
         (
             json!([["definition", "starts", "0", "guard"], "signee"]),
             422,
-            "definition.starts.0.guard",
+            "definition.starts[0].guard",
             "unknown_guard",
         ),
         (
             first("key", json!("À préparer")),
             422,
-            "definition.steps.0.key",
+            "definition.steps[0].key",
             "key_format",
         ),
         (
             first("fields", json!(["extended.nothing"])),
             422,
-            "definition.steps.0.fields.0",
+            "definition.steps[0].fields[0]",
             "unknown_field",
         ),
         (
             first("transitions", json!([])),
             422,
-            "definition.steps.1",
+            "definition.steps[1]",
             "step_out_of_reach",
         ),
         (
             first("transitions", json!([{ "to": "running" }])),
             422,
-            "definition.steps.0.transitions.0.event",
+            "definition.steps[0].transitions[0].event",
             "trigger_missing",
         ),
     ] {

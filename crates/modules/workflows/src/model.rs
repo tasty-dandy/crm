@@ -95,7 +95,7 @@ impl Definition {
         }
         for (place, start) in self.starts.iter().enumerate() {
             if start.event.is_empty() {
-                return Err(Error::invalid(Common::Required).on(format!("starts.{place}.event")));
+                return Err(Error::invalid(Common::Required).on(format!("starts[{place}].event")));
             }
         }
         if self.steps.is_empty() {
@@ -103,7 +103,7 @@ impl Definition {
         }
         let mut keys: Vec<String> = Vec::new();
         for (place, step) in self.steps.iter_mut().enumerate() {
-            let path = format!("steps.{place}");
+            let path = format!("steps[{place}]");
             check_key(&step.key).map_err(|error| error.on(format!("{path}.key")))?;
             if keys.contains(&step.key) {
                 let key = step.key.clone();
@@ -118,7 +118,7 @@ impl Definition {
         }
         for (place, step) in self.steps.iter_mut().enumerate() {
             for (rank, transition) in step.transitions.iter_mut().enumerate() {
-                let path = format!("steps.{place}.transitions.{rank}");
+                let path = format!("steps[{place}].transitions[{rank}]");
                 transition.validate(&path, reference)?;
                 if transition.to == step.key || !keys.contains(&transition.to) {
                     let refused = Error::invalid(Reason::UnknownStep);
@@ -134,7 +134,7 @@ impl Definition {
         if let Some(place) = lost {
             let name = self.steps[place].labels.clone();
             let refused = Error::invalid(Reason::StepOutOfReach { name });
-            return Err(refused.on(format!("steps.{place}")));
+            return Err(refused.on(format!("steps[{place}]")));
         }
         Ok(self)
     }
@@ -168,7 +168,7 @@ impl Definition {
     pub fn guards(&self) -> impl Iterator<Item = (String, &str)> {
         let starts = self.starts.iter().enumerate();
         let starts = starts.filter_map(|(place, start)| {
-            Some((format!("starts.{place}.guard"), start.guard.as_deref()?))
+            Some((format!("starts[{place}].guard"), start.guard.as_deref()?))
         });
         starts.chain(self.transitions().filter_map(|(path, transition)| {
             Some((format!("{path}.guard"), transition.guard.as_deref()?))
@@ -179,7 +179,7 @@ impl Definition {
     pub fn events(&self) -> impl Iterator<Item = (String, &str)> {
         let starts = self.starts.iter().enumerate();
         let starts =
-            starts.map(|(place, start)| (format!("starts.{place}.event"), start.event.as_str()));
+            starts.map(|(place, start)| (format!("starts[{place}].event"), start.event.as_str()));
         starts.chain(self.transitions().filter_map(|(path, transition)| {
             Some((format!("{path}.event"), transition.event.as_deref()?))
         }))
@@ -189,14 +189,14 @@ impl Definition {
     pub fn fields(&self) -> impl Iterator<Item = (String, &str)> {
         self.steps.iter().enumerate().flat_map(|(place, step)| {
             let fields = step.fields.iter().enumerate();
-            fields.map(move |(rank, key)| (format!("steps.{place}.fields.{rank}"), key.as_str()))
+            fields.map(move |(rank, key)| (format!("steps[{place}].fields[{rank}]"), key.as_str()))
         })
     }
 
     fn transitions(&self) -> impl Iterator<Item = (String, &Transition)> {
         self.steps.iter().enumerate().flat_map(|(place, step)| {
             let transitions = step.transitions.iter().enumerate();
-            transitions.map(move |(rank, one)| (format!("steps.{place}.transitions.{rank}"), one))
+            transitions.map(move |(rank, one)| (format!("steps[{place}].transitions[{rank}]"), one))
         })
     }
 }
@@ -305,44 +305,44 @@ mod tests {
         assert_refused(|w| w["steps"] = json!([]), "steps", "step_missing");
         assert_refused(
             |w| w["steps"][1]["key"] = "".into(),
-            "steps.1.key",
+            "steps[1].key",
             "required",
         );
         assert_refused(
             |w| w["steps"][1]["key"] = "En cours".into(),
-            "steps.1.key",
+            "steps[1].key",
             "key_format",
         );
         assert_refused(
             |w| w["steps"][1]["key"] = "to_prepare".into(),
-            "steps.1.key",
+            "steps[1].key",
             "step_key_taken",
         );
         assert_refused(
             |w| w["steps"][0]["transitions"][0] = json!({ "to": "running" }),
-            "steps.0.transitions.0.event",
+            "steps[0].transitions[0].event",
             "trigger_missing",
         );
         assert_refused(
             |w| w["steps"][0]["transitions"][0]["event"] = "account.updated".into(),
-            "steps.0.transitions.0.event",
+            "steps[0].transitions[0].event",
             "trigger_missing",
         );
         for to in ["to_prepare", "nowhere"] {
             assert_refused(
                 |w| w["steps"][0]["transitions"][0]["to"] = to.into(),
-                "steps.0.transitions.0.to",
+                "steps[0].transitions[0].to",
                 "unknown_step",
             );
         }
         assert_refused(
             |w| w["steps"][1]["transitions"] = json!([]),
-            "steps.2",
+            "steps[2]",
             "step_out_of_reach",
         );
         assert_refused(
             |w| w["steps"][0]["transitions"][0]["guard"] = "client".into(),
-            "steps.0.transitions.0.otherwise.fr",
+            "steps[0].transitions[0].otherwise.fr",
             "required",
         );
     }
@@ -360,7 +360,7 @@ mod tests {
                 steps.push(lost("one", "two"));
                 steps.push(lost("two", "one"));
             },
-            "steps.3",
+            "steps[3]",
             "step_out_of_reach",
         );
     }

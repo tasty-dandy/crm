@@ -423,22 +423,24 @@ async fn start(
 ) -> Result<()> {
     let object = workflow.object.clone();
     let about: &[(&str, Uuid)] = &[(&object, record)];
-    if !workflow.definition.multiple {
-        if let Some(known) = in_progress_at(tx, &workflow, record, at).await? {
-            let refused = Passage {
-                to: known.step()?.labels.clone(),
-                workflow: known.labels,
-                from: None,
-                by,
-                at,
-            };
-            sqlx::query("UPDATE workflows.instances SET last = $2 WHERE id = $1")
-                .bind(known.id)
-                .bind(Json(refused))
-                .execute(tx.conn())
-                .await?;
-            return events::record_about(tx, START_REFUSED, known.id, about).await;
-        }
+    let known = match workflow.definition.multiple {
+        true => None,
+        false => in_progress_at(tx, &workflow, record, at).await?,
+    };
+    if let Some(known) = known {
+        let refused = Passage {
+            to: known.step()?.labels.clone(),
+            workflow: known.labels,
+            from: None,
+            by,
+            at,
+        };
+        sqlx::query("UPDATE workflows.instances SET last = $2 WHERE id = $1")
+            .bind(known.id)
+            .bind(Json(refused))
+            .execute(tx.conn())
+            .await?;
+        return events::record_about(tx, START_REFUSED, known.id, about).await;
     }
     let step = engine::start(&workflow.definition)?;
     let step = workflow.definition.step(&step).ok_or(Error::NotFound)?;
