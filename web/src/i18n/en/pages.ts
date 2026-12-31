@@ -82,6 +82,12 @@ const pages: Texts["pages"] = {
     removingHelp: arrange.removingHelp,
     noneSet:
       "No widget goes here yet. Only those of this module, and of the modules ticked in “Needs”, are offered.",
+    refused: "Do not go on this page",
+    refusals: {
+      ...arrange.refusals,
+      single:
+        "It shows a single record, and this page shows all of them. Change its form, to “List” for example, or place it on the page of the record.",
+    },
     addHere: arrange.addHere,
   },
 };

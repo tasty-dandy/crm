@@ -8,7 +8,8 @@ use uuid::Uuid;
 use crate::rules::{self, Budget, Norm, Rule, When};
 use crate::{Field, FieldType, Reason, Schema};
 
-const MAX_TEXT: usize = 10_000;
+/// Of a text property.
+pub const MAX_TEXT: usize = 10_000;
 const MAX_ITEMS: usize = 1_000;
 /// Given to the norms for a whole record: they usually take a thousand times less.
 const MAX_TIME: Duration = Duration::from_millis(250);

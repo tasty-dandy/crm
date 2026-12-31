@@ -10,16 +10,16 @@ import { Icon } from "../../../ui/Icon.tsx";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
 import { blockOf } from "../blocks.ts";
-import { showsOne, waysFor } from "../definition.ts";
+import { showsOne } from "../definition.ts";
 import { DataTree } from "../tree/DataTree.tsx";
-import { nodesOf, reached, told, type Way } from "../tree/paths.ts";
+import { nodesOf, told, type Way } from "../tree/paths.ts";
 import {
   byName,
   type Choice,
   componentOf,
-  formInReach,
-  inReach,
+  homeOf,
   listedOn,
+  objectOf,
   objectsOn,
   pagesFrom,
   type Panel,
@@ -32,38 +32,24 @@ import { nameOf } from "./Canvas.tsx";
 import type { Draft } from "./draft.ts";
 import { type Arrangement, useRecordCount } from "./queries.ts";
 import { edit, find, freeKey, insert } from "./sections.ts";
-
-const codeOf = (choice: Choice) => JSON.stringify(choice);
-
-/** The ways from the record of the screen to those of a widget, the best first. */
-const waysTo = (data: Arrangement, widget: WidgetDetail) =>
-  inReach(data, widget.object) &&
-  formInReach(data, componentOf(data, widget.component), widget.object)
-    ? waysFor(widget, componentOf(data, widget.component), reached(objectsOn(data), rootsOf(data)))
-    : [];
+import { type Refusal, refusedOn, waysTo } from "./ways.ts";
 
 type FormPanel = Extract<Panel, { type: "form" }>;
 
 /** The widgets that can go on this screen, by module. */
 export function FormGrid({ panel }: { panel: FormPanel }) {
   const editor = useEditor();
-  const { data, draft, setPanel } = editor;
-  const { container, choice } = panel;
-  const [asked, setAsked] = useState(false);
+  const { data, draft } = editor;
+  const { container } = panel;
   const section = nameOf(find(draft.sections, container)!.element, editor);
   const card = (value: Choice, name: string, detail?: string) => (
-    <label key={codeOf(value)}>
-      <input
-        type="radio"
-        name="arrange-form"
-        checked={choice !== null && codeOf(choice) === codeOf(value)}
-        onChange={() => setPanel({ ...panel, choice: value })}
-      />
-      <span>
-        <strong>{name}</strong>
-        {detail && <small>{detail}</small>}
-      </span>
-    </label>
+    <li key={JSON.stringify(value)}>
+      <button type="button" onClick={() => add(value)}>
+        <span>
+          <strong>{name}</strong> {detail && <small>{detail}</small>}
+        </span>
+      </button>
+    </li>
   );
   const known = data.widgets
     .filter((widget) => waysTo(data, widget).length > 0)
@@ -100,6 +86,10 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
     },
   ].filter(({ cards }) => cards.length > 0);
   const none = blocks.length === 0;
+  const refused = refusedOn(data).toSorted((a, b) =>
+    byName(named(a.widget.labels), named(b.widget.labels)),
+  );
+  const REFUSED = { key: "refused", label: textsOf(data).refused };
   /** Whose records it shows is only told of a widget. */
   const own = data.screen.module !== null && !none;
   const WHICH = { key: "which", label: t.arrange.data };
@@ -110,14 +100,33 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
       group: key,
       type: "custom",
       render: ({ "aria-labelledby": labelled }) => (
-        <div className="wide arrange-cards known" role="radiogroup" aria-labelledby={labelled}>
+        <ul className="wide arrange-cards known" aria-labelledby={labelled}>
           {cards}
-        </div>
+        </ul>
       ),
     }),
   );
-  const add = () => {
-    if (!choice) return setAsked(true);
+  if (own) {
+    properties.push({ ...READ_ONLY, ...WHICH, label: t.pages.which, group: WHICH.key });
+  }
+  if (refused.length > 0) {
+    properties.push({
+      ...REFUSED,
+      group: REFUSED.key,
+      type: "custom",
+      render: ({ "aria-labelledby": labelled }) => (
+        <ul className="wide arrange-refused" aria-labelledby={labelled}>
+          {refused.map(({ widget, refusal }) => (
+            <li key={widget.key}>
+              <strong>{named(widget.labels)}</strong>
+              <small>{reasonOf(data, widget, refusal)}</small>
+            </li>
+          ))}
+        </ul>
+      ),
+    });
+  }
+  const add = (choice: Choice) => {
     const placed =
       "supplied" in choice
         ? withSupplied(draft, container, choice.supplied)
@@ -125,7 +134,7 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
           ? withList(draft, container, choice.list)
           : withPlaced(data, draft, container, choice.widget);
     // Someone deleted it meanwhile.
-    if (!placed) return setPanel({ ...panel, choice: null });
+    if (!placed) return;
     editor.setDraft(placed.draft);
     editor.select(placed.key);
   };
@@ -134,33 +143,48 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
       subject="form"
       kind={t.arrange.addTo(section)}
       title={t.arrange.addWidget}
-      groups={
-        none
+      groups={[
+        ...(none
           ? [{ key: "none", label: t.building.itsWidgets, help: textsOf(data).noneSet }]
-          : [...blocks, ...(own ? [WHICH] : [])]
-      }
-      properties={
-        own
-          ? [...properties, { ...READ_ONLY, ...WHICH, label: t.pages.which, group: WHICH.key }]
-          : properties
-      }
+          : blocks),
+        ...(own ? [WHICH] : []),
+        ...(refused.length > 0 ? [REFUSED] : []),
+      ]}
+      properties={properties}
       values={{ which: t.pages.everyRecord }}
-      errors={asked && !choice && !none ? { [blocks[0]!.key]: t.arrange.chooseWidget } : {}}
       footer={
         <>
           <Button onClick={() => editor.toNewWidget(container, section)}>
             <Icon name="plus" size={18} /> {t.building.create}
           </Button>
-          {!none && (
-            <Button primary onClick={add}>
-              {textsOf(data).addHere}
-            </Button>
-          )}
           <Button onClick={() => editor.select(container)}>{t.common.cancel}</Button>
         </>
       }
     />
   );
+}
+
+/** What keeps a widget away from the screen, and what to do about it if something can be done. */
+function reasonOf(data: Arrangement, widget: WidgetDetail, refusal: Refusal): string {
+  const texts = textsOf(data).refusals;
+  switch (refusal.why) {
+    case "object":
+    case "form":
+      return texts[refusal.why](moduleName(data, refusal.module), moduleName(data, homeOf(data)));
+    case "apart": {
+      const object = objectOf(data, widget);
+      return texts.apart(object ? named(object.names) : widget.object);
+    }
+    default:
+      return texts[refusal.why];
+  }
+}
+
+function moduleName({ structure, modules }: Arrangement, key: string | null): string {
+  const own = modules.find((one) => one.key === key);
+  if (own) return named(own.labels);
+  const block = structure.blocks.find((one) => one.key === key);
+  return block ? ownName(block.names) : (key ?? "");
 }
 
 /** With a widget at the end of a section. `null` when nothing leads to its records. */

@@ -1,5 +1,6 @@
 /** The pages that a company makes in its modules, from no record. */
 import type { Texts } from "../index.ts";
+import arrange from "./arrange.ts";
 import { number } from "../words.ts";
 
 const pages: Texts["pages"] = {
@@ -87,6 +88,12 @@ const pages: Texts["pages"] = {
         : `${names} lascia questa pagina. Resta in «Aggiungere un widget».`,
     noneSet:
       "Per ora nessun widget va qui. Sono proposti solo quelli di questo modulo e dei moduli selezionati in «Ha bisogno di».",
+    refused: "Non vanno su questa pagina",
+    refusals: {
+      ...arrange.refusals,
+      single:
+        "Mostra una sola scheda, e questa pagina le mostra tutte. Cambi la sua forma, per esempio in «Lista», o lo collochi sulla scheda stessa.",
+    },
     addHere: "Aggiungere alla pagina",
   },
 };

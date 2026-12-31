@@ -173,9 +173,8 @@ test("an object made in a module is used at once like an account", async ({ brow
   await customize(page);
   await page.getByRole("button", { name: "Régler « Section sans nom »" }).first().click();
   await button(page, "Widget").click();
-  await expect(gridOf(page).getByRole("radiogroup", { name: "Ventes" })).toContainText("Budget");
-  await gridOf(page).getByRole("radio", { name: /^Budget/ }).check();
-  await button(page, "Ajouter à la fiche").click();
+  await expect(gridOf(page).getByRole("list", { name: "Ventes" })).toContainText("Budget");
+  await gridOf(page).getByRole("button", { name: /^Budget/ }).click();
   await saved(page);
   const budget = page.locator(".widget", { hasText: "Budget" });
   await expect(budget).toContainText("12 000", SLOW);

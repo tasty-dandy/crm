@@ -9,9 +9,10 @@ import { Layout } from "../../schemas/objects/Layout.tsx";
 import { objectsOf } from "../../schemas/objects/model.ts";
 import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import { useData } from "../../schemas/objects/ObjectsPage.tsx";
+import { moduleOf } from "../arrange/editor.ts";
 import { useBuilding, usePlacements } from "../arrange/queries.ts";
 import { isOfProgram } from "../blocks.ts";
-import { MODULE, widgetTripOf } from "../roundTrip.ts";
+import { MODULE, type WidgetTrip, widgetTripOf } from "../roundTrip.ts";
 import { kept, RESUMED } from "../../../core/stash.ts";
 import { type Kept, type Loaded, stashOf, WidgetEditor } from "./WidgetEditor.tsx";
 import { NewSteps } from "./NewSteps.tsx";
@@ -45,10 +46,13 @@ function useWidgetLock(ofModule: boolean): ReactNode {
 /** Loads what « Modules » needs to show a widget instead of an object. */
 function Frame({
   about,
+  trip,
   children,
 }: {
   /** The object that tells which module is shown. */
   about: (data: Loaded["data"]) => string | undefined;
+  /** Where someone comes from: they stay in its module. */
+  trip: WidgetTrip | null;
   children: (loaded: Omit<Loaded, "lock">) => ReactNode;
 }) {
   const { data: objects, waiting } = useData();
@@ -61,7 +65,9 @@ function Frame({
   const { structure, modules } = objects;
   const known = objectsOf(structure);
   const object = known.find((one) => one.object === about(data)) ?? known[0]!;
-  const side = <ModuleSide structure={structure} modules={modules} module={object.block} />;
+  const screen = data.screens.find(({ key }) => key === trip?.screen);
+  const from = screen && moduleOf({ ...data, screen });
+  const side = <ModuleSide structure={structure} modules={modules} module={from ?? object.block} />;
   return children({ data, side, refetch });
 }
 
@@ -74,14 +80,15 @@ export function NewWidget() {
   if (locked) return <Navigate to={path("objets")} replace />;
   const resumed = params.has(RESUMED) ? kept<Kept>(tenant.id, stashOf(null)) : null;
   const module = params.get(MODULE);
+  const trip = widgetTripOf(params);
   return (
     <Frame
+      trip={trip}
       about={({ structure }) =>
         objectsOf(structure).find(({ block }) => block === module)?.object
       }
     >
       {(loaded) => {
-        const trip = widgetTripOf(params);
         const screen = loaded.data.screens.find(({ key }) => key === trip?.screen);
         return (
           <NewSteps
@@ -101,8 +108,12 @@ export function NewWidget() {
 export function EditWidget() {
   const { id = "" } = useParams();
   const { path } = useTenant();
+  const [params] = useSearchParams();
   return (
-    <Frame about={({ widgets }) => widgets.find((one) => one.id === id)?.object}>
+    <Frame
+      trip={widgetTripOf(params)}
+      about={({ widgets }) => widgets.find((one) => one.id === id)?.object}
+    >
       {(loaded) => {
         const widget = loaded.data.widgets.find((one) => one.id === id);
         // Someone may have deleted it.

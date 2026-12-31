@@ -519,6 +519,7 @@ export const reasons: ReasonTexts = {
   },
   unknown_source: "Questo valore viene da qualcosa che non esiste in questa fase. Ne scelga un altro.",
   unsuited_source: "Questa fonte non è adatta a questo campo.",
+  unsuited_look: "Questa presentazione non va con questa informazione.",
   no_fixed_record: "Un'impostazione non indica mai una scheda o una persona precisa. Scelga da dove viene.",
   too_many_days: ({ max }) => `Al massimo ${number(max)} giorni.`,
   action_failed: (details) =>

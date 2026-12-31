@@ -24,6 +24,67 @@ pub enum Fill {
     Link { source: String },
     /// With a day, counted from something that just happened.
     Date { days: u16, since: Since },
+    /// With a text that has holes.
+    Text { text: Composed },
+    /// With the text of the first case that the record is in.
+    Cases {
+        cases: Vec<Case>,
+        /// When it is in none.
+        #[serde(default)]
+        otherwise: Composed,
+    },
+}
+
+/// A text with holes: what is typed, and the informations that take their place in it. A
+/// hole is never looked for in a text: what people type means nothing else than itself.
+pub type Composed = Vec<Part>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "TextPart")]
+pub enum Part {
+    /// As it was typed.
+    Text(String),
+    Hole(Hole),
+}
+
+/// An information, in the middle of a text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "TextHole")]
+pub struct Hole {
+    /// The same as for a [`Fill::Copy`].
+    pub source: String,
+    #[serde(default)]
+    pub look: Look,
+    /// Written instead when there is nothing. Without it, the hole goes away.
+    #[serde(default)]
+    pub otherwise: Option<String>,
+}
+
+/// How an information is written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "TextLook")]
+pub enum Look {
+    #[default]
+    AsIs,
+    Uppercase,
+    ShortDate,
+    LongDate,
+    /// With two decimals.
+    Amount,
+}
+
+/// A text for the records that meet a guard.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "TextCase")]
+pub struct Case {
+    /// Its key.
+    pub guard: String,
+    #[serde(default)]
+    pub text: Composed,
 }
 
 /// What the day of a [`Fill::Date`] is counted from.
