@@ -242,7 +242,7 @@ export const reasons: ReasonTexts = {
   reference_linked: ({ name }) => `«${name}» ha un collegamento a questo dato. Prima lo rimuova.`,
 
   unknown_account: "Questa azienda non esiste.",
-  group_in_itself: "Un'azienda non può far parte del proprio gruppo.",
+  group_in_itself: "Un'azienda non può dipendere da sé stessa, né da un'azienda che già dipende da lei.",
 
   list_mismatch: "Scelga un elenco di valori.",
   list_exists: ({ name }) => `L'elenco «${name}» esiste già: lo scelga, o cambi il nome.`,

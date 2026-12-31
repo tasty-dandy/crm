@@ -112,7 +112,7 @@ export async function arrange(claire: Person) {
   await widget(claire, "Contacts par fonction", "bars", "contact", {
     places: { group: information(JOB_TITLE), value: count },
   });
-  await widget(claire, "Comptes du groupe", "table", "account", {
+  await widget(claire, "Comptes rattachés", "table", "account", {
     places: { columns: ["name", "addresses.city", "status"].flatMap(information) },
     opens: true,
   });
@@ -154,7 +154,7 @@ export async function arrange(claire: Person) {
         ]),
         tab("group", "Groupe", [
           section("accounts", "full", [
-            placed("comptes_du_groupe", ["children"], { hide_when_empty: true }),
+            placed("comptes_rattaches", ["children"], { hide_when_empty: true }),
           ]),
         ]),
         tab("history", "Historique", [

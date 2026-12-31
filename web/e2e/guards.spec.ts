@@ -65,7 +65,7 @@ test("an administrator names conditions, and sees who meets them", async ({ page
   await expect(page.getByText("1 fiche reliée, dont 0 qui remplit")).toBeVisible();
 
   // The conditions inside are about contacts: another relation clears them.
-  await related.getByLabel("Relation").selectOption("Groupe");
+  await related.getByLabel("Relation").selectOption("Compte parent");
   await page.getByRole("dialog").getByRole("button", { name: "Changer" }).click();
   await expect(related.getByLabel("Comparaison")).toHaveCount(0);
   await related.getByLabel("Relation").selectOption("Contacts");

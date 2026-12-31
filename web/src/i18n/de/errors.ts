@@ -245,7 +245,7 @@ export const reasons: ReasonTexts = {
   reference_linked: ({ name }) => `„${name}“ ist mit diesen Daten verknüpft. Entfernen Sie das zuerst.`,
 
   unknown_account: "Diese Firma gibt es nicht.",
-  group_in_itself: "Eine Firma kann nicht zu ihrem eigenen Konzern gehören.",
+  group_in_itself: "Eine Firma kann weder sich selbst noch einer ihr bereits untergeordneten Firma untergeordnet sein.",
 
   list_mismatch: "Wählen Sie eine Werteliste.",
   list_exists: ({ name }) => `Die Liste „${name}“ gibt es bereits: Wählen Sie sie aus oder ändern Sie den Namen.`,
