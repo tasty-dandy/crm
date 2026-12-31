@@ -2,6 +2,7 @@ import type { Labels } from "../../api/types/Labels.ts";
 import type { Change } from "../../api/types/Change.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
+import type { WorkflowCall } from "../../api/types/WorkflowCall.ts";
 import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
 import type { WorkflowPassage } from "../../api/types/WorkflowPassage.ts";
 import type { WorkflowRefused } from "../../api/types/WorkflowRefused.ts";
@@ -12,12 +13,14 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
 import { activeOnly, type Values, valueText } from "../schemas/values.ts";
+import { placeOf, whyOf } from "../workflows/calls.ts";
 import { type AnyRecord, fieldsOf, labelOf, type RecordKind, type Words } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
 import { whyText } from "../workflows/refused.ts";
 import { named } from "../../i18n/names.ts";
 import { capital, type Reason } from "../../i18n/words.ts";
+import { unmetText } from "../workflows/words.ts";
 
 export interface Difference {
   key: string;
@@ -295,6 +298,30 @@ function failureLine(event: Event): Line | null {
   };
 }
 
+/** How the call of an outside service by a workflow went. */
+function callLine(event: Event): Line | null {
+  type Call = Pick<WorkflowCall, "labels" | "step" | "moment" | "service" | "reason"> & {
+    example: boolean;
+  };
+  const call = rowOf<Call>(event, "workflows.calls").after;
+  if (!call) return null;
+  const { calls } = t.workflows;
+  const service = named(call.service);
+  return event.kind === "workflow_call.done"
+    ? {
+        icon: "bolt",
+        color: "green",
+        verb: calls.did(service),
+        details: [placeOf(call), ...(call.example ? [calls.example] : [])],
+      }
+    : {
+        icon: "bolt",
+        color: "orange",
+        verb: calls.didNot(service),
+        details: [whyOf(call.reason), placeOf(call)],
+      };
+}
+
 /** Why an event that was sent from a record had nothing start. */
 function refusalLine(event: Event): Line | null {
   type Refusal = { labels: Labels; by: WorkflowTrigger; why: WorkflowRefused };
@@ -318,6 +345,7 @@ function refusalLine(event: Event): Line | null {
 function passageLine(event: Event): Line | null {
   if (event.kind === "workflow_failure.created") return failureLine(event);
   if (event.kind === "workflow_refusal.created") return refusalLine(event);
+  if (event.kind.startsWith("workflow_call.")) return callLine(event);
   const passage = rowOf<{ last: WorkflowPassage }>(event, "workflows.instances").after?.last;
   if (!passage) return null;
   const { told } = t.workflows;
@@ -328,7 +356,9 @@ function passageLine(event: Event): Line | null {
       ? told.button(named(by.labels))
       : by.kind === "records"
         ? told.records(named(by.object))
-      : told.event(t.workflows.eventOf(named(by.object), named(by.labels)));
+        : by.kind === "event"
+          ? told.event(t.workflows.eventOf(named(by.object), named(by.labels)))
+          : told.reason(by.reason);
   const look = {
     icon: "tree",
     color: "blue",
@@ -340,6 +370,25 @@ function passageLine(event: Event): Line | null {
     case "workflow_instance.advanced": {
       const from = passage.from ? named(passage.from) : "";
       return { ...look, verb: told.advanced(workflow, from, to), details: [why] };
+    }
+    case "workflow_instance.forced": {
+      if (by.kind !== "force") return null;
+      const from = passage.from ? named(passage.from) : "";
+      const details = [
+        why,
+        ...(by.button ? [told.button(named(by.button))] : []),
+        told.unmet(unmetText(by.unmet)),
+      ];
+      return { ...look, color: "orange", verb: told.forced(workflow, from, to), details };
+    }
+    case "workflow_instance.moved": {
+      if (by.kind !== "move") return null;
+      const from = passage.from ? named(passage.from) : "";
+      return {
+        ...look,
+        verb: told.moved(workflow, by.from_version, by.to_version),
+        details: [by.same_step ? told.sameStep(to) : told.otherStep(from, to), why],
+      };
     }
     case "workflow_instance.records_made":
       // Told by the records themselves: the others that it made have their own history.

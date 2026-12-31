@@ -8,6 +8,7 @@ import type { NormInput } from "../../../api/types/NormInput.ts";
 import type { NormUpdate } from "../../../api/types/NormUpdate.ts";
 import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
 import { languagesOf } from "../../../core/languages.ts";
+import { useOrigin } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
@@ -227,9 +228,10 @@ export function NormGrid({ norm }: { norm: Norm }) {
 
 /** Asked for by a field most often: goes back to it, with what was typed there. */
 export function NewNormGrid() {
-  const { tenant, production, api } = useTenant();
+  const { tenant, production, path, api } = useTenant();
   const { scope, arrival } = useObject();
   const { typing } = arrival;
+  const origin = useOrigin();
   const lock = useFieldLock();
   const locked = Boolean(lock);
   const norms = useNorms().data;
@@ -305,6 +307,7 @@ export function NewNormGrid() {
               onClick={() => {
                 // Nothing typed in the field is lost.
                 if (typing) leaving.release();
+                if (!typing && origin) return leaving.leave(path(origin));
                 goTo(pathTo(object, typing?.place), typing?.changed ? { typing } : {});
               }}
             >

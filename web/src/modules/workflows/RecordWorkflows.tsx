@@ -2,7 +2,9 @@
 import { type RefObject, useId, useRef, useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
 import type { FollowedButton } from "../../api/types/FollowedButton.ts";
+import type { FollowedStep } from "../../api/types/FollowedStep.ts";
 import type { FollowedWorkflow } from "../../api/types/FollowedWorkflow.ts";
+import type { ForcedWay } from "../../api/types/ForcedWay.ts";
 import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
 import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
@@ -26,6 +28,9 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { Awaited } from "./Awaited.tsx";
+import { Calls } from "./Calls.tsx";
+import { ForceDialog, type Forced, forceName } from "./Forcing.tsx";
+import { MoveDialog } from "./Moving.tsx";
 import { useFollowed, usePress, useRetry } from "./queries.ts";
 import "./workflows.css";
 
@@ -62,9 +67,9 @@ export function RecordWorkflows(props: Props) {
     if (!followed.error) return <Loading />;
     return <LoadFailure error={followed.error} retry={() => void followed.refetch()} />;
   }
-  const { waiting, workflows, failures } = followed.data;
+  const { waiting, workflows, failures, calls } = followed.data;
   // Most records follow none.
-  if (workflows.length === 0 && failures.length === 0) return null;
+  if (workflows.length === 0 && failures.length === 0 && calls.length === 0) return null;
   if (props.at !== null) {
     return (
       <section className="card stack">
@@ -105,6 +110,7 @@ export function RecordWorkflows(props: Props) {
           idle={typing !== null || waiting}
         />
       ))}
+      <Calls kind={kind} calls={calls} canRetry={!frozen && !locked} />
       {workflows.map((workflow) => (
         <Followed
           key={workflow.id}
@@ -146,7 +152,7 @@ function Failed({
       ? texts.eventOf(named(by.object), named(by.labels))
       : by.kind === "records"
         ? texts.told.records(named(by.object))
-        : named(by.labels);
+        : by.kind === "button" && named(by.labels);
   return (
     <section className="card stack tight" aria-labelledby={title}>
       <h2 id={title}>
@@ -157,7 +163,7 @@ function Failed({
       <p className="error">
         {textOf(failure.reason as unknown as Reason) ?? t.failures.invalid}
       </p>
-      <p className="muted">{texts.failedAt(why, moment(failure.failed_at))}</p>
+      <p className="muted">{texts.failedAt(why || "", moment(failure.failed_at))}</p>
       {canRetry && (
         <>
           <p>{texts.correctThenRetry}</p>
@@ -206,10 +212,15 @@ function Followed({
 }) {
   const texts = t.workflows;
   const title = useId();
-  /** Key of a step that is over, to see its fields. */
+  /** A step that is over, to see its fields. */
   const [past, setPast] = useState<string | null>(null);
-  const current = workflow.steps.find(({ key }) => key === workflow.step);
-  const seen = workflow.steps.find(({ key, left_at }) => key === past && left_at !== null);
+  const [forced, setForced] = useState<Forced | null>(null);
+  const [moved, setMoved] = useState<FollowedWorkflow | null>(null);
+  const { steps, former, moves_to } = workflow;
+  const current = steps.find(({ key }) => key === workflow.step);
+  const isPast = (step: FollowedStep) => step.left_at !== null && step !== current;
+  const seen = [...steps, ...former].find((step) => isPast(step) && pastOf(step) === past);
+  const pills = { seen, onSee: (step: FollowedStep) => setPast(step === seen ? null : pastOf(step)) };
   const of = (keys: string[]) =>
     keys.flatMap((key) => {
       const field = fields.find((one) => `extended.${one.key}` === key && !one.archived_at);
@@ -220,28 +231,32 @@ function Followed({
     <section className="card stack" aria-labelledby={title}>
       <h2 id={title}>{named(workflow.labels)}</h2>
       <ol className="workflow-pills" aria-label={texts.steps}>
-        {workflow.steps.map(({ key, labels, left_at }) => (
-          <li key={key}>
-            {key === workflow.step ? (
+        {steps.map((step) => (
+          <li key={step.key}>
+            {step === current ? (
               <span className="workflow-pill" aria-current="step">
-                {named(labels)}
+                {named(step.labels)}
               </span>
-            ) : left_at ? (
-              <button
-                type="button"
-                className="workflow-pill"
-                aria-label={texts.seeStep(named(labels))}
-                aria-pressed={seen?.key === key}
-                onClick={() => setPast(past === key ? null : key)}
-              >
-                {named(labels)}
-              </button>
+            ) : isPast(step) ? (
+              <PastPill step={step} {...pills} />
             ) : (
-              <span className="workflow-pill">{named(labels)}</span>
+              <span className="workflow-pill">{named(step.labels)}</span>
             )}
           </li>
         ))}
       </ol>
+      {former.length > 0 && (
+        <div className="stack tight">
+          <p className="muted">{texts.move.former}</p>
+          <ol className="workflow-pills" aria-label={texts.move.former}>
+            {former.map((step) => (
+              <li key={pastOf(step)}>
+                <PastPill step={step} {...pills} />
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
       {seen?.left_at && (
         <Past
           kind={kind}
@@ -257,6 +272,14 @@ function Followed({
           ? texts.endedAt(moment(workflow.ended_at))
           : texts.since(moment(workflow.entered_at))}
       </p>
+      {moves_to !== null && canPress && (
+        <div className="row">
+          <span className="muted">{texts.versions.number(workflow.version)}</span>
+          <Button writes idle={waiting || form?.typing} onClick={() => setMoved(workflow)}>
+            {texts.move.open(moves_to)}
+          </Button>
+        </div>
+      )}
       {now.length > 0 &&
         (form ? (
           <Fields
@@ -285,10 +308,39 @@ function Followed({
           workflow={workflow}
           waiting={waiting}
           typing={form?.typing ?? false}
+          onForce={(way) => setForced({ way, at: workflow })}
         />
       )}
+      {/* Whatever happens to the record meanwhile, they tell it. */}
+      {forced && <ForceDialog kind={kind} forced={forced} onClose={() => setForced(null)} />}
+      {moved && <MoveDialog kind={kind} workflow={moved} onClose={() => setMoved(null)} />}
       <output className="muted">{waiting && texts.waiting}</output>
     </section>
+  );
+}
+
+/** Two versions can have a step with the same key. */
+const pastOf = ({ key, version }: FollowedStep) => `${version ?? ""} ${key}`;
+
+function PastPill({
+  step,
+  seen,
+  onSee,
+}: {
+  step: FollowedStep;
+  seen: FollowedStep | undefined;
+  onSee: (step: FollowedStep) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="workflow-pill"
+      aria-label={t.workflows.seeStep(named(step.labels))}
+      aria-pressed={seen === step}
+      onClick={() => onSee(step)}
+    >
+      {named(step.labels)}
+    </button>
   );
 }
 
@@ -349,18 +401,20 @@ function Buttons({
   workflow,
   waiting,
   typing,
+  onForce,
 }: {
   kind: RecordKind<string>;
   workflow: FollowedWorkflow;
   waiting: boolean;
   typing: boolean;
+  onForce: (way: ForcedWay) => void;
 }) {
   const texts = t.workflows;
   /** The button whose step is to be confirmed. */
   const [sure, setSure] = useState<FollowedButton | null>(null);
   const press = usePress(kind, () => setSure(null));
-  const { id, step, entered_at, buttons } = workflow;
-  if (buttons.length === 0 && !press.error) return null;
+  const { id, step, entered_at, buttons, forced } = workflow;
+  if (buttons.length === 0 && forced.length === 0 && !press.error) return null;
   const go = ({ transition }: FollowedButton) => press.mutate({ id, step, entered_at, transition });
   const missing = buttons.filter(({ met }) => !met);
   return (
@@ -378,6 +432,20 @@ function Buttons({
             {named(button.labels)}
           </Button>
         ))}
+        {forced.map((way) => (
+          <Button
+            key={`force ${way.transition}`}
+            writes
+            idle={typing || waiting}
+            aria-label={forceName(way)}
+            onClick={() => onForce(way)}
+          >
+            {/* Beside the only button, it is clear which one. */}
+            {forced.length === 1 && buttons.length === 1 && way.transition === buttons[0]!.transition
+              ? texts.force.short
+              : forceName(way)}
+          </Button>
+        ))}
       </div>
       {missing.map(
         ({ transition, otherwise }) =>
@@ -387,7 +455,7 @@ function Buttons({
             </p>
           ),
       )}
-      {typing && buttons.length > 0 && <p className="muted">{texts.saveFirst}</p>}
+      {typing && buttons.length + forced.length > 0 && <p className="muted">{texts.saveFirst}</p>}
       {!sure && <ErrorNote error={press.error} />}
       {sure && (
         <PressDialog

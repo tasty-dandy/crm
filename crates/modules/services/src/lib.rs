@@ -39,7 +39,7 @@ use crm_schemas::Table;
 pub use base::{
     Call, Choice, Expected, Field, Given, Kind as FieldKind, Offer, check, find, offers,
 };
-pub use call::{Inputs, call};
+pub use call::{Answer, Inputs, MAX_INPUT, call};
 pub use model::{Found, Service, name_of};
 pub use native::schema_fields;
 pub use reason::Reason;

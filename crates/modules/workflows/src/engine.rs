@@ -12,7 +12,7 @@ use urban_workflow::{
     WorkflowStore, WorkflowsConfig,
 };
 
-use crate::model::{Definition, Moment};
+use crate::model::{self, Button, Definition, Moment};
 
 /// What happens to a record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,6 +273,32 @@ pub fn advance(
     Ok((now.to != step).then_some(now))
 }
 
+/// The same by one of the transitions of this step, by its rank, whatever it expects.
+pub fn force(definition: &Definition, step: &str, rank: usize) -> Result<Option<Move>> {
+    let mut definition = definition.clone();
+    let mut steps = definition.steps.iter_mut();
+    let ways = steps
+        .find(|one| one.key == step)
+        .map(|step| &mut step.transitions);
+    let Some((ways, to)) = ways.and_then(|ways| {
+        let to = ways.get(rank)?.to.clone();
+        Some((ways, to))
+    }) else {
+        return Ok(None);
+    };
+    // Alone, and by a button: none of the others is taken instead.
+    *ways = vec![model::Transition {
+        event: None,
+        button: Some(Button::default()),
+        guard: None,
+        change: None,
+        records: None,
+        otherwise: None,
+        to,
+    }];
+    advance(&definition, step, Trigger::Button(0), &[])
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -364,6 +390,28 @@ mod tests {
             assert_eq!(go("state", Trigger::Event(name), &[0, 1]), None, "{name}");
             assert_eq!(go("end_2", Trigger::Event(name), &[]), None, "{name}");
         }
+    }
+
+    #[test]
+    fn a_way_that_is_forced_is_taken_instead_of_the_others() {
+        let mut definition = serde_json::to_value(definition()).unwrap();
+        let action = |key| json!([{ "key": key, "service": "crm:fill_field" }]);
+        definition["steps"][1]["exit_actions"] = action("a");
+        definition["steps"][0]["actions"] = action("b");
+        let ways = definition["steps"][1]["transitions"].as_array_mut();
+        ways.unwrap()
+            .push(json!({ "to": "state", "records": { "object": "contact" } }));
+        let definition: Definition = serde_json::from_value(definition).unwrap();
+        // Two of them wait for the same event, the last one for records.
+        for (rank, to) in [(0, "end_2"), (1, "state"), (3, "end_2"), (4, "state")] {
+            let moved = force(&definition, "on", rank).unwrap().unwrap();
+            assert_eq!(moved.to, to, "{rank}");
+            let enters = (to == "state").then_some((Moment::Enter, 0));
+            let done: Vec<_> = [(Moment::Exit, 0)].into_iter().chain(enters).collect();
+            assert_eq!(moved.actions, done, "{rank}");
+        }
+        assert_eq!(force(&definition, "on", 5).unwrap(), None);
+        assert_eq!(force(&definition, "end_2", 0).unwrap(), None);
     }
 
     #[test]

@@ -160,6 +160,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 - « Créer des modules » (`schemas.create_modules`) demande celui sur les propriétés. Aucun rôle ne l'a au départ, sauf l'administrateur. Il permet aussi d'ouvrir et de fermer un lot dans une copie où la personne a accès. Appliquer en production, créer ou supprimer une copie, abandonner des changements, revenir à une sauvegarde et régler git restent à l'administrateur.
 - « Créer et modifier les guards » (`guards.write`) ne demande aucun autre droit. Aucun rôle ne l'a au départ, sauf l'administrateur. Tous les membres lisent les guards.
 - « Créer et modifier les presets » (`presets.write`) suit la même règle. Donner un preset à un profil reste à l'administrateur.
+- « Forcer une étape d'un workflow » (`workflows.force`) ne demande aucun autre droit, et le droit de modifier une fiche ne le donne pas. Aucun rôle ne l'a au départ, sauf l'administrateur.
 - Couper un accès garde le nom de la personne dans l'historique. Chaque fiche qui change de responsable y a une ligne. Rendre l'accès ne rend pas ces fiches.
 - Un changement de profil, de rôle ou un retrait d'accès prend effet immédiatement.
 - Après 10 mots de passe faux en 15 minutes, l'adresse e-mail est bloquée jusqu'à la fin de ce délai.
@@ -592,7 +593,7 @@ Un service du CRM ne contrôle pas les droits de la personne : `call.needs()` di
 
 Un service extérieur est un appel à un autre site (chercher une adresse, envoyer un SMS), décrit sans code dans un module de l'entreprise : « Modules », puis « Services ». On dit ce qu'on lui donne (texte, nombre, date, oui ou non, obligatoire ou pas, avec une norme pour un texte), ce que le CRM envoie, puis on choisit ce qu'on garde de la réponse, que « Essayer » montre.
 
-Il sert à deux choses : remplir ce qu'on saisit dans une table (groupe « Remplir avec un service » de la table, dans « Modules »), et être appelé par une forme avec du code qui l'a coché.
+Il sert à trois choses : remplir ce qu'on saisit dans une table (groupe « Remplir avec un service » de la table, dans « Modules »), être appelé par une forme avec du code qui l'a coché, et être appelé par une étape d'un workflow.
 
 | Appel | Effet |
 |---|---|
@@ -612,7 +613,8 @@ Il sert à deux choses : remplir ce qu'on saisit dans une table (groupe « Rempl
 - **Depuis un environnement de test**, un service qui « envoie ou modifie » rend sa réponse d'exemple, sauf si quelqu'un coche « Appeler le vrai service depuis ce test ». Cette case ne se copie pas.
 - **En production, seul ce qui a été accepté part.** L'administrateur voit le site et les informations envoyées, et accepte, par le même mécanisme que le code des formes. Tout changement de ce qui est envoyé le redemande ; ce qu'on garde de la réponse, les noms, ce qui est obligatoire et les normes, non. Sans clé d'accès, le service attend : ses réglages le disent.
 - **Pour remplir une table**, un service « lit seulement » et reçoit un seul texte. Ce qu'il trouve n'est que proposé : la personne corrige, puis enregistre avec ses droits et les normes des champs. S'il échoue, elle saisit à la main, et qui règle le service voit pourquoi et depuis quand.
-- **À portée de son module**, comme les formes : une table ou une forme prend les services de son module et de ceux de son « A besoin de ». Un service part, s'archive et revient avec son module.
+- **`Idempotency-Key`** : un appel que le CRM peut refaire de lui-même (celui d'un workflow) porte cet en-tête, le même à chaque essai, sauf si le service règle déjà le sien. Un site qui le respecte ne fait pas deux fois la même chose.
+- **À portée de son module**, comme les formes : une table, une forme ou un workflow prend les services de son module et de ceux de son « A besoin de ». Un service part, s'archive et revient avec son module.
 
 ### Workflows
 
@@ -629,8 +631,14 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | `GET /api/workflows/records/{object}/{id}` | Ce que suit une fiche : ses étapes, et les boutons que la personne peut utiliser |
 | `POST /api/workflows/instances/{id}/press` | Cliquer sur un bouton : `transition`, avec `step` et `entered_at` tels qu'ils ont été montrés. Refusé (`step_changed`) si la fiche a avancé depuis |
 | `POST /api/workflows/instances/{id}/records` | Ajouter une fiche (`object`, `id`) à celles du workflow. Demande le droit de modifier la fiche suivie et de voir l'autre. Refusé (`record_not_counted`) si aucun passage n'attend de fiche de cet objet |
+| `POST /api/workflows/instances/{id}/force` | Faire avancer la fiche sans la condition : `transition`, `step`, `entered_at` et `reason`. Demande le droit `workflows.force`. Refusé (`nothing_to_force`) si la condition est remplie |
+| `GET /api/workflows/instances/{id}/move` | Les étapes où déplacer la fiche dans la version d'aujourd'hui, et celle qui est proposée. Administrateur seulement, comme le suivant |
+| `POST /api/workflows/instances/{id}/move` | La déplacer : `version` montrée, `to` (clé de l'étape), `step`, `entered_at` et `reason`. Refusé (`newer_version`) si une autre version est sortie depuis |
+| `GET /api/workflows/versions/of/{id}` | Les versions d'un workflow que des fiches suivent, et combien : le même nombre pour tous, avec celles que la personne ne voit pas (`hidden`) |
+| `GET /api/workflows/versions/{id}/records` | Ces fiches, 50 à la fois (`after`) : seulement celles que la personne voit |
 | `GET /api/workflows/relations/{object}` | Les fiches reliées à celle qui suit un workflow, dont une action peut se servir |
 | `POST /api/workflows/failures/{id}/retry` | Réessayer ce qu'un évènement n'a pas pu faire. Demande le droit de modifier la fiche |
+| `POST /api/workflows/calls/{id}/retry` | Appeler tout de suite un service extérieur qui n'a pas répondu. Demande le droit de modifier la fiche |
 | `POST /api/workflows/compose/{object}/{id}` | Essayer un texte sur une fiche : `fill`, `step` (nom de l'étape), `into` (le champ à remplir). Ne change rien. Répond avec les droits de la personne : ce qu'elle ne peut pas lire est signalé (`hidden`), jamais montré |
 
 - **Une étape a deux listes d'actions** : `actions`, faites en y entrant, et `exit_actions`, faites en en sortant, avant celles de l'étape suivante. Une action appelle un service (`service`, `context`, `values`), avec un `guard` si on veut : s'il n'est pas rempli, elle est passée et les suivantes se font.
@@ -639,10 +647,16 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 - **Un texte selon le cas** (`cases`) prend le texte du premier guard rempli, sinon `otherwise`.
 - **Le résultat** est écrit dans la langue de référence de l'entreprise, libellés et dates compris. S'il est trop long pour le champ, l'action échoue et le dit : rien n'est coupé.
 - **Tout ou rien** : si une action échoue, rien n'est enregistré et la fiche reste à son étape. Après un clic, la personne lit pourquoi. Après un évènement, l'échec est gardé sur la fiche, où on peut réessayer.
+- **Un service extérieur est appelé en dernier**, quel que soit son rang, une fois le passage enregistré : rien ne pourrait l'annuler. Si une autre action échoue, il n'est pas appelé. Le module du workflow doit déclarer qu'il a besoin du module du service.
+- **S'il ne répond pas**, la fiche reste à sa nouvelle étape et l'échec s'affiche sur elle, avec sa raison. Le CRM le rappelle comme il refait un évènement : après 10 secondes, 1 minute, 5 minutes, 30 minutes, puis 2 heures. Ensuite, il attend « Réessayer ». Un service qui échoue n'empêche pas les suivants.
+- **Un passage n'appelle un service qu'une fois avec succès**, même après un redémarrage ou avec deux programmes en marche. Une seule limite : si le programme s'arrête entre la réponse du site et son enregistrement, ou si le site répond trop tard, l'appel repart avec la même `Idempotency-Key`. Seul un site qui la respecte évite alors le doublon.
+- **L'historique de la fiche** dit quel service a été appelé, pas ce qui lui a été envoyé. Ce qui attend (`workflows.waiting_calls`) est effacé après l'appel, et ne se copie pas dans un autre environnement. Rien n'est appelé pendant qu'on change les réglages d'une copie ou qu'on met en production.
 - **Les actions ne dépendent pas des droits de la personne.** L'historique d'une fiche créée dit de quel workflow elle vient.
 - **Attendre des fiches.** Un passage peut attendre des fiches du workflow (`records`) : celles que ses actions ont créées et celles ajoutées depuis la fiche suivie. On règle leur objet, lesquelles compter (`filter`, un guard), combien doivent remplir un guard (`count` : `all`, `none` ou `at_least`) et le total d'un champ nombre (`total`). « Toutes » n'est pas rempli tant qu'il n'y en a aucune. Une fiche archivée ne compte plus.
 - **Sans évènement ni bouton**, un passage qui attend des fiches se fait tout seul dès qu'elles sont prêtes. Le workflow les regarde de nouveau quand l'une d'elles change, ou quand la fiche suivie change ; pas quand change une autre fiche que leur guard lit par un lien.
 - **Le compte est le même pour tout le monde.** Une fiche que la personne ne voit pas est comptée sans être nommée, et le total n'est alors pas montré.
+- **Forcer** remplace la condition, rien d'autre : les actions se font, tout ou rien, et un bouton réservé à des rôles le reste. L'historique garde la raison et ce qui manquait, sans nommer de fiche.
+- **Déplacer vers la nouvelle version** se fait à la main, fiche par fiche. Aucune action n'est lancée, les fiches déjà créées restent reliées, et les étapes passées gardent leurs champs. Ensuite, la fiche suit cette version comme les autres : si son étape avance toute seule et que ses fiches sont déjà prêtes, elle avance aussitôt, et la fenêtre le dit avant.
 - **Un workflow qui se relance lui-même** est arrêté à la quatrième fois (`workflow_loop`), et le dit.
 
 `<objet>.updated`, dans un départ ou un passage, peut préciser ce qui a changé : `change` (`field`, puis `from` et `to`, facultatifs). « Statut passe de Prospect à Client » ne réagit qu'à ce passage ; sans `from`, « devient Client » ; sans `to`, « n'est plus Prospect » ; sans aucun des deux, tout changement du champ. Dans une liste à plusieurs valeurs, `from` est une valeur qui part et `to` une valeur qui arrive. Les liaisons et les groupes ne se précisent pas, et d'une personne on sait seulement qu'elle change. Un champ attendu ainsi ne se supprime pas (`setting_used`).

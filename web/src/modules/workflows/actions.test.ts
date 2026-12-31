@@ -6,6 +6,7 @@ import {
   called,
   CREATE,
   insertablesOf,
+  isOutside,
   isMissing,
   madeText,
   linksOf,
@@ -221,4 +222,10 @@ describe("a text with holes", () => {
     action.values.name = { mode: "text", text: [{ text: "Livrer " }, { hole }] };
     expect(madeText(action, objects)).toBe("Ticket « Livrer … »");
   });
+});
+
+it("calls an outside service on no record", () => {
+  const sms = "m_postal:send_sms";
+  expect(called(sms, "account")).toEqual({ service: sms, context: {}, values: {} });
+  expect([sms, CREATE, "crm:fill_field"].map(isOutside)).toEqual([true, false, false]);
 });

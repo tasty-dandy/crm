@@ -11,6 +11,7 @@ import type { Labels } from "../../api/types/Labels.ts";
 import type { WorkflowWithGuard } from "../../api/types/WorkflowWithGuard.ts";
 import { Modules } from "../../core/module.ts";
 import { SettingsLockNote, SettingsLockText } from "../../core/SettingsLock.tsx";
+import { useOrigin } from "../../core/origin.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Uses } from "../../core/Uses.tsx";
 import { culture, t } from "../../i18n/index.ts";
@@ -76,6 +77,8 @@ const GUARDS = "objets/guards";
 interface Loaded {
   guards: GuardDetail[];
   known: Known;
+  /** Type of record of the module beside them, if it has one. */
+  usual: string | undefined;
   /** What can be opened besides them. */
   side: ReactNode;
 }
@@ -116,8 +119,12 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
   }
   // They are of no module: the one where someone was stays beside them.
   const module = lastModule(tenant.id, data, roundTripOf(params)?.object);
+  const { data: kinds } = known;
+  const usual = objectsOf(data.structure).find(
+    ({ block, object }) => block === module && typeOf(kinds, object),
+  )?.object;
   const side = <ModuleSide structure={data.structure} modules={data.modules} module={module} />;
-  return children({ guards: guards.data, known: known.data, side });
+  return children({ guards: guards.data, known: known.data, usual, side });
 }
 
 /** Those of the company, by type of record. */
@@ -242,11 +249,12 @@ const NO_OTHER = "";
 
 const line = { group: "general", type: "text", readOnly: true } as const;
 
-function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null }) {
+function Create({ guards, known, usual, side, trip }: Loaded & { trip: RoundTrip | null }) {
   const texts = t.guards;
   const { tenant, production, path, api } = useTenant();
+  const origin = useOrigin();
   const [labels, setLabels] = useState<Labels>({});
-  const [object, setObject] = useState(trip?.object ?? known.types[0]!.object);
+  const [object, setObject] = useState(trip?.object ?? usual ?? known.types[0]!.object);
   const [other, setOther] = useState<string | null>(trip?.other ?? null);
   const [draft, setDraft] = useState(EMPTY);
   const about = typeOf(known, object)!;
@@ -313,7 +321,7 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
       help: texts.otherHelp,
     },
   ];
-  const back = trip ? path(trip.back) : path(GUARDS);
+  const back = path(trip?.back ?? origin ?? GUARDS);
   return (
     <>
       <Screen

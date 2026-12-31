@@ -124,7 +124,7 @@ async fn send(State(db): State<Db>, ctx: Context, Json(input): Json<Value>) -> R
 }
 
 pub struct Place {
-    db: Db,
+    pub db: Db,
     registry: Registry,
     shared: Arc<Shared>,
     norelia: Company,

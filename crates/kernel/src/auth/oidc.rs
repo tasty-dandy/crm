@@ -3,6 +3,7 @@
 //! Tenants declare any provider they like, so nothing here trusts one: see
 //! [`crate::outside`].
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use openidconnect::core::{
@@ -19,6 +20,7 @@ use uuid::Uuid;
 use super::site::GeneralAddress;
 use crate::outside::{Http, Limits, is_local_http};
 use crate::secrets::SecretKey;
+use crate::services::Caller;
 use crate::{Error, Reason, Result};
 
 /// Settings of the server. Providers themselves are declared by tenants.
@@ -40,7 +42,7 @@ pub enum OidcConfigError {
     Http(#[from] reqwest::Error),
 }
 
-pub struct Oidc(Option<Service>);
+pub struct Oidc(Option<Service>, OnceLock<Caller>);
 
 pub(super) struct Service {
     public_url: Url,
@@ -105,7 +107,7 @@ type Client = CoreClient<
 impl Oidc {
     /// Without external sign-in.
     pub fn disabled() -> Self {
-        Self(None)
+        Self(None, OnceLock::new())
     }
 
     pub fn new(config: OidcConfig) -> std::result::Result<Self, OidcConfigError> {
@@ -114,11 +116,12 @@ impl Oidc {
             .filter(|url| url.scheme() == "https" || is_local_http(url))
             .filter(|url| url.query().is_none() && url.fragment().is_none())
             .ok_or(OidcConfigError::PublicUrl)?;
-        Ok(Self(Some(Service {
+        let service = Service {
             public_url,
             secret_key: config.secret_key,
             http: Http::new(config.allow_private_network)?,
-        })))
+        };
+        Ok(Self(Some(service), OnceLock::new()))
     }
 
     /// For whatever else tenants make the CRM contact, under the same rules.
@@ -127,6 +130,12 @@ impl Oidc {
             Some(service) => Ok(service.http.clone()),
             None => Http::new(false).map_err(|error| Error::Internal(error.to_string())),
         }
+    }
+
+    /// What the modules call other sites with. Always the same one: whoever calls, the
+    /// limits are those of the tenant.
+    pub(crate) fn caller(&self) -> Caller {
+        self.1.get_or_init(|| Caller::new(self)).clone()
     }
 
     /// The same for the services that people wait for while they type.

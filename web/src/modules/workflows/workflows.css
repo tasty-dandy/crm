@@ -101,6 +101,51 @@ button.workflow-pill[aria-pressed="true"] {
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+/* What a record that moves to another version leaves. */
+.workflow-current {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.workflow-current dt {
+  color: var(--muted);
+}
+.workflow-current dd {
+  margin: 0;
+  font-weight: 600;
+}
+.workflow-versions tbody th {
+  white-space: nowrap;
+}
+.workflow-versions .link {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.workflow-followers {
+  display: grid;
+  max-height: 50vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.workflow-followers li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
 /* The records that a step waits for. */
 .workflow-records ul {
   margin: 0;
@@ -310,4 +355,9 @@ button.workflow-pill[aria-pressed="true"] {
 /* Beside the field, under its label, even when a sentence follows it. */
 .workflow-origin > .button {
   margin-top: 28px;
+}
+
+/* Read aloud when it fills in: until then, it takes no place among the cards. */
+.workflow-calls:empty {
+  position: absolute;
 }

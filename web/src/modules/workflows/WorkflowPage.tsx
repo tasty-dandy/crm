@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
+import type { ServiceOffer } from "../../api/types/ServiceOffer.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowDetail } from "../../api/types/WorkflowDetail.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
@@ -11,6 +12,8 @@ import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 import type { WorkflowUpdate } from "../../api/types/WorkflowUpdate.ts";
 import { ApiError } from "../../api/error.ts";
 import { languagesOf } from "../../core/languages.ts";
+import { ORIGIN } from "../../core/addresses.ts";
+import { useOrigin } from "../../core/origin.ts";
 import { addressWith, forget, keep, kept, RESUMED } from "../../core/stash.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { UnknownPage } from "../../core/TenantShell.tsx";
@@ -85,6 +88,7 @@ import {
 } from "./queries.ts";
 import { guardSubjects } from "./origins.ts";
 import { Starts } from "./Starts.tsx";
+import { Versions } from "./Versions.tsx";
 import { type Known, recordsText } from "./words.ts";
 import "../widgets/build/build.css";
 import "./workflows.css";
@@ -227,6 +231,7 @@ function Editing({
   const { tenant, path, can } = useTenant();
   const { state, pathname } = useLocation();
   const [params] = useSearchParams();
+  const origin = useOrigin();
   const lock = useModuleLock();
   const readOnly = lock !== null;
   const objects = objectsOf(data.structure);
@@ -247,7 +252,9 @@ function Editing({
   });
   const [version, setVersion] = useState(resumed?.version ?? workflow?.version ?? 0);
   const [object, setObject] = useState(
-    resumed?.object ?? workflow?.object ?? possible[0]?.object ?? "",
+    resumed?.object ?? workflow?.object ?? 
+      (possible.find(({ block }) => block === module.key) ?? possible[0])?.object ??
+      "",
   );
   /** `null` as long as nobody typed one: it comes from the name in English, if there is one. */
   const [typedKey, setTypedKey] = useState(resumed?.key ?? null);
@@ -345,7 +352,9 @@ function Editing({
   const unreachable = refusal?.reason?.reason === "step_out_of_reach";
   const problem = (field: string) => (refusal?.field === field ? messageOf(refusal) : null);
 
-  const query = new URLSearchParams(workflow ? {} : { [MODULE]: module.key });
+  const query = new URLSearchParams(
+    workflow ? {} : { [MODULE]: module.key, ...(origin && { [ORIGIN]: origin }) },
+  );
   query.set(RESUMED, "1");
   const back = addressWith(workflow ? workflowPath(workflow.id) : `${WORKFLOWS_PATH}/nouveau`, query);
   const toGuard = (to: string, target: GuardPlace) => {
@@ -376,6 +385,13 @@ function Editing({
   const relations = useRelations(object, action !== undefined);
   const services = Object.fromEntries((offers.data ?? []).map((one) => [one.name, one.labels]));
   const textOf = (one: DraftAction) => actionText(one, data.objects, services);
+  const detailOf = ({ name, module: by }: ServiceOffer) => {
+    if (by !== null) {
+      const labels = data.modules.find(({ key }) => key === by)?.labels;
+      return t.services.byModule(labels ? named(labels) : by);
+    }
+    return name === CREATE ? texts.anyObject : texts.ofFollowed(objectText(data.objects, object));
+  };
   /** All that a service has to know first is chosen. */
   const isReady =
     action !== undefined &&
@@ -462,15 +478,11 @@ function Editing({
               key: "services",
               label: texts.chooseService,
               rows: {
-                items: offersOf(offers.data ?? [], module.key)
-                  // Nothing would undo the others.
-                  .filter(({ undoable }) => undoable)
-                  .map(({ name, labels }) => ({
-                    key: name,
-                    label: named(labels),
-                    detail:
-                      name === CREATE ? texts.anyObject : texts.ofFollowed(objectText(data.objects, object)),
-                  })),
+                items: offersOf(offers.data ?? [], module.key).map((offer) => ({
+                  key: offer.name,
+                  label: named(offer.labels),
+                  detail: detailOf(offer),
+                })),
                 empty: offers.error ? messageOf(offers.error) : t.common.loading,
                 onOpen: (service) => {
                   const added = newAction(draft, actions, called(service, object));
@@ -788,7 +800,7 @@ function Editing({
           workflow ? (
             <Button onClick={() => setQuestion("delete")}>{texts.delete}</Button>
           ) : (
-            <LinkButton to={path(pathToModule(module.key))}>{t.common.cancel}</LinkButton>
+            <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
           ),
         )}
       />
@@ -872,6 +884,7 @@ function Editing({
                   </Button>
                 </div>
               )}
+              <Versions workflow={workflow} table={table} />
             </>
           ) : (
             <>

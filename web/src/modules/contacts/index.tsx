@@ -1,6 +1,7 @@
 import type { ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { menuItemOf } from "../records/kind.ts";
+import { addressesOfList } from "../schemas/objects/place.ts";
 import { AccountContacts } from "./AccountContacts.tsx";
 import { ContactList } from "./ContactList.tsx";
 import { ContactPage } from "./ContactPage.tsx";
@@ -27,8 +28,8 @@ export const contacts: ScreenModule = {
       list: CONTACTS.path,
       page: () => t.contacts.page,
     },
-    email_type: { icon: "mail", color: "teal", path: () => "objets/contact/tables/contacts.email_types" },
-    phone_type: { icon: "phone", color: "green", path: () => "objets/contact/tables/contacts.phone_types" },
+    email_type: { icon: "mail", color: "teal", ...addressesOfList("contact", "contacts.email_types") },
+    phone_type: { icon: "phone", color: "green", ...addressesOfList("contact", "contacts.phone_types") },
   },
   supplied: { "contacts.contacts": AccountContacts, ...supplied },
 };

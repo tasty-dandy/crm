@@ -12,7 +12,7 @@ use crm_guards::Catalogue;
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::events::{self, BoxFuture, Listener, Occurrence, Sent, SentEvent};
 use crm_kernel::records::RecordType;
-use crm_kernel::{Context, Error, Reason as Common, Result, SettingsState, TenantTx};
+use crm_kernel::{Context, Error, Permission, Reason as Common, Result, SettingsState, TenantTx};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::AssertSqlSafe;
@@ -21,10 +21,13 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::acting::{self, AllMade, Going, Made, Named};
+use crate::calling::{self, CallView};
 use crate::counting::{self, Counted};
 use crate::engine::{self, Trigger};
+use crate::forcing::{self, Forced, WayView};
 use crate::model::{Change, Definition, Step};
-use crate::objects::{ADVANCED, FAILED, RECORD_ADDED, START_REFUSED, STARTED};
+use crate::moving::{self, Moved};
+use crate::objects::{ADVANCED, FAILED, FORCED, RECORD_ADDED, START_REFUSED, STARTED};
 use crate::origin::{self, Aimed, Known, Why};
 use crate::store::{self, Held, Workflow, objects};
 use crate::{Reason, WORKFLOW, sources};
@@ -73,41 +76,44 @@ impl Listener for Advancing {
 
 /// A step that a record left.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct Passed {
-    step: String,
-    entered_at: DateTime<Utc>,
-    left_at: DateTime<Utc>,
+pub struct Passed {
+    pub step: String,
+    pub entered_at: DateTime<Utc>,
+    pub left_at: DateTime<Utc>,
+    /// The version that it followed then, if it follows another one since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<Uuid>,
 }
 
 /// What happened last to a record in a workflow, in the words of that day: its history
 /// tells it as it was, whatever the settings become.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[ts(export, rename = "WorkflowPassage")]
-struct Passage {
-    workflow: Labels,
+pub struct Passage {
+    pub workflow: Labels,
     /// None when it starts.
-    from: Option<Labels>,
+    pub from: Option<Labels>,
     /// Where it is now.
-    to: Labels,
-    by: By,
+    pub to: Labels,
+    pub by: By,
     /// Twice the same is still two things that happened.
-    at: DateTime<Utc>,
+    pub at: DateTime<Utc>,
     /// The records that its actions added then, in order, or the one that someone did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    made: Option<Vec<Made>>,
+    pub made: Option<Vec<Made>>,
 }
 
 /// What had a record start or advance.
-struct Cause {
-    by: By,
-    at: DateTime<Utc>,
+pub struct Cause {
+    pub by: By,
+    pub at: DateTime<Utc>,
     /// What the event was about. Nothing for a button.
-    about: Vec<Named>,
+    pub about: Vec<Named>,
     /// What the event came with. None for a button.
-    operation: Option<Uuid>,
+    pub operation: Option<Uuid>,
     /// The event itself, if the tenant made it.
-    sent: Option<Sent>,
+    pub sent: Option<Sent>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -128,44 +134,50 @@ pub enum By {
         /// Of their type.
         object: Labels,
     },
+    /// Someone, without what the step expects.
+    Force(Forced),
+    /// An administrator, to another version.
+    Move(Moved),
 }
 
 #[derive(Debug, sqlx::FromRow)]
-struct Instance {
-    id: Uuid,
-    workflow_id: Uuid,
-    number: i32,
+pub struct Instance {
+    pub id: Uuid,
+    pub workflow_id: Uuid,
+    pub version_id: Uuid,
+    pub number: i32,
     #[sqlx(json)]
-    labels: Labels,
-    object: String,
-    record_id: Uuid,
+    pub labels: Labels,
+    pub object: String,
+    pub record_id: Uuid,
     #[sqlx(json)]
-    definition: Definition,
-    step: String,
+    pub definition: Definition,
+    pub step: String,
     #[sqlx(json)]
-    passed: Vec<Passed>,
+    pub passed: Vec<Passed>,
     started_at: DateTime<Utc>,
-    entered_at: DateTime<Utc>,
-    ended_at: Option<DateTime<Utc>>,
+    pub entered_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
     #[sqlx(json)]
     made: AllMade,
     /// The one that it started with, if the tenant made it.
-    event_id: Option<Uuid>,
+    pub event_id: Option<Uuid>,
 }
 
-const FOUND: &str = "SELECT i.id, v.workflow_id, v.number, v.labels, i.object, i.record_id,
+const FOUND: &str =
+    "SELECT i.id, v.workflow_id, i.version_id, v.number, v.labels, i.object, i.record_id,
             v.definition, i.step, i.passed, i.started_at, i.entered_at, i.ended_at, i.made,
             i.event_id
      FROM workflows.instances i JOIN workflows.versions v ON v.id = i.version_id";
 
 impl Instance {
-    fn step(&self) -> Result<&Step> {
+    pub fn step(&self) -> Result<&Step> {
         let step = self.definition.step(&self.step);
         step.ok_or_else(|| Error::Internal(format!("{} has no step {}", self.id, self.step)))
     }
 
     /// What its guards can be about.
-    fn known<'a>(&'a self, sent: Option<&'a Sent>) -> Known<'a> {
+    pub fn known<'a>(&'a self, sent: Option<&'a Sent>) -> Known<'a> {
         Known {
             object: &self.object,
             record: self.record_id,
@@ -504,17 +516,18 @@ async fn waiting_for(tx: &mut TenantTx, ids: Vec<Uuid>) -> Result<BTreeSet<(Stri
     Ok(found.into_iter().collect())
 }
 
-/// The way out of its step that a record takes by itself, if the records of its workflow
-/// are ready: its rank, and why.
-async fn ready(
+/// The way out of a step that a record takes by itself, if the records of its workflow are
+/// ready: its rank, and why.
+pub async fn ready(
     tx: &mut TenantTx,
     ctx: &Context,
     catalogue: &Catalogue,
     instance: &Instance,
+    step: &Step,
 ) -> Result<Option<(usize, By)>> {
     let sent = origin::of(tx, instance.event_id).await?;
     let known = instance.known(sent.as_ref());
-    for (rank, way) in instance.step()?.transitions.iter().enumerate() {
+    for (rank, way) in step.transitions.iter().enumerate() {
         let Some(records) = way.records.as_ref().filter(|_| way.is_automatic()) else {
             continue;
         };
@@ -545,7 +558,7 @@ async fn settled(
         if moved.contains(&instance.workflow_id) {
             continue;
         }
-        let Some((rank, by)) = ready(tx, ctx, catalogue, &instance).await? else {
+        let Some((rank, by)) = ready(tx, ctx, catalogue, &instance, instance.step()?).await? else {
             continue;
         };
         let cause = Cause {
@@ -617,7 +630,7 @@ async fn point(tx: &mut TenantTx, sql: &'static str) -> Result<()> {
 }
 
 /// A workflow that may refuse to go on, on a record.
-struct Failure {
+pub struct Failure {
     workflow: Uuid,
     labels: Labels,
     /// None if it did not start.
@@ -627,7 +640,7 @@ struct Failure {
 }
 
 impl Failure {
-    fn of(instance: &Instance) -> Self {
+    pub fn of(instance: &Instance) -> Self {
         Self {
             workflow: instance.workflow_id,
             labels: instance.labels.clone(),
@@ -694,7 +707,7 @@ impl Failure {
     }
 
     /// It went through since, or fails otherwise.
-    async fn clear(&self, tx: &mut TenantTx) -> Result<()> {
+    pub async fn clear(&self, tx: &mut TenantTx) -> Result<()> {
         sqlx::query(
             "DELETE FROM workflows.failures
              WHERE record_id = $1 AND object = $2 AND workflow_id = $3
@@ -714,7 +727,7 @@ impl Failure {
 /// step that it already went to several times in a row, for this record or for those that
 /// it had made. `to`: the step where it would go again.
 async fn check_rounds(tx: &mut TenantTx, workflow: Uuid, to: &Step) -> Result<()> {
-    let chain = events::chain(tx, &[STARTED.name(), ADVANCED.name()]).await?;
+    let chain = events::chain(tx, &[STARTED.name(), ADVANCED.name(), FORCED.name()]).await?;
     if chain.len() < MAX_ROUNDS {
         return Ok(());
     }
@@ -779,7 +792,7 @@ async fn open(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<Vec<Insta
 }
 
 /// An event, for a record.
-struct News<'a> {
+pub struct News<'a> {
     event: &'a str,
     /// The information of the record that changed, with their values before and after.
     fields: HashMap<String, [Vec<String>; 2]>,
@@ -787,12 +800,14 @@ struct News<'a> {
 
 /// What has a record advance.
 #[derive(Clone, Copy)]
-enum Has<'a> {
+pub enum Has<'a> {
     Happened(&'a News<'a>),
     /// Rank of its transition.
     Pressed(usize),
     /// The same for one that waits for nothing any more.
     Settled(usize),
+    /// The same, whatever it waits for.
+    Forced(usize),
 }
 
 impl News<'_> {
@@ -887,7 +902,7 @@ async fn starts(
     Ok(false)
 }
 
-async fn now(tx: &mut TenantTx) -> Result<DateTime<Utc>> {
+pub async fn now(tx: &mut TenantTx) -> Result<DateTime<Utc>> {
     Ok(sqlx::query_scalar("SELECT now()")
         .fetch_one(tx.conn())
         .await?)
@@ -1000,7 +1015,7 @@ async fn in_progress_at(
 }
 
 /// The version of a workflow that a record starts to follow, kept as it is now.
-async fn version_of(tx: &mut TenantTx, workflow: &Workflow) -> Result<Uuid> {
+pub async fn version_of(tx: &mut TenantTx, workflow: &Workflow) -> Result<Uuid> {
     let Workflow {
         id,
         module,
@@ -1049,7 +1064,7 @@ async fn version_of(tx: &mut TenantTx, workflow: &Workflow) -> Result<Uuid> {
 }
 
 /// Has a record advance, if this leads anywhere from its step. It is locked.
-async fn advance(
+pub async fn advance(
     tx: &mut TenantTx,
     ctx: &Context,
     catalogue: &Catalogue,
@@ -1070,7 +1085,7 @@ async fn advance(
             }
             Has::Pressed(pressed) => rank == pressed,
             // This was looked at.
-            Has::Settled(ready) => {
+            Has::Settled(ready) | Has::Forced(ready) => {
                 met.extend((rank == ready).then_some(rank));
                 false
             }
@@ -1090,12 +1105,14 @@ async fn advance(
     if met.is_empty() {
         return Ok(false);
     }
-    let trigger = match has {
-        Has::Happened(news) => Trigger::Event(news.event),
-        Has::Pressed(rank) => Trigger::Button(rank),
-        Has::Settled(_) => Trigger::Records,
-    };
-    let moved = engine::advance(&instance.definition, &instance.step, trigger, &met)?;
+    let (definition, step) = (&instance.definition, instance.step.as_str());
+    let by = |trigger| engine::advance(definition, step, trigger, &met);
+    let moved = match has {
+        Has::Happened(news) => by(Trigger::Event(news.event)),
+        Has::Pressed(rank) => by(Trigger::Button(rank)),
+        Has::Settled(_) => by(Trigger::Records),
+        Has::Forced(rank) => engine::force(definition, step, rank),
+    }?;
     let Some(moved) = moved else {
         return Ok(false);
     };
@@ -1110,6 +1127,7 @@ async fn advance(
         step: instance.step.clone(),
         entered_at: instance.entered_at,
         left_at: at,
+        version: None,
     });
     let passage = Passage {
         workflow: instance.labels.clone(),
@@ -1133,7 +1151,11 @@ async fn advance(
     .await?;
     let about: &[(&str, Uuid)] = &[(&instance.object, instance.record_id)];
     Failure::of(&instance).clear(tx).await?;
-    events::record_about(tx, ADVANCED, instance.id, about).await?;
+    let event = match has {
+        Has::Forced(_) => FORCED,
+        _ => ADVANCED,
+    };
+    events::record_about(tx, event, instance.id, about).await?;
     let mut made = instance.made.clone();
     let going = Going {
         catalogue,
@@ -1161,6 +1183,8 @@ pub struct Followed {
     workflows: Vec<InstanceView>,
     /// What an event would have done, if an action had not refused. The latest first.
     failures: Vec<FailureView>,
+    /// The outside services that its passages call, as long as they did not answer.
+    calls: Vec<CallView>,
 }
 
 #[derive(Debug, sqlx::FromRow, Serialize, TS)]
@@ -1191,8 +1215,14 @@ struct InstanceView {
     /// Key of the step where it is.
     step: String,
     steps: Vec<StepView>,
+    /// Those that it left in another version, when the steps of this one do not show them.
+    former: Vec<StepView>,
     /// Those that the person can press. None on an archived record.
     buttons: Vec<ButtonView>,
+    /// The ways out that the person can force.
+    forced: Vec<WayView>,
+    /// The version of today, if the person can have the record follow it.
+    moves_to: Option<i32>,
     /// What people read as long as an event would do nothing.
     waits_for: Vec<Labels>,
     /// What the ways out of this step expect of the records of the workflow.
@@ -1201,12 +1231,14 @@ struct InstanceView {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "FollowedStep")]
-struct StepView {
-    key: String,
-    labels: Labels,
-    fields: Vec<String>,
+pub struct StepView {
+    pub key: String,
+    pub labels: Labels,
+    pub fields: Vec<String>,
     /// When it was left last. None if it never was.
-    left_at: Option<DateTime<Utc>>,
+    pub left_at: Option<DateTime<Utc>>,
+    /// The version that it was in then, if these fields are those of another one.
+    pub version: Option<i32>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -1252,12 +1284,17 @@ pub async fn followed(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<F
         .bind(record)
         .fetch_all(tx.conn())
         .await?;
+    // Only an administrator has a record follow another version.
+    let now = match ctx.allows(Permission::Admin) && !archived {
+        true => store::all(tx).await?,
+        false => Vec::new(),
+    };
     let mut known = HashSet::new();
     let mut workflows = Vec::new();
     for one in all {
         let first = known.insert(one.workflow_id);
         if first || one.ended_at.is_none() {
-            workflows.push(view(tx, &ctx, one, here).await?);
+            workflows.push(view(tx, &ctx, one, here, &now).await?);
         }
     }
     let failures = sqlx::query_as(
@@ -1272,15 +1309,18 @@ pub async fn followed(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<F
         waiting,
         workflows,
         failures,
+        calls: calling::waiting(tx, object, record).await?,
     })
 }
 
-/// `here`: the type of the record, unless it is archived.
+/// `here`: the type of the record, unless it is archived. `now`: the workflows that the
+/// person can have it follow as they are today.
 async fn view(
     tx: &mut TenantTx,
     ctx: &Context,
     one: Instance,
     here: Option<(&Catalogue, &RecordType)>,
+    now: &[Workflow],
 ) -> Result<InstanceView> {
     let changes = here.is_some_and(|(_, kind)| kind.write.is_some_and(|one| ctx.allows(one)));
     let sent = match here {
@@ -1322,21 +1362,18 @@ async fn view(
             }
         }
     }
-    let left_at = |key: &str| {
-        let mut passed = one.passed.iter().rev();
-        passed
-            .find(|passed| passed.step == key)
-            .map(|passed| passed.left_at)
+    let forced = match here {
+        Some(here) => forcing::ways(tx, ctx, here, &one, &records).await?,
+        None => Vec::new(),
     };
-    let steps = one.definition.steps.iter().map(|step| StepView {
-        key: step.key.clone(),
-        labels: step.labels.clone(),
-        fields: step.fields.clone(),
-        left_at: left_at(&step.key),
-    });
+    let versions = moving::former(tx, &one.passed).await?;
+    let (steps, former) = moving::trail(&one.definition, &one.step, &one.passed, &versions);
     Ok(InstanceView {
         id: one.id,
-        steps: steps.collect(),
+        steps,
+        former,
+        forced,
+        moves_to: moving::target(&one, now),
         labels: one.labels,
         version: one.number,
         started_at: one.started_at,
@@ -1385,8 +1422,9 @@ async fn place_of(tx: &mut TenantTx, instance: Uuid) -> Result<(String, Uuid)> {
         .ok_or(Error::NotFound)
 }
 
-/// Someone presses a button. Only once: a second one finds the record elsewhere.
-pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
+/// A record in a workflow that is not over, for someone who sees it, with its type.
+/// Nobody else has it advance until the end of the transaction.
+pub async fn open_one(tx: &mut TenantTx, id: Uuid) -> Result<(Catalogue, RecordType, Instance)> {
     let (object, record) = place_of(tx, id).await?;
     // Nothing tells that it exists to whoever does not see the record.
     lock(tx, record).await?;
@@ -1394,11 +1432,30 @@ pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
     if archived {
         return Err(Error::conflict(Reason::FollowedArchived));
     }
-    let ctx = tx.context().clone();
-    let open = open(tx, &object, record).await?.into_iter();
-    let mut open = open.filter(|one| one.step == press.step && one.entered_at == press.entered_at);
+    let mut open = open(tx, &object, record).await?.into_iter();
     let one = open.find(|one| one.id == id);
     let one = one.ok_or_else(|| Error::conflict(Reason::StepChanged))?;
+    Ok((catalogue, kind, one))
+}
+
+/// The same, still at the step that was shown.
+pub async fn standing(
+    tx: &mut TenantTx,
+    id: Uuid,
+    step: &str,
+    entered_at: DateTime<Utc>,
+) -> Result<(Catalogue, RecordType, Instance)> {
+    let found = open_one(tx, id).await?;
+    match found.2.step == step && found.2.entered_at == entered_at {
+        true => Ok(found),
+        false => Err(Error::conflict(Reason::StepChanged)),
+    }
+}
+
+/// Someone presses a button. Only once: a second one finds the record elsewhere.
+pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
+    let (catalogue, kind, one) = standing(tx, id, &press.step, press.entered_at).await?;
+    let ctx = tx.context().clone();
     let pressed = one.step()?.transitions.get(press.transition);
     let pressed = pressed.ok_or_else(|| Error::conflict(Common::RecordChanged))?;
     let button = pressed.button.as_ref().ok_or(Error::NotFound)?;
@@ -1501,14 +1558,17 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
     let unmet = || Error::conflict(Reason::ConditionUnmet { otherwise: None });
     let name = match &by {
         By::Event { name, .. } => name.clone(),
-        By::Button { .. } => {
-            return Err(Error::Internal("a button leaves no failure".to_owned()));
+        // Whoever did it was told at once.
+        By::Button { .. } | By::Force(_) | By::Move(_) => {
+            return Err(Error::Internal("a person leaves no failure".to_owned()));
         }
         By::Records { .. } => {
             let open = open(tx, &object, record).await?.into_iter();
             let one = open.into_iter().find(|one| Some(one.id) == instance);
             let one = one.ok_or_else(gone)?;
-            let (rank, by) = ready(tx, &ctx, &catalogue, &one).await?.ok_or_else(unmet)?;
+            let (rank, by) = ready(tx, &ctx, &catalogue, &one, one.step()?)
+                .await?
+                .ok_or_else(unmet)?;
             let cause = Cause {
                 by,
                 at,
@@ -1558,6 +1618,14 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
     start(tx, &catalogue, one, record, &cause).await.map(drop)
 }
 
+/// The same for an outside service that did not answer: it is called in a moment. The
+/// record stays where it is.
+pub async fn call_again(tx: &mut TenantTx, call: Uuid) -> Result<()> {
+    let (object, record) = calling::place_of(tx, call).await?;
+    changed(tx, &object, record).await?;
+    calling::retry(tx, call).await
+}
+
 /// Refuses settings without something that a version still followed relies on: its
 /// records could never finish.
 pub async fn check_held(
@@ -1594,7 +1662,18 @@ pub async fn check_held(
                 key.is_some_and(|key| gone("schemas.events", &|row| row["key"] == key))
             })
         };
-        object || guard() || event() || lost_property(&catalogue, one, &before, &after)
+        let service = || {
+            let actions = one.definition.actions();
+            let mut called = actions.filter(|(.., action)| action.leaves_to().is_some());
+            called.any(|(.., action)| {
+                gone("services.services", &|row| {
+                    let (module, key) = (row["module"].as_str(), row["key"].as_str());
+                    let name = module.zip(key).map(|(a, b)| crm_services::name_of(a, b));
+                    name.as_ref() == Some(&action.service)
+                })
+            })
+        };
+        object || guard() || event() || service() || lost_property(&catalogue, one, &before, &after)
     });
     let mut known = HashSet::new();
     let used_by: Vec<_> = lost
@@ -1639,7 +1718,8 @@ pub fn restructure(before: &SettingsState, after: &SettingsState) -> Vec<String>
     gone.map(|(_, name)| {
         let name = crm_kernel::quoted(&name);
         format!(
-            "DELETE FROM workflows.records WHERE object = {name};
+            "DELETE FROM workflows.calls WHERE object = {name};
+             DELETE FROM workflows.records WHERE object = {name};
              DELETE FROM workflows.failures WHERE object = {name};
              DELETE FROM workflows.refusals WHERE object = {name};
              DELETE FROM workflows.instances WHERE object = {name};"

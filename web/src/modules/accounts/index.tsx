@@ -2,6 +2,7 @@ import type { Status } from "../../api/types/Status.ts";
 import type { ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { menuItemOf } from "../records/kind.ts";
+import { addressesOfList } from "../schemas/objects/place.ts";
 import { AccountList } from "./AccountList.tsx";
 import { AccountPage } from "./AccountPage.tsx";
 import { EditAccount } from "./EditAccount.tsx";
@@ -29,8 +30,8 @@ export const accounts: ScreenModule = {
       value: (field, value) =>
         field === "status" ? t.accounts.statuses[value as Status] : undefined,
     },
-    industry: { icon: "tree", color: "green", path: () => "objets/account/tables/accounts.industries" },
-    address_type: { icon: "pin", color: "pink", path: () => "objets/account/tables/accounts.address_types" },
+    industry: { icon: "tree", color: "green", ...addressesOfList("account", "accounts.industries") },
+    address_type: { icon: "pin", color: "pink", ...addressesOfList("account", "accounts.address_types") },
   },
   supplied,
 };

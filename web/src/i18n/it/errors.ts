@@ -30,6 +30,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "personalizzare le proprietà delle schede",
   "schemas.create_modules": "creare moduli",
   "guards.write": "creare e modificare i guard",
+  "workflows.force": "forzare una fase di un workflow",
   "presets.write": "creare e modificare i preset",
   "accounts.read": "vedere le aziende",
   "accounts.write": "modificare le aziende",
@@ -46,6 +47,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "Può anche aprire e chiudere un lotto in un ambiente di prova. Applicare in produzione resta compito dell'amministratore.",
+  "workflows.force":
+    "Fa passare una scheda alla fase successiva senza che la condizione sia soddisfatta, indicando un motivo. Se il pulsante è riservato ad alcuni ruoli, gliene serve uno.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -516,9 +519,11 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "La condizione di questo passaggio non è soddisfatta.",
   record_not_counted: "Questo workflow non attende nessuna scheda di questo oggetto.",
+  nothing_to_force: "La condizione è soddisfatta: non c'è nulla da forzare.",
+  newer_version: ({ version }) => `Nel frattempo questo workflow è passato alla versione ${version}. Controlli la nuova fase, poi riprovi.`,
+  latest_version: "Questa scheda segue già l'ultima versione.",
   followed_archived: "Questa scheda è archiviata: non avanza più. La ripristini prima.",
   action_key_taken: ({ key }) => `La chiave «${key}» è già quella di un'altra azione.`,
-  action_not_undoable: "Questo servizio esce dal CRM: nulla potrebbe annullarlo se un'altra azione non riuscisse.",
   made_after: ({ step, moment, rank }) => {
     const where = workflows.momentOf[moment](named(step));
     return `Questo valore viene dall'azione ${rank} ${where}, che si esegue dopo questa. La metta prima.`;

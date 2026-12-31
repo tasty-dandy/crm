@@ -5,7 +5,7 @@ use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::structure::MODULE;
 
-use crate::{FAILURES, INSTANCES, RECORDS, REFUSALS, WORKFLOW, WORKFLOWS};
+use crate::{CALLS, FAILURES, INSTANCES, RECORDS, REFUSALS, WORKFLOW, WORKFLOWS};
 
 /// A record that follows a workflow.
 pub const INSTANCE: &str = "workflow_instance";
@@ -13,6 +13,9 @@ pub const INSTANCE: &str = "workflow_instance";
 pub const FAILURE: &str = "workflow_failure";
 /// A record of a workflow, that it made or that someone added there.
 pub const RECORD: &str = "workflow_record";
+
+/// The call of an outside service by a workflow.
+pub const CALL: &str = "workflow_call";
 
 /// An event that had nothing start.
 pub const REFUSAL: &str = "workflow_refusal";
@@ -37,6 +40,20 @@ crm_kernel::declare_events! { INSTANCE_EVENTS:
         "Cambio de etapa",
         "Schrittwechsel",
         "Cambio di fase",
+    );
+    FORCED = "workflow_instance.forced", Names::new(
+        "Étape forcée",
+        "Step forced",
+        "Etapa forzada",
+        "Schritt erzwungen",
+        "Fase forzata",
+    );
+    MOVED = "workflow_instance.moved", Names::new(
+        "Passage à une autre version d'un workflow",
+        "Moved to another version of a workflow",
+        "Paso a otra versión de un workflow",
+        "Wechsel zu einer anderen Version eines Workflows",
+        "Passaggio a un'altra versione di un workflow",
     );
     START_REFUSED = "workflow_instance.start_refused", Names::new(
         "Workflow déjà en cours",
@@ -71,6 +88,23 @@ crm_kernel::declare_events! { FAILURE_EVENTS:
     );
 }
 
+crm_kernel::declare_events! { CALL_EVENTS:
+    CALL_DONE = "workflow_call.done", Names::new(
+        "Service appelé par un workflow",
+        "Service called by a workflow",
+        "Servicio llamado por un workflow",
+        "Von einem Workflow aufgerufener Dienst",
+        "Servizio chiamato da un workflow",
+    );
+    CALL_FAILED = "workflow_call.failed", Names::new(
+        "Appel d'un service échoué",
+        "Service call failed",
+        "Llamada a un servicio fallida",
+        "Aufruf eines Dienstes fehlgeschlagen",
+        "Chiamata a un servizio non riuscita",
+    );
+}
+
 crm_kernel::declare_events! { REFUSAL_EVENTS:
     REFUSED = "workflow_refusal.created", Names::new(
         "Workflow non démarré",
@@ -83,7 +117,7 @@ crm_kernel::declare_events! { REFUSAL_EVENTS:
 
 const OBJECT: Names = Names::new("Porte sur", "About", "Trata de", "Betrifft", "Riguarda");
 
-pub static OBJECTS: [ObjectType; 5] = [
+pub static OBJECTS: [ObjectType; 6] = [
     ObjectType {
         name: WORKFLOW,
         names: Names::new("Workflow", "Workflow", "Workflow", "Workflow", "Workflow"),
@@ -341,5 +375,80 @@ pub static OBJECTS: [ObjectType; 5] = [
         properties: None,
         // Those of the record in the workflow tell it.
         events: &[],
+    },
+    ObjectType {
+        name: CALL,
+        names: Names::new(
+            "Appel de service d'un workflow",
+            "Service call of a workflow",
+            "Llamada a un servicio de un workflow",
+            "Dienstaufruf eines Workflows",
+            "Chiamata a un servizio di un workflow",
+        ),
+        table: CALLS,
+        list: None,
+        id: "id",
+        title: &["service"],
+        links: &[],
+        fields: &[
+            Column {
+                key: "object",
+                names: OBJECT,
+            },
+            Column {
+                key: "labels",
+                names: Names::new("Workflow", "Workflow", "Workflow", "Workflow", "Workflow"),
+            },
+            Column {
+                key: "step",
+                names: Names::new("Étape", "Step", "Etapa", "Schritt", "Fase"),
+            },
+            Column {
+                key: "service",
+                names: Names::new("Service", "Service", "Servicio", "Dienst", "Servizio"),
+            },
+            Column {
+                key: "asked_at",
+                names: Names::new(
+                    "Demandé le",
+                    "Requested",
+                    "Solicitado el",
+                    "Angefordert",
+                    "Richiesto il",
+                ),
+            },
+            Column {
+                key: "reason",
+                names: Names::new("Raison", "Reason", "Motivo", "Grund", "Motivo"),
+            },
+            Column {
+                key: "failed_at",
+                names: Names::new(
+                    "Échec le",
+                    "Failed",
+                    "Fallo el",
+                    "Fehlgeschlagen",
+                    "Fallito il",
+                ),
+            },
+            Column {
+                key: "done_at",
+                names: Names::new(
+                    "Réussi le",
+                    "Succeeded",
+                    "Realizado el",
+                    "Erfolgreich",
+                    "Riuscito il",
+                ),
+            },
+            Column {
+                key: "example",
+                names: Names::new("Simulé", "Simulated", "Simulado", "Simuliert", "Simulato"),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: CALL_EVENTS,
     },
 ];

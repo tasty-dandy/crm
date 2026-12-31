@@ -610,7 +610,7 @@ async fn an_account_goes_through_its_steps(pool: PgPool) {
     let shown = followed(&recette, "account", &acme).await;
     assert_eq!(
         shown,
-        json!({ "waiting": false, "workflows": [], "failures": [] })
+        json!({ "waiting": false, "workflows": [], "failures": [], "calls": [] })
     );
     save(&hugo, &acme, "customer", 5).await;
     settle(&db).await;

@@ -287,10 +287,6 @@ impl<'a> Checks<'a> {
         for (path, spot, action) in self.definition.actions() {
             let service = crm_services::find(tx, &action.service).await;
             let service = service.map_err(|error| error.on(format!("{path}.service")))?;
-            if !service.undoable {
-                let refused = Error::invalid(Reason::ActionNotUndoable);
-                return Err(refused.on(format!("{path}.service")));
-            }
             let fields = service.fields(tx, &action.context).await;
             let fields = fields.map_err(|error| error.within(&path))?;
             let values = format!("{path}.values");
@@ -537,6 +533,9 @@ fn written<'a>(action: &'a Action, key: &'a str) -> &'a str {
 
 /// How long a text can be in a field of the service.
 fn longest(action: &Action, key: &str) -> usize {
+    if action.leaves_to().is_some() {
+        return crm_services::MAX_INPUT;
+    }
     match written(action, key).starts_with(EXTENDED) {
         true => crm_schemas::MAX_TEXT,
         false => text::MAX_LENGTH,
@@ -551,6 +550,16 @@ async fn limits(
     action: &Action,
     values: &Inputs,
 ) -> Result<()> {
+    if action.leaves_to().is_some() {
+        let max = crm_services::MAX_INPUT;
+        let long = |value: &Value| (value.as_str()).is_some_and(|text| text.chars().count() > max);
+        return match values.iter().find(|(_, value)| long(value)) {
+            Some((key, _)) => {
+                Err(Error::invalid(Common::TooLong { max }).on(format!("inputs.{key}")))
+            }
+            None => Ok(()),
+        };
+    }
     for (key, value) in values {
         if let Value::String(typed) = value
             && !written(action, key).starts_with(EXTENDED)

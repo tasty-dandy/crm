@@ -8,6 +8,7 @@ import type { OwnObjectUpdate } from "../../../api/types/OwnObjectUpdate.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
 import { languagesOf } from "../../../core/languages.ts";
+import { useOrigin } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
@@ -195,6 +196,7 @@ export function ObjectGrid({
 export function NewObjectGrid({ module }: { module: OwnModule }) {
   const { tenant, path, api } = useTenant();
   const navigate = useNavigate();
+  const origin = useOrigin();
   const lock = useModuleLock();
   const [draft, setDraft] = useState<Draft>({ labels: {} as Labels, plurals: {} as Labels });
   const [touched, setTouched] = useState(false);
@@ -279,7 +281,7 @@ export function NewObjectGrid({ module }: { module: OwnModule }) {
                 </Button>
               </>
             )}
-            <Button onClick={() => void navigate(path(pathToModule(module.key)))}>
+            <Button onClick={() => void navigate(path(origin ?? pathToModule(module.key)))}>
               {t.common.cancel}
             </Button>
           </>

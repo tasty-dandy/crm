@@ -1,6 +1,8 @@
 //! What is done when a record enters a step or leaves it: each action calls a service, in
 //! the transaction that has the record advance. The workflow does it, not the person:
 //! nobody needs the right to create a ticket for a workflow to make one.
+//!
+//! What leaves the CRM comes last, and is only asked for here: see [`calling`].
 
 use std::collections::BTreeMap;
 
@@ -19,6 +21,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::Reason;
+use crate::calling::{self, Asked};
 use crate::composing::{self, Origin, Piece, StepFact, Writer};
 use crate::counting;
 use crate::engine::Move;
@@ -99,7 +102,7 @@ pub async fn act(
 
 impl Going<'_> {
     async fn all(&self, tx: &mut TenantTx, moved: &Move, made: &mut AllMade) -> Result<()> {
-        let mut added = Vec::new();
+        let mut actions = Vec::with_capacity(moved.actions.len());
         for &(moment, rank) in &moved.actions {
             let step = match (moment, self.from) {
                 (Moment::Exit, Some((from, _))) => from,
@@ -107,6 +110,12 @@ impl Going<'_> {
             };
             let action = step.list(moment).get(rank);
             let action = action.ok_or_else(|| Error::Internal("no such action".to_owned()))?;
+            actions.push((step, moment, rank, action));
+        }
+        // In the same order otherwise: outside services are given what the others did.
+        actions.sort_by_key(|(.., action)| action.leaves_to().is_some());
+        let (mut added, mut calls) = (Vec::new(), Vec::new());
+        for (step, moment, rank, action) in actions {
             if !self.meets(tx, action.guard.as_deref()).await? {
                 // What it made another time is not from now.
                 made.remove(&action.key);
@@ -121,13 +130,28 @@ impl Going<'_> {
                 fields: Vec::new(),
             };
             let done = self.one(tx, &mut context, made).await;
-            let id = done.map_err(|error| self.explained(error, context))?;
+            let id = match done {
+                Ok(Done::Here(id)) => id,
+                Ok(Done::Asked(values)) => {
+                    calls.push(Asked {
+                        step,
+                        moment,
+                        service: &action.service,
+                        labels: context.service.map(|one| one.labels).unwrap_or_default(),
+                        context: &action.context,
+                        values,
+                    });
+                    continue;
+                }
+                Err(error) => return Err(self.explained(error, context)),
+            };
             if let (Some(object), Some(id)) = (action.makes(), id) {
                 let record = self.catalogue.record(object).map_err(Error::conflict)?;
                 made.insert(action.key.clone(), id);
                 added.push(Made::new(record, id));
             }
         }
+        calling::ask(tx, self, calls).await?;
         if added.is_empty() {
             return Ok(());
         }
@@ -158,13 +182,9 @@ impl Going<'_> {
         known.meets(tx, &ctx, self.catalogue, guard).await
     }
 
-    /// Calls the service. Gives the id of the record that it worked on.
-    async fn one(
-        &self,
-        tx: &mut TenantTx,
-        doing: &mut Doing<'_>,
-        made: &AllMade,
-    ) -> Result<Option<Uuid>> {
+    /// Calls the service, unless it leaves the CRM: then only what it is given is known,
+    /// and right.
+    async fn one(&self, tx: &mut TenantTx, doing: &mut Doing<'_>, made: &AllMade) -> Result<Done> {
         let action = doing.action;
         let service = crm_services::find(tx, &action.service).await?;
         let service = doing.service.insert(service);
@@ -195,9 +215,12 @@ impl Going<'_> {
             values.entry(key.clone()).or_insert(value);
         }
         let call = service.prepare(tx, &action.context, &values).await?;
+        if !call.undoable() {
+            return Ok(Done::Asked(values));
+        }
         let found = call.run(tx).await?;
         let id = found.first().and_then(|found| found.get("record"));
-        Ok(id.and_then(|id| id.parse().ok()))
+        Ok(Done::Here(id.and_then(|id| id.parse().ok())))
     }
 
     /// What a field is given now. A source that has nothing gives nothing.
@@ -459,6 +482,14 @@ impl Going<'_> {
             cause,
         })))
     }
+}
+
+/// What came of an action.
+enum Done {
+    /// With the id of the record that it worked on.
+    Here(Option<Uuid>),
+    /// It calls an outside service with these values, once the passage is saved.
+    Asked(Inputs),
 }
 
 /// An action being done.

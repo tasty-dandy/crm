@@ -2,6 +2,7 @@
 import type { FollowedButton } from "./FollowedButton";
 import type { FollowedRecords } from "./FollowedRecords";
 import type { FollowedStep } from "./FollowedStep";
+import type { ForcedWay } from "./ForcedWay";
 import type { Labels } from "./Labels";
 
 export type FollowedWorkflow = { id: string, labels: Labels, version: number, started_at: string, entered_at: string, ended_at: string | null, 
@@ -10,9 +11,21 @@ export type FollowedWorkflow = { id: string, labels: Labels, version: number, st
  */
 step: string, steps: Array<FollowedStep>, 
 /**
+ * Those that it left in another version, when the steps of this one do not show them.
+ */
+former: Array<FollowedStep>, 
+/**
  * Those that the person can press. None on an archived record.
  */
 buttons: Array<FollowedButton>, 
+/**
+ * The ways out that the person can force.
+ */
+forced: Array<ForcedWay>, 
+/**
+ * The version of today, if the person can have the record follow it.
+ */
+moves_to: number | null, 
 /**
  * What people read as long as an event would do nothing.
  */

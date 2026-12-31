@@ -57,6 +57,14 @@ pub enum Reason {
     ConditionUnmet {
         otherwise: Option<Labels>,
     },
+    /// The condition is met: there is nothing to force.
+    NothingToForce,
+    /// Someone saved the workflow since its version was shown.
+    NewerVersion {
+        version: i32,
+    },
+    /// The record follows the version of today already.
+    LatestVersion,
     /// The workflow waits for no record of this type.
     RecordNotCounted,
     /// An archived record stays at its step.
@@ -64,8 +72,6 @@ pub enum Reason {
     ActionKeyTaken {
         key: String,
     },
-    /// The service leaves the CRM: nothing could undo it if the next action fails.
-    ActionNotUndoable,
     /// Uses a record that an action makes, but this one is done after it.
     MadeAfter {
         /// The step of the action that makes it, and its rank there, from 1.

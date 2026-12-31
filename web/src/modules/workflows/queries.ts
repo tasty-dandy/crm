@@ -1,12 +1,17 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { FollowedWorkflows } from "../../api/types/FollowedWorkflows.ts";
 import type { ServiceField } from "../../api/types/ServiceField.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowDetail } from "../../api/types/WorkflowDetail.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
+import type { WorkflowFollowers } from "../../api/types/WorkflowFollowers.ts";
+import type { WorkflowForce } from "../../api/types/WorkflowForce.ts";
+import type { WorkflowMove } from "../../api/types/WorkflowMove.ts";
+import type { WorkflowMoveChoices } from "../../api/types/WorkflowMoveChoices.ts";
 import type { WorkflowPress } from "../../api/types/WorkflowPress.ts";
 import type { WorkflowRelation } from "../../api/types/WorkflowRelation.ts";
+import type { WorkflowVersion } from "../../api/types/WorkflowVersion.ts";
 import type { WorkflowWithGuard } from "../../api/types/WorkflowWithGuard.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -106,12 +111,16 @@ const SOON = 1_000;
 /** The same for the records that a step waits for: someone else may be finishing them. */
 const LATER = 5_000;
 
-const awaited = ({ workflows }: FollowedWorkflows) =>
-  workflows.some(({ ended_at, records }) => ended_at === null && records.length > 0);
+/** Something may change by itself there: how long before looking again. */
+function lookAgain({ waiting, workflows, calls }: FollowedWorkflows): number | false {
+  if (waiting || calls.some(({ soon }) => soon)) return SOON;
+  const awaits = workflows.some(({ ended_at, records }) => ended_at === null && records.length > 0);
+  return awaits || calls.some(({ next_attempt_at }) => next_attempt_at !== null) ? LATER : false;
+}
 
 /**
- * Where a record is, read again as long as something that happened to it is not handled, or
- * as it waits for other records.
+ * Where a record is, read again as long as something that happened to it is not handled, as
+ * it waits for other records, or as a service has to be called.
  */
 export function useFollowed(kind: RecordKind<string>, id: string) {
   const { tenant, api } = useTenant();
@@ -121,8 +130,7 @@ export function useFollowed(kind: RecordKind<string>, id: string) {
     queryKey: [tenant.id, kind.name, id, KEY],
     queryFn: () =>
       api<FollowedWorkflows>("GET", `${WORKFLOWS}/records/${encodeURIComponent(kind.one)}/${id}`),
-    refetchInterval: ({ state: { data } }) =>
-      data?.waiting ? SOON : data && awaited(data) ? LATER : false,
+    refetchInterval: ({ state: { data } }) => (data ? lookAgain(data) : false),
   });
   const waited = useRef(false);
   const waiting = followed.data?.waiting ?? false;
@@ -143,6 +151,15 @@ export function useFollowed(kind: RecordKind<string>, id: string) {
     }
     before.current = place;
   }, [place, queryClient, tenant.id, kind.name, id]);
+  // How each call went is told in the history.
+  const calls = followed.data?.calls.map((one) => `${one.id} ${one.failed_at}`).join();
+  const called = useRef(calls);
+  useEffect(() => {
+    if (called.current !== undefined && called.current !== calls) {
+      void queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name, id, "history"] });
+    }
+    called.current = calls;
+  }, [calls, queryClient, tenant.id, kind.name, id]);
   return followed;
 }
 
@@ -154,20 +171,77 @@ export function useRetry(kind: RecordKind<string>) {
   );
 }
 
+/** Has a service that did not answer called again now. */
+export function useCallAgain(kind: RecordKind<string>) {
+  const { api } = useTenant();
+  return useRecordChange(kind, (call: string) => api("POST", `${WORKFLOWS}/calls/${call}/retry`));
+}
+
 /** Presses a button of the step where a record is. */
-export function usePress(kind: RecordKind<string>, onDone: () => void) {
+export const usePress = (kind: RecordKind<string>, onDone: () => void) =>
+  useStep<WorkflowPress>(kind, "press", onDone);
+
+/** Has a record go on although the condition is not met. */
+export const useForce = (kind: RecordKind<string>, onDone: () => void) =>
+  useStep<WorkflowForce>(kind, "force", onDone);
+
+/** Has a record follow the version of today. */
+export const useMove = (kind: RecordKind<string>, onDone: () => void) =>
+  useStep<WorkflowMove>(kind, "move", onDone);
+
+/** What someone does about the step where a record is. */
+function useStep<Input extends object>(kind: RecordKind<string>, how: string, onDone: () => void) {
   const { tenant, api } = useTenant();
   const queryClient = useQueryClient();
-  const press = useRecordChange(
+  const change = useRecordChange(
     kind,
-    ({ id, ...press }: WorkflowPress & { id: string }) =>
-      api("POST", `${WORKFLOWS}/instances/${id}/press`, press),
+    ({ id, ...input }: Input & { id: string }) =>
+      api("POST", `${WORKFLOWS}/instances/${id}/${how}`, input),
     onDone,
   );
-  const { error } = press;
+  const { error } = change;
   useEffect(() => {
     // Someone else may have been faster: shows where it is now.
-    if (error) void queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name] });
+    if (!error) return;
+    void queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name] });
+    void queryClient.invalidateQueries({ queryKey: [tenant.id, KEY, "move"] });
   }, [error, queryClient, tenant.id, kind.name]);
-  return press;
+  return change;
+}
+
+/** Where a record can go in the version of today, as it is when asked. */
+export function useMoveChoices(id: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY, "move", id],
+    queryFn: () => api<WorkflowMoveChoices>("GET", `${WORKFLOWS}/instances/${id}/move`),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** The versions of a workflow that records follow now, by its `id`. */
+export function useVersions(id: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY, "versions", id],
+    queryFn: () => api<WorkflowVersion[]>("GET", `${WORKFLOWS}/versions/of/${id}`),
+    staleTime: 0,
+  });
+}
+
+/** The records that follow a version, a page after the other. */
+export function useFollowers(version: string) {
+  const { tenant, api } = useTenant();
+  return useInfiniteQuery({
+    queryKey: [tenant.id, KEY, "followers", version],
+    queryFn: ({ pageParam }) =>
+      api<WorkflowFollowers>(
+        "GET",
+        `${WORKFLOWS}/versions/${version}/records${pageParam && `?after=${pageParam}`}`,
+      ),
+    initialPageParam: "",
+    getNextPageParam: ({ next }) => next,
+    staleTime: 0,
+  });
 }

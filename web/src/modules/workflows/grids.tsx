@@ -15,7 +15,7 @@ import type { WorkflowBound } from "../../api/types/WorkflowBound.ts";
 import type { WorkflowQuantity } from "../../api/types/WorkflowQuantity.ts";
 import { type GuardSource, guardProperty } from "../guards/guardProperty.tsx";
 import { nameValues, renamed, translations } from "../schemas/objects/Grid.tsx";
-import { CREATE, FILL, objectText } from "./actions.ts";
+import { CREATE, FILL, isOutside, objectText } from "./actions.ts";
 import { canChange, changeParts } from "./change.ts";
 import { type DraftAction, type DraftRecords, type DraftStep, type DraftWay, newRecords } from "./draft.ts";
 import { eventChoices, type Known, wayText } from "./words.ts";
@@ -540,6 +540,7 @@ export function actionPart({
 }): Part<DraftAction> & { guardProperty: (onChange: GuardSource["onChange"]) => Property } {
   const texts = t.workflows;
   const creates = action.service === CREATE;
+  const outside = isOutside(action.service);
   const about = action.context.object ?? "";
   const field = action.context.field ?? "";
   const guard = guards.guards.find(({ key }) => key === action.guard);
@@ -550,22 +551,36 @@ export function actionPart({
   return {
     groups: [{ key: "general", label: t.objects.general }],
     properties: [
-      { key: `${at}.service`, label: texts.service, group: "general", type: "text", readOnly: true },
-      creates
-        ? {
-            ...choice,
-            key: `${at}.context.object`,
-            label: texts.object,
-            help: texts.createHelp,
-            choices: types.map((one) => ({ value: one, label: objectText(objects, one) })),
-          }
-        : {
-            key: `${at}.context.object`,
-            label: texts.object,
-            group: "general",
-            type: "text",
-            readOnly: true,
-          },
+      {
+        key: `${at}.service`,
+        label: texts.service,
+        group: "general",
+        type: "text",
+        readOnly: true,
+        ...(outside && { help: texts.outsideHelp }),
+      },
+      ...(creates
+        ? [
+            {
+              ...choice,
+              key: `${at}.context.object`,
+              label: texts.object,
+              help: texts.createHelp,
+              choices: types.map((one) => ({ value: one, label: objectText(objects, one) })),
+            } satisfies Property,
+          ]
+        : []),
+      ...(!creates && !outside
+        ? [
+            {
+              key: `${at}.context.object`,
+              label: texts.object,
+              group: "general",
+              type: "text",
+              readOnly: true,
+            } satisfies Property,
+          ]
+        : []),
       ...(action.service === FILL
         ? [
             {

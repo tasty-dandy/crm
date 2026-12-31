@@ -33,7 +33,7 @@ pub use catalogue::{
 };
 pub(crate) use catalogue::{Links, link_of};
 pub(crate) use dispatch::register;
-pub use dispatch::{Dispatcher, Listener, Running, is_waiting};
+pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
 pub use history::{Change, Event, changes, history};
 pub use journal::Title;
@@ -170,6 +170,24 @@ impl Asking {
         .await?;
         Ok(done)
     }
+}
+
+/// The last event that this transaction reacts to, to go on later in another one: see
+/// [`follow`].
+pub async fn cause(tx: &mut TenantTx) -> Result<Option<Uuid>> {
+    Ok(sqlx::query_scalar("SELECT kernel.current_cause()")
+        .fetch_one(tx.conn())
+        .await?)
+}
+
+/// What this transaction does comes from this event, recorded by another one before: who
+/// did it stays at the origin.
+pub async fn follow(tx: &mut TenantTx, cause: Uuid) -> Result<()> {
+    sqlx::query("SELECT set_config('app.cause_id', $1, true)")
+        .bind(cause.to_string())
+        .execute(tx.conn())
+        .await?;
+    Ok(())
 }
 
 /// Whoever asks, while the system reads for them: see [`look`].

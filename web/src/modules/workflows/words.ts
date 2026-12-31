@@ -3,6 +3,7 @@ import type { FollowedTotal } from "../../api/types/FollowedTotal.ts";
 import type { StructureTable } from "../../api/types/StructureTable.ts";
 import type { WidgetObject } from "../../api/types/WidgetObject.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
+import type { WorkflowUnmet } from "../../api/types/WorkflowUnmet.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
@@ -46,6 +47,24 @@ const withGuard = (known: Known, what: string, guard: string | null) =>
 /** « au moins 1 000 ». */
 export const boundText = ({ is, value }: Pick<FollowedTotal, "is" | "value">) =>
   [t.workflows.records.bounds[is], number(value)] as const;
+
+/** What lacked when someone forced a step. It names no record. */
+export function unmetText({ guard, records }: WorkflowUnmet): string {
+  const texts = t.workflows.force;
+  const { all, met, expected, total, names } = records ?? {};
+  return [
+    ...(guard ? [texts.guard(named(guard))] : []),
+    ...(expected && names
+      ? [
+          `${named(names)}${t.common.colon}${t.workflows.records.progress(met!, all!, named(expected.guard))}`,
+          expected.quantity === "at_least"
+            ? t.workflows.records.expected.at_least(expected.least ?? 1)
+            : t.workflows.records.expected[expected.quantity],
+        ]
+      : []),
+    ...(total ? [texts.total(named(total.field), ...boundText(total))] : []),
+  ].join(" ");
+}
 
 /** « Ticket : toutes « Est clôturé » ». */
 function recordsExpected(known: Known, records: DraftRecords): string {

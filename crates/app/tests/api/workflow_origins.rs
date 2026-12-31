@@ -1,19 +1,22 @@
 //! Which record follows a workflow when an event of the tenant starts it, and what stays
 //! known of this event and of the record that it was sent from.
 
+use crm_kernel::auth::{Oidc, OidcConfig};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::join_as;
 use crate::batches::open;
 use crate::business_events::{Place, SEND, fields, path as event_path, ready, requested};
-use crate::common::Client;
-use crate::modules::{MODULES, module, refusal, why};
+use crate::common::{Client, app_with, secret_key};
+use crate::modules::{MODULES, change, module, refusal, why};
 use crate::objects::{DEAL, DEALS, add, close, field, id, object, schema_of};
+use crate::services::{KEY, Site, sms};
 use crate::workflow_actions::{
-    SUPPORT, TICKET, TICKETS, at, button, copy, create, detail, followed, labels, link, made,
-    names, press, step,
+    SUPPORT, TICKET, TICKETS, WORKFLOWS, at, button, copy, create, detail, followed, labels, link,
+    made, names, press, step,
 };
+use crate::workflow_services::{SMS, bodies, settle as call_services};
 
 const EVENT: &str = "event.installation_requested";
 const ON_EVENT: &str = "m_installation.event:installation_requested";
@@ -493,4 +496,214 @@ async fn an_origin_that_goes_away_breaks_nothing(pool: PgPool) {
     let path = format!("/accounts/{acme}/history");
     let history = hugo.ok("GET", &path, Value::Null).await.to_string();
     assert!(!history.contains("Morvan") && !history.contains(&claire));
+}
+
+/// A guard that only Claire Morvan meets, on the record that the event was sent from.
+async fn is_claire(recette: &Client) {
+    let is = json!({ "type": "field", "field": "last_name", "is": "is", "value": "Morvan" });
+    let guard = json!({ "key": "expected", "labels": labels("Contact attendu"), "object": "contact",
+        "definition": { "matching": "all", "conditions": [is] } });
+    recette.ok("POST", "/guards", guard).await;
+}
+
+/// An account for each contact, that follows the workflow since this contact sent the event.
+async fn called(place: &Place, first: &str, last: &str) -> (String, String) {
+    let recette = &place.recette;
+    let account = recette.create(&format!("Chez {first}"), None).await;
+    let from = contact(recette, first, last, Some(&account)).await;
+    send(recette, Some(("contact", &from))).await;
+    place.settle().await;
+    (account, from)
+}
+
+async fn only(client: &Client, account: &str) -> Value {
+    followed(client, "account", account).await["workflows"][0].clone()
+}
+
+/// Asks for something about where a record is, as it was shown.
+async fn ask(client: &Client, one: &Value, how: &str, more: Value) -> (u16, Value) {
+    let mut body = json!({ "step": one["step"], "entered_at": one["entered_at"],
+                           "reason": "Le client attend" });
+    for (key, value) in more.as_object().unwrap() {
+        body[key] = value.clone();
+    }
+    let path = format!("{WORKFLOWS}/instances/{}/{how}", id(one));
+    let (status, answer) = client.send("POST", &path, body).await;
+    (status.as_u16(), answer)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_forced_step_knows_the_click_and_tells_nothing_of_who_sent_it(pool: PgPool) {
+    let (place, _) = support(&pool).await;
+    let recette = &place.recette;
+    is_claire(recette).await;
+    let mut input = installation(start(json!({ "contact": MAIN })));
+    let steps = &mut input["definition"]["steps"];
+    steps[0]["transitions"][0]["guard"] = json!("expected");
+    steps[0]["transitions"][0]["otherwise"] = labels("Pas maintenant.");
+    steps[1]["actions"] = json!([call_back("call")]);
+    recette.ok("POST", SUPPORT, input).await;
+    let permissions = ["accounts.read", "accounts.write", "workflows.force"];
+    let role = json!({ "name": "Secours", "permissions": permissions });
+    let role = recette.ok("POST", "/roles", role).await;
+    let hugo = join_as(recette, "hugo", &role["id"]).await;
+    close(recette).await;
+    let (hers, claire) = called(&place, "Claire", "Morvan").await;
+    let (his, paul) = called(&place, "Paul", "Riou").await;
+
+    // Whoever sees the contacts knows which one is expected, and only forces the other.
+    let one = only(recette, &hers).await;
+    assert_eq!(one["buttons"][0]["met"], true);
+    assert_eq!(one["forced"], json!([]));
+    let refused = ask(recette, &one, "force", json!({ "transition": 0 })).await;
+    assert_eq!(
+        (refused.0, &refused.1["error"]["reason"]),
+        (409, &json!("nothing_to_force"))
+    );
+    let unmet = &only(recette, &his).await["forced"][0]["unmet"];
+    assert_eq!(unmet["guard"]["fr"], "Contact attendu");
+
+    // Hugo does not: both are the same for him, before and after.
+    let (one, other) = (only(&hugo, &hers).await, only(&hugo, &his).await);
+    assert_eq!(one["forced"].as_array().unwrap().len(), 1);
+    assert_eq!(one["forced"], other["forced"]);
+    assert_eq!(one["buttons"], other["buttons"]);
+    for one in [&one, &other] {
+        let done = ask(&hugo, one, "force", json!({ "transition": 0 })).await;
+        assert_eq!(done.0, 204, "{}", done.1);
+    }
+    let mut told = Vec::new();
+    for account in [&hers, &his] {
+        let path = format!("/accounts/{account}/history");
+        let history = hugo.ok("GET", &path, Value::Null).await;
+        assert_eq!(history[0]["kind"], "workflow_instance.forced");
+        let all = history.to_string();
+        for secret in ["Morvan", "Riou", &claire, &paul] {
+            assert!(!all.contains(secret), "{secret}");
+        }
+        let mut changes = history[0]["changes"].as_array().unwrap().iter();
+        let row = changes.find(|one| one["table_name"] == "workflows.instances");
+        told.push(row.unwrap()["after"]["last"]["by"].clone());
+    }
+    assert_eq!(told[0], told[1]);
+
+    // The action has all that the click said.
+    let tickets = made(recette, TICKETS).await;
+    let expected = [
+        "Rappeler Claire Morvan 01/03/2027",
+        "Rappeler Paul Riou 01/03/2027",
+    ];
+    assert_eq!(names(&tickets), expected);
+    let shown = detail(recette, TICKETS, &tickets[0]).await;
+    assert_eq!(shown["extended"]["day"], "2027-03-01");
+    assert_eq!(shown["extended"]["contact"], claire);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_record_moved_to_a_new_version_still_knows_the_click(pool: PgPool) {
+    let (place, _) = support(&pool).await;
+    let recette = &place.recette;
+    is_claire(recette).await;
+    let named = json!({ "type": "field", "field": "name", "is": "filled" });
+    let guard = json!({ "key": "named", "labels": labels("Nommé"), "object": TICKET,
+        "definition": { "matching": "all", "conditions": [named] } });
+    recette.ok("POST", "/guards", guard).await;
+    let mut first = installation(start(json!({ "contact": MAIN })));
+    first["definition"]["steps"][0]["actions"] = json!([create("one", TICKET, "Un", json!({}))]);
+    let saved = recette.ok("POST", SUPPORT, first.clone()).await;
+    close(recette).await;
+    let (hers, claire) = called(&place, "Claire", "Morvan").await;
+    let (his, _) = called(&place, "Paul", "Riou").await;
+
+    // In the next version, « Planifiée » goes on by itself, for the contact expected only.
+    open(recette).await;
+    let steps = &mut first["definition"]["steps"];
+    steps[1]["transitions"] = json!([
+        button("Poser", "done"),
+        { "records": { "object": TICKET, "count": { "quantity": "all", "guard": "named" } },
+          "guard": "expected", "otherwise": labels("Pas elle."), "to": "done" },
+    ]);
+    steps[2]["actions"] = json!([call_back("call")]);
+    let body = json!({ "version": saved["version"], "labels": first["labels"],
+                       "definition": first["definition"] });
+    let path = format!("{SUPPORT}/installation");
+    recette.ok("PUT", &path, body).await;
+    close(recette).await;
+    let goes_on = async |account: &str| {
+        let one = only(recette, account).await;
+        let path = format!("{WORKFLOWS}/instances/{}/move", id(&one));
+        let shown = recette.ok("GET", &path, Value::Null).await;
+        let planned = &shown["steps"][1];
+        assert_eq!(planned["key"], "planned");
+        let move_ = json!({ "version": shown["version"], "to": "planned" });
+        let done = ask(recette, &one, "move", move_).await;
+        assert_eq!(done.0, 204, "{}", done.1);
+        planned["goes_on"].clone()
+    };
+    assert_eq!(goes_on(&hers).await, true);
+    assert_eq!(goes_on(&his).await, false);
+    place.settle().await;
+    assert_eq!(at(recette, &hers).await, "done");
+    assert_eq!(at(recette, &his).await, "planned");
+    // The other one waits for its button. Both know their own click.
+    assert_eq!(press(recette, &his, 0).await.0, 204);
+    let tickets = made(recette, TICKETS).await;
+    let expected = [
+        "Un",
+        "Un",
+        "Rappeler Claire Morvan 01/03/2027",
+        "Rappeler Paul Riou 01/03/2027",
+    ];
+    assert_eq!(names(&tickets), expected);
+    let shown = detail(recette, TICKETS, &tickets[2]).await;
+    assert_eq!(shown["extended"]["after"], "2027-03-04");
+    assert_eq!(shown["extended"]["contact"], claire);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_outside_service_is_given_what_the_click_said(pool: PgPool) {
+    let (place, _) = support(&pool).await;
+    let recette = &place.recette;
+    let site = Site::start(&pool).await;
+    let postal = module("postal", "Adresses postales", &["base"]);
+    recette.ok("POST", MODULES, postal).await;
+    // The site is on this machine.
+    let config = OidcConfig {
+        public_url: "https://crm.example.com".to_owned(),
+        secret_key: secret_key(),
+        allow_private_network: true,
+    };
+    let near = Client {
+        app: app_with(&place.db, Oidc::new(config).unwrap()),
+        token: recette.token.clone(),
+        tenant: recette.tenant.clone(),
+    };
+    let service = near.ok("POST", "/services", sms(&site)).await;
+    let path = format!("/services/{}", id(&service));
+    let key = json!({ "access_key": KEY });
+    near.ok("PUT", &format!("{path}/key"), key).await;
+    let live = json!({ "live": true });
+    near.ok("PUT", &format!("{path}/live"), live).await;
+    let needs = change("Support", &["base", "installation", "postal"]);
+    recette
+        .ok("PUT", &format!("{MODULES}/support"), needs)
+        .await;
+    let message = json!({ "mode": "text", "text": [
+        { "text": "Pose le " }, hole(DAY), { "text": " pour " },
+        hole("origin.contact.fields.first_name")] });
+    let mut input = installation(start(json!({ "contact": MAIN })));
+    input["definition"]["steps"][1]["actions"] = json!([{ "key": "tell", "service": SMS,
+        "context": {}, "values": { "number": copy("origin.contact.fields.last_name"),
+                                   "message": message } }]);
+    recette.ok("POST", SUPPORT, input).await;
+    close(recette).await;
+
+    let (account, claire) = called(&place, "Claire", "Morvan").await;
+    assert_eq!(press(recette, &account, 0).await.0, 204);
+    // What it is given is what was true at the passage.
+    let path = format!("/contacts/{claire}/archive");
+    recette.ok("POST", &path, Value::Null).await;
+    call_services(&place.db).await;
+    let sent = json!({ "to": "Morvan", "text": "Pose le 01/03/2027 pour Claire" });
+    assert_eq!(bodies(&site), [sent]);
 }
