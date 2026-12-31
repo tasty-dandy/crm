@@ -8,7 +8,7 @@ import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { messageOf } from "../../../i18n/messages.ts";
-import { named, ownName } from "../../../i18n/names.ts";
+import { named } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import {
   BackLink,
@@ -34,7 +34,7 @@ import {
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
 import { arrangePath } from "../address.ts";
-import { sorted } from "../arrange/editor.ts";
+import { formInReach, sorted } from "../arrange/editor.ts";
 import { Others } from "../arrange/grids.tsx";
 import { type Building, useRecordCount, useWidgetChange } from "../arrange/queries.ts";
 import {
@@ -169,7 +169,8 @@ function Editing({
   const changed = !same(settings, first);
   const unsaved = useUnsavedChanges(changed);
   /** Where it goes back to: a page of a module, or that of a record. */
-  const { module = null } = data.screens.find((one) => one.key === trip?.screen) ?? {};
+  const screen = data.screens.find((one) => one.key === trip?.screen) ?? null;
+  const module = screen?.module ?? null;
   const returning = module === null ? t.building : t.pages;
   const key =
     widget?.key ??
@@ -292,11 +293,25 @@ function Editing({
       label: t.arrange.form,
       group: "general",
       type: "choice",
+      ...(component.form && { help: t.forms.changeCode }),
       required: true,
       readOnly,
       choices: data.components
-        .filter((one) => one.key === component.key || !(several && needsOne(one)))
-        .map((one) => ({ value: one.key, label: ownName(one.names) })),
+        .filter(
+          (one) =>
+            one.key === component.key ||
+            (!(several && needsOne(one)) &&
+              formInReach({ ...data, screen }, one, settings.object)),
+        )
+        .map((one) => {
+          const module = data.modules.find(({ key }) => key === one.form?.module);
+          return {
+            value: one.key,
+            label: named(one.names),
+            // Those of the company come under their module.
+            ...(module && { group: named(module.labels) }),
+          };
+        }),
     },
     {
       key: "object",
@@ -305,7 +320,10 @@ function Editing({
       type: "choice",
       required: true,
       readOnly: fixed,
-      choices: (fixed ? [object] : choices).map((one) => ({
+      choices: (fixed
+        ? [object]
+        : choices.filter((one) => formInReach({ ...data, screen }, component, one.object))
+      ).map((one) => ({
         value: one.object,
         label: named(one.one),
       })),
@@ -377,7 +395,7 @@ function Editing({
         grid={() => (
           <Grid
             subject={widget?.id ?? "new"}
-            kind={widget ? t.building.addedBy(company) : ownName(component.names)}
+            kind={widget ? t.building.addedBy(company) : named(component.names)}
             title={widget ? name : t.building.create}
             lock={lock}
             done={done}

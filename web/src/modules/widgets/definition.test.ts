@@ -14,7 +14,7 @@ import {
   waysFor,
   withGuard,
 } from "./definition.ts";
-import { tellLayout, tellWidget } from "./telling.ts";
+import { tellLayout, tellWidget, widgetIn, withArriving } from "./telling.ts";
 import type { Node } from "./tree/paths.ts";
 
 beforeAll(() => load("fr-FR", "fr-FR"));
@@ -36,6 +36,7 @@ const LIST: WidgetComponent = {
   reading: "many",
   opens: true,
   sorted: null,
+    form: null,
   places: [
     {
       key: "title",
@@ -52,6 +53,7 @@ const NUMBER: WidgetComponent = {
   reading: "one",
   opens: false,
   sorted: null,
+    form: null,
   places: [
     {
       key: "value",
@@ -153,6 +155,57 @@ test("a widget follows the shortest way that suits it", () => {
   const count = { type: "calculation", calculation: "count" };
   expect(waysFor(value(count), NUMBER, nodes)[0]).toBe(all);
   expect(waysFor({ ...PLACED, object: "deal" }, LIST, nodes)).toEqual([]);
+});
+
+test("the places of a form that comes with its widget have their names", () => {
+  const known = {
+    screens: [],
+    widgets: [
+      { key: "steps", labels: { fr: "Étapes" }, component: "m_sales:funnel" },
+      { key: "size", labels: { fr: "Taille" }, component: "number" },
+    ],
+    objects: [{ object: "contact", information: KNOWN }],
+    components: [
+      { key: "number", names: { fr: "Chiffre" }, form: null, places: [{ key: "value", names: { fr: "Valeur" } }] },
+      { key: "m_sales:funnel", names: { fr: "Entonnoir" }, form: { id: "1", module: "sales" }, places: [] },
+    ],
+    guards: [],
+  } as never;
+  const definition = { places: { value: [{ type: "information", key: "size" }] } };
+  const field = (key: string, after: unknown, before: unknown = null) => ({ key, before, after });
+  const places = [{ key: "value", labels: { fr: "Montant" }, type: "number", required: true }];
+  const tell = (form: object, title: object, fields: object[]) => {
+    const names = withArriving(known, [{ object: "form", ...form }] as never);
+    const widget = widgetIn({ title, fields } as never, definition as never, names);
+    return tellWidget(definition as never, names, widget);
+  };
+  // Both are new.
+  const module = [field("module", "claims"), field("key", "gauge"), field("places", places)];
+  const added = { title: { fr: "Jauge" }, old_title: null, fields: module };
+  const fields = [field("component", "m_claims:gauge"), field("definition", definition)];
+  expect(tell(added, { fr: "Neuf" }, fields)).toBe("Montant : Le size");
+  expect(tell(added, { fr: "Neuf" }, [field("component", "number"), fields[1]!])).toBe(
+    "Valeur : Le size",
+  );
+  // Both change: only what differs is told.
+  const changed = {
+    title: { fr: "Tunnel" },
+    old_title: { fr: "Entonnoir" },
+    fields: [field("places", places, [])],
+  };
+  expect(tell(changed, { fr: "Étapes" }, [fields[1]!])).toBe("Montant : Le size");
+  expect(tell(changed, { fr: "Taille" }, [fields[1]!])).toBe("Valeur : Le size");
+
+  // So does a property, and the widget itself.
+  const property = { action: "added", object: "schema", title: { fr: "Effectif" } };
+  const widget = { action: "added", object: "widget", title: { fr: "Neuf" } };
+  const all = withArriving(known, [
+    { ...property, fields: [field("key", "staff")] },
+    { ...widget, fields: [field("key", "new")] },
+  ] as never);
+  const read = { places: { value: [{ type: "information", key: "extended.staff" }] } };
+  expect(tellWidget(read as never, all)).toBe("Valeur : Effectif");
+  expect(all.widgets.at(-1)).toMatchObject({ key: "new", labels: { fr: "Neuf" } });
 });
 
 test("the journal says what the settings are", () => {

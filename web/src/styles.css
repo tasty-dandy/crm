@@ -58,6 +58,18 @@ ol,
 ul {
   list-style: none;
 }
+.code-editor {
+  overflow: clip;
+  border-radius: 12px;
+}
+.code-editor:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.bullets {
+  padding-left: 20px;
+  list-style: disc;
+}
 strong {
   font-weight: 600;
 }

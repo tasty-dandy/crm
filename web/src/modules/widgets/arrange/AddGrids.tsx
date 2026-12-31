@@ -17,6 +17,7 @@ import {
   byName,
   type Choice,
   componentOf,
+  formInReach,
   inReach,
   type Panel,
   rootsOf,
@@ -33,7 +34,8 @@ const codeOf = (choice: Choice) => JSON.stringify(choice);
 
 /** The ways from the record of the screen to those of a widget, the best first. */
 const waysTo = (data: Arrangement, widget: WidgetDetail) =>
-  inReach(data, widget.object)
+  inReach(data, widget.object) &&
+  formInReach(data, componentOf(data, widget.component), widget.object)
     ? waysFor(widget, componentOf(data, widget.component), reached(data.objects, rootsOf(data)))
     : [];
 
@@ -76,7 +78,7 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
       cards: known
         .filter(({ object }) => blockOf(data.structure, object) === key)
         .map(({ key: widget, labels, component }) =>
-          card({ widget }, named(labels), ownName(componentOf(data, component).names)),
+          card({ widget }, named(labels), named(componentOf(data, component).names)),
         ),
     })),
     {
@@ -250,7 +252,7 @@ export function PathGrid({ panel }: { panel: PathPanel }) {
   return (
     <Grid
       subject="path"
-      {...(component && { kind: ownName(component.names) })}
+      {...(component && { kind: named(component.names) })}
       title={widget ? named(widget.labels) : t.arrange.path}
       groups={[
         {

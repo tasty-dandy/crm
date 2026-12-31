@@ -8,6 +8,10 @@ export type WidgetView = {
  */
 key: string, labels: Labels, component: string, 
 /**
+ * The form that the component is, when a tenant wrote it: its code is read apart.
+ */
+form: string | null, 
+/**
  * Type of its records.
  */
 object: string, 

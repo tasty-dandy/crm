@@ -11,8 +11,8 @@ use crate::db::Content;
 use crate::environments::Settings;
 use crate::events::{BoxFuture, Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{
-    Assignment, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission, Removal,
-    SecretKey, SettingsState, SettingsTable, TenantTx, countries, environments, events,
+    Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
+    Removal, SecretKey, SettingsState, SettingsTable, TenantTx, countries, environments, events,
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage},
@@ -168,6 +168,14 @@ pub trait Module: Send + Sync {
     fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> crate::Result<()> {
         let _ = (settings, blocks);
         Ok(())
+    }
+
+    /// The code that the tenant wrote in these settings, for the screens. It only
+    /// goes in production once an administrator accepts it, and whatever gives it
+    /// to a browser calls [`check_code`](crate::check_code).
+    fn code(&self, settings: &SettingsState) -> crate::Result<Vec<Code>> {
+        let _ = settings;
+        Ok(Vec::new())
     }
 
     /// What such a change does to the records that come with the settings, for a

@@ -298,8 +298,9 @@ async fn check_sections(
     let widgets = widgets_of(tx, sections).await?;
     if let Some(page) = screen.page {
         let needs = crm_schemas::needs_of(tx, page.module).await?;
-        let object_of = |key: &str| widgets.get(key).map(|widget| widget.object.clone());
-        pages::check_reach(page.module, &needs, sections, object_of)?;
+        pages::check_reach(page.module, &needs, sections, |key| {
+            widgets.get(key).map(pages::uses)
+        })?;
     }
     let catalogue = Catalogue::load(tx).await?;
     let layout = check::Layout {

@@ -45,12 +45,14 @@ use crm_kernel::{
 pub use definition::Definition;
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
-pub use modules::{begin as begin_module, check_exists as check_module, needs_in, needs_of};
+pub use modules::{
+    MODULES, begin as begin_module, check_exists as check_module, needs_in, needs_of,
+};
 pub use own::{
     MAX_LENGTH as MAX_OBJECT_KEY, Own, all as own_objects, in_all_languages, lasting, module_of,
     rows_in_modules, tables,
 };
-pub use reach::{block_of, told as rows_told};
+pub use reach::{BASE, block_of, told as rows_told};
 pub use reason::{ModuleUse, Reason};
 pub use reference::{Reference, delivered, same_values};
 pub use store::{fields_by_target, off_rule};

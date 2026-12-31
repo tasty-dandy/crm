@@ -96,15 +96,15 @@ fn plugged<'a>(
     offers: &'a [Offer],
 ) -> std::result::Result<Vec<Plugged<'a>>, Broken> {
     let mut found = Vec::new();
-    for place in component.places {
-        for plug in definition.places.get(place.key).into_iter().flatten() {
+    for place in &component.places {
+        for plug in definition.places.get(&place.key).into_iter().flatten() {
             let key = match plug {
                 Plug::Information { key } => Some(key),
                 Plug::Calculation { of, .. } => of.as_ref(),
                 Plug::Text { .. } => None,
             };
             found.push(Plugged {
-                place: place.key,
+                place: &place.key,
                 plug,
                 offer: key.map(|key| offer::find(offers, key)).transpose()?,
             });

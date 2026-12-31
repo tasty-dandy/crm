@@ -117,6 +117,10 @@ const SYSTEM: &[Migration] = &[
         version: 26,
         sql: include_str!("../migrations/system/0026_calendars_without_source.sql"),
     },
+    Migration {
+        version: 27,
+        sql: include_str!("../migrations/system/0027_accepted_code.sql"),
+    },
 ];
 
 /// Longest wait for a table that someone else is using, so that nobody waits

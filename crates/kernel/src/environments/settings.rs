@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 
+use super::code::Code;
 use super::profiles::{self, PROFILES, ROLES, TEAMS};
 use crate::events::ObjectType;
 use crate::structure::{Block, Structure};
@@ -29,6 +30,16 @@ pub struct SettingsTable {
     pub(super) module: Option<InModules>,
     /// Every row belongs to one.
     pub(super) only_modules: bool,
+    /// Where the files that a row holds are.
+    pub(super) files: Option<RowFiles>,
+}
+
+/// A column that holds files: the content of each one, by name.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct RowFiles {
+    pub column: &'static str,
+    /// In the folder of the module, holds one for each row, named after its `key`.
+    pub folder: &'static str,
 }
 
 impl SettingsTable {
@@ -41,6 +52,7 @@ impl SettingsTable {
             lists: false,
             module: None,
             only_modules: false,
+            files: None,
         }
     }
 
@@ -77,7 +89,17 @@ impl SettingsTable {
             lists: true,
             module: None,
             only_modules: false,
+            files: None,
         }
+    }
+
+    /// In the git repository, what is in this column is in files of their own: in
+    /// `folder`, then in that of the row, named after its `key`. For a table whose
+    /// rows are all in modules, with names of files that end neither in `.json` nor
+    /// lead elsewhere.
+    pub const fn with_files(mut self, column: &'static str, folder: &'static str) -> Self {
+        self.files = Some(RowFiles { column, folder });
+        self
     }
 
     pub(crate) fn name(&self) -> &'static str {
@@ -98,6 +120,7 @@ const KERNEL: [SettingsTable; 4] = [
         lists: false,
         module: None,
         only_modules: false,
+        files: None,
     },
     SettingsTable::new(ROLES),
     SettingsTable::new(TEAMS),
@@ -137,6 +160,15 @@ impl Settings {
     pub fn batches(&self) -> impl Iterator<Item = Permission> {
         let given = self.0.iter().flat_map(|module| module.batches());
         given.copied()
+    }
+
+    /// The code that the tenant wrote in them.
+    pub fn code(&self, state: &SettingsState) -> Result<Vec<Code>> {
+        let mut code = Vec::new();
+        for module in self.0.iter() {
+            code.extend(module.code(state)?);
+        }
+        Ok(code)
     }
 
     /// Refuses settings that cannot be used as they are.

@@ -36,6 +36,7 @@ impl OwnObject {
         RecordType {
             object: &self.object,
             table: &self.table,
+            write: Some(self.permissions[1]),
             lists: Vec::new(),
             in_charge: Some(&self.assignment),
             relations: Vec::new(),
