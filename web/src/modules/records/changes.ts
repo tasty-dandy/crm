@@ -249,6 +249,11 @@ export function describeCommon<Key extends string>(
       return { icon: "pen", color: "purple", verb: t.records.updated, details };
     }
     default:
+      // The company made it, and it was sent from this record.
+      if (event.labels) {
+        const verb = t.events.sentFrom(named(event.labels));
+        return { icon: "bolt", color: "orange", verb, details: [] };
+      }
       return (
         passageLine(event) ?? {
           icon: "pen",

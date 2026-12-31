@@ -231,6 +231,13 @@ export const reasons: ReasonTexts = {
   nested_only_in_groups: "Only a group of fields can contain others.",
   link_mismatch: "Choose the object that this field leads to.",
   link_not_here: "A group of fields cannot have a link to an object.",
+  group_not_here: "An event has no group of fields.",
+  event_key_taken: ({ key, name, module, archived }) =>
+    `The key “${key}” is already that of the event “${named(name)}”, in the module “${named(module)}”${archived ? ", which is archived" : ""}. Choose another name in English.`,
+  unknown_business_event: "This event no longer exists.",
+  event_out_of_reach: ({ module }) =>
+    `This module does not say that it needs the module “${module}”, which brings this event.`,
+  event_not_filled: () => "Some places send this event without filling in this field.",
   type_in_use: "Some records already have a value for this field: another type would lose it. Archive this field and create another one.",
   group_stays: "A group of fields keeps its type, and no other field becomes a group.",
   single_link: "A link leads to a single record.",
@@ -484,6 +491,8 @@ export const reasons: ReasonTexts = {
   trigger_missing: "Choose what leads to this step.",
   no_such_step: "Choose the step to go to.",
   step_out_of_reach: ({ name }) => `Nothing ever leads to the step “${named(name)}”.`,
+  change_of_nothing: "Only a change of the record itself can name a field.",
+  same_value: "Choose another value: nothing would change.",
   unknown_event: "This event does not exist for this object. Choose another one.",
   unknown_field: "This object does not have this field. It may have been deleted.",
   workflow_out_of_reach: ({ module }) =>

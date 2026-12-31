@@ -5,6 +5,7 @@ import type { Structure } from "../../../api/types/Structure.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
+import { ItsEvents } from "../../events/ItsEvents.tsx";
 import { useGuards } from "../../guards/queries.ts";
 import { usePresets } from "../../presets/queries.ts";
 import { ItsServices } from "../../services/ItsServices.tsx";
@@ -69,12 +70,15 @@ export function ModuleSide({ structure, modules, module, archived, object, curre
             <ItsWidgets structure={structure} module={module} />
             {own !== null && <ItsForms module={own} />}
           </Group>
-          {own !== null && (
-            <Group title={t.objects.groups.automation}>
-              <ItsServices module={own} />
-              <ItsWorkflows module={own} />
-            </Group>
-          )}
+          <Group title={t.objects.groups.automation}>
+            {own !== null && (
+              <>
+                <ItsServices module={own} />
+                <ItsWorkflows module={own} />
+              </>
+            )}
+            <ItsEvents module={module} own={own !== null} />
+          </Group>
         </>
       )}
       <Group title={t.objects.groups.company}>

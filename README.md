@@ -624,8 +624,25 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | `GET /api/workflows/records/{object}/{id}` | Ce que suit une fiche : ses étapes, et ses boutons si la personne peut la modifier |
 | `POST /api/workflows/instances/{id}/press` | Cliquer sur un bouton : `transition`, avec `step` et `entered_at` tels qu'ils ont été montrés. Refusé (`step_changed`) si la fiche a avancé depuis |
 
+`<objet>.updated`, dans un départ ou un passage, peut préciser ce qui a changé : `change` (`field`, puis `from` et `to`, facultatifs). « Statut passe de Prospect à Client » ne réagit qu'à ce passage ; sans `from`, « devient Client » ; sans `to`, « n'est plus Prospect » ; sans aucun des deux, tout changement du champ. Dans une liste à plusieurs valeurs, `from` est une valeur qui part et `to` une valeur qui arrive. Les liaisons et les groupes ne se précisent pas, et d'une personne on sait seulement qu'elle change. Un champ attendu ainsi ne se supprime pas (`setting_used`).
+
 - **Ce qui sert à une version encore suivie** ne se supprime pas : champ, objet, liste ou guard.
 - **Les évènements** sont traités environ une seconde après l'enregistrement qui les a causés.
+
+### Évènements d'une société
+
+Une société crée ses propres évènements, comme « Installation demandée », dans l'écran « Évènements » de « Modules ». Un module l'apporte, mais il appartient à toute l'application, et il n'est lié à aucun type de fiche. Ses champs sont ceux d'une table : même écran, mêmes types, mêmes normes.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/events` | Ceux de la société (`own`), puis ceux du CRM (`standard`), avec ce qui déclenche (`sent_by`) et ce qui écoute (`heard_by`). Ouvert à chaque membre |
+| `POST /api/schemas/events` | En créer un : `module`, `key`, `labels`. Dans une copie dont un lot est ouvert, avec le droit `schemas.create_modules`, comme les deux suivants. Clé déjà prise dans l'application : `event_key_taken`, avec le module |
+| `PUT /api/schemas/events/{id}` | Changer ses noms. Ni la clé ni le module ne changent |
+| `DELETE /api/schemas/events/{id}` | Le supprimer. Refusé (`setting_used`) tant que quelque chose s'en sert, même une ancienne version d'un workflow encore suivie |
+
+- **Ses champs** passent par `/api/schemas/{schema_id}/fields`. En rendre un obligatoire est refusé (`event_not_filled`) avec la liste de ce qui ne le remplit pas, sauf avec `confirmed: true`.
+- **Pour en déclencher un**, un module du programme appelle `crm_schemas::send` : les valeurs sont vérifiées, puis l'évènement `event.<clé>` est écrit avec elles, le module d'origine, la personne, et la fiche s'il y en a une. Ce module déclare dans `uses` ce qui le déclenche (`event.sent`) ou l'écoute (`event.heard`).
+- **Le journal garde les valeurs telles quelles**, avec les noms du jour, même si l'évènement est supprimé ensuite.
 
 ### Suivi des changements
 
@@ -663,6 +680,7 @@ Le journal réunit la base de l'entreprise et ce que la base système garde sur 
 - **Dans l'ordre** : les évènements d'un même objet sont traités l'un après l'autre.
 - **En cas d'échec** : nouvel essai après 10 secondes, 1 minute, 5 minutes, 30 minutes, puis 2 heures. Ensuite, l'évènement est mis de côté. Seuls ceux du même objet attendent.
 - **Chaîne** : un évènement causé par le traitement d'un autre garde sa cause et la personne à l'origine. Après 20 évènements à la suite, la chaîne est mise de côté : deux traitements se répondent sans doute sans fin.
+- **Évènement précédent** : chaque évènement d'une fiche porte l'identifiant de celui qui le précède sur cette fiche (`previous_id`, `None` pour le premier). La base l'écrit à l'enregistrement, pendant que la fiche est tenue : deux changements en même temps se suivent, et un rappel prend sa place quand il part. Les évènements plus anciens que cette colonne le retrouvent par leur ordre. Le journal propose « Voir le précédent » ; il reste réservé aux administrateurs.
 
 ## Les objets de l'entreprise
 

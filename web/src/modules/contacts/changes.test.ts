@@ -12,6 +12,7 @@ test("another person in charge is told by name", () => {
     actor_name: "Zoé",
     origin: null,
     origin_name: null,
+    labels: null,
     kind: "contact.updated",
     changes: [
       {
@@ -72,6 +73,7 @@ test("a link and an e-mail are told with their properties", () => {
         actor_name: "Zoé",
         origin: null,
         origin_name: null,
+        labels: null,
         kind,
         changes: [{ table_name, row_id: "", action: "update", before, after } as Event["changes"][number]],
       },

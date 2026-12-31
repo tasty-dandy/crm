@@ -12,7 +12,7 @@ use crate::lists::{LISTS, OWN_FIELDS, VALUES, ValueEvents};
 use crate::modules::MODULES;
 use crate::norms::NORMS;
 use crate::own::OBJECTS as OWN_OBJECTS;
-use crate::{linked, reference};
+use crate::{business, linked, reference};
 
 crm_kernel::declare_events! { EVENTS:
     SCHEMA_CREATED = "schema.created", CREATED;
@@ -44,8 +44,17 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 9] = [
-    MODULE, OBJECT, LINKED, REFERENCE, SCHEMA, LIST, VALUE, NORM, LAYOUT,
+pub static OBJECTS: [ObjectType; 10] = [
+    MODULE,
+    OBJECT,
+    LINKED,
+    REFERENCE,
+    BUSINESS_EVENT,
+    SCHEMA,
+    LIST,
+    VALUE,
+    NORM,
+    LAYOUT,
 ];
 
 crm_kernel::declare_events! { MODULE_EVENTS:
@@ -138,6 +147,47 @@ const OBJECT: ObjectType = ObjectType {
     parts: &[],
     properties: None,
     events: OBJECT_EVENTS,
+};
+
+crm_kernel::declare_events! { BUSINESS_EVENT_EVENTS:
+    BUSINESS_EVENT_CREATED = "business_event.created", CREATED;
+    BUSINESS_EVENT_UPDATED = "business_event.updated", RENAMED;
+    BUSINESS_EVENT_DELETED = "business_event.deleted", DELETED;
+}
+
+/// The setting of one that the tenant made. One that is sent is an `event`.
+const BUSINESS_EVENT: ObjectType = ObjectType {
+    name: "business_event",
+    names: Names::new(
+        "Évènement fonctionnel",
+        "Business event",
+        "Evento funcional",
+        "Fachliches Ereignis",
+        "Evento funzionale",
+    ),
+    table: business::EVENTS,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[("module", structure::MODULE)],
+    fields: &[
+        Column {
+            key: "module",
+            names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
+        },
+        Column {
+            key: "key",
+            names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+        },
+        Column {
+            key: "labels",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: BUSINESS_EVENT_EVENTS,
 };
 
 crm_kernel::declare_events! { LINKED_EVENTS:

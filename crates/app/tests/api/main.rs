@@ -4,6 +4,7 @@ mod accounts;
 mod address_types;
 mod backups;
 mod batches;
+mod business_events;
 mod common;
 mod connections;
 mod contact_page;

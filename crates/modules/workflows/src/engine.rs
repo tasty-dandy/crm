@@ -76,9 +76,9 @@ fn script(definition: &Definition) -> String {
                 None => button(&step.key, rank),
             };
             let transition = Transition {
-                when: match one.guard {
-                    Some(_) => format!("{MET}({RULE} = '{rank}')"),
-                    None => String::new(),
+                when: match one.guard.is_some() || one.change.is_some() {
+                    true => format!("{MET}({RULE} = '{rank}')"),
+                    false => String::new(),
                 },
                 switch: state(&one.to),
                 ..Transition::default()
@@ -194,7 +194,7 @@ pub fn start(definition: &Definition) -> Result<String> {
 }
 
 /// The step where a record at `step` goes, if it goes anywhere. `met`: the ranks of
-/// the transitions of this step whose guard is met.
+/// the transitions of this step whose conditions are met.
 pub fn advance(
     definition: &Definition,
     step: &str,
@@ -231,6 +231,7 @@ mod tests {
                     { "event": "account.updated", "guard": "a", "to": "end_2" },
                     { "event": "account.updated", "guard": "b", "to": "state" },
                     { "event": "m_x:deal.created", "to": "end_2" },
+                    { "event": "m_x:deal.updated", "change": { "field": "f" }, "to": "end_2" },
                 ] },
                 { "key": "end_2", "labels": {}, "transitions": [] },
             ],
@@ -264,6 +265,9 @@ mod tests {
         assert_eq!(go("on", updated, &[]), None);
         assert_eq!(go("on", updated, &[1]).as_deref(), Some("state"));
         assert_eq!(go("on", updated, &[0, 1]).as_deref(), Some("end_2"));
+        let changed = Trigger::Event("m_x:deal.updated");
+        assert_eq!(go("on", changed, &[]), None);
+        assert_eq!(go("on", changed, &[3]).as_deref(), Some("end_2"));
         let made = Trigger::Event("m_x:deal.created");
         assert_eq!(go("on", made, &[]).as_deref(), Some("end_2"));
     }

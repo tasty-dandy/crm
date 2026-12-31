@@ -32,4 +32,8 @@ minimum?: JsonValue | null, maximum?: JsonValue | null,
 /**
  * Keys of guards on the object that a link leads to: see [`Field`].
  */
-guard?: string | null, search_guard?: string | null, position: number, };
+guard?: string | null, search_guard?: string | null, position: number, 
+/**
+ * As for a new field.
+ */
+confirmed?: boolean, };

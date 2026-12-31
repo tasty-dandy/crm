@@ -41,6 +41,7 @@ test("the column of a module holds in families, that stay as they were left", as
   await expect(page.locator(".objects-group > h2")).toHaveText([
     "Données",
     "Écrans",
+    "Automatismes",
     "Commun à toute l'entreprise",
   ]);
   const line = (name: string) => familyOf(page, name).getByRole("button");

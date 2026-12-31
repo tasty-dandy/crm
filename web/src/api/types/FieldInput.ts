@@ -36,4 +36,8 @@ nested_schema_id: string | null,
 /**
  * Last by default.
  */
-position: number | null, };
+position: number | null, 
+/**
+ * Whoever asks knows what sends an event without this required field.
+ */
+confirmed?: boolean, };

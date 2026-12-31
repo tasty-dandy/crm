@@ -1,0 +1,492 @@
+/** An event that the company makes: its names, its module, and its fields. */
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router";
+import type { BusinessEvent } from "../../api/types/BusinessEvent.ts";
+import type { BusinessEventInput } from "../../api/types/BusinessEventInput.ts";
+import type { BusinessEventUpdate } from "../../api/types/BusinessEventUpdate.ts";
+import type { Labels } from "../../api/types/Labels.ts";
+import type { Names } from "../../api/types/Names.ts";
+import type { OwnModule } from "../../api/types/OwnModule.ts";
+import type { Structure } from "../../api/types/Structure.ts";
+import type { StructureTable } from "../../api/types/StructureTable.ts";
+import type { ValueList } from "../../api/types/ValueList.ts";
+import { useTenant } from "../../core/tenant.ts";
+import { UnknownPage } from "../../core/TenantShell.tsx";
+import { Uses } from "../../core/Uses.tsx";
+import { culture, t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
+import type { Property, Value } from "../../property-grid/index.ts";
+import {
+  BackLink,
+  Button,
+  LinkButton,
+  LoadFailure,
+  Loading,
+  usePageTitle,
+  useUnsavedChanges,
+} from "../../ui/controls.tsx";
+import { objectKeyFor } from "../schemas/keys.ts";
+import { AddedFieldGrid, NewFieldGrid } from "../schemas/objects/FieldGrid.tsx";
+import {
+  Deletion,
+  errorsOf,
+  Grid,
+  LABELS,
+  nameProperties,
+  nameValues,
+  newNameProperties,
+  newTranslations,
+  OtherError,
+  renamed,
+  translations,
+} from "../schemas/objects/Grid.tsx";
+import { Layout } from "../schemas/objects/Layout.tsx";
+import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
+import { addedType, objectsOf, type Scope } from "../schemas/objects/model.ts";
+import { keyOf, namesToSend } from "../schemas/objects/naming.ts";
+import { pathTo, type Place, placeOf } from "../schemas/objects/place.ts";
+import { useStructure } from "../schemas/objects/queries.ts";
+import { type Arrival, CurrentObject } from "../schemas/objects/scope.ts";
+import { useLists, useOwnModules, useSchemaChange, useSchemas } from "../schemas/queries.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
+import { activeOnly } from "../schemas/values.ts";
+import { MODULE } from "../widgets/roundTrip.ts";
+import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
+import { eventPath, EVENTS, eventsPath } from "./address.ts";
+import { EVENTS_API, useApplicationEvents } from "./queries.ts";
+import "../widgets/build/build.css";
+
+interface Data {
+  events: BusinessEvent[];
+  modules: OwnModule[];
+  structure: Structure;
+  schemas: ExtendedSchema[];
+  lists: ValueList[];
+}
+
+function useData(): { data: Data; waiting: null } | { data: null; waiting: ReactNode } {
+  const [events, modules, structure, schemas, lists] = [
+    useApplicationEvents(),
+    useOwnModules(),
+    useStructure(),
+    useSchemas(),
+    useLists(),
+  ];
+  if (events.data && modules.data && structure.data && schemas.data && lists.data) {
+    return {
+      data: {
+        events: events.data.own,
+        modules: modules.data,
+        structure: structure.data,
+        schemas: schemas.data,
+        lists: lists.data,
+      },
+      waiting: null,
+    };
+  }
+  const failed = [events, modules, structure, schemas, lists].find(({ error }) => error);
+  return {
+    data: null,
+    waiting: failed ? (
+      <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
+    ) : (
+      <Loading />
+    ),
+  };
+}
+
+export function NewEvent() {
+  const [params] = useSearchParams();
+  const { data, waiting } = useData();
+  if (!data) return waiting;
+  return <Making {...data} first={params.get(MODULE) ?? ""} />;
+}
+
+const keyProperty = (help?: string): Property => ({
+  key: "key",
+  label: t.objects.key,
+  group: "general",
+  type: "text",
+  readOnly: true,
+  code: true,
+  ...(help && { help }),
+});
+
+function Making({ modules, structure, first }: Data & { first: string }) {
+  const { tenant, api, path } = useTenant();
+  const { pathname } = useLocation();
+  const lock = useModuleLock();
+  const readOnly = lock !== null;
+  usePageTitle(t.events.create);
+  const only = modules.length === 1 ? modules[0]!.key : "";
+  const empty = {
+    labels: {} as Labels,
+    module: modules.some(({ key }) => key === first) ? first : only,
+  };
+  const [typed, setTyped] = useState<typeof empty | null>(null);
+  const draft = typed ?? empty;
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
+  // Without another in place of one that is taken: the server says which module has it.
+  const key = keyOf(draft.labels, [], objectKeyFor);
+  const add = useSchemaChange(
+    () => {
+      const input: BusinessEventInput = {
+        module: draft.module,
+        key,
+        labels: namesToSend(tenant, draft.labels, LABELS),
+      };
+      return api<BusinessEvent>("POST", EVENTS_API, input);
+    },
+    ({ id }) => {
+      leaving.release();
+      const state: Arrival = { notice: t.events.created };
+      leaving.leave(path(eventPath(id)), { replace: true, state });
+    },
+  );
+  const properties: Property[] = [
+    ...newNameProperties(tenant, readOnly, t.events.example),
+    keyProperty(t.events.keyHelp),
+    {
+      key: "module",
+      label: t.objects.module,
+      group: "general",
+      type: "choice",
+      required: true,
+      readOnly,
+      choices: modules
+        .map((module) => ({ value: module.key, label: named(module.labels) }))
+        .toSorted((a, b) => a.label.localeCompare(b.label, culture)),
+      help: t.events.moduleHelp,
+    },
+  ];
+  const page = (
+    <div className="building stack">
+      <BackLink to={path(eventsPath)}>{t.events.title}</BackLink>
+      <div className="card">
+        {modules.length === 0 ? (
+          <p>{t.events.noModule}</p>
+        ) : (
+          <Grid
+            form={toSave}
+            subject="new"
+            kind={t.events.event}
+            title={t.events.create}
+            lock={lock?.why}
+            groups={[
+              { key: "general", label: t.objects.general },
+              ...newTranslations(tenant),
+            ]}
+            properties={properties}
+            values={{ ...nameValues(draft.labels), key: key || null, module: draft.module || null }}
+            errors={errorsOf(add.error, properties)}
+            onChange={(property, value) => {
+              const labels = renamed(draft.labels, property, value);
+              if (labels) setTyped({ ...draft, labels });
+              else if (property === "module") setTyped({ ...draft, module: String(value ?? "") });
+              if (add.error) add.reset();
+            }}
+            {...(!readOnly && { onSubmit: () => !add.isPending && add.mutate(undefined) })}
+            footer={
+              lock ? (
+                lock.action
+              ) : (
+                <>
+                  <OtherError error={add.error} properties={properties} />
+                  <Button type="submit" primary busy={add.isPending}>
+                    {t.events.submit}
+                  </Button>
+                  <LinkButton to={path(eventsPath)}>{t.common.cancel}</LinkButton>
+                </>
+              )
+            }
+          />
+        )}
+      </div>
+      {leaving.dialog}
+    </div>
+  );
+  const module = modules.find((one) => one.key === first);
+  return (
+    <Layout
+      path={pathname}
+      {...(module && {
+        side: <ModuleSide structure={structure} modules={modules} module={module.key} />,
+      })}
+    >
+      {page}
+    </Layout>
+  );
+}
+
+/** An event, and one of its fields beside if the address names it. */
+export function EditEvent() {
+  const { data, waiting } = useData();
+  const { "*": rest = "" } = useParams();
+  const { path } = useTenant();
+  const { state } = useLocation();
+  if (!data) return waiting;
+  const place = placeOf(rest, "");
+  if (!place) return <UnknownPage />;
+  const event = "table" in place && data.events.find(({ id }) => id === place.table);
+  if (!event) {
+    // A list and a norm belong to no event: any object can show them.
+    const elsewhere =
+      place.kind === "norm" ||
+      place.kind === "newNorm" ||
+      ("table" in place && data.lists.some(({ key }) => key === place.table));
+    const home = objectsOf(data.structure)[0];
+    if (elsewhere && home) {
+      return <Navigate to={path(pathTo(home.object, place))} state={state} replace />;
+    }
+    return <UnknownPage />;
+  }
+  return <Editing {...data} key={event.id} event={event} place={place} />;
+}
+
+/** Whatever the language: the names of an event are those that the company gave. */
+const namesOf = (labels: Labels): Names => {
+  const name = named(labels);
+  return { fr: name, en: name, es: name, de: name, it: name };
+};
+
+function Editing({
+  modules,
+  structure,
+  schemas,
+  lists,
+  event,
+  place,
+}: Data & { event: BusinessEvent; place: Place }) {
+  const { path } = useTenant();
+  const navigate = useNavigate();
+  const { state, pathname } = useLocation();
+  const lock = useModuleLock();
+  usePageTitle(named(event.labels));
+  const schema = schemas.find(({ id }) => id === event.schema_id);
+  // For the grids of the fields: an event has them as a table does.
+  const table = useMemo<StructureTable>(() => {
+    const names = namesOf(event.labels);
+    return {
+      key: event.id,
+      kind: "object",
+      block: event.module,
+      object: EVENTS,
+      names,
+      one: names,
+      read: "",
+      target: schema?.target ?? null,
+      values: null,
+      fields: [],
+    };
+  }, [event, schema]);
+  const scope = useMemo<Scope>(
+    () => ({
+      structure,
+      schemas,
+      ownLists: lists.filter(({ own }) => own),
+      main: table,
+      tables: [table],
+      links: [],
+      relations: [],
+    }),
+    [structure, schemas, lists, table],
+  );
+  const open = useCallback(
+    (to: Place) => void navigate(path(pathTo(EVENTS, to))),
+    // oxlint-disable-next-line react/exhaustive-deps -- the paths of a tenant do not change
+    [navigate],
+  );
+  const context = useMemo(
+    () => ({
+      scope,
+      open,
+      pick: () => {},
+      arrival: (state ?? {}) as Arrival,
+      event: { lock: lock?.why ?? null },
+    }),
+    // oxlint-disable-next-line react/exhaustive-deps -- drawn again with the page
+    [scope, open, state, lock?.why],
+  );
+  const fields = activeOnly(schema?.fields ?? []);
+  const field = place.kind === "field" && fields.find(({ id }) => id === place.field);
+  const module = modules.find(({ key }) => key === event.module);
+  if (!module || !schema || (place.kind === "field" && !field)) return <UnknownPage />;
+  const adding = place.kind === "newField";
+  if (!field && !adding && place.kind !== "table") return <UnknownPage />;
+  const beside = field ? (
+    <AddedFieldGrid key={field.id} table={table} field={field} used={false} />
+  ) : adding ? (
+    <NewFieldGrid table={table} group={undefined} />
+  ) : null;
+  return (
+    <CurrentObject value={context}>
+      <Layout
+        side={<ModuleSide structure={structure} modules={modules} module={module.key} />}
+        path={pathname}
+        {...(beside && { grid: () => beside })}
+      >
+        <div className="building stack">
+          <BackLink to={path(eventsPath)}>{t.events.title}</BackLink>
+          <div className="card">
+            {/* Going to a field leaves it, as any other page. */}
+            <Settings key={pathname} event={event} module={module} notice={!beside} />
+          </div>
+          <section className="card stack" aria-label={t.events.itsFields}>
+            <h2>{t.events.itsFields}</h2>
+            {fields.length === 0 && <p className="muted">{t.events.noField}</p>}
+            <ul className="stack tight">
+              {fields.map((one) => (
+                <li key={one.id}>
+                  <Link
+                    className="link"
+                    to={path(pathTo(EVENTS, { kind: "field", table: event.id, field: one.id }))}
+                    aria-current={field && field.id === one.id ? "true" : undefined}
+                  >
+                    {named(one.labels)}
+                  </Link>{" "}
+                  <span className="muted">
+                    {t.events.fieldKind(addedType(scope, one), one.required)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {!lock && (
+              <div className="row">
+                <LinkButton
+                  to={path(pathTo(EVENTS, { kind: "newField", table: event.id, group: null }))}
+                >
+                  ＋ {t.objects.addField}
+                </LinkButton>
+              </div>
+            )}
+          </section>
+        </div>
+      </Layout>
+    </CurrentObject>
+  );
+}
+
+function Settings({
+  event,
+  module,
+  notice,
+}: {
+  event: BusinessEvent;
+  module: OwnModule;
+  /** Whether what was just done is about the event, and not about a field. */
+  notice: boolean;
+}) {
+  const { tenant, api, path } = useTenant();
+  const { state } = useLocation();
+  const lock = useModuleLock();
+  const readOnly = lock !== null;
+  const [typed, setTyped] = useState<Labels | null>(null);
+  const [done, setDone] = useState(notice ? ((state as Arrival | null)?.notice ?? null) : null);
+  const [deleting, setDeleting] = useState(false);
+  const labels = typed ?? event.labels;
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
+  const url = `${EVENTS_API}/${event.id}`;
+  const save = useSchemaChange(
+    (input: BusinessEventUpdate) => api("PUT", url, input),
+    () => {
+      setTyped(null);
+      setDone(t.events.saved);
+    },
+  );
+  const remove = useSchemaChange(async () => {
+    await api("DELETE", url);
+    // Before the events are read again: this one is not there any more.
+    leaving.release();
+    leaving.leave(path(eventsPath), { replace: true });
+  });
+  const uses = (key: "sent_by" | "heard_by", label: string, none: string): Property => ({
+    key,
+    label,
+    group: "uses",
+    type: "custom",
+    render: ({ id }) =>
+      event[key].length > 0 ? (
+        <div id={id}>
+          <Uses uses={event[key]} />
+        </div>
+      ) : (
+        <span id={id} className="muted">
+          {none}
+        </span>
+      ),
+  });
+  const properties: Property[] = [
+    ...nameProperties(tenant, readOnly),
+    keyProperty(),
+    { key: "module", label: t.objects.module, group: "general", type: "text", readOnly: true },
+    uses("sent_by", t.events.sentBy, t.events.unused),
+    uses("heard_by", t.events.heardBy, t.events.nobody),
+  ];
+  const onChange = (property: string, value: Value) => {
+    const changed = renamed(labels, property, value);
+    if (!changed) return;
+    setTyped(changed);
+    setDone(null);
+    if (save.error) save.reset();
+  };
+  return (
+    <>
+      <Grid
+        form={toSave}
+        subject={event.id}
+        kind={t.events.event}
+        title={named(event.labels)}
+        lock={lock?.why}
+        done={done}
+        groups={[
+          { key: "general", label: t.objects.general },
+          ...translations(tenant),
+          { key: "uses", label: t.objects.usage },
+        ]}
+        properties={properties}
+        values={{ ...nameValues(labels), key: event.key, module: named(module.labels) }}
+        errors={errorsOf(save.error, properties)}
+        onChange={onChange}
+        {...(!readOnly && { onSubmit: () => !save.isPending && save.mutate({ labels }) })}
+        footer={
+          lock ? (
+            lock.action
+          ) : (
+            <>
+              <OtherError error={save.error} properties={properties} />
+              <Button type="submit" primary busy={save.isPending} idle={!typed}>
+                {t.common.save}
+              </Button>
+              <Button onClick={() => setDeleting(true)}>{t.common.delete}</Button>
+            </>
+          )
+        }
+      />
+      {deleting && (
+        <Deletion
+          name={named(event.labels)}
+          what={t.events.delete}
+          error={remove.error}
+          busy={remove.isPending}
+          onConfirm={() => remove.mutate(undefined)}
+          onClose={() => {
+            setDeleting(false);
+            remove.reset();
+          }}
+        >
+          {t.events.deleteHelp}
+        </Deletion>
+      )}
+      {leaving.dialog}
+    </>
+  );
+}

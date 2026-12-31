@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
 use crate::{
-    Table, WRITE, layouts, linked_routes, links, lists, modules, norms, own, own_routes,
+    Table, WRITE, business, layouts, linked_routes, links, lists, modules, norms, own, own_routes,
     reference_routes, store, wholes_routes,
 };
 
@@ -29,6 +29,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .nest("/norms", norms::routes())
         .nest("/modules", modules::routes())
         .merge(own_routes::routes())
+        .merge(business::routes())
         .merge(linked_routes::routes())
         .merge(wholes_routes::routes())
         .merge(links::routes())
@@ -176,6 +177,10 @@ async fn rename(
     Json(input): Json<SchemaInput>,
 ) -> Result<Json<Schema>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    if business::is_event(store::get(&mut tx, id).await?.target.as_deref()) {
+        // It has the name of the event.
+        return Err(Error::NotFound);
+    }
     let schema = store::rename(&mut tx, id, input).await?;
     tx.commit().await?;
     Ok(Json(schema))
@@ -209,6 +214,7 @@ async fn add_field(
     Json(input): Json<FieldInput>,
 ) -> Result<(StatusCode, Json<Field>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    business::check_fields(&mut tx, &ctx, id).await?;
     let tables = own::tables(&mut tx, tables).await?;
     let field = store::add_field(&mut tx, &tables, id, input).await?;
     tx.commit().await?;
@@ -222,6 +228,7 @@ async fn delete_field(
     Path((id, field_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    business::check_fields(&mut tx, &ctx, id).await?;
     let tables = own::tables(&mut tx, tables).await?;
     store::delete_field(&mut tx, &tables, id, field_id).await?;
     tx.commit().await?;
@@ -236,6 +243,7 @@ async fn update_field(
     Json(input): Json<FieldUpdate>,
 ) -> Result<Json<Field>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    business::check_fields(&mut tx, &ctx, id).await?;
     let tables = own::tables(&mut tx, tables).await?;
     let field = store::update_field(&mut tx, &tables, id, field_id, input).await?;
     tx.commit().await?;
@@ -256,6 +264,7 @@ async fn reorder_fields(
     Json(input): Json<FieldOrder>,
 ) -> Result<Json<Vec<Field>>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    business::check_fields(&mut tx, &ctx, id).await?;
     let fields = store::reorder_fields(&mut tx, id, &input.fields).await?;
     tx.commit().await?;
     Ok(Json(fields))
@@ -284,6 +293,10 @@ async fn set_field_archived(
     archived: bool,
 ) -> Result<Json<Field>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    if business::is_event(store::get(&mut tx, id).await?.target.as_deref()) {
+        // Nothing has its values: it is there or it is not.
+        return Err(Error::NotFound);
+    }
     let field = store::set_field_archived(&mut tx, id, field_id, archived).await?;
     tx.commit().await?;
     Ok(Json(field))

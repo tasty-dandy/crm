@@ -4,16 +4,19 @@ import type { Field } from "../../../api/types/Field.ts";
 import type { FieldInput } from "../../../api/types/FieldInput.ts";
 import type { FieldType } from "../../../api/types/FieldType.ts";
 import type { FieldUpdate } from "../../../api/types/FieldUpdate.ts";
+import type { Usage } from "../../../api/types/Usage.ts";
+import { ApiError } from "../../../api/error.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { NativeField } from "../../../api/types/NativeField.ts";
 import type { Schema } from "../../../api/types/Schema.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import { useTenant } from "../../../core/tenant.ts";
+import { Uses } from "../../../core/Uses.tsx";
 import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
-import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { Button, Dialog, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { keyFor } from "../keys.ts";
 import { useNorms, useSchemaChange } from "../queries.ts";
 import { typeOptions } from "../types.ts";
@@ -121,6 +124,8 @@ export function NativeFieldGrid({
 interface Draft extends Rules, KindDraft {
   labels: Labels;
   required: boolean;
+  /** What does not fill it in is known: see `Unfilled`. */
+  confirmed?: boolean;
   /** What comes before it. */
   after: string;
 }
@@ -137,7 +142,7 @@ export function AddedFieldGrid({
   used: boolean;
 }) {
   const { tenant, production, api, can } = useTenant();
-  const { scope, arrival, open } = useObject();
+  const { scope, arrival, open, event } = useObject();
   const { schemas } = scope;
   const lock = useTableLock(table);
   const locked = Boolean(lock);
@@ -145,7 +150,7 @@ export function AddedFieldGrid({
   const frozen = locked || archived;
   const group = groupOf(scope, field);
   const siblings = activeOnly(schemas.find(({ id }) => id === field.schema_id)!.fields);
-  const counts = useFieldCounts(table.target, can(table.read)).data;
+  const counts = useFieldCounts(event ? null : table.target, can(table.read)).data;
   const count = counts?.[field.id];
   const list = listOf(field, schemas);
   const target = objectsOf(scope.structure).find((one) => one.target === field.target);
@@ -211,6 +216,7 @@ export function AddedFieldGrid({
       const input: FieldUpdate = {
         labels,
         required,
+        confirmed: entered.confirmed ?? false,
         multiple,
         guard: entered.guard,
         search_guard: entered.search_guard,
@@ -265,6 +271,7 @@ export function AddedFieldGrid({
     });
   });
 
+  const unfilled = unfilledBy(save.error);
   const properties: Property[] = [
     ...nameProperties(tenant, frozen),
     { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
@@ -273,11 +280,11 @@ export function AddedFieldGrid({
       label: t.common.type,
       group: "general",
       type: "choice",
-      choices: typeOptions({ links: !group, groups: !canTurn }),
+      choices: typeOptions({ links: !group && !event, groups: !canTurn && !event }),
       required: true,
       readOnly: !canTurn,
       ...(field.type !== "object" &&
-        !frozen && { help: used ? t.schemas.typeInUse : t.schemas.typeHelp }),
+        !frozen && !event && { help: used ? t.schemas.typeInUse : t.schemas.typeHelp }),
     },
     // Once chosen, a list opens from here.
     ...(draft.type !== field.type || (draft.type === "link" && canTurn) ? kind.properties : []),
@@ -311,7 +318,7 @@ export function AddedFieldGrid({
       : []),
     {
       key: "home",
-      label: group ? t.objects.group : t.objects.table,
+      label: group ? t.objects.group : event ? t.events.event : t.objects.table,
       group: "general",
       type: "text",
       readOnly: true,
@@ -361,7 +368,17 @@ export function AddedFieldGrid({
       onOpen: (norm) => open({ kind: "norm", norm }),
     }),
     ...tried.properties,
-    { key: "count", label: t.objects.filledOn, group: "usage", type: "text", readOnly: true },
+    ...(event
+      ? []
+      : [
+          {
+            key: "count",
+            label: t.objects.filledOn,
+            group: "usage",
+            type: "text",
+            readOnly: true,
+          } as const,
+        ]),
   ];
   const nested = nestedFields(field, schemas);
   const rowsFor = (fields: Field[]) => ({
@@ -386,7 +403,7 @@ export function AddedFieldGrid({
     ...(old.length > 0
       ? [{ key: "old", label: t.objects.archivedFields, rows: rowsFor(old) }]
       : []),
-    { key: "usage", label: t.objects.usage },
+    ...(event ? [] : [{ key: "usage", label: t.objects.usage }]),
   ];
   const onChange = (key: string, value: Value) => {
     if (tried.onChange(key, value)) return;
@@ -451,7 +468,7 @@ export function AddedFieldGrid({
                 : t.objects.nowhere,
         }}
         onChange={onChange}
-        errors={errorsOf(save.error, properties)}
+        errors={unfilled ? {} : errorsOf(save.error, properties)}
         {...(!frozen && {
           onSubmit: () => {
             if (!save.isPending) save.mutate(draft);
@@ -511,6 +528,14 @@ export function AddedFieldGrid({
           </>
         }
       />
+      {unfilled && (
+        <Unfilled
+          by={unfilled}
+          busy={save.isPending}
+          onConfirm={() => save.mutate({ ...draft, confirmed: true })}
+          onClose={save.reset}
+        />
+      )}
       {deleting && (
         <Deletion
           name={named(field.labels)}
@@ -518,7 +543,7 @@ export function AddedFieldGrid({
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate(undefined)}
-          {...(!archived && {
+          {...(!archived && !event && {
             onArchive: () => {
               setDeleting(false);
               setArchived.mutate("archive");
@@ -526,7 +551,7 @@ export function AddedFieldGrid({
           })}
           onClose={() => setDeleting(false)}
         >
-          {t.objects.fieldUnused}
+          {event ? t.events.deleteField : t.objects.fieldUnused}
           {field.type === "object" && ` ${t.schemas.groupDeletedToo}`}
         </Deletion>
       )}
@@ -538,6 +563,7 @@ export function AddedFieldGrid({
 interface NewDraft extends Rules, KindDraft {
   labels: Labels;
   required: boolean;
+  confirmed?: boolean;
   after: string;
 }
 
@@ -550,7 +576,7 @@ export function NewFieldGrid({
   group: Field | undefined;
 }) {
   const { tenant, production, api } = useTenant();
-  const { scope, arrival } = useObject();
+  const { scope, arrival, event } = useObject();
   const lock = useTableLock(table);
   const locked = Boolean(lock);
   const schema = group
@@ -618,6 +644,7 @@ export function NewFieldGrid({
         ...kind.sent(entered),
         multiple: entered.multiple,
         required: entered.required,
+        confirmed: entered.confirmed ?? false,
         ...rulesToSend(entered),
         nested_schema_id: null,
         position: null,
@@ -644,6 +671,7 @@ export function NewFieldGrid({
       });
     },
   );
+  const unfilled = unfilledBy(add.error);
   const properties: Property[] = [
     ...newNameProperties(tenant, locked, t.schemas.example),
     { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
@@ -652,10 +680,12 @@ export function NewFieldGrid({
       label: t.common.type,
       group: "general",
       type: "choice",
-      choices: typeOptions({ links: !group, groups: true }),
+      choices: typeOptions({ links: !group && !event, groups: !event }),
       required: true,
       readOnly: locked,
-      help: draft.type === "object" ? t.schemas.groupExample : t.schemas.typeHelp,
+      ...(!event && {
+        help: draft.type === "object" ? t.schemas.groupExample : t.schemas.typeHelp,
+      }),
     },
     ...kind.properties,
     {
@@ -745,7 +775,7 @@ export function NewFieldGrid({
           }
           else if (!kind.onChange(property, value)) change({ [property]: value });
         }}
-        errors={errorsOf(add.error, properties)}
+        errors={unfilled ? {} : errorsOf(add.error, properties)}
         onSubmit={() => {
           if (!add.isPending && !locked) add.mutate(draft);
         }}
@@ -765,8 +795,47 @@ export function NewFieldGrid({
           </>
         }
       />
+      {unfilled && (
+        <Unfilled
+          by={unfilled}
+          busy={add.isPending}
+          onConfirm={() => add.mutate({ ...draft, confirmed: true })}
+          onClose={add.reset}
+        />
+      )}
       {leaving.dialog}
     </>
+  );
+}
+
+/** What sends an event without a field that is about to be required. */
+function unfilledBy(error: unknown): Usage[] | null {
+  const reason = error instanceof ApiError ? error.reason : null;
+  return reason?.reason === "event_not_filled" ? reason.used_by : null;
+}
+
+function Unfilled({
+  by,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  by: Usage[];
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog title={t.events.unfilledTitle} onClose={onClose}>
+      <Uses uses={by} />
+      <p>{t.events.unfilledHelp}</p>
+      <div className="row">
+        <Button primary busy={busy} onClick={onConfirm}>
+          {t.events.requireAnyway}
+        </Button>
+        <Button onClick={onClose}>{t.common.cancel}</Button>
+      </div>
+    </Dialog>
   );
 }
 

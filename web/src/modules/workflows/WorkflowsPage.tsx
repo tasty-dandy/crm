@@ -14,6 +14,8 @@ import { MODULE } from "../widgets/roundTrip.ts";
 import { newWorkflowPath, workflowPath } from "./address.ts";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { useWorkflowEvents, useWorkflows } from "./queries.ts";
+import { useKnown } from "../guards/queries.ts";
+import { draftOf } from "./draft.ts";
 import { type Known, recordsText, startText } from "./words.ts";
 import "../widgets/build/build.css";
 
@@ -23,10 +25,11 @@ export function WorkflowList() {
   const { tenant, can, path } = useTenant();
   usePageTitle(t.workflows.itsWorkflows);
   const [building, workflows, events] = [useBuilding(), useWorkflows(), useWorkflowEvents()];
-  if (!building.data || !workflows.data || !events.data) {
-    const error = building.error ?? workflows.error ?? events.error;
+  const values = useKnown();
+  if (!building.data || !workflows.data || !events.data || !values.data) {
+    const error = building.error ?? workflows.error ?? events.error ?? values.error;
     const again = () =>
-      void Promise.all([building.refetch(), workflows.refetch(), events.refetch()]);
+      void Promise.all([building.refetch(), workflows.refetch(), events.refetch(), values.refetch()]);
     return error ? <LoadFailure error={error} retry={again} /> : <Loading />;
   }
   const { data } = building;
@@ -56,7 +59,7 @@ export function WorkflowList() {
             {t.workflows.none} {t.workflows.intro}
           </p>
         ) : (
-          <Table workflows={its} data={data} known={{ events: events.data, guards: data.guards }} />
+          <Table workflows={its} data={data} known={{ events: events.data, guards: data.guards, values: values.data }} />
         )}
       </div>
     </Layout>
@@ -101,8 +104,8 @@ function Table({
                 <td data-label={texts.about}>{table ? ownName(table.one) : object}</td>
                 <td data-label={texts.startsWhen}>
                   <ul>
-                    {definition.starts.map((start) => (
-                      <li key={`${start.event} ${start.guard}`}>{startText(known, start)}</li>
+                    {draftOf({ labels, definition }).starts.map(({ id, ...start }) => (
+                      <li key={id}>{startText(known, start)}</li>
                     ))}
                   </ul>
                 </td>

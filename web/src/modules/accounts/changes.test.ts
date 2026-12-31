@@ -53,6 +53,7 @@ function event(kind: string, changes: Partial<Event["changes"][number]>[]): Even
     actor_name: null,
     origin: null,
     origin_name: null,
+    labels: null,
     kind,
     changes: changes.map((change) => ({
       table_name: "accounts.accounts",

@@ -36,8 +36,8 @@ interface Props {
   error?: unknown;
   /** Makes another one. */
   add?: Leading | false;
-  /** The page about all of them. */
-  all?: Leading;
+  /** The page about all of them: `always`, even when there is none here. */
+  all?: Leading & { always?: boolean };
   /** After its items: whether that is on the screen. */
   active?: boolean;
   children?: ReactNode;
@@ -144,7 +144,7 @@ export function Family({
               </li>
             );
           })}
-          {all && items && items.length > 0 && (
+          {all && items && (items.length > 0 || all.always) && (
             <li key="*">
               <Link to={path(all.to)} aria-current={marked(whole)}>
                 {all.label}

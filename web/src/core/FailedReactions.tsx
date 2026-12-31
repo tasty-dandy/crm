@@ -6,7 +6,7 @@ import { t } from "../i18n/index.ts";
 import { messageOf } from "../i18n/messages.ts";
 import { Button, ErrorNote } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
-import { nameOr } from "./events.ts";
+import { eventName, nameOr } from "./events.ts";
 import { useTenant } from "./tenant.ts";
 
 /** Events that a module could not handle. Nothing is shown when all is well. */
@@ -38,16 +38,12 @@ function FailedReaction({ failure }: { failure: EventFailure }) {
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: [tenant.id, "failed-reactions"] }),
   });
-  const object = nameOr(failure.object_names, failure.object_type);
-  const event = nameOr(failure.event_names, failure.event);
   return (
     <li className="stack tight">
       <div className="row apart">
         <div className="lines">
           <strong>
-            {object}
-            {t.common.colon}
-            {event}
+            {eventName(failure)}
           </strong>
           <span>
             {nameOr(failure.listener_names, failure.listener)}
