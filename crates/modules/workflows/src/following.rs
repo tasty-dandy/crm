@@ -310,7 +310,10 @@ async fn is_archived(
 async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
     let ctx = tx.context().clone();
     let catalogue = Catalogue::load(tx).await?;
-    let mut about = BTreeSet::from([(event.object_type.clone(), event.object_id)]);
+    // One that the tenant made may be about no record.
+    let own = event.object_id;
+    let own = own.map(|id| (event.object_type.clone(), id));
+    let mut about = BTreeSet::from_iter(own);
     let related = event.related.iter();
     about.extend(related.map(|other| (other.object_type.clone(), other.id)));
     let Some(by) = told(&catalogue, &event.name) else {
@@ -817,7 +820,14 @@ pub async fn check_held(
             let mut guards = one.definition.guards();
             guards.any(|(_, key)| gone("guards.guards", &|row| row["key"] == key))
         };
-        object || guard() || lost_property(&catalogue, one, &before, &after)
+        let event = || {
+            let mut events = one.definition.events();
+            events.any(|(_, name)| {
+                let key = crm_schemas::key_of(name);
+                key.is_some_and(|key| gone("schemas.events", &|row| row["key"] == key))
+            })
+        };
+        object || guard() || event() || lost_property(&catalogue, one, &before, &after)
     });
     let mut known = HashSet::new();
     let used_by: Vec<_> = lost

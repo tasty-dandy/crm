@@ -27,6 +27,7 @@ import {
 } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import { ItsServices } from "../../services/ItsServices.tsx";
+import { ItsEvents } from "../../events/ItsEvents.tsx";
 import { ItsWorkflows } from "../../workflows/ItsWorkflows.tsx";
 import { fullName, useServices } from "../../services/queries.ts";
 import { objectKeyFor } from "../../schemas/keys.ts";
@@ -408,6 +409,7 @@ function Editing({
             <ItsForms module={module.key} />
             <ItsServices module={module.key} />
             <ItsWorkflows module={module.key} />
+            <ItsEvents module={module.key} />
           </Side>
         }
         path={pathname}

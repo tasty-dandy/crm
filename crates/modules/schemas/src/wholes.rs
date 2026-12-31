@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::business::EVENTS;
 use crate::linked::{LINKED, Linked};
 use crate::lists::{self, LISTS, VALUES};
 use crate::modules::MODULES;
@@ -98,6 +99,7 @@ pub fn take_away(state: &mut SettingsState, whole: &Whole) {
         }
     };
     keep(MODULES, &|row| !of_module(row, "key"));
+    keep(EVENTS, &|row| !of_module(row, "module"));
     keep(OBJECTS, &|row| !objects.contains(&row["id"]));
     keep(LINKED, &|row| {
         !table_of_linked(row).is_some_and(|table| whole.has(&table))

@@ -20,9 +20,10 @@ pub struct Occurrence {
     pub id: Uuid,
     /// E.g. `account.updated`.
     pub name: String,
-    /// E.g. `account`.
+    /// E.g. `account`. [`super::BUSINESS`] for an event of the tenant without a record.
     pub object_type: String,
-    pub object_id: Uuid,
+    /// `None` only for such an event.
+    pub object_id: Option<Uuid>,
     /// Form of the data. See [`super::EventType::version`].
     pub version: i32,
     pub occurred_at: DateTime<Utc>,
@@ -42,7 +43,8 @@ pub struct Occurrence {
     pub changed: Vec<String>,
     /// The other objects concerned.
     pub related: Vec<Related>,
-    /// What was given to [`super::remind`], for an event asked for later.
+    /// What was given to [`super::remind`], for an event asked for later. The
+    /// [`super::SentEvent`] of one that the tenant made.
     pub data: Option<Value>,
 }
 
@@ -58,7 +60,7 @@ struct Row {
     uid: Uuid,
     kind: String,
     object_type: String,
-    entity_id: Uuid,
+    entity_id: Option<Uuid>,
     version: i32,
     occurred_at: DateTime<Utc>,
     actor: String,
@@ -76,22 +78,27 @@ struct Row {
 /// Reads an event, and the object as the event left it. `id` is its number.
 pub(super) async fn read(tx: &mut TenantTx, catalogue: &Catalogue, id: i64) -> Result<Occurrence> {
     let row: Row = sqlx::query_as(
-        "SELECT uid, kind, object_type, entity_id, version, occurred_at, actor, operation_id,
+        "SELECT uid, kind, COALESCE(entity_type, object_type) AS object_type, entity_id, version, occurred_at, actor, operation_id,
                 cause_id, root_id, root_actor, related, payload, tracking_id
          FROM kernel.events WHERE id = $1",
     )
     .bind(id)
     .fetch_one(tx.conn())
     .await?;
-    let object = catalogue
-        .object(&row.object_type)
-        .ok_or_else(|| Error::Internal(format!("unknown type of object: {}", row.object_type)))?;
-    let past = Past {
-        id: row.entity_id,
-        until: row.tracking_id,
-        at: row.occurred_at,
+    let (state, changed) = match row.entity_id {
+        Some(id) => {
+            let object = catalogue.object(&row.object_type).ok_or_else(|| {
+                Error::Internal(format!("unknown type of object: {}", row.object_type))
+            })?;
+            let past = Past {
+                id,
+                until: row.tracking_id,
+                at: row.occurred_at,
+            };
+            past.read(tx, object, row.operation_id).await?
+        }
+        None => Default::default(),
     };
-    let (state, changed) = past.read(tx, object, row.operation_id).await?;
     Ok(Occurrence {
         id: row.uid,
         name: row.kind,

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::catalogue::{Catalogue, ObjectView};
 use super::dispatch::Listener;
 use super::journal;
-use crate::culture::Names;
+use crate::culture::{Labels, Names};
 use crate::http::{Json, Path};
 use crate::{Context, Db, Error, Permission, Result};
 
@@ -57,7 +57,9 @@ struct Row {
     listener: String,
     kind: String,
     object_type: String,
-    object_id: Uuid,
+    #[sqlx(json(nullable))]
+    labels: Option<Labels>,
+    object_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     set_aside_at: DateTime<Utc>,
     error: Value,
@@ -75,9 +77,12 @@ struct EventFailure {
     listener_names: Option<Names>,
     event: String,
     event_names: Option<Names>,
+    /// Its name when the tenant made it.
+    event_labels: Option<Labels>,
     object_type: String,
     object_names: Option<Names>,
-    object_id: Uuid,
+    /// The record, if there is one: the tenant can make events without.
+    object_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     set_aside_at: DateTime<Utc>,
     /// Same form as the `error` of an answer.
@@ -95,7 +100,10 @@ async fn failures(
 ) -> Result<Json<Vec<EventFailure>>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT d.id, d.listener, e.kind, e.object_type, d.object_id, e.occurred_at,
+        "SELECT d.id, d.listener, e.kind,
+                COALESCE(e.entity_type, e.object_type) AS object_type, e.entity_id AS object_id,
+                CASE WHEN e.object_type = 'event' THEN e.payload -> 'labels' END AS labels,
+                e.occurred_at,
                 d.set_aside_at, d.error,
                 (SELECT count(*) FROM kernel.deliveries w
                  WHERE w.listener = d.listener AND w.object_id = d.object_id
@@ -113,6 +121,7 @@ async fn failures(
             listener_names: listener.map(|l| l.names()),
             listener: row.listener,
             event_names: catalogue.event(&row.kind).map(|e| e.names),
+            event_labels: row.labels,
             event: row.kind,
             object_names: catalogue.object(&row.object_type).map(|o| o.names),
             object_type: row.object_type,

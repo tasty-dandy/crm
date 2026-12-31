@@ -7,6 +7,7 @@ use crm_kernel::culture::{self, Labels};
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Error, Result, SettingsState, TenantTx, Whole, events};
+use crm_schemas::{BusinessEvent, HEARD, RECORDS};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::AssertSqlSafe;
@@ -26,6 +27,9 @@ const SHOWN: &str =
 
 /// Kind of a property among the settings that others use.
 const PROPERTY: &str = "schema.field";
+
+/// Module of each event that the tenant made, by key.
+type Modules<'a> = HashMap<&'a str, &'a str>;
 
 #[derive(Clone, Debug, sqlx::FromRow, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -233,7 +237,8 @@ async fn check_links(
         }
     }
     let needs = crm_schemas::needs_of(tx, module).await?;
-    if let Some(used) = out_of_reach(module, &needs, object, definition) {
+    let own = crm_schemas::business_events(tx).await?;
+    if let Some(used) = out_of_reach(module, &needs, object, definition, &modules(&own)) {
         return Err(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on("object"));
     }
     crm_guards::check_all(tx, object, &guards).await
@@ -256,11 +261,33 @@ fn has_field(catalogue: &Catalogue, object: &str, key: &str) -> bool {
     key.starts_with("extended.") && fields.any(|field| field.key == key && !field.of_link)
 }
 
+fn modules(events: &[BusinessEvent]) -> Modules<'_> {
+    let events = events.iter();
+    events
+        .map(|event| (event.key.as_str(), event.module.as_str()))
+        .collect()
+}
+
 /// Types of record that it is about: its own, then those of its events.
 pub fn objects<'a>(object: &'a str, definition: &'a Definition) -> BTreeSet<&'a str> {
     let events = definition.events();
+    let events = events.filter(|(_, event)| crm_schemas::key_of(event).is_none());
     let of_events = events.filter_map(|(_, event)| Some(event.split_once('.')?.0));
     of_events.chain([object]).collect()
+}
+
+/// Keys of the modules of its objects, then of the events of the tenant that it
+/// listens to.
+fn blocks<'a>(
+    object: &'a str,
+    definition: &'a Definition,
+    modules: &'a Modules<'_>,
+) -> impl Iterator<Item = &'a str> {
+    let objects = objects(object, definition).into_iter();
+    let events = definition.events();
+    let events = events.filter_map(|(_, event)| crm_schemas::key_of(event));
+    let events = events.filter_map(|key| modules.get(key).copied());
+    objects.map(crm_schemas::block_of).chain(events)
 }
 
 /// Key of a module that it uses and that its own does not say it needs.
@@ -269,9 +296,9 @@ fn out_of_reach(
     needs: &[String],
     object: &str,
     definition: &Definition,
+    modules: &Modules<'_>,
 ) -> Option<String> {
-    let objects = objects(object, definition).into_iter();
-    let mut modules = objects.map(crm_schemas::block_of);
+    let mut modules = blocks(object, definition, modules);
     let lost = modules.find(|used| *used != module && !needs.iter().any(|need| need == used));
     lost.map(str::to_owned)
 }
@@ -307,6 +334,17 @@ impl Held {
         }
     }
 
+    /// Whether it listens to an event, or to what happens to any record: see [`HEARD`].
+    fn hears(&self, within: &str, key: &str) -> bool {
+        self.definition.events().any(|(_, event)| match within {
+            RECORDS => {
+                crm_schemas::key_of(event).is_none()
+                    && event.rsplit_once('.').is_some_and(|(_, fact)| fact == key)
+            }
+            _ => event == key,
+        })
+    }
+
     /// Whether one of its steps has this property.
     fn has_property(&self, catalogue: &Catalogue, target: &str, key: &str) -> bool {
         let fields = catalogue.all_of(&self.object);
@@ -328,7 +366,7 @@ fn usages(found: impl Iterator<Item = Held>) -> Vec<Usage> {
 /// The workflows that rely on a setting, even if only a version that records still
 /// follow does.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, PROPERTY | GUARD | MODULE) {
+    if !matches!(setting.kind, PROPERTY | GUARD | HEARD | MODULE) {
         return Ok(Vec::new());
     }
     let mut held: Vec<Held> = all(tx).await?.into_iter().map(Held::from).collect();
@@ -336,14 +374,19 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     if held.is_empty() {
         return Ok(Vec::new());
     }
+    if setting.kind == HEARD {
+        let hears = |held: &Held| held.hears(setting.within, setting.key);
+        return Ok(usages(held.into_iter().filter(hears)));
+    }
+    let own = crm_schemas::business_events(tx).await?;
+    let modules = modules(&own);
     let catalogue = Catalogue::load(tx).await?;
     let relies = |held: &Held| match setting.kind {
         PROPERTY => held.has_property(&catalogue, setting.within, setting.key),
         GUARD => held.definition.guards().any(|(_, key)| key == setting.key),
         _ => {
-            let mut used = objects(&held.object, &held.definition).into_iter();
-            held.module == setting.within
-                && used.any(|object| crm_schemas::block_of(object) == setting.key)
+            let mut used = blocks(&held.object, &held.definition, &modules);
+            held.module == setting.within && used.any(|module| module == setting.key)
         }
     };
     Ok(usages(held.into_iter().filter(relies)))
@@ -389,6 +432,7 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
         return Ok(());
     }
     let needs = crm_schemas::needs_in(settings)?;
+    let events = crm_schemas::events_in(settings);
     for one in serde_json::from_value::<Vec<Workflow>>(Value::Array(rows))? {
         let Some(needs) = needs.get(&one.module) else {
             return Err(Error::conflict(crm_schemas::Reason::NeededModuleMissing {
@@ -396,7 +440,14 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
                 needed: one.module,
             }));
         };
-        if let Some(needed) = out_of_reach(&one.module, needs, &one.object, &one.definition) {
+        let mut heard = one.definition.events();
+        let is_lost =
+            |event| crm_schemas::key_of(event).is_some_and(|key| !events.contains_key(key));
+        if heard.any(|(_, event)| is_lost(event)) {
+            return Err(Error::conflict(Reason::UnknownEvent));
+        }
+        let needed = out_of_reach(&one.module, needs, &one.object, &one.definition, &events);
+        if let Some(needed) = needed {
             return Err(Error::conflict(crm_schemas::Reason::NeededModuleMissing {
                 name: one.labels,
                 needed,

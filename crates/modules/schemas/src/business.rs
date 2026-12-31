@@ -1,0 +1,609 @@
+//! The events that a tenant makes: « Installation demandée ». A module brings each one,
+//! once for the whole application, and it is about nothing but itself: what sends it may
+//! give it a record.
+//!
+//! - Its fields are those of a schema like any other, without a table: the same types,
+//!   lists and norms, checked by the same code.
+//! - [`send`] is the only way to send one, whatever does: nothing is recorded unless its
+//!   values are right.
+//! - What sends one, listens to one or fills in a field says so in
+//!   [`crm_kernel::Module::uses`], for the settings [`SENT`], [`HEARD`] and
+//!   `schema.field`.
+
+use std::collections::{HashMap, HashSet};
+
+use axum::Router;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::{get, put};
+use crm_kernel::culture::{self, Labels, Names};
+use crm_kernel::events::{self, BUSINESS, ModuleTold, SentEvent, SentField};
+use crm_kernel::http::{Json, Path};
+use crm_kernel::uses::{self, Setting, Usage};
+use crm_kernel::{
+    Context, Db, Error, OWN_PREFIX, Permission, Reason as Common, Result, SettingsState, TenantTx,
+    check_batch,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use sqlx::AssertSqlSafe;
+use sqlx::types::Json as Jsonb;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::model::{FieldType, is_key};
+use crate::modules::{self, MODULES};
+use crate::own::{MAX_LENGTH, module_of};
+use crate::structure::{FIELDS, SCHEMAS};
+use crate::wholes::rows;
+use crate::{CREATE_MODULES, Definition, Field, Reason, links, objects, store};
+
+pub const EVENTS: &str = "schemas.events";
+
+/// Kind of an event among the settings that others use, for what sends it. The key is
+/// that of the event.
+pub const SENT: &str = "event.sent";
+/// The same for what listens to it. The key is its full name, as the journal has it:
+/// `event.installation_requested`, `contact.account_added`. For what happens to any
+/// record, `within` is [`RECORDS`] and the key is `created`, for instance.
+pub const HEARD: &str = "event.heard";
+pub const RECORDS: &str = "records";
+
+/// What happens to any record. The CRM tells the rest of one type of record only.
+pub const FACTS: [&str; 4] = ["created", "updated", "archived", "restored"];
+
+/// An event that the tenant made.
+#[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow)]
+pub struct BusinessEvent {
+    pub id: Uuid,
+    /// Key of the module that brings it.
+    pub module: String,
+    pub key: String,
+    #[sqlx(json)]
+    pub labels: Labels,
+}
+
+impl BusinessEvent {
+    /// Its name in the schemas. Neither an object nor a table can have such a one.
+    fn target(&self) -> String {
+        format!("{OWN_PREFIX}{}.{BUSINESS}:{}", self.module, self.key)
+    }
+
+    /// Its name in the journal.
+    fn name(&self) -> String {
+        name_of(&self.key)
+    }
+}
+
+fn name_of(key: &str) -> String {
+    format!("{BUSINESS}.{key}")
+}
+
+/// Key of the event of the tenant that has this name in the journal.
+pub fn key_of(name: &str) -> Option<&str> {
+    name.strip_prefix(BUSINESS)?.strip_prefix('.')
+}
+
+/// Whether a schema has the fields of an event.
+pub fn is_event(target: Option<&str>) -> bool {
+    let rest = target.and_then(|target| {
+        module_of(target)?;
+        Some(target.split_once('.')?.1)
+    });
+    rest.is_some_and(|rest| rest.starts_with("event:"))
+}
+
+/// Those of the modules that are not archived.
+pub async fn all(tx: &mut TenantTx) -> Result<Vec<BusinessEvent>> {
+    Ok(sqlx::query_as(
+        "SELECT * FROM schemas.events WHERE NOT schemas.is_archived('m_' || module || '.')
+         ORDER BY module, id",
+    )
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+/// Every event of some settings, by key, with its module.
+pub fn events_in(state: &SettingsState) -> HashMap<&str, &str> {
+    let rows = rows(state, EVENTS).iter();
+    rows.filter_map(|row| Some((row["key"].as_str()?, row["module"].as_str()?)))
+        .collect()
+}
+
+/// To call before anything that changes the fields of a schema: those of an event
+/// change with its module, which needs more.
+pub async fn check_fields(tx: &mut TenantTx, ctx: &Context, schema: Uuid) -> Result<()> {
+    if is_event(store::get(tx, schema).await?.target.as_deref()) {
+        ctx.require(CREATE_MODULES)?;
+        check_batch(tx).await?;
+    }
+    Ok(())
+}
+
+/// No event has a group of fields.
+pub fn check_kind(target: Option<&str>, field: FieldType) -> Result<()> {
+    match is_event(target) && field == FieldType::Object {
+        true => Err(Error::invalid(Reason::GroupNotHere).on("type")),
+        false => Ok(()),
+    }
+}
+
+/// Before a field of an event becomes required: what sends it without this field has to
+/// be known. `field`: its key, if it was there already.
+pub async fn check_filled(tx: &mut TenantTx, target: &str, field: Option<&str>) -> Result<()> {
+    let Some((_, key)) = target.rsplit_once(':').filter(|_| is_event(Some(target))) else {
+        return Ok(());
+    };
+    uses::lock(tx).await?;
+    let mut used_by = uses::of(tx, sent(key)).await?;
+    if let Some(key) = field {
+        let filled = Setting {
+            kind: links::FIELD,
+            within: target,
+            key,
+        };
+        let filled = uses::of(tx, filled).await?;
+        used_by.retain(|one| !filled.contains(one));
+    }
+    match used_by.is_empty() {
+        true => Ok(()),
+        false => Err(Error::conflict(Reason::EventNotFilled { used_by }).on("required")),
+    }
+}
+
+const fn sent(key: &str) -> Setting<'_> {
+    Setting {
+        kind: SENT,
+        within: "",
+        key,
+    }
+}
+
+const fn heard<'a>(within: &'a str, key: &'a str) -> Setting<'a> {
+    Setting {
+        kind: HEARD,
+        within,
+        key,
+    }
+}
+
+/// Next to those of the modules.
+pub fn routes() -> Router<Db> {
+    Router::new()
+        .route("/events", get(list).post(create))
+        .route("/events/{id}", put(update).delete(delete))
+}
+
+/// All that can happen in the application, with what makes use of it.
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct ApplicationEvents {
+    own: Vec<BusinessEventView>,
+    standard: Vec<StandardEvent>,
+}
+
+/// One that the tenant made.
+#[derive(Serialize, TS)]
+#[ts(export, rename = "BusinessEvent")]
+struct BusinessEventView {
+    id: Uuid,
+    /// Key of the module that brings it.
+    module: String,
+    key: String,
+    labels: Labels,
+    /// Its fields are in this schema.
+    schema_id: Uuid,
+    sent_by: Vec<Usage>,
+    heard_by: Vec<Usage>,
+}
+
+/// One that the CRM sends by itself when a record changes.
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct StandardEvent {
+    /// `created`, for what happens to any record. Otherwise its full name.
+    name: String,
+    /// The only type of record that it happens to, if there is one.
+    object: Option<Names>,
+    names: Option<Names>,
+    heard_by: Vec<Usage>,
+}
+
+async fn view(tx: &mut TenantTx, event: BusinessEvent) -> Result<BusinessEventView> {
+    let schema = store::for_target(tx, &event.target()).await?;
+    let schema = schema.ok_or_else(|| Error::Internal("an event without a schema".to_owned()))?;
+    Ok(BusinessEventView {
+        schema_id: schema.schema.id,
+        sent_by: uses::of(tx, sent(&event.key)).await?,
+        heard_by: uses::of(tx, heard("", &event.name())).await?,
+        id: event.id,
+        module: event.module,
+        key: event.key,
+        labels: event.labels,
+    })
+}
+
+/// Every member can read them, as the other settings.
+async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<ApplicationEvents>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let mut own = Vec::new();
+    for event in all(&mut tx).await? {
+        own.push(view(&mut tx, event).await?);
+    }
+    let mut standard = Vec::new();
+    for fact in FACTS {
+        standard.push(StandardEvent {
+            name: fact.to_owned(),
+            object: None,
+            names: None,
+            heard_by: uses::of(&mut tx, heard(RECORDS, fact)).await?,
+        });
+    }
+    for record in tx.records().await?.iter() {
+        for event in record.object.events {
+            if is_fact(event.name()) {
+                continue;
+            }
+            standard.push(StandardEvent {
+                name: event.name().to_owned(),
+                object: Some(record.object.names),
+                names: Some(event.names()),
+                heard_by: uses::of(&mut tx, heard("", event.name())).await?,
+            });
+        }
+    }
+    Ok(Json(ApplicationEvents { own, standard }))
+}
+
+fn is_fact(name: &str) -> bool {
+    let fact = name.rsplit_once('.').map(|(_, fact)| fact);
+    fact.is_some_and(|fact| FACTS.contains(&fact))
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+struct BusinessEventInput {
+    module: String,
+    /// Made from its name in English. Neither ever changes.
+    key: String,
+    labels: Labels,
+}
+
+async fn create(
+    State(db): State<Db>,
+    ctx: Context,
+    Json(input): Json<BusinessEventInput>,
+) -> Result<(StatusCode, Json<BusinessEventView>)> {
+    let mut tx = modules::begin(&db, &ctx).await?;
+    let exists = modules::check_exists(&mut tx, &input.module).await;
+    exists.map_err(|error| match error {
+        Error::NotFound => {
+            let key = input.module.clone();
+            Error::invalid(Reason::UnknownModule { key }).on("module")
+        }
+        error => error,
+    })?;
+    let language = culture::reference(&mut tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    check_key(&mut tx, &input.key).await?;
+    let event: BusinessEvent = sqlx::query_as(
+        "INSERT INTO schemas.events (id, module, key, labels) VALUES ($1, $2, $3, $4)
+         RETURNING *",
+    )
+    .bind(Uuid::now_v7())
+    .bind(input.module)
+    .bind(input.key)
+    .bind(Jsonb(&labels))
+    .fetch_one(tx.conn())
+    .await?;
+    let name = labels.get(language).unwrap_or(&event.key);
+    store::ensure_for(&mut tx, &event.target(), name).await?;
+    events::record(&mut tx, objects::BUSINESS_EVENT_CREATED, event.id).await?;
+    let view = view(&mut tx, event).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+/// Refuses the key of any event of the application, even in an archived module.
+async fn check_key(tx: &mut TenantTx, key: &str) -> Result<()> {
+    let refused = if key.is_empty() {
+        Error::invalid(Common::Required)
+    } else if key.len() > MAX_LENGTH {
+        Error::invalid(Common::TooLong { max: MAX_LENGTH })
+    } else if !is_key(key) || !key.starts_with(|c: char| c.is_ascii_lowercase()) {
+        Error::invalid(Reason::KeyFormat)
+    } else {
+        let taken: Option<(Jsonb<Labels>, Jsonb<Labels>, bool)> = sqlx::query_as(
+            "SELECT e.labels, m.labels, m.archived_at IS NOT NULL
+             FROM schemas.events e JOIN schemas.modules m ON m.key = e.module WHERE e.key = $1",
+        )
+        .bind(key)
+        .fetch_optional(tx.conn())
+        .await?;
+        let Some((Jsonb(name), Jsonb(module), archived)) = taken else {
+            return Ok(());
+        };
+        Error::conflict(Reason::EventKeyTaken {
+            key: key.to_owned(),
+            name,
+            module,
+            archived,
+        })
+    };
+    Err(refused.on("key"))
+}
+
+/// What may change once it exists: neither its key nor its module may.
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+struct BusinessEventUpdate {
+    labels: Labels,
+}
+
+async fn find(tx: &mut TenantTx, id: Uuid) -> Result<BusinessEvent> {
+    let all = all(tx).await?.into_iter();
+    all.into_iter()
+        .find(|event| event.id == id)
+        .ok_or(Error::NotFound)
+}
+
+async fn update(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<BusinessEventUpdate>,
+) -> Result<Json<BusinessEventView>> {
+    let mut tx = modules::begin(&db, &ctx).await?;
+    find(&mut tx, id).await?;
+    let language = culture::reference(&mut tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    let event: BusinessEvent =
+        sqlx::query_as("UPDATE schemas.events SET labels = $2 WHERE id = $1 RETURNING *")
+            .bind(id)
+            .bind(Jsonb(&labels))
+            .fetch_one(tx.conn())
+            .await?;
+    events::record(&mut tx, objects::BUSINESS_EVENT_UPDATED, id).await?;
+    if let Some(name) = labels.get(language) {
+        store::name_again(&mut tx, &event.target(), name).await?;
+    }
+    let view = view(&mut tx, event).await?;
+    tx.commit().await?;
+    Ok(Json(view))
+}
+
+/// Refused while anything sends it, listens to it or fills in one of its fields. What
+/// was sent stays in the journal as it is.
+async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let mut tx = modules::begin(&db, &ctx).await?;
+    let event = find(&mut tx, id).await?;
+    let target = event.target();
+    uses::lock(&mut tx).await?;
+    let mut used_by = uses::of(&mut tx, sent(&event.key)).await?;
+    used_by.extend(uses::of(&mut tx, heard("", &event.name())).await?);
+    let schema = store::for_target(&mut tx, &target).await?;
+    for field in schema.iter().flat_map(Definition::active_fields) {
+        let field = Setting {
+            kind: links::FIELD,
+            within: &target,
+            key: &field.key,
+        };
+        used_by.extend(uses::of(&mut tx, field).await?);
+    }
+    let mut known = HashSet::new();
+    used_by.retain(|one| known.insert((one.object, one.id)));
+    if !used_by.is_empty() {
+        return Err(Error::conflict(Common::SettingUsed { used_by }));
+    }
+    for sql in [
+        "DELETE FROM schemas.fields f USING schemas.schemas s
+         WHERE s.id = f.schema_id AND s.target = $1",
+        "DELETE FROM schemas.schemas WHERE target = $1",
+    ] {
+        sqlx::query(sql).bind(&target).execute(tx.conn()).await?;
+    }
+    sqlx::query("DELETE FROM schemas.events WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    events::record(&mut tx, objects::BUSINESS_EVENT_DELETED, id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What sends an event, and what it gives it.
+#[derive(Clone, Copy, Debug)]
+pub struct Sending<'a> {
+    /// That of the event.
+    pub key: &'a str,
+    /// Key of the module of what sends it.
+    pub by: &'a str,
+    /// Type and id of the record that it is sent from, if any.
+    pub record: Option<(&'a str, Uuid)>,
+    /// By key of field.
+    pub values: &'a Map<String, Value>,
+}
+
+/// Sends an event of the tenant, in the transaction of whoever asks. Its values are
+/// checked here, whatever sends it: a refusal names the field, `extended.wished_date`,
+/// and nothing is recorded. Returns the id of the event in the journal.
+pub async fn send(tx: &mut TenantTx, sending: Sending<'_>) -> Result<Uuid> {
+    let Sending {
+        key,
+        by,
+        record,
+        values,
+    } = sending;
+    let mut all = all(tx).await?.into_iter();
+    let event = all.find(|event| event.key == key);
+    let event = event.ok_or_else(|| Error::invalid(Reason::UnknownBusinessEvent).on("event"))?;
+    modules::check_exists(tx, by).await?;
+    let is_needed = |needs: Vec<String>| needs.contains(&event.module);
+    if by != event.module && !is_needed(modules::needs_of(tx, by).await?) {
+        let (by, module) = (by.to_owned(), event.module);
+        return Err(Error::invalid(Reason::EventOutOfReach { by, module }).on("event"));
+    }
+    if let Some((object, id)) = record {
+        check_record(tx, object, id).await?;
+    }
+    let definition = store::for_target(tx, &event.target()).await?;
+    let definition = definition.ok_or(Error::NotFound)?;
+    let values = definition.validate(values, &Map::new())?;
+    let mut fields = Vec::new();
+    for field in definition.active_fields() {
+        fields.push(SentField {
+            key: field.key.clone(),
+            labels: field.labels.clone(),
+            kind: serde_json::to_value(field.field_type)?
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            chosen: chosen(tx, field, values.get(&field.key)).await?,
+        });
+    }
+    let content = SentEvent {
+        labels: event.labels,
+        module: told(tx, &event.module).await?,
+        sent_by: told(tx, by).await?,
+        fields,
+        values,
+    };
+    events::send(tx, key, record, &content).await
+}
+
+async fn told(tx: &mut TenantTx, module: &str) -> Result<ModuleTold> {
+    let labels = "SELECT labels FROM schemas.modules WHERE key = $1";
+    let Jsonb(labels) = sqlx::query_scalar(labels)
+        .bind(module)
+        .fetch_one(tx.conn())
+        .await?;
+    Ok(ModuleTold {
+        key: module.to_owned(),
+        labels,
+    })
+}
+
+/// Names of the values of a list, in their order.
+async fn chosen(tx: &mut TenantTx, field: &Field, value: Option<&Value>) -> Result<Vec<Labels>> {
+    let (Some(list), Some(value)) = (&field.list, value) else {
+        return Ok(Vec::new());
+    };
+    let keys = match value {
+        Value::Array(keys) => keys.clone(),
+        key => vec![key.clone()],
+    };
+    let keys: Vec<_> = keys.iter().filter_map(Value::as_str).collect();
+    let labels: Vec<Jsonb<Labels>> = sqlx::query_scalar(
+        "SELECT v.labels FROM unnest($2::text[]) WITH ORDINALITY asked (key, rank)
+             JOIN schemas.list_values v ON v.list = $1 AND v.key = asked.key
+         ORDER BY asked.rank",
+    )
+    .bind(list)
+    .bind(keys)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(labels.into_iter().map(|Jsonb(labels)| labels).collect())
+}
+
+/// Refuses a record that is not there, or that whoever sends the event does not see.
+async fn check_record(tx: &mut TenantTx, object: &str, id: Uuid) -> Result<()> {
+    let records = tx.records().await?;
+    let record = records.iter().find(|one| one.object.name == object);
+    let refused = || Error::invalid(Reason::UnknownRecord).on("record");
+    let record = record
+        .filter(|record| tx.allows(record.table.read))
+        .ok_or_else(refused)?;
+    let (owners, in_charge) = match record.in_charge {
+        Some(assignment) => (tx.owners_seen(assignment.read), assignment.column),
+        None => (None, "id"),
+    };
+    // Names only come from the code, or were checked: see `Object::table`.
+    let seen: bool = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT EXISTS (SELECT FROM {}
+                        WHERE id = $1 AND ($2::uuid[] IS NULL OR {in_charge} = ANY ($2)))",
+        record.object.table
+    )))
+    .bind(id)
+    .bind(owners)
+    .fetch_one(tx.conn())
+    .await?;
+    if seen { Ok(()) } else { Err(refused()) }
+}
+
+/// Refuses settings where an event lacks its module or its schema, where two have the
+/// same key, or where a schema is that of no event.
+pub fn check(state: &SettingsState) -> Result<()> {
+    let mut targets = HashSet::new();
+    let mut keys = HashMap::new();
+    let modules: HashMap<&str, &Value> = rows(state, MODULES)
+        .iter()
+        .filter_map(|row| Some((row["key"].as_str()?, row)))
+        .collect();
+    for row in rows(state, EVENTS) {
+        let event: BusinessEvent = serde_json::from_value(row.clone())?;
+        let Some(module) = modules.get(event.module.as_str()) else {
+            return Err(Error::conflict(Reason::NeededModuleMissing {
+                name: event.labels,
+                needed: event.module,
+            }));
+        };
+        targets.insert(event.target());
+        let key = event.key.clone();
+        if let Some(name) = keys.insert(key.clone(), event.labels) {
+            return Err(Error::conflict(Reason::EventKeyTaken {
+                key,
+                name,
+                module: serde_json::from_value(module["labels"].clone())?,
+                archived: !module["archived_at"].is_null(),
+            }));
+        }
+    }
+    let mut lost = targets.clone();
+    for schema in rows(state, SCHEMAS) {
+        let Some(target) = schema["target"].as_str().filter(|one| is_event(Some(one))) else {
+            continue;
+        };
+        if !targets.contains(target) {
+            return Err(Error::Internal(format!("{target} is no event")));
+        }
+        lost.remove(target);
+        let grouped = rows(state, FIELDS).iter();
+        let mut grouped = grouped.filter(|field| field["schema_id"] == schema["id"]);
+        if grouped.any(|field| field["type"] == "object") {
+            return Err(Error::conflict(Reason::GroupNotHere));
+        }
+    }
+    match lost.into_iter().next() {
+        Some(target) => Err(Error::Internal(format!("{target} has no schema"))),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn its_schema_is_told_apart() {
+        let event = BusinessEvent {
+            id: Uuid::nil(),
+            module: "installation".to_owned(),
+            key: "installation_requested".to_owned(),
+            labels: Labels::default(),
+        };
+        let target = event.target();
+        assert_eq!(target, "m_installation.event:installation_requested");
+        assert!(is_event(Some(&target)));
+        assert_eq!(module_of(&target), Some("installation"));
+        assert_eq!(event.name(), "event.installation_requested");
+        assert_eq!(key_of(&event.name()), Some("installation_requested"));
+        for other in ["m_installation.event", "accounts", "accounts.addresses"] {
+            assert!(!is_event(Some(other)), "{other}");
+        }
+        assert_eq!(key_of("events.created"), None);
+        assert!(is_fact("m_sales:deal.updated"));
+        assert!(!is_fact("contact.account_added"));
+    }
+}

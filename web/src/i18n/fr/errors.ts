@@ -234,6 +234,13 @@ export const reasons: ReasonTexts = {
   nested_only_in_groups: "Seul un groupe de champs peut en contenir d'autres.",
   link_mismatch: "Choisissez l'objet vers lequel mène ce champ.",
   link_not_here: "Un groupe de champs ne peut pas contenir de lien vers un objet.",
+  group_not_here: "Un évènement ne contient pas de groupe de champs.",
+  event_key_taken: ({ key, name, module, archived }) =>
+    `La clé « ${key} » est déjà celle de l'évènement « ${named(name)} », dans le module « ${named(module)} »${archived ? ", qui est archivé" : ""}. Choisissez un autre nom en anglais.`,
+  unknown_business_event: "Cet évènement n'existe plus.",
+  event_out_of_reach: ({ module }) =>
+    `Ce module ne dit pas qu'il a besoin du module « ${module} », qui apporte cet évènement.`,
+  event_not_filled: () => "Des endroits déclenchent cet évènement sans remplir ce champ.",
   type_in_use: "Des fiches ont déjà une valeur dans ce champ : elle serait perdue avec un autre type. Archivez ce champ et créez-en un autre.",
   group_stays: "Un groupe de champs ne change pas de type, et aucun autre champ ne devient un groupe.",
   single_link: "Un lien ne mène qu'à une seule fiche.",

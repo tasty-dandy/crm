@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import type { Scope } from "./model.ts";
 import type { Place } from "./place.ts";
 
@@ -38,6 +38,11 @@ export const CurrentObject = createContext<{
   open: (place: Place) => void;
   /** `null`: gives up what was being chosen. */
   pick: (picking: Picking | null) => void;
+  /**
+   * The fields are those of an event, that no record has: no type that needs a table, nothing to
+   * count or to archive. `lock`: why they cannot be changed.
+   */
+  event?: { lock: ReactNode };
 } | null>(null);
 
 export function useObject() {

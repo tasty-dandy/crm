@@ -15,6 +15,7 @@
 //! tenants make are in `modules`, and their objects in `own`: these have
 //! properties like the others.
 
+mod business;
 mod definition;
 pub mod formats;
 mod layouts;
@@ -50,6 +51,9 @@ use crm_kernel::{
     Removal, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 
+pub use business::{
+    BusinessEvent, HEARD, RECORDS, SENT, Sending, all as business_events, events_in, key_of, send,
+};
 pub use definition::Definition;
 pub use linked::{OWNER as LINKED_OWNER, OwnTable, all as linked_tables, linked_to};
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
@@ -84,7 +88,7 @@ pub struct Schemas {
 
 /// What makes a module of the tenant is told apart: see `reach`. The
 /// norms are for all of them.
-const SETTINGS: [SettingsTable; 9] = [
+const SETTINGS: [SettingsTable; 10] = [
     SettingsTable::new(modules::MODULES)
         .named_by(&["key"])
         .in_modules(|settings| reach::told(settings, modules::MODULES, "key")),
@@ -94,6 +98,10 @@ const SETTINGS: [SettingsTable; 9] = [
     SettingsTable::new(linked::LINKED)
         .named_by(&["module", "object", "key"])
         .in_modules(|settings| reach::told(settings, linked::LINKED, "module")),
+    // One key for the whole application, whatever the module.
+    SettingsTable::new(business::EVENTS)
+        .named_by(&["key"])
+        .in_modules(|settings| reach::told(settings, business::EVENTS, "module")),
     SettingsTable::new("schemas.schemas").also_in_modules(reach::schemas_in),
     // The others come with the modules.
     SettingsTable::new(lists::LISTS)
@@ -180,6 +188,10 @@ impl Module for Schemas {
             Migration {
                 version: 17,
                 sql: include_str!("../migrations/0017_link_guards.sql"),
+            },
+            Migration {
+                version: 18,
+                sql: include_str!("../migrations/0018_business_events.sql"),
             },
         ]
     }
@@ -279,7 +291,8 @@ impl Module for Schemas {
     }
 
     fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> Result<()> {
-        modules::check(self.tables, settings, blocks)
+        modules::check(self.tables, settings, blocks)?;
+        business::check(settings)
     }
 
     fn uses<'a>(

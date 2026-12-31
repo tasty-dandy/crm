@@ -608,6 +608,21 @@ Un workflow est réglé dans un module, sous « Ses workflows ». Il démarre su
 - **Ce qui sert à une version encore suivie** ne se supprime pas : champ, objet, liste ou guard.
 - **Les évènements** sont traités environ une seconde après l'enregistrement qui les a causés.
 
+### Évènements d'une société
+
+Une société crée ses propres évènements, comme « Installation demandée », dans l'écran « Évènements » de « Modules ». Un module l'apporte, mais il appartient à toute l'application, et il n'est lié à aucun type de fiche. Ses champs sont ceux d'une table : même écran, mêmes types, mêmes normes.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/events` | Ceux de la société (`own`), puis ceux du CRM (`standard`), avec ce qui déclenche (`sent_by`) et ce qui écoute (`heard_by`). Ouvert à chaque membre |
+| `POST /api/schemas/events` | En créer un : `module`, `key`, `labels`. Dans une copie dont un lot est ouvert, avec le droit `schemas.create_modules`, comme les deux suivants. Clé déjà prise dans l'application : `event_key_taken`, avec le module |
+| `PUT /api/schemas/events/{id}` | Changer ses noms. Ni la clé ni le module ne changent |
+| `DELETE /api/schemas/events/{id}` | Le supprimer. Refusé (`setting_used`) tant que quelque chose s'en sert, même une ancienne version d'un workflow encore suivie |
+
+- **Ses champs** passent par `/api/schemas/{schema_id}/fields`. En rendre un obligatoire est refusé (`event_not_filled`) avec la liste de ce qui ne le remplit pas, sauf avec `confirmed: true`.
+- **Pour en déclencher un**, un module du programme appelle `crm_schemas::send` : les valeurs sont vérifiées, puis l'évènement `event.<clé>` est écrit avec elles, le module d'origine, la personne, et la fiche s'il y en a une. Ce module déclare dans `uses` ce qui le déclenche (`event.sent`) ou l'écoute (`event.heard`).
+- **Le journal garde les valeurs telles quelles**, avec les noms du jour, même si l'évènement est supprimé ensuite.
+
 ### Suivi des changements
 
 La base de données écrit elle-même la trace de chaque changement, dans la même transaction :

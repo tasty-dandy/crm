@@ -113,7 +113,7 @@ pub(crate) async fn register(
         if past {
             sqlx::query(
                 "INSERT INTO kernel.deliveries (listener, event_id, object_id)
-                 SELECT $1, id, entity_id FROM kernel.events WHERE kind = ANY ($2)",
+                 SELECT $1, id, COALESCE(entity_id, uid) FROM kernel.events WHERE kind = ANY ($2)",
             )
             .bind(listener.name())
             .bind(listener.events())

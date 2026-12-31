@@ -231,6 +231,13 @@ export const reasons: ReasonTexts = {
   nested_only_in_groups: "Solo un grupo de campos puede contener otros.",
   link_mismatch: "Elija el objeto al que lleva este campo.",
   link_not_here: "Un grupo de campos no puede contener un enlace a un objeto.",
+  group_not_here: "Un evento no contiene grupos de campos.",
+  event_key_taken: ({ key, name, module, archived }) =>
+    `La clave «${key}» ya es la del evento «${named(name)}», en el módulo «${named(module)}»${archived ? ", que está archivado" : ""}. Elija otro nombre en inglés.`,
+  unknown_business_event: "Este evento ya no existe.",
+  event_out_of_reach: ({ module }) =>
+    `Este módulo no dice que necesita el módulo «${module}», que aporta este evento.`,
+  event_not_filled: () => "Algunos lugares activan este evento sin rellenar este campo.",
   type_in_use: "Hay fichas que ya tienen un valor en este campo: se perdería con otro tipo. Archive este campo y cree otro.",
   group_stays: "Un grupo de campos no cambia de tipo, y ningún otro campo se convierte en grupo.",
   single_link: "Un enlace lleva a una sola ficha.",

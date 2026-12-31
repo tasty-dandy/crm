@@ -6,15 +6,19 @@ import type { EventObject } from "../api/types/EventObject.ts";
 import type { Handling } from "../api/types/Handling.ts";
 import type { JournalDetail } from "../api/types/JournalDetail.ts";
 import type { JournalEvent } from "../api/types/JournalEvent.ts";
+import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
+import type { SentEvent } from "../api/types/SentEvent.ts";
 import { ApiError } from "../api/error.ts";
 import { t } from "../i18n/index.ts";
-import { ownName, titleText } from "../i18n/names.ts";
+import { named, ownName, titleText } from "../i18n/names.ts";
 import { actorName, authorOf, originOf } from "../modules/records/changes.ts";
+import { useApplicationEvents } from "../modules/events/queries.ts";
 import { useSchemas } from "../modules/schemas/queries.ts";
 import { valueText } from "../modules/schemas/values.ts";
 import { BackLink, Button, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
-import { moment, timeOf, wholeDayOf } from "../ui/format.ts";
+import { calendarDate, moment, timeOf, wholeDayOf } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { number } from "../i18n/words.ts";
 import { IconTile } from "../ui/tiles.tsx";
 import { eventName, lookOf, nameOr, told } from "./events.ts";
 import { Modules, useTellingModules } from "./module.ts";
@@ -94,6 +98,8 @@ function Events() {
     getNextPageParam: (page) => (page.length === PAGE ? page.at(-1)!.id : null),
   });
 
+  const own = useApplicationEvents().data?.own ?? [];
+
   const object = params.get("objet") ?? "";
   const shown = object ? catalogue.filter(({ name }) => name === object) : catalogue;
   const set = (name: string, value: string) =>
@@ -101,7 +107,7 @@ function Events() {
       if (value) current.set(name, value);
       else current.delete(name);
       const event = current.get("evenement");
-      if (name === "objet" && value && event && !event.startsWith(`${value}.`)) {
+      if (name === "objet" && value && event && !event.startsWith("event.") && !event.startsWith(`${value}.`)) {
         current.delete("evenement");
       }
       return current;
@@ -136,12 +142,16 @@ function Events() {
           "evenement",
           t.journal.event,
           t.journal.anyEvent,
-          shown.flatMap((of) =>
-            of.events.map(({ name, names }): [string, string] => [
-              name,
-              object ? ownName(names) : `${ownName(of.names)}${t.common.colon}${ownName(names)}`,
-            ]),
-          ),
+          [
+            // They can be about any record.
+            ...own.map(({ key, labels }): [string, string] => [`event.${key}`, named(labels)]),
+            ...shown.flatMap((of) =>
+              of.events.map(({ name, names }): [string, string] => [
+                name,
+                object ? ownName(names) : `${ownName(of.names)}${t.common.colon}${ownName(names)}`,
+              ]),
+            ),
+          ],
         )}
         {select(
           "auteur",
@@ -227,7 +237,7 @@ function EventRow({ event }: { event: JournalEvent }) {
             <strong>{name}</strong> {event.handling && <State of={event.handling} />}
           </span>
           {event.title &&
-            (look.path ? (
+            (look.path && event.object_id ? (
               <Link to={path(look.path(event.object_id))}>{titleText(event.title)}</Link>
             ) : (
               <span>{titleText(event.title)}</span>
@@ -297,7 +307,7 @@ function Entry({ id }: { id: string }) {
         <div className="lines">
           <h2>{eventName(event)}</h2>
           {event.title &&
-            (look.path ? (
+            (look.path && event.object_id ? (
               <Link to={path(look.path(event.object_id))}>{titleText(event.title)}</Link>
             ) : (
               <span>{titleText(event.title)}</span>
@@ -323,6 +333,52 @@ function Related({ event, state }: { event: JournalEvent; state?: boolean }) {
         {event.title && `, ${titleText(event.title)}`}
       </Link>
     </li>
+  );
+}
+
+/** What an event that the company made held, in the words of the day when it was sent. */
+function Sent({ sent }: { sent: SentEvent }) {
+  const text = (kind: string, value: JsonValue): string => {
+    if (Array.isArray(value)) return value.map((one) => text(kind, one)).join(", ");
+    if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
+    if (typeof value === "number") return number(value);
+    return kind === "date" ? calendarDate(String(value)) : String(value);
+  };
+  return (
+    <section>
+      <h3>{t.events.sentWith}</h3>
+      <div className="scroll">
+        <table className="inner-table">
+          <tbody>
+            {sent.fields.map(({ key, labels, type, chosen }) => {
+              const value = sent.values[key];
+              return (
+                <tr key={key}>
+                  <th scope="row">{named(labels)}</th>
+                  <td>
+                    {value === undefined || value === null ? (
+                      <span className="muted">{t.records.empty}</span>
+                    ) : chosen.length > 0 ? (
+                      chosen.map(named).join(", ")
+                    ) : (
+                      text(type, value)
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+            <tr>
+              <th scope="row">{t.events.from}</th>
+              <td>{t.events.module(named(sent.module.labels))}</td>
+            </tr>
+            <tr>
+              <th scope="row">{t.events.sentBy}</th>
+              <td>{t.events.module(named(sent.sent_by.labels))}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -366,6 +422,8 @@ function Details({ id }: { id: string }) {
           </ul>
         </section>
       )}
+      {event.sent && <Sent sent={event.sent} />}
+      {(!event.sent || changes.length > 0) && (
       <section>
         <h3>{t.journal.changed}</h3>
         {changes.length === 0 ? (
@@ -395,6 +453,7 @@ function Details({ id }: { id: string }) {
           </div>
         )}
       </section>
+      )}
       <section>
         <h3>{t.journal.ledTo}</h3>
         {event.led_to.length + event.reactions.length === 0 ? (

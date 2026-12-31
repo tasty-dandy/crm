@@ -7,7 +7,9 @@
 //! - A module that wants to react declares a [`Listener`]: it receives each
 //!   event once the change is saved, in a transaction of its own.
 //! - An event can be asked for later: see [`remind`].
+//! - A tenant makes events of its own, with fields: see [`send`].
 
+mod business;
 mod catalogue;
 mod dispatch;
 mod failures;
@@ -23,6 +25,7 @@ use uuid::Uuid;
 use crate::db::SystemTx;
 use crate::{Result, TenantTx};
 
+pub use business::{BUSINESS, ModuleTold, SentEvent, SentField, send};
 pub use catalogue::{
     BoxFuture, Catalogue, Column, EventType, ListKey, ObjectType, Part, Properties,
     PropertyColumns, names,

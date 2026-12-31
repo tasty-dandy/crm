@@ -130,9 +130,9 @@ impl Listener for Ear {
             if act == Act::Nothing {
                 return Ok(());
             }
-            add_note(tx, event.object_id).await?;
+            add_note(tx, event.object_id.unwrap()).await?;
             match act {
-                Act::Note => events::record(tx, NOTE_ADDED, event.object_id).await,
+                Act::Note => events::record(tx, NOTE_ADDED, event.object_id.unwrap()).await,
                 Act::Fail => Err(Error::conflict(Reason::RecordChanged).on("status")),
                 _ => Ok(()),
             }
@@ -380,7 +380,7 @@ async fn an_event_tells_all_that_is_needed(pool: PgPool) {
     };
     for event in &seen {
         assert_eq!(event.object_type, "account");
-        assert_eq!(event.object_id.to_string(), id);
+        assert_eq!(event.object_id.unwrap().to_string(), id);
         assert_eq!((event.version, event.cause_id), (1, None));
         assert_eq!(event.actor, "token:test");
     }

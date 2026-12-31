@@ -8,6 +8,7 @@ use serde_json::Value;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::culture::Labels;
 use crate::{Result, TenantTx};
 
 #[derive(Debug, Serialize, sqlx::FromRow, TS)]
@@ -24,6 +25,9 @@ pub struct Event {
     pub origin: Option<String>,
     pub origin_name: Option<String>,
     pub kind: String,
+    /// Name of the event when the tenant made it, in the words of that day.
+    #[sqlx(json(nullable))]
+    pub labels: Option<Labels>,
     /// The record, or what follows it.
     #[serde(skip)]
     entity_id: Uuid,
@@ -59,6 +63,7 @@ pub async fn history(
     let mut events: Vec<Event> = sqlx::query_as(
         "SELECT e.id, e.operation_id, e.occurred_at, e.actor, u.name AS actor_name, e.kind,
                 e.entity_id,
+                CASE WHEN e.object_type = 'event' THEN e.payload -> 'labels' END AS labels,
                 e.root_actor AS origin, o.name AS origin_name
          FROM kernel.events e
              LEFT JOIN kernel.members u ON e.actor = 'user:' || u.user_id

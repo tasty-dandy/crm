@@ -50,6 +50,8 @@ export const ownObjectName = ({ module, key }: { module: string; key: string }) 
 export const ownObjectOf = (target: string) => target.replace(".", ":");
 /** Whether it is the name of the fields of an object, or of a table, that the tenant made. */
 export const isOwnTarget = (target: string) => target.startsWith("m_");
+/** Whether it is the name of the fields of an event that the tenant made. */
+export const isEventTarget = (target: string) => isOwnTarget(target) && target.includes(".event:");
 /** The same for its table. */
 export const ownTableName = ({ module, key }: { module: string; key: string }) =>
   `m_${module}.${key}`;

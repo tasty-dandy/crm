@@ -1,0 +1,81 @@
+//! The events that a tenant makes: « Installation demandée ». Their settings and the
+//! checks of their values are in the module of the schemas; here is what the journal
+//! keeps of one that is sent, readable even once its settings are gone.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use super::lock_object;
+use crate::culture::Labels;
+use crate::{Error, Result, TenantTx};
+
+/// Start of the names of these events, and of no other: `event.installation_requested`.
+pub const BUSINESS: &str = "event";
+
+/// All that such an event holds, in the words of the day when it was sent. Nobody can
+/// change it afterwards.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SentEvent {
+    pub labels: Labels,
+    /// The module that has the event.
+    pub module: ModuleTold,
+    /// The one with what sent it.
+    pub sent_by: ModuleTold,
+    /// Every field that it had then, in order, even empty.
+    pub fields: Vec<SentField>,
+    /// By key of field. Those without a value are not there.
+    pub values: Map<String, Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModuleTold {
+    pub key: String,
+    pub labels: Labels,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SentField {
+    pub key: String,
+    pub labels: Labels,
+    /// Type of the field: `date`, for instance.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Names of the values of a list that were chosen.
+    pub chosen: Vec<Labels>,
+}
+
+/// Records an event of the tenant, that whoever calls has checked: `key` is that of
+/// the event, and `record` the one that it is about, with its type. Returns its id.
+pub async fn send(
+    tx: &mut TenantTx,
+    key: &str,
+    record: Option<(&str, Uuid)>,
+    content: &SentEvent,
+) -> Result<Uuid> {
+    if let Some((_, id)) = record {
+        lock_object(tx, id).await?;
+    }
+    let content = serde_json::to_value(content).map_err(Error::from)?;
+    // Nothing else has to change: it is a fact by itself.
+    Ok(sqlx::query_scalar(
+        "INSERT INTO kernel.events (actor, kind, entity_id, entity_type, version, payload,
+                                    tracking_id, cause_id, root_id, depth, root_actor)
+         SELECT kernel.current_actor(), $1, $2, $3, 1, $4,
+                (SELECT last_value FROM kernel.tracking_id_seq),
+                c.uid, COALESCE(c.root_id, c.uid), COALESCE(c.depth + 1, 0),
+                COALESCE(c.root_actor, c.actor)
+         FROM (SELECT) one LEFT JOIN kernel.events c ON c.uid = kernel.current_cause()
+         RETURNING uid",
+    )
+    .bind(format!("{BUSINESS}.{key}"))
+    .bind(record.map(|(_, id)| id))
+    .bind(record.map(|(object, _)| object))
+    .bind(content)
+    .fetch_one(tx.conn())
+    .await?)
+}

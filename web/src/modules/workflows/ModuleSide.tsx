@@ -4,6 +4,7 @@ import { ItsObjects, Side } from "../schemas/objects/Layout.tsx";
 import { ItsServices } from "../services/ItsServices.tsx";
 import { ItsWidgets } from "../widgets/build/ItsWidgets.tsx";
 import { ItsForms } from "../widgets/forms/ItsForms.tsx";
+import { ItsEvents } from "../events/ItsEvents.tsx";
 import { ItsWorkflows } from "./ItsWorkflows.tsx";
 
 /** On the left of the pages about the workflows of a module: all that it has. */
@@ -23,6 +24,7 @@ export function ModuleSide({
       <ItsForms module={module} />
       <ItsServices module={module} />
       <ItsWorkflows module={module} />
+      <ItsEvents module={module} />
     </Side>
   );
 }
