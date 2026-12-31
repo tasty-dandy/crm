@@ -1,0 +1,333 @@
+/** In the middle of a workflow: what an action gives to each field, and where it comes from. */
+import { useId, useState } from "react";
+import type { PresetFill } from "../../api/types/PresetFill.ts";
+import type { ServiceField } from "../../api/types/ServiceField.ts";
+import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
+import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
+import { countryOptions } from "../../core/countryList.ts";
+import { useCountries } from "../../core/countries.ts";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
+import { Button, LoadFailure, Loading, Select, TextInput } from "../../ui/controls.tsx";
+import { Icon } from "../../ui/Icon.tsx";
+import { readNumber, typedNumber } from "../schemas/numbers.ts";
+import { useLists } from "../schemas/queries.ts";
+import { keyOptions } from "../schemas/valueTree.ts";
+import {
+  CREATE,
+  firstFill,
+  FOLLOWED,
+  isMissing,
+  linksOf,
+  type Mode,
+  modesOf,
+  type Place,
+  type Source,
+  sourcesOf,
+} from "./actions.ts";
+import type { DraftAction } from "./draft.ts";
+import { useServiceFields } from "./queries.ts";
+
+export function ActionFields({
+  action,
+  moment,
+  places,
+  readOnly,
+  problem,
+  onChange,
+}: {
+  action: DraftAction;
+  moment: WorkflowMoment;
+  /** The records that it can use. */
+  places: Place[];
+  readOnly: boolean;
+  /** Why the server refuses the value of a field. */
+  problem: (field: string) => string | null;
+  onChange: (values: DraftAction["values"]) => void;
+}) {
+  const texts = t.workflows;
+  const title = useId();
+  const [own] = useServiceFields(action.service, [action.context]);
+  const objects = [...new Set(places.map(({ object }) => object))];
+  const there = useServiceFields(CREATE, objects.map((object) => ({ object })));
+  if (!own!.data || there.some(({ isPending }) => isPending)) {
+    // Something it works on may be gone: the grid says it.
+    return own!.error ? (
+      <LoadFailure error={own!.error} retry={() => void own!.refetch()} />
+    ) : (
+      <Loading />
+    );
+  }
+  const known = Object.fromEntries(objects.map((object, place) => [object, there[place]!.data ?? []]));
+  const set = (key: string, fill: PresetFill | null) => {
+    const { [key]: _, ...others } = action.values;
+    onChange(fill ? { ...others, [key]: fill } : others);
+  };
+  // Nobody chooses the record that follows the workflow.
+  const shown = own!.data.filter(({ key }) => {
+    const fill = action.values[key];
+    return !(
+      action.service !== CREATE &&
+      key === "record" &&
+      fill?.mode === "link" &&
+      fill.source === FOLLOWED
+    );
+  });
+  const missing = shown.filter((field) => isMissing(field, action.values[field.key]));
+  return (
+    <section className="card stack" aria-labelledby={title}>
+      <h2 id={title}>{texts.fieldsTitle}</h2>
+      {missing.length > 0 && !readOnly && (
+        <p className="error">{texts.missing(missing.map(({ labels }) => named(labels)))}</p>
+      )}
+      <fieldset disabled={readOnly} className="stack tight">
+        {shown.map((field) => (
+          <FieldFill
+            key={field.key}
+            field={field}
+            fill={action.values[field.key]}
+            moment={moment}
+            places={places}
+            sources={sourcesOf(field, places, known)}
+            problem={problem(field.key)}
+            onChange={(fill) => set(field.key, fill)}
+          />
+        ))}
+      </fieldset>
+      {shown.some(({ required }) => required) && <p className="muted">{texts.requiredHelp}</p>}
+    </section>
+  );
+}
+
+interface FillProps {
+  field: ServiceField;
+  fill: PresetFill | undefined;
+  moment: WorkflowMoment;
+  places: Place[];
+  sources: Source[];
+  problem: string | null;
+  onChange: (fill: PresetFill | null) => void;
+}
+
+/** A field: where its value comes from, then this value. */
+function FieldFill({ field, fill, moment, places, sources, problem, onChange }: FillProps) {
+  const texts = t.workflows;
+  const mode: Mode = fill?.mode ?? "empty";
+  const links = linksOf(field, places);
+  const name = named(field.labels);
+  const missing = isMissing(field, fill) ? t.reasons.required : null;
+  return (
+    <fieldset className="workflow-fill" aria-label={name}>
+      <strong>
+        {name}
+        {field.required && " *"}
+      </strong>
+      <Select
+        label={texts.comesFrom}
+        value={mode}
+        error={mode === "empty" ? (problem ?? missing) : null}
+        options={modesOf(field, places, sources, mode).map((mode) => ({
+          value: mode,
+          label: texts.modes[mode],
+        }))}
+        onChange={(mode) => onChange(firstFill(mode as Mode, links, sources))}
+      />
+      <div className="stack tight">
+        {!fill && !field.required && <p className="muted">{texts.leftEmpty}</p>}
+        {fill?.mode === "constant" && (
+          <Fixed
+            field={field}
+            value={fill.value}
+            problem={problem ?? missing}
+            onChange={(value) => onChange({ mode: "constant", value })}
+          />
+        )}
+        {fill?.mode === "link" && (
+          <Select
+            label={texts.linkedTo}
+            value={fill.source}
+            error={problem}
+            options={withCurrent(
+              links.map(({ key, label }) => ({ value: key, label })),
+              fill.source,
+            )}
+            onChange={(source) => onChange({ mode: "link", source })}
+          />
+        )}
+        {fill?.mode === "copy" && (
+          <Select
+            label={texts.copiedFrom}
+            value={fill.source}
+            error={problem}
+            options={withCurrent(
+              sources.map(({ key, label, group }) => ({ value: key, label, group })),
+              fill.source,
+            )}
+            onChange={(source) => onChange({ mode: "copy", source })}
+          />
+        )}
+        {fill?.mode === "date" && (
+          <div className="workflow-days">
+            <TextInput
+              label={texts.days}
+              type="number"
+              min={0}
+              value={String(fill.days)}
+              error={problem}
+              onChange={(days) => onChange({ ...fill, days: Math.max(0, Math.trunc(Number(days))) })}
+            />
+            <Select
+              label={texts.daysAfter}
+              value={fill.since}
+              options={[
+                { value: "entered", label: texts.daysSince.entered },
+                // It has not left it yet.
+                ...(moment === "exit" ? [{ value: "left", label: texts.daysSince.left }] : []),
+              ]}
+              onChange={(since) => onChange({ ...fill, since: since as typeof fill.since })}
+            />
+          </div>
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
+/** What was chosen stays, even if it cannot be any more: the server says why. */
+const withCurrent = <Option extends { value: string; label: string }>(
+  options: Option[],
+  current: string,
+): (Option | { value: string; label: string })[] =>
+  options.some(({ value }) => value === current)
+    ? options
+    : [{ value: current, label: current ? t.workflows.notThere : t.workflows.toChoose }, ...options];
+
+interface FixedProps {
+  field: ServiceField;
+  value: JsonValue;
+  problem: string | null;
+  onChange: (value: JsonValue) => void;
+}
+
+/** A value that is always the same: one, or as many as one wants. */
+function Fixed({ field, value, problem, onChange }: FixedProps) {
+  if (!field.multiple) {
+    return (
+      <One field={field} label={t.presets.value} value={value} problem={problem} onChange={onChange} />
+    );
+  }
+  const items = Array.isArray(value) ? value : [];
+  const label = (rank: number) => `${t.presets.value} ${rank + 1}`;
+  return (
+    <>
+      {items.map((item, rank) => (
+        // Items have no identity of their own.
+        // oxlint-disable-next-line react/no-array-index-key
+        <div key={rank} className="row">
+          <One
+            field={field}
+            label={label(rank)}
+            value={item}
+            problem={rank === 0 ? problem : null}
+            onChange={(changed) => onChange(items.with(rank, changed))}
+          />
+          <Button
+            aria-label={t.common.removeThis(label(rank))}
+            onClick={() => onChange(items.toSpliced(rank, 1))}
+          >
+            {t.common.remove}
+          </Button>
+        </div>
+      ))}
+      {items.length === 0 && problem && <p className="error">{problem}</p>}
+      <div>
+        <Button
+          aria-label={t.schemas.addTo(named(field.labels))}
+          onClick={() => onChange([...items, null])}
+        >
+          <Icon name="plus" size={16} /> {t.schemas.addValue}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function One({ field, label, value, problem, onChange }: FixedProps & { label: string }) {
+  const lists = useLists().data ?? [];
+  const countries = useCountries().data ?? [];
+  const text = value === null ? "" : String(value);
+  const options = () => {
+    switch (field.type) {
+      case "boolean":
+        return [
+          { value: "true", label: t.common.yes },
+          { value: "false", label: t.common.no },
+        ];
+      case "choice":
+        return field.choices.map(({ key, labels }) => ({ value: key, label: named(labels) }));
+      case "country":
+        return countryOptions(countries, text).filter(({ value }) => value);
+      case "list":
+        return keyOptions(lists.find(({ key }) => key === field.list)?.values ?? [], text);
+      default:
+        return null;
+    }
+  };
+  const possible = options();
+  if (possible) {
+    return (
+      <Select
+        label={label}
+        value={text}
+        error={problem}
+        options={[{ value: "", label: t.workflows.toChoose }, ...possible]}
+        onChange={(chosen) =>
+          onChange(!chosen ? null : field.type === "boolean" ? chosen === "true" : chosen)
+        }
+      />
+    );
+  }
+  if (field.type === "number") {
+    return <NumberInput label={label} value={value} error={problem} onChange={onChange} />;
+  }
+  return (
+    <TextInput
+      label={label}
+      value={text}
+      error={problem}
+      autoComplete="off"
+      {...(field.type === "date" && { type: "date", max: "9999-12-31" })}
+      onChange={(typed) => onChange(typed || null)}
+    />
+  );
+}
+
+/** Keeps what is typed: « 1, » is on its way to be a number. */
+function NumberInput({
+  label,
+  value,
+  error,
+  onChange,
+}: {
+  label: string;
+  value: JsonValue;
+  error: string | null;
+  onChange: (value: JsonValue) => void;
+}) {
+  const [typed, setTyped] = useState(() =>
+    typeof value === "number" ? typedNumber(value) : String(value ?? ""),
+  );
+  return (
+    <TextInput
+      label={label}
+      value={typed}
+      error={error}
+      inputMode="decimal"
+      autoComplete="off"
+      onChange={(text) => {
+        setTyped(text);
+        onChange(text.trim() ? (readNumber(text) ?? text) : null);
+      }}
+    />
+  );
+}

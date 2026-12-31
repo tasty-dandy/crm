@@ -40,6 +40,8 @@ pub struct Made {
     pub id: Uuid,
     /// Of its type.
     pub labels: Labels,
+    /// Name of its table in the schemas: where the screens read what it is called.
+    pub target: Option<String>,
 }
 
 /// By key of the action: the last record that each one added.
@@ -113,6 +115,7 @@ impl Going<'_> {
                     object: object.to_owned(),
                     id,
                     labels: record.object.names.into(),
+                    target: (record.object.properties.as_ref()).map(|one| one.target.to_owned()),
                 });
             }
         }

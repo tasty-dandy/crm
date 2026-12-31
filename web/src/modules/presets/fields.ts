@@ -100,7 +100,7 @@ export function partsOf(fills: Fills): {
   const sources: Record<string, string> = {};
   for (const [key, fill] of Object.entries(fills)) {
     if (fill?.mode === "copy") sources[key] = fill.source;
-    else if (fill) constants[key] = fill.value;
+    else if (fill?.mode === "constant") constants[key] = fill.value;
   }
   return { constants, sources };
 }
@@ -111,7 +111,9 @@ const fillText = (
   constant: (value: JsonValue) => string,
 ) => {
   const fill = fillOf(raw);
-  if (fill.mode !== "copy") return constant(fill.value);
+  if (fill.mode === "constant") return constant(fill.value);
+  // Only the actions of workflows have the other ones.
+  if (fill.mode !== "copy") return "";
   const source = object?.sources.find(({ key }) => key === fill.source);
   return source ? sourceName(source) : fill.source;
 };

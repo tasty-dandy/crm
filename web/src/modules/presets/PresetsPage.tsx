@@ -443,7 +443,7 @@ function Fields({
         const field = all.find((one) => one.key === key);
         if (!field) return null;
         const { [key]: source, ...others } = sources;
-        const modes: PresetFill["mode"][] = field.from.length ? ["constant", "copy"] : ["constant"];
+        const modes: ("constant" | "copy")[] = field.from.length ? ["constant", "copy"] : ["constant"];
         return (
           <fieldset key={key} className="preset-field" aria-label={field.name}>
             <div className="row apart">

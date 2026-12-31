@@ -3,6 +3,7 @@ import type { Event } from "../../api/types/Event.ts";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
+import { ToRecord } from "../schemas/FieldText.tsx";
 import { authorOf, type Line, originOf } from "./changes.ts";
 import type { RecordKind } from "./kind.ts";
 import { useHistory } from "./queries.ts";
@@ -38,6 +39,13 @@ export function History({ kind, id, at, describe }: Props) {
                   </span>
                   {line.details.map((detail) => (
                     <span key={detail}>{detail}</span>
+                  ))}
+                  {line.records?.map(({ target, id, text }) => (
+                    <span key={id}>
+                      <ToRecord target={target} id={id}>
+                        {text}
+                      </ToRecord>
+                    </span>
                   ))}
                   {origin && <span>{t.records.following(origin)}</span>}
                   <small>

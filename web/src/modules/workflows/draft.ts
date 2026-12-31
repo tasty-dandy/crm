@@ -1,7 +1,10 @@
 /** A workflow while someone sets it. */
 import type { Labels } from "../../api/types/Labels.ts";
+import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
+import type { WorkflowAction } from "../../api/types/WorkflowAction.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
+import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 
 export interface DraftStart {
   /** Only here, to tell them apart. */
@@ -23,6 +26,19 @@ export interface DraftWay {
   to: number | null;
 }
 
+/** The call of a service on entering a step, or on leaving it. */
+export interface DraftAction {
+  /** Among those of the same list. */
+  id: number;
+  /** Among those of the workflow: the next ones name the record that it makes so. */
+  key: string;
+  service: string;
+  context: Record<string, string>;
+  guard: string | null;
+  /** By key of field. The others stay empty. */
+  values: Record<string, PresetFill>;
+}
+
 export interface DraftStep {
   id: number;
   key: string;
@@ -31,6 +47,8 @@ export interface DraftStep {
   labels: Labels;
   fields: string[];
   ways: DraftWay[];
+  /** On entering it, and on leaving it. */
+  actions: Record<WorkflowMoment, DraftAction[]>;
 }
 
 export interface WorkflowDraft {
@@ -57,6 +75,7 @@ export const newStep = (steps: DraftStep[]): DraftStep => ({
   labels: {},
   fields: [],
   ways: [],
+  actions: { enter: [], exit: [] },
 });
 
 export const newWay = (ways: DraftWay[], more: Partial<DraftWay> = {}): DraftWay => ({
@@ -71,13 +90,41 @@ export const newWay = (ways: DraftWay[], more: Partial<DraftWay> = {}): DraftWay
   ...more,
 });
 
+/** The key of the next action: `action_1`, that nobody has to type. */
+function nextKey({ steps }: WorkflowDraft): string {
+  const taken = steps.flatMap(({ actions }) =>
+    [...actions.enter, ...actions.exit].map(({ key }) => key),
+  );
+  let rank = taken.length + 1;
+  while (taken.includes(`action_${rank}`)) rank++;
+  return `action_${rank}`;
+}
+
+export const newAction = (
+  draft: WorkflowDraft,
+  others: DraftAction[],
+  more: Pick<DraftAction, "service" | "context" | "values">,
+): DraftAction => ({ id: nextId(others), key: nextKey(draft), guard: null, ...more });
+
+const actionsOf = (actions: WorkflowAction[] = []): DraftAction[] =>
+  actions.map((action, id) => ({ ...action, id }));
+
+const sentActions = (actions: DraftAction[]): WorkflowAction[] =>
+  actions.map(({ key, service, context, guard, values }) => ({
+    key,
+    service,
+    context,
+    guard,
+    values,
+  }));
+
 export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "definition">): WorkflowDraft {
   const { multiple, starts, steps } = definition;
   return {
     labels,
     multiple,
     starts: starts.map((start, id) => ({ ...start, id })),
-    steps: steps.map(({ key, labels, fields, transitions }, id) => ({
+    steps: steps.map(({ key, labels, fields, transitions, actions, exit_actions }, id) => ({
       id,
       key,
       saved: true,
@@ -93,6 +140,7 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
         otherwise: otherwise ?? {},
         to: steps.findIndex((step) => step.key === to),
       })),
+      actions: { enter: actionsOf(actions), exit: actionsOf(exit_actions) },
     })),
   };
 }
@@ -102,10 +150,12 @@ export function definitionOf({ multiple, starts, steps }: WorkflowDraft): Workfl
   return {
     multiple,
     starts: starts.map(({ event, guard }) => ({ event, guard })),
-    steps: steps.map(({ key, labels, fields, ways }) => ({
+    steps: steps.map(({ key, labels, fields, ways, actions }) => ({
       key,
       labels,
       fields,
+      actions: sentActions(actions.enter),
+      ...(actions.exit.length > 0 && { exit_actions: sentActions(actions.exit) }),
       transitions: ways.map(({ by, button, confirm, event, guard, otherwise, to }) => ({
         event: by === "event" && event ? event : null,
         button: by === "button" ? { labels: button, confirm } : null,
@@ -132,6 +182,35 @@ export const changedWay = (
     ways: step.ways.map((way) => (way.id === id ? { ...way, ...more } : way)),
   });
 
+export const changedActions = (
+  draft: WorkflowDraft,
+  step: DraftStep,
+  moment: WorkflowMoment,
+  actions: DraftAction[],
+) => changedStep(draft, step.id, { actions: { ...step.actions, [moment]: actions } });
+
+export const changedAction = (
+  draft: WorkflowDraft,
+  step: DraftStep,
+  moment: WorkflowMoment,
+  id: number,
+  more: Partial<DraftAction>,
+) =>
+  changedActions(
+    draft,
+    step,
+    moment,
+    step.actions[moment].map((action) => (action.id === id ? { ...action, ...more } : action)),
+  );
+
+/** One place up or down. The server refuses to put it before one that it uses. */
+export function movedAction(actions: DraftAction[], id: number, by: -1 | 1): DraftAction[] {
+  const from = actions.findIndex((action) => action.id === id);
+  const to = from + by;
+  if (from < 0 || to < 0 || to >= actions.length) return actions;
+  return actions.toSpliced(from, 1).toSpliced(to, 0, actions[from]!);
+}
+
 /** Without a step, nor what led to it. */
 export const withoutStep = (draft: WorkflowDraft, id: number): WorkflowDraft => ({
   ...draft,
@@ -155,15 +234,24 @@ export type Subject =
   | { type: "workflow" }
   | { type: "step"; step: number }
   | { type: "way"; step: number; way: number }
+  | { type: "action"; step: number; moment: WorkflowMoment; action: number }
+  | { type: "new action"; step: number; moment: WorkflowMoment }
   | { type: "new step" };
 
 /** Where the server has a problem: `definition.steps[1].transitions[0].event`. */
 export function subjectOf(field: string, { steps }: WorkflowDraft): Subject {
-  const [, step, way] = /^definition\.steps\[(\d+)\](?:\.transitions\[(\d+)\])?/.exec(field) ?? [];
-  const found = step === undefined ? undefined : steps[Number(step)];
-  if (!found) return { type: "workflow" };
-  const passage = way === undefined ? undefined : found.ways[Number(way)];
-  return passage
-    ? { type: "way", step: found.id, way: passage.id }
-    : { type: "step", step: found.id };
+  const [, place, list, rank] =
+    /^definition\.steps\[(\d+)\](?:\.(transitions|actions|exit_actions)\[(\d+)\])?/.exec(field) ??
+    [];
+  const step = place === undefined ? undefined : steps[Number(place)];
+  if (!step) return { type: "workflow" };
+  if (list === "transitions") {
+    const way = step.ways[Number(rank)];
+    if (way) return { type: "way", step: step.id, way: way.id };
+  } else if (list) {
+    const moment = list === "actions" ? "enter" : "exit";
+    const action = step.actions[moment][Number(rank)];
+    if (action) return { type: "action", step: step.id, moment, action: action.id };
+  }
+  return { type: "step", step: step.id };
 }

@@ -834,7 +834,6 @@ struct FailureView {
     #[sqlx(json)]
     by: By,
     /// As an error tells it.
-    #[ts(type = "Reason")]
     reason: Value,
     failed_at: DateTime<Utc>,
 }

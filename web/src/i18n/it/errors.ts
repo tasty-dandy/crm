@@ -7,7 +7,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
-import { capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import workflows from "./workflows.ts";
+import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Il server non risponde. Controlli la connessione e riprovi.",
@@ -491,6 +492,27 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "La condizione di questo passaggio non è soddisfatta.",
   followed_archived: "Questa scheda è archiviata: non avanza più. La ripristini prima.",
+  action_key_taken: ({ key }) => `La chiave «${key}» è già quella di un'altra azione.`,
+  action_not_undoable: "Questo servizio esce dal CRM: nulla potrebbe annullarlo se un'altra azione non riuscisse.",
+  made_after: ({ step, moment, rank }) => {
+    const where = workflows.momentOf[moment](named(step));
+    return `Questo valore viene dall'azione ${rank} ${where}, che si esegue dopo questa. La metta prima.`;
+  },
+  unknown_source: "Questo valore viene da qualcosa che non esiste in questa fase. Ne scelga un altro.",
+  unsuited_source: "Questa fonte non è adatta a questo campo.",
+  no_fixed_record: "Un'impostazione non indica mai una scheda o una persona precisa. Scelga da dove viene.",
+  too_many_days: ({ max }) => `Al massimo ${number(max)} giorni.`,
+  action_failed: (details) =>
+    actionFailed(details, {
+      passage: (step) => `Il passaggio a «${step}» non è riuscito.`,
+      notMade: (object, name) =>
+        name ? `La scheda «${name}» (${object}) non è stata creata.` : `La scheda (${object}) non è stata creata.`,
+      failed: (rank, service) => `L'azione ${rank}, «${service}», non è riuscita.`,
+      field: (field, why) => `Campo «${field}»: ${why}`,
+      nothingKept: "Non è stato salvato nulla.",
+    }),
+  workflow_loop: ({ to }) =>
+    `Il workflow si riavvia da solo senza fine: è stato fermato prima di tornare alla fase «${named(to)}». Aggiunga una condizione al suo avvio o alle sue azioni.`,
 
   preset_exists: ({ name }) => `Il preset «${name}» esiste già per questo oggetto.`,
   unknown_preset_object: "Questo oggetto non può avere preset.",

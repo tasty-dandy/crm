@@ -1,0 +1,251 @@
+/** What the actions of a workflow can be given, and what the screens say of them. */
+import type { Labels } from "../../api/types/Labels.ts";
+import type { PresetFill } from "../../api/types/PresetFill.ts";
+import type { ServiceField } from "../../api/types/ServiceField.ts";
+import type { WidgetObject } from "../../api/types/WidgetObject.ts";
+import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
+import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
+import type { WorkflowRelation } from "../../api/types/WorkflowRelation.ts";
+import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
+import { capital } from "../../i18n/words.ts";
+import type { DraftAction, DraftStep, WorkflowDraft } from "./draft.ts";
+
+export const CREATE = "crm:create_record";
+export const FILL = "crm:fill_field";
+export const ASSIGN = "crm:assign_owner";
+
+/** The record that follows the workflow, as a source. */
+export const FOLLOWED = "record";
+
+/** A new call of a service, on the record that follows the workflow unless it makes one. */
+export function called(service: string, object: string): Pick<DraftAction, "service" | "context" | "values"> {
+  if (service === CREATE) return { service, context: {}, values: {} };
+  return {
+    service,
+    context: { object },
+    values: { record: { mode: "link", source: FOLLOWED } },
+  };
+}
+
+type Objects = Pick<WidgetObject, "object" | "one" | "information">[];
+
+export function objectText(objects: Objects, object: string | undefined): string {
+  if (!object) return t.workflows.toChoose;
+  const found = objects.find((one) => one.object === object);
+  return found ? capital(named(found.one)) : object;
+}
+
+/** The name that it gives to its record, if it is always the same. */
+function givenName({ values }: DraftAction): string {
+  const fill = values.name ?? values.last_name;
+  return fill?.mode === "constant" && typeof fill.value === "string" ? fill.value.trim() : "";
+}
+
+/** « Ticket « Livrer la tireuse » ». */
+export function madeText(action: DraftAction, objects: Objects): string {
+  const [object, name] = [objectText(objects, action.context.object), givenName(action)];
+  return name ? t.workflows.recordNamed(object, name) : object;
+}
+
+/** « Créer une fiche : Ticket « Livrer la tireuse » ». */
+export function actionText(action: DraftAction, objects: Objects, services: Record<string, Labels> = {}): string {
+  const texts = t.workflows.does;
+  switch (action.service) {
+    case CREATE:
+      return texts.create(madeText(action, objects));
+    case FILL: {
+      const { object, field } = action.context;
+      const known = objects.find((one) => one.object === object)?.information;
+      const labels = known?.find(({ key }) => key === field)?.labels;
+      return texts.fill(labels ? named(labels) : (field ?? t.workflows.toChoose));
+    }
+    case ASSIGN:
+      return texts.assign;
+    default: {
+      const labels = services[action.service];
+      return labels ? named(labels) : action.service;
+    }
+  }
+}
+
+/** Where an action is. */
+export interface Spot {
+  step: DraftStep;
+  moment: WorkflowMoment;
+  rank: number;
+}
+
+/** A record that is only known when the action is done. */
+export interface Place {
+  /** As the server knows it: `made.action_1`. */
+  key: string;
+  object: string;
+  label: string;
+}
+
+/** Whether something leads from the end of a step to another one, maybe itself. */
+function leads(steps: DraftStep[], from: DraftStep, to: DraftStep): boolean {
+  const seen = new Set<number>();
+  const next = from.ways.map((way) => way.to);
+  while (next.length > 0) {
+    const id = next.pop();
+    if (id === null || id === undefined || seen.has(id)) continue;
+    if (id === to.id) return true;
+    seen.add(id);
+    next.push(...(steps.find((step) => step.id === id)?.ways.map((way) => way.to) ?? []));
+  }
+  return false;
+}
+
+/** Where a value can come from there. The server checks the same. */
+export function placesAt(
+  draft: WorkflowDraft,
+  spot: Spot,
+  object: string,
+  relations: WorkflowRelation[],
+  events: WorkflowEvent[],
+  objects: Objects,
+): Place[] {
+  const texts = t.workflows;
+  const name = objectText(objects, object);
+  const places: Place[] = [
+    { key: FOLLOWED, object, label: texts.followedOne(name) },
+    ...relations.map((one) => ({
+      key: one.key,
+      object: one.object,
+      label: texts.eventOf(name, named(one.labels)),
+    })),
+  ];
+  for (const step of draft.steps) {
+    const here = step.id === spot.step.id;
+    if (!here && !leads(draft.steps, step, spot.step)) continue;
+    for (const moment of ["enter", "exit"] as const) {
+      step.actions[moment].forEach((action, rank) => {
+        const before =
+          !here || (moment === spot.moment ? rank < spot.rank : moment === "enter");
+        if (!before || action.service !== CREATE || !action.context.object) return;
+        const what = texts.actionNumber(rank + 1, madeText(action, objects));
+        places.push({
+          key: `made.${action.key}`,
+          object: action.context.object,
+          label:
+            here && moment === spot.moment
+              ? what
+              : texts.passedStep(texts.momentOf[moment](named(step.labels) || texts.unnamed), what),
+        });
+      });
+    }
+  }
+  const names = new Set([
+    ...(spot.moment === "enter" && spot.step.id === draft.steps[0]?.id
+      ? draft.starts.map(({ event }) => event)
+      : []),
+    ...draft.steps.flatMap((step) =>
+      step.ways
+        .filter(({ by, to }) =>
+          by === "event" && (spot.moment === "enter" ? to === spot.step.id : step.id === spot.step.id),
+        )
+        .map(({ event }) => event),
+    ),
+  ]);
+  const about = events.filter((event) => names.has(event.name)).flatMap((event) => event.about);
+  for (const other of new Set(about)) {
+    if (other === object) continue;
+    const label = texts.eventRecord(objectText(objects, other));
+    places.push({ key: `event.${other}`, object: other, label });
+  }
+  return places;
+}
+
+type Slot = Pick<ServiceField, "type" | "multiple" | "list" | "object" | "choices">;
+
+/** Whether a field can have what the other one holds. */
+export const suits = (field: Slot, there: Slot): boolean =>
+  field.type !== "group" &&
+  field.type === there.type &&
+  field.multiple === there.multiple &&
+  field.list === there.list &&
+  field.object === there.object &&
+  field.choices.map(({ key }) => key).join() === there.choices.map(({ key }) => key).join();
+
+/** Something that a field can be copied from: `record.fields.name`. */
+export interface Source {
+  key: string;
+  label: string;
+  /** Name of its place. */
+  group: string;
+}
+
+export const sourceKey = (place: string, field: string) =>
+  `${place}.${field.startsWith("extended.") ? field : `fields.${field}`}`;
+
+export const sourcesOf = (
+  field: ServiceField,
+  places: Place[],
+  /** By type of record. */
+  fields: Record<string, ServiceField[]>,
+): Source[] =>
+  places.flatMap((place) =>
+    (fields[place.object] ?? [])
+      .filter((there) => suits(field, there))
+      .map((there) => ({
+        key: sourceKey(place.key, there.key),
+        label: named(there.labels),
+        group: place.label,
+      })),
+  );
+
+/** `empty`: nothing is given. */
+export type Mode = PresetFill["mode"] | "empty";
+
+/** Kinds of fields that a fixed value never goes to: another environment may not have it. */
+const NEVER_FIXED = ["record", "member", "group"];
+
+export const linksOf = (field: ServiceField, places: Place[]) =>
+  field.type === "record" ? places.filter(({ object }) => object === field.object) : [];
+
+/** Where the value of a field can come from. `current` stays, whatever became of it. */
+export function modesOf(
+  field: ServiceField,
+  places: Place[],
+  sources: Source[],
+  current: Mode,
+): Mode[] {
+  const possible: Record<Mode, boolean> = {
+    empty: true,
+    constant: !NEVER_FIXED.includes(field.type),
+    link: linksOf(field, places).length > 0,
+    copy: sources.length > 0,
+    date: field.type === "date",
+  };
+  return (["empty", "constant", "link", "copy", "date"] as const).filter(
+    (mode) => possible[mode] || mode === current,
+  );
+}
+
+/** What a field is given at first when its way is chosen. */
+export function firstFill(mode: Mode, links: Place[], sources: Source[]): PresetFill | null {
+  switch (mode) {
+    case "empty":
+      return null;
+    case "constant":
+      return { mode, value: null };
+    case "link":
+      return { mode, source: links[0]?.key ?? "" };
+    case "copy":
+      return { mode, source: sources[0]?.key ?? "" };
+    case "date":
+      return { mode, days: 0, since: "entered" };
+  }
+}
+
+/** Without it, no record could ever be made. */
+export function isMissing({ required }: ServiceField, fill: PresetFill | undefined): boolean {
+  if (!required) return false;
+  if (!fill) return true;
+  if (fill.mode !== "constant") return false;
+  const { value } = fill;
+  if (typeof value === "string") return !value.trim();
+  return value === null || (Array.isArray(value) && value.length === 0);
+}

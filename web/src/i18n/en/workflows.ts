@@ -1,6 +1,6 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
-import { plural } from "../words.ts";
+import { enumeration, plural } from "../words.ts";
 
 const workflows: Texts["workflows"] = {
   itsWorkflows: "Its workflows",
@@ -74,6 +74,61 @@ const workflows: Texts["workflows"] = {
   toChoose: "To be chosen",
   goesElsewhere: (step) => `→ ${step}`,
 
+  moments: { enter: "On entering the step", exit: "On leaving the step" },
+  shortMoments: { enter: "On entering", exit: "On leaving" },
+  momentOf: {
+    enter: (step) => `on entering “${step}”`,
+    exit: (step) => `on leaving “${step}”`,
+  },
+  noAction: "No action.",
+  addAction: "Add an action",
+  newAction: "New action",
+  chooseService: "What to do?",
+  anyObject: "Of any object",
+  ofFollowed: (object) => `On the followed record (${object})`,
+  actionIn: (rank, where) => `Action ${rank} ${where}`,
+  removeAction: "Remove this action",
+  earlier: "Earlier",
+  later: "Later",
+  service: "Service",
+  object: "Object",
+  fieldToFill: "Field to fill in",
+  createHelp: "An action creates one record: add as many actions as there are records to create. An action can use the records created before it.",
+  conditionHelp: "If the condition is not met, this action is skipped and the next ones are done.",
+  conditional: "With a condition",
+  services: {
+    "crm:create_record": "Create a record",
+    "crm:fill_field": "Fill in a field",
+    "crm:assign_owner": "Set an owner",
+  },
+  recordNamed: (object, name) => `${object} “${name}”`,
+  does: {
+    create: (what) => `Create a record: ${what}`,
+    fill: (field) => `Fill in “${field}”`,
+    assign: "Set an owner",
+  },
+  fieldsTitle: "What the action fills in",
+  missing: (fields) => `To be set before saving: ${enumeration(fields)}.`,
+  requiredHelp: "* Required: the action cannot be saved without it.",
+  comesFrom: "Where its value comes from",
+  modes: {
+    empty: "Leave empty",
+    constant: "Fixed value",
+    link: "Link to a record",
+    copy: "Copied from a record",
+    date: "Calculated date",
+  },
+  leftEmpty: "It will be filled in by hand, on the record.",
+  linkedTo: "Record",
+  copiedFrom: "Field to copy",
+  days: "Days",
+  daysAfter: "After",
+  daysSince: { entered: "Entering the step", left: "Leaving the step" },
+  notThere: "No longer available here",
+  followedOne: (object) => `${object} of the workflow`,
+  actionNumber: (rank, what) => `Action ${rank} · ${what}`,
+  eventRecord: (object) => `The record of the event (${object})`,
+
   onSaving: "When you save",
   makesVersion: (version) => `This creates version ${version} of the workflow.`,
   finishOn: (count, records, version) =>
@@ -99,7 +154,15 @@ const workflows: Texts["workflows"] = {
   sure: "Are you sure?",
   sureHelp: (button, workflow) => `“${button}” changes the step in the workflow “${workflow}”.`,
 
+  notAdvanced: (workflow) => `“${workflow}” could not move forward`,
+  notStarted: (workflow) => `“${workflow}” could not start`,
+  failedAt: (what, when) => `${what} · ${when}`,
+  correctThenRetry: "Correct what is missing, then try again.",
+
   told: {
+    made: (workflow, step) => `created this record from the workflow “${workflow}”, at the step “${step}”`,
+    notAdvanced: (workflow) => `could not move “${workflow}” forward`,
+    notStarted: (workflow) => `could not start the workflow “${workflow}”`,
     started: (workflow, step) => `started the workflow “${workflow}” at the step “${step}”`,
     advanced: (workflow, from, to) => `moved “${workflow}” forward: ${from} → ${to}`,
     refused: (workflow) => `did not start the workflow “${workflow}” again`,

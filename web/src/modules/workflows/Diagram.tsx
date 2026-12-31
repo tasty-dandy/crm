@@ -1,7 +1,7 @@
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { Icon } from "../../ui/Icon.tsx";
-import type { DraftStep, Subject, WorkflowDraft } from "./draft.ts";
+import type { DraftAction, DraftStep, Subject, WorkflowDraft } from "./draft.ts";
 import { type Known, startText, wayText } from "./words.ts";
 
 /** The steps from top to bottom, each with what makes a record leave it. */
@@ -9,10 +9,12 @@ export function Diagram({
   draft,
   known,
   subject,
+  textOf,
   onOpen,
 }: {
   draft: WorkflowDraft;
   known: Known;
+  textOf: (action: DraftAction) => string;
   subject: Subject;
   onOpen: (subject: Subject) => void;
 }) {
@@ -41,12 +43,25 @@ export function Diagram({
           <button
             type="button"
             className="workflow-step"
-            aria-pressed={subject.type === "step" && subject.step === step.id}
+            aria-pressed={"step" in subject && subject.type !== "way" && subject.step === step.id}
             onClick={() => onOpen({ type: "step", step: step.id })}
           >
             <strong>{nameOf(step.id)}</strong>
             {step.fields.length > 0 && (
               <span className="muted">{t.workflows.fieldCount(step.fields.length)}</span>
+            )}
+            {(["enter", "exit"] as const).map(
+              (moment) =>
+                step.actions[moment].length > 0 && (
+                  <span key={moment} className="workflow-does">
+                    <span className="muted">{t.workflows.shortMoments[moment]}</span>
+                    {step.actions[moment].map((action, rank) => (
+                      <span key={action.id}>
+                        {rank + 1}. {textOf(action)}
+                      </span>
+                    ))}
+                  </span>
+                ),
             )}
           </button>
           <Ways

@@ -1,6 +1,6 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
-import { plural } from "../words.ts";
+import { enumeration, plural } from "../words.ts";
 
 const workflows: Texts["workflows"] = {
   itsWorkflows: "Seine Workflows",
@@ -74,6 +74,61 @@ const workflows: Texts["workflows"] = {
   toChoose: "Noch zu wählen",
   goesElsewhere: (step) => `→ ${step}`,
 
+  moments: { enter: "Beim Eintritt in den Schritt", exit: "Beim Verlassen des Schritts" },
+  shortMoments: { enter: "Beim Eintritt", exit: "Beim Verlassen" },
+  momentOf: {
+    enter: (step) => `beim Eintritt in „${step}“`,
+    exit: (step) => `beim Verlassen von „${step}“`,
+  },
+  noAction: "Keine Aktion.",
+  addAction: "Aktion hinzufügen",
+  newAction: "Neue Aktion",
+  chooseService: "Was soll geschehen?",
+  anyObject: "Von jedem Objekt",
+  ofFollowed: (object) => `Im verfolgten Eintrag (${object})`,
+  actionIn: (rank, where) => `Aktion ${rank} ${where}`,
+  removeAction: "Diese Aktion entfernen",
+  earlier: "Früher",
+  later: "Später",
+  service: "Dienst",
+  object: "Objekt",
+  fieldToFill: "Auszufüllendes Feld",
+  createHelp: "Eine Aktion erstellt einen Eintrag: Fügen Sie so viele Aktionen hinzu, wie Einträge zu erstellen sind. Eine Aktion kann die vor ihr erstellten Einträge verwenden.",
+  conditionHelp: "Ist die Bedingung nicht erfüllt, wird diese Aktion übersprungen und die nächsten werden ausgeführt.",
+  conditional: "Mit Bedingung",
+  services: {
+    "crm:create_record": "Eintrag erstellen",
+    "crm:fill_field": "Feld ausfüllen",
+    "crm:assign_owner": "Verantwortlichen festlegen",
+  },
+  recordNamed: (object, name) => `${object} „${name}“`,
+  does: {
+    create: (what) => `Eintrag erstellen: ${what}`,
+    fill: (field) => `Ausfüllen „${field}“`,
+    assign: "Verantwortlichen festlegen",
+  },
+  fieldsTitle: "Was die Aktion ausfüllt",
+  missing: (fields) => `Vor dem Speichern festzulegen: ${enumeration(fields)}.`,
+  requiredHelp: "* Pflichtfeld: Ohne es lässt sich die Aktion nicht speichern.",
+  comesFrom: "Woher der Wert kommt",
+  modes: {
+    empty: "Leer lassen",
+    constant: "Fester Wert",
+    link: "Verknüpfung mit einem Eintrag",
+    copy: "Aus einem Eintrag kopiert",
+    date: "Berechnetes Datum",
+  },
+  leftEmpty: "Wird von Hand im Eintrag ausgefüllt.",
+  linkedTo: "Eintrag",
+  copiedFrom: "Zu kopierendes Feld",
+  days: "Tage",
+  daysAfter: "Nach",
+  daysSince: { entered: "Eintritt in den Schritt", left: "Verlassen des Schritts" },
+  notThere: "Hier nicht mehr verfügbar",
+  followedOne: (object) => `${object} des Workflows`,
+  actionNumber: (rank, what) => `Aktion ${rank} · ${what}`,
+  eventRecord: (object) => `Der Eintrag des Ereignisses (${object})`,
+
   onSaving: "Beim Speichern",
   makesVersion: (version) => `Damit entsteht Version ${version} des Workflows.`,
   finishOn: (count, records, version) =>
@@ -99,7 +154,15 @@ const workflows: Texts["workflows"] = {
   sure: "Sind Sie sicher?",
   sureHelp: (button, workflow) => `„${button}“ wechselt den Schritt im Workflow „${workflow}“.`,
 
+  notAdvanced: (workflow) => `„${workflow}“ konnte nicht weitergehen`,
+  notStarted: (workflow) => `„${workflow}“ konnte nicht starten`,
+  failedAt: (what, when) => `${what} · ${when}`,
+  correctThenRetry: "Ergänzen Sie, was fehlt, und versuchen Sie es erneut.",
+
   told: {
+    made: (workflow, step) => `hat diesen Eintrag aus dem Workflow „${workflow}“ erstellt, beim Schritt „${step}“`,
+    notAdvanced: (workflow) => `konnte „${workflow}“ nicht voranbringen`,
+    notStarted: (workflow) => `konnte den Workflow „${workflow}“ nicht starten`,
     started: (workflow, step) => `hat den Workflow „${workflow}“ beim Schritt „${step}“ gestartet`,
     advanced: (workflow, from, to) => `hat „${workflow}“ vorangebracht: ${from} → ${to}`,
     refused: (workflow) => `hat den Workflow „${workflow}“ nicht neu gestartet`,

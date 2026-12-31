@@ -3,6 +3,7 @@ import type { AccountsReason } from "../api/types/AccountsReason.ts";
 import type { PERMISSIONS } from "../api/types/catalogue.ts";
 import type { ContactsReason } from "../api/types/ContactsReason.ts";
 import type { ErrorCode } from "../api/types/ErrorCode.ts";
+import type { FailedAction } from "../api/types/FailedAction.ts";
 import type { FormatCountry } from "../api/types/FormatCountry.ts";
 import type { FormatKind } from "../api/types/FormatKind.ts";
 import type { GuardsReason } from "../api/types/GuardsReason.ts";
@@ -14,6 +15,7 @@ import type { ServicesReason } from "../api/types/ServicesReason.ts";
 import type { WidgetsReason } from "../api/types/WidgetsReason.ts";
 import type { WorkflowsReason } from "../api/types/WorkflowsReason.ts";
 import { culture, perCulture } from "./index.ts";
+import { named } from "./names.ts";
 
 const numbers = perCulture((of) => new Intl.NumberFormat(of, { maximumFractionDigits: 20 }));
 const plurals = perCulture((of) => new Intl.PluralRules(of));
@@ -34,10 +36,35 @@ type Details<Name> = Omit<Extract<Reason, { reason: Name }>, "reason">;
 
 /** A text for each reason, made with its details when it has some. */
 export type ReasonTexts = {
-  [Name in Reason["reason"]]: keyof Details<Name> extends never
-    ? string
-    : (details: Details<Name>) => string;
+  [Name in Reason["reason"]]: Name extends "action_failed"
+    ? (details: FailedAction & { why: string }) => string
+    : keyof Details<Name> extends never
+      ? string
+      : (details: Details<Name>) => string;
 };
+
+export interface FailureParts {
+  passage: (step: string) => string;
+  notMade: (object: string, name: string | null) => string;
+  failed: (rank: number, service: string) => string;
+  field: (field: string, why: string) => string;
+  nothingKept: string;
+}
+
+/** « La fiche « Livrer la tireuse » (Ticket) n'a pas été créée. Champ « Contact » : À remplir. » */
+export function actionFailed(
+  { to, creates, object, name, rank, service, on, why }: FailedAction & { why: string },
+  texts: FailureParts,
+): string {
+  return [
+    texts.passage(named(to)),
+    creates && object
+      ? texts.notMade(capital(named(object)), name)
+      : texts.failed(rank, named(service)),
+    on ? texts.field(named(on), why) : why,
+    texts.nothingKept,
+  ].join(" ");
+}
 
 export interface FormatTexts {
   /** Name of the field, by country. */

@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
-import { definitionOf, draftOf, newStep, subjectOf, withoutStep, withStep } from "./draft.ts";
+import {
+  changedActions,
+  definitionOf,
+  draftOf,
+  movedAction,
+  newAction,
+  newStep,
+  subjectOf,
+  withoutStep,
+  withStep,
+} from "./draft.ts";
 
 const definition: WorkflowDefinition = {
   multiple: false,
@@ -10,6 +20,16 @@ const definition: WorkflowDefinition = {
       key: "ready",
       labels: { fr: "À préparer" },
       fields: ["extended.size"],
+      actions: [],
+      exit_actions: [
+        {
+          key: "action_1",
+          service: "crm:assign_owner",
+          context: { object: "account" },
+          guard: null,
+          values: { record: { mode: "link", source: "record" } },
+        },
+      ],
       transitions: [
         {
           event: null,
@@ -20,7 +40,7 @@ const definition: WorkflowDefinition = {
         },
       ],
     },
-    { key: "closed", labels: { fr: "Clôturé" }, fields: [], transitions: [] },
+    { key: "closed", labels: { fr: "Clôturé" }, fields: [], actions: [], transitions: [] },
   ],
 };
 const draft = draftOf({ labels: { fr: "Installation" }, definition });
@@ -55,11 +75,32 @@ describe("a workflow that is being set", () => {
     expect(definitionOf({ ...draft, steps }).steps[0]!.transitions[0]!.to).toBe("done");
   });
 
+  it("gives each action a key that no other has, and keeps it when it moves", () => {
+    const [first, last] = [draft.steps[0]!, draft.steps[1]!];
+    const more = { service: "crm:create_record", context: { object: "contact" }, values: {} };
+    const one = newAction(draft, last.actions.enter, more);
+    let next = changedActions(draft, last, "enter", [one]);
+    const two = newAction(next, [one], more);
+    next = changedActions(next, last, "enter", movedAction([one, two], two.id, -1));
+    expect([one.key, two.key]).toEqual(["action_2", "action_3"]);
+    const { steps } = definitionOf(next);
+    expect(steps[1]!.actions.map(({ key }) => key)).toEqual(["action_3", "action_2"]);
+    // An older version has none: it stays as it was.
+    expect("exit_actions" in steps[1]!).toBe(false);
+    expect(movedAction(first.actions.exit, 0, 1)).toEqual(first.actions.exit);
+  });
+
   it("shows where the server has a problem", () => {
     expect(subjectOf("definition.steps[0].transitions[0].event", draft)).toEqual({
       type: "way",
       step: 0,
       way: 0,
+    });
+    expect(subjectOf("definition.steps[0].exit_actions[0].values.user", draft)).toEqual({
+      type: "action",
+      step: 0,
+      moment: "exit",
+      action: 0,
     });
     expect(subjectOf("definition.steps[1]", draft)).toEqual({ type: "step", step: 1 });
     expect(subjectOf("definition.starts[0].guard", draft)).toEqual({ type: "workflow" });

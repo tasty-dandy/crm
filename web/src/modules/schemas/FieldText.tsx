@@ -36,7 +36,8 @@ export function FieldText({ field, value, schemas }: Props) {
   );
 }
 
-function ToRecord({ target, id, children }: { target: string; id: string; children: string }) {
+/** A link to a record, for whoever can see it. */
+export function ToRecord({ target, id, children }: { target: string; id: string; children: string }) {
   const { path } = useTenant();
   const to = useTarget(target).path;
   return to === null ? (

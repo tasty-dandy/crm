@@ -8,4 +8,8 @@ export type WorkflowRecord = { object: string, id: string,
 /**
  * Of its type.
  */
-labels: Labels, };
+labels: Labels, 
+/**
+ * Name of its table in the schemas: where the screens read what it is called.
+ */
+target: string | null, };
