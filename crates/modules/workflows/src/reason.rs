@@ -1,10 +1,13 @@
 use crm_kernel::culture::Labels;
 use serde::Serialize;
+use serde_json::Value;
 use ts_rs::TS;
+
+use crate::model::Moment;
 
 /// Why this module refuses something, besides [`crm_kernel::Reason`],
 /// [`crm_schemas::Reason`] and [`crm_guards::Reason`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(tag = "reason", rename_all = "snake_case")]
 #[ts(export, rename = "WorkflowsReason")]
 pub enum Reason {
@@ -52,4 +55,58 @@ pub enum Reason {
     },
     /// An archived record stays at its step.
     FollowedArchived,
+    ActionKeyTaken {
+        key: String,
+    },
+    /// The service leaves the CRM: nothing could undo it if the next action fails.
+    ActionNotUndoable,
+    /// Uses a record that an action makes, but this one is done after it.
+    MadeAfter {
+        /// The step of the action that makes it, and its rank there, from 1.
+        step: Labels,
+        moment: Moment,
+        #[ts(type = "number")]
+        rank: usize,
+    },
+    /// The value comes from something that is not there, at this step at least.
+    UnknownSource,
+    /// The value does not go in this field.
+    UnsuitedSource,
+    /// Settings never name one record, nor one person: another environment may not have
+    /// it.
+    NoFixedRecord,
+    TooManyDays {
+        max: u16,
+    },
+    /// An action could not be done: nothing was, and the record is where it was.
+    ActionFailed(Box<Failed>),
+    /// The workflow has itself start again without end.
+    WorkflowLoop {
+        /// The step that it goes to each time.
+        to: Labels,
+    },
+}
+
+/// The action that failed, in the words of that day.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[ts(export, rename = "FailedAction")]
+pub struct Failed {
+    /// The step that the record was going to.
+    pub to: Labels,
+    /// The step that has the action, its list there, and its rank, from 1.
+    pub step: Labels,
+    pub moment: Moment,
+    #[ts(type = "number")]
+    pub rank: usize,
+    pub service: Labels,
+    /// Adds a record.
+    pub creates: bool,
+    /// Type of the record.
+    pub object: Option<Labels>,
+    /// Name of the record to add, if the settings tell it.
+    pub name: Option<String>,
+    /// The field that is refused. An error already has a `field`, of the request.
+    pub on: Option<Labels>,
+    /// Why, as the service tells it. None if it only says that something is not there.
+    pub cause: Option<Value>,
 }

@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::model::{Definition, check_key};
 use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
+use crate::sources::{self, Checks};
 use crate::{Reason, WORKFLOW, WORKFLOWS, following};
 
 const COLUMNS: &str = "id, module, key, labels, object, version, definition";
@@ -234,8 +235,21 @@ async fn check_links(
     }
     let needs = crm_schemas::needs_of(tx, module).await?;
     if let Some(used) = out_of_reach(module, &needs, object, definition) {
-        return Err(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on("object"));
+        // Told where the action names it, if one does.
+        let mut actions = definition.actions();
+        let action = actions.find(|(.., action)| {
+            action
+                .object()
+                .is_some_and(|name| crm_schemas::block_of(name) == used)
+        });
+        let path = action.map_or("object".to_owned(), |(path, ..)| {
+            format!("definition.{path}.context.object")
+        });
+        return Err(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on(path));
     }
+    let mut actions = Checks::new(tx, &catalogue, object, definition).await?;
+    let checked = actions.all(tx).await;
+    checked.map_err(|error| error.within("definition"))?;
     crm_guards::check_all(tx, object, &guards).await
 }
 
@@ -256,11 +270,13 @@ fn has_field(catalogue: &Catalogue, object: &str, key: &str) -> bool {
     key.starts_with("extended.") && fields.any(|field| field.key == key && !field.of_link)
 }
 
-/// Types of record that it is about: its own, then those of its events.
+/// Types of record that it is about: its own, those of its events, and those that its
+/// actions work on.
 pub fn objects<'a>(object: &'a str, definition: &'a Definition) -> BTreeSet<&'a str> {
     let events = definition.events();
     let of_events = events.filter_map(|(_, event)| Some(event.split_once('.')?.0));
-    of_events.chain([object]).collect()
+    let of_actions = sources::objects(definition);
+    of_events.chain(of_actions).chain([object]).collect()
 }
 
 /// Key of a module that it uses and that its own does not say it needs.
@@ -307,14 +323,10 @@ impl Held {
         }
     }
 
-    /// Whether one of its steps has this property.
+    /// Whether one of its steps has this property, or one of its actions.
     fn has_property(&self, catalogue: &Catalogue, target: &str, key: &str) -> bool {
-        let fields = catalogue.all_of(&self.object);
-        self.definition.fields().any(|(_, field)| {
-            let field = fields.iter().find(|one| one.key == field);
-            let property = field.and_then(|field| field.property.as_ref());
-            property.is_some_and(|one| one.target == target && one.key == key)
-        })
+        let used = sources::properties(catalogue, &self.object, &self.definition);
+        used.contains(&(target, key))
     }
 }
 
@@ -376,6 +388,7 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
             && definition
                 .fields()
                 .all(|(_, key)| has_field(&catalogue, object, key))
+            && sources::objects(definition).all(|name| catalogue.record(name).is_ok())
     };
     let lost = all.into_iter().filter(|one| !is_sound(one));
     Ok(usages(lost.map(Held::from)))
