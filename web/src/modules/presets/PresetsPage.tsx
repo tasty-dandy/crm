@@ -36,8 +36,9 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { readNumber, typedNumber } from "../schemas/numbers.ts";
 import { Deletion } from "../schemas/objects/Grid.tsx";
 import { Layout } from "../schemas/objects/Layout.tsx";
-import { scopeOf, objectsOf } from "../schemas/objects/model.ts";
-import { Choices, useData } from "../schemas/objects/ObjectsPage.tsx";
+import { objectsOf } from "../schemas/objects/model.ts";
+import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
+import { useData } from "../schemas/objects/ObjectsPage.tsx";
 import { type DraftObject, draftsOf, valuesOf } from "../schemas/values.ts";
 import {
   type Fillable,
@@ -64,7 +65,6 @@ const nameOf = (object: PresetObject) => capital(ownName(object.one));
 
 /** Loads what the screen of the objects needs to show presets instead of one of them. */
 function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
-  const { can } = useTenant();
   const { pathname } = useLocation();
   const { data, waiting } = useData();
   const presets = usePresets();
@@ -83,9 +83,8 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
       />
     );
   }
-  const first = objectsOf(data.structure)[0]!.object;
-  const scope = scopeOf(data.structure, data.schemas, data.lists, first, can)!;
-  const side = <Choices scope={scope} modules={data.modules} norms={data.norms} place={null} />;
+  const module = objectsOf(data.structure)[0]!.block;
+  const side = <ModuleSide structure={data.structure} modules={data.modules} module={module} />;
   return (
     <Layout side={side} path={pathname}>
       <div className="guards-center stack">

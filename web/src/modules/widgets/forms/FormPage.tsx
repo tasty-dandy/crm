@@ -26,8 +26,6 @@ import {
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
-import { ItsServices } from "../../services/ItsServices.tsx";
-import { ItsWorkflows } from "../../workflows/ItsWorkflows.tsx";
 import { fullName, useServices } from "../../services/queries.ts";
 import { objectKeyFor } from "../../schemas/keys.ts";
 import {
@@ -41,7 +39,8 @@ import {
   renamed,
   translations,
 } from "../../schemas/objects/Grid.tsx";
-import { ItsObjects, Layout, Side } from "../../schemas/objects/Layout.tsx";
+import { Layout } from "../../schemas/objects/Layout.tsx";
+import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
 import { useModuleLock } from "../../schemas/objects/ModuleGrid.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
@@ -52,7 +51,6 @@ import { sorted } from "../arrange/editor.ts";
 import { Others } from "../arrange/grids.tsx";
 import { type Building, useBuilding, useWidgetChange } from "../arrange/queries.ts";
 import { blockOf } from "../blocks.ts";
-import { ItsWidgets } from "../build/ItsWidgets.tsx";
 import { MODULE } from "../roundTrip.ts";
 import { formPath } from "./address.ts";
 import {
@@ -70,7 +68,6 @@ import {
 } from "./draft.ts";
 import { FormFiles } from "./FormFiles.tsx";
 import { FormTry } from "./FormTry.tsx";
-import { ItsForms } from "./ItsForms.tsx";
 import { formAddress, useForm, useFormPreview } from "./queries.ts";
 import "../settings.css";
 import "../arrange/arrange.css";
@@ -397,18 +394,7 @@ function Editing({
     <>
       <Layout
         side={
-          <Side structure={data.structure} modules={data.modules} module={module.key}>
-            <ItsObjects
-              structure={data.structure}
-              modules={data.modules}
-              module={module.key}
-              current={null}
-            />
-            <ItsWidgets structure={data.structure} module={module.key} />
-            <ItsForms module={module.key} />
-            <ItsServices module={module.key} />
-            <ItsWorkflows module={module.key} />
-          </Side>
+          <ModuleSide structure={data.structure} modules={data.modules} module={module.key} />
         }
         path={pathname}
         grid={() => (

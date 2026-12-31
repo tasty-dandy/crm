@@ -1,11 +1,12 @@
 import type { Texts } from "../index.ts";
 
 const norms: Texts["norms"] = {
+  title: "Normen",
+  intro: "Eine Norm legt fest, wie ein Text aussehen muss, zum Beispiel eine Vertragsnummer.",
   norm: "Norm",
   none: "Keine",
   ofCrm: "Des CRM",
   ofTenant: (tenant) => `Von ${tenant}`,
-  own: (tenant) => `Normen von ${tenant}`,
   oneOf: (tenant) => `Norm von ${tenant}`,
 
   rule: "Regel",

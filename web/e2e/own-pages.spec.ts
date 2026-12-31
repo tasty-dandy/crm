@@ -3,6 +3,7 @@ import { expect, nameIt, test } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
+import { opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
 const ADDRESS = "127.0.0.1:3123";
@@ -36,7 +37,7 @@ const shows = (page: Page, name: string) =>
   expect(gridOf(page).getByRole("heading", { name, exact: true })).toBeVisible(SLOW);
 const typed = (page: Page, name: string) => gridOf(page).getByLabel(name, { exact: true });
 const menu = (page: Page) => page.getByRole("navigation", { name: "Menu principal" });
-const its = (page: Page) => page.getByRole("navigation", { name: "Ses pages" });
+const its = (page: Page) => page.getByRole("navigation", { name: "Pages", exact: true });
 const bar = (page: Page, name: string) =>
   page.locator(".arrange-bar").getByRole("button", { name, exact: true });
 const entries = (page: Page) => menu(page).locator(".menu a");
@@ -85,7 +86,7 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   // Its name and its key.
   const page = await pageOf(browser, all.token);
   await page.goto(`${recette}/objets/nos-modules/sales`);
-  await expect(its(page).getByText("Aucune page.")).toBeVisible(SLOW);
+  await expect(its(page).getByText("Une page rassemble des widgets.")).toBeVisible(SLOW);
   await its(page).getByRole("link", { name: "Nouvelle page", exact: true }).click();
   await shows(page, "Nouvelle page");
   await expect(gridOf(page).getByText("Au départ, seul l'administrateur la voit.")).toBeVisible();
@@ -278,7 +279,7 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await expect(gridOf(page).getByText("La page « Bilan » est supprimée.")).toBeVisible(SLOW);
   await expect(its(page).getByRole("link", { name: "Bilan" })).toHaveCount(0);
   await expect(
-    page.getByRole("navigation", { name: "Ses widgets" }).getByRole("link", { name: "Affaires en cours" }),
+    (await opened(page, "Widgets")).getByRole("link", { name: "Affaires en cours" }),
   ).toBeVisible();
   await page.close();
 

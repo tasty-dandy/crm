@@ -45,7 +45,6 @@ const arrange: Texts["arrange"] = {
   changedByLabel: "Cambiada por",
   changedAt: "Cambiada el",
   arranged: "modificada",
-  original: "inicial",
   elsewhere: "Una ficha se compone en un entorno de prueba y luego se aplica en producción.",
   notOpen: "Para componer una ficha, empiece a modificar los ajustes de este entorno.",
   createFirst: "Cree una primera ficha para verla con datos reales.",

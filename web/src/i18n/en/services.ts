@@ -3,6 +3,7 @@ import type { Texts } from "../index.ts";
 
 const services: Texts["services"] = {
   title: "Services",
+  intro: "A service asks another site. The CRM then uses its answer.",
   byCrm: "Offered by the CRM",
   byModule: (module) => `Offered by the “${module}” module`,
   create: "New service",

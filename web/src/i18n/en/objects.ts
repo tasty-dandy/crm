@@ -4,9 +4,16 @@ import { plural } from "../words.ts";
 const objects: Texts["objects"] = {
   title: "Modules",
   module: "Module",
-  itsObjects: "Its objects",
+  objects: "Objects",
+  lists: "Lists of values",
+  groups: {
+    data: "Data",
+    screens: "Screens",
+    automation: "Automation",
+    company: "Shared by the whole company",
+  },
+  seeAll: "See the list",
   /** Those that the tenant made. */
-  ownLists: (tenant) => `Lists of ${tenant}`,
   diagramOf: (object) => `Diagram of the object ${object}`,
   diagramOfList: (list) => `Diagram of the list ${list}`,
   tableHelp: "Up and down arrows to go through its fields.",
@@ -182,7 +189,7 @@ const objects: Texts["objects"] = {
   },
   listDeleted: (name) => `The list “${name}” is deleted.`,
   /** After its last field is deleted. */
-  listKept: (name, tenant) => `Its list “${name}” stays in “Lists of ${tenant}”.`,
+  listKept: (name) => `Its list “${name}” stays in “Lists of values”.`,
   saved: "Changes saved.",
 };
 export default objects;

@@ -49,7 +49,7 @@ import { PageGrid, useShown } from "../arrange/PageGrid.tsx";
 import { same } from "../definition.ts";
 import { useArrangement, useOwnPages, useWidgetChange } from "../arrange/queries.ts";
 import { Shown } from "./Shown.tsx";
-import { sideOf } from "./side.tsx";
+import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import "../settings.css";
 import "../arrange/arrange.css";
 
@@ -86,7 +86,7 @@ function Composing({ page, reread }: { page: OwnPage; reread: () => Promise<unkn
   }
   const { data } = reading;
   const module = named(data.modules.find(({ key }) => key === page.module)?.labels ?? {});
-  const side = sideOf(data, page.module);
+  const side = <ModuleSide structure={data.structure} modules={data.modules} module={page.module} />;
   if (lock) return <ReadPage page={page} module={module} side={side} lock={lock} />;
   return (
     <Arranging
@@ -141,7 +141,7 @@ function Bare({ page }: { page: OwnPage }) {
   const isTitle = page.kind === "title";
   return (
     <Layout
-      side={sideOf({ structure: structure.data, modules: modules.data }, page.module)}
+      side={<ModuleSide structure={structure.data} modules={modules.data} module={page.module} />}
       path={page.screen}
       grid={() => (
         <PageGrid
@@ -236,7 +236,7 @@ export function NewPage() {
   if (!module) return <UnknownPage />;
   return (
     <Layout
-      side={sideOf({ structure: structure.data, modules: modules.data }, module.key)}
+      side={<ModuleSide structure={structure.data} modules={modules.data} module={module.key} />}
       path={pathname}
       grid={() => <NewPageGrid module={module} />}
     >

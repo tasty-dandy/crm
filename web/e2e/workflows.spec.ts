@@ -4,6 +4,7 @@ import { startGit } from "./git.ts";
 import { account, sales } from "./installation.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
+import { opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
 const ADDRESS = "127.0.0.1:3133";
@@ -38,7 +39,7 @@ const shows = (page: Page, name: string) =>
   expect(gridOf(page).getByRole("heading", { name, exact: true })).toBeVisible(SLOW);
 const says = (page: Page, text: string) =>
   expect(gridOf(page).getByText(text, { exact: true })).toBeVisible();
-const its = (page: Page) => page.getByRole("navigation", { name: "Ses workflows" });
+const its = (page: Page) => page.getByRole("navigation", { name: "Workflows", exact: true });
 const steps = (page: Page) => page.getByRole("list", { name: "Étapes" });
 const onSaving = (page: Page) => page.getByRole("region", { name: "À l'enregistrement" });
 
@@ -56,7 +57,8 @@ test("a workflow is set in its module, then changed under the records that follo
 
   // Its module has none yet.
   await page.goto(`${recette}/objets/nos-modules/sales`);
-  await expect(its(page)).toContainText("Aucun workflow. Un workflow fait avancer une fiche", SLOW);
+  await opened(page, "Workflows");
+  await expect(its(page)).toContainText("Un workflow fait avancer une fiche", SLOW);
   await its(page).getByRole("link", { name: "Nouveau workflow" }).click();
   await shows(page, "Nouveau workflow");
 

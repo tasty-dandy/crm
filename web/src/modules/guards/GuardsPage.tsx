@@ -48,9 +48,10 @@ import {
   translations,
 } from "../schemas/objects/Grid.tsx";
 import { Layout } from "../schemas/objects/Layout.tsx";
-import { scopeOf, objectsOf } from "../schemas/objects/model.ts";
+import { objectsOf } from "../schemas/objects/model.ts";
 import { keyOf, namesToSend } from "../schemas/objects/naming.ts";
-import { Choices, useData } from "../schemas/objects/ObjectsPage.tsx";
+import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
+import { useData } from "../schemas/objects/ObjectsPage.tsx";
 import { useStructure } from "../schemas/objects/queries.ts";
 import { useWorkflowsWithGuard } from "../workflows/queries.ts";
 import { recordsText } from "../workflows/words.ts";
@@ -92,7 +93,6 @@ function useGuardLock(): ReactNode {
 
 /** Loads what the screen of the objects needs to show guards instead of one of them. */
 function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
-  const { can } = useTenant();
   const { data, waiting } = useData();
   const guards = useGuards();
   const known = useKnown();
@@ -110,9 +110,8 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
       />
     );
   }
-  const first = objectsOf(data.structure)[0]!.object;
-  const scope = scopeOf(data.structure, data.schemas, data.lists, first, can)!;
-  const side = <Choices scope={scope} modules={data.modules} norms={data.norms} place={null} />;
+  const module = objectsOf(data.structure)[0]!.block;
+  const side = <ModuleSide structure={data.structure} modules={data.modules} module={module} />;
   return children({ guards: guards.data, known: known.data, side });
 }
 

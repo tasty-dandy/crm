@@ -4,9 +4,16 @@ import { plural } from "../words.ts";
 const objects: Texts["objects"] = {
   title: "Module",
   module: "Modul",
-  itsObjects: "Seine Objekte",
+  objects: "Objekte",
+  lists: "Wertelisten",
+  groups: {
+    data: "Daten",
+    screens: "Bildschirme",
+    automation: "Automatisierung",
+    company: "Für das ganze Unternehmen",
+  },
+  seeAll: "Liste ansehen",
   /** Those that the tenant made. */
-  ownLists: (tenant) => `Listen von ${tenant}`,
   diagramOf: (object) => `Diagramm des Objekts ${object}`,
   diagramOfList: (list) => `Diagramm der Liste ${list}`,
   tableHelp: "Pfeiltasten nach oben und unten, um die Felder zu durchlaufen.",
@@ -184,7 +191,7 @@ const objects: Texts["objects"] = {
   },
   listDeleted: (name) => `Die Liste „${name}“ wurde gelöscht.`,
   /** After its last field is deleted. */
-  listKept: (name, tenant) => `Seine Liste „${name}“ bleibt unter „Listen von ${tenant}“.`,
+  listKept: (name) => `Seine Liste „${name}“ bleibt unter „Wertelisten“.`,
   saved: "Änderungen gespeichert.",
 };
 export default objects;

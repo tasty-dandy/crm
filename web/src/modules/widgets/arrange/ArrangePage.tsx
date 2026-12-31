@@ -31,7 +31,7 @@ import { pathTo, pathToModule } from "../../schemas/objects/place.ts";
 import { arrangePath, pageAt } from "../address.ts";
 import { blockOf, isOfProgram } from "../blocks.ts";
 import { ExampleChoice, useExample } from "../Examples.tsx";
-import { sideOf } from "../pages/side.tsx";
+import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import { Screen } from "../Screen.tsx";
 import { type Made, newWidgetPath, widgetPath } from "../roundTrip.ts";
 import { forget, keep, kept, RESUMED } from "../../../core/stash.ts";
@@ -123,7 +123,9 @@ export function ArrangePage() {
 function besides(data: Arrangement): ReactNode {
   const { object } = data.screen;
   const block = object !== null && isOfProgram(data, object) && blockOf(data.structure, object);
-  return block ? sideOf(data, block) : null;
+  return block ? (
+    <ModuleSide structure={data.structure} modules={data.modules} module={block} />
+  ) : null;
 }
 
 /** As people see it, where it cannot be composed. */

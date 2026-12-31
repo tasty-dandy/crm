@@ -4,6 +4,7 @@ import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { customize, saved } from "./screens.ts";
 import { startEmpty } from "./server.ts";
+import { opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
 const ADDRESS = "127.0.0.1:3121";
@@ -37,7 +38,7 @@ const shows = (page: Page, name: string) =>
   expect(gridOf(page).getByRole("heading", { name, exact: true })).toBeVisible(SLOW);
 const typed = (page: Page, name: string) => gridOf(page).getByLabel(name, { exact: true });
 const menu = (page: Page) => page.getByRole("navigation", { name: "Menu principal" });
-const its = (page: Page) => page.getByRole("navigation", { name: "Ses objets" });
+const its = (page: Page) => page.getByRole("navigation", { name: "Objets", exact: true });
 
 test("an object made in a module is used at once like an account", async ({ browser }) => {
   test.slow();
@@ -154,7 +155,7 @@ test("an object made in a module is used at once like an account", async ({ brow
   // A widget is built in its module, then placed on its page.
   await claire(copy.id, "POST", "/environments/batch");
   await page.goto(`${recette}/objets/m_sales:deal`);
-  const widgets = page.getByRole("navigation", { name: "Ses widgets" });
+  const widgets = page.getByRole("navigation", { name: "Widgets", exact: true });
   await widgets.getByRole("link", { name: "Nouveau widget" }).click(SLOW);
   await page.getByRole("radio", { name: "Chiffre", exact: true }).check();
   await button(page, "Continuer").click();
@@ -165,6 +166,7 @@ test("an object made in a module is used at once like an account", async ({ brow
   await nameIt(page, "Budget", "Budget");
   await typed(page, "Valeur").selectOption("Montant");
   await button(page, "Créer le widget").click();
+  await opened(page, "Widgets");
   await expect(widgets.getByRole("link", { name: "Budget", exact: true })).toBeVisible(SLOW);
   await page.goto(list);
   await page.getByRole("link", { name: "Refonte du site", exact: true }).click();

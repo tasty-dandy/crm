@@ -4,6 +4,7 @@ import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
 import { postal, type Site, startSite } from "./site.ts";
+import { opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
 const ADDRESS = "127.0.0.1:3145";
@@ -125,13 +126,14 @@ test("what a service is given has a type and a norm, and each one says who propo
     expect(Math.abs(remove!.y - name!.y)).toBeLessThan(5);
   }
   const its = itsServices(page).getByRole("listitem");
-  await expect(its.first()).toHaveText("PrévenirProposé par le module « Adresses postales »");
-  await expect(its.nth(1)).toHaveText("Créer une ficheProposé par le CRM");
+  await expect(its.first()).toHaveText("Prévenir Proposé par le module « Adresses postales »");
+  await expect(its.nth(1)).toHaveText("Créer une fiche Proposé par le CRM");
 
   // Another module sees it once it says that it needs this one.
   const claims = `${recette}/objets/nos-modules/claims`;
   await page.goto(claims);
-  await expect(its).toHaveCount(4, SLOW);
+  await opened(page, "Services");
+  await expect(its).toHaveCount(3, SLOW);
   await expect(itsServices(page).getByText("Prévenir")).toHaveCount(0);
   await claire(copy.id, "PUT", "/schemas/modules/claims", {
     labels: { fr: "Réclamations" },
@@ -139,11 +141,12 @@ test("what a service is given has a type and a norm, and each one says who propo
     needs: ["base", "postal"],
   });
   await page.goto(claims);
-  await expect(its.first()).toHaveText("PrévenirProposé par le module « Adresses postales »", SLOW);
+  await expect(its.first()).toHaveText("Prévenir Proposé par le module « Adresses postales »", SLOW);
   // Said on the page, the list follows at once.
   await gridOf(page).getByRole("checkbox", { name: /^Adresses postales/ }).uncheck(SLOW);
   await button(page, "Enregistrer").click();
-  await expect(its).toHaveCount(4, SLOW);
+  await opened(page, "Services");
+  await expect(its).toHaveCount(3, SLOW);
   await expect(itsServices(page).getByText("Prévenir")).toHaveCount(0);
   expect(failures).toEqual([]);
   await page.close();

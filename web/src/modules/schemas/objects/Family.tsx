@@ -1,0 +1,159 @@
+import { type ReactNode, useId, useState } from "react";
+import { Link, useLocation } from "react-router";
+import { useTenant } from "../../../core/tenant.ts";
+import { number } from "../../../i18n/words.ts";
+import { ErrorNote } from "../../../ui/controls.tsx";
+import { Icon } from "../../../ui/Icon.tsx";
+import type { Arrival } from "./scope.ts";
+
+interface Leading {
+  label: string;
+  /** Inside the tenant. */
+  to: string;
+  state?: Arrival;
+  /** Whether it is on the screen. Without it, the address tells. */
+  current?: boolean;
+}
+
+export interface FamilyItem extends Omit<Leading, "to"> {
+  key: string;
+  /** Without it, there is nothing to open. */
+  to?: string;
+  /** In small, beside its name. */
+  detail?: string | undefined;
+}
+
+interface Props {
+  /** What this browser remembers it by. */
+  id: string;
+  title: string;
+  /** Nothing while they are read. */
+  items: FamilyItem[] | undefined;
+  /** What it is for, when there is none. */
+  intro: string;
+  /** Open until someone closes it, where there is room. */
+  usual?: boolean;
+  error?: unknown;
+  /** Makes another one. */
+  add?: Leading | false;
+  /** The page about all of them. */
+  all?: Leading;
+  /** After its items: whether that is on the screen. */
+  active?: boolean;
+  children?: ReactNode;
+}
+
+/** In « Modules »: what is of a same kind, on one line that opens. */
+export function Family({
+  id,
+  title,
+  items,
+  intro,
+  usual = false,
+  error,
+  add,
+  all,
+  active = false,
+  children,
+}: Props) {
+  const { path } = useTenant();
+  const { pathname } = useLocation();
+  const list = useId();
+  const stored = `crm.modules.${id}`;
+  const [chosen, setChosen] = useState(() => localStorage.getItem(stored));
+  /** What was on the screen when it was closed. */
+  const [closedOn, setClosedOn] = useState<string>();
+
+  const isShown = ({ to, current }: Pick<Leading, "current"> & { to?: string }, exact = false) => {
+    if (current !== undefined || to === undefined) return current ?? false;
+    const [there] = path(to).split("?");
+    return pathname === there || (!exact && pathname.startsWith(`${there}/`));
+  };
+  const adds = add ? isShown(add) : false;
+  const whole = all ? isShown(all, true) : false;
+  const shown =
+    items?.find((item) => isShown(item))?.key ??
+    (adds ? "+" : whole ? "*" : active ? "active" : undefined);
+  const roomy = !matchMedia("(max-width: 800px)").matches;
+  // What is on the screen is never hidden, unless someone closes it there.
+  const open =
+    shown !== undefined
+      ? closedOn !== shown
+      : chosen === null
+        ? usual && roomy
+        : chosen === "open";
+  const toggle = () => {
+    const choice = open ? "closed" : "open";
+    localStorage.setItem(stored, choice);
+    setChosen(choice);
+    setClosedOn(open ? shown : undefined);
+  };
+  const marked = (current: boolean) => (current ? "true" : undefined);
+
+  return (
+    <nav aria-label={title} className="family">
+      <div className="family-head">
+        <h3>
+          <button type="button" aria-expanded={open} aria-controls={list} onClick={toggle}>
+            <Icon name={open ? "down" : "right"} size={16} />
+            <span className="grow">{title}</span>
+            {items && items.length > 0 && (
+              <span className="family-count">{number(items.length)}</span>
+            )}
+          </button>
+        </h3>
+        {add && (
+          <Link
+            className="family-add"
+            to={path(add.to)}
+            state={add.state}
+            aria-label={add.label}
+            title={add.label}
+            aria-current={marked(adds)}
+          >
+            <Icon name="plus" size={16} />
+          </Link>
+        )}
+      </div>
+      <div id={list} hidden={!open} className="family-items">
+        <ErrorNote error={error} />
+        {items?.length === 0 && <p className="muted">{intro}</p>}
+        <ul>
+          {items?.map((item) => {
+            const { key, label, detail, to, state } = item;
+            const told = (
+              <>
+                {label}
+                {detail && (
+                  <>
+                    {" "}
+                    <small>{detail}</small>
+                  </>
+                )}
+              </>
+            );
+            return (
+              <li key={key}>
+                {to === undefined ? (
+                  <span>{told}</span>
+                ) : (
+                  <Link to={path(to)} state={state} aria-current={marked(key === shown)}>
+                    {told}
+                  </Link>
+                )}
+              </li>
+            );
+          })}
+          {all && items && items.length > 0 && (
+            <li key="*">
+              <Link to={path(all.to)} aria-current={marked(whole)}>
+                {all.label}
+              </Link>
+            </li>
+          )}
+        </ul>
+        {children}
+      </div>
+    </nav>
+  );
+}
