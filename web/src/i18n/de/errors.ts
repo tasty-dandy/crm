@@ -2,15 +2,8 @@ import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
-import {
-  enumeration,
-  type FailureTexts,
-  number,
-  type PermissionTexts,
-  plural,
-  type ReasonTexts,
-  sentence,
-} from "../words.ts";
+import forms from "./forms.ts";
+import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Der Server antwortet nicht. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
@@ -274,7 +267,9 @@ export const reasons: ReasonTexts = {
           ? `das Feld „${named(use.field)}“`
           : "table" in use
             ? `die Tabelle „${named(use.table)}“`
-            : `die Seite „${named(use.page)}“`,
+            : "page" in use
+              ? `die Seite „${named(use.page)}“`
+              : `das Widget „${named(use.widget)}“`,
       ),
     );
     return `„${named(by)}“ verwendet dieses Modul noch: ${things}. Entfernen Sie das zuerst.`;
@@ -382,10 +377,32 @@ export const reasons: ReasonTexts = {
   unknown_menu_entry: "Diesen Eintrag gibt es im Menü nicht mehr. Wählen Sie einen anderen.",
   widget_out_of_reach: ({ module }) =>
     module === "base"
-      ? "Ein Widget zeigt Einträge des Basismoduls: Kreuzen Sie es unter „Benötigt“ an."
-      : `Ein Widget zeigt Einträge eines anderen Moduls mit dem Schlüssel „${module}“: Kreuzen Sie es unter „Benötigt“ an.`,
+      ? "Ein Widget verwendet das Basismodul: Kreuzen Sie es unter „Benötigt“ an."
+      : `Ein Widget verwendet ein anderes Modul mit dem Schlüssel „${module}“: Kreuzen Sie es unter „Benötigt“ an.`,
+  form_out_of_reach: ({ by, module }) =>
+    module === "base"
+      ? `Das Modul mit dem Schlüssel „${by}“ benötigt laut Angabe das Basismodul nicht: Kreuzen Sie es dort unter „Benötigt“ an oder wählen Sie eine andere Form.`
+      : `Diese Form gehört zum Modul mit dem Schlüssel „${module}“: Kreuzen Sie es unter „Benötigt“ beim Modul mit dem Schlüssel „${by}“ an oder wählen Sie eine andere Form.`,
   layout_changed: ({ by }) => `${by ?? "Jemand"} hat diese Seite inzwischen geändert. Laden Sie sie neu.`,
   widget_changed: ({ by }) => `${by ?? "Jemand"} hat inzwischen ein Widget dieser Seite geändert. Laden Sie sie neu.`,
+
+  code_syntax: ({ line, message }) => `Zeile ${number(line)}: Dieser Code ist nicht lesbar (${message}).`,
+  code_unknown_place: ({ line, place, places }) =>
+    `Zeile ${number(line)}: ${forms.unknownPlace(place, places)}`,
+  code_import_unknown: ({ line, name }) => `Zeile ${number(line)}: „${name}“ ist keine Datei dieser Form. Fügen Sie sie daneben hinzu: Nichts kommt aus dem Internet.`,
+  code_import_computed: ({ line }) => `Zeile ${number(line)}: Ein import nennt den Dateinamen in Anführungszeichen.`,
+  code_circle: ({ line, name }) => `Zeile ${number(line)}: „${name}“ und diese Datei importieren sich gegenseitig.`,
+  code_draws_nothing: "Der Code gibt „widget“ keine Zeichnung.",
+  file_name: ({ name }) => `Dieser Dateiname geht nicht: „${name}“. Buchstaben ohne Akzente, Ziffern, und .ts, .js oder .mjs am Ende.`,
+  too_many_files: ({ max }) => `Höchstens ${number(max)} Dateien für eine Form.`,
+  code_too_long: ({ max }) => `Der Code überschreitet die Grenze: ${number(max / 1_048_576)} MB für alle Dateien.`,
+  form_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört schon zu einer anderen Form dieses Moduls.`,
+  form_changed: ({ by }) => `${by ?? "Jemand"} hat diese Form inzwischen geändert. Laden Sie sie neu.`,
+  places_used: ({ widgets }) =>
+    `Widgets sind betroffen: ${enumeration(widgets.map(({ labels }) => `„${named(labels)}“`))}.`,
+  action_refused: ({ action }) => `Diese Form darf das nicht tun: ${named(action)}.`,
+  code_not_accepted: ({ name }) => `Der Code von „${named(name)}“ ist nicht angenommen oder hat sich gerade geändert. Lesen Sie ihn noch einmal.`,
+  code_stopped: "Dieses Widget ist angehalten: Sein Code hat sich geändert, seit er angenommen wurde. Benachrichtigen Sie einen Administrator.",
 
   preset_exists: ({ name }) => `Das Preset „${name}“ gibt es für dieses Objekt schon.`,
   unknown_preset_object: "Für dieses Objekt kann es keine Presets geben.",

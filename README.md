@@ -471,7 +471,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 | `DELETE …/screens/{screen}/layout?version=` | Revenir au rangement d'origine |
 | `GET /api/widgets/pages` | Les pages des modules de l'entreprise que la personne peut voir, avec leur écran (`screen`), leur droit (`read`), leur place dans le menu et leurs rôles. Ceux qui créent des modules les voient toutes |
 | `POST /api/widgets/pages/{module}` | Créer une page dans un module, dans une copie dont un lot est ouvert : `key`, `labels`. Demande « Créer des modules », comme les deux lignes suivantes. Refus : `page_key_taken`, `page_exists` |
-| `PUT …/pages/{module}/{clé}` | Tout enregistrer d'un coup : `labels`, `in_menu`, `follows` (l'entrée du menu qui la précède), `roles`, `layout`, et la `version` lue. Refusé (`layout_changed`) si quelqu'un l'a changée depuis, et (`widget_out_of_reach`) si un widget vient d'un module qui n'est pas dans « A besoin de » |
+| `PUT …/pages/{module}/{clé}` | Tout enregistrer d'un coup : `labels`, `in_menu`, `follows` (l'entrée du menu qui la précède), `roles`, `layout`, et la `version` lue. Refusé (`layout_changed`) si quelqu'un l'a changée depuis, et (`widget_out_of_reach`) si un widget utilise un module qui n'est pas dans « A besoin de » |
 | `DELETE …/pages/{module}/{clé}` | La supprimer, avec son rangement et le droit de la voir. Ses widgets restent dans le module |
 | `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. Une page d'un module n'a pas de `record`. `past=true` : la fiche est montrée à une date passée |
 | `GET …/screens/{screen}/data/{clé}?record=` | Les données d'un widget posé |
@@ -495,6 +495,52 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Page d'un module** : elle ne part d'aucune fiche, et un widget y montre toutes celles que la personne peut voir. Un widget qui a besoin d'une seule fiche n'y est pas proposé. Elle se crée sous « Ses pages », dans « Modules » (`objets/nos-modules/{module}/pages/{page}`), et se lit à l'adresse `pages/{module}/{page}`. Son écran est `m_<module>:page:<clé>`, et le droit de la voir est le même nom suivi de `.read`. Ce droit n'ouvre aucune donnée. Au départ, seul l'administrateur l'a. La page est versionnée dans le dossier de son module, et part en production avec lui.
 - **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
 - **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
+
+### Formes écrites par une entreprise
+
+Une forme est le dessin d'un widget. Une entreprise peut écrire les siennes, en TypeScript, dans un de ses modules : « Modules », puis « Ses formes, avec du code ». Une forme a des places (texte, nombre, date, oui ou non), et un widget y met les informations d'une fiche, comme dans une forme du CRM.
+
+```ts
+import { bar, widget } from "crm";
+
+widget(({ rows, theme, open }) => {
+  for (const row of rows) {
+    bar(row.label, row.value, theme.primary).onClick(() => open(row));
+  }
+});
+```
+
+Le fichier principal porte la clé de la forme (`funnel.ts`). Il donne une fois son dessin à `widget`, qui le relance quand les données changent. `"crm"` fournit :
+
+| Nom | Effet |
+|---|---|
+| `widget(dessin)` | Le dessin reçoit `rows`, `total`, `theme` (les couleurs du CRM), `language`, et ce qui suit |
+| `rows[i].label` | La valeur de la place `label` : un texte comme il s'affiche dans le CRM, un nombre, `true`, une date `AAAA-MM-JJ`, ou `null` |
+| `text(row, "label")` | La même, toujours en texte, écrite pour la lecture : « 12 000 » |
+| `open(row)`, `create()`, `position()` | Ouvrir une fiche, en créer une, lire la position de l'appareil. Chacune donne une promesse, et `null` si c'est refusé |
+| `bar(nom, valeur, couleur?)`, `line(nom, valeur)` | Une barre, une ligne. `.onClick(…)` en fait un bouton, qui marche au clavier |
+| `root` | L'élément à remplir pour tout autre dessin |
+
+D'autres fichiers se déposent à côté et s'importent par leur nom (`import … from "./scale"`). C'est la seule façon d'utiliser une bibliothèque : un seul fichier `.js` ou `.mjs`, sans aucun autre import. 20 fichiers et 1 Mio au plus par forme.
+
+- **À portée de son module** : un widget est au module de son objet. Il ne prend que les formes de ce module, et celles des modules cochés dans son « A besoin de ». Sur un objet du CRM (compte, contact…), c'est le module de la forme qui doit avoir coché le module de base. Sinon : `form_out_of_reach`, qui nomme le module à régler (`by`) et celui qui lui manque (`module`). L'écran ne propose que les formes permises, et décocher un module dont une forme sert est refusé (`module_in_use`).
+- **Sur la page d'un module** : pour un widget sur un objet du CRM, cette page a aussi besoin du module de la forme (`widget_out_of_reach`).
+
+| Appel | Effet |
+|---|---|
+| `GET /api/widgets/forms`, `GET …/{id}` | Les formes, puis une seule avec ses fichiers et les widgets qui l'utilisent. Demande `schemas.write` |
+| `POST /api/widgets/forms`, `PUT …/{id}?version=`, `DELETE …/{id}` | Écrire une forme, dans une copie et un lot ouvert. Demande aussi `schemas.create_modules`. `places_used` donne les widgets touchés par un changement de places : `confirmed` l'accepte |
+| `POST /api/widgets/forms/preview` | Le code transformé et des données, sans rien enregistrer |
+| `GET /api/widgets/forms/{id}/code` | Le code transformé d'une forme. Ouvert à chaque membre. `code_stopped` si personne ne l'a accepté |
+| `POST /api/widgets/forms/{id}/action` | Demander si la forme, puis la personne, ont le droit de faire cette action |
+
+- **Le serveur n'exécute jamais ce code.** Il le relit et le transforme en JavaScript avec [oxc](https://oxc.rs), et refuse de l'enregistrer s'il a une erreur, avec sa ligne. Il ne vérifie pas les types.
+- **Dans le navigateur, le code tourne à part** : `web/public/form.html`, dans un cadre sans origine (`sandbox="allow-scripts"`). Il n'atteint ni la session, ni la page, ni internet : `crates/app/src/web.rs` donne à ce cadre des règles qui ferment tout. En développement, `npm run dev` ne donne pas ces règles : seul le vrai programme les applique.
+- **Ce qu'il reçoit** : les places de son widget, déjà filtrées par les droits de la personne, sans l'identifiant des fiches.
+- **Ce qu'il demande** passe par la page, puis par le serveur, qui contrôle ce qui a été coché pour la forme et les droits de la personne. Ouvrir ou créer une fiche demande en plus que la personne soit dans le widget.
+- **S'il échoue ou ne répond plus**, son cadre le dit et propose de réessayer. Une boucle sans fin s'arrête après 2 secondes. Un code malveillant peut encore ralentir l'onglet : c'est pourquoi quelqu'un le lit avant la production.
+- **En production, seul le code accepté tourne.** À la mise en production, un administrateur lit chaque code nouveau ou changé et l'accepte : `code` dans `GET /api/environments/{id}/update`, `accepted` (l'empreinte de chaque forme) dans le `POST`. Sans cela, le serveur refuse (`code_not_accepted`). L'accord est gardé avec la personne, la date et la version. Si le code de la base n'a plus l'empreinte acceptée, il ne part plus vers le navigateur.
+- **Un module du CRM** peut faire accepter d'autres codes de la même façon : `Module::code` les donne.
 
 ### Suivi des changements
 

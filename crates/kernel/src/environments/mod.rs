@@ -4,6 +4,7 @@
 mod backups;
 mod batches;
 mod changes;
+mod code;
 mod copied;
 mod copies;
 mod deletions;
@@ -29,6 +30,7 @@ use crate::auth::Oidc;
 
 pub use batches::check_batch;
 pub(crate) use batches::may_change;
+pub use code::{Code, CodeRight, check_code};
 pub use copied::{CopiedTable, Mask};
 pub(crate) use copies::{check_production, fill, keep_locked, locks, place, production_of, unlock};
 pub use deletions::{finish_all as finish_deletions, keep_finishing as keep_finishing_deletions};

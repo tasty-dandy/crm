@@ -2,15 +2,8 @@ import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
-import {
-  enumeration,
-  type FailureTexts,
-  number,
-  type PermissionTexts,
-  plural,
-  type ReasonTexts,
-  sentence,
-} from "../words.ts";
+import forms from "./forms.ts";
+import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "El servidor no responde. Compruebe su conexión y vuelva a intentarlo.",
@@ -273,7 +266,9 @@ export const reasons: ReasonTexts = {
           ? `el campo «${named(use.field)}»`
           : "table" in use
             ? `la tabla «${named(use.table)}»`
-            : `la página «${named(use.page)}»`,
+            : "page" in use
+              ? `la página «${named(use.page)}»`
+              : `el widget «${named(use.widget)}»`,
       ),
     );
     return `«${named(by)}» todavía usa este módulo: ${things}. Retírelo primero.`;
@@ -381,10 +376,32 @@ export const reasons: ReasonTexts = {
   unknown_menu_entry: "Esta entrada ya no está en el menú. Elija otra.",
   widget_out_of_reach: ({ module }) =>
     module === "base"
-      ? "Un widget muestra fichas del módulo básico: márquelo en «Necesita»."
-      : `Un widget muestra fichas de otro módulo, de clave «${module}»: márquelo en «Necesita».`,
+      ? "Un widget usa el módulo básico: márquelo en «Necesita»."
+      : `Un widget usa otro módulo, de clave «${module}»: márquelo en «Necesita».`,
+  form_out_of_reach: ({ by, module }) =>
+    module === "base"
+      ? `El módulo de clave «${by}» no dice que necesita el módulo básico: márquelo en su «Necesita» o elija otra forma.`
+      : `Esta forma es del módulo de clave «${module}»: márquelo en «Necesita» del módulo de clave «${by}» o elija otra forma.`,
   layout_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado esta página mientras tanto. Vuelva a cargarla.`,
   widget_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado un widget de esta página mientras tanto. Vuelva a cargarla.`,
+
+  code_syntax: ({ line, message }) => `Línea ${number(line)}: este código no se puede leer (${message}).`,
+  code_unknown_place: ({ line, place, places }) =>
+    `Línea ${number(line)}: ${forms.unknownPlace(place, places)}`,
+  code_import_unknown: ({ line, name }) => `Línea ${number(line)}: «${name}» no es un archivo de esta forma. Póngalo al lado: nada viene de internet.`,
+  code_import_computed: ({ line }) => `Línea ${number(line)}: un import da el nombre del archivo, entre comillas.`,
+  code_circle: ({ line, name }) => `Línea ${number(line)}: «${name}» y este archivo se importan mutuamente.`,
+  code_draws_nothing: "El código no da ningún dibujo a «widget».",
+  file_name: ({ name }) => `Este nombre de archivo no vale: «${name}». Letras sin acentos, cifras, y .ts, .js o .mjs al final.`,
+  too_many_files: ({ max }) => `${number(max)} archivos como máximo para una forma.`,
+  code_too_long: ({ max }) => `El código supera el límite: ${number(max / 1_048_576)} MB para todos los archivos.`,
+  form_key_taken: ({ key }) => `La clave «${key}» ya la usa otra forma de este módulo.`,
+  form_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado esta forma mientras tanto. Vuelva a cargarla.`,
+  places_used: ({ widgets }) =>
+    `Hay widgets afectados: ${enumeration(widgets.map(({ labels }) => `«${named(labels)}»`))}.`,
+  action_refused: ({ action }) => `Esta forma no tiene derecho a hacer esto: ${named(action)}.`,
+  code_not_accepted: ({ name }) => `El código de «${named(name)}» no está aceptado, o acaba de cambiar. Vuelva a leerlo.`,
+  code_stopped: "Este widget está detenido: su código ha cambiado desde que se aceptó. Avise a un administrador.",
 
   preset_exists: ({ name }) => `El preset «${name}» ya existe para este objeto.`,
   unknown_preset_object: "Este objeto no puede tener presets.",

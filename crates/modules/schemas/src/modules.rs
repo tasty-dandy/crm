@@ -250,9 +250,10 @@ fn needs(modules: &[Module]) -> HashMap<&str, &[String]> {
 }
 
 /// What a module has that leads to another one: it needs that one for as long as
-/// there is any. The only place that tells it: the fields with one of its lists
-/// or that lead to one of its objects, even archived, the tables linked to one of its objects, then the pages with one
-/// of its widgets.
+/// there is any. The only place that tells it: the fields with one of its lists or
+/// that lead to one of its objects, even archived, the tables linked to one of its
+/// objects, then the widgets with one of its forms and the pages with one of its
+/// widgets.
 async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec<ModuleUse>> {
     let (properties, lists) = (store::properties(tx).await?, reach::lists(tx).await?);
     let choices = reach::choices(&properties, &lists).into_iter();
@@ -271,9 +272,12 @@ async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec
         within: &module.key,
         key: needed,
     };
-    // The pages are of a block that this one does not know.
-    let pages = uses::of(tx, need).await?.into_iter();
-    found.extend(pages.map(|page| ModuleUse::Page(page.labels)));
+    // They are of a block that this one does not know.
+    let others = uses::of(tx, need).await?.into_iter();
+    found.extend(others.map(|other| match other.object {
+        "widget" => ModuleUse::Widget(other.labels),
+        _ => ModuleUse::Page(other.labels),
+    }));
     Ok(found)
 }
 

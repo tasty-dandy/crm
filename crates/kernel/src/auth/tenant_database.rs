@@ -107,14 +107,39 @@ pub async fn make(server: &mut PgConnection, name: &str, mark: &str) -> Result<b
     Ok(true)
 }
 
-/// Drops the database, if it has this mark.
+/// Drops the database, if it has this mark, whoever is still in it.
 pub async fn drop(server: &mut PgConnection, name: &str, mark: &str) -> Result<()> {
-    if is_ours(server, name, mark).await? {
-        sqlx::raw_sql(AssertSqlSafe(format!(
-            "DROP DATABASE \"{name}\" WITH (FORCE)"
-        )))
-        .execute(server)
-        .await?;
+    const TRIES: usize = 5;
+    for last in (0..TRIES).rev() {
+        if !is_ours(server, name, mark).await? {
+            return Ok(());
+        }
+        // `FORCE` sends our own connections away, but is refused as long as
+        // PostgreSQL cleans the tables. Without it, the cleaning is stopped,
+        // but our connections are waited for in vain.
+        let forced = format!("DROP DATABASE \"{name}\" WITH (FORCE)");
+        let Err(error) = sqlx::raw_sql(AssertSqlSafe(forced))
+            .execute(&mut *server)
+            .await
+        else {
+            return Ok(());
+        };
+        if last == 0 || !has_code(&error, "42501") {
+            return Err(error.into());
+        }
+        let plain = format!("DROP DATABASE \"{name}\"");
+        match sqlx::raw_sql(AssertSqlSafe(plain))
+            .execute(&mut *server)
+            .await
+        {
+            Err(error) if !has_code(&error, "55006") => return Err(error.into()),
+            _ => {}
+        }
     }
     Ok(())
+}
+
+fn has_code(error: &sqlx::Error, code: &str) -> bool {
+    let found = error.as_database_error().and_then(|error| error.code());
+    found.as_deref() == Some(code)
 }

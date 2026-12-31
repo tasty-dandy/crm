@@ -10,7 +10,7 @@ const modules: Texts["modules"] = {
   descriptionIn: (language) => `Descripción (${language})`,
 
   needs: "Necesita",
-  needsHelp: "Solo podrá usar los objetos de los módulos marcados.",
+  needsHelp: "Solo podrá usar los objetos, las listas y las formas de los módulos marcados.",
   neededBy: "Lo necesitan",
   none: "Ningún módulo",
   noObjectYet: "Ningún objeto",

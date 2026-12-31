@@ -2,15 +2,8 @@ import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
-import {
-  enumeration,
-  type FailureTexts,
-  number,
-  type PermissionTexts,
-  plural,
-  type ReasonTexts,
-  sentence,
-} from "../words.ts";
+import forms from "./forms.ts";
+import { enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Il server non risponde. Controlli la connessione e riprovi.",
@@ -271,7 +264,9 @@ export const reasons: ReasonTexts = {
           ? `il campo «${named(use.field)}»`
           : "table" in use
             ? `la tabella «${named(use.table)}»`
-            : `la pagina «${named(use.page)}»`,
+            : "page" in use
+              ? `la pagina «${named(use.page)}»`
+              : `il widget «${named(use.widget)}»`,
       ),
     );
     return `«${named(by)}» usa ancora questo modulo: ${things}. Prima lo rimuova.`;
@@ -378,10 +373,32 @@ export const reasons: ReasonTexts = {
   unknown_menu_entry: "Questa voce non è più nel menu. Ne scelga un'altra.",
   widget_out_of_reach: ({ module }) =>
     module === "base"
-      ? "Un widget mostra schede del modulo di base: lo selezioni in «Ha bisogno di»."
-      : `Un widget mostra schede di un altro modulo, con chiave «${module}»: lo selezioni in «Ha bisogno di».`,
+      ? "Un widget usa il modulo di base: lo selezioni in «Ha bisogno di»."
+      : `Un widget usa un altro modulo, con chiave «${module}»: lo selezioni in «Ha bisogno di».`,
+  form_out_of_reach: ({ by, module }) =>
+    module === "base"
+      ? `Il modulo con chiave «${by}» non dice di aver bisogno del modulo di base: lo selezioni nel suo «Ha bisogno di» o scelga un'altra forma.`
+      : `Questa forma è del modulo con chiave «${module}»: lo selezioni in «Ha bisogno di» del modulo con chiave «${by}» o scelga un'altra forma.`,
   layout_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato questa pagina nel frattempo. La ricarichi.`,
   widget_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato un widget di questa pagina nel frattempo. La ricarichi.`,
+
+  code_syntax: ({ line, message }) => `Riga ${number(line)}: questo codice non si legge (${message}).`,
+  code_unknown_place: ({ line, place, places }) =>
+    `Riga ${number(line)}: ${forms.unknownPlace(place, places)}`,
+  code_import_unknown: ({ line, name }) => `Riga ${number(line)}: «${name}» non è un file di questa forma. Lo metta accanto: niente viene da internet.`,
+  code_import_computed: ({ line }) => `Riga ${number(line)}: un import dà il nome del file, tra virgolette.`,
+  code_circle: ({ line, name }) => `Riga ${number(line)}: «${name}» e questo file si importano a vicenda.`,
+  code_draws_nothing: "Il codice non dà nessun disegno a «widget».",
+  file_name: ({ name }) => `Questo nome di file non va: «${name}». Lettere senza accenti, cifre, e .ts, .js o .mjs alla fine.`,
+  too_many_files: ({ max }) => `Al massimo ${number(max)} file per una forma.`,
+  code_too_long: ({ max }) => `Il codice supera il limite: ${number(max / 1_048_576)} MB per tutti i file.`,
+  form_key_taken: ({ key }) => `La chiave «${key}» è già usata da un'altra forma di questo modulo.`,
+  form_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato questa forma nel frattempo. La ricarichi.`,
+  places_used: ({ widgets }) =>
+    `Alcuni widget sono coinvolti: ${enumeration(widgets.map(({ labels }) => `«${named(labels)}»`))}.`,
+  action_refused: ({ action }) => `Questa forma non ha il diritto di farlo: ${named(action)}.`,
+  code_not_accepted: ({ name }) => `Il codice di «${named(name)}» non è accettato, o è appena cambiato. Lo rilegga.`,
+  code_stopped: "Questo widget è fermo: il suo codice è cambiato da quando è stato accettato. Avvisi un amministratore.",
 
   preset_exists: ({ name }) => `Il preset «${name}» esiste già per questo oggetto.`,
   unknown_preset_object: "Questo oggetto non può avere preset.",

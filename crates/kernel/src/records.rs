@@ -7,7 +7,7 @@ use crate::assignment::Assignment;
 use crate::culture::Names;
 use crate::events::{ListKey, ObjectType, link_of};
 use crate::structure::{ObjectTable, PartLook};
-use crate::{Module, RegistryError};
+use crate::{Module, Permission, RegistryError};
 
 /// Kind of a relation among the settings that others use: it is a part of the type
 /// of record that it starts from.
@@ -51,6 +51,9 @@ pub struct RecordType {
     pub object: &'static ObjectType,
     /// Its fields, and the permission to see it.
     pub table: &'static ObjectTable,
+    /// The permission to add some and change them, that of the module whose name ends
+    /// in `.write`. `None` if nothing tells it.
+    pub write: Option<Permission>,
     /// The columns of its table, and of those linked to it, that hold the key of
     /// a value of a list: the table, the column and the list.
     pub lists: Vec<(&'static str, &'static str, &'static str)>,
@@ -73,11 +76,14 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
     };
     for module in modules {
         let shown = module.structure().map_or(&[][..], |told| told.tables);
+        let mut permissions = module.permissions().iter().copied();
+        let write = permissions.find(|permission| permission.name().ends_with(".write"));
         for object in module.objects().iter().filter(|o| o.list.is_none()) {
             if let Some(table) = shown.iter().find(|table| table.object == object.name) {
                 records.push(RecordType {
                     object,
                     table,
+                    write,
                     lists: (object.parts.iter())
                         .map(|part| (part.table, part.links))
                         .chain([(object.table, object.links)])

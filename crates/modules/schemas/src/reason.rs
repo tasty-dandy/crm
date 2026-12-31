@@ -13,6 +13,8 @@ pub enum ModuleUse {
     Table(Labels),
     /// With one of its widgets.
     Page(Labels),
+    /// With one of its forms.
+    Widget(Labels),
 }
 
 /// Why this module refuses something, besides [`crm_kernel::Reason`].

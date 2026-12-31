@@ -1,6 +1,7 @@
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::culture::Labels;
 use crate::events::Title;
 use crate::uses::Usage;
 
@@ -221,6 +222,13 @@ pub enum Reason {
     UpdateInProgress,
     /// Nobody said what becomes of settings that records have.
     UsedSettings,
+    /// The module that has this code can only be put in production once an
+    /// administrator accepts it, as it is.
+    CodeNotAccepted {
+        name: Labels,
+    },
+    /// Nobody accepted this code for the production: it does not run there.
+    CodeStopped,
     /// Other settings rely on this one.
     SettingUsed {
         used_by: Vec<Usage>,

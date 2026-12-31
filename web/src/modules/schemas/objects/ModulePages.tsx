@@ -9,6 +9,7 @@ import { t } from "../../../i18n/index.ts";
 import { ownName } from "../../../i18n/names.ts";
 import type { ExtendedSchema } from "../schema.ts";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
+import { ItsForms } from "../../widgets/forms/ItsForms.tsx";
 import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { LinkButton } from "../../../ui/controls.tsx";
 import { ItsObjects, Layout, Side } from "./Layout.tsx";
@@ -85,6 +86,7 @@ function InModule({
           {module !== null && (
             <>
               <ItsWidgets structure={structure} module={module} />
+              <ItsForms module={module} />
               <ItsPages module={module} />
             </>
           )}

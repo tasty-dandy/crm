@@ -9,4 +9,8 @@ version: number,
 /**
  * What becomes of the settings that go away and that records have, by id.
  */
-choices: { [key in string]: SettingChoice }, };
+choices: { [key in string]: SettingChoice }, 
+/**
+ * The fingerprint of each code that is accepted, by its id.
+ */
+accepted?: { [key in string]: string }, };

@@ -10,6 +10,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { COMPONENTS } from "./components.tsx";
+import { FormDrawing } from "./forms/FormDrawing.tsx";
 import { type Shown, useScreenPage, useWidgetData } from "./queries.ts";
 import { openTab, TAB, withTab } from "./tabs.ts";
 import "./widgets.css";
@@ -151,12 +152,13 @@ export function WidgetCard({
   data: UseQueryResult<WidgetData>;
   open: (tab: string) => void;
 }) {
-  const Drawing = COMPONENTS[widget.component];
+  // One that a company wrote draws itself, apart from the page.
+  const Drawing = widget.form ? FormDrawing : COMPONENTS[widget.component];
   const steps = data.data?.type === "steps" ? data.data.steps : [];
   const done = steps.filter(({ state }) => state === "done").length;
   return (
     <section
-      className={`card widget widget-${widget.component}`}
+      className={`card widget widget-${widget.form ? "form" : widget.component}`}
       aria-busy={data.isPending || undefined}
     >
       <div className="row apart">

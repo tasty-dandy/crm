@@ -69,10 +69,10 @@ function useLooks(): Record<string, ObjectLook> {
     },
     schema: {
       ...looks.schema!,
-      value: (field, value) =>
+      value: (field, value, whole) =>
         field === "target" && typeof value === "string"
           ? nameOf(value)
-          : looks.schema!.value!(field, value),
+          : looks.schema!.value!(field, value, whole),
       owner: (owner) => {
         const { target, name } = owner as { target: string | null; name: string };
         const own = objects?.find((one) => target === ownTableName(one));

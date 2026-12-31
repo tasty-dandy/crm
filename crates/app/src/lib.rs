@@ -30,7 +30,7 @@ pub fn modules() -> Vec<Box<dyn Module>> {
         Box::new(crm_schemas::Schemas { tables: TABLES }),
         Box::new(crm_guards::Guards),
         Box::new(crm_widgets::Widgets {
-            components: crm_widgets::STANDARD,
+            components: &crm_widgets::STANDARD,
         }),
         Box::new(crm_presets::Presets { tables: TABLES }),
         Box::new(crm_records::Records),

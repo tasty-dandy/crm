@@ -20,6 +20,7 @@ import {
   Radios,
   usePageTitle,
 } from "../ui/controls.tsx";
+import { CodeAcceptance } from "./CodeAcceptance.tsx";
 import { SettingChanges } from "./Batch.tsx";
 import { WithOne } from "./EnvironmentPage.tsx";
 import { Deliveries } from "./Deliveries.tsx";
@@ -62,6 +63,8 @@ function Update({ copy }: { copy: Environment }) {
     queryKey: [tenant.id, "settings-update", copy.id],
     queryFn: () => api<SettingsUpdatePreview>("GET", address),
   });
+  /** Fingerprints of the code that someone accepted, by setting. */
+  const [agreed, setAgreed] = useState<Record<string, string>>({});
   const [chosen, setChosen] = useState<Record<string, SettingChoice>>({});
   const start = useAction({
     mutationFn: (body: SettingsUpdateInput) => api<Environments>("POST", address, body),
@@ -80,6 +83,13 @@ function Update({ copy }: { copy: Environment }) {
     if (choice) choices[used.id] = choice;
     else missing = true;
   }
+  const code = preview.data?.code ?? [];
+  const accepted: Record<string, string> = {};
+  for (const { id, fingerprint } of code) {
+    // Another code came in since: it is not the one that was read.
+    if (agreed[id] === fingerprint) accepted[id] = fingerprint;
+  }
+  const toAccept = Object.keys(accepted).length < code.length;
   return (
     <>
       <BackLink to={path(pageOf(copy))}>{environmentName(copy)}</BackLink>
@@ -118,6 +128,17 @@ function Update({ copy }: { copy: Environment }) {
             )}
           </section>
           <Deliveries deliveries={preview.data.deliveries} copy={environmentName(copy)} />
+          {code.map((one) => (
+            <CodeAcceptance
+              key={`${one.id} ${one.fingerprint}`}
+              code={one}
+              accepted={one.id in accepted}
+              onAccept={(accept) => {
+                const { [one.id]: _, ...rest } = agreed;
+                setAgreed({ ...rest, ...(accept && { [one.id]: one.fingerprint }) });
+              }}
+            />
+          ))}
           <section className="card stack">
             <h2>{texts.whatHappens}</h2>
             <ol className="steps">
@@ -125,14 +146,15 @@ function Update({ copy }: { copy: Environment }) {
                 <li key={step}>{step}</li>
               ))}
             </ol>
+            {toAccept && <p className="muted">{t.forms.toAccept}</p>}
             <ErrorNote error={start.error} />
             <div className="row">
               <Button
                 primary
                 writes
                 busy={start.isPending}
-                idle={missing}
-                onClick={() => start.mutate({ version: preview.data.to.number, choices })}
+                idle={missing || toAccept}
+                onClick={() => start.mutate({ version: preview.data.to.number, choices, accepted })}
               >
                 {texts.put}
               </Button>

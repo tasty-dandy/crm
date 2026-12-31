@@ -1,5 +1,6 @@
 import { type ComponentType, createContext, createElement, type ReactNode, useContext } from "react";
 import type { RouteObject } from "react-router";
+import type { SettingChange } from "../api/types/SettingChange.ts";
 import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
 import type { IconName } from "../ui/Icon.tsx";
 import type { Color } from "../ui/tiles.tsx";
@@ -19,8 +20,11 @@ export interface ScreenModule {
   successor?: Record<string, (count: number) => string>;
   /** How the journal shows its objects, by name of these objects on the server. */
   objects?: Record<string, ObjectLook>;
-  /** The same ones, for the screens that tell changes, when their values need names to be loaded. */
-  useObjects?: () => Record<string, ObjectLook>;
+  /**
+   * The same ones, for the screens that tell changes, when their values need names to be loaded.
+   * `changes`: what is told together. What these bring in may not be here yet.
+   */
+  useObjects?: (changes: SettingChange[]) => Record<string, ObjectLook>;
   /** The widgets that it supplies to the screens of other blocks, by key on the server. */
   supplied?: Record<string, ComponentType<SuppliedProps>>;
   /** What depends on the tenant, such as the objects that it made: it replaces what is above. */
@@ -32,6 +36,11 @@ type TenantPart = Partial<Pick<ScreenModule, "menu" | "successor" | "objects" | 
   waiting?: boolean;
 };
 
+/** An object that changed: a setting, or that of an event. */
+export interface Changed extends Pick<SettingChange, "title" | "fields"> {
+  old_title?: SettingChange["old_title"];
+}
+
 export interface ObjectLook {
   icon: IconName;
   color: Color;
@@ -41,8 +50,8 @@ export interface ObjectLook {
   list?: string;
   /** Name of the object that a setting belongs to, from all its columns. */
   owner?: (owner: JsonValue) => string;
-  /** A value of a field, when it is not shown as it is. */
-  value?: (field: string, value: JsonValue) => string | undefined;
+  /** A value of a field, when it is not shown as it is. `whole`: the change that has it. */
+  value?: (field: string, value: JsonValue, whole: Changed) => string | undefined;
 }
 
 export interface SuppliedProps {
@@ -80,11 +89,13 @@ export function useModules(modules: ScreenModule[]) {
   return modules.map((module) => ({ ...module, ...module.useTenantPart?.() }));
 }
 
-/** The modules, to tell the values of any object. */
-export function useTellingModules(): ScreenModule[] {
+const NONE: SettingChange[] = [];
+
+/** The modules, to tell the values of any object, among these changes of the settings if any. */
+export function useTellingModules(changes = NONE): ScreenModule[] {
   // They never change while the program runs, so neither do the hooks.
   return useContext(Modules).map((module) =>
-    module.useObjects ? { ...module, objects: module.useObjects() } : module,
+    module.useObjects ? { ...module, objects: module.useObjects(changes) } : module,
   );
 }
 
