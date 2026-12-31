@@ -1,6 +1,8 @@
 import { type ComponentType, lazy, Suspense, useMemo } from "react";
 import type { OwnPage } from "../../api/types/OwnPage.ts";
+import type { OwnPageKind } from "../../api/types/OwnPageKind.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
+import { t } from "../../i18n/index.ts";
 import { named, ownName } from "../../i18n/names.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
 import { objectsOf } from "../schemas/objects/model.ts";
@@ -44,13 +46,14 @@ export const pages: ScreenModule = {
       () => ({
         waiting: isPending,
         menu: () =>
-          data.map(({ module, key, labels, screen, read, follows, in_menu }) => ({
+          data.map(({ module, key, labels, kind, screen, read, under, follows, in_menu }) => ({
             path: pageAt(module, key),
             label: named(labels),
             icon: "page",
             color: "purple",
-            permission: read,
+            ...(kind === "title" ? { title: true } : { permission: read }),
             name: screen,
+            ...(under && { under }),
             ...(follows && { follows }),
             hidden: !in_menu,
           })),
@@ -69,7 +72,13 @@ export const pages: ScreenModule = {
       return table && ownName(table.names);
     };
     return {
-      page: { ...look(data), value: (field, value) => (field === "follows" ? nameOf(value) : undefined) },
+      page: {
+        ...look(data),
+        value: (field, value) => {
+          if (field === "kind") return t.pages.kinds[value as OwnPageKind];
+          return ["object", "under", "follows"].includes(field) ? nameOf(value) : undefined;
+        },
+      },
     };
   },
   routes: [

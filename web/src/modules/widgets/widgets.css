@@ -256,3 +256,15 @@
   max-width: 320px;
   text-align: right;
 }
+
+.page-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+a.page-link:hover {
+  background: var(--blue-soft);
+}

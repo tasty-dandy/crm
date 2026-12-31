@@ -19,3 +19,8 @@ export function arrangePath(screen: string, record: string | null): string {
   const parts = ["personnaliser", screen, ...(record === null ? [] : [record])];
   return parts.map(encodeURIComponent).join("/");
 }
+
+/** What a link to a page tells it: the address that it was on, to go back there. */
+export interface Linked {
+  from: string;
+}

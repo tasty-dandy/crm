@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ExtendedOwnRecord } from "../../api/types/ExtendedOwnRecord.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
@@ -15,7 +16,16 @@ import { Origin } from "./Delivered.tsx";
 import type { OwnKind } from "./kind.ts";
 
 /** With all the fields: nobody chooses the columns yet. */
-export function OwnList({ kind }: { kind: OwnKind }) {
+export function OwnList({
+  kind,
+  title,
+  tools,
+}: {
+  kind: OwnKind;
+  /** Of the page of the tenant that has this list, and what can be done with it. */
+  title?: string;
+  tools?: ReactNode;
+}) {
   const { tenant, production, path } = useTenant();
   const schemas = useSchemas();
   const { labels } = kind;
@@ -32,6 +42,8 @@ export function OwnList({ kind }: { kind: OwnKind }) {
     <RecordList<ExtendedOwnRecord>
       kind={kind}
       wide
+      {...(title !== undefined && { title })}
+      tools={tools}
       notice={
         production && (
           <p className="banner warm">

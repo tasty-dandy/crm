@@ -156,3 +156,13 @@ test("where the server refuses something", () => {
   });
   expect(elementAt(screen(), "elsewhere.sections[0]")).toBeNull();
 });
+
+test("a link goes where a widget goes, and holds nothing", () => {
+  const link: SectionItem = { type: "link", key: "to_deals", page: "m_sales:page:deals" };
+  const page = insert([section("a"), section("b", [widget("w")])], "a", { type: "link", link });
+  expect(inside(page, "a").map((element) => element.type)).toEqual(["link"]);
+  expect(find(page, "to_deals")?.within).toBe("a");
+  expect(canGo(page, "to_deals", "b")).toBe(true);
+  expect(canGo(page, "w", "to_deals")).toBe(false);
+  expect(find(remove(page, "to_deals"), "to_deals")).toBeNull();
+});

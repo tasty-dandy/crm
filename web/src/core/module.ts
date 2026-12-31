@@ -88,8 +88,12 @@ export interface MenuItem {
   permission?: string;
   /** What it leads to, by its name on the server: another entry can follow it. */
   name?: string;
+  /** Name of the entry that it is under, one level below. */
+  under?: string;
   /** Name of the entry that it comes after. */
   follows?: string;
+  /** It only groups others: it leads nowhere. */
+  title?: boolean;
   /** Not in the menu, though roles can allow it: nothing that a tenant makes goes there by itself. */
   hidden?: boolean;
 }

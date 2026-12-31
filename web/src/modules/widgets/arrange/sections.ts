@@ -14,6 +14,8 @@ import type { SectionTab } from "../../../api/types/SectionTab.ts";
 export const MAX_LEVELS = 4;
 
 export type Supplied = Extract<SectionItem, { type: "supplied" }>;
+/** To a page that the tenant made. */
+export type Linking = Extract<SectionItem, { type: "link" }>;
 
 /** Key of the section or of the tab around. `null` for the screen itself. */
 export type Container = string | null;
@@ -22,7 +24,8 @@ export type Element =
   | { type: "section"; section: Section }
   | { type: "tab"; tab: SectionTab }
   | { type: "widget"; placed: PlacedWidget }
-  | { type: "supplied"; supplied: Supplied };
+  | { type: "supplied"; supplied: Supplied }
+  | { type: "link"; link: Linking };
 
 export interface Found {
   element: Element;
@@ -54,7 +57,9 @@ export function each(sections: Section[], visit: (key: string, found: Found) => 
         const element: Element =
           item.type === "widget"
             ? { type: "widget", placed: item }
-            : { type: "supplied", supplied: item };
+            : item.type === "link"
+              ? { type: "link", link: item }
+              : { type: "supplied", supplied: item };
         visit(item.key, { ...here, level, element });
       }
     });
@@ -145,6 +150,8 @@ function put(sections: Section[], container: Container, index: number, element: 
     list.splice(index, 0, { ...element.placed, type: "widget" });
   } else if (inSection && element.type === "supplied") {
     list.splice(index, 0, element.supplied);
+  } else if (inSection && element.type === "link") {
+    list.splice(index, 0, element.link);
   }
 }
 
@@ -205,7 +212,7 @@ export function canGo(sections: Section[], key: string, container: Container): b
   if (!element || element.type === "tab" || (container !== null && !target)) return false;
   // What has tabs only holds them.
   const holds = target?.element;
-  if (holds?.type === "widget" || holds?.type === "supplied") return false;
+  if (holds && holds.type !== "section" && holds.type !== "tab") return false;
   if (holds?.type === "section" && holds.section.arrangement === "tabs") return false;
   if (element.type !== "section") return holds?.type === "section";
   if (container === key || target?.around.includes(key)) return false;
@@ -260,12 +267,12 @@ export function nudge(sections: Section[], key: string, by: Direction): Section[
   return move(sections, key, place, by === 1 ? 0 : last);
 }
 
-/** The widgets, and what the modules supply, in an element or in several. */
+/** The widgets, what the modules supply and the links, in an element or in several. */
 export function inside(sections: Section[], key: string): Element[] {
   const elements: Element[] = [];
   each(sections, (one, { element, around }) => {
     const held = one === key || around.includes(key);
-    if (held && (element.type === "widget" || element.type === "supplied")) elements.push(element);
+    if (held && element.type !== "section" && element.type !== "tab") elements.push(element);
   });
   return elements;
 }

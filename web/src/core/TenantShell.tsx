@@ -9,7 +9,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { MainMenu } from "./MainMenu.tsx";
-import { inOrder } from "./menu.ts";
+import { type Branch, branches, inOrder } from "./menu.ts";
 import { type MenuItem, Modules, type ScreenModule, useModules } from "./module.ts";
 import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
 import { accessQuery, profileQuery, signInPageQuery, useRefresh } from "./queries.ts";
@@ -115,7 +115,7 @@ function Shell({ modules }: { modules: ScreenModule[] }) {
 }
 
 function Frame({ modules }: { modules: ScreenModule[] }) {
-  const { tenant, user, production, path } = useTenant();
+  const { tenant, user, production } = useTenant();
   const known = useModules(modules);
   return (
     <div className="shell">
@@ -135,12 +135,24 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
           <Icon name="down" />
         </GeneralLink>
         <div className="menu">
-          {allowedMenu(known, tenant).map((item) => (
-            <NavLink key={item.path} to={path(item.path)}>
-              <IconTile icon={item.icon} color={item.color} />
-              {item.label}
-            </NavLink>
-          ))}
+          {allowedMenu(known, tenant).map(({ item, inside }) =>
+            inside.length === 0 ? (
+              <Entry key={item.path} item={item} />
+            ) : (
+              <div key={item.name} className="menu-branch">
+                {item.title ? (
+                  <span className="menu-title">{item.label}</span>
+                ) : (
+                  <Entry item={item} />
+                )}
+                <nav className="menu-inside" aria-label={item.label}>
+                  {inside.map((one) => (
+                    <Entry key={one.path} item={one} />
+                  ))}
+                </nav>
+              </div>
+            ),
+          )}
         </div>
         <LanguageChoice />
         <div className="person">
@@ -165,6 +177,16 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
   );
 }
 
+function Entry({ item }: { item: MenuItem }) {
+  const { path } = useTenant();
+  return (
+    <NavLink to={path(item.path)}>
+      <IconTile icon={item.icon} color={item.color} />
+      {item.label}
+    </NavLink>
+  );
+}
+
 const settings = (): MenuItem => ({
   path: "reglages",
   label: t.core.settings,
@@ -172,11 +194,13 @@ const settings = (): MenuItem => ({
   color: "teal",
 });
 
-function allowedMenu(modules: ScreenModule[], tenant: TenantAccess): MenuItem[] {
+function allowedMenu(modules: ScreenModule[], tenant: TenantAccess): Branch[] {
   const ofAdministrators = tenant.is_admin ? [settings()] : [];
   const items = [...modules.flatMap((module) => module.menu()), ...ofAdministrators];
-  return inOrder(items).filter(
-    ({ permission, hidden }) => !hidden && (!permission || isAllowed(tenant, permission)),
+  return branches(
+    inOrder(items).filter(
+      ({ permission, hidden }) => !hidden && (!permission || isAllowed(tenant, permission)),
+    ),
   );
 }
 
@@ -185,7 +209,8 @@ export function FirstPage() {
   const { tenant, path } = useTenant();
   const modules = useContext(Modules);
   if (modules.some(({ waiting }) => waiting)) return <Loading />;
-  const first = allowedMenu(modules, tenant)[0];
+  const [branch] = allowedMenu(modules, tenant);
+  const first = branch?.item.title ? branch.inside[0] : branch?.item;
   return first ? <Navigate to={path(first.path)} replace /> : <UnknownPage />;
 }
 

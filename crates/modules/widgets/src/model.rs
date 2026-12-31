@@ -210,6 +210,22 @@ pub enum Item {
         #[serde(default)]
         size: Size,
     },
+    Link(PageLink),
+}
+
+/// It opens another page, that the tenant made.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PageLink {
+    /// Among everything on the screen.
+    pub key: String,
+    /// Key of the screen of the page.
+    pub page: String,
+    /// The name of the page otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub labels: Option<Labels>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -387,6 +403,7 @@ impl Item {
             Self::Section(section) => &section.key,
             Self::Widget(placed) => &placed.key,
             Self::Supplied { key, .. } => key,
+            Self::Link(link) => &link.key,
         }
     }
 }

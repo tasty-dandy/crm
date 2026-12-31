@@ -85,47 +85,51 @@ impl Whole {
         let about = permission.rsplit_once('.').map(|(about, _)| about);
         about.is_some_and(|about| self.has(about))
     }
+}
 
-    /// Takes away from the roles what they could do there.
-    fn revoke(&self, state: &mut SettingsState) {
-        for role in state.get_mut(ROLES).into_iter().flatten() {
-            if let Some(permissions) = role["permissions"].as_array_mut() {
-                permissions.retain(|name| !name.as_str().is_some_and(|name| self.grants(name)));
-            }
-            if let Some(scopes) = role["scopes"].as_object_mut() {
-                scopes.retain(|name, _| !self.grants(name));
-            }
+/// Takes the permissions that `is_gone` tells away from the roles.
+pub fn revoke_permissions(state: &mut SettingsState, is_gone: impl Fn(&str) -> bool) {
+    for role in state.get_mut(ROLES).into_iter().flatten() {
+        if let Some(permissions) = role["permissions"].as_array_mut() {
+            permissions.retain(|name| !name.as_str().is_some_and(&is_gone));
+        }
+        if let Some(scopes) = role["scopes"].as_object_mut() {
+            scopes.retain(|name, _| !is_gone(name));
         }
     }
+}
 
-    /// Gives it back to those that are still there.
-    fn grant_again(&self, state: &mut SettingsState, before: &SettingsState) {
-        for role in state.get_mut(ROLES).into_iter().flatten() {
-            let Some(was) = rows(before, ROLES)
-                .iter()
-                .find(|was| was["id"] == role["id"])
-            else {
-                continue;
-            };
-            // It may have become one that is the same everywhere.
-            if role["is_admin"] == true || role["is_default"] == true {
-                continue;
-            }
-            let theirs = was["permissions"].as_array().into_iter().flatten();
-            let theirs = theirs.filter(|name| name.as_str().is_some_and(|name| self.grants(name)));
-            if let Some(permissions) = role["permissions"].as_array_mut() {
-                for name in theirs {
-                    if !permissions.contains(name) {
-                        permissions.push(name.clone());
-                    }
+/// Gives them back to the roles that had them and are still there.
+pub fn grant_permissions_again(
+    state: &mut SettingsState,
+    before: &SettingsState,
+    was_gone: impl Fn(&str) -> bool,
+) {
+    for role in state.get_mut(ROLES).into_iter().flatten() {
+        let Some(was) = rows(before, ROLES)
+            .iter()
+            .find(|was| was["id"] == role["id"])
+        else {
+            continue;
+        };
+        // It may have become one that is the same everywhere.
+        if role["is_admin"] == true || role["is_default"] == true {
+            continue;
+        }
+        let theirs = was["permissions"].as_array().into_iter().flatten();
+        let theirs = theirs.filter(|name| name.as_str().is_some_and(&was_gone));
+        if let Some(permissions) = role["permissions"].as_array_mut() {
+            for name in theirs {
+                if !permissions.contains(name) {
+                    permissions.push(name.clone());
                 }
-                permissions.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
             }
-            let theirs = was["scopes"].as_object().into_iter().flatten();
-            if let Some(scopes) = role["scopes"].as_object_mut() {
-                for (name, scope) in theirs.filter(|(name, _)| self.grants(name)) {
-                    scopes.entry(name).or_insert_with(|| scope.clone());
-                }
+            permissions.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        }
+        let theirs = was["scopes"].as_object().into_iter().flatten();
+        if let Some(scopes) = role["scopes"].as_object_mut() {
+            for (name, scope) in theirs.filter(|(name, _)| was_gone(name)) {
+                scopes.entry(name).or_insert_with(|| scope.clone());
             }
         }
     }
@@ -147,7 +151,7 @@ impl Settings {
         for module in self.modules() {
             module.take_away(&mut left, whole);
         }
-        whole.revoke(&mut left);
+        revoke_permissions(&mut left, |name| whole.grants(name));
         left
     }
 
@@ -205,7 +209,7 @@ impl Settings {
             }
             now.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
         }
-        whole.grant_again(state, before);
+        grant_permissions_again(state, before, |name| whole.grants(name));
         for module in self.modules() {
             module.put_aside(state, before, whole);
         }
@@ -352,13 +356,13 @@ mod tests {
         )]);
         let whole = Whole::module("sales");
         let mut after = before.clone();
-        whole.revoke(&mut after);
+        revoke_permissions(&mut after, |name| whole.grants(name));
         assert_eq!(
             after[ROLES][0],
             role("a", json!(["accounts.read"]), json!({}))
         );
         after.get_mut(ROLES).unwrap().pop();
-        whole.grant_again(&mut after, &before);
+        grant_permissions_again(&mut after, &before, |name| whole.grants(name));
         assert_eq!(after[ROLES], before[ROLES][..1]);
     }
 }

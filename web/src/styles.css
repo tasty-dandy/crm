@@ -1113,6 +1113,23 @@ button.choice {
 .menu a[aria-current] {
   font-weight: 600;
 }
+.menu-branch,
+.menu-inside {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.menu-title {
+  padding: 12px 10px 2px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.menu-inside {
+  margin-left: 18px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
 .shell > nav > .person,
 .shell > nav > .language {
   margin-top: auto;
@@ -1510,6 +1527,14 @@ dialog::backdrop {
     /* The outline of the focus stays whole. */
     padding: 5px;
     overflow-x: auto;
+  }
+  /* A single line: nothing is above anything. */
+  .menu-branch,
+  .menu-inside {
+    display: contents;
+  }
+  .menu-title {
+    display: none;
   }
   .menu a {
     flex: 1;

@@ -21,7 +21,7 @@ import {
 import { nameOf } from "./Canvas.tsx";
 import { guardProperty } from "../../guards/guardProperty.tsx";
 import { withGuard } from "./draft.ts";
-import { type Editor, sorted, textsOf, useEditor } from "./editor.ts";
+import { type Editor, pagesFrom, sorted, textsOf, useEditor } from "./editor.ts";
 import { ScreenGrid } from "./ScreenGrid.tsx";
 import {
   arrange,
@@ -32,6 +32,7 @@ import {
   find,
   type Found,
   inside,
+  type Linking,
   nudge,
   placesFor,
   type Supplied,
@@ -50,6 +51,7 @@ function rowsOf(editor: Editor, within: string | null): Row[] {
       tab: t.arrange.tab,
       widget: "",
       supplied: "",
+      link: t.pages.link,
     }[element.type];
     rows.push({ key, label: `${index + 1}. ${nameOf(element, editor)}`, detail: kind });
   });
@@ -250,6 +252,13 @@ export function SectionGrid({ section, found }: { section: Section; found: Found
                 >
                   <Icon name="plus" size={18} /> Widget
                 </Button>
+                {pagesFrom(editor.data).length > 0 && (
+                  <Button
+                    onClick={() => editor.setPanel({ type: "link", container: key, page: null })}
+                  >
+                    <Icon name="plus" size={18} /> {t.pages.linkTo}
+                  </Button>
+                )}
                 {canAddSection(draft.sections, key) && (
                   <Button onClick={() => editor.addSection(key)}>
                     <Icon name="plus" size={18} /> {t.arrange.section}
@@ -362,6 +371,70 @@ export function SuppliedGrid({ supplied, found }: { supplied: Supplied; found: F
         else resize(editor, key, value as WidgetSize);
       }}
       footer={<Moves of={key} />}
+    />
+  );
+}
+
+/** Its own text only counts when there is one. */
+export function LinkGrid({ link, found }: { link: Linking; found: Found }) {
+  const editor = useEditor();
+  const { tenant } = useTenant();
+  const { data, draft, errors } = editor;
+  const { key, page, labels = {} } = link;
+  const pages = pagesFrom(data);
+  // One that is gone, or out of reach since.
+  const offered = pages.some(({ value }) => value === page);
+  const target = data.screens.find((screen) => screen.key === page);
+  const properties: Property[] = [
+    {
+      key: "page",
+      label: t.pages.target,
+      group: "general",
+      type: "choice",
+      required: true,
+      choices: offered
+        ? pages
+        : [...pages, { value: page, label: target ? named(target.names) : page }],
+    },
+    ...nameProperties(tenant, false, t.pages.linkTextHelp).map((one, index) =>
+      index === 0 ? ({ ...one, label: t.pages.linkText, required: false } as Property) : one,
+    ),
+    withinProperty(editor, key),
+  ];
+  const { placed, others } = sorted(errors, properties);
+  function change(name: string, value: unknown) {
+    if (name === "within") return moveInto(editor, key, value);
+    const texts = renamed(labels, name, value as string | null);
+    const sections = edit(draft.sections, key, (element) => {
+      if (element.type !== "link") return;
+      if (name === "page") element.link.page = String(value);
+      if (!texts) return;
+      delete element.link.labels;
+      if (Object.values(texts).some((text) => text?.trim())) element.link.labels = texts;
+    });
+    editor.setDraft({ ...draft, sections });
+  }
+  return (
+    <Grid
+      subject={key}
+      kind={t.pages.link}
+      title={nameOf({ type: "link", link }, editor)}
+      warning={target ? undefined : t.pages.goneTarget}
+      groups={[
+        { key: "general", label: t.objects.general },
+        ...translations(tenant),
+        { key: "position", label: t.arrange.position },
+      ]}
+      properties={properties}
+      values={{ page, ...nameValues(labels), within: found.within ?? "" }}
+      errors={placed}
+      onChange={change}
+      footer={
+        <>
+          <Others texts={others} />
+          <Moves of={key} />
+        </>
+      }
     />
   );
 }

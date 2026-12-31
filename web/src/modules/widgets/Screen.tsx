@@ -2,15 +2,19 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { ItemView } from "../../api/types/ItemView.ts";
+import type { LinkView } from "../../api/types/LinkView.ts";
 import type { SectionView } from "../../api/types/SectionView.ts";
 import type { TabView } from "../../api/types/TabView.ts";
 import type { WidgetData } from "../../api/types/WidgetData.ts";
 import type { WidgetView } from "../../api/types/WidgetView.ts";
+import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
+import { type Linked, pageAt } from "./address.ts";
 import { COMPONENTS } from "./components.tsx";
 import { FormDrawing } from "./forms/FormDrawing.tsx";
+import { PageLinkText } from "./PageLinkText.tsx";
 import { type Shown, useScreenPage, useWidgetData } from "./queries.ts";
 import { openTab, TAB, withTab } from "./tabs.ts";
 import "./widgets.css";
@@ -92,6 +96,13 @@ function Section({ section, whole }: { section: SectionView; whole: Whole }) {
 
 function Item({ item, whole }: { item: ItemView; whole: Whole }) {
   if (item.type === "section") return <Section section={item} whole={whole} />;
+  if (item.type === "link") {
+    return (
+      <div className="size-small">
+        <ToPage link={item} />
+      </div>
+    );
+  }
   // Of a module that this page does not know yet.
   if (item.type === "supplied" && !whole.supplied[item.key]) return null;
   return (
@@ -102,6 +113,21 @@ function Item({ item, whole }: { item: ItemView; whole: Whole }) {
         <Widget widget={item} whole={whole} />
       )}
     </div>
+  );
+}
+
+/** The page that it opens leads back here. */
+function ToPage({ link: { labels, module, page } }: { link: LinkView }) {
+  const { path } = useTenant();
+  const { pathname, search } = useLocation();
+  return (
+    <Link
+      className="card page-link"
+      to={path(pageAt(module, page))}
+      state={{ from: pathname + search } satisfies Linked}
+    >
+      <PageLinkText name={named(labels)} />
+    </Link>
   );
 }
 

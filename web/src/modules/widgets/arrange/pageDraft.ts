@@ -6,6 +6,8 @@ import { same } from "../definition.ts";
 export interface PageDraft {
   labels: Labels;
   in_menu: boolean;
+  /** Name of the entry of the menu that it is under. On the first level otherwise. */
+  under: string | null;
   /** Name of the entry of the menu that it comes after. */
   follows: string | null;
   /** Those that see it, besides the administrator. */
@@ -19,9 +21,10 @@ export interface PageEditor {
   setDraft: (draft: PageDraft) => void;
 }
 
-export const pageDraftOf = ({ labels, in_menu, follows, roles }: OwnPage): PageDraft => ({
+export const pageDraftOf = ({ labels, in_menu, under, follows, roles }: OwnPage): PageDraft => ({
   labels,
   in_menu,
+  under,
   follows,
   roles,
 });

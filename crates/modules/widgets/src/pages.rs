@@ -9,10 +9,10 @@ use crm_guards::{Catalogue, way_back_from};
 use crm_kernel::culture::{self, Labels, Language};
 use crm_kernel::screens::Screen;
 use crm_kernel::structure::MODULE;
-use crm_kernel::uses::{Setting, Usage};
+use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{
     Context, Error, OWN_PREFIX, OwnPage, Permission, Reason as Common, Result, SettingsState,
-    TenantTx, Whole, auth, events,
+    TenantTx, Whole, auth, events, revoke_permissions,
 };
 use crm_schemas::{MAX_OBJECT_KEY as MAX_LENGTH, is_key};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,21 @@ use crate::{LAYOUTS, PAGES, Reason, WIDGETS, layout, reach, store};
 /// Between the module and the key of a page. No object has such a name.
 const MARK: &str = ":page:";
 
+/// What a page is made of. It never changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+#[ts(export, rename = "OwnPageKind")]
+pub enum Kind {
+    /// What people arrange on it.
+    #[default]
+    Widgets,
+    /// The records of a type, to search and to sort.
+    List,
+    /// Nothing: it only groups others in the menu.
+    Title,
+}
+
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Page {
     id: Uuid,
@@ -37,14 +52,17 @@ pub struct Page {
     key: String,
     #[sqlx(json)]
     labels: Labels,
+    kind: Kind,
+    object: Option<String>,
     in_menu: bool,
+    under: Option<String>,
     follows: Option<String>,
     /// Changes with it, and only then.
     version: String,
 }
 
-const COLUMNS: &str = "id, module, key, labels, in_menu, follows,
-     md5(concat_ws(' ', labels, in_menu, follows)) AS version";
+const COLUMNS: &str = "id, module, key, labels, kind, object, in_menu, under, follows,
+     md5(ROW(labels, in_menu, under, follows)::text) AS version";
 
 /// A page of a module, for those who open it and those who set it.
 #[derive(Debug, Serialize, TS)]
@@ -54,7 +72,13 @@ pub struct PageView {
     module: String,
     key: String,
     labels: Labels,
+    kind: Kind,
+    /// Type of the records of a list.
+    object: Option<String>,
     in_menu: bool,
+    /// What it is under in the menu: a type of record, or the screen of another page.
+    /// On the first level otherwise.
+    under: Option<String>,
     /// What it comes after in the menu: a type of record, or the screen of another
     /// page. After all of them otherwise.
     follows: Option<String>,
@@ -75,7 +99,12 @@ pub struct PageInput {
     /// Made from its name in English. It never changes.
     key: String,
     labels: Labels,
-    /// Not unless someone asks for it.
+    #[serde(default)]
+    kind: Kind,
+    /// Type of the records of a list, in the same module.
+    #[serde(default)]
+    object: Option<String>,
+    /// Not unless someone asks for it. A title always is.
     #[serde(default)]
     in_menu: bool,
 }
@@ -89,10 +118,14 @@ pub struct PageUpdate {
     version: String,
     labels: Labels,
     in_menu: bool,
+    #[serde(default)]
+    under: Option<String>,
     follows: Option<String>,
     /// Those that see it, besides the administrator.
     roles: Vec<Uuid>,
-    layout: LayoutInput,
+    /// Only one with widgets has it.
+    #[serde(default)]
+    layout: Option<LayoutInput>,
 }
 
 /// Those told so far, by screen and names: see `own` in the schemas.
@@ -133,15 +166,17 @@ impl Page {
 pub async fn find_all(tx: &mut TenantTx) -> Result<Vec<Page>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM widgets.pages
-         WHERE NOT schemas.is_archived('m_' || module || '.') ORDER BY id"
+         WHERE NOT schemas.is_archived('m_' || module || '.')
+             AND (object IS NULL OR NOT schemas.is_archived(object)) ORDER BY id"
     )))
     .fetch_all(tx.conn())
     .await?)
 }
 
-/// The same, told to the program.
+/// The same, told to the program. Nobody opens a title.
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<&'static OwnPage>> {
-    let pages = find_all(tx).await?;
+    let mut pages = find_all(tx).await?;
+    pages.retain(|page| page.kind != Kind::Title);
     if pages.is_empty() {
         return Ok(Vec::new());
     }
@@ -158,7 +193,10 @@ async fn view(tx: &mut TenantTx, page: Page, reference: Language) -> Result<Page
         module: page.module,
         key: page.key,
         labels: page.labels,
+        kind: page.kind,
+        object: page.object,
         in_menu: page.in_menu,
+        under: page.under,
         follows: page.follows,
         roles,
         screen: told.screen.key,
@@ -173,12 +211,22 @@ fn version(page: &str, roles: &[Uuid]) -> String {
     format!("{page}.{}", roles.join("."))
 }
 
-/// Those that this person can open, or all of them for whoever arranges screens.
+/// Those that this person can open, with the titles that they are under, or all of
+/// them for whoever arranges screens.
 pub async fn views(tx: &mut TenantTx, ctx: &Context) -> Result<Vec<PageView>> {
     let reference = culture::reference(tx).await?.language();
+    let all = find_all(tx).await?;
+    let opened = |page: &&Page| page.kind != Kind::Title && is_known(ctx, page.told(reference));
+    let under: BTreeSet<_> = (all.iter().filter(opened))
+        .filter_map(|page| page.under.clone())
+        .collect();
     let mut views = Vec::new();
-    for page in find_all(tx).await? {
-        if is_known(ctx, page.told(reference)) {
+    for page in all {
+        let known = match page.kind {
+            Kind::Title => ctx.allows(crm_schemas::WRITE) || under.contains(&page.screen()),
+            Kind::Widgets | Kind::List => is_known(ctx, page.told(reference)),
+        };
+        if known {
             views.push(view(tx, page, reference).await?);
         }
     }
@@ -194,18 +242,20 @@ pub async fn create(tx: &mut TenantTx, module: String, input: PageInput) -> Resu
     crm_schemas::check_module(tx, &module).await?;
     let reference = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", reference)?;
-    let all = find_all(tx).await?;
-    check_key(&module, &input.key, &all)?;
+    check_key(tx, &module, &input.key).await?;
     check_names(tx, &module, &labels, None).await?;
+    check_object(tx, &module, input.kind, input.object.as_deref()).await?;
     let page: Page = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO widgets.pages (id, module, key, labels, in_menu)
-         VALUES ($1, $2, $3, $4, $5) RETURNING {COLUMNS}"
+        "INSERT INTO widgets.pages (id, module, key, labels, kind, object, in_menu)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {COLUMNS}"
     )))
     .bind(Uuid::now_v7())
     .bind(module)
     .bind(input.key)
     .bind(Json(labels))
-    .bind(input.in_menu)
+    .bind(input.kind)
+    .bind(input.object)
+    .bind(input.in_menu || input.kind == Kind::Title)
     .fetch_one(tx.conn())
     .await?;
     events::record(tx, PAGE_CREATED, page.id).await?;
@@ -226,6 +276,8 @@ pub async fn update(
     input: PageUpdate,
 ) -> Result<PageView> {
     let reference = culture::reference(tx).await?.language();
+    // Nobody puts something under it, nor deletes what it is under, meanwhile.
+    uses::lock(tx).await?;
     let before = find(tx, module, key).await?;
     let told = before.told(reference);
     let roles = auth::roles_with(tx, told.read.name()).await?;
@@ -246,44 +298,79 @@ pub async fn update(
     {
         check_follows(tx, &before, follows).await?;
     }
+    if let Some(under) = input
+        .under
+        .as_deref()
+        .filter(|key| before.under.as_deref() != Some(key))
+    {
+        check_under(tx, &before, under).await?;
+    }
+    let is_title = before.kind == Kind::Title;
+    if is_title && !input.roles.is_empty() {
+        return Err(Error::invalid(Reason::UnsuitedSetting).on("roles"));
+    }
     let changed: Option<Page> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "UPDATE widgets.pages SET labels = $2, in_menu = $3, follows = $4
-         WHERE id = $1 AND (labels, in_menu, follows) IS DISTINCT FROM ($2, $3, $4)
+        "UPDATE widgets.pages SET labels = $2, in_menu = $3, follows = $4, under = $5
+         WHERE id = $1
+             AND (labels, in_menu, follows, under) IS DISTINCT FROM ($2, $3, $4, $5)
          RETURNING {COLUMNS}"
     )))
     .bind(before.id)
     .bind(Json(labels))
-    .bind(input.in_menu)
+    .bind(input.in_menu || is_title)
     .bind(input.follows)
+    .bind(input.under)
     .fetch_optional(tx.conn())
     .await?;
     if changed.is_some() {
         events::record(tx, PAGE_UPDATED, before.id).await?;
     }
-    let roles: Vec<_> = BTreeSet::from_iter(input.roles).into_iter().collect();
-    auth::give(tx, told.read, &roles).await?;
-    let screens = tx.screens().await?;
-    let screen = layout::screen(&screens, told.screen.key)?;
-    let layout = layout::save(tx, components, screen, input.layout).await;
-    layout.map_err(|error| error.within("layout"))?;
+    if !is_title {
+        let roles: Vec<_> = BTreeSet::from_iter(input.roles).into_iter().collect();
+        auth::give(tx, told.read, &roles).await?;
+    }
+    match (before.kind, input.layout) {
+        (Kind::Widgets, Some(layout)) => {
+            let screens = tx.screens().await?;
+            let screen = layout::screen(&screens, told.screen.key)?;
+            let layout = layout::save(tx, components, screen, layout).await;
+            layout.map_err(|error| error.within("layout"))?;
+        }
+        (Kind::Widgets, None) => return Err(Error::invalid(Common::Required).on("layout")),
+        (_, Some(_)) => return Err(Error::invalid(Reason::UnsuitedSetting).on("layout")),
+        (_, None) => {}
+    }
     view(tx, changed.unwrap_or(before), reference).await
 }
 
-/// Its widgets stay, and nobody has the right to open it any more.
+/// Its widgets stay, and nobody has the right to open it any more. Refuses if
+/// another screen leads to it.
 pub async fn delete(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
     let reference = culture::reference(tx).await?.language();
     let page = find(tx, module, key).await?;
     let told = page.told(reference);
-    auth::give(tx, told.read, &[]).await?;
-    let screens = tx.screens().await?;
-    layout::clear(tx, layout::screen(&screens, told.screen.key)?).await?;
-    // Those that came after it stay where they are.
-    let next: Vec<Uuid> =
-        sqlx::query_scalar("UPDATE widgets.pages SET follows = $2 WHERE follows = $1 RETURNING id")
-            .bind(told.screen.key)
-            .bind(&page.follows)
-            .fetch_all(tx.conn())
-            .await?;
+    if page.kind != Kind::Title {
+        auth::give(tx, told.read, &[]).await?;
+        let screens = tx.screens().await?;
+        layout::clear(tx, layout::screen(&screens, told.screen.key)?).await?;
+    }
+    let setting = Setting {
+        kind: PAGE,
+        within: module,
+        key: told.screen.key,
+    };
+    uses::check_none(tx, setting).await?;
+    // Those that came after it stay where they are. Those under it take its place.
+    let next: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE widgets.pages SET under = nullif(under, $1),
+             follows = CASE WHEN follows = $1 THEN $2
+                 WHEN under = $1 THEN coalesce(follows, $2) ELSE follows END
+         WHERE follows = $1 OR under = $1 RETURNING id",
+    )
+    .bind(told.screen.key)
+    .bind(&page.follows)
+    .fetch_all(tx.conn())
+    .await?;
     events::record_all(tx, PAGE_UPDATED, &next).await?;
     sqlx::query("DELETE FROM widgets.pages WHERE id = $1")
         .bind(page.id)
@@ -292,21 +379,49 @@ pub async fn delete(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
     events::record(tx, PAGE_DELETED, page.id).await
 }
 
-fn check_key(module: &str, key: &str, all: &[Page]) -> Result<()> {
-    let mut others = all.iter().filter(|page| page.module == module);
+async fn check_key(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
+    // Even that of a list whose object is archived: it can come back.
+    let taken: Option<Json<Labels>> =
+        sqlx::query_scalar("SELECT labels FROM widgets.pages WHERE module = $1 AND key = $2")
+            .bind(module)
+            .bind(key)
+            .fetch_optional(tx.conn())
+            .await?;
     let refused = if key.is_empty() {
         Error::invalid(Common::Required)
     } else if key.len() > MAX_LENGTH {
         Error::invalid(Common::TooLong { max: MAX_LENGTH })
     } else if !is_key(key) || !key.starts_with(|c: char| c.is_ascii_lowercase()) {
         Error::invalid(crm_schemas::Reason::KeyFormat)
-    } else if let Some(other) = others.find(|page| page.key == key) {
-        let (key, name) = (key.to_owned(), other.labels.clone());
+    } else if let Some(Json(name)) = taken {
+        let key = key.to_owned();
         Error::conflict(Reason::PageKeyTaken { key, name })
     } else {
         return Ok(());
     };
     Err(refused.on("key"))
+}
+
+/// Only a list has a type of record, that is in the same module.
+async fn check_object(
+    tx: &mut TenantTx,
+    module: &str,
+    kind: Kind,
+    object: Option<&str>,
+) -> Result<()> {
+    let refused = match (kind, object) {
+        (Kind::List, None) => Error::invalid(Common::Required),
+        (Kind::List, Some(object)) => {
+            let known = Catalogue::load(tx).await?.record(object).is_ok();
+            if known && crm_schemas::module_of(object) == Some(module) {
+                return Ok(());
+            }
+            Error::invalid(crm_schemas::Reason::UnknownObject)
+        }
+        (_, None) => return Ok(()),
+        (_, Some(_)) => Error::invalid(Reason::UnsuitedSetting),
+    };
+    Err(refused.on("object"))
 }
 
 /// Two pages of a module never have the same name, in the same language.
@@ -348,6 +463,22 @@ async fn check_follows(tx: &mut TenantTx, page: &Page, follows: &str) -> Result<
     Err(Error::invalid(Reason::UnknownMenuEntry).on("follows"))
 }
 
+/// A type of record, or another page on the first level: there is only one more below.
+async fn check_under(tx: &mut TenantTx, page: &Page, under: &str) -> Result<()> {
+    let all = find_all(tx).await?;
+    let screen = page.screen();
+    let holds = |one: &Page| one.under.as_deref() == Some(&screen);
+    let reason = match all.iter().find(|one| one.screen() == under) {
+        _ if page.kind == Kind::Title || all.iter().any(holds) => Reason::MenuOneLevel,
+        Some(other) if other.id == page.id => Reason::UnknownMenuEntry,
+        Some(other) if other.under.is_some() => Reason::MenuOneLevel,
+        Some(_) => return Ok(()),
+        None if Catalogue::load(tx).await?.record(under).is_ok() => return Ok(()),
+        None => Reason::UnknownMenuEntry,
+    };
+    Err(Error::invalid(reason).on("under"))
+}
+
 /// Refuses a widget on objects that the module of the page does not say it needs.
 pub fn check_reach(
     module: &str,
@@ -386,6 +517,9 @@ pub fn modules_on(sections: &[Section], uses: impl Fn(&str) -> Option<Uses>) -> 
         let through = placed.path.iter().filter_map(|key| way_back_from(key));
         modules.extend(through.map(|object| crm_schemas::block_of(object).to_owned()));
     }
+    // One that is not a page is refused elsewhere.
+    let linked = layout::linked(sections).into_iter();
+    modules.extend(linked.filter_map(|page| Some(crm_schemas::module_of(page)?.to_owned())));
     modules
 }
 
@@ -431,7 +565,21 @@ pub fn is_page(screen: &str) -> bool {
     screen.contains(MARK)
 }
 
-/// Takes the pages of a module out of some settings, with what is arranged on the
+/// Its key in its module.
+pub fn key_of(page: &OwnPage) -> &'static str {
+    let (_, key) = page.screen.key.split_once(MARK).unwrap_or_default();
+    key
+}
+
+/// Whether the page with this row goes away with something: its module, or the
+/// object that it lists.
+pub fn is_gone(page: &Value, whole: &Whole) -> bool {
+    let text = |key: &str| page[key].as_str();
+    text("module").is_some_and(|key| whole.is_module(key))
+        || text("object").is_some_and(|object| whole.has(object))
+}
+
+/// Takes the pages of a module, or the lists of an object, out of some settings, with what is arranged on the
 /// screens of what goes away.
 fn take_pages(state: &mut SettingsState, whole: &Whole) {
     let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
@@ -439,7 +587,7 @@ fn take_pages(state: &mut SettingsState, whole: &Whole) {
     let mut before: HashMap<String, Option<String>> = HashMap::new();
     if let Some(pages) = state.get_mut(PAGES) {
         pages.retain(|page| {
-            let gone = whole.is_module(&text(page, "module"));
+            let gone = is_gone(page, whole);
             if gone {
                 let follows = page["follows"].as_str().map(str::to_owned);
                 before.insert(screen_of(page), follows);
@@ -454,6 +602,12 @@ fn take_pages(state: &mut SettingsState, whole: &Whole) {
                     Some(key) if whole.has(&key) => None,
                     other => other,
                 };
+            }
+            let under = page["under"].as_str().map(str::to_owned);
+            if let Some(under) = under.filter(|key| before.contains_key(key) || whole.has(key)) {
+                page["under"] = Value::Null;
+                let place = before.get(&under).cloned().flatten();
+                follows = follows.or(place.filter(|key| !before.contains_key(key)));
             }
             page["follows"] = follows.into();
         }
@@ -473,8 +627,9 @@ pub fn take_away(state: &mut SettingsState, whole: &Whole) {
                 .is_some_and(|key| whole.is_module(key))
         });
     }
-    take_pages(state, whole);
     let gone = Gone::of(state, whole);
+    revoke_permissions(state, |permission| gone.opens(permission));
+    take_pages(state, whole);
     if let Some(widgets) = state.get_mut(WIDGETS) {
         widgets.retain(|widget| !gone.is_widget(widget));
     }
@@ -489,6 +644,8 @@ pub fn check(settings: &SettingsState) -> Result<()> {
         module: String,
         key: String,
         labels: Labels,
+        #[serde(default)]
+        object: Option<String>,
     }
     let rows = |table: &str| settings.get(table).map_or(&[][..], Vec::as_slice);
     if rows(PAGES).is_empty() && rows(LAYOUTS).is_empty() {
@@ -521,6 +678,11 @@ pub fn check(settings: &SettingsState) -> Result<()> {
                 needed: page.module,
             }));
         };
+        let object = page.object.as_deref();
+        if object.is_some_and(|object| crm_schemas::object_in(settings, object).is_none()) {
+            let name = page.labels;
+            return Err(Error::conflict(Reason::PageLacksObject { name }));
+        }
         let screen = format!("{OWN_PREFIX}{}{MARK}{}", page.module, page.key);
         let mut layouts = rows(LAYOUTS).iter();
         let layout = layouts.find(|layout: &&Value| layout["screen"] == screen);

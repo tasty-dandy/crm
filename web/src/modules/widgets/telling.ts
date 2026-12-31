@@ -211,6 +211,11 @@ export function tellLayout(
       [
         ...content.map((item) => {
           if (item.type === "section") return section(item);
+          if (item.type === "link") {
+            const page = names.screens.find(({ key }) => key === item.page);
+            const name = page ? named(page.names) : item.page;
+            return one(t.pages.linkedTo(name), [item.labels && named(item.labels)], []);
+          }
           const size = t.arrange.sizes[item.size];
           if (item.type === "supplied") return one(suppliedName(item.key), [size], []);
           const hidden = item.hide_when_empty
