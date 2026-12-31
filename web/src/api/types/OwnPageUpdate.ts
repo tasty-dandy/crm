@@ -9,8 +9,12 @@ export type OwnPageUpdate = {
 /**
  * The one that was read.
  */
-version: string, labels: Labels, in_menu: boolean, follows: string | null, 
+version: string, labels: Labels, in_menu: boolean, under: string | null, follows: string | null, 
 /**
  * Those that see it, besides the administrator.
  */
-roles: Array<string>, layout: ScreenLayoutInput, };
+roles: Array<string>, 
+/**
+ * Only one with widgets has it.
+ */
+layout: ScreenLayoutInput | null, };

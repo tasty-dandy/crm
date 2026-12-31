@@ -6,6 +6,7 @@ import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
 import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { culture, t } from "../../../i18n/index.ts";
+import { named } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { type Node, rootOf, type Way } from "../tree/paths.ts";
 import type { Draft } from "./draft.ts";
@@ -20,6 +21,8 @@ export type Panel =
   /** `key`: `null` for the whole screen. */
   | { type: "element"; key: string | null }
   | { type: "form"; container: string; choice: Choice | null }
+  /** The page that a new link leads to. */
+  | { type: "link"; container: string; page: string | null }
   /** Of a widget that is there, before it is changed. */
   | { type: "path"; key: string; way: Way };
 
@@ -87,6 +90,20 @@ export function inReach(
   const home = homeOf(data);
   return home === null || reaches(data, home, blockOf(data.structure, object) ?? "");
 }
+
+/** The other pages of the tenant that a link can lead to. */
+export const pagesFrom = (data: Pick<Arrangement, "screen" | "screens" | "modules" | "structure">) => {
+  const home = homeOf(data);
+  return data.screens
+    .filter(
+      ({ key, module }) =>
+        module !== null &&
+        key !== data.screen.key &&
+        (home === null || reaches(data, home, module)),
+    )
+    .map(({ key, names }) => ({ value: key, label: named(names) }))
+    .toSorted((a, b) => byName(a.label, b.label));
+};
 
 /** The types of record, without the ways to those that a screen cannot show. */
 export const objectsOn = (

@@ -402,6 +402,9 @@ export const reasons: ReasonTexts = {
     `La chiave «${key}» è già quella della pagina «${named(name)}». Cambi il nome in inglese.`,
   page_exists: ({ name }) => `Esiste già una pagina di questo modulo chiamata «${name}»: scelga un altro nome.`,
   unknown_menu_entry: "Questa voce non è più nel menu. Ne scelga un'altra.",
+  menu_one_level: "Il menu ha un solo livello sotto il primo: scelga una voce del primo livello.",
+  unknown_page: () => "Questa pagina non esiste più. Ne scelga un'altra.",
+  page_lacks_object: ({ name }) => `La pagina «${named(name)}» mostra un elenco di schede che qui non esiste.`,
   widget_out_of_reach: ({ module }) =>
     module === "base"
       ? "Un widget usa il modulo di base: lo selezioni in «Ha bisogno di»."

@@ -86,6 +86,10 @@ impl Module for Widgets {
                 version: 3,
                 sql: include_str!("../migrations/0003_forms.sql"),
             },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_page_kinds.sql"),
+            },
         ]
     }
 

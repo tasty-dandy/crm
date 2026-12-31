@@ -408,6 +408,9 @@ export const reasons: ReasonTexts = {
     `Der Schlüssel „${key}“ gehört bereits zur Seite „${named(name)}“. Ändern Sie den englischen Namen.`,
   page_exists: ({ name }) => `Eine Seite dieses Moduls heißt bereits „${name}“: Wählen Sie einen anderen Namen.`,
   unknown_menu_entry: "Diesen Eintrag gibt es im Menü nicht mehr. Wählen Sie einen anderen.",
+  menu_one_level: "Das Menü hat nur eine Ebene unter der ersten: Wählen Sie einen Eintrag der ersten Ebene.",
+  unknown_page: () => "Diese Seite gibt es nicht mehr. Wählen Sie eine andere.",
+  page_lacks_object: ({ name }) => `Die Seite „${named(name)}“ zeigt eine Liste von Einträgen, die es hier nicht gibt.`,
   widget_out_of_reach: ({ module }) =>
     module === "base"
       ? "Ein Widget verwendet das Basismodul: Kreuzen Sie es unter „Benötigt“ an."

@@ -16,8 +16,10 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::component::Component;
-use crate::model::{Arrangement, Item, Placed, Section, Size, Tab, Widget, WidgetDraft, Width};
-use crate::{check, data, layout, offer, store};
+use crate::model::{
+    Arrangement, Item, PageLink, Placed, Section, Size, Tab, Widget, WidgetDraft, Width,
+};
+use crate::{check, data, layout, offer, pages, store};
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "ScreenPage")]
@@ -44,6 +46,20 @@ enum ItemView {
     Section(SectionView),
     Widget(WidgetView),
     Supplied { key: String, size: Size },
+    Link(LinkView),
+}
+
+/// It leads to a page that this person can open.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+struct LinkView {
+    key: String,
+    /// The name of the page, unless it has another text.
+    labels: Labels,
+    /// Key of the module of the page.
+    module: String,
+    /// Its key in this module.
+    page: String,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -102,7 +118,9 @@ pub async fn of(
     ctx.require(to_open(&catalogue, screen))?;
     let layout = layout::get(tx, screen).await?;
     let left_out = layout::left_out(screen, &layout);
-    let placed = !layout::placed(&layout.sections).is_empty() || !screen.supplied.is_empty();
+    let placed = !layout::placed(&layout.sections).is_empty()
+        || !layout::linked(&layout.sections).is_empty()
+        || !screen.supplied.is_empty();
     let mut sections = layout.sections;
     if !left_out.is_empty() {
         sections.push(Section {
@@ -116,8 +134,10 @@ pub async fn of(
     }
     let widgets = layout::widgets_of(tx, &sections).await?;
     let met = met(tx, ctx, &catalogue, screen.screen.object, record, &sections).await?;
+    let screens = tx.screens().await?;
     let mut shown = Shown {
         ctx,
+        screens: &screens,
         components,
         screen,
         past,
@@ -235,6 +255,8 @@ struct Shown<'a> {
     ctx: &'a Context,
     components: &'a [Component],
     screen: &'a ScreenType,
+    /// All of them.
+    screens: &'a [ScreenType],
     past: bool,
     /// Keys of the guards.
     met: HashSet<String>,
@@ -289,6 +311,7 @@ impl Shown<'_> {
                 (allowed && (!self.past || supplied.past))
                     .then_some(ItemView::Supplied { key, size })
             }
+            Item::Link(link) => self.link(link).map(ItemView::Link),
             Item::Widget(placed) => {
                 if !self.is_meant(&placed) || self.hidden.contains(&placed.key) {
                     return None;
@@ -308,6 +331,21 @@ impl Shown<'_> {
                 }))
             }
         }
+    }
+
+    /// Not to a page that is gone, nor to one that this person cannot open.
+    fn link(&self, link: PageLink) -> Option<LinkView> {
+        let target = layout::screen(self.screens, &link.page).ok()?;
+        let page = target.page.filter(|page| self.ctx.allows(page.read))?;
+        if self.past {
+            return None;
+        }
+        Some(LinkView {
+            key: link.key,
+            labels: link.labels.unwrap_or_else(|| page.screen.names.into()),
+            module: page.module.to_owned(),
+            page: pages::key_of(page).to_owned(),
+        })
     }
 
     fn tab(&mut self, tab: Tab) -> Option<TabView> {
@@ -335,7 +373,7 @@ impl Shown<'_> {
                     ItemView::Widget(widget) => {
                         widget.tabs.retain(|_, tab| self.tabs.contains(tab));
                     }
-                    ItemView::Supplied { .. } => {}
+                    ItemView::Supplied { .. } | ItemView::Link(_) => {}
                 }
             }
             for tab in &mut section.tabs {

@@ -34,9 +34,12 @@ function OwnPages({ module }: { module: string }) {
       <ErrorNote error={error} />
       {data && pages.length === 0 && <p className="muted">{t.pages.none}</p>}
       <ul>
-        {pages.map(({ id, key, labels }) => (
+        {pages.map(({ id, key, labels, kind }) => (
           <li key={id}>
-            <NavLink to={path(pathToPage(module, key))}>{named(labels)}</NavLink>
+            <NavLink to={path(pathToPage(module, key))}>
+              {named(labels)}
+              {kind !== "widgets" && <small>{t.pages.kinds[kind]}</small>}
+            </NavLink>
           </li>
         ))}
         {creates && (
