@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useMemo } from "react";
+import { type ReactNode, useEffect, useId, useMemo } from "react";
 import type { ModuleArchive } from "../../../api/types/ModuleArchive.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
@@ -15,6 +15,7 @@ import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { ItsWorkflows } from "../../workflows/ItsWorkflows.tsx";
 import { useLists, useNorms, useSchemas } from "../queries.ts";
 import { Family, type FamilyItem } from "./Family.tsx";
+import { rememberModule } from "./lastModule.ts";
 import { ItsObjects, OPENING, Side } from "./Layout.tsx";
 import { listUsers, normUsers, objectOf, objectsOf, type Scope, scopeOf } from "./model.ts";
 import { pathTo } from "./place.ts";
@@ -41,7 +42,7 @@ interface Props {
 
 /** On the left of « Modules »: all that a module has, then what is common to the company. */
 export function ModuleSide({ structure, modules, module, archived, object, current = {} }: Props) {
-  const { can } = useTenant();
+  const { tenant, can } = useTenant();
   const schemas = useSchemas();
   const lists = useLists();
   const objects = objectsOf(structure);
@@ -50,6 +51,9 @@ export function ModuleSide({ structure, modules, module, archived, object, curre
     () => schemas.data && lists.data && scopeOf(structure, schemas.data, lists.data, main, can),
     [structure, schemas.data, lists.data, main, can],
   );
+  useEffect(() => {
+    if (module !== null && !archived) rememberModule(tenant.id, module);
+  }, [tenant.id, module, archived]);
   /** One that the tenant made. */
   const own = modules.some(({ key }) => key === module) ? module : null;
   return (
