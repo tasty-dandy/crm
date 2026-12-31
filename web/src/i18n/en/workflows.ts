@@ -174,6 +174,7 @@ const workflows: Texts["workflows"] = {
   service: "Service",
   object: "Object",
   fieldToFill: "Field to fill in",
+  outsideHelp: "The CRM calls it last, once the move is saved. If it does not answer, the record stays at its new step and the CRM calls it again a little later.",
   createHelp: "An action creates one record: add as many actions as there are records to create. An action can use the records created before it.",
   conditionHelp: "If the condition is not met, this action is skipped and the next ones are done.",
   conditional: "With a condition",
@@ -202,6 +203,7 @@ const workflows: Texts["workflows"] = {
     date: "Calculated date",
   },
   leftEmpty: "It will be filled in by hand, on the record.",
+  leftOut: "Nothing will be sent for this field.",
   linkedTo: "Record",
   copiedFrom: "Field to copy",
   days: "Days",
@@ -284,6 +286,20 @@ const workflows: Texts["workflows"] = {
   notStarted: (workflow) => `“${workflow}” could not start`,
   failedAt: (what, when) => `${what} · ${when}`,
   correctThenRetry: "Correct what is missing, then try again.",
+
+  /** The outside services that a workflow calls. */
+  calls: {
+    waiting: (services) => `Being called: ${enumeration(services)}.`,
+    failed: (service) => `The call to “${service}” failed`,
+    unknown: "Something went wrong in the CRM.",
+    stays: "The record did change step.",
+    now: "Trying again…",
+    next: (when) => `Next automatic attempt: ${when}.`,
+    setAside: "The CRM no longer tries by itself: correct what is wrong, then try again.",
+    did: (service) => `called the service “${service}”`,
+    didNot: (service) => `could not call the service “${service}”`,
+    example: "In a test, nothing was really sent.",
+  },
 
   told: {
     made: (workflow, step) => `created this record from the workflow “${workflow}”, at the step “${step}”`,

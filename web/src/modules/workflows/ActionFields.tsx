@@ -22,6 +22,7 @@ import {
   firstFill,
   FOLLOWED,
   isMissing,
+  isOutside,
   linksOf,
   insertablesOf,
   type Mode,
@@ -119,6 +120,7 @@ export function ActionFields({
             insertables={insertables}
             guards={guards}
             readOnly={readOnly}
+            empty={isOutside(service) ? texts.leftOut : texts.leftEmpty}
             trying={example && { example, step, into: { service, context, field: field.key } }}
             onChange={(fill) => set(field.key, fill)}
             onLeave={(path, rank) => onLeave(path, field.key, rank)}
@@ -142,6 +144,8 @@ interface FillProps {
   insertables: Insertable[];
   guards: Guards;
   readOnly: boolean;
+  /** What becomes of the field when nothing fills it. */
+  empty: string;
   trying: { example: ExampleRecord; step: Labels; into: ComposeTarget } | null;
   onChange: (fill: PresetFill | null) => void;
   onLeave: (path: string, rank: number) => void;
@@ -207,7 +211,7 @@ function FieldFill({ field, fill, moment, places, sources, problem, onChange, ..
             nameOf={(source) => holeName(insertables, source)}
           />
         )}
-        {!fill && !field.required && <p className="muted">{texts.leftEmpty}</p>}
+        {!fill && !field.required && <p className="muted">{others.empty}</p>}
         {fill?.mode === "constant" && (
           <Fixed
             field={field}

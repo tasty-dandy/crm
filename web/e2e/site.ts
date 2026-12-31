@@ -18,7 +18,7 @@ export async function startSite() {
   const state = {
     url: "",
     key: "the right key",
-    mood: "well" as "well" | "slow" | "large" | "other" | "nothing",
+    mood: "well" as "well" | "slow" | "large" | "other" | "nothing" | "broken",
     /** What it received: the method, the address and the body. */
     calls: [] as string[],
   };
@@ -31,6 +31,7 @@ export async function startSite() {
     request.on("data", (chunk) => (sent += chunk));
     request.on("end", () => {
       state.calls.push(`${request.method} ${request.url} ${sent}`.trim());
+      if (state.mood === "broken") return json(503, {});
       if (request.url!.startsWith("/sms")) return json(200, { id: "sent-1" });
       const right = request.headers.authorization === `Bearer ${state.key}`;
       if (request.url!.startsWith("/private") && !right) return json(401, {});

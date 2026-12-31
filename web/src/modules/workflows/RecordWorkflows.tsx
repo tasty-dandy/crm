@@ -26,6 +26,7 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { Awaited } from "./Awaited.tsx";
+import { Calls } from "./Calls.tsx";
 import { useFollowed, usePress, useRetry } from "./queries.ts";
 import "./workflows.css";
 
@@ -61,9 +62,9 @@ export function RecordWorkflows(props: Props) {
     if (!followed.error) return <Loading />;
     return <LoadFailure error={followed.error} retry={() => void followed.refetch()} />;
   }
-  const { waiting, workflows, failures } = followed.data;
+  const { waiting, workflows, failures, calls } = followed.data;
   // Most records follow none.
-  if (workflows.length === 0 && failures.length === 0) return null;
+  if (workflows.length === 0 && failures.length === 0 && calls.length === 0) return null;
   if (props.at !== null) {
     return (
       <section className="card stack">
@@ -104,6 +105,7 @@ export function RecordWorkflows(props: Props) {
           idle={typing !== null || waiting}
         />
       ))}
+      <Calls kind={kind} calls={calls} canRetry={!frozen && !locked} />
       {workflows.map((workflow) => (
         <Followed
           key={workflow.id}
