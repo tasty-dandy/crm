@@ -56,6 +56,11 @@ test("nothing leaves a test nor a production unless someone says so", async ({ b
   await attempt.getByRole("button", { name: "Appeler" }).click();
   await expect(attempt.getByText("Réponse d'exemple, rien n'est parti : exemple-1")).toBeVisible();
   expect(site.state.calls).toEqual([]);
+  // Even if this is long to save, the call waits for it.
+  await page.route("**/live", async (route) => {
+    await new Promise((later) => setTimeout(later, 1000));
+    await route.continue();
+  });
   await attempt.getByRole("checkbox", { name: "Appeler le vrai service depuis ce test" }).click();
   await expect(attempt.getByText(/^En test, rien ne part vraiment\./)).toHaveCount(0);
   await attempt.getByRole("button", { name: "Appeler" }).click();
