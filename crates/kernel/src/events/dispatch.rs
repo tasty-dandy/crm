@@ -290,18 +290,37 @@ impl Dispatcher {
             drop(tx);
         }
         let delivered = self.deliver_next(tenant).await?;
-        if !fired && !delivered {
-            self.plan(tenant).await?;
+        if fired || delivered {
+            return Ok(true);
         }
-        Ok(fired || delivered)
+        if self.work_out(tenant).await? {
+            return Ok(true);
+        }
+        self.plan(tenant).await?;
+        Ok(false)
+    }
+
+    /// Lets the modules work out a part of what they have to, once everything else is
+    /// done. Returns whether there was anything.
+    async fn work_out(&self, tenant: Uuid) -> Result<bool> {
+        for module in self.db.settings().modules() {
+            let mut tx = self.begin(tenant).await?;
+            // The settings are being replaced: what is worked out now is lost.
+            if !reminders::is_paused(&mut tx).await? && module.work(&mut tx).await? {
+                tx.commit().await?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Nothing is ready: notes when something will be.
     async fn plan(&self, tenant: Uuid) -> Result<()> {
         let mut tx = self.begin(tenant).await?;
+        let ready = reminders::READY;
         let seconds: Option<f64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT extract(epoch FROM least(
-                 (SELECT min(due_at) FROM kernel.reminders),
+                 (SELECT min(due_at) FROM kernel.reminders WHERE {ready}),
                  (SELECT min(d.next_attempt_at) FROM kernel.deliveries d WHERE {FIRST})
              ) - now())::float8"
         )))

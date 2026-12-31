@@ -1,4 +1,4 @@
-//! Name, address, country and languages of a tenant, changed by its administrators.
+//! Name, address, country, languages and time zone of a tenant, changed by its administrators.
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,7 @@ use super::{Context, Permission, objects};
 use crate::culture::{self, Culture};
 use crate::http::Json;
 use crate::text::required;
-use crate::{Db, Error, Reason, Result, TenantTx, events};
+use crate::{Db, Error, Reason, Result, TenantTx, events, timezone};
 
 /// Sent, then given back as saved.
 #[derive(Serialize, Deserialize, sqlx::FromRow, TS)]
@@ -151,4 +151,33 @@ pub async fn update_cultures(
         cultures,
         culture: input.culture,
     }))
+}
+
+/// Sent, then given back as saved.
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TenantTimezone {
+    /// Its IANA name: `Europe/Paris`.
+    timezone: String,
+}
+
+pub async fn update_timezone(
+    State(db): State<Db>,
+    ctx: Context,
+    Json(input): Json<TenantTimezone>,
+) -> Result<Json<TenantTimezone>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let zone = timezone::named(input.timezone.trim()).map_err(|error| error.on("timezone"))?;
+    let id = tx.tenant_id();
+    let changed = sqlx::query("UPDATE kernel.settings SET timezone = $1 WHERE timezone <> $1")
+        .bind(zone.name())
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+    if changed > 0 {
+        events::record(&mut tx, objects::SETTINGS_TIMEZONE_CHANGED, id).await?;
+    }
+    tx.commit().await?;
+    let timezone = zone.name().to_owned();
+    Ok(Json(TenantTimezone { timezone }))
 }

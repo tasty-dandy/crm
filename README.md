@@ -16,6 +16,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
 | `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise décrit dans ses modules, sans code, avec les tables qu'ils remplissent |
+| `crates/modules/agenda` | Les dates des fiches qui déclenchent un évènement, réglées par chaque entreprise, et leurs prochains départs |
 | `crates/modules/workflows` | Les workflows que chaque entreprise règle dans ses modules, sans code, et les fiches qui les suivent étape par étape. Moteur : `urban-workflow` |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
@@ -132,6 +133,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `profile_name`, `is_admin`, `permissions`, ses langues, son pays de référence (`country`), et l'alerte d'espace (`space`) |
 | `PUT /api/tenant` | Changer le `name`, le `slug` et le pays de référence (`country`, code ISO2, facultatif) de l'entreprise. Réservé à ses administrateurs |
 | `GET /api/tenant/address`, `GET …/test` | Adresse de l'entreprise sous le host commun, utilisée ou non, et vérification qu'elle mène à ce CRM. Réservé à ses administrateurs |
+| `PUT /api/tenant/timezone` | Changer le fuseau horaire de l'entreprise (`timezone`, nom IANA comme `Europe/Paris`, qui est celui de départ). Sert partout où rien d'autre n'est choisi, et fait partie des réglages versionnés. Réservé à ses administrateurs |
 | `PUT /api/tenant/cultures` | Ouvrir des langues : `cultures`, et celle de référence (`culture`). Réservé à ses administrateurs |
 | `PUT /api/auth/culture` | Choisir sa langue dans une entreprise : `tenant_id`, `culture` (vide pour suivre le navigateur) |
 | `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |
@@ -652,6 +654,25 @@ Une société crée ses propres évènements, comme « Installation demandée »
 - **Pour en déclencher un**, un module du programme appelle `crm_schemas::send` : les valeurs sont vérifiées, puis l'évènement `event.<clé>` est écrit avec elles, le module d'origine, la personne, et la fiche s'il y en a une. Ce module déclare dans `uses` ce qui le déclenche (`event.sent`) ou l'écoute (`event.heard`).
 - **Le journal garde les valeurs telles quelles**, avec les noms du jour, même si l'évènement est supprimé ensuite.
 
+### Évènements à une date
+
+Un évènement d'une société peut partir à une date de ses fiches : « 30 jours avant Date de fin, à 08:00 ». La règle se fait dans la page de l'évènement, sous « Ce qui le déclenche ».
+
+| Appel | Effet |
+|---|---|
+| `GET /api/agenda/rules` | Toutes les règles. Ouvert à chaque membre |
+| `GET /api/agenda/events/{clé}/objects` | Ce qu'une règle de cet évènement peut utiliser : les objets à portée de son module, leurs champs date, les comptes dont prendre le fuseau, et ce qui convient à chaque champ de l'évènement |
+| `POST /api/agenda/events/{clé}/rules` | En créer une : `object`, `field`, `amount`, `unit` (`day`, `week`, `month`), `side` (`before`, `after`), `at` (`08:00`), `timezone`, `guard`, `when_past` (`nothing`, `send`), `values`. Demande le droit `schemas.create_modules` et un lot ouvert, comme les deux suivants |
+| `PUT /api/agenda/rules/{id}` | La modifier : `version`, `rule`. Refusé (`date_rule_changed`) si quelqu'un l'a changée depuis |
+| `DELETE /api/agenda/rules/{id}` | La supprimer, avec ses départs |
+| `GET /api/agenda/rules/{id}/departures` | Ses prochains départs, puis ceux qui n'auront pas lieu, avec la raison. 25 à la fois (`offset`). Seulement les fiches que la personne voit |
+
+- **Rien ne parcourt les fiches à la recherche de dates** : chaque départ prévu est une ligne de `kernel.reminders`, une au plus par règle et par fiche. Un évènement d'une fiche ne recalcule qu'elle. Quand une règle est créée ou change, les fiches qui existent déjà sont regardées une fois, en tâche de fond, par lots de 200 ; `agenda.fills` retient où elle en est.
+- **Au moment du départ**, la fiche, la condition « Seulement si » et les valeurs sont relues. L'évènement est écrit et la ligne retirée ensemble.
+- **Une date déjà passée** ne déclenche rien. Avec `when_past: "send"`, l'évènement part tout de suite, mais seulement pour une date que quelqu'un vient de saisir : ni une nouvelle règle, ni une copie, ni une fiche restaurée n'envoie rien pour les dates du passé.
+- **Le fuseau** est celui de l'entreprise, ou celui d'un compte : la fiche elle-même, ou celui où mène un de ses liens. Il vient du pays et du code postal de son adresse principale, pour la France et ses territoires seulement (`crm_kernel::timezone`). Sinon, celui de l'entreprise. L'heure est celle des horloges : une heure qui n'existe pas devient la première qui existe, une heure qui revient deux fois est la première.
+- **Pendant un lot ou une mise à jour des réglages**, ces départs attendent. Une copie ne reçoit pas ceux de sa production : elle calcule ceux de ses propres fiches.
+
 ### Suivi des changements
 
 La base de données écrit elle-même la trace de chaque changement, dans la même transaction :
@@ -769,6 +790,9 @@ Règles à respecter :
 - **Responsable d'une fiche** : tout objet en a un, facultatif. Ajouter le champ `IN_CHARGE` et sa colonne, le déclarer dans `assignments()` et appeler `check_in_charge` avant d'enregistrer. Donner aussi le droit de les voir (`read`) : les rôles peuvent alors le limiter à une équipe ou à la personne. Chaque requête qui trouve ces fiches doit respecter `tx.owners_seen(READ)`, sur le modèle de `accounts/src/store.rs`, et le test `a_role_limits_the_records_seen` montre tout ce qu'il faut essayer. Le noyau confie ces fiches à quelqu'un d'autre quand la personne s'en va. Côté écran, `successor` les compte (« 2 comptes ») pour la question posée, et `records/owner.tsx` donne la liste, le filtre et l'affichage.
 - **Réagir** : écrire un `events::Listener` et le donner dans `listeners()`. Il reçoit l'objet tel que l'évènement l'a laissé, les champs changés et les objets liés. Par défaut, il ne reçoit pas les évènements d'avant son installation (`wants_past`). Pour un effet hors de la base, comme un e-mail, transmettre l'identifiant de l'évènement : après une panne, il peut être présenté deux fois.
 - **Plus tard** : `events::remind` demande un évènement à une date, `events::cancel_reminder` l'annule. Il arrive au plus tôt à cette date, au redémarrage si le programme était arrêté. Ses données restent dans le journal : y mettre des identifiants, jamais de données personnelles.
+- **À une date que l'entreprise règle** : `events::plan` prévoit l'évènement d'une règle sur une fiche, ou le déplace, et `events::unplan` l'annule. À l'échéance, le noyau appelle `depart()` du module, qui l'écrit avec `events::depart` ou y renonce. Voir `agenda`.
+- **Ce qui se calcule** : une table qui ne garde que le résultat d'un calcul n'est ni suivie, ni verrouillée, ni copiée : le module la donne dans `derived()`, et la remplit par petits morceaux dans `work()`.
+- **Une adresse sur ses fiches** : la déclarer dans `located()`, pour que les règles en tirent un fuseau horaire.
 - **Anciennes versions** : une colonne ajoutée plus tard est absente des historiques plus anciens, le code qui les relit doit l'accepter.
 - **Migrations** : ne jamais modifier une migration déjà livrée, en ajouter une nouvelle. Elles sont appliquées à la base de chaque entreprise.
 

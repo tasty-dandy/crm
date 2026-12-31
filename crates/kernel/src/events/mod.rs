@@ -6,7 +6,8 @@
 //!   without an event.
 //! - A module that wants to react declares a [`Listener`]: it receives each
 //!   event once the change is saved, in a transaction of its own.
-//! - An event can be asked for later: see [`remind`].
+//! - An event can be asked for later: see [`remind`], and [`plan`] for the rules that a
+//!   tenant sets.
 //! - A tenant makes events of its own, with fields: see [`send`].
 
 mod business;
@@ -39,7 +40,7 @@ pub use journal::Title;
 pub(crate) use journal::{FieldChange, Linked, Named, block_titles, title};
 pub(crate) use looks::Looks;
 pub use occurrence::{Occurrence, Related};
-pub use reminders::{cancel_reminder, remind};
+pub use reminders::{Due, Planned, cancel_reminder, depart, plan, remind, unplan};
 
 /// Who does what no person asked for directly.
 pub(crate) const SYSTEM: &str = "system";
