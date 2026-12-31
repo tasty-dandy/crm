@@ -4,16 +4,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
-use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
+use axum::{Extension, Router};
 use crm_kernel::auth::{self, Oidc};
 use crm_kernel::culture::Culture;
 use crm_kernel::{Context, Db, Migration, Module, Permission, Registry, Result};
 use futures_util::future::join_all;
 use serde_json::Value;
 use sqlx::PgPool;
+use tokio::sync::Semaphore;
 
 use crate::common::{Client, db_of};
 
@@ -98,8 +99,12 @@ async fn sixty_tenants_share_twenty_connections(pool: PgPool) {
     running.stop().await;
 }
 
-/// Keeps a connection for a while.
-struct Slow;
+/// Keeps connections until the test lets them go, however slow the machine is.
+#[derive(Clone)]
+struct Slow {
+    held: Arc<Semaphore>,
+    over: Arc<Semaphore>,
+}
 
 impl Module for Slow {
     fn name(&self) -> &'static str {
@@ -109,19 +114,29 @@ impl Module for Slow {
         &[]
     }
     fn routes(&self) -> Router<Db> {
-        Router::new().route("/hold", get(hold))
+        let hold = get(hold).layer(Extension(self.clone()));
+        Router::new().route("/hold", hold)
     }
 }
 
-async fn hold(State(db): State<Db>, ctx: Context) -> Result<StatusCode> {
-    let mut tx = db.begin(&ctx, Permission::Admin).await?;
-    sqlx::query("SELECT pg_sleep(7)").execute(tx.conn()).await?;
+async fn hold(
+    State(db): State<Db>,
+    ctx: Context,
+    Extension(slow): Extension<Slow>,
+) -> Result<StatusCode> {
+    let _tx = db.begin(&ctx, Permission::Admin).await?;
+    slow.held.add_permits(1);
+    slow.over.acquire().await.unwrap().forget();
     Ok(StatusCode::NO_CONTENT)
 }
 
 #[sqlx::test(migrations = false)]
 async fn a_busy_tenant_leaves_room_to_the_others(pool: PgPool) {
-    let registry = Registry::new(vec![Box::new(Slow)]).unwrap();
+    let slow = Slow {
+        held: Arc::new(Semaphore::new(0)),
+        over: Arc::new(Semaphore::new(0)),
+    };
+    let registry = Registry::new(vec![Box::new(slow.clone())]).unwrap();
     let registry = registry.with_connections(LIMIT);
     let db = db_of(&pool, &registry).await;
     let mut clients = Vec::new();
@@ -138,23 +153,27 @@ async fn a_busy_tenant_leaves_room_to_the_others(pool: PgPool) {
     };
     assert_eq!(status(busy, "/users").await, 200);
 
-    let start = Instant::now();
     let held = join_all((0..5).map(|_| status(busy, "/slow/hold")));
-    // They give up after a moment, and take nobody's place meanwhile.
-    let refused = async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let refused = join_all((0..40).map(|_| status(busy, "/users"))).await;
-        assert!(start.elapsed() < Duration::from_secs(7));
+    let others = async {
+        slow.held.acquire_many(5).await.unwrap().forget();
+        // They give up after a moment, and take nobody's place meanwhile.
+        let gave_up = AtomicBool::new(false);
+        let refused = async {
+            let refused = join_all((0..40).map(|_| status(busy, "/users"))).await;
+            gave_up.store(true, Ordering::Relaxed);
+            refused
+        };
+        let quick = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(status(other, "/users").await, 200);
+            assert!(!gave_up.load(Ordering::Relaxed));
+        };
+        let (refused, ()) = tokio::join!(refused, quick);
+        slow.over.add_permits(5);
         refused
     };
-    let quick = async {
-        tokio::time::sleep(Duration::from_millis(600)).await;
-        assert_eq!(status(other, "/users").await, 200);
-        start.elapsed()
-    };
-    let (held, refused, quick) = tokio::join!(held, refused, quick);
+    let (held, refused) = tokio::join!(held, others);
     assert_eq!(held, [204; 5]);
     assert_eq!(refused, [503; 40]);
-    assert!(quick < Duration::from_secs(2), "{quick:?}");
     assert_eq!(status(busy, "/users").await, 200);
 }
