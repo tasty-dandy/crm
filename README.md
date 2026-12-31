@@ -623,6 +623,14 @@ Un workflow est réglé dans un module, sous « Ses workflows ». Il démarre su
 | `GET /api/workflows/with_guard/{key}` | Les workflows dont des fiches en cours regardent ce guard |
 | `GET /api/workflows/records/{object}/{id}` | Ce que suit une fiche : ses étapes, et ses boutons si la personne peut la modifier |
 | `POST /api/workflows/instances/{id}/press` | Cliquer sur un bouton : `transition`, avec `step` et `entered_at` tels qu'ils ont été montrés. Refusé (`step_changed`) si la fiche a avancé depuis |
+| `GET /api/workflows/relations/{object}` | Les fiches reliées à celle qui suit un workflow, dont une action peut se servir |
+| `POST /api/workflows/failures/{id}/retry` | Réessayer ce qu'un évènement n'a pas pu faire. Demande le droit de modifier la fiche |
+
+- **Une étape a deux listes d'actions** : `actions`, faites en y entrant, et `exit_actions`, faites en en sortant, avant celles de l'étape suivante. Une action appelle un service (`service`, `context`, `values`), avec un `guard` si on veut : s'il n'est pas rempli, elle est passée et les suivantes se font.
+- **Une valeur** est fixe, copiée, vide, une date calculée ou un lien. Une source est la fiche suivie (`record`), une fiche reliée (`record.<relation>`), une fiche faite par une action placée avant (`made.<action>`) ou celle de l'évènement (`event.<objet>`). Jamais une fiche ni une personne précise.
+- **Tout ou rien** : si une action échoue, rien n'est enregistré et la fiche reste à son étape. Après un clic, la personne lit pourquoi. Après un évènement, l'échec est gardé sur la fiche, où on peut réessayer.
+- **Les actions ne dépendent pas des droits de la personne.** L'historique d'une fiche créée dit de quel workflow elle vient.
+- **Un workflow qui se relance lui-même** est arrêté à la quatrième fois (`workflow_loop`), et le dit.
 
 - **Ce qui sert à une version encore suivie** ne se supprime pas : champ, objet, liste ou guard.
 - **Les évènements** sont traités environ une seconde après l'enregistrement qui les a causés.
