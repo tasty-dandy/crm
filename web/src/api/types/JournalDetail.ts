@@ -2,12 +2,18 @@
 import type { FieldChange } from "./FieldChange";
 import type { Handling } from "./Handling";
 import type { JournalEvent } from "./JournalEvent";
+import type { Labels } from "./Labels";
 import type { Names } from "./Names";
 import type { Reaction } from "./Reaction";
+import type { SentEvent } from "./SentEvent";
 import type { TableChange } from "./TableChange";
 import type { Title } from "./Title";
 
-export type JournalDetail = { operation_id: string, changes: Array<FieldChange>, 
+export type JournalDetail = { operation_id: string, 
+/**
+ * What it holds, when the tenant made it.
+ */
+sent: SentEvent | null, changes: Array<FieldChange>, 
 /**
  * What is still to handle it.
  */
@@ -21,13 +27,25 @@ led_to: Array<JournalEvent>,
  */
 cause: JournalEvent | null, 
 /**
+ * The one just before about the same object. None for the first one known.
+ */
+previous: JournalEvent | null, 
+/**
  * All that the same operation changed.
  */
 tables: Array<TableChange>, id: string, occurred_at: string, actor: string, actor_name: string | null, 
 /**
  * Who was at the origin, when the system reacted to what they did.
  */
-origin: string | null, origin_name: string | null, event: string, event_names: Names | null, object_type: string, object_names: Names | null, object_id: string, 
+origin: string | null, origin_name: string | null, event: string, event_names: Names | null, 
+/**
+ * Its name when the tenant made it, in the words of that day.
+ */
+event_labels: Labels | null, 
+/**
+ * `event` for one of these without a record.
+ */
+object_type: string, object_names: Names | null, object_id: string | null, 
 /**
  * Its latest name, even if it is gone.
  */

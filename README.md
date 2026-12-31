@@ -323,7 +323,7 @@ Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droi
 
 ### Propriétés personnalisées
 
-Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Modules ». Elle y choisit un module puis un objet, voit ses tables et leurs liens, et change à droite ce qu'elle a choisi : un champ ajouté, une liste ou une de ses valeurs. Les listes créées par l'entreprise sont toutes à gauche, même celles qu'aucun champ n'utilise, et ses normes au-dessous. Les champs du CRM se consultent seulement. Dans la base de cette entreprise seulement, chaque propriété à une seule valeur devient une vraie colonne. Celle qui peut en avoir plusieurs, et chaque groupe de champs, a une vraie sous-table :
+Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Modules ». Elle y choisit un module puis un objet, voit ses tables et leurs liens, et change à droite ce qu'elle a choisi : un champ ajouté, une liste ou une de ses valeurs. Les listes créées par l'entreprise sont à gauche, avec leur module, même celles qu'aucun champ n'utilise. Les champs du CRM se consultent seulement. Dans la base de cette entreprise seulement, chaque propriété à une seule valeur devient une vraie colonne. Celle qui peut en avoir plusieurs, et chaque groupe de champs, a une vraie sous-table :
 
 ```
 accounts.accounts          schemas.schemas (target = "accounts")
@@ -506,9 +506,9 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Étapes** (`rail`) : elles viennent de guards ou des valeurs d'une liste. Cliquer sur une étape ouvre un onglet, et ne change rien.
 - **Widgets fournis** par un module (adresses, historique, contacts…) : ils se placent comme les autres. Ceux qui ne sont ni placés, ni retirés restent à la fin de la page.
 - **Construire** : dans « Modules » (`objets/widgets`), sous les objets du module. Un widget est rangé dans le module de son objet. On y règle son nom, sa forme, son objet et ce qu'il montre, avec un aperçu sur une vraie fiche. Un widget placé garde son objet. Un widget placé sur plusieurs fiches demande confirmation avant de changer.
-- **Personnaliser** : `personnaliser/{écran}/{fiche}` dans les écrans, avec le droit `schemas.write`. La page ne sait rien des comptes ni des contacts : elle sert pour tout écran de `screens()`. Deux chemins y mènent : « Personnaliser la fiche », qui ramène à la fiche après « Enregistrer », et « Ses pages » dans « Modules », sans fiche dans l'adresse, où l'on reste. Quand les réglages sont verrouillés, elle se lit et dit où la changer. Rien ne change pour les autres avant « Enregistrer », sauf « Revenir à la fiche de départ », qui s'applique tout de suite. On y place les widgets, avec leur chemin, leur taille et quand ils se voient. « Nouveau widget » mène à « Modules » puis ramène à la page (`modules/widgets/roundTrip.ts`) : ce qui n'est pas enregistré est gardé dans l'onglet du navigateur.
-- **Fiches du CRM** : « Fiche d'un compte » et « Fiche d'un contact » sont sous « Ses pages » du module de base. Elles se composent et ne se suppriment pas. Une nouvelle page se crée toujours dans un module de l'entreprise.
-- **Page d'un module** : elle ne part d'aucune fiche, et un widget y montre toutes celles que la personne peut voir. Un widget qui a besoin d'une seule fiche n'y est pas proposé. Elle se crée sous « Ses pages », dans « Modules » (`objets/nos-modules/{module}/pages/{page}`), n'entre dans le menu que si on le demande, et se lit à l'adresse `pages/{module}/{page}`. Son écran est `m_<module>:page:<clé>`, et le droit de la voir est le même nom suivi de `.read`. Ce droit n'ouvre aucune donnée. Au départ, seul l'administrateur l'a. La page est versionnée dans le dossier de son module, et part en production avec lui.
+- **Personnaliser** : `personnaliser/{écran}/{fiche}` dans les écrans, avec le droit `schemas.write`. La page ne sait rien des comptes ni des contacts : elle sert pour tout écran de `screens()`. Deux chemins y mènent : « Personnaliser la fiche », qui ramène à la fiche après « Enregistrer », et « Pages » dans « Modules », sans fiche dans l'adresse, où l'on reste. Quand les réglages sont verrouillés, elle se lit et dit où la changer. Rien ne change pour les autres avant « Enregistrer », sauf « Revenir à la fiche de départ », qui s'applique tout de suite. On y place les widgets, avec leur chemin, leur taille et quand ils se voient. « Nouveau widget » mène à « Modules » puis ramène à la page (`modules/widgets/roundTrip.ts`) : ce qui n'est pas enregistré est gardé dans l'onglet du navigateur.
+- **Fiches du CRM** : « Fiche d'un compte » et « Fiche d'un contact » sont sous « Pages » du module de base. Elles se composent et ne se suppriment pas. Une nouvelle page se crée toujours dans un module de l'entreprise.
+- **Page d'un module** : elle ne part d'aucune fiche, et un widget y montre toutes celles que la personne peut voir. Un widget qui a besoin d'une seule fiche n'y est pas proposé. Elle se crée sous « Pages », dans « Modules » (`objets/nos-modules/{module}/pages/{page}`), n'entre dans le menu que si on le demande, et se lit à l'adresse `pages/{module}/{page}`. Son écran est `m_<module>:page:<clé>`, et le droit de la voir est le même nom suivi de `.read`. Ce droit n'ouvre aucune donnée. Au départ, seul l'administrateur l'a. La page est versionnée dans le dossier de son module, et part en production avec lui.
 - **Page « Liste des fiches »** : elle montre la liste d'un objet du module, avec sa recherche, son tri et « Nouvelle fiche ». Elle ne donne aucun droit sur ces fiches. Elle part et revient avec son objet.
 - **Menu** : une page se place au premier niveau, sous une entrée, ou sous un titre. Si cette entrée n'est pas visible pour quelqu'un, la page y est au premier niveau : on peut toujours l'atteindre. Un titre ne se voit que s'il a quelque chose dessous (`branches`, dans `web/src/core/menu.ts`).
 - **Lien vers une page** : il se pose sur une page ou une fiche, à côté des widgets (`"type": "link"` dans `sections`). Il porte le nom de la page, ou un texte à lui. Qui n'a pas le droit de voir la page ne voit pas le lien. La page ouverte propose « Retour ».
@@ -518,7 +518,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 
 ### Formes écrites par une entreprise
 
-Une forme est le dessin d'un widget. Une entreprise peut écrire les siennes, en TypeScript, dans un de ses modules : « Modules », puis « Ses formes, avec du code ». Une forme a des places (texte, nombre, date, oui ou non), et un widget y met les informations d'une fiche, comme dans une forme du CRM.
+Une forme est le dessin d'un widget. Une entreprise peut écrire les siennes, en TypeScript, dans un de ses modules : « Modules », puis « Formes avec du code ». Une forme a des places (texte, nombre, date, oui ou non), et un widget y met les informations d'une fiche, comme dans une forme du CRM.
 
 ```ts
 import { bar, widget } from "crm";
@@ -611,7 +611,7 @@ Il sert à deux choses : remplir ce qu'on saisit dans une table (groupe « Rempl
 
 ### Workflows
 
-Un workflow est réglé dans un module, sous « Ses workflows ». Il démarre sur un évènement d'une fiche, puis un bouton ou un autre évènement la fait passer d'une étape à la suivante, avec un guard si on veut.
+Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un évènement d'une fiche, puis un bouton ou un autre évènement la fait passer d'une étape à la suivante, avec un guard si on veut.
 
 | Appel | Effet |
 |---|---|
@@ -632,8 +632,25 @@ Un workflow est réglé dans un module, sous « Ses workflows ». Il démarre su
 - **Les actions ne dépendent pas des droits de la personne.** L'historique d'une fiche créée dit de quel workflow elle vient.
 - **Un workflow qui se relance lui-même** est arrêté à la quatrième fois (`workflow_loop`), et le dit.
 
+`<objet>.updated`, dans un départ ou un passage, peut préciser ce qui a changé : `change` (`field`, puis `from` et `to`, facultatifs). « Statut passe de Prospect à Client » ne réagit qu'à ce passage ; sans `from`, « devient Client » ; sans `to`, « n'est plus Prospect » ; sans aucun des deux, tout changement du champ. Dans une liste à plusieurs valeurs, `from` est une valeur qui part et `to` une valeur qui arrive. Les liaisons et les groupes ne se précisent pas, et d'une personne on sait seulement qu'elle change. Un champ attendu ainsi ne se supprime pas (`setting_used`).
+
 - **Ce qui sert à une version encore suivie** ne se supprime pas : champ, objet, liste ou guard.
 - **Les évènements** sont traités environ une seconde après l'enregistrement qui les a causés.
+
+### Évènements d'une société
+
+Une société crée ses propres évènements, comme « Installation demandée », dans l'écran « Évènements » de « Modules ». Un module l'apporte, mais il appartient à toute l'application, et il n'est lié à aucun type de fiche. Ses champs sont ceux d'une table : même écran, mêmes types, mêmes normes.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/events` | Ceux de la société (`own`), puis ceux du CRM (`standard`), avec ce qui déclenche (`sent_by`) et ce qui écoute (`heard_by`). Ouvert à chaque membre |
+| `POST /api/schemas/events` | En créer un : `module`, `key`, `labels`. Dans une copie dont un lot est ouvert, avec le droit `schemas.create_modules`, comme les deux suivants. Clé déjà prise dans l'application : `event_key_taken`, avec le module |
+| `PUT /api/schemas/events/{id}` | Changer ses noms. Ni la clé ni le module ne changent |
+| `DELETE /api/schemas/events/{id}` | Le supprimer. Refusé (`setting_used`) tant que quelque chose s'en sert, même une ancienne version d'un workflow encore suivie |
+
+- **Ses champs** passent par `/api/schemas/{schema_id}/fields`. En rendre un obligatoire est refusé (`event_not_filled`) avec la liste de ce qui ne le remplit pas, sauf avec `confirmed: true`.
+- **Pour en déclencher un**, un module du programme appelle `crm_schemas::send` : les valeurs sont vérifiées, puis l'évènement `event.<clé>` est écrit avec elles, le module d'origine, la personne, et la fiche s'il y en a une. Ce module déclare dans `uses` ce qui le déclenche (`event.sent`) ou l'écoute (`event.heard`).
+- **Le journal garde les valeurs telles quelles**, avec les noms du jour, même si l'évènement est supprimé ensuite.
 
 ### Suivi des changements
 
@@ -671,6 +688,7 @@ Le journal réunit la base de l'entreprise et ce que la base système garde sur 
 - **Dans l'ordre** : les évènements d'un même objet sont traités l'un après l'autre.
 - **En cas d'échec** : nouvel essai après 10 secondes, 1 minute, 5 minutes, 30 minutes, puis 2 heures. Ensuite, l'évènement est mis de côté. Seuls ceux du même objet attendent.
 - **Chaîne** : un évènement causé par le traitement d'un autre garde sa cause et la personne à l'origine. Après 20 évènements à la suite, la chaîne est mise de côté : deux traitements se répondent sans doute sans fin.
+- **Évènement précédent** : chaque évènement d'une fiche porte l'identifiant de celui qui le précède sur cette fiche (`previous_id`, `None` pour le premier). La base l'écrit à l'enregistrement, pendant que la fiche est tenue : deux changements en même temps se suivent, et un rappel prend sa place quand il part. Les évènements plus anciens que cette colonne le retrouvent par leur ordre. Le journal propose « Voir le précédent » ; il reste réservé aux administrateurs.
 
 ## Les objets de l'entreprise
 
@@ -735,6 +753,7 @@ Règles à respecter :
   - **Table liée** (les adresses d'un compte) : elle est toujours dans une fiche. Sa colonne vers cette fiche est obligatoire, avec une clé étrangère, et ses changements sont dans l'historique de la fiche.
   - Ce qui manque est refusé, avec le nom de la table : au démarrage du programme pour ce que le module déclare, à l'ouverture de la base d'une entreprise pour ses colonnes. Les réglages, les listes de valeurs et les sous-tables des propriétés ne sont pas concernés.
 - **Écran « Modules »** : `structure()` dit sous quel module l'entreprise voit ses tables, leur nom et les champs à montrer. Tout le reste (nom des champs, liens) vient des types d'objets. Un objet ou un champ que le module n'a pas déclaré empêche le CRM de démarrer.
+- **Colonne de gauche de « Modules »** : `ModuleSide` la dessine partout pareil. Quatre groupes (Données, Écrans, Automatismes, Commun à toute l'entreprise), et une ligne `Family` par sorte de chose, avec son nombre et son « + ». Le navigateur retient ce qui est ouvert, et la famille de ce qui est à l'écran s'ouvre toute seule. Une nouvelle sorte de chose y est une `Family` de plus.
 - **Listes de valeurs** : elles sont toutes dans `schemas.list_values`, arbres compris. Un module n'en fait pas une table : une migration ajoute la sienne à `schemas.lists`, avec ses premières valeurs, et un objet la déclare avec `list`. La clé (`key`) d'une valeur est créée une fois pour toutes à partir de son nom : renommer, traduire ou retirer ne la change pas. La table qui utilise une valeur a une colonne fixe pour la liste et une clé étrangère sur les deux, comme `accounts.addresses` : la base refuse alors une valeur d'une autre liste. Pour une liste simple, `crm_schemas::TypeList` fait le reste.
 - **Relations** : `relations()` dit par où aller d'un type de fiche à un autre, à travers une table du module. C'est le seul endroit où elles sont déclarées. Une relation fausse empêche le CRM de démarrer.
 - **Guards** : garder la clé d'un guard dans ses réglages après `crm_guards::check`, demander `crm_guards::is_met` pour une fiche, ou `crm_guards::filter` pour une condition à mettre dans sa propre requête. Dire dans `uses()` lesquels de ses réglages utilisent un guard. Une liste d'objets accepte `?guard=`, et `list` dans les `objects` de ses écrans donne son adresse.
@@ -787,6 +806,7 @@ Pendant le développement, `npm run dev` dans `web/` recharge les écrans à cha
 Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seules.
 
 - **dev** : GitHub prévient Komodo, et le serveur construit l'image lui-même (`docker-compose.build.yml`), sans passer par GitHub Actions. La première fois prend environ 7 minutes, puis seul ce qui a changé est recompilé (profil `quick` de `Cargo.toml`) : de 15 secondes à un peu plus d'une minute. Si elle ne se construit pas, la version en place continue de tourner. Le code est livré sans attendre la CI : un test rouge se corrige après.
+- **Tests de dev** : chaque push lance aussi la suite complète sur une autre machine (`deploy/tests/`), sans retarder la livraison. Un échec ouvre une issue `tests-en-echec`, que Claude corrige sur `dev` (`deploy/tests/correction.md`). Sur les PR vers `dev`, GitHub Actions ne joue que la partie rapide, en deux minutes environ : format, clippy, lint, build des écrans et tous les tests sans base de données. Ceux qui ont besoin d'une base ou d'un navigateur attendent `dev`. Il joue la suite complète sur `main` et sur les PR qui y vont.
 - **uat** : GitHub Actions construit l'image `ghcr.io/tasty-dandy/app-crm`, l'essaie avec `docker-compose.yml`, la publie, puis demande à Komodo de redéployer.
 
 - **Première livraison** : elle se lance dans Komodo, avec l'Action `deploy-dev` ou `deploy-uat`. Il faut la relancer si un fichier `.toml` change. Cette Action sert à plusieurs projets, et ses arguments enregistrés peuvent viser un autre dépôt. Ceux du CRM pour dev :

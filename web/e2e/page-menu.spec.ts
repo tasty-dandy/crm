@@ -5,7 +5,7 @@ import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
 
 // A CRM of its own: the others do not contact this machine.
-const ADDRESS = "127.0.0.1:3133";
+const ADDRESS = "127.0.0.1:3141";
 const HOME = `http://${ADDRESS}`;
 // On a slow computer, the diagram makes a page long to come.
 const SLOW = { timeout: 30_000 };
@@ -36,7 +36,7 @@ const shows = (page: Page, name: string) =>
   expect(gridOf(page).getByRole("heading", { name, exact: true })).toBeVisible(SLOW);
 const typed = (page: Page, name: string) => gridOf(page).getByLabel(name, { exact: true });
 const menu = (page: Page) => page.getByRole("navigation", { name: "Menu principal" });
-const its = (page: Page) => page.getByRole("navigation", { name: "Ses pages" });
+const its = (page: Page) => page.getByRole("navigation", { name: "Pages", exact: true });
 const bar = (page: Page, name: string) =>
   page.locator(".arrange-bar").getByRole("button", { name, exact: true });
 

@@ -61,7 +61,7 @@ const step = (id: number, more: Partial<DraftStep>): DraftStep => ({
 const draft: WorkflowDraft = {
   labels: { fr: "Installation" },
   multiple: false,
-  starts: [{ id: 0, event: "contact.account_added", guard: null }],
+  starts: [{ id: 0, event: "contact.account_added", change: null, guard: null }],
   steps: [
     step(0, { ways: [newWay([], { by: "button", to: 1 })] }),
     step(1, {

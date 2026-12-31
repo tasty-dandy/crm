@@ -3,6 +3,7 @@ import type { Texts } from "../index.ts";
 import { enumeration, plural } from "../words.ts";
 
 const workflows: Texts["workflows"] = {
+  title: "Workflows",
   itsWorkflows: "Sus workflows",
   seeAll: "Ver la tabla",
   none: "Ningún workflow.",
@@ -30,6 +31,24 @@ const workflows: Texts["workflows"] = {
   startNumber: (rank) => `Inicio ${rank}`,
   event: "Evento",
   chooseEvent: "Elegir un evento",
+  changedField: "Qué campo cambia (opcional)",
+  changedFieldHelp: "Vacío: cuenta cualquier modificación.",
+  from: "Pasa de",
+  to: "a",
+  loses: "Pierde el valor",
+  receives: "Recibe el valor",
+  anyValue: "Vacío: cualquier valor.",
+  changes: {
+    any: (field) => `${field} cambia`,
+    from: (field, from) => `${field} deja de ser ${from}`,
+    to: (field, to) => `${field} pasa a ser ${to}`,
+    both: (field, from, to) => `${field} pasa de ${from} a ${to}`,
+  },
+  valueMoves: {
+    from: (field, from) => `${field} pierde ${from}`,
+    to: (field, to) => `${field} recibe ${to}`,
+    both: (field, from, to) => `${field} pierde ${from} y recibe ${to}`,
+  },
   eventOf: (object, event) => `${object} · ${event}`,
   addStart: "Añadir otro inicio",
   removeStart: "Quitar este inicio",

@@ -2,9 +2,8 @@
 import { number, plural } from "../words.ts";
 
 export default {
+  title: "Widgets",
   itsWidgets: "Ses widgets",
-  none: "Aucun widget.",
-  noneHelp: "Créez-en un, puis placez-le sur une fiche ou sur une page.",
   create: "Nouveau widget",
   toEdit: "Pour construire des widgets",
   intro:

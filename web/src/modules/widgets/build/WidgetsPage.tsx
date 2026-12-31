@@ -6,8 +6,9 @@ import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { LoadFailure, Loading, usePageTitle } from "../../../ui/controls.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
-import { scopeOf, objectsOf } from "../../schemas/objects/model.ts";
-import { Choices, useData } from "../../schemas/objects/ObjectsPage.tsx";
+import { objectsOf } from "../../schemas/objects/model.ts";
+import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
+import { useData } from "../../schemas/objects/ObjectsPage.tsx";
 import { useBuilding, usePlacements } from "../arrange/queries.ts";
 import { isOfProgram } from "../blocks.ts";
 import { MODULE, widgetTripOf } from "../roundTrip.ts";
@@ -50,7 +51,6 @@ function Frame({
   about: (data: Loaded["data"]) => string | undefined;
   children: (loaded: Omit<Loaded, "lock">) => ReactNode;
 }) {
-  const { can } = useTenant();
   const { data: objects, waiting } = useData();
   const { data, fresh, error, refetch } = useBuilding();
   if (!objects) return waiting;
@@ -58,11 +58,10 @@ function Frame({
   if (!data || !fresh) {
     return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
   }
-  const { structure, schemas, lists, modules, norms } = objects;
+  const { structure, modules } = objects;
   const known = objectsOf(structure);
   const object = known.find((one) => one.object === about(data)) ?? known[0]!;
-  const scope = scopeOf(structure, schemas, lists, object.object, can)!;
-  const side = <Choices scope={scope} modules={modules} norms={norms} place={null} />;
+  const side = <ModuleSide structure={structure} modules={modules} module={object.block} />;
   return children({ data, side, refetch });
 }
 

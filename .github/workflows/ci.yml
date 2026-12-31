@@ -1,12 +1,54 @@
 name: CI
 on:
   push:
-    branches: [dev, main]
+    branches: [main]
   pull_request:
 permissions:
   contents: read
 jobs:
+  # Ce qui répond en deux minutes environ. Komodo joue la suite complète sur dev
+  # après chaque push : voir deploy/tests/.
+  quick:
+    if: github.event_name == 'pull_request' && github.base_ref != 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: python3 tests/test_komodo_stack.py
+      - run: python3 tests/test_notify_komodo.py
+      - run: python3 tests/test_report.py
+      - run: python3 tests/test_issue.py
+      - run: cargo fmt --all --check
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run lint
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      # Le plus long en dernier.
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  # À côté, pour ne pas attendre l'un puis l'autre : les tests sans base de données.
+  unit:
+    if: github.event_name == 'pull_request' && github.base_ref != 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # Ils écrivent aussi les types et les textes des écrans, qui doivent être à jour.
+      - run: rm -r web/src/api/types && cargo test --workspace --lib --bins --test catalogue --locked
+      - run: git status --short web/src && test -z "$(git status --porcelain web/src)"
+
+  # main ne doit jamais être cassé : la suite complète, avant et après la fusion.
   check:
+    if: github.event_name == 'push' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     env:
       DATABASE_URL: postgres://crm:crm@localhost:5432/crm

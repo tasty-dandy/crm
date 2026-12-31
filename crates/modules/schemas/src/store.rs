@@ -19,7 +19,9 @@ use crate::model::{
 };
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
-use crate::{Definition, Reason, Table, links, lists, modules, norms, objects, reach, reference};
+use crate::{
+    Definition, Reason, Table, business, links, lists, modules, norms, objects, reach, reference,
+};
 
 /// The schema extending a type of record, if the tenant defined one.
 pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Definition>> {
@@ -41,14 +43,19 @@ async fn id_for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Uuid>> 
 /// Returns the schema extending a table, creating it if needed.
 pub async fn ensure(tx: &mut TenantTx, table: &Table) -> Result<Schema> {
     let language = culture::reference(tx).await?.language();
+    ensure_for(tx, table.target, table.names.get(language)).await
+}
+
+/// The same for any target, with the name of the schema.
+pub async fn ensure_for(tx: &mut TenantTx, target: &str, name: &str) -> Result<Schema> {
     let created: Option<Schema> = sqlx::query_as(
         "INSERT INTO schemas.schemas (id, target, name) VALUES ($1, $2, $3)
          ON CONFLICT (target) DO NOTHING
          RETURNING id, target, name, created_at, archived_at",
     )
     .bind(Uuid::now_v7())
-    .bind(table.target)
-    .bind(table.names.get(language))
+    .bind(target)
+    .bind(name)
     .fetch_optional(tx.conn())
     .await?;
     if let Some(schema) = created {
@@ -57,7 +64,7 @@ pub async fn ensure(tx: &mut TenantTx, table: &Table) -> Result<Schema> {
     }
     Ok(
         sqlx::query_as("SELECT * FROM schemas.schemas WHERE target = $1")
-            .bind(table.target)
+            .bind(target)
             .fetch_one(tx.conn())
             .await?,
     )
@@ -295,7 +302,12 @@ pub async fn add_field(
     let mut input = input.validated(language)?;
     let before = start_change(tx).await?;
     let table = lock(tx, tables, schema_id).await?;
+    let own = target_of(tx, schema_id).await?;
+    business::check_kind(own.as_deref(), input.field_type)?;
     check_labels(tx, table, schema_id, &input.labels, None).await?;
+    if let Some(own) = own.filter(|_| input.required && !input.confirmed) {
+        business::check_filled(tx, &own, None).await?;
+    }
     if let Some(nested_id) = input.nested_schema_id {
         check_nesting(tx, schema_id, nested_id).await?;
     } else if input.field_type == FieldType::Object {
@@ -497,6 +509,10 @@ async fn lock<'a>(
             .ok_or(Error::NotFound)?;
     let mut tables = tables.iter().copied();
     Ok(tables.find(|table| Some(table.target) == target.as_deref()))
+}
+
+async fn target_of(tx: &mut TenantTx, schema: Uuid) -> Result<Option<String>> {
+    Ok(get(tx, schema).await?.target)
 }
 
 /// Refuses a name already borne, in the same language, by the table itself or by another property,
@@ -707,7 +723,8 @@ pub async fn delete_field(
     id: Uuid,
 ) -> Result<()> {
     let before = start_change(tx).await?;
-    let target = lock(tx, tables, schema_id).await?.map(|table| table.target);
+    lock(tx, tables, schema_id).await?;
+    let target = target_of(tx, schema_id).await?;
     for table in tables {
         if !before.places(table, id).is_empty() {
             lock_records(tx, table).await?;
@@ -723,7 +740,7 @@ pub async fn delete_field(
     if let Some(target) = target {
         let property = Setting {
             kind: "schema.field",
-            within: target,
+            within: &target,
             key: &field.key,
         };
         uses::check_none(tx, property).await?;
@@ -814,10 +831,10 @@ async fn change_kind(
             lock_records(tx, table).await?;
         }
     }
-    if let Some(table) = table {
+    if let Some(target) = target_of(tx, before.schema_id).await? {
         let property = Setting {
             kind: "schema.field",
-            within: table.target,
+            within: &target,
             key: &before.key,
         };
         uses::check_none(tx, property).await?;
@@ -882,6 +899,13 @@ pub async fn update_field(
         Some(kind) => change_kind(tx, tables, &properties, before, kind, input.new_list).await?,
         None => before.clone(),
     };
+    if input.required
+        && !before.required
+        && !input.confirmed
+        && let Some(target) = target_of(tx, schema_id).await?
+    {
+        business::check_filled(tx, &target, Some(&before.key)).await?;
+    }
     check_link_guards(field_type, &input.guard, &input.search_guard)?;
     if let Some(target) = &now.target {
         links::check_guards(tx, target, &input.guard, &input.search_guard).await?;

@@ -21,19 +21,18 @@
   margin-top: 29px;
 }
 
-/* A box beside the inputs, as high as them. */
-.service-line > .checkbox {
-  min-height: 44px;
+/* A box beside the inputs, as high as them, and the button: neither goes on a line alone. */
+.service-end {
+  display: flex;
+  gap: 12px;
   margin-top: 29px;
 }
-
-/* A service, and who proposes it below. */
-.service-offers li > * > small {
-  display: block;
+.service-end > .checkbox {
+  min-height: 44px;
 }
-.service-offers li > span {
-  display: block;
-  padding: 8px 12px;
+/* Up to three inputs hold beside them on a usual screen. */
+.service-input:not(:has(> .field:nth-child(4))) > .field {
+  flex-basis: 96px;
 }
 
 /* What came, to choose from. */

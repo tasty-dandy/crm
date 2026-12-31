@@ -45,7 +45,6 @@ const arrange: Texts["arrange"] = {
   changedByLabel: "Changed by",
   changedAt: "Changed on",
   arranged: "modified",
-  original: "original",
   elsewhere: "A record page is arranged in a test environment, then applied in production.",
   notOpen: "To arrange a record page, first start changing the settings of this environment.",
   createFirst: "Create a first record to see the page with real data.",

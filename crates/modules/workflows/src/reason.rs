@@ -41,6 +41,10 @@ pub enum Reason {
     },
     /// Not an event about this type of record.
     UnknownEvent,
+    /// Only the change of a record tells what changed in it.
+    ChangeOfNothing,
+    /// From a value to the same one.
+    SameValue,
     /// Not a field of this type of record.
     UnknownField,
     /// Uses a module that its own does not say it needs.

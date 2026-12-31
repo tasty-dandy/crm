@@ -38,6 +38,14 @@ test("an administrator understands what happened", async ({ page, company }) => 
   await expect(page.getByRole("heading", { name: "Contact : Modification" })).toBeVisible();
   await page.getByRole("link", { name: "Compte : Modification, Brasserie Kerven" }).click();
   await expect(page.getByRole("heading", { name: "Compte : Modification" })).toBeVisible();
+
+  // To what happened before to the same record, up to the first time.
+  await page
+    .getByRole("link", { name: "Voir le précédent : Compte : Création, Brasserie Kerven" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Compte : Création" })).toBeVisible();
+  await expect(page.getByText("C'est le premier évènement connu de cette fiche.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Voir le précédent/ })).toHaveCount(0);
   await page.getByRole("link", { name: "Tous les évènements" }).click();
 
   // The filters stay in the address.
@@ -53,6 +61,47 @@ test("an administrator understands what happened", async ({ page, company }) => 
   await expect(rows.first()).toBeVisible();
   await rows.filter({ hasText: "Contact : Création" }).getByRole("link").click();
   await expect(page.getByRole("heading", { name: "Anne Riou" })).toBeVisible();
+});
+
+test("an event of the company tells what it gave", async ({ page, company }) => {
+  const admin = await company.admin();
+  const { id } = await admin.account("Brasserie Kerven");
+  // Nothing sends one yet: what a button would do is made up.
+  const sent = {
+    labels: { fr: "Installation demandée" },
+    module: { key: "installation", labels: { fr: "Installation" } },
+    sent_by: { key: "sales", labels: { fr: "Ventes" } },
+    fields: [
+      { key: "wished_date", labels: { fr: "Date souhaitée" }, type: "date", chosen: [] },
+      { key: "urgency", labels: { fr: "Urgence" }, type: "list", chosen: [{ fr: "Forte" }] },
+      { key: "note", labels: { fr: "Remarque" }, type: "text", chosen: [] },
+    ],
+    values: { wished_date: "2027-02-01", urgency: "high" },
+  };
+  company.sql(`
+    INSERT INTO kernel.events (actor, kind, version, entity_id, entity_type, payload,
+                               operation_id, tracking_id, root_id, depth)
+    SELECT actor, 'event.installation_requested', 1, about.id, about.object,
+           '${JSON.stringify(sent)}', gen_random_uuid(), 0, uid, 0
+    FROM kernel.events,
+         (VALUES ('${id}'::uuid, 'account'), (NULL, NULL)) about (id, object)
+    WHERE kind = 'account.created' ORDER BY about.id NULLS LAST`);
+  await admin.open(page, "reglages/evenements");
+  const rows = page.getByRole("main").locator("ol > li");
+  // The last one is about no record, so nothing opens from it.
+  await expect(rows.first()).toContainText("Installation demandée");
+  await expect(rows.first()).not.toContainText("Brasserie Kerven");
+  await expect(rows.nth(1).getByRole("link", { name: "Brasserie Kerven" })).toBeVisible();
+  await rows.nth(1).getByRole("button", { name: "Voir le détail" }).click();
+  await expect(rows.nth(1).getByRole("row", { name: "Date souhaitée" })).toContainText("2027");
+  await expect(rows.nth(1).getByRole("row", { name: "Urgence" })).toContainText("Forte");
+  await expect(rows.nth(1).getByRole("row", { name: "Remarque" })).toContainText("vide");
+  await expect(rows.nth(1).getByRole("row", { name: "Apporté par" })).toContainText("Installation");
+  await expect(rows.nth(1).getByRole("row", { name: "Utilisé par" })).toContainText("Ventes");
+
+  // On the record too.
+  await rows.nth(1).getByRole("link", { name: "Brasserie Kerven", exact: true }).click();
+  await expect(page.getByText(/a déclenché « Installation demandée »/)).toBeVisible();
 });
 
 test("what can happen leads to what happened", async ({ page, company }) => {

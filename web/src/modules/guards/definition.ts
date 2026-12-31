@@ -8,12 +8,13 @@ import type { GuardRelation } from "../../api/types/GuardRelation.ts";
 import type { Country } from "../../api/types/Country.ts";
 import type { Matching } from "../../api/types/Matching.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
+import { sortedByName } from "../../core/countryList.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { readNumber, typedNumber } from "../schemas/numbers.ts";
-import { pathName } from "../schemas/valueTree.ts";
+import { keyOptions, pathName } from "../schemas/valueTree.ts";
 
 /** What conditions can be about, and the lists that their values are in. */
 export interface Known {
@@ -308,7 +309,37 @@ export function phrase(known: Known, about: About, condition: GuardCondition): s
   }
 }
 
-function valueText(known: Known, information: GuardInformation | undefined, value: unknown) {
+export interface Option {
+  value: string;
+  label: string;
+}
+
+/** The values that can be chosen. One put away stays where it is. */
+export function optionsOf(known: Known, information: GuardInformation, current?: string): Option[] | null {
+  switch (information.kind) {
+    case "boolean":
+      return [
+        { value: "true", label: t.common.yes },
+        { value: "false", label: t.common.no },
+      ];
+    case "choice":
+      return information.choices.map(({ key, labels }) => ({ value: key, label: named(labels) }));
+    case "country":
+      return sortedByName(known.countries).map(({ iso2, names }) => ({
+        value: iso2,
+        label: named(names),
+      }));
+    case "list":
+    case "tree": {
+      const list = known.lists.find(({ key }) => key === information.list);
+      return keyOptions(list?.values ?? [], current);
+    }
+    default:
+      return null;
+  }
+}
+
+export function valueText(known: Known, information: GuardInformation | undefined, value: unknown) {
   if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
   if (typeof value === "number") return number(value);
   const text = String(value);

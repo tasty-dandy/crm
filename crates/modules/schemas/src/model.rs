@@ -158,6 +158,10 @@ pub struct FieldInput {
     pub nested_schema_id: Option<Uuid>,
     /// Last by default.
     pub position: Option<i32>,
+    /// Whoever asks knows what sends an event without this required field.
+    #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
+    pub confirmed: bool,
 }
 
 /// A list of values that the tenant makes. Empty at first.
@@ -282,4 +286,8 @@ pub struct FieldUpdate {
     #[ts(optional = nullable)]
     pub search_guard: Option<String>,
     pub position: i32,
+    /// As for a new field.
+    #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
+    pub confirmed: bool,
 }

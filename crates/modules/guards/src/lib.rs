@@ -38,6 +38,7 @@ use crm_kernel::{
     Db, Migration, Module, Permission, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 
+pub use check::check_value;
 pub use information::{
     Catalogue, Information, Kind, Link, Place, Property, Via, find, read, way_back_from,
 };

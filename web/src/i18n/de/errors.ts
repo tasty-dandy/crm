@@ -233,6 +233,13 @@ export const reasons: ReasonTexts = {
   nested_only_in_groups: "Nur eine Feldgruppe kann andere Felder enthalten.",
   link_mismatch: "Wählen Sie das Objekt, zu dem dieses Feld führt.",
   link_not_here: "Eine Feldgruppe kann keine Verknüpfung mit einem Objekt enthalten.",
+  group_not_here: "Ein Ereignis enthält keine Feldgruppe.",
+  event_key_taken: ({ key, name, module, archived }) =>
+    `Den Schlüssel „${key}“ hat bereits das Ereignis „${named(name)}“ im Modul „${named(module)}“${archived ? ", das archiviert ist" : ""}. Wählen Sie einen anderen englischen Namen.`,
+  unknown_business_event: "Dieses Ereignis gibt es nicht mehr.",
+  event_out_of_reach: ({ module }) =>
+    `Dieses Modul gibt nicht an, dass es das Modul „${module}“ benötigt, das dieses Ereignis mitbringt.`,
+  event_not_filled: () => "Einige Stellen lösen dieses Ereignis aus, ohne dieses Feld auszufüllen.",
   type_in_use: "Einträge haben bereits einen Wert in diesem Feld: Mit einem anderen Typ ginge er verloren. Archivieren Sie dieses Feld und erstellen Sie ein neues.",
   group_stays: "Eine Feldgruppe behält ihren Typ, und kein anderes Feld wird zu einer Gruppe.",
   single_link: "Eine Verknüpfung führt nur zu einem Eintrag.",
@@ -488,6 +495,8 @@ export const reasons: ReasonTexts = {
   trigger_missing: "Wählen Sie, was zu diesem Schritt führt.",
   no_such_step: "Wählen Sie den Schritt, zu dem es weitergeht.",
   step_out_of_reach: ({ name }) => `Nichts führt je zum Schritt „${named(name)}“.`,
+  change_of_nothing: "Nur eine Änderung des Datensatzes selbst kann ein Feld angeben.",
+  same_value: "Wählen Sie einen anderen Wert: Es würde sich nichts ändern.",
   unknown_event: "Dieses Ereignis gibt es für dieses Objekt nicht. Wählen Sie ein anderes.",
   unknown_field: "Dieses Objekt hat dieses Feld nicht. Vielleicht wurde es gelöscht.",
   workflow_out_of_reach: ({ module }) =>

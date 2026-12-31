@@ -2,10 +2,12 @@ import { useId } from "react";
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import { t } from "../../i18n/index.ts";
-import { Button, Labeled, Select } from "../../ui/controls.tsx";
+import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import type { Known as Values } from "../guards/definition.ts";
 import { GuardChoice } from "../guards/GuardChoice.tsx";
 import type { RoundTrip } from "../guards/roundTrip.ts";
+import { canChange, changeParts } from "./change.ts";
 import { type DraftStart, newStart } from "./draft.ts";
 import { eventChoices } from "./words.ts";
 
@@ -13,6 +15,8 @@ import { eventChoices } from "./words.ts";
 export function Starts({
   starts,
   events,
+  object,
+  values,
   guards,
   trip,
   problem,
@@ -22,6 +26,9 @@ export function Starts({
   starts: DraftStart[];
   /** Those that it can wait for. */
   events: WorkflowEvent[];
+  /** Type of record that follows the workflow. */
+  object: string;
+  values: Values;
   guards: GuardDetail[];
   trip: Omit<RoundTrip, "other">;
   /** Why the server refuses what is there. */
@@ -37,7 +44,7 @@ export function Starts({
   return (
     <section className="card stack" aria-labelledby={title}>
       <h2 id={title}>{texts.startsWhen}</h2>
-      {starts.map(({ id, event, guard }, place) => {
+      {starts.map(({ id, event, change, guard }, place) => {
         const at = `definition.starts[${place}]`;
         const fields = (
           <>
@@ -46,8 +53,36 @@ export function Starts({
               value={event}
               error={problem(`${at}.event`)}
               options={[{ value: "", label: texts.chooseEvent }, ...eventChoices(events, event)]}
-              onChange={(event) => set(id, { event })}
+              onChange={(event) =>
+                set(id, { event, change: canChange(event, object) ? change : null })
+              }
             />
+            {canChange(event, object) &&
+              changeParts(values, object, change).map((part) => {
+                const common = {
+                  label: part.label,
+                  help: part.help,
+                  error: problem(`${at}.change.${part.key}`),
+                  value: part.value,
+                  onChange: (value: string) => set(id, { change: part.after(value) }),
+                };
+                return part.type === "choice" ? (
+                  <Select
+                    key={part.key}
+                    {...common}
+                    options={[{ value: "", label: "" }, ...part.choices]}
+                  />
+                ) : (
+                  <TextInput
+                    key={part.key}
+                    {...common}
+                    type={part.type}
+                    step={part.type === "number" ? "any" : undefined}
+                    max={part.type === "date" ? "9999-12-31" : undefined}
+                    autoComplete="off"
+                  />
+                );
+              })}
             <Labeled label={texts.condition} error={problem(`${at}.guard`)}>
               {(attributes) => (
                 <div className="workflow-guard">

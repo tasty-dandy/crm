@@ -117,7 +117,8 @@ pub fn relations(catalogue: &Catalogue, object: &str) -> Vec<Relation> {
 }
 
 /// The properties that a workflow uses, each with the name of its table in the schemas:
-/// those that its steps show, that its actions fill in, or that they read.
+/// those that its steps show, whose change it waits for, that its actions fill in, or
+/// that they read.
 pub fn properties<'a>(
     catalogue: &'a Catalogue,
     object: &'a str,
@@ -129,7 +130,7 @@ pub fn properties<'a>(
         Some((record.object.properties.as_ref()?.target, key))
     };
     let mut used = BTreeSet::new();
-    used.extend(definition.fields().filter_map(|(_, key)| of(object, key)));
+    used.extend(definition.information().filter_map(|key| of(object, key)));
     for (_, _, action) in definition.actions() {
         if let Some(object) = action.object() {
             used.extend(

@@ -36,8 +36,9 @@ export function useModuleName({ block }: StructureTable): string {
 
 /** Why the fields of a table cannot be changed here, if they cannot. */
 export function useTableLock(table: StructureTable) {
-  const { scope } = useObject();
+  const { scope, event } = useObject();
   const lock = useFieldLock();
+  if (event) return event.lock;
   return isElsewhere(scope, table) ? t.links.elsewhere : lock;
 }
 

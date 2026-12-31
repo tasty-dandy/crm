@@ -153,9 +153,9 @@ export function useSchemaChange<Input, Output>(
     mutationFn: change,
     onSuccess: () =>
       Promise.all(
-        // The guards tell what uses them.
-        ["schemas", "guards"].map((name) =>
-          queryClient.invalidateQueries({ queryKey: [tenant.id, name] }),
+        // The guards tell what uses them. What a module needs says which services it can call.
+        [["schemas"], ["guards"], ["services", "offers"]].map((name) =>
+          queryClient.invalidateQueries({ queryKey: [tenant.id, ...name] }),
         ),
       ),
     onDone,

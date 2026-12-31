@@ -7,6 +7,7 @@ use crm_kernel::{Error, Reason as Common, Result};
 use crm_presets::{Fill, Fills, Since};
 use crm_schemas::{MAX_OBJECT_KEY as MAX_LENGTH, is_key};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
 
 use crate::Reason;
@@ -36,6 +37,25 @@ pub struct Start {
     /// Key of the guard that the record must meet.
     #[serde(default)]
     pub guard: Option<String>,
+    /// What must have changed, when the event tells that the record changed. Without
+    /// any, all that changes counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub change: Option<Change>,
+}
+
+/// A field that goes from a value to another. Among several values, the first one goes
+/// away and the second one comes. Without one of them, any will do.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WorkflowChange")]
+pub struct Change {
+    /// Key of an information of the record, as in the guards.
+    pub field: String,
+    #[serde(default)]
+    pub from: Option<Value>,
+    #[serde(default)]
+    pub to: Option<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -224,6 +244,10 @@ pub struct Transition {
     /// Key of the guard that the record must meet.
     #[serde(default)]
     pub guard: Option<String>,
+    /// The same as for a start. None with a button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub change: Option<Change>,
     /// What people read as long as it does not.
     #[serde(default)]
     pub otherwise: Option<Labels>,
@@ -248,9 +272,12 @@ impl Definition {
         if self.starts.is_empty() {
             return Err(Error::invalid(Reason::StartMissing).on("starts"));
         }
-        for (place, start) in self.starts.iter().enumerate() {
+        for (place, start) in self.starts.iter_mut().enumerate() {
             if start.event.is_empty() {
                 return Err(Error::invalid(Common::Required).on(format!("starts[{place}].event")));
+            }
+            if let Some(change) = &mut start.change {
+                change.validate(&format!("starts[{place}].change"))?;
             }
         }
         if self.steps.is_empty() {
@@ -414,6 +441,30 @@ impl Definition {
         }))
     }
 
+    /// Every change that something waits for, with where it is and the event.
+    pub fn changes(&self) -> impl Iterator<Item = (String, &str, &Change)> {
+        let starts = self.starts.iter().enumerate();
+        let starts = starts.filter_map(|(place, start)| {
+            let change = start.change.as_ref()?;
+            Some((
+                format!("starts[{place}].change"),
+                start.event.as_str(),
+                change,
+            ))
+        });
+        starts.chain(self.transitions().filter_map(|(path, transition)| {
+            let event = transition.event.as_deref()?;
+            Some((format!("{path}.change"), event, transition.change.as_ref()?))
+        }))
+    }
+
+    /// Every field that it relies on: those of its steps, then those whose change it
+    /// waits for.
+    pub fn information(&self) -> impl Iterator<Item = &str> {
+        let steps = self.fields().map(|(_, field)| field);
+        steps.chain(self.changes().map(|(.., change)| change.field.as_str()))
+    }
+
     /// Every field of a step, with where it is.
     pub fn fields(&self) -> impl Iterator<Item = (String, &str)> {
         self.steps.iter().enumerate().flat_map(|(place, step)| {
@@ -447,6 +498,24 @@ impl Step {
     }
 }
 
+impl Change {
+    fn validate(&mut self, path: &str) -> Result<()> {
+        if self.field.is_empty() {
+            return Err(Error::invalid(Common::Required).on(format!("{path}.field")));
+        }
+        for value in [&mut self.from, &mut self.to] {
+            if let Some(Value::String(text)) = value {
+                *text = text.trim().to_owned();
+            }
+            *value = value.take().filter(|one| !one.is_null() && *one != "");
+        }
+        if self.from.is_some() && self.from == self.to {
+            return Err(Error::invalid(Reason::SameValue).on(format!("{path}.to")));
+        }
+        Ok(())
+    }
+}
+
 impl Transition {
     fn validate(&mut self, path: &str, reference: Language) -> Result<()> {
         if self.event.as_deref() == Some("") {
@@ -462,6 +531,11 @@ impl Transition {
                 let refused = Error::invalid(Reason::TriggerMissing);
                 return Err(refused.on(format!("{path}.event")));
             }
+        }
+        match &mut self.change {
+            Some(_) if self.button.is_some() => self.change = None,
+            Some(change) => change.validate(&format!("{path}.change"))?,
+            None => {}
         }
         if self.guard.is_none() {
             self.otherwise = None;
@@ -591,6 +665,37 @@ mod tests {
             "steps[0].transitions[0].otherwise.fr",
             "required",
         );
+    }
+
+    #[test]
+    fn a_change_is_cleaned_up() {
+        let with = |change: Value| {
+            let mut definition = workflow();
+            definition["starts"][0] = json!({ "event": "account.updated", "change": change });
+            definition
+        };
+        let change = json!({ "field": "status", "from": " ", "to": " customer " });
+        let definition = validated(with(change)).unwrap();
+        let change = definition.starts[0].change.as_ref().unwrap();
+        assert_eq!(change.from, None);
+        assert_eq!(change.to, Some("customer".into()));
+        assert_eq!(definition.changes().count(), 1);
+        assert_eq!(definition.information().collect::<Vec<_>>(), ["status"]);
+
+        let change = json!({ "field": "status", "from": "customer", "to": "customer" });
+        assert_refused(
+            |w| *w = with(change.clone()),
+            "starts[0].change.to",
+            "same_value",
+        );
+        assert_refused(
+            |w| *w = with(json!({ "field": "" })),
+            "starts[0].change.field",
+            "required",
+        );
+        // Versions made before there was any are still the same.
+        let without = serde_json::to_value(validated(workflow()).unwrap()).unwrap();
+        assert!(without["starts"][0].get("change").is_none());
     }
 
     #[test]

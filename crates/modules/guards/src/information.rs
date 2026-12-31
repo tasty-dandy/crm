@@ -98,6 +98,19 @@ pub enum Place {
 }
 
 impl Information {
+    /// The column that tells it when a row of the records is told. `None` for the rows
+    /// of a linked table.
+    pub fn told_in(&self) -> Option<&str> {
+        match &self.place {
+            Place::Column(column) => Some(column),
+            // The table of the values has the name that a column would.
+            Place::Rows { table, .. } => {
+                self.property.as_ref()?;
+                Some(table.split_once('.')?.1.trim_matches('"'))
+            }
+        }
+    }
+
     /// There can be several values.
     pub fn several(&self) -> bool {
         matches!(self.place, Place::Rows { .. })

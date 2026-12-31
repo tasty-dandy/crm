@@ -45,7 +45,6 @@ export default {
   changedByLabel: "Changée par",
   changedAt: "Changée le",
   arranged: "modifiée",
-  original: "de départ",
   elsewhere: "Une fiche se compose dans un environnement de test, puis s'applique en production.",
   notOpen: "Pour composer une fiche, commencez à modifier les réglages de cet environnement.",
   createFirst: "Créez une première fiche pour la voir avec de vraies données.",

@@ -4,6 +4,7 @@ import { startGit } from "./git.ts";
 import { account, sales } from "./installation.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
+import { opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
 const ADDRESS = "127.0.0.1:3133";
@@ -38,7 +39,11 @@ const shows = (page: Page, name: string) =>
   expect(gridOf(page).getByRole("heading", { name, exact: true })).toBeVisible(SLOW);
 const says = (page: Page, text: string) =>
   expect(gridOf(page).getByText(text, { exact: true })).toBeVisible();
-const its = (page: Page) => page.getByRole("navigation", { name: "Ses workflows" });
+const shot = (page: Page, name: string) =>
+  process.env["SHOTS"]
+    ? page.screenshot({ path: `${process.env["SHOTS"]}/${name}.png`, fullPage: true })
+    : Promise.resolve();
+const its = (page: Page) => page.getByRole("navigation", { name: "Workflows", exact: true });
 const steps = (page: Page) => page.getByRole("list", { name: "Étapes" });
 const onSaving = (page: Page) => page.getByRole("region", { name: "À l'enregistrement" });
 
@@ -56,7 +61,8 @@ test("a workflow is set in its module, then changed under the records that follo
 
   // Its module has none yet.
   await page.goto(`${recette}/objets/nos-modules/sales`);
-  await expect(its(page)).toContainText("Aucun workflow. Un workflow fait avancer une fiche", SLOW);
+  await opened(page, "Workflows");
+  await expect(its(page)).toContainText("Un workflow fait avancer une fiche", SLOW);
   await its(page).getByRole("link", { name: "Nouveau workflow" }).click();
   await shows(page, "Nouveau workflow");
 
@@ -186,6 +192,43 @@ test("a workflow is set in its module, then changed under the records that follo
   await expect(button(ines, "Enregistrer")).toHaveCount(0);
   await expect(ines.getByRole("button", { name: "Ajouter une étape" })).toHaveCount(0);
   await ines.close();
+
+  // Another one listens to a field that goes from a value to another.
+  await page.goto(`${recette}/objets/workflows/nouveau?module=sales`);
+  await typed(page, "Nom").fill("Bienvenue", SLOW);
+  await typed(page, "Clé").fill("welcome");
+  await typed(page, "Porte sur").selectOption("Compte");
+  await typed(page, "Première étape").fill("À accueillir");
+  await typed(page, "Sa clé").fill("greet");
+  await starts.getByLabel("Évènement").selectOption({ label: "Création" });
+  await expect(starts.getByLabel("Quel champ change")).toHaveCount(0);
+  await starts.getByLabel("Évènement").selectOption({ label: "Modification" });
+  await expect(starts.getByLabel("Passe de")).toHaveCount(0);
+  await starts.getByLabel("Quel champ change").selectOption("Statut");
+  await starts.getByLabel("Passe de").selectOption("Prospect");
+  await starts.getByLabel("à", { exact: true }).selectOption("Prospect");
+  await shot(page, "workflow-passage");
+  await button(page, "Créer le workflow").click();
+  await expect(starts).toContainText("Choisissez une autre valeur : rien ne changerait.");
+  await starts.getByLabel("à", { exact: true }).selectOption("Client");
+  await button(page, "Créer le workflow").click();
+  await expect(steps(page)).toContainText("Départ : Statut passe de Prospect à Client");
+  // The same between two steps.
+  await page.getByRole("button", { name: "Ajouter une étape" }).click();
+  await typed(page, "Nom").fill("Accueilli");
+  await typed(page, "Clé").fill("greeted");
+  await typed(page, "Bouton pour y aller").fill("Accueillir");
+  await button(page, "Ajouter l'étape").click();
+  await steps(page).getByRole("button", { name: /Accueillir/ }).click();
+  await typed(page, "Quand").selectOption({ label: "Modification" });
+  await typed(page, "Quel champ change (facultatif)").selectOption("Effectif");
+  await typed(page, "à").fill("60");
+  await button(page, "Enregistrer").click();
+  await says(page, "Modifications enregistrées.");
+  await expect(steps(page)).toContainText("Effectif devient 60");
+  await page.reload();
+  await expect(steps(page)).toContainText("Effectif devient 60", SLOW);
+  await shot(page, "workflow-passage-etape");
   // The production receives it with its module, and only shows it.
   await claire(copy.id, "POST", "/environments/batch/close", { name: "Terminé" });
   await page.goto(`${HOME}/${production.slug}/reglages/environnements/${copy.id}/production`);

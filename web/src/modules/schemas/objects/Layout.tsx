@@ -4,6 +4,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useRef,
 } from "react";
 import { Link, useNavigate } from "react-router";
@@ -16,10 +17,10 @@ import { named, ownName } from "../../../i18n/names.ts";
 import { capital } from "../../../i18n/words.ts";
 import { Select } from "../../../ui/controls.tsx";
 import { FoldButton, useFold } from "../../../ui/Fold.tsx";
-import { Icon } from "../../../ui/Icon.tsx";
 import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
 import { useArchives } from "../queries.ts";
 import { pathToArchive } from "./archives.ts";
+import { Family } from "./Family.tsx";
 import { objectsOf } from "./model.ts";
 import { NEW_OBJECT, newModulePath, pathTo, pathToModule, pathToNewObject } from "./place.ts";
 import type { Arrival } from "./scope.ts";
@@ -120,8 +121,8 @@ export function Side({
   );
 }
 
-const ARCHIVED = "objects-archived";
-const OPENING: Arrival = { opening: true };
+/** Shows the whole diagram, not only what is chosen in it. */
+export const OPENING: Arrival = { opening: true };
 
 /** The objects of a module, and what makes another one in those of the tenant. */
 export function ItsObjects({
@@ -132,50 +133,45 @@ export function ItsObjects({
 }: {
   structure: Structure;
   modules: OwnModule[];
-  module: string | null;
+  module: string;
   /** The one on the screen: the name of an object, `NEW_OBJECT`, or where an archived one is. */
   current: string | null;
 }) {
   const { can, path } = useTenant();
-  const objects = objectsOf(structure).filter(({ block }) => block === module);
-  const own = module !== null && modules.some(({ key }) => key === module);
+  const archived = useId();
+  const own = modules.some(({ key }) => key === module);
   const archives = (useArchives().data ?? []).filter(
     (one) => one.kind !== "module" && one.module === module,
   );
   return (
-    <nav aria-label={t.objects.itsObjects}>
-      <h2>{t.objects.itsObjects}</h2>
-      {objects.length === 0 && <p className="muted">{t.modules.noObjectYet}</p>}
-      <ul>
-        {objects.map(({ key, object, one }) => (
-          <li key={key}>
-            <Link
-              to={path(pathTo(object))}
-              state={OPENING}
-              aria-current={object === current ? "true" : undefined}
-            >
-              {capital(ownName(one))}
-            </Link>
-          </li>
-        ))}
-        {own && can("schemas.create_modules") && (
-          <li>
-            <Link
-              className="objects-add"
-              to={path(pathToNewObject(module))}
-              aria-current={current === NEW_OBJECT ? "true" : undefined}
-            >
-              <Icon name="plus" size={16} /> {t.modules.newObject}
-            </Link>
-          </li>
-        )}
-      </ul>
+    <Family
+      id="objects"
+      title={t.objects.objects}
+      intro={t.modules.emptyHelp}
+      usual
+      items={objectsOf(structure)
+        .filter(({ block }) => block === module)
+        .map(({ key, object, one }) => ({
+          key,
+          label: capital(ownName(one)),
+          to: pathTo(object),
+          state: OPENING,
+          current: object === current,
+        }))}
+      add={
+        own &&
+        can("schemas.create_modules") && {
+          label: t.modules.newObject,
+          to: pathToNewObject(module),
+          current: current === NEW_OBJECT,
+        }
+      }
+      active={archives.some((one) => pathToArchive(one) === current)}
+    >
       {archives.length > 0 && (
         <>
-          <h2 id={ARCHIVED} className="objects-archived">
-            {t.removal.archives}
-          </h2>
-          <ul aria-labelledby={ARCHIVED}>
+          <h4 id={archived}>{t.removal.archives}</h4>
+          <ul aria-labelledby={archived}>
             {archives.map((one) => {
               const to = pathToArchive(one);
               return (
@@ -189,7 +185,7 @@ export function ItsObjects({
           </ul>
         </>
       )}
-    </nav>
+    </Family>
   );
 }
 

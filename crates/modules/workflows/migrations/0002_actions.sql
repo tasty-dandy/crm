@@ -20,6 +20,8 @@ CREATE TABLE workflows.failures (
     reason      jsonb NOT NULL,
     -- What the event was about: [{"type", "id"}]. To try again.
     about       jsonb NOT NULL,
+    -- What the event came with: a step may wait for the change of a field.
+    operation_id uuid NOT NULL,
     failed_at   timestamptz NOT NULL
 );
 CREATE INDEX ON workflows.failures (record_id);

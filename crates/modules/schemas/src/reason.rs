@@ -1,4 +1,5 @@
 use crm_kernel::culture::{Labels, Names};
+use crm_kernel::uses::Usage;
 use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -66,6 +67,8 @@ pub enum Reason {
     TypeInUse,
     /// A group of fields stays one, and nothing else becomes one.
     GroupStays,
+    /// The event of a tenant has no group of fields.
+    GroupNotHere,
     /// It cannot lead to several records.
     SingleLink,
     UnknownSchema,
@@ -210,6 +213,26 @@ pub enum Reason {
     NeededModuleMissing {
         name: Labels,
         needed: String,
+    },
+
+    /// Another event of the application has this key, maybe in another module.
+    EventKeyTaken {
+        key: String,
+        name: Labels,
+        module: Labels,
+        archived: bool,
+    },
+    /// No event has this key.
+    UnknownBusinessEvent,
+    /// What sends an event is in a module that does not need the one that brings it.
+    EventOutOfReach {
+        by: String,
+        module: String,
+    },
+    /// All this sends the event without this field: whoever has it required says that
+    /// they know.
+    EventNotFilled {
+        used_by: Vec<Usage>,
     },
 
     /// Only a text has a norm, only a number or a date has limits.

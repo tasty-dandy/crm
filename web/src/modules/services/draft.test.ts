@@ -12,6 +12,7 @@ import {
   resultText,
   samplesOf,
   settingsOf,
+  takesOneText,
   siteOf,
   written,
 } from "./draft.ts";
@@ -72,6 +73,14 @@ describe("a service while someone sets it", () => {
     expect(givenAs("boolean", "")).toBeNull();
     expect(givenAs("boolean", "false")).toBe(false);
     expect(givenAs("text", "12")).toBe("12");
+  });
+
+  test("fills in a table only when all that it takes is one text", () => {
+    const input = { key: "text", labels: { fr: "Texte" } };
+    expect(takesOneText({ inputs: [input] })).toBe(true);
+    expect(takesOneText({ inputs: [{ ...input, type: "number" }] })).toBe(false);
+    expect(takesOneText({ inputs: [input, { ...input, key: "other" }] })).toBe(false);
+    expect(takesOneText({ inputs: [] })).toBe(false);
   });
 
   test("keeps what is chosen in an answer, without what came of it", () => {

@@ -4,7 +4,7 @@ import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named, tableName } from "../../i18n/names.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
-import { isOwnTarget, ownObjectOf, ownTableName } from "./keys.ts";
+import { isEventTarget, isOwnTarget, ownObjectOf, ownTableName } from "./keys.ts";
 import { useLinkedTables, useOwnObjects, useSchemas } from "./queries.ts";
 import { isObject, valueText } from "./values.ts";
 
@@ -90,7 +90,7 @@ function useLooks(): Record<string, ObjectLook> {
         if (own) return named(own.plurals);
         const table = linked?.find((one) => one.table === target);
         if (table) return named(table.labels);
-        return target ? tableName(target) : name;
+        return target && !isEventTarget(target) ? tableName(target) : name;
       },
     },
   };
@@ -124,7 +124,7 @@ export const schemas: ScreenModule = {
           const schema = schemas.find(
             ({ target, fields }) =>
               // Not the lines of one, that have a target as well.
-              target && isOwnTarget(target) &&
+              target && isOwnTarget(target) && !isEventTarget(target) &&
               !target.includes("__") && keys.every((key) => fields.some((one) => one.key === key)),
           );
           return schema?.fields

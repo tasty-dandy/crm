@@ -4,11 +4,15 @@ import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { countOf } from "../schemas/objects/model.ts";
+import type { Known as Values } from "../guards/definition.ts";
+import { changeText, type DraftChange } from "./change.ts";
 import type { DraftStart, DraftWay } from "./draft.ts";
 
 export interface Known {
   events: WorkflowEvent[];
   guards: { key: string; labels: WorkflowEvent["labels"] }[];
+  /** What the records have, for the changes of them. */
+  values: Values;
 }
 
 /** « Compte · Création ». Its key for someone who does not see it any more. */
@@ -18,21 +22,27 @@ export function eventText({ events }: Pick<Known, "events">, name: string): stri
   return event ? t.workflows.eventOf(named(event.object), named(event.labels)) : name;
 }
 
+/** What must have changed says enough: the event is always the same one. */
+const happening = (known: Known, event: string, change: DraftChange | null) =>
+  change
+    ? changeText(known.values, event.slice(0, event.lastIndexOf(".")), change)
+    : eventText(known, event);
+
 const withGuard = ({ guards }: Known, what: string, guard: string | null) => {
   if (guard === null) return what;
   const found = guards.find(({ key }) => key === guard);
   return t.workflows.ifMet(what, found ? named(found.labels) : guard);
 };
 
-export const startText = (known: Known, { event, guard }: Omit<DraftStart, "id">) =>
-  withGuard(known, eventText(known, event), guard);
+export const startText = (known: Known, { event, change, guard }: Omit<DraftStart, "id">) =>
+  withGuard(known, happening(known, event, change), guard);
 
-export const wayText = (known: Known, { by, button, event, guard }: DraftWay) =>
+export const wayText = (known: Known, { by, button, event, change, guard }: DraftWay) =>
   withGuard(
     known,
     by === "button"
       ? t.workflows.clicking(named(button) || t.workflows.unnamed)
-      : eventText(known, event),
+      : happening(known, event, change),
     guard,
   );
 

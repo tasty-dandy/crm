@@ -39,7 +39,8 @@ import {
   renamed,
   translations,
 } from "../schemas/objects/Grid.tsx";
-import { ItsObjects, Layout, Side } from "../schemas/objects/Layout.tsx";
+import { Layout } from "../schemas/objects/Layout.tsx";
+import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { READ_ONLY } from "../schemas/objects/ListGrid.tsx";
 import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 import { keyOf, namesToSend } from "../schemas/objects/naming.ts";
@@ -48,13 +49,9 @@ import type { Arrival } from "../schemas/objects/scope.ts";
 import { sorted } from "../widgets/arrange/editor.ts";
 import { Others } from "../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../widgets/arrange/queries.ts";
-import { ItsWidgets } from "../widgets/build/ItsWidgets.tsx";
-import { ItsForms } from "../widgets/forms/ItsForms.tsx";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { servicePath } from "./address.ts";
 import { definitionOf, EMPTY, outputFrom, type ServiceSettings, settingsOf, siteOf } from "./draft.ts";
-import { ItsServices } from "./ItsServices.tsx";
-import { ItsWorkflows } from "../workflows/ItsWorkflows.tsx";
 import { Given, Kept, SentCard } from "./parts.tsx";
 import { SERVICES, serviceAddress, useService, useServiceChange } from "./queries.ts";
 import { Trial } from "./Trial.tsx";
@@ -436,18 +433,7 @@ function Editing({
     <>
       <Layout
         side={
-          <Side structure={data.structure} modules={data.modules} module={module.key}>
-            <ItsObjects
-              structure={data.structure}
-              modules={data.modules}
-              module={module.key}
-              current={null}
-            />
-            <ItsWidgets structure={data.structure} module={module.key} />
-            <ItsForms module={module.key} />
-            <ItsServices module={module.key} />
-            <ItsWorkflows module={module.key} />
-          </Side>
+          <ModuleSide structure={data.structure} modules={data.modules} module={module.key} />
         }
         path={pathname}
         grid={() => (
@@ -526,7 +512,8 @@ function Editing({
             <Trial
               settings={settings}
               trial={trial}
-              busy={attempt.isPending}
+              // What it calls is only known once this is saved.
+              busy={attempt.isPending || setLive.isPending}
               // Nothing is about a value: it is told here.
               error={attempt.error && !inside && !tried ? attempt.error : null}
               problem={problem}

@@ -107,3 +107,23 @@ describe("a workflow that is being set", () => {
     expect(subjectOf("labels.fr", draft)).toEqual({ type: "workflow" });
   });
 });
+
+describe("a change that a workflow waits for", () => {
+  const change = { field: "extended.headcount", from: 10, to: null };
+  const start = { event: "account.updated", change, guard: null };
+  const [first] = draftOf({ labels: {}, definition: { ...definition, starts: [start] } }).starts;
+
+  it("is sent as it was read, with its values as they are", () => {
+    const sent = definitionOf({ ...draft, starts: [first!] }).starts[0]!;
+    expect(sent).toEqual(start);
+    expect(first!.change).toEqual({ field: "extended.headcount", from: "10", to: "", as: "number" });
+    // Nothing is said of it without any.
+    expect("change" in definitionOf(draft).starts[0]!).toBe(false);
+  });
+
+  it("is a button's no more", () => {
+    const way = { ...draft.steps[0]!.ways[0]!, change: first!.change };
+    const steps = [{ ...draft.steps[0]!, ways: [way] }];
+    expect("change" in definitionOf({ ...draft, steps }).steps[0]!.transitions[0]!).toBe(false);
+  });
+});

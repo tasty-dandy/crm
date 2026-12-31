@@ -10,9 +10,11 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { capital, languageName } from "../../i18n/words.ts";
 import type { Group, Property, Value } from "../../property-grid/index.ts";
+import type { Known as Values } from "../guards/definition.ts";
 import { type GuardSource, guardProperty } from "../guards/guardProperty.tsx";
 import { nameValues, renamed, translations } from "../schemas/objects/Grid.tsx";
 import { CREATE, FILL, objectText } from "./actions.ts";
+import { canChange, changeParts } from "./change.ts";
 import type { DraftAction, DraftStep, DraftWay } from "./draft.ts";
 import { eventChoices, type Known, wayText } from "./words.ts";
 
@@ -189,6 +191,7 @@ export function wayPart({
   steps,
   events,
   object,
+  values,
   guards,
   readOnly,
 }: {
@@ -201,6 +204,7 @@ export function wayPart({
   events: WorkflowEvent[];
   /** Type of record that follows the workflow. */
   object: string;
+  values: Values;
   guards: Omit<GuardSource, "onChange">;
   readOnly: boolean;
 }): Part<DraftWay> & { guardProperty: (onChange: GuardSource["onChange"]) => Property } {
@@ -209,6 +213,9 @@ export function wayPart({
   const otherwise = `${at}.otherwise.`;
   const isButton = way.by === "button";
   const text = (labels: Labels, prefix: string) => nameValues(labels, prefix);
+  const change = `${at}.change.`;
+  const parts =
+    !isButton && canChange(way.event, object) ? changeParts(values, object, way.change) : [];
   const guard = guards.guards.find(({ key }) => key === way.guard);
   return {
     groups: [
@@ -240,6 +247,16 @@ export function wayPart({
             } satisfies Property,
           ]
         : []),
+      ...parts.map(
+        ({ key, label, help, type, choices }): Property => ({
+          key: change + key,
+          label,
+          group: "general",
+          readOnly,
+          ...(!readOnly && { help }),
+          ...(type === "choice" ? { type, choices } : { type }),
+        }),
+      ),
       ...(readOnly
         ? [
             {
@@ -280,6 +297,12 @@ export function wayPart({
       ),
     values: {
       [`${at}.event`]: isButton ? BUTTON : way.event || null,
+      ...Object.fromEntries(
+        parts.map(({ key, type, value }) => [
+          change + key,
+          value === "" ? null : type === "number" ? Number(value) : value,
+        ]),
+      ),
       ...text(way.button, names),
       [`${at}.button.confirm`]: way.confirm,
       [`${at}.guard`]: guard ? named(guard.labels) : (way.guard ?? texts.noCondition),
@@ -293,9 +316,15 @@ export function wayPart({
       if (sentence) return { otherwise: sentence };
       if (key === `${at}.event`) {
         return value === BUTTON
-          ? { by: "button", event: "" }
-          : { by: "event", event: String(value ?? "") };
+          ? { by: "button", event: "", change: null }
+          : {
+              by: "event",
+              event: String(value ?? ""),
+              change: canChange(String(value), object) ? way.change : null,
+            };
       }
+      const part = parts.find((one) => change + one.key === key);
+      if (part) return { change: part.after(String(value ?? "")) };
       if (key === `${at}.button.confirm`) return { confirm: value === true };
       if (key === `${at}.to`) return { to: value === null || value === NOWHERE ? null : Number(value) };
       return null;

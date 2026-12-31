@@ -495,6 +495,39 @@ async fn an_action_that_fails_leaves_the_record_where_it_is(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn what_changed_that_day_is_what_is_tried_again(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, recette) = ready(&db).await;
+    let mut only = step("only", "Seule", json!([]));
+    let values = json!({ "extended.folder": copy("record.extended.folder") });
+    only["actions"] = json!([create("one", TICKET, "Rappeler", values)]);
+    let change = json!({ "field": "status", "from": "prospect", "to": "customer" });
+    let start = json!({ "event": "account.updated", "change": change });
+    let welcome = json!({ "key": "welcome", "labels": labels("Accueil"), "object": "account",
+        "definition": { "starts": [start], "steps": [only] } });
+    recette.ok("POST", SUPPORT, welcome).await;
+    close(&recette).await;
+
+    let acme = account(&recette, "ACME", None).await;
+    save(&recette, &acme, "customer", None).await;
+    settle(&db).await;
+    let shown = followed(&recette, "account", &acme).await;
+    let failure = &shown["failures"][0];
+    assert_eq!(failure["reason"]["reason"], "action_failed");
+    // Its status does not change again: only the folder that lacked is filled in.
+    save(&recette, &acme, "customer", Some("D-1")).await;
+    settle(&db).await;
+    let shown = followed(&recette, "account", &acme).await;
+    assert_eq!(shown["workflows"], json!([]));
+    let retry = format!("{WORKFLOWS}/failures/{}/retry", id(failure));
+    recette.ok("POST", &retry, Value::Null).await;
+    let shown = followed(&recette, "account", &acme).await;
+    assert_eq!(shown["failures"], json!([]));
+    assert_eq!(shown["workflows"].as_array().unwrap().len(), 1);
+    assert_eq!(names(&made(&recette, TICKETS).await), ["Rappeler"]);
+}
+
+#[sqlx::test(migrations = false)]
 async fn what_an_action_uses_is_checked(pool: PgPool) {
     let db = db(&pool).await;
     let (_, recette) = ready(&db).await;

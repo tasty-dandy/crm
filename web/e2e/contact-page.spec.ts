@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { type Company, expect, type Person, test } from "./company.ts";
+import { opened } from "./families.ts";
 import {
   card,
   count,
@@ -24,7 +25,7 @@ import {
 
 const LAYOUT = "/widgets/screens/contact/layout";
 const PAGE = "Fiche d'un contact";
-const pages = (page: Page) => page.getByRole("navigation", { name: "Ses pages" });
+const pages = (page: Page) => page.getByRole("navigation", { name: "Pages", exact: true });
 /** The titles of the cards of a page, in order. */
 const titles = (page: Page) => page.locator(".arranged h2");
 
@@ -63,10 +64,9 @@ test("la fiche d'un contact se compose depuis « Modules », pour tous les conta
   const { claire, louise, hugo } = await known(company);
   await claire.open(page, "objets/account");
   await expect(pages(page).getByRole("link")).toHaveText(
-    [/^Fiche d'un compte\s*de départ$/, /^Fiche d'un contact\s*de départ$/, /Nouveau module/],
+    ["Fiche d'un compte", "Fiche d'un contact"],
     SLOW,
   );
-  await expect(pages(page)).toContainText("Une nouvelle page se crée dans un module de Norélia.");
   await pages(page).getByRole("link", { name: PAGE }).click();
   await expect(subject(page)).toHaveText(PAGE, SLOW);
   await expect(grid(page)).toContainText("Page du module de base");
@@ -100,8 +100,8 @@ test("la fiche d'un contact se compose depuis « Modules », pour tous les conta
   await expect(subject(page)).toHaveText(PAGE);
   await expect(grid(page)).toContainText("Changée par");
   await expect(pages(page).getByRole("link", { name: PAGE })).toContainText("modifiée");
-  await expect(pages(page).getByRole("link", { name: "Fiche d'un compte" })).toContainText(
-    "de départ",
+  await expect(pages(page).getByRole("link", { name: "Fiche d'un compte" })).toHaveText(
+    "Fiche d'un compte",
   );
 
   for (const [contact, accounts] of [
@@ -118,15 +118,11 @@ test("la fiche d'un contact se compose depuis « Modules », pour tous les conta
   await press(page, "Revenir à la fiche de départ");
   await press(page.getByRole("dialog"), "Revenir à la fiche de départ");
   await expect(page.getByText("La fiche a repris son rangement d'origine.")).toBeVisible(SLOW);
-  await expect(pages(page).getByRole("link", { name: PAGE })).toContainText("de départ");
+  await expect(pages(page).getByRole("link", { name: PAGE })).toHaveText(PAGE);
   await claire.open(page, `contacts/${louise.id}`);
   await loaded(page);
   await expect(card(page, "Comptes suivis")).toHaveCount(0);
 
-  // A new page is made in a module of the company.
-  await claire.open(page, "objets/account");
-  await pages(page).getByRole("link", { name: "Nouveau module" }).click(SLOW);
-  await expect(subject(page)).toHaveText("Nouveau module", SLOW);
 });
 
 test("sans composition, la fiche d'un contact garde son ordre", async ({ company, page }) => {
@@ -303,6 +299,7 @@ test("la fiche d'un contact se compose au téléphone et au clavier", async ({ c
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
       .toBeLessThanOrEqual(0);
   await claire.open(page, "objets/account");
+  await opened(page, "Pages");
   await pages(page).getByRole("link", { name: PAGE }).focus(SLOW);
   await fits();
   await page.keyboard.press("Enter");

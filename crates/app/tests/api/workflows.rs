@@ -867,3 +867,254 @@ async fn an_object_that_goes_away_takes_its_workflows(pool: PgPool) {
     assert_eq!(all(claire).await, json!([]));
     assert_eq!(left().await, 0);
 }
+
+/// One step, on the records of this type whose field changes this way.
+fn watching(key: &str, object: &str, change: Value) -> Value {
+    json!({ "key": key, "labels": labels(key), "object": object,
+        "definition": {
+            "multiple": true,
+            "starts": [{ "event": format!("{object}.updated"), "change": change }],
+            "steps": [step("done", "Vu", json!([]))],
+        } })
+}
+
+/// How many times each workflow saw a record.
+async fn seen(client: &Client, object: &str, record: &str) -> Vec<String> {
+    let shown = followed(client, object, record).await;
+    let workflows = shown["workflows"].as_array().unwrap().iter();
+    let mut keys: Vec<_> = workflows
+        .map(|one| one["labels"]["fr"].as_str().unwrap().to_owned())
+        .collect();
+    keys.sort();
+    keys
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_workflow_listens_to_a_change(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let (prospect, customer) = ("prospect", "customer");
+    for (key, change) in [
+        (
+            "won",
+            json!({ "field": "status", "from": prospect, "to": customer }),
+        ),
+        ("becomes", json!({ "field": "status", "to": customer })),
+        ("leaves", json!({ "field": "status", "from": prospect })),
+        ("status", json!({ "field": "status" })),
+        (
+            "headcount",
+            json!({ "field": "extended.headcount", "from": 10, "to": 20.0 }),
+        ),
+    ] {
+        let made = recette
+            .ok("POST", SALES, watching(key, "account", change))
+            .await;
+        assert_eq!(made["version"], 1);
+    }
+
+    // What to correct, and where. Nothing is saved.
+    for (change, field, reason) in [
+        (json!({ "field": "nothing" }), "field", "unknown_field"),
+        // They have events of their own.
+        (json!({ "field": "addresses" }), "field", "unknown_field"),
+        (json!({ "field": "" }), "field", "required"),
+        (
+            json!({ "field": "status", "to": "lost_for_ever" }),
+            "to",
+            "unknown_list_value",
+        ),
+        (
+            json!({ "field": "extended.headcount", "from": "dix" }),
+            "from",
+            "unsuited_value",
+        ),
+        (
+            json!({ "field": "status", "from": customer, "to": customer }),
+            "to",
+            "same_value",
+        ),
+    ] {
+        let input = watching("other", "account", change.clone());
+        let answer = recette.send("POST", SALES, input).await;
+        let field = format!("definition.starts[0].change.{field}");
+        assert_eq!(why(&answer), refusal(422, &field, reason), "{change}");
+    }
+    let mut input = watching("other", "account", json!({ "field": "status" }));
+    input["definition"]["starts"][0]["event"] = "account.created".into();
+    let answer = recette.send("POST", SALES, input).await;
+    let field = "definition.starts[0].change.field";
+    assert_eq!(why(&answer), refusal(422, field, "change_of_nothing"));
+
+    close(&recette).await;
+    let kerven = account(&recette, "Kerven", prospect, 10).await;
+    let already = account(&recette, "Morel", customer, 10).await;
+    settle(&db).await;
+    let of = async |account: &str| {
+        settle(&db).await;
+        seen(&recette, "account", account).await
+    };
+    assert_eq!(of(&kerven).await, [""; 0]);
+
+    // Another field, then the status.
+    save(&recette, &kerven, prospect, 20).await;
+    assert_eq!(of(&kerven).await, ["headcount"]);
+    save(&recette, &kerven, prospect, 10).await;
+    assert_eq!(of(&kerven).await, ["headcount"]);
+    save(&recette, &kerven, customer, 10).await;
+    let all = ["becomes", "headcount", "leaves", "status", "won"];
+    assert_eq!(of(&kerven).await, all);
+    // A customer already, whose name changes.
+    let path = format!("/accounts/{already}");
+    let mut body = recette.ok("GET", &path, Value::Null).await;
+    body["name"] = "Morel SA".into();
+    let body = json!({ "version": body["version"], "account": { "name": "Morel SA",
+        "status": customer, "extended": { "headcount": 10 } } });
+    recette.ok("PUT", &path, body).await;
+    assert_eq!(of(&already).await, [""; 0]);
+    // The other way: only what does not say where to.
+    save(&recette, &already, prospect, 10).await;
+    assert_eq!(of(&already).await, ["status"]);
+    let inactive = "inactive";
+    save(&recette, &already, inactive, 10).await;
+    assert_eq!(of(&already).await, ["leaves", "status"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_of_an_object_of_the_tenant_is_heard(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let fields = crate::objects::schema_of(&recette, "m_sales.deal").await;
+    let mut tags = field("tags", "Étiquettes", "list");
+    tags["multiple"] = true.into();
+    tags["new_list"] = json!({ "labels": { "fr": "Étiquettes" } });
+    let tags = recette.ok("POST", &fields, tags).await;
+    let list = tags["list"].as_str().unwrap();
+    let [urgent, fragile, heavy] = ["urgent", "fragile", "heavy"];
+    for (key, name) in [(urgent, "Urgent"), (fragile, "Fragile"), (heavy, "Lourd")] {
+        let path = format!("/schemas/lists/{list}/values");
+        let value = json!({ "key": key, "labels": { "fr": name }, "parent_id": null });
+        recette.ok("POST", &path, value).await;
+    }
+    let field = "extended.tags";
+    for (key, change) in [
+        ("gets", json!({ "field": field, "to": urgent })),
+        ("loses", json!({ "field": field, "from": fragile })),
+        ("named", json!({ "field": "name", "to": "usine signée" })),
+    ] {
+        recette.ok("POST", SALES, watching(key, DEAL, change)).await;
+    }
+
+    // From a step to another too, with a condition besides.
+    let mut waits = watching("waits", DEAL, json!({ "field": field, "to": heavy }));
+    waits["definition"]["starts"] = json!([{ "event": format!("{DEAL}.created") }]);
+    waits["definition"]["steps"] = json!([
+        step(
+            "ready",
+            "À préparer",
+            json!([
+                { "event": format!("{DEAL}.updated"), "change": { "field": field, "to": heavy },
+                  "guard": "signee", "to": "done" },
+            ])
+        ),
+        step("done", "Fait", json!([])),
+    ]);
+    recette.ok("POST", SALES, waits).await;
+    close(&recette).await;
+
+    let write = json!({ "name": "Usine", "extended": { "tags": [fragile] } });
+    let deal = recette.ok("POST", DEALS, write).await;
+    let path = format!("{DEALS}/{}", id(&deal));
+    let save = async |name: &str, tags: Value| {
+        let before = recette.ok("GET", &path, Value::Null).await;
+        let record = json!({ "name": name, "extended": { "tags": tags } });
+        let record = json!({ "version": before["version"], "record": record });
+        recette.ok("PUT", &path, record).await;
+        settle(&db).await;
+        let shown = followed(&recette, DEAL, id(&deal)).await;
+        let workflows = shown["workflows"].as_array().unwrap().iter();
+        let mut seen: Vec<_> = workflows
+            .map(|one| {
+                let [name, step] = [&one["labels"]["fr"], &one["step"]].map(|one| one.as_str());
+                format!("{} {}", name.unwrap(), step.unwrap())
+            })
+            .collect();
+        seen.sort();
+        seen
+    };
+    settle(&db).await;
+    // One comes, among others that stay. Then they change places.
+    let now = save("Usine", json!([fragile, urgent])).await;
+    assert_eq!(now, ["gets done", "waits ready"]);
+    let now = save("Usine", json!([urgent, fragile])).await;
+    assert_eq!(now, ["gets done", "waits ready"]);
+    // Its condition is not met.
+    let now = save("Usine", json!([urgent, fragile, heavy])).await;
+    assert_eq!(now, ["gets done", "waits ready"]);
+    let now = save("Usine signée", json!([urgent])).await;
+    assert_eq!(
+        now,
+        ["gets done", "loses done", "named done", "waits ready"]
+    );
+    let now = save("Usine signée", json!([urgent, heavy])).await;
+    let all = ["gets done", "loses done", "named done", "waits done"];
+    assert_eq!(now, all);
+    // Going away, without anything instead, is none of these.
+    assert_eq!(save("Usine signée", json!([])).await, all);
+
+    // The field stays as long as a change of it is waited for.
+    open(&recette).await;
+    let path = format!("{fields}/{}", id(&tags));
+    let answer = recette.send("DELETE", &path, Value::Null).await;
+    assert_eq!(why(&answer), refusal(409, "-", "setting_used"));
+    let used = answer.1["error"]["used_by"].as_array().unwrap().iter();
+    let mut used: Vec<_> = used.map(|one| one["labels"]["fr"].clone()).collect();
+    used.sort_by_key(Value::to_string);
+    assert_eq!(used, ["gets", "loses", "waits"]);
+    for key in ["gets", "loses", "waits"] {
+        let path = format!("{SALES}/{key}");
+        recette.ok("DELETE", &path, Value::Null).await;
+    }
+    // Nothing follows them any more: they all ended.
+    recette.ok("DELETE", &path, Value::Null).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_version_still_followed_keeps_the_field_it_watches(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let mut waits = watching("waits", "account", json!({ "field": "status" }));
+    waits["definition"]["starts"] = json!([{ "event": "account.created" }]);
+    let change = json!({ "field": "extended.headcount" });
+    waits["definition"]["steps"] = json!([
+        step(
+            "ready",
+            "À préparer",
+            json!([
+                { "event": "account.updated", "change": change, "to": "done" },
+            ])
+        ),
+        step("done", "Fait", json!([])),
+    ]);
+    recette.ok("POST", SALES, waits).await;
+    close(&recette).await;
+    account(&recette, "Kerven", "prospect", 10).await;
+    settle(&db).await;
+
+    open(&recette).await;
+    let path = format!("{SALES}/waits");
+    recette.ok("DELETE", &path, Value::Null).await;
+    let guard = recette.ok("GET", "/guards", Value::Null).await;
+    let mut guards = guard.as_array().unwrap().iter();
+    let big = guards.find(|one| one["key"] == "grand").unwrap();
+    let path = format!("/guards/{}", id(big));
+    recette.ok("DELETE", &path, Value::Null).await;
+    let fields = crate::objects::schema_of(&recette, "accounts").await;
+    let schema = recette.ok("GET", "/schemas", Value::Null).await;
+    let schema = schema.as_array().unwrap().iter();
+    let mut all = schema.flat_map(|one| one["fields"].as_array().unwrap());
+    let headcount = all.find(|one| one["key"] == "headcount").unwrap();
+    let path = format!("{fields}/{}", id(headcount));
+    let answer = recette.send("DELETE", &path, Value::Null).await;
+    assert_eq!(why(&answer), refusal(409, "-", "setting_used"));
+}
