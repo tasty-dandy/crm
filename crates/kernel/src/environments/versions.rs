@@ -413,9 +413,12 @@ fn message(number: i32, name: Option<&str>) -> String {
     }
 }
 
-/// One value on each line, to be compared at a glance.
+/// One value on each line, to be compared at a glance. Always in the same order: that
+/// of the maps of `serde_json` depends on what the other crates ask from it.
 fn pretty(value: &impl Serialize) -> Result<String> {
-    Ok(serde_json::to_string_pretty(value)? + "\n")
+    let mut value = serde_json::to_value(value)?;
+    value.sort_all_objects();
+    Ok(serde_json::to_string_pretty(&value)? + "\n")
 }
 
 /// The files that lead from each version to the next, by path.
@@ -555,4 +558,19 @@ async fn pack(db: &Db, ctx: &Context, versions: &[Stored], known: i32) -> Result
         parent = Some(version.commit_id.as_str());
     }
     Ok(pack.into_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_file_is_written_the_same_whatever_the_order_of_its_columns() {
+        let written = pretty(&[json!({ "id": 1, "definition": { "b": 1, "a": 2 } })]).unwrap();
+        let other = pretty(&[json!({ "definition": { "a": 2, "b": 1 }, "id": 1 })]).unwrap();
+        assert_eq!(written, other);
+        assert!(written.find("definition") < written.find("id\""));
+    }
 }

@@ -250,9 +250,11 @@ impl Settings {
             .collect();
         // Names are those of the program.
         let query = format!("SELECT jsonb_build_object({})", tables.join(", "));
-        let state: Value = sqlx::query_scalar(AssertSqlSafe(query))
+        let mut state: Value = sqlx::query_scalar(AssertSqlSafe(query))
             .fetch_one(tx.conn())
             .await?;
+        // The migrations are read by people: their columns are always in the same order.
+        state.sort_all_objects();
         Ok(serde_json::from_value(state)?)
     }
 

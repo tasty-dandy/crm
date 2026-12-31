@@ -397,7 +397,11 @@ fn trial(
     answer: std::result::Result<Json, ServiceFailure>,
 ) -> ServiceTrial {
     let answer = match answer {
-        Ok(answer) => answer,
+        Ok(mut answer) => {
+            // What is offered is always in the same order, to be found again.
+            answer.sort_all_objects();
+            answer
+        }
         Err(failure) => {
             return ServiceTrial {
                 failure: Some(failure),
