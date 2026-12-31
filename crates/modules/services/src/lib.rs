@@ -1,4 +1,8 @@
-//! Outside services: a site that a tenant describes in one of its modules, without any
+//! Services: what the CRM or a module of the tenant proposes to do for whatever calls it,
+//! an action of a workflow or anything else. All of them have the same base, that callers
+//! know alone: see `base`. The CRM proposes some on its records: see `native`.
+//!
+//! A module proposes outside services: a site that a tenant describes in it, without any
 //! code, so that the CRM asks it something and keeps what it says.
 //!
 //! - A service is a setting: where to ask, what is sent, what is kept. It goes with its
@@ -13,9 +17,11 @@
 //!
 //! No transaction is ever open while a site is waited for.
 
+mod base;
 mod call;
 mod fills;
 mod model;
+mod native;
 mod objects;
 mod reason;
 mod routes;
@@ -30,6 +36,7 @@ use crm_kernel::{
 };
 use crm_schemas::Table;
 
+pub use base::{Call, Choice, Expected, Field, Given, Kind as FieldKind, Offer, find, offers};
 pub use call::{Inputs, call};
 pub use model::{Found, Service, name_of};
 pub use reason::Reason;
@@ -94,7 +101,11 @@ impl Module for Services {
     }
 
     fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
-        Box::pin(fills::unsound(tx, self.tables))
+        Box::pin(async {
+            let mut unsound = store::unsound(tx).await?;
+            unsound.extend(fills::unsound(tx, self.tables).await?);
+            Ok(unsound)
+        })
     }
 
     fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
@@ -111,7 +122,12 @@ impl Module for Services {
         tx: &'a mut TenantTx,
         setting: &'a Setting<'a>,
     ) -> BoxFuture<'a, Result<Vec<Usage>>> {
-        Box::pin(fills::relying_on(tx, self.tables, setting))
+        Box::pin(async {
+            match setting.kind {
+                crm_schemas::NORM => store::with_norm(tx, setting.key).await,
+                _ => fills::relying_on(tx, self.tables, setting).await,
+            }
+        })
     }
 
     fn routes(&self) -> Router<Db> {

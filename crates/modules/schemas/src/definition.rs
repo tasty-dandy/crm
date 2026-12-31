@@ -102,7 +102,7 @@ impl Definition {
     }
 
     /// The fields of a group.
-    pub(crate) fn nested(&self, field: &Field) -> &[Field] {
+    pub fn nested(&self, field: &Field) -> &[Field] {
         field
             .nested_schema_id
             .map_or(&[], |schema| self.fields_of(schema))

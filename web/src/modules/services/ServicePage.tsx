@@ -231,7 +231,7 @@ function Editing({
     { onDone: () => setTrial(null) },
   );
   // As it is saved, how it goes is kept with it. Otherwise it is only tried.
-  const attempt = useServiceChange<Record<string, string>, ServiceTrial>(
+  const attempt = useServiceChange<Record<string, unknown>, ServiceTrial>(
     (api, inputs) =>
       service && !changed && !accessKey
         ? api("POST", `${serviceAddress(service.id)}/try`, inputs)

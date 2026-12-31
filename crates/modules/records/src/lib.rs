@@ -9,7 +9,10 @@ mod routes;
 mod store;
 
 use axum::Router;
-use crm_kernel::{Db, Migration, Module};
+use crm_kernel::events::BoxFuture;
+use crm_kernel::records::Values;
+use crm_kernel::{Db, Migration, Module, Result, TenantTx};
+use uuid::Uuid;
 
 pub struct Records;
 
@@ -25,6 +28,21 @@ impl Module for Records {
     /// It has no table of its own.
     fn migrations(&self) -> &'static [Migration] {
         &[]
+    }
+
+    fn write_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Option<Uuid>,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Uuid>>> {
+        Box::pin(async move {
+            let Some(own) = store::named(tx, object).await? else {
+                return Ok(None);
+            };
+            store::write_values(tx, own, id, values).await.map(Some)
+        })
     }
 
     fn routes(&self) -> Router<Db> {

@@ -19,6 +19,7 @@ use crate::common::{Client, app_with, as_tenant, db, inside, secret_key};
 use crate::copies::Company;
 use crate::modules::{MODULES, change, module, refusal, why};
 use crate::objects::{add, field, object, schema_of};
+use crate::service_base::{ask, calling};
 use crate::updates::{ended, update_of};
 
 const SERVICES: &str = "/services";
@@ -1296,4 +1297,208 @@ async fn a_company_knows_nothing_of_the_services_of_another(pool: PgPool) {
     assert_eq!(other.status("PUT", &format!("{path}/key"), key).await, 404);
     assert_eq!(search(&other, "12").await.0, 404);
     assert_eq!(site.calls(), 0);
+}
+
+/// `m_postal:find_address` is proposed by its module, `crm:…` by nobody but the CRM.
+async fn proposed(client: &Client, by: &str) -> Vec<(String, Value)> {
+    let path = format!("{SERVICES}/offers{by}");
+    let offers = client.ok("GET", &path, Value::Null);
+    let offers = offers.await;
+    let offers = offers.as_array().unwrap().iter();
+    offers
+        .map(|one| {
+            (
+                one["name"].as_str().unwrap().to_owned(),
+                one["module"].clone(),
+            )
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_service_says_who_proposes_it(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_norelia, _, recette, site) = ready(&pool, &db).await;
+    recette.ok("POST", SERVICES, find(&site, "/search")).await;
+    let other = module("claims", "Réclamations", &["base"]);
+    recette.ok("POST", MODULES, other).await;
+    let mut sms = sms(&site);
+    sms["module"] = json!("claims");
+    recette.ok("POST", SERVICES, sms).await;
+
+    let crm = ["crm:create_record", "crm:fill_field", "crm:assign_owner"];
+    let with = |modules: &[(&str, &str)]| -> Vec<(String, Value)> {
+        let native = crm.iter().map(|name| ((*name).to_owned(), Value::Null));
+        let own = modules
+            .iter()
+            .map(|(name, by)| ((*name).to_owned(), json!(by)));
+        native.chain(own).collect()
+    };
+    let (postal, claims) = ((FIND, "postal"), ("m_claims:send_sms", "claims"));
+    assert_eq!(proposed(&recette, "").await, with(&[claims, postal]));
+    // A module only sees those of the modules that it says that it needs.
+    assert_eq!(proposed(&recette, "?module=postal").await, with(&[postal]));
+    assert_eq!(proposed(&recette, "?module=claims").await, with(&[claims]));
+    let needs = change("Réclamations", &["base", "postal"]);
+    recette.ok("PUT", &format!("{MODULES}/claims"), needs).await;
+    let all = with(&[claims, postal]);
+    assert_eq!(proposed(&recette, "?module=claims").await, all);
+
+    let offers = recette
+        .ok("GET", &format!("{SERVICES}/offers"), Value::Null)
+        .await;
+    let told = |name: &str| {
+        let mut all = offers.as_array().unwrap().iter();
+        all.find(|one| one["name"] == name).unwrap().clone()
+    };
+    let native = told("crm:create_record");
+    assert_eq!(native["labels"]["fr"], "Créer une fiche");
+    assert_eq!(
+        (&native["context"], &native["undoable"]),
+        (&json!(["object"]), &json!(true))
+    );
+    let outside = told(FIND);
+    assert_eq!(
+        (&outside["context"], &outside["undoable"]),
+        (&json!([]), &json!(false))
+    );
+    // The base, and nothing of where it goes.
+    assert!(!offers.to_string().contains(&site.url));
+    let role = json!({ "name": "Vente", "permissions": ["accounts.write"] });
+    let role = recette.ok("POST", "/roles", role).await;
+    let hugo = join_as(&recette, "hugo", &role["id"]).await;
+    assert_eq!(hugo.get(&format!("{SERVICES}/offers")).await.0, 403);
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_a_service_is_given_has_a_type_and_a_norm(pool: PgPool) {
+    let (db, app) = calling(&pool).await;
+    let (norelia, copy, mut recette, site) = ready_in(&pool, norelia(&db).await).await;
+    recette.app = app.clone();
+    let norm = json!({ "labels": labels("Téléphone"), "key": "phone", "pattern": "0[0-9]{9}",
+                       "example": "0600000000", "messages": labels("10 chiffres.") });
+    recette.ok("POST", "/schemas/norms", norm).await;
+
+    // One of before: only a key and a name.
+    let old = recette.ok("POST", SERVICES, find(&site, "/search")).await;
+    let inputs = &old["definition"]["inputs"];
+    let same = json!([{ "key": "text", "labels": labels("Texte cherché") }]);
+    assert_eq!(inputs, &same);
+    let none = json!({});
+    let answer = ask(&recette, FIND, none.clone(), json!({ "text": "12 quai" })).await;
+    assert_eq!(answer.1[0]["city"], "Marseille", "{}", answer.1);
+    let answer = ask(&recette, FIND, none.clone(), json!({})).await;
+    assert_eq!(answer.0, 200, "{}", answer.1);
+    assert_eq!(site.last().1, "/search?q=");
+
+    let input = |key: &str, more: Value| {
+        let mut input = json!({ "key": key, "labels": labels(key) });
+        for (key, value) in more.as_object().unwrap() {
+            input[key] = value.clone();
+        }
+        input
+    };
+    let typed = |phone: Value| {
+        let sent = |key| json!({ "place": "body", "name": key, "value": { "input": key } });
+        let changes = json!({
+            "method": "POST",
+            "inputs": [
+                input("phone", phone),
+                input("count", json!({ "type": "number" })),
+                input("day", json!({ "type": "date" })),
+            ],
+            "sent": [sent("phone"), sent("count"), sent("day")],
+        });
+        let mut service = with(&find(&site, "/search"), changes);
+        service["key"] = json!("typed");
+        service
+    };
+    for (phone, reason) in [
+        (json!({ "norm": "none" }), "unknown_norm"),
+        (
+            json!({ "norm": "phone", "type": "number" }),
+            "rule_mismatch",
+        ),
+    ] {
+        let answer = recette.send("POST", SERVICES, typed(phone)).await;
+        let at = "definition.inputs[0].norm";
+        assert_eq!(why(&answer), refusal(422, at, reason));
+    }
+    let made = typed(json!({ "norm": "phone", "required": true }));
+    let made = recette.ok("POST", SERVICES, made).await;
+    let name = "m_postal:typed";
+    let path = format!("{SERVICES}/offers/{name}/fields");
+    let fields = recette.ok("GET", &path, Value::Null).await;
+    let phone = &fields[0];
+    assert_eq!(
+        (&phone["type"], &phone["required"], &phone["norm"]),
+        (&json!("text"), &json!(true), &json!("phone"))
+    );
+    assert_eq!(fields[1]["type"], "number");
+
+    // Refused before the site is called, whoever calls.
+    let calls = site.calls();
+    for (values, field, reason) in [
+        (json!({}), "inputs.phone", "required"),
+        (json!({ "phone": "12" }), "inputs.phone", "off_norm"),
+        (
+            json!({ "phone": "0612345678", "count": "x" }),
+            "inputs.count",
+            "number_expected",
+        ),
+        (
+            json!({ "phone": "0612345678", "day": "x" }),
+            "inputs.day",
+            "date_expected",
+        ),
+    ] {
+        let answer = ask(&recette, name, none.clone(), values.clone()).await;
+        assert_eq!(why(&answer), refusal(422, field, reason));
+        let answer = recette
+            .send("POST", &format!("{}/try", at(&made)), values.clone())
+            .await;
+        assert_eq!(why(&answer), refusal(422, field, reason));
+        let draft = draft(&made, json!({ "inputs": values }));
+        let answer = recette
+            .send("POST", &format!("{SERVICES}/try"), draft)
+            .await;
+        assert_eq!(why(&answer), refusal(422, field, reason));
+    }
+    assert_eq!(site.calls(), calls);
+    let values = json!({ "phone": "0612345678", "count": 3 });
+    let answer = ask(&recette, name, none, values).await;
+    assert_eq!(answer.0, 200, "{}", answer.1);
+    let body: Value = serde_json::from_str(&site.last().3).unwrap();
+    assert_eq!(
+        body,
+        json!({ "phone": "0612345678", "count": 3, "day": null })
+    );
+    assert_eq!(*site.waiting.lock().unwrap(), 0);
+
+    // The norm stays as long as the service asks for it.
+    let answer = recette
+        .send("DELETE", "/schemas/norms/phone", Value::Null)
+        .await;
+    assert_eq!(why(&answer), refusal(409, "-", "setting_used"));
+    assert_eq!(answer.1["error"]["used_by"][0]["object"], "service");
+
+    // In production, asking more of a value sends nothing more: nobody accepts it again.
+    let claire = &norelia.client;
+    let first = close(&recette, "Services").await;
+    deliver(claire, &copy, first, json!({})).await;
+    open(&recette).await;
+    let accepted = |shown: &Value| shown["code"].clone();
+    let mut now = typed(json!({ "norm": "phone" }));
+    now["confirmed"] = json!(true);
+    let made = recette.ok("PUT", &version(&made), now.clone()).await;
+    close(&recette, "Moins").await;
+    let shown = claire.ok("GET", &update_of(&copy), Value::Null).await;
+    assert_eq!(accepted(&shown), json!([]), "{shown}");
+    // Another type does.
+    open(&recette).await;
+    now["definition"]["inputs"][1]["type"] = json!("text");
+    recette.ok("PUT", &version(&made), now).await;
+    close(&recette, "Autre type").await;
+    let shown = claire.ok("GET", &update_of(&copy), Value::Null).await;
+    assert_eq!(accepted(&shown).as_array().unwrap().len(), 1, "{shown}");
 }

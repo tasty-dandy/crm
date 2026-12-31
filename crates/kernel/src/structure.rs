@@ -120,6 +120,10 @@ impl Shown {
         self.required = true;
         self
     }
+
+    pub const fn is_required(&self) -> bool {
+        self.required
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]

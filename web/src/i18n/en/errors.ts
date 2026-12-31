@@ -453,6 +453,8 @@ export const reasons: ReasonTexts = {
   unknown_input: ({ key }) => `The service does not take “${key}”.`,
   unknown_output: ({ key }) => `The service does not keep “${key}”.`,
   unknown_service: "This service no longer exists.",
+  context_missing: "First choose what the service works on.",
+  context_unknown: "What the service works on does not exist, or no longer does.",
   service_changed: "Someone has just changed this service",
   service_in_use: ({ used_by }) => `This service is used by ${uses(used_by)}.`,
   service_needed: ({ used_by }) => `This service could no longer fill in ${uses(used_by)}.`,

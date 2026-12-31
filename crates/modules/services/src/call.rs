@@ -4,17 +4,19 @@ use std::collections::{BTreeMap, VecDeque};
 
 use axum::http::{HeaderValue, Request, header};
 use crm_kernel::services::{self, Caller, Opened, Secret, ServiceFailure, Url};
-use crm_kernel::{Context, Db, Error, Reason as Common, Result, check_code};
-use serde_json::Value as Json;
+use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, check_code};
+use crm_schemas::Norm;
+use serde_json::{Map, Value as Json};
 use uuid::Uuid;
 
 use crate::Reason;
+use crate::base::{self, Field};
 use crate::model::{
-    Body, Definition, Effect, Found, KeyPlace, Method, Place, Received, Service, ServiceTrial,
-    Value, segments, site,
+    Body, Definition, Effect, Found, Input, InputType, KeyPlace, Method, Place, Received, Service,
+    ServiceTrial, Value, segments, site,
 };
 
-/// Of what is given to a service.
+/// Of what is given to a service, in characters.
 const MAX_INPUT: usize = 2000;
 /// Results that are kept, and the length of each value.
 const MAX_ROWS: usize = 20;
@@ -23,21 +25,61 @@ const MAX_VALUE: usize = 1000;
 const MAX_RECEIVED: usize = 60;
 const MAX_DEPTH: usize = 5;
 
-pub type Inputs = BTreeMap<String, String>;
+/// What a service is given, by the keys of its fields.
+pub type Inputs = Map<String, Json>;
 
-/// Refuses what the service does not take.
-pub fn check_inputs(definition: &Definition, inputs: &Inputs) -> Result<()> {
-    for (key, value) in inputs {
-        let refused = if definition.input(key).is_none() {
-            Error::invalid(Reason::UnknownInput { key: key.clone() })
-        } else if value.chars().count() > MAX_INPUT {
-            Error::invalid(Common::TooLong { max: MAX_INPUT })
-        } else {
-            continue;
-        };
-        return Err(refused.on(format!("inputs.{key}")));
+/// What an outside service takes: it always asks the same.
+pub fn fields(definition: &Definition) -> Vec<Field> {
+    let field = |input: &Input| Field {
+        required: input.required,
+        norm: input.norm.clone(),
+        ..Field::new(
+            input.key.clone(),
+            input.labels.clone(),
+            input.input_type.into(),
+        )
+    };
+    definition.inputs.iter().map(field).collect()
+}
+
+/// The values as they are sent, or why they are refused. `norms`: those that its texts
+/// respect.
+pub fn check_inputs(definition: &Definition, norms: &[Norm], inputs: &Inputs) -> Result<Inputs> {
+    let checked = base::check(&fields(definition), norms, inputs)?;
+    for (key, value) in &checked {
+        if written(value).chars().count() > MAX_INPUT {
+            let error = Error::invalid(Common::TooLong { max: MAX_INPUT });
+            return Err(error.on(format!("inputs.{key}")));
+        }
     }
-    Ok(())
+    Ok(checked)
+}
+
+/// The same for whoever has no transaction open.
+async fn checked(
+    db: &Db,
+    ctx: &Context,
+    definition: &Definition,
+    inputs: &Inputs,
+) -> Result<Inputs> {
+    let keys = definition.norms();
+    let norms = match keys.is_empty() {
+        true => Vec::new(),
+        false => {
+            let mut tx = db.begin(ctx, Permission::Member).await?;
+            crm_schemas::norms(&mut tx, &keys).await?
+        }
+    };
+    check_inputs(definition, &norms, inputs)
+}
+
+/// A value where only a text goes. Nothing is an empty one.
+fn written(value: &Json) -> String {
+    match value {
+        Json::Null => String::new(),
+        Json::String(text) => text.clone(),
+        other => other.to_string(),
+    }
 }
 
 /// Every value is written the way that its place asks for: none can change where the
@@ -55,10 +97,18 @@ pub fn request(
             Value::Text(_) => error.on("definition.sent"),
         }
     };
-    let value = |value: &Value| match value {
-        Value::Input(key) => inputs.get(key).cloned().unwrap_or_default(),
-        Value::Text(text) => text.clone(),
+    let given = |value: &Value| match value {
+        Value::Input(key) => inputs.get(key).cloned().unwrap_or_else(|| {
+            // A site was always given an empty text for one that is missing.
+            let input = definition.input(key);
+            match input.is_none_or(|input| input.input_type == InputType::Text) {
+                true => "".into(),
+                false => Json::Null,
+            }
+        }),
+        Value::Text(text) => text.as_str().into(),
     };
+    let value = |value: &Value| written(&given(value));
     let sent = |place: Place| definition.sent.iter().filter(move |one| one.place == place);
 
     let mut path = segments(&url);
@@ -118,7 +168,7 @@ pub fn request(
         definition.method,
         Method::Post | Method::Put | Method::Patch
     );
-    let pairs = sent(Place::Body).map(|one| (one.name.clone(), value(&one.value)));
+    let pairs = sent(Place::Body).map(|one| (one.name.clone(), given(&one.value)));
     let body = match definition.body {
         _ if !has_body => Vec::new(),
         Body::Json => {
@@ -130,9 +180,11 @@ pub fn request(
             let form = "application/x-www-form-urlencoded";
             request = request.header(header::CONTENT_TYPE, form);
             // What a form is written like is what the parameters of an address are.
-            let mut written = Url::parse("https://form/").map_err(|_| Error::Unavailable)?;
-            written.query_pairs_mut().extend_pairs(pairs);
-            written.query().unwrap_or_default().into()
+            let mut form_url = Url::parse("https://form/").map_err(|_| Error::Unavailable)?;
+            form_url
+                .query_pairs_mut()
+                .extend_pairs(pairs.map(|(name, value)| (name, self::written(&value))));
+            form_url.query().unwrap_or_default().into()
         }
     };
     request
@@ -329,7 +381,19 @@ pub async fn call(
     service: &Service,
     inputs: &Inputs,
 ) -> Result<Vec<Found>> {
-    let trial = tried(db, caller, ctx, service, inputs).await?;
+    let inputs = checked(db, ctx, &service.definition, inputs).await?;
+    call_checked(db, caller, ctx, service, &inputs).await
+}
+
+/// `inputs` are checked.
+pub async fn call_checked(
+    db: &Db,
+    caller: &Caller,
+    ctx: &Context,
+    service: &Service,
+    inputs: &Inputs,
+) -> Result<Vec<Found>> {
+    let trial = sent(db, caller, ctx, service, inputs).await?;
     match trial.failure {
         Some(failure) => Err(failure.into()),
         None => Ok(trial.results),
@@ -344,8 +408,19 @@ pub async fn tried(
     service: &Service,
     inputs: &Inputs,
 ) -> Result<ServiceTrial> {
+    let inputs = checked(db, ctx, &service.definition, inputs).await?;
+    sent(db, caller, ctx, service, &inputs).await
+}
+
+/// `inputs` are checked.
+async fn sent(
+    db: &Db,
+    caller: &Caller,
+    ctx: &Context,
+    service: &Service,
+    inputs: &Inputs,
+) -> Result<ServiceTrial> {
     let definition = &service.definition.0;
-    check_inputs(definition, inputs)?;
     check_code(db, ctx, &service.code(Default::default(), true)?).await?;
     let opened = opened(db, ctx, service.id, definition).await?;
     if stays_here(definition, &opened) {
@@ -378,7 +453,7 @@ pub async fn drafted(
     typed: Option<Secret>,
     inputs: &Inputs,
 ) -> Result<ServiceTrial> {
-    check_inputs(definition, inputs)?;
+    let inputs = &checked(db, ctx, definition, inputs).await?;
     let opened = opened(db, ctx, saved.unwrap_or_default(), definition).await?;
     if stays_here(definition, &opened) {
         return Ok(ServiceTrial {
@@ -459,7 +534,7 @@ mod tests {
     }
 
     fn given(q: &str) -> Inputs {
-        Inputs::from([("q".to_owned(), q.to_owned())])
+        Inputs::from_iter([("q".to_owned(), q.into())])
     }
 
     fn sent(place: &str, name: &str) -> Json {
@@ -516,6 +591,65 @@ mod tests {
         let read = Url::parse(&format!("https://a.com/?{form}")).unwrap();
         assert_eq!(read.query_pairs().count(), 1);
         assert_eq!(read.query_pairs().next().unwrap().1, nasty);
+    }
+
+    #[test]
+    fn a_value_is_sent_as_its_type() {
+        let input = |key: &str, more: Json| {
+            let mut input = json!({ "key": key, "labels": { "en": key } });
+            input
+                .as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            input
+        };
+        let sent = |place: &str| -> Json {
+            let sent = ["count", "urgent", "day", "text"];
+            let one = |key| json!({ "place": place, "name": key, "value": { "input": key } });
+            sent.map(one).into_iter().collect()
+        };
+        let inputs = json!([
+            input("count", json!({ "type": "number", "required": true })),
+            input("urgent", json!({ "type": "boolean" })),
+            input("day", json!({ "type": "date" })),
+            input("text", json!({})),
+        ]);
+        let of = |place: &str| {
+            service(json!({
+                "method": "POST", "effect": "changes", "inputs": inputs, "sent": sent(place),
+            }))
+        };
+        let given = |values: Json| values.as_object().unwrap().clone();
+        let body = |values: Json| -> Json {
+            let service = of("body");
+            let checked = check_inputs(&service, &[], &given(values)).unwrap();
+            serde_json::from_slice(request(&service, &checked, None).unwrap().body()).unwrap()
+        };
+        let all = json!({ "count": 2.5, "urgent": false, "day": "2026-03-01", "text": "a" });
+        assert_eq!(body(all.clone()), all);
+        // A form that only knows texts is understood.
+        assert_eq!(
+            body(json!({ "count": " 12 ", "urgent": "true", "day": "" })),
+            json!({ "count": 12, "urgent": true, "day": null, "text": "" })
+        );
+        let query = request(&of("query"), &given(all), None).unwrap();
+        assert_eq!(
+            query.uri().query(),
+            Some("count=2.5&urgent=false&day=2026-03-01&text=a")
+        );
+
+        for (values, field) in [
+            (json!({}), "inputs.count"),
+            (json!({ "count": "" }), "inputs.count"),
+            (json!({ "count": "a lot" }), "inputs.count"),
+            (json!({ "count": 1, "urgent": "maybe" }), "inputs.urgent"),
+            (json!({ "count": 1, "day": "2026-02-30" }), "inputs.day"),
+            (json!({ "count": 1, "text": 3 }), "inputs.text"),
+            (json!({ "count": 1, "other": "a" }), "inputs.other"),
+        ] {
+            let refused = check_inputs(&of("body"), &[], &given(values)).unwrap_err();
+            assert_eq!(refused.field(), Some(field));
+        }
     }
 
     #[test]

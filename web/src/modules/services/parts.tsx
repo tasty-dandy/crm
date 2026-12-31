@@ -2,6 +2,7 @@
 import type { Labels } from "../../api/types/Labels.ts";
 import type { SentPlace } from "../../api/types/SentPlace.ts";
 import type { ServiceBody } from "../../api/types/ServiceBody.ts";
+import type { ServiceInputType } from "../../api/types/ServiceInputType.ts";
 import type { ServiceMethod } from "../../api/types/ServiceMethod.ts";
 import type { ServiceReceived } from "../../api/types/ServiceReceived.ts";
 import type { ServiceTrial } from "../../api/types/ServiceTrial.ts";
@@ -10,16 +11,20 @@ import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { capital, languageName } from "../../i18n/words.ts";
-import { Button, Select, TextInput } from "../../ui/controls.tsx";
+import { Button, Checkbox, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { useNorms } from "../schemas/queries.ts";
 import {
+  type DraftInput,
   type DraftOutput,
   type DraftPart,
   type DraftSent,
   hasBody,
+  INPUT_TYPES,
   keysOf,
   MAX,
   METHODS,
+  NEW_INPUT,
   nextId,
   offered,
   pathOf,
@@ -100,9 +105,15 @@ const Problem = ({ text }: { text: string | null }) =>
     </p>
   );
 
+/** Among the norms of a text. */
+const NO_NORM = "";
+
 export function Given({ settings, change, readOnly, problem }: PartProps) {
   const { inputs, sent } = settings;
   const texts = t.services;
+  const norms = useNorms().data ?? [];
+  const set = (id: number, more: Partial<DraftInput>) =>
+    change({ inputs: replaced(inputs, id, more) });
   return (
     <section className="card stack tight" aria-label={texts.given}>
       <div>
@@ -114,9 +125,38 @@ export function Given({ settings, change, readOnly, problem }: PartProps) {
           <Names
             part={input}
             field={`definition.inputs[${index}]`}
-            onChange={(labels) => change({ inputs: replaced(inputs, input.id, { labels }) })}
+            onChange={(labels) => set(input.id, { labels })}
             readOnly={readOnly}
             problem={problem}
+          />
+          <Select
+            label={texts.type}
+            value={input.type}
+            onChange={(value) => {
+              const type = value as ServiceInputType;
+              set(input.id, { type, ...(type !== "text" && { norm: null }) });
+            }}
+            options={INPUT_TYPES.map((value) => ({ value, label: t.schemas.types[value] }))}
+            disabled={readOnly}
+          />
+          {input.type === "text" && (
+            <Select
+              label={t.norms.norm}
+              value={input.norm ?? NO_NORM}
+              onChange={(value) => set(input.id, { norm: value === NO_NORM ? null : value })}
+              options={[
+                { value: NO_NORM, label: t.norms.none },
+                ...norms.map(({ key, labels }) => ({ value: key, label: named(labels) })),
+              ]}
+              disabled={readOnly}
+              error={problem(`definition.inputs[${index}].norm`)}
+            />
+          )}
+          <Checkbox
+            label={t.common.required}
+            checked={input.required}
+            disabled={readOnly}
+            onChange={(required) => set(input.id, { required })}
           />
           {!readOnly && (
             <RemoveButton
@@ -135,9 +175,7 @@ export function Given({ settings, change, readOnly, problem }: PartProps) {
       <Problem text={problem("definition.inputs")} />
       {!readOnly && inputs.length < MAX.inputs && (
         <AddButton
-          onClick={() =>
-            change({ inputs: [...inputs, { id: nextId(inputs), key: null, labels: {} }] })
-          }
+          onClick={() => change({ inputs: [...inputs, { ...NEW_INPUT, id: nextId(inputs) }] })}
         >
           {texts.addInput}
         </AddButton>

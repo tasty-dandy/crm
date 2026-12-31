@@ -12,4 +12,4 @@ service?: string, definition: ServiceDefinition,
 /**
  * Typed, and not saved yet.
  */
-access_key?: string, inputs: { [key in string]: string }, };
+access_key?: string, inputs: Record<string, unknown>, };

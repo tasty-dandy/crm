@@ -1,7 +1,8 @@
 /** The outside services that a company describes in a module, without any code. */
 export default {
-  itsServices: "Ses services",
-  none: "Aucun service.",
+  title: "Services",
+  byCrm: "Proposé par le CRM",
+  byModule: (module: string) => `Proposé par le module « ${module} »`,
   create: "Nouveau service",
   submit: "Créer le service",
   kind: (module: string) => `Service du module « ${module} »`,
@@ -11,8 +12,9 @@ export default {
   toFix: "Corrigez ce qui est en rouge.",
 
   given: "1. Ce qu'on lui donne",
-  givenHelp: "Chaque texte à fournir quand on appelle le service, comme « Texte cherché ».",
-  addInput: "Ajouter un texte à fournir",
+  givenHelp: "Chaque information à fournir quand on appelle le service, comme « Texte cherché ».",
+  addInput: "Ajouter une information à fournir",
+  type: "Type",
   unnamed: "Sans nom",
   sent: "2. Ce que le CRM envoie",
   sentHelp: "C'est le serveur du CRM qui appelle le site, jamais votre navigateur.",
