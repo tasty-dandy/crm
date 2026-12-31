@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::db::SystemTx;
-use crate::{Result, TenantTx};
+use crate::{Context, Result, TenantTx};
 
 pub use catalogue::{
     BoxFuture, Catalogue, Column, EventType, ListKey, ObjectType, Part, Properties,
@@ -116,6 +116,74 @@ pub async fn record_all(tx: &mut TenantTx, event: EventType, objects: &[Uuid]) -
     .execute(tx.conn())
     .await?;
     Ok(())
+}
+
+/// Who was doing something when the system reacted to it: see [`react`].
+#[must_use = "whoever asked would keep the rights of the system"]
+pub struct Asking {
+    ctx: Context,
+    actor: Option<String>,
+    cause: Option<String>,
+}
+
+/// What this transaction does from now on is a reaction to the last event of this object,
+/// that it just recorded: the system does it, with every right, on behalf of this
+/// listener. Who did the event stays at the origin. Until [`Asking::again`].
+pub async fn react(tx: &mut TenantTx, listener: &str, object: Uuid) -> Result<Asking> {
+    let (actor, cause): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT current_setting('app.actor', true), current_setting('app.cause_id', true)",
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    let as_system = format!("{SYSTEM}:{listener}");
+    sqlx::query(
+        "SELECT set_config('app.actor', $1, true), set_config('app.cause_id', uid::text, true)
+         FROM kernel.events
+         WHERE entity_id = $2 AND operation_id = kernel.current_operation()
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(&as_system)
+    .bind(object)
+    .fetch_one(tx.conn())
+    .await?;
+    let system = Context::unrestricted(tx.tenant_id(), as_system);
+    let ctx = tx.asked_by(system);
+    Ok(Asking { ctx, actor, cause })
+}
+
+impl Asking {
+    /// Whoever asked goes on. `done`: what came of the reaction. The settings of a
+    /// transaction that failed go away with it.
+    pub async fn again<T>(self, tx: &mut TenantTx, done: Result<T>) -> Result<T> {
+        tx.asked_by(self.ctx);
+        let done = done?;
+        sqlx::query(
+            "SELECT set_config('app.actor', $1, true), set_config('app.cause_id', $2, true)",
+        )
+        .bind(self.actor.unwrap_or_default())
+        .bind(self.cause.unwrap_or_default())
+        .execute(tx.conn())
+        .await?;
+        Ok(done)
+    }
+}
+
+/// What the events that led one to another to this transaction are about, the latest
+/// first: only those of these kinds. None if a person does it.
+pub async fn chain(tx: &mut TenantTx, kinds: &[&str]) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE chain AS (
+             SELECT uid, cause_id, kind, entity_id, 0 AS far FROM kernel.events
+             WHERE uid = kernel.current_cause()
+             UNION ALL
+             SELECT e.uid, e.cause_id, e.kind, e.entity_id, c.far + 1
+             FROM chain c JOIN kernel.events e ON e.uid = c.cause_id
+         )
+         SELECT entity_id FROM chain WHERE kind = ANY ($1) ORDER BY far",
+    )
+    .bind(kinds)
+    .fetch_all(tx.conn())
+    .await?)
 }
 
 /// Records an event in the system database, about something it holds. Nothing

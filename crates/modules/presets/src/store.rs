@@ -23,7 +23,7 @@ type Values = Map<String, Value>;
 fn constants_in(fills: &Fills) -> Values {
     let constant = |(key, fill): (&String, &Fill)| match fill {
         Fill::Constant { value } => Some((key.clone(), value.clone())),
-        Fill::Copy { .. } => None,
+        _ => None,
     };
     fills.iter().filter_map(constant).collect()
 }
@@ -48,6 +48,8 @@ async fn values_now(
                     None => None,
                 }
             }
+            // Refused when it is saved.
+            Fill::Link { .. } | Fill::Date { .. } => None,
         };
         values.extend(value.map(|value| (key.clone(), value)));
     }
@@ -284,6 +286,7 @@ async fn checked(
                 check_source(path, &source, Some(Slot::of_column(field)))?;
                 Fill::Copy { source }
             }
+            Fill::Link { .. } | Fill::Date { .. } => return Err(unsuited(path)),
         };
         columns.insert(key, fill);
     }
@@ -318,6 +321,7 @@ async fn checked(
                 check_source(path, &source, Slot::of_property(field))?;
                 Fill::Copy { source }
             }
+            Fill::Link { .. } | Fill::Date { .. } => return Err(unsuited(path)),
         };
         properties.insert(key, fill);
     }
@@ -525,7 +529,7 @@ pub async fn relying_on(
         let filled = preset.target == setting.within && preset.extended.contains_key(setting.key);
         let sources = target.map(|target| source::all(&records, tables, &properties, target));
         let copied = |fill: &Fill| match fill {
-            Fill::Constant { .. } => false,
+            Fill::Constant { .. } | Fill::Link { .. } | Fill::Date { .. } => false,
             Fill::Copy { source } => (sources.iter().flatten())
                 .any(|one| one.key == *source && one.is_property(setting.within, setting.key)),
         };

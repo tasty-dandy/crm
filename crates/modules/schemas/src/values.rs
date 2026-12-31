@@ -32,6 +32,49 @@ pub async fn definition_of(tx: &mut TenantTx, record: &RecordType) -> Result<Opt
     store::for_target(tx, properties.target).await
 }
 
+/// Values of the active properties of a record, by property key, for whoever only knows
+/// its type. None for one that is not there.
+pub async fn values_of(
+    tx: &mut TenantTx,
+    record: &RecordType,
+    id: Uuid,
+) -> Result<Map<String, Value>> {
+    let definition = definition_of(tx, record).await?;
+    let mut all = read_rows(tx, record.object.table, &[id], definition.as_ref()).await?;
+    Ok(all.remove(&id).unwrap_or_default())
+}
+
+async fn read_rows(
+    tx: &mut TenantTx,
+    table: &str,
+    ids: &[Uuid],
+    definition: Option<&Definition>,
+) -> Result<HashMap<Uuid, Map<String, Value>>> {
+    let columns: Vec<String> = named(definition)
+        .map(|(field, name)| match Storage::of(field) {
+            Storage::Column => format!("t.\"{name}\" AS \"{}\"", field.key),
+            _ => format!("i.data -> '{name}' AS \"{}\"", field.key),
+        })
+        .collect();
+    if columns.is_empty() || ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, Json<Map<String, Value>>)> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT t.id, (SELECT to_jsonb(r) FROM (SELECT {}) r)
+         FROM {name} t, LATERAL (SELECT {name}_inner(t.id) AS data) i WHERE t.id = ANY ($1)",
+        columns.join(", "),
+        name = table
+    )))
+    .bind(ids)
+    .fetch_all(tx.conn())
+    .await?;
+    let filled = |(id, Json(mut values)): (Uuid, Json<Map<String, Value>>)| {
+        values.retain(|_, value| !value.is_null());
+        (id, values)
+    };
+    Ok(rows.into_iter().map(filled).collect())
+}
+
 // The name of a `Table` only comes from literals in the code. Keys and columns
 // of the fields are made of [a-z0-9_]: see `FieldInput::validated`.
 impl Table {
@@ -69,29 +112,7 @@ impl Table {
         ids: &[Uuid],
         definition: Option<&Definition>,
     ) -> Result<HashMap<Uuid, Map<String, Value>>> {
-        let columns: Vec<String> = named(definition)
-            .map(|(field, name)| match Storage::of(field) {
-                Storage::Column => format!("t.\"{name}\" AS \"{}\"", field.key),
-                _ => format!("i.data -> '{name}' AS \"{}\"", field.key),
-            })
-            .collect();
-        if columns.is_empty() || ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let rows: Vec<(Uuid, Json<Map<String, Value>>)> = sqlx::query_as(AssertSqlSafe(format!(
-            "SELECT t.id, (SELECT to_jsonb(r) FROM (SELECT {}) r)
-             FROM {name} t, LATERAL (SELECT {name}_inner(t.id) AS data) i WHERE t.id = ANY ($1)",
-            columns.join(", "),
-            name = self.name
-        )))
-        .bind(ids)
-        .fetch_all(tx.conn())
-        .await?;
-        let filled = |(id, Json(mut values)): (Uuid, Json<Map<String, Value>>)| {
-            values.retain(|_, value| !value.is_null());
-            (id, values)
-        };
-        Ok(rows.into_iter().map(filled).collect())
+        read_rows(tx, self.name, ids, definition).await
     }
 
     /// The same at a past time, with the properties of that time.
