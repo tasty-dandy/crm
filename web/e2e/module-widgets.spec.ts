@@ -3,6 +3,7 @@ import { expect, nameIt, test } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
+import { opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
 const ADDRESS = "127.0.0.1:3130";
@@ -37,7 +38,7 @@ const shows = (page: Page, name: string) =>
 const typed = (page: Page, name: string) => gridOf(page).getByLabel(name, { exact: true });
 const radio = (page: Page, name: string | RegExp) =>
   gridOf(page).getByRole("radio", { name, ...(typeof name === "string" && { exact: true }) });
-const its = (page: Page) => page.getByRole("navigation", { name: "Ses widgets" });
+const its = (page: Page) => page.getByRole("navigation", { name: "Widgets", exact: true });
 const bar = (page: Page, name: string) =>
   page.locator(".arrange-bar").getByRole("button", { name, exact: true });
 const SECTION = "Régler « Section sans nom »";
@@ -104,7 +105,8 @@ test("a module brings its widgets, which leave the screens and come back with it
   const module = `${recette}/objets/nos-modules/sales`;
   await page.goto(module);
   await shows(page, "Opportunités");
-  await expect(its(page).getByText("Aucun widget.")).toBeVisible();
+  await opened(page, "Widgets");
+  await expect(its(page).getByText("Un widget montre des données")).toBeVisible();
   await its(page).getByRole("link", { name: "Nouveau widget" }).click();
   await radio(page, "Chiffre").check(SLOW);
   await button(page, "Continuer").click();
@@ -149,6 +151,7 @@ test("a module brings its widgets, which leave the screens and come back with it
 
   // It tells where it is, and does not go while it is there.
   await page.goto(module);
+  await opened(page, "Widgets");
   await its(page).getByRole("link", { name: "Opportunités en cours" }).click(SLOW);
   await shows(page, "Opportunités en cours");
   await expect(gridOf(page).getByRole("link", { name: "Fiche d'un compte" })).toBeVisible();
@@ -204,6 +207,7 @@ test("a module brings its widgets, which leave the screens and come back with it
   // What is changed since then is told, and can be given up.
   await inCopy("POST", "/environments/batch");
   await page.goto(module);
+  await opened(page, "Widgets");
   await its(page).getByRole("link", { name: "Montant en cours" }).click(SLOW);
   await shows(page, "Montant en cours");
   await expect(page.getByText("Vous avez changé ce widget.")).toHaveCount(0);
@@ -220,6 +224,7 @@ test("a module brings its widgets, which leave the screens and come back with it
   const lea = await member(all, "Léa", ["accounts.read", "m_sales:deal.read", "schemas.write"]);
   const reader = await pageOf(browser, lea);
   await reader.goto(module);
+  await opened(reader, "Widgets");
   await its(reader).getByRole("link", { name: "Montant en cours" }).click(SLOW);
   await shows(reader, "Montant en cours");
   await expect(gridOf(reader).getByText("Lecture seule.")).toBeVisible();

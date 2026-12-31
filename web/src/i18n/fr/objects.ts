@@ -4,9 +4,16 @@ import { plural } from "../words.ts";
 export default {
   title: "Modules",
   module: "Module",
-  itsObjects: "Ses objets",
-  /** Those that the tenant made. */
-  ownLists: (tenant: string) => `Listes de ${tenant}`,
+  objects: "Objets",
+  lists: "Listes de valeurs",
+  /** What a module has, by theme. */
+  groups: {
+    data: "Données",
+    screens: "Écrans",
+    automation: "Automatismes",
+    company: "Commun à toute l'entreprise",
+  },
+  seeAll: "Voir la liste",
   diagramOf: (object: string) => `Diagramme de l'objet ${object}`,
   diagramOfList: (list: string) => `Diagramme de la liste ${list}`,
   tableHelp: "Flèches haut et bas pour parcourir ses champs.",
@@ -185,6 +192,6 @@ export default {
   },
   listDeleted: (name: string) => `La liste « ${name} » est supprimée.`,
   /** After its last field is deleted. */
-  listKept: (name: string, tenant: string) => `Sa liste « ${name} » reste dans « Listes de ${tenant} ».`,
+  listKept: (name: string) => `Sa liste « ${name} » reste dans « Listes de valeurs ».`,
   saved: "Modifications enregistrées.",
 };

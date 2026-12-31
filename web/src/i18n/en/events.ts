@@ -2,9 +2,7 @@
 export default {
   title: "Events",
   event: "Event",
-  itsEvents: "Its events",
   seeAll: "All events",
-  noneHere: "This module brings no event.",
   create: "New event",
   submit: "Create the event",
   own: "Business",

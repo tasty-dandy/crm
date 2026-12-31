@@ -1,11 +1,12 @@
 /** What a field asks of its values: a norm for a text, limits for a number or a date. */
 export default {
+  title: "Normes",
+  intro: "Une norme dit à quoi doit ressembler un texte, comme un numéro de contrat.",
   norm: "Norme",
   none: "Aucune",
   /** Titles of the parts of a list of norms. */
   ofCrm: "Du CRM",
   ofTenant: (tenant: string) => `De ${tenant}`,
-  own: (tenant: string) => `Normes de ${tenant}`,
   oneOf: (tenant: string) => `Norme de ${tenant}`,
 
   rule: "Règle",

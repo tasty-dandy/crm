@@ -2,8 +2,7 @@
 import { enumeration, number } from "../words.ts";
 
 export default {
-  itsForms: "Ses formes, avec du code",
-  none: "Aucune forme.",
+  title: "Formes avec du code",
   create: "Nouvelle forme",
   kind: (module: string) =>
     `Forme du module « ${module} »`,

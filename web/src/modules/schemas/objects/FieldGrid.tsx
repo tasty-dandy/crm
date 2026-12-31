@@ -264,7 +264,7 @@ export function AddedFieldGrid({
     // Before the fields are read again: this one is not there any more.
     leaving.release();
     const left = listsLeftBy(scope, field).map(({ labels }) =>
-      t.objects.listKept(named(labels), (production ?? tenant).name),
+      t.objects.listKept(named(labels)),
     );
     goTo(pathTo(object, home), {
       notice: [t.objects.fieldDeleted(named(field.labels)), ...left].join(" "),

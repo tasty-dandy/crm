@@ -2,6 +2,7 @@
 import { plural } from "../words.ts";
 
 export default {
+  title: "Workflows",
   itsWorkflows: "Ses workflows",
   seeAll: "Voir le tableau",
   none: "Aucun workflow.",

@@ -1,4 +1,5 @@
 import { addProperty, expect, nameIt, nameList, test } from "./company.ts";
+import { opened } from "./families.ts";
 
 test("a field, its new list and its values", async ({ page, company }) => {
   const admin = await company.admin();
@@ -210,12 +211,13 @@ test("the lists of the company are found, renamed and deleted", async ({ page, c
   const grid = page.locator(".pg");
   const title = (name: string) => page.getByRole("heading", { name, exact: true });
   const label = page.getByLabel("Nom", { exact: true });
-  const lists = page.getByRole("navigation", { name: "Listes de Norélia" });
+  const lists = page.getByRole("navigation", { name: "Listes de valeurs", exact: true });
   const save = grid.getByRole("button", { name: "Enregistrer" });
   const remove = grid.getByRole("button", { name: "Supprimer" });
 
   // Used, even by an archived field: it stays.
   await admin.open(page, "objets");
+  await opened(page, "Listes de valeurs");
   await expect(lists.getByRole("link")).toHaveText(["Motifs de perte", "Origines du contact"]);
   await lists.getByRole("link", { name: "Motifs de perte" }).click();
   await expect(title("Motifs de perte")).toBeVisible();
@@ -234,7 +236,7 @@ test("the lists of the company are found, renamed and deleted", async ({ page, c
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer le champ" }).click();
   await expect(title("Comptes")).toBeVisible();
   await expect(
-    grid.getByText("Sa liste « Motifs de perte » reste dans « Listes de Norélia »."),
+    grid.getByText("Sa liste « Motifs de perte » reste dans « Listes de valeurs »."),
   ).toBeVisible();
   await lists.getByRole("link", { name: "Motifs de perte Aucun champ" }).click();
   await expect(title("Motifs de perte")).toBeVisible();
@@ -298,7 +300,7 @@ test("a list opens in the object that uses it", async ({ page, company }) => {
     new_list: { labels: { fr: "Humeurs" } },
   });
   await admin.open(page, "objets");
-  await page.getByRole("link", { name: "Humeurs" }).click();
+  await (await opened(page, "Listes de valeurs")).getByRole("link", { name: "Humeurs" }).click();
   await expect(page).toHaveURL(/objets\/contact\/tables\/humeurs$/);
   await expect(page.getByRole("heading", { name: "Humeurs", exact: true })).toBeVisible();
   // Its former address, from another object.

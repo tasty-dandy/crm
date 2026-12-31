@@ -58,7 +58,7 @@ import { useLists, useOwnModules, useSchemaChange, useSchemas } from "../schemas
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly } from "../schemas/values.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
-import { ModuleSide } from "../workflows/ModuleSide.tsx";
+import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { eventPath, EVENTS, eventsPath } from "./address.ts";
 import { EVENTS_API, useApplicationEvents } from "./queries.ts";
 import "../widgets/build/build.css";

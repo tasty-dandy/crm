@@ -12,7 +12,7 @@ import { objectsOf } from "../schemas/objects/model.ts";
 import { type Building, useBuilding } from "../widgets/arrange/queries.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { newWorkflowPath, workflowPath } from "./address.ts";
-import { ModuleSide } from "./ModuleSide.tsx";
+import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { useWorkflowEvents, useWorkflows } from "./queries.ts";
 import { useKnown } from "../guards/queries.ts";
 import { draftOf } from "./draft.ts";

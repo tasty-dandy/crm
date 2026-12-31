@@ -60,7 +60,7 @@ import {
   withStep,
 } from "./draft.ts";
 import { type Part, stepPart, textProperties, wayPart } from "./grids.tsx";
-import { ModuleSide } from "./ModuleSide.tsx";
+import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { addressOf, useWorkflowChange, useWorkflowEvents, useWorkflows, WORKFLOWS } from "./queries.ts";
 import { Starts } from "./Starts.tsx";
 import { type Known, recordsText } from "./words.ts";

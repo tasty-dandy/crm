@@ -3,11 +3,9 @@ import type { Texts } from "../index.ts";
 import { number } from "../words.ts";
 
 const pages: Texts["pages"] = {
-  itsPages: "Sus páginas",
-  none: "Ninguna página.",
+  title: "Páginas",
   add: "Nueva página",
   /** Beside those that the CRM supplies. */
-  madeInModules: (company) => `Una página nueva se crea en un módulo de ${company}.`,
   create: "Crear la página",
   created: "La página se ha creado. Añada una sección y luego widgets.",
   intro: "Una página reúne widgets. Después la compone y elige quién la ve.",
@@ -26,6 +24,10 @@ const pages: Texts["pages"] = {
     widgets: "Widgets",
     list: "Una lista de fichas",
     title: "Nada: un título del menú",
+  },
+  kindsShort: {
+    list: "lista",
+    title: "título",
   },
   listOf: (records) => `La lista «${records}»`,
   listHelp:

@@ -1,6 +1,7 @@
 /** The outside services that a company describes in a module, without any code. */
 export default {
   title: "Services",
+  intro: "Un service interroge un autre site. Le CRM se sert ensuite de sa réponse.",
   byCrm: "Proposé par le CRM",
   byModule: (module: string) => `Proposé par le module « ${module} »`,
   create: "Nouveau service",

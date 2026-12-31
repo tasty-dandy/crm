@@ -2,9 +2,7 @@
 export default {
   title: "Ereignisse",
   event: "Ereignis",
-  itsEvents: "Seine Ereignisse",
   seeAll: "Alle Ereignisse",
-  noneHere: "Dieses Modul bringt kein Ereignis mit.",
   create: "Neues Ereignis",
   submit: "Ereignis anlegen",
   own: "Fachlich",

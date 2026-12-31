@@ -2,9 +2,7 @@
 export default {
   title: "Eventos",
   event: "Evento",
-  itsEvents: "Sus eventos",
   seeAll: "Todos los eventos",
-  noneHere: "Este módulo no aporta ningún evento.",
   create: "Nuevo evento",
   submit: "Crear el evento",
   own: "Funcionales",

@@ -32,16 +32,7 @@
 }
 /* Up to three inputs hold beside them on a usual screen. */
 .service-input:not(:has(> .field:nth-child(4))) > .field {
-  flex-basis: 120px;
-}
-
-/* A service, and who proposes it below. */
-.service-offers li > * > small {
-  display: block;
-}
-.service-offers li > span {
-  display: block;
-  padding: 8px 12px;
+  flex-basis: 96px;
 }
 
 /* What came, to choose from. */

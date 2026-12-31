@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, Navigate, NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { ExtendedSchema } from "../schema.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
@@ -18,7 +18,7 @@ import { isAllowed, useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { Diagram, type Selection } from "../../../diagram/index.ts";
 import { culture, t } from "../../../i18n/index.ts";
-import { named, ownName } from "../../../i18n/names.ts";
+import { ownName } from "../../../i18n/names.ts";
 import {
   Button,
   Dialog,
@@ -27,21 +27,14 @@ import {
   Loading,
   usePageTitle,
 } from "../../../ui/controls.tsx";
-import { Icon } from "../../../ui/Icon.tsx";
-import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
-import { ItsServices } from "../../services/ItsServices.tsx";
-import { eventsPath } from "../../events/address.ts";
-import { ItsEvents } from "../../events/ItsEvents.tsx";
-import { ItsWorkflows } from "../../workflows/ItsWorkflows.tsx";
-import { ItsForms } from "../../widgets/forms/ItsForms.tsx";
-import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
 import { useLinkedTables, useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { ArchivePage } from "./Archives.tsx";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { LinkedGrid, NewLinkedGrid } from "./LinkedGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
-import { ItsObjects, Layout, Side } from "./Layout.tsx";
+import { Layout } from "./Layout.tsx";
+import { ModuleSide } from "./ModuleSide.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
 import { ModulePage, NewModulePage } from "./ModulePages.tsx";
 import { NewNormGrid, NormGrid } from "./NormGrid.tsx";
@@ -50,9 +43,7 @@ import {
   isElsewhere,
   diagramOf,
   linkOf,
-  listUsers,
   nativeFields,
-  normUsers,
   objectOf,
   type Scope,
   scopeFor,
@@ -244,12 +235,12 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
     <CurrentObject value={context}>
       <Layout
         side={
-          <Choices
-            scope={whole}
+          <ModuleSide
+            structure={structure}
             modules={modules}
-            shown={tableOf(scope, shown)}
-            norms={norms}
-            place={place}
+            module={whole.main.block}
+            object={object}
+            current={onScreen(object, place, tableOf(scope, shown))}
           />
         }
         path={pathname}
@@ -346,147 +337,18 @@ function PickNote({ onCancel }: { onCancel: () => void }) {
   );
 }
 
+/** On the left, what is marked as being on the screen. */
+function onScreen(object: string, place: Place, shown: StructureTable | undefined) {
+  if (place.kind === "norm") return { norm: place.norm };
+  if (place.kind === "newNorm") return { newNorm: true };
+  return shown && isOwn(shown) ? { list: shown.key } : { object };
+}
+
 function titleOf({ main, tables }: Scope) {
   const [first] = tables;
   return first!.kind === "list"
     ? t.objects.diagramOfList(ownName(first!.names))
     : t.objects.diagramOf(ownName(main.one));
-}
-
-const OPENING: Arrival = { opening: true };
-
-interface ChoicesProps {
-  scope: Scope;
-  /** The table in the grid. */
-  shown?: StructureTable | undefined;
-  modules: OwnModule[];
-  norms: Norm[];
-  /** `null`: the guards, the presets or a widget are shown instead of an object. */
-  place: Place | null;
-}
-
-/** What can be opened. */
-export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
-  const { tenant, production, path, can } = useTenant();
-  const { structure, main } = scope;
-  const list = shown && isOwn(shown) ? shown.key : null;
-  /** Its lists: those that nothing says the module of are with the objects of the CRM. */
-  const ownModule = modules.some(({ key }) => key === main.block) ? main.block : null;
-  const norm = place?.kind === "norm" ? place.norm : null;
-  const newNorm = place?.kind === "newNorm";
-  // A copy is one of the same company.
-  const { name: company } = production ?? tenant;
-  return (
-    <Side structure={structure} modules={modules} module={main.block}>
-        <ItsObjects
-          structure={structure}
-          modules={modules}
-          module={main.block}
-          current={place && !list && !norm && !newNorm ? main.object : null}
-        />
-        <ItsWidgets structure={structure} module={main.block} />
-        {ownModule !== null && (
-          <>
-            <ItsForms module={ownModule} />
-            <ItsServices module={ownModule} />
-            <ItsWorkflows module={ownModule} />
-            <ItsEvents module={ownModule} />
-          </>
-        )}
-        <ItsPages structure={structure} module={main.block} />
-        <nav aria-label={`${t.guards.title}, ${t.presets.title}`} className="objects-lists">
-          <ul>
-            <li>
-              <NavLink to={path("objets/guards")}>{t.guards.title}</NavLink>
-            </li>
-            {ownModule === null && (
-              <li>
-                <NavLink to={path(eventsPath)}>{t.events.seeAll}</NavLink>
-              </li>
-            )}
-            <li>
-              <NavLink to={path("objets/presets")}>{t.presets.title}</NavLink>
-            </li>
-          </ul>
-        </nav>
-        <Made
-          title={t.objects.ownLists(company)}
-          items={scope.ownLists.filter(({ module }) => module === ownModule).map(({ key, labels }) => ({
-            key,
-            name: named(labels),
-            to: pathTo(objectOf(scope, key), { kind: "table", table: key }),
-            used: listUsers(scope, key).length > 0,
-          }))}
-          current={list}
-        />
-        <Made
-          title={t.norms.own(company)}
-          items={norms.map(({ key, labels }) => ({
-            key,
-            name: named(labels),
-            to: pathTo(main.object, { kind: "norm", norm: key }),
-            used: normUsers(scope, key).length > 0,
-          }))}
-          current={norm}
-          {...(can("schemas.write") &&
-            !tenant.settings_locked && {
-              add: {
-                label: t.norms.add,
-                to: pathTo(main.object, { kind: "newNorm" }),
-                current: newNorm,
-              },
-            })}
-        />
-    </Side>
-  );
-}
-
-interface MadeProps {
-  title: string;
-  items: { key: string; name: string; to: string; used: boolean }[];
-  /** Key of the one in the grid. */
-  current: string | null;
-  /** To make another one. */
-  add?: { label: string; to: string; current: boolean };
-}
-
-/** What the tenant made for its fields. */
-function Made({ title, items, current, add }: MadeProps) {
-  const { path } = useTenant();
-  if (items.length === 0 && !add) return null;
-  return (
-    <nav aria-label={title} className="objects-lists">
-      <h2>{title}</h2>
-      <ul>
-        {items
-          .toSorted((a, b) => a.name.localeCompare(b.name, culture))
-          .map(({ key, name, to, used }) => (
-            <li key={key}>
-              <Link
-                to={path(to)}
-                state={OPENING}
-                aria-current={key === current ? "true" : undefined}
-              >
-                {name}
-                {!used && <small>{t.objects.noUser}</small>}
-              </Link>
-            </li>
-          ))}
-        {add && (
-          <li key="+">
-            <Link
-              className="objects-add"
-              to={path(add.to)}
-              state={OPENING}
-              aria-current={add.current ? "true" : undefined}
-            >
-              <Icon name="plus" size={16} /> {add.label}
-            </Link>
-          </li>
-        )}
-      </ul>
-    </nav>
-  );
 }
 
 function Legend() {

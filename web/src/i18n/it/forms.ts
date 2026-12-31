@@ -3,8 +3,7 @@ import type { Texts } from "../index.ts";
 import { enumeration, number } from "../words.ts";
 
 const forms: Texts["forms"] = {
-  itsForms: "Le sue forme, con codice",
-  none: "Nessuna forma.",
+  title: "Forme con codice",
   create: "Nuova forma",
   kind: (module) =>
     `Forma del modulo «${module}»`,

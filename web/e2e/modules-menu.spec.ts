@@ -1,4 +1,5 @@
 import { addProperty, expect, test } from "./company.ts";
+import { familyOf, opened } from "./families.ts";
 
 test("the menu « Modules » opens on the base module and its objects", async ({ page, company }) => {
   const claire = await company.admin();
@@ -16,7 +17,7 @@ test("the menu « Modules » opens on the base module and its objects", async ({
   await expect(page).toHaveTitle(/^Modules/);
   const module = page.getByRole("combobox", { name: "Module", exact: true });
   await expect(module.locator("option:checked")).toHaveText("Module de base");
-  const objects = page.getByRole("navigation", { name: "Ses objets" });
+  const objects = page.getByRole("navigation", { name: "Objets", exact: true });
   await expect(objects.getByRole("link", { name: "Compte" })).toHaveAttribute("aria-current", "true");
   await expect(page.getByRole("button", { name: "Ajouter un champ" })).toBeVisible();
 
@@ -25,4 +26,48 @@ test("the menu « Modules » opens on the base module and its objects", async ({
   await expect(page.getByLabel("Nom", { exact: true })).toHaveValue("Effectif");
   await claire.open(page, `objets/guards/${large}`);
   await expect(page.getByLabel("Nom", { exact: true })).toHaveValue("Grand compte");
+});
+
+test("the column of a module holds in families, that stay as they were left", async ({
+  page,
+  company,
+}) => {
+  const claire = await company.admin();
+  const filled = { type: "field", field: "website", is: "filled" };
+  const definition = { matching: "all", conditions: [filled] };
+  const guard = { labels: { fr: "A un site" }, object: "account", definition };
+  const { id } = await claire.api("POST", "/guards", guard);
+  await claire.open(page, "objets/account");
+  await expect(page.locator(".objects-group > h2")).toHaveText([
+    "Données",
+    "Écrans",
+    "Automatismes",
+    "Commun à toute l'entreprise",
+  ]);
+  const line = (name: string) => familyOf(page, name).getByRole("button");
+  await expect(line("Objets")).toHaveAttribute("aria-expanded", "true");
+  await expect(line("Pages")).toHaveAttribute("aria-expanded", "true");
+  await expect(line("Widgets")).toHaveAttribute("aria-expanded", "false");
+  await expect(line("Guards")).toHaveText(/Guards\s*1/);
+
+  // Even what is on the screen can be closed.
+  await line("Objets").click();
+  await expect(familyOf(page, "Objets").getByRole("link", { name: "Compte" })).toBeHidden();
+  await line("Pages").click();
+  await opened(page, "Guards");
+  await page.reload();
+  await expect(line("Pages")).toHaveAttribute("aria-expanded", "false");
+  await expect(line("Guards")).toHaveAttribute("aria-expanded", "true");
+  // It opens on what is shown.
+  await expect(line("Objets")).toHaveAttribute("aria-expanded", "true");
+
+  const guards = familyOf(page, "Guards");
+  await guards.getByRole("link", { name: "A un site" }).click();
+  await expect(page).toHaveURL(new RegExp(`/objets/guards/${id}$`));
+  await expect(guards.getByRole("link", { name: "A un site" })).toHaveAttribute("aria-current", "true");
+  await guards.getByRole("link", { name: "Voir la liste" }).click();
+  await expect(page).toHaveURL(/\/objets\/guards$/);
+  await line("Guards").click();
+  await claire.open(page, `objets/guards/${id}`);
+  await expect(line("Guards")).toHaveAttribute("aria-expanded", "true");
 });
