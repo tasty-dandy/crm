@@ -168,6 +168,8 @@ test("depuis la fiche, le widget se crée dans « Modules » puis se place où j
   await expect(page.getByText("ce widget sera ajouté dans « Les gens »")).toBeVisible(SLOW);
   await pick(page, "Barres");
   await press(grid(page), "Continuer");
+  // There is only one module to keep it in.
+  await expect(page.getByRole("radio", { name: "Module de base", exact: true })).toBeChecked();
   await pick(page, "Contact");
   await press(grid(page), "Continuer");
   await line(page, "Nom").fill("Contacts par fonction");
@@ -265,8 +267,7 @@ test("un widget placé ne se supprime pas, et dit où il est", async ({ company,
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Fiche d'un compte");
   await expect(dialog).toContainText("Retirez-le d'abord de ces fiches.");
-  await press(dialog, "Fermer");
-  await place.click();
+  await dialog.getByRole("link", { name: "Fiche d'un compte" }).click();
   await expect(page.locator(".arrange-bar")).toBeVisible(SLOW);
   await set(page, "Équipe");
   await press(grid(page), "Retirer");
@@ -381,7 +382,9 @@ test("un widget se construit au clavier, sur un téléphone", async ({ company, 
   await press.press("Enter");
   await expect(subject(page)).toHaveText("Nouveau widget");
   await expect(page.getByRole("radio", { name: "Contact", exact: true })).toBeVisible();
-  await page.getByRole("radio").first().focus();
+  // Only one module can have it: it is chosen already.
+  const objects = page.getByRole("radiogroup", { name: "Objet", exact: true });
+  await objects.getByRole("radio").first().focus();
   await press.press("Space");
   while (!(await page.getByRole("radio", { name: "Contact", exact: true }).isChecked())) {
     await press.press("ArrowDown");

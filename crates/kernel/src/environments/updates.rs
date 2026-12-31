@@ -26,7 +26,7 @@ use uuid::Uuid;
 use super::changes::{self, Change};
 use super::code::{self, MissingKey, NewCode};
 use super::copies::{self, Environments, check_production};
-use super::deliveries::Delivery;
+use super::deliveries::{Delivery, WidgetDelivery};
 use super::profiles;
 use super::removed::{self, Held, Removal};
 use super::settings::{SettingsState, literal};
@@ -142,6 +142,8 @@ pub(super) struct SettingsUpdatePreview {
     keys: Vec<MissingKey>,
     /// The records that come with it.
     deliveries: Vec<Delivery>,
+    /// The widgets that come with it, by module.
+    widgets: Vec<WidgetDelivery>,
 }
 
 #[derive(Serialize, TS)]
@@ -334,6 +336,7 @@ pub(super) async fn preview(
         .settings()
         .deliveries(&mut company, before, after)
         .await?;
+    let widgets = db.settings().widgets(&mut company, before, after).await?;
     let mut back = wholes::back(before, after);
     let mut versions = versions::all(&mut system).await?;
     let changes = changes::describe(db.settings(), before, after)?.into_iter();
@@ -365,6 +368,7 @@ pub(super) async fn preview(
         code,
         keys,
         deliveries,
+        widgets,
         from: versions.remove(&source.current),
         to: versions.remove(&source.version).ok_or(Error::NotFound)?,
     }))

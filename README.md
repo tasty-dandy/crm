@@ -461,8 +461,10 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 | Appel | Effet |
 |---|---|
 | `GET /api/widgets`, `GET …/{id}` | Les widgets, avec ce qui les utilise (`used_by`). Ouvert à chaque membre |
-| `POST /api/widgets`, `PUT …/{id}` | Créer, modifier : `labels`, `component`, `object`, `definition`, et `key` à la création pour choisir sa clé. `PUT …?version=` refuse (`widget_changed`) si quelqu'un l'a changé depuis. Demande le droit `schemas.write`, comme toutes les écritures |
+| `POST /api/widgets`, `PUT …/{id}` | Créer, modifier : `labels`, `component`, `object`, `definition`, et `key` à la création pour choisir sa clé. `PUT …?version=` refuse (`widget_changed`) si quelqu'un l'a changé depuis. Demande le droit `schemas.write`, comme toutes les écritures. Pour un widget d'un module de l'entreprise, créer, modifier et supprimer demandent aussi `schemas.create_modules` |
 | `DELETE /api/widgets/{id}` | Le supprimer. Refusé (`setting_used`) tant qu'un écran l'utilise |
+| `GET /api/widgets/{id}/delivered` | Dans un lot : ce qu'était ce widget d'un module au départ du lot, s'il a changé. Sinon `null` |
+| `POST /api/widgets/{id}/delivered?version=` | Reprendre cette version du module |
 | `GET /api/widgets/components` | Les composants, avec leurs emplacements et ce que chacun accepte |
 | `GET /api/widgets/objects` | Par type de fiche que la personne peut voir : ses informations et ses relations |
 | `GET /api/widgets/preview?from=&record=&draft=` | Ce que montrerait un widget pas encore enregistré, depuis une fiche (`from` : son type), sans écran. Demande `schemas.write` |
@@ -486,6 +488,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 
 - **Sections** : quatre niveaux au plus, l'un dans l'autre. Une section range son contenu à gauche, en haut ou en onglets. Ce qui est caché ne laisse pas de trou, et une section dont tout est caché disparaît.
 - **Chemin** : trois relations au plus, depuis la fiche de l'écran. Une fiche atteinte par deux chemins ne compte qu'une fois.
+- **Relations d'une entreprise** : un champ de type lien fait une relation dans les deux sens, `extended.<champ>` depuis l'objet qui l'a, et `<objet>.<champ>` (`m_sales:deal.account`) depuis celui où il mène. Seuls les chemins des widgets les suivent, pas les guards. Les liens d'une table liée ou d'un groupe n'en font pas. Un champ archivé n'est plus proposé, mais ce qui passe déjà par lui reste.
 - **Droits** : une fiche que la personne ne peut pas voir ne compte nulle part, à aucune étape d'un chemin, guard compris. Sans le droit de voir un type de fiche, tout widget qui passe par lui disparaît.
 - **Guard d'un onglet ou d'un widget** : il range l'écran et ne protège rien. Ce sont les droits qui protègent.
 - **Ce que dit un lien** : la fonction d'un contact est sur son lien avec un compte (`accounts.link.job_title`). Un widget montre celle du lien par lequel il est passé, et rien s'il n'en a pas suivi.
@@ -494,6 +497,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Construire** : dans « Modules » (`objets/widgets`), sous les objets du module. Un widget est rangé dans le module de son objet. On y règle son nom, sa forme, son objet et ce qu'il montre, avec un aperçu sur une vraie fiche. Un widget placé garde son objet. Un widget placé sur plusieurs fiches demande confirmation avant de changer.
 - **Personnaliser** : `personnaliser/{écran}/{fiche}` dans les écrans, avec le droit `schemas.write`. La page ne sait rien des comptes : elle sert pour tout écran de `screens()`. Rien ne change pour les autres avant « Enregistrer », sauf « Revenir à la fiche de départ », qui s'applique tout de suite. On y place les widgets, avec leur chemin, leur taille et quand ils se voient. « Nouveau widget » mène à « Modules » puis ramène à la page (`modules/widgets/roundTrip.ts`) : ce qui n'est pas enregistré est gardé dans l'onglet du navigateur.
 - **Page d'un module** : elle ne part d'aucune fiche, et un widget y montre toutes celles que la personne peut voir. Un widget qui a besoin d'une seule fiche n'y est pas proposé. Elle se crée sous « Ses pages », dans « Modules » (`objets/nos-modules/{module}/pages/{page}`), et se lit à l'adresse `pages/{module}/{page}`. Son écran est `m_<module>:page:<clé>`, et le droit de la voir est le même nom suivi de `.read`. Ce droit n'ouvre aucune donnée. Au départ, seul l'administrateur l'a. La page est versionnée dans le dossier de son module, et part en production avec lui.
+- **Livré par un module** : un widget ne se place jamais seul sur l'écran d'un autre objet. Il est proposé dans « Ajouter un widget », sous le nom de son module, et l'écran de mise en production dit lesquels sont placés et lesquels restent à placer (`widgets` de l'aperçu). L'écran d'un objet du module arrive avec sa disposition. Comme une page, il ne montre que ce qui vient des modules de « A besoin de » (`widget_out_of_reach`).
 - **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
 - **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
 
@@ -643,7 +647,7 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 - **Refusé** si un autre module en a besoin (`module_needed`), si un lien y mène (`object_needed`) ou si l'un de ses guards sert ailleurs (`guard_needed`) : l'erreur nomme qui.
 - **Mis en production** : s'il y a des fiches ou des lignes, il faut choisir entre archiver et supprimer pour de bon. Sinon, rien n'est demandé.
 - **Archivé** : ses réglages et ses tables restent, avec une marque (`archived_at`) sur le module, l'objet ou la table. `schemas.is_archived(nom)` dit si un nom en dépend : tout ce qui propose des réglages l'écarte. Sa clé reste prise, et l'historique reste lisible.
-- **Rétabli** : la marque disparaît, les fiches et les droits des rôles reviennent tels quels. Ses widgets placés sur les écrans d'autres modules sont à replacer.
+- **Rétabli** : la marque disparaît, les fiches et les droits des rôles reviennent tels quels. Ses widgets reviennent à leur place sur les écrans des autres modules (`crates/modules/widgets/src/aside.rs`) : dans la même section, après le même voisin. Si l'écran a changé entre-temps, rien de ce qui y est ne bouge, et le widget va au plus près. Si ce dont sa place dépendait n'existe plus (guard, chemin), il reste à placer.
 
 Dans le code :
 

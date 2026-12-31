@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crm_guards::{Catalogue, GUARD, Via};
 use crm_kernel::records::RELATION;
 use crm_kernel::screens::ScreenType;
+use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Error, Result, TenantTx, culture, events};
 use serde_json::Value;
@@ -14,15 +15,16 @@ use uuid::Uuid;
 use crate::check::{self, Element};
 use crate::component::Component;
 use crate::model::{
-    Arrangement, Item, Kept, Layout, LayoutInput, Placed, Section, Size, WidgetChange, Width,
+    Arrangement, Item, Kept, Layout, LayoutInput, Placed, Section, Size, Whole, WidgetChange, Width,
 };
 use crate::objects::{LAYOUT_CHANGED, LAYOUT_RESET, SCREEN_LAYOUT};
+use crate::store::PROPERTY;
 use crate::{Reason, WIDGET, pages, store};
 
 #[derive(sqlx::FromRow)]
 pub struct Saved {
-    id: Uuid,
-    screen: String,
+    pub id: Uuid,
+    pub screen: String,
     definition: Json<Value>,
     /// Changes with it, and only then.
     version: String,
@@ -32,19 +34,23 @@ const COLUMNS: &str = "id, screen, definition, md5(definition::text) AS version"
 
 impl Saved {
     fn sections(&self) -> Option<Vec<Section>> {
-        self.parts().map(|(sections, _)| sections)
+        self.whole()?.sections
     }
 
-    /// The sections, and what was removed from the screen.
-    fn parts(&self) -> Option<(Vec<Section>, Vec<String>)> {
+    pub fn whole(&self) -> Option<Whole> {
         match serde_json::from_value::<Kept>(self.definition.0.clone()) {
-            Ok(kept) => Some(kept.parts()),
+            Ok(kept) => Some(kept.whole()),
             // Settings that came from elsewhere: the screen still opens.
             Err(error) => {
                 tracing::error!(screen = self.screen, %error, "unreadable layout");
                 None
             }
         }
+    }
+
+    /// Not when it only keeps the place of what is archived.
+    fn is_arranged(&self) -> bool {
+        self.whole().is_none_or(|whole| whole.sections.is_some())
     }
 }
 
@@ -56,7 +62,7 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<Saved>> {
     .await?)
 }
 
-async fn saved(tx: &mut TenantTx, screen: &str) -> Result<Option<Saved>> {
+pub async fn saved(tx: &mut TenantTx, screen: &str) -> Result<Option<Saved>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM widgets.layouts WHERE screen = $1"
     )))
@@ -69,7 +75,7 @@ async fn saved(tx: &mut TenantTx, screen: &str) -> Result<Option<Saved>> {
 pub fn id_of(layouts: &[Saved], screen: &str) -> Option<Uuid> {
     let mut layouts = layouts.iter();
     layouts
-        .find(|saved| saved.screen == screen)
+        .find(|saved| saved.screen == screen && saved.is_arranged())
         .map(|saved| saved.id)
 }
 
@@ -88,8 +94,12 @@ pub fn screen<'a>(screens: &'a [ScreenType], key: &str) -> Result<&'a ScreenType
 
 pub async fn get(tx: &mut TenantTx, screen: &ScreenType) -> Result<Layout> {
     let saved = saved(tx, screen.screen.key).await?;
-    let parts = saved.as_ref().and_then(Saved::parts);
-    let (sections, removed) = parts.unwrap_or_else(|| (original(screen), Vec::new()));
+    let saved = saved.filter(Saved::is_arranged);
+    let whole = saved.as_ref().and_then(Saved::whole).unwrap_or_default();
+    let Whole {
+        sections, removed, ..
+    } = whole;
+    let sections = sections.unwrap_or_else(|| original(screen));
     Ok(Layout {
         id: saved.as_ref().map(|saved| saved.id),
         sections,
@@ -100,7 +110,7 @@ pub async fn get(tx: &mut TenantTx, screen: &ScreenType) -> Result<Layout> {
 
 /// The screen as it comes: what the modules supply, in a wide column and a narrow
 /// one. A page that a tenant made is empty.
-fn original(screen: &ScreenType) -> Vec<Section> {
+pub fn original(screen: &ScreenType) -> Vec<Section> {
     if screen.page.is_some() {
         return Vec::new();
     }
@@ -147,25 +157,6 @@ fn supplied_in(sections: &[Section]) -> Vec<&str> {
     placed
 }
 
-/// Keeps what is told to, at any depth. Says whether something went.
-pub fn retain(sections: &mut [Section], stays: &impl Fn(&Item) -> bool) -> bool {
-    let mut changed = false;
-    for section in sections {
-        let count = section.content.len();
-        section.content.retain(stays);
-        changed |= section.content.len() < count;
-        for item in &mut section.content {
-            if let Item::Section(inner) = item {
-                changed |= retain(std::slice::from_mut(inner), stays);
-            }
-        }
-        for tab in &mut section.tabs {
-            changed |= retain(&mut tab.sections, stays);
-        }
-    }
-    changed
-}
-
 /// The screens that cannot be saved again as they are.
 pub async fn unsound(tx: &mut TenantTx, components: &[Component]) -> Result<Vec<Usage>> {
     let screens = tx.screens().await?;
@@ -178,12 +169,7 @@ pub async fn unsound(tx: &mut TenantTx, components: &[Component]) -> Result<Vec<
         let Some(mut sections) = saved.sections() else {
             continue;
         };
-        let checked = check_sections(tx, components, screen, &mut sections).await;
-        let guarded = match (&checked, screen.screen.object) {
-            (Ok(()), Some(object)) => crm_guards::check_all(tx, object, &guards(&sections)).await,
-            _ => checked,
-        };
-        match guarded {
+        match check_all(tx, components, screen, &mut sections).await {
             Ok(()) => {}
             Err(Error::Database(error)) => return Err(Error::Database(error)),
             Err(_) => unsound.push(Usage {
@@ -258,10 +244,25 @@ pub async fn save(
     });
     removed.sort();
     removed.dedup();
-    check_sections(tx, components, screen, &mut sections).await?;
-    if let Some(object) = screen.screen.object {
-        crm_guards::check_all(tx, object, &guards(&sections)).await?;
+    check_all(tx, components, screen, &mut sections).await?;
+    let aside = saved(tx, screen.screen.key).await?;
+    let aside = aside.and_then(|saved| saved.whole()).unwrap_or_default();
+    let kept = Whole {
+        sections: Some(sections),
+        removed,
+        aside: aside.aside,
+    };
+    keep(tx, screen.screen.key, kept).await?;
+    // The other screens that have them.
+    for key in changed {
+        let checked = check_with_widget(tx, components, &key).await;
+        checked.map_err(|error| error.within("elsewhere"))?;
     }
+    get(tx, screen).await
+}
+
+/// Writes it, if it is not already so.
+pub async fn keep(tx: &mut TenantTx, screen: &str, whole: Whole) -> Result<()> {
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO widgets.layouts AS l (id, screen, definition) VALUES ($1, $2, $3)
          ON CONFLICT (screen) DO UPDATE SET definition = excluded.definition
@@ -269,19 +270,14 @@ pub async fn save(
          RETURNING id",
     )
     .bind(Uuid::now_v7())
-    .bind(screen.screen.key)
-    .bind(Json(Kept::new(sections, removed)))
+    .bind(screen)
+    .bind(Json(Kept::from(whole)))
     .fetch_optional(tx.conn())
     .await?;
-    if let Some(id) = id {
-        events::record(tx, LAYOUT_CHANGED, id).await?;
+    match id {
+        Some(id) => events::record(tx, LAYOUT_CHANGED, id).await,
+        None => Ok(()),
     }
-    // The other screens that have them.
-    for key in changed {
-        let checked = check_with_widget(tx, components, &key).await;
-        checked.map_err(|error| error.within("elsewhere"))?;
-    }
-    get(tx, screen).await
 }
 
 /// A widget has another key than the one that the sections name.
@@ -300,13 +296,31 @@ fn rename(sections: &mut [Section], from: &str, to: &str) {
     }
 }
 
-/// The screen is as it comes again.
+/// The screen is as it comes again. What is archived still knows its place there.
 pub async fn reset(tx: &mut TenantTx, screen: &ScreenType, version: String) -> Result<()> {
     uses::lock(tx).await?;
     check_version(tx, screen, Some(version)).await?;
-    let id: Uuid = sqlx::query_scalar("DELETE FROM widgets.layouts WHERE screen = $1 RETURNING id")
-        .bind(screen.screen.key)
-        .fetch_one(tx.conn())
+    let saved = saved(tx, screen.screen.key).await?.ok_or(Error::NotFound)?;
+    let aside = saved.whole().unwrap_or_default().aside;
+    if aside.is_empty() {
+        return forget(tx, saved.id).await;
+    }
+    let left = Whole {
+        aside,
+        ..Whole::default()
+    };
+    sqlx::query("UPDATE widgets.layouts SET definition = $2 WHERE id = $1")
+        .bind(saved.id)
+        .bind(Json(Kept::from(left)))
+        .execute(tx.conn())
+        .await?;
+    events::record(tx, LAYOUT_RESET, saved.id).await
+}
+
+pub async fn forget(tx: &mut TenantTx, id: Uuid) -> Result<()> {
+    sqlx::query("DELETE FROM widgets.layouts WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
         .await?;
     events::record(tx, LAYOUT_RESET, id).await
 }
@@ -315,7 +329,7 @@ pub async fn reset(tx: &mut TenantTx, screen: &ScreenType, version: String) -> R
 pub async fn clear(tx: &mut TenantTx, screen: &ScreenType) -> Result<()> {
     uses::lock(tx).await?;
     match saved(tx, screen.screen.key).await? {
-        Some(saved) => reset(tx, screen, saved.version).await,
+        Some(saved) => forget(tx, saved.id).await,
         None => Ok(()),
     }
 }
@@ -326,6 +340,7 @@ async fn check_version(
     version: Option<String>,
 ) -> Result<()> {
     let now = saved(tx, screen.screen.key).await?;
+    let now = now.filter(Saved::is_arranged);
     if now.as_ref().map(|saved| &saved.version) == version.as_ref() {
         return Ok(());
     }
@@ -337,6 +352,27 @@ async fn check_version(
     Err(Error::conflict(Reason::LayoutChanged { by }))
 }
 
+/// The same as [`check_sections`], with the guards on the record of the screen.
+pub async fn check_all(
+    tx: &mut TenantTx,
+    components: &[Component],
+    screen: &ScreenType,
+    sections: &mut [Section],
+) -> Result<()> {
+    check_sections(tx, components, screen, sections).await?;
+    match screen.screen.object {
+        Some(object) => crm_guards::check_all(tx, object, &guards(sections)).await,
+        None => Ok(()),
+    }
+}
+
+/// Key of the module of the tenant that a screen comes with: it only shows what
+/// this one needs.
+fn module_of(screen: &ScreenType) -> Option<&'static str> {
+    let page = screen.page.map(|page| page.module);
+    page.or_else(|| crm_schemas::module_of(screen.screen.object?))
+}
+
 async fn check_sections(
     tx: &mut TenantTx,
     components: &[Component],
@@ -345,9 +381,9 @@ async fn check_sections(
 ) -> Result<()> {
     let language = culture::reference(tx).await?.language();
     let widgets = widgets_of(tx, sections).await?;
-    if let Some(page) = screen.page {
-        let needs = crm_schemas::needs_of(tx, page.module).await?;
-        pages::check_reach(page.module, &needs, sections, |key| {
+    if let Some(module) = module_of(screen) {
+        let needs = crm_schemas::needs_of(tx, module).await?;
+        pages::check_reach(module, &needs, sections, |key| {
             widgets.get(key).map(pages::uses)
         })?;
     }
@@ -441,9 +477,10 @@ fn using(
     layouts.iter().filter_map(usage).collect()
 }
 
-/// The screens that rely on a widget, a guard, or a relation of a type of record.
+/// The screens that rely on a widget, a guard, a relation of a type of record or a
+/// link between two, and those of the objects of a module that use one it needs.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, WIDGET | GUARD | RELATION) {
+    if !matches!(setting.kind, WIDGET | GUARD | RELATION | PROPERTY | MODULE) {
         return Ok(Vec::new());
     }
     let layouts = all(tx).await?;
@@ -456,6 +493,16 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         GUARD => using(&layouts, &screens, |_, sections| {
             guards(sections).iter().any(|(_, key)| *key == setting.key)
         }),
+        MODULE => {
+            let widgets = store::all(tx).await?;
+            let uses = |key: &str| widgets.iter().find(|one| one.key == key).map(pages::uses);
+            using(&layouts, &screens, |screen, sections| {
+                // Pages answer for themselves.
+                screen.page.is_none()
+                    && module_of(screen) == Some(setting.within)
+                    && pages::modules_on(sections, uses).contains(setting.key)
+            })
+        }
         _ => {
             let catalogue = Catalogue::load(tx).await?;
             using(&layouts, &screens, |screen, sections| {
@@ -468,17 +515,27 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     })
 }
 
-/// Whether a path goes through a relation.
+/// Whether a path goes through a relation, or a link in the records of the tenant.
 fn follows(catalogue: &Catalogue, start: &str, path: &[String], relation: &Setting<'_>) -> bool {
     let mut object = start;
     for key in path {
-        if object == relation.within && key == relation.key {
+        let Ok(link) = catalogue.way(object, key) else {
+            return false;
+        };
+        let is_it = match &link.field {
+            Some(field) if relation.kind == PROPERTY => {
+                field.target == relation.within && field.key == relation.key
+            }
+            None if relation.kind == RELATION => object == relation.within && key == relation.key,
+            _ => false,
+        };
+        if is_it {
             return true;
         }
-        match catalogue.link(object, key).map(|link| link.via) {
-            Ok(Via::Records { object: to, .. }) => object = to,
-            _ => return false,
-        }
+        let Via::Records { object: to, .. } = link.via else {
+            return false;
+        };
+        object = to;
     }
     false
 }

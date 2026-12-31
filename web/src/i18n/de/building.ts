@@ -1,6 +1,6 @@
 /** Building widgets in « Modules », apart from the pages they go on. */
 import type { Texts } from "../index.ts";
-import { number } from "../words.ts";
+import { number, plural } from "../words.ts";
 
 const building: Texts["building"] = {
   itsWidgets: "Seine Widgets",
@@ -34,6 +34,23 @@ const building: Texts["building"] = {
   removeFirst: "Entfernen Sie es zuerst von diesen Seiten.",
   added: (name, section) => `„${name}“ wurde in „${section}“ hinzugefügt.`,
   change: "Ändern, was es zeigt, unter „Module“",
+
+  /** Those of a module of the company, and what a version of it brings. */
+  ofModule: (module) => `Widget des Moduls „${module}“`,
+  whichHelp: "Ein Widget gehört zum Modul seines Objekts.",
+  chooseModule: "Wählen Sie ein Modul.",
+  changedHere: "Sie haben dieses Widget geändert.",
+  takenBack: "Das Widget entspricht wieder der Version des Moduls.",
+  screenOfModule: "Ihre Anordnung wird mit dem Modul geliefert. Das Unternehmen kann sie danach ändern.",
+  arriving: "Von den Modulen gelieferte Widgets",
+  arrives: (module, count) =>
+    `Das Modul „${module}“ kommt mit ${plural(count, "Widget", "Widgets")}.`,
+  corrects: (module, count) =>
+    `Das Modul „${module}“ korrigiert ${plural(count, "Widget", "Widgets")}.`,
+  alreadyPlaced: "Bereits platziert",
+  toPlace: "Noch zu platzieren",
+  on: (name, pages) => `${name}, auf: ${pages}`,
+  toPlaceHelp: "Ein geliefertes Widget platziert sich nie von selbst. Fügen Sie es mit „Seite anpassen“ hinzu.",
 };
 
 export default building;

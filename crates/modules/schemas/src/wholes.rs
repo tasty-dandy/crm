@@ -112,17 +112,42 @@ pub fn take_away(state: &mut SettingsState, whole: &Whole) {
     });
 }
 
+/// All that is put aside in these settings.
+pub fn archived(state: &SettingsState) -> Vec<Whole> {
+    let of = |table| {
+        let archived = rows(state, table).iter().filter(|row| is_archived(row));
+        archived.filter_map(move |row| whole(state, table, row))
+    };
+    [MODULES, OBJECTS, LINKED]
+        .into_iter()
+        .flat_map(of)
+        .collect()
+}
+
 /// These settings without what is put aside, for what only looks at the rest.
 pub fn present(state: &SettingsState) -> SettingsState {
     let mut present = state.clone();
-    for table in [MODULES, OBJECTS, LINKED] {
-        for row in rows(state, table).iter().filter(|row| is_archived(row)) {
-            if let Some(whole) = whole(state, table, row) {
-                take_away(&mut present, &whole);
-            }
-        }
+    for whole in archived(state) {
+        take_away(&mut present, &whole);
     }
     present
+}
+
+/// Names of the modules of these settings, by key.
+pub fn modules_in(state: &SettingsState) -> Vec<(String, Labels)> {
+    let named = |row: &Value| {
+        let labels = Labels::deserialize(&row["labels"]).unwrap_or_default();
+        (text(row, "key").to_owned(), labels)
+    };
+    rows(state, MODULES).iter().map(named).collect()
+}
+
+/// What these settings call an object of a module, by its name.
+pub fn object_in(state: &SettingsState, name: &str) -> Option<Labels> {
+    let table = name.replacen(':', ".", 1);
+    let mut objects = rows(state, OBJECTS).iter();
+    let object = objects.find(|row| table_of_object(row).as_ref() == Some(&table))?;
+    Labels::deserialize(&object["labels"]).ok()
 }
 
 /// The settings `before` without the objects and the tables that others with the

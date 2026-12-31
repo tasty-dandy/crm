@@ -16,9 +16,11 @@
 //!
 //! What a person may not see never leaves, at any step of a path: see `path.rs`.
 
+mod aside;
 mod check;
 mod component;
 mod data;
+mod delivered;
 mod forms;
 mod layout;
 mod model;
@@ -39,6 +41,7 @@ use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
     Code, Db, Migration, Module, OwnPage, Result, SettingsState, SettingsTable, TenantTx, Whole,
+    WidgetDelivery,
 };
 
 use forms::FORMS;
@@ -116,6 +119,26 @@ impl Module for Widgets {
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
         pages::take_away(state, whole);
+    }
+
+    fn put_aside(&self, state: &mut SettingsState, before: &SettingsState, whole: &Whole) {
+        aside::put_aside(state, before, whole);
+    }
+
+    fn come_back<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let components = forms::with_standard(tx, self.components).await?;
+            aside::come_back(tx, &components).await
+        })
+    }
+
+    fn widgets<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, Result<Vec<WidgetDelivery>>> {
+        Box::pin(delivered::widgets(tx, before, after))
     }
 
     fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {

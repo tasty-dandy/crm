@@ -11,6 +11,10 @@ export type ModuleRestoration = {
  */
 with: Array<Labels>, 
 /**
+ * Names of the tables of all that, or of what has none.
+ */
+names: Array<Labels>, 
+/**
  * What the production has of all that.
  */
 held: Array<HeldRows>, };

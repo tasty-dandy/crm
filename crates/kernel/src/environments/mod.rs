@@ -29,22 +29,22 @@ use axum::{Extension, Router};
 use crate::Db;
 use crate::auth::Oidc;
 
-pub use batches::check_batch;
 pub(crate) use batches::may_change;
+pub use batches::{check_batch, settings_since};
 pub use changes::{Action as SettingAction, Change as SettingChange};
 pub use code::{Code, CodeRight, Sends, check_code};
 pub use copied::{CopiedTable, Mask};
 pub(crate) use copies::{check_production, fill, keep_locked, locks, place, production_of, unlock};
 pub use deletions::{finish_all as finish_deletions, keep_finishing as keep_finishing_deletions};
-pub use deliveries::{Delivered, DeliveredField, Delivery};
+pub use deliveries::{Delivered, DeliveredField, DeliveredWidget, Delivery, WidgetDelivery};
 pub(crate) use objects::{OBJECTS, SERVICE_CHANGED, SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN};
 pub use removed::{Correction, Emptied, Held, Kept, Removal, quoted};
 pub(crate) use settings::Settings;
 pub use settings::{SettingsState, SettingsTable};
 pub use updates::{finish_all as finish_updates, keep_finishing as keep_finishing_updates};
 pub use wholes::{
-    HeldRows, Whole, change_settings, check_settings, describe_settings, module_with, settings_now,
-    settings_without,
+    HeldRows, Whole, change_settings, check_settings, come_back, describe_settings, module_with,
+    settings_now, settings_without,
 };
 
 pub(crate) fn routes(oidc: Arc<Oidc>) -> Router<Db> {

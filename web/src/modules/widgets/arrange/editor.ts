@@ -67,17 +67,35 @@ export const ownLanguage = (tenant: TenantAccess) => languagesOf(tenant)[0];
 
 export const byName = (a: string, b: string) => a.localeCompare(b, culture);
 
+/** Key of the module of the tenant that a screen comes with: a page, or that of an object. */
+export function homeOf(data: Pick<Arrangement, "modules" | "structure"> & {
+  screen: Pick<ArrangedScreen, "module" | "object"> | null;
+}): string | null {
+  const { module = null, object = null } = data.screen ?? {};
+  if (module !== null || !object || isOfProgram(data, object)) return module;
+  return blockOf(data.structure, object) ?? null;
+}
+
 /**
- * Whether a screen can show the records of a type. A page that the tenant made only shows those of
- * its module, and of the ones that this module needs.
+ * Whether a screen can show the records of a type. One that comes with a module of the tenant only
+ * shows those of this module, and of the ones that it needs.
  */
 export function inReach(
   data: Pick<Arrangement, "screen" | "modules" | "structure">,
   object: string,
 ): boolean {
-  const { module } = data.screen;
-  return module === null || reaches(data, module, blockOf(data.structure, object) ?? "");
+  const home = homeOf(data);
+  return home === null || reaches(data, home, blockOf(data.structure, object) ?? "");
 }
+
+/** The types of record, without the ways to those that a screen cannot show. */
+export const objectsOn = (
+  data: Pick<Arrangement, "screen" | "objects" | "modules" | "structure">,
+) =>
+  data.objects.map((one) => ({
+    ...one,
+    relations: one.relations.filter(({ to }) => inReach(data, to)),
+  }));
 
 /**
  * Whether a widget can have a form, on this screen if there is one. On the objects of the program,
@@ -90,7 +108,7 @@ export function formInReach(
 ): boolean {
   if (!formSuits(data, component, object)) return false;
   const { form } = component;
-  const module = data.screen?.module ?? null;
+  const module = homeOf(data);
   if (!form || module === null || !isOfProgram(data, object)) return true;
   return reaches(data, module, form.module);
 }

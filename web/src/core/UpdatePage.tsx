@@ -36,6 +36,7 @@ import {
 } from "./environments.ts";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
+import { WidgetDeliveries } from "./WidgetDeliveries.tsx";
 
 /** What the version of a copy would change in the production, before doing it. */
 export function UpdatePage() {
@@ -153,6 +154,7 @@ function Update({ copy }: { copy: Environment }) {
             )}
           </section>
           <Deliveries deliveries={preview.data.deliveries} copy={environmentName(copy)} />
+          <WidgetDeliveries deliveries={preview.data.widgets} />
           {code.map((one) =>
             one.sends ? (
               <ServiceAcceptance

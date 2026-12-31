@@ -14,8 +14,8 @@ use crm_kernel::http::{Json, Path};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{
     Context, Db, Error, HeldRows, Result, SettingAction, SettingChange, SettingsState, TenantTx,
-    Whole, actor_name, change_settings, check_settings, describe_settings, events, module_with,
-    settings_now, settings_without,
+    Whole, actor_name, change_settings, check_settings, come_back, describe_settings, events,
+    module_with, settings_now, settings_without,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -254,6 +254,8 @@ async fn remove(
 struct Restoration {
     /// What it needs and that is archived too: all of it comes back at once.
     with: Vec<Labels>,
+    /// Names of the tables of all that, or of what has none.
+    names: Vec<Labels>,
     /// What the production has of all that.
     held: Vec<HeldRows>,
 }
@@ -284,8 +286,19 @@ async fn restoration(
     let roots = coming_back(&state, &asked)?;
     let rows = roots.iter().filter_map(|root| wholes::row(&state, root));
     let rows: Vec<_> = rows.collect();
+    let names = roots.iter().zip(&rows).flat_map(|(root, row)| {
+        let whole = wholes::whole(&state, root.table, row);
+        let tables = whole
+            .map(|whole| tables(&state, &whole))
+            .unwrap_or_default();
+        match tables.is_empty() {
+            true => vec![labels(row)],
+            false => tables.into_iter().map(|table| table.labels).collect(),
+        }
+    });
     Ok(Json(Restoration {
         with: rows.iter().skip(1).map(|row| labels(row)).collect(),
+        names: names.collect(),
         held: rows.iter().flat_map(|row| wholes::held(row)).collect(),
     }))
 }
@@ -320,6 +333,7 @@ async fn restore(
         };
         events::record(&mut tx, event, id_of(root)?).await?;
     }
+    come_back(&mut tx).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

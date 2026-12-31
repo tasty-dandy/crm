@@ -34,7 +34,9 @@ use crm_kernel::{
     Db, Migration, Module, Permission, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 
-pub use information::{Catalogue, Information, Kind, Link, Place, Property, Via, find, read};
+pub use information::{
+    Catalogue, Information, Kind, Link, Place, Property, Via, find, read, way_back_from,
+};
 pub use query::{Filter, Subject};
 pub use reason::Reason;
 pub use store::{Conditions, check, check_all, filter, is_met};
