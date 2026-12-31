@@ -60,6 +60,11 @@
   display: grid;
   min-width: 0;
 }
+/* It is no card: without this, the outline would touch what it shows. */
+.arrange-list {
+  min-width: 0;
+  padding: 22px 16px 16px;
+}
 /* On the edge of the card, whose own title says what it is. */
 .arrange-widget > .arrange-handle {
   position: absolute;
