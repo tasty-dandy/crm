@@ -4,14 +4,15 @@
 
 use crm_kernel::{Error, Result};
 use serde_json::json;
-use urban_workflow::dsl::surface::{Event, Function, Handler, Initializer, Parameter, State};
-use urban_workflow::dsl::surface::{Surface, Transition};
+use urban_workflow::dsl::surface::{
+    Event, Function, Handler, Initializer, Parameter, State, StateAction, Surface, Transition,
+};
 use urban_workflow::{
     BoxError, Engine, Output, RuleRegistry, RunContext, Transaction, Workflow, WorkflowLoader,
     WorkflowStore, WorkflowsConfig,
 };
 
-use crate::model::Definition;
+use crate::model::{Definition, Moment};
 
 /// What happens to a record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +43,24 @@ fn event(definition: &Definition, name: &str) -> Option<String> {
 
 fn button(step: &str, transition: usize) -> String {
     format!("b_{transition}_{step}")
+}
+
+/// Where a record goes, and what is done on the way.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Move {
+    /// Key of the step.
+    pub to: String,
+    /// In this order: those of the step that it leaves, then those of the one that it
+    /// enters. The rank of each one there.
+    pub actions: Vec<(Moment, usize)>,
+}
+
+/// An action, whichever step has it: only one step is left, and one entered.
+fn action((moment, rank): (Moment, usize)) -> String {
+    match moment {
+        Moment::Enter => format!("enter_{rank}"),
+        Moment::Exit => format!("exit_{rank}"),
+    }
 }
 
 /// The workflow as the engine reads it.
@@ -95,9 +114,30 @@ fn script(definition: &Definition) -> String {
                 events.push(name);
             }
         }
+        let mut actions = Vec::new();
+        for (moment, trigger) in [(Moment::Enter, "ENTER"), (Moment::Exit, "EXIT")] {
+            let all = (0..step.list(moment).len()).map(|rank| action((moment, rank)));
+            let all: Vec<_> = all.collect();
+            for name in &all {
+                if !surface.actions.iter().any(|known| known.name == *name) {
+                    surface.actions.push(Function {
+                        name: name.clone(),
+                        ..Function::default()
+                    });
+                }
+            }
+            if !all.is_empty() {
+                let calls: Vec<_> = all.iter().map(|name| format!("{name}()")).collect();
+                actions.push(StateAction {
+                    trigger: trigger.to_owned(),
+                    execute: format!("EXECUTE {}", calls.join(" ")),
+                });
+            }
+        }
         surface.states.push(State {
             name: state(&step.key),
             handlers,
+            actions,
             ..State::default()
         });
     }
@@ -142,7 +182,7 @@ fn failed(error: urban_workflow::Error) -> Error {
     Error::Internal(format!("workflow engine: {error}"))
 }
 
-fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> Result<String> {
+fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> Result<Move> {
     let rules = RuleRegistry::new()
         .with(MET, [RULE], |context, asked| {
             let met = context.incoming_event.extended_datas.get(MET);
@@ -165,11 +205,24 @@ fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> 
     let contexts = Engine::new(config, One(known))
         .evaluate(told)
         .map_err(failed)?;
-    let now = contexts
-        .last()
-        .map(|context| context.workflow.current_state());
-    let step = now.and_then(|state| state.strip_prefix("s_"));
-    Ok(step.or(at).unwrap_or_default().to_owned())
+    let context = contexts.last();
+    let now = context.and_then(|context| context.workflow.current_state().strip_prefix("s_"));
+    let done = context.into_iter().flat_map(|context| &context.actions);
+    let done = done.map(|done| {
+        let known = done.name.split_once('_').and_then(|(moment, rank)| {
+            let moment = match moment {
+                "enter" => Moment::Enter,
+                "exit" => Moment::Exit,
+                _ => return None,
+            };
+            Some((moment, rank.parse().ok()?))
+        });
+        known.ok_or_else(|| Error::Internal(format!("workflow engine: action {}", done.name)))
+    });
+    Ok(Move {
+        to: now.or(at).unwrap_or_default().to_owned(),
+        actions: done.collect::<Result<_>>()?,
+    })
 }
 
 /// How it came to the step where it is: the engine asks nothing more of the past.
@@ -189,7 +242,7 @@ fn entered(state: &str) -> urban_workflow::Event {
 }
 
 /// The step where a record starts.
-pub fn start(definition: &Definition) -> Result<String> {
+pub fn start(definition: &Definition) -> Result<Move> {
     run(definition, None, START, &[])
 }
 
@@ -200,7 +253,7 @@ pub fn advance(
     step: &str,
     trigger: Trigger<'_>,
     met: &[usize],
-) -> Result<Option<String>> {
+) -> Result<Option<Move>> {
     let name = match trigger {
         Trigger::Event(name) => event(definition, name),
         Trigger::Button(rank) => Some(button(step, rank)),
@@ -209,7 +262,7 @@ pub fn advance(
         return Ok(None);
     };
     let now = run(definition, Some(step), &name, met)?;
-    Ok((now != step).then_some(now))
+    Ok((now.to != step).then_some(now))
 }
 
 #[cfg(test)]
@@ -240,12 +293,13 @@ mod tests {
     }
 
     fn go(step: &str, trigger: Trigger<'_>, met: &[usize]) -> Option<String> {
-        advance(&definition(), step, trigger, met).unwrap()
+        let moved = advance(&definition(), step, trigger, met).unwrap();
+        moved.map(|moved| moved.to)
     }
 
     #[test]
     fn it_starts_at_the_first_step() {
-        assert_eq!(start(&definition()).unwrap(), "state");
+        assert_eq!(start(&definition()).unwrap().to, "state");
     }
 
     #[test]
@@ -278,5 +332,28 @@ mod tests {
             assert_eq!(go("state", Trigger::Event(name), &[0, 1]), None, "{name}");
             assert_eq!(go("end_2", Trigger::Event(name), &[]), None, "{name}");
         }
+    }
+
+    #[test]
+    fn what_is_done_on_leaving_comes_before_what_is_done_on_entering() {
+        let mut definition = serde_json::to_value(definition()).unwrap();
+        let actions = |count: usize| -> Vec<_> {
+            let one = |rank| json!({ "key": format!("a{rank}"), "service": "crm:fill_field" });
+            (0..count).map(one).collect()
+        };
+        definition["steps"][0]["actions"] = json!(actions(1));
+        definition["steps"][0]["exit_actions"] = json!(actions(2));
+        definition["steps"][1]["actions"] = json!(actions(12));
+        let definition: Definition = serde_json::from_value(definition).unwrap();
+        assert_eq!(start(&definition).unwrap().actions, [(Moment::Enter, 0)]);
+        let moved = advance(&definition, "state", Trigger::Button(0), &[]);
+        let expected = (0..2).map(|rank| (Moment::Exit, rank));
+        let expected = expected.chain((0..12).map(|rank| (Moment::Enter, rank)));
+        assert_eq!(
+            moved.unwrap().unwrap().actions,
+            expected.collect::<Vec<_>>()
+        );
+        let moved = advance(&definition, "on", Trigger::Event("m_x:deal.created"), &[]);
+        assert_eq!(moved.unwrap().unwrap().actions, []);
     }
 }

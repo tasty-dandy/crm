@@ -7,6 +7,7 @@ import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowDetail } from "../../api/types/WorkflowDetail.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import type { WorkflowInput } from "../../api/types/WorkflowInput.ts";
+import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 import type { WorkflowUpdate } from "../../api/types/WorkflowUpdate.ts";
 import { ApiError } from "../../api/error.ts";
 import { languagesOf } from "../../core/languages.ts";
@@ -39,17 +40,26 @@ import { keyOf } from "../schemas/objects/naming.ts";
 import { reachOf } from "../schemas/objects/needs.ts";
 import { pathToModule } from "../schemas/objects/place.ts";
 import type { Arrival } from "../schemas/objects/scope.ts";
+import { offersOf } from "../services/offers.ts";
+import { useOffers } from "../services/queries.ts";
 import { sorted } from "../widgets/arrange/editor.ts";
 import { Others } from "../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../widgets/arrange/queries.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { workflowPath, WORKFLOWS_PATH } from "./address.ts";
+import { actionText, called, CREATE, objectText, placesAt } from "./actions.ts";
+import { ActionFields } from "./ActionFields.tsx";
 import { Diagram } from "./Diagram.tsx";
 import {
+  changedAction,
+  changedActions,
   changedStep,
   changedWay,
   definitionOf,
+  type DraftAction,
   draftOf,
+  movedAction,
+  newAction,
   newStart,
   newStep,
   newWay,
@@ -59,9 +69,16 @@ import {
   withoutStep,
   withStep,
 } from "./draft.ts";
-import { type Part, stepPart, textProperties, wayPart } from "./grids.tsx";
+import { actionPart, type Part, stepPart, textProperties, wayPart } from "./grids.tsx";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
-import { addressOf, useWorkflowChange, useWorkflowEvents, useWorkflows, WORKFLOWS } from "./queries.ts";
+import {
+  addressOf,
+  useRelations,
+  useWorkflowChange,
+  useWorkflowEvents,
+  useWorkflows,
+  WORKFLOWS,
+} from "./queries.ts";
 import { Starts } from "./Starts.tsx";
 import { type Known, recordsText } from "./words.ts";
 import "../widgets/build/build.css";
@@ -137,7 +154,10 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
 }
 
 /** Where the guard being made goes. */
-type GuardPlace = { start: number } | { step: number; way: number };
+type GuardPlace =
+  | { start: number }
+  | { step: number; way: number }
+  | { step: number; moment: WorkflowMoment; action: number };
 
 /** What is kept while someone makes a guard. */
 interface Kept {
@@ -158,7 +178,10 @@ function withGuard(draft: WorkflowDraft, target: GuardPlace, guard: string): Wor
     return { ...draft, starts };
   }
   const step = draft.steps.find(({ id }) => id === target.step);
-  return step ? changedWay(draft, step, target.way, { guard }) : draft;
+  if (!step) return draft;
+  return "way" in target
+    ? changedWay(draft, step, target.way, { guard })
+    : changedAction(draft, step, target.moment, target.action, { guard });
 }
 
 /** Nothing but a first step, that is named with the workflow. */
@@ -184,7 +207,7 @@ function Editing({
   workflow: WorkflowDetail | null;
 }) {
   const texts = t.workflows;
-  const { tenant, path } = useTenant();
+  const { tenant, path, can } = useTenant();
   const { state, pathname } = useLocation();
   const [params] = useSearchParams();
   const lock = useModuleLock();
@@ -313,12 +336,30 @@ function Editing({
   };
 
   const step =
-    subject.type === "step" || subject.type === "way"
-      ? draft.steps.find(({ id }) => id === subject.step)
-      : undefined;
+    "step" in subject ? draft.steps.find(({ id }) => id === subject.step) : undefined;
   const way = subject.type === "way" ? step?.ways.find(({ id }) => id === subject.way) : undefined;
   const at = step ? `definition.steps[${draft.steps.indexOf(step)}]` : "";
   const wayAt = step && way ? `${at}.transitions[${step.ways.indexOf(way)}]` : "";
+
+  const moment =
+    subject.type === "action" || subject.type === "new action" ? subject.moment : "enter";
+  const actions = step?.actions[moment] ?? [];
+  const rank =
+    subject.type === "action" ? actions.findIndex(({ id }) => id === subject.action) : -1;
+  const action = actions[rank];
+  const actionAt = `${at}.${moment === "enter" ? "actions" : "exit_actions"}[${rank}]`;
+  // Only whoever can set services reads what they are given.
+  const reads = can("schemas.write");
+  const offers = useOffers(module.key, reads && workflow !== null);
+  const relations = useRelations(object, action !== undefined);
+  const services = Object.fromEntries((offers.data ?? []).map((one) => [one.name, one.labels]));
+  const textOf = (one: DraftAction) => actionText(one, data.objects, services);
+  /** All that a service has to know first is chosen. */
+  const isReady =
+    action !== undefined &&
+    (offers.data?.find(({ name }) => name === action.service)?.context ?? ["object" as const]).every(
+      (key) => action.context[key],
+    );
 
   const starts = (
     <Starts
@@ -359,7 +400,11 @@ function Editing({
         ? { [refusal?.field ?? ""]: messageOf(save.error) }
         : {},
       // Those are told in the middle.
-      [...properties, ...(refusal?.field?.startsWith("definition.starts") ? [HIDDEN] : [])],
+      [
+        ...properties,
+        ...(refusal?.field?.startsWith("definition.starts") ? [hidden("definition.starts")] : []),
+        ...(action && isReady && reads ? [hidden(`${actionAt}.values`)] : []),
+      ],
     );
 
   function grid(): ReactNode {
@@ -373,6 +418,112 @@ function Editing({
             setSubject({ type: "step", step: added });
           }}
           onClose={() => setSubject({ type: "step", step: draft.steps[0]!.id })}
+        />
+      );
+    }
+    if (step && subject.type === "new action") {
+      return (
+        <Grid
+          {...common}
+          subject={`${at} ${moment} new action`}
+          kind={texts.moments[moment]}
+          title={texts.newAction}
+          groups={[
+            {
+              key: "services",
+              label: texts.chooseService,
+              rows: {
+                items: offersOf(offers.data ?? [], module.key)
+                  // Nothing would undo the others.
+                  .filter(({ undoable }) => undoable)
+                  .map(({ name, labels }) => ({
+                    key: name,
+                    label: named(labels),
+                    detail:
+                      name === CREATE ? texts.anyObject : texts.ofFollowed(objectText(data.objects, object)),
+                  })),
+                empty: offers.error ? messageOf(offers.error) : t.common.loading,
+                onOpen: (service) => {
+                  const added = newAction(draft, actions, called(service, object));
+                  change(changedActions(draft, step, moment, [...actions, added]));
+                  setSubject({ type: "action", step: step.id, moment, action: added.id });
+                },
+              },
+            },
+          ]}
+          properties={[]}
+          values={{}}
+          footer={
+            <Button onClick={() => setSubject({ type: "step", step: step.id })}>
+              {t.common.cancel}
+            </Button>
+          }
+        />
+      );
+    }
+    if (step && action) {
+      const part = actionPart({
+        action,
+        at: actionAt,
+        objects: data.objects,
+        possible: possible.map((one) => one.object),
+        guards: {
+          guards: data.guards,
+          back,
+          from: name,
+          onLeave: (to) => toGuard(to, { step: step.id, moment, action: action.id }),
+        },
+        object,
+        service: services[action.service]
+          ? named(services[action.service]!)
+          : (texts.services[action.service] ?? action.service),
+        readOnly,
+      });
+      const set = (more: Partial<DraftAction>) =>
+        change(changedAction(draft, step, moment, action.id, more));
+      const properties = readOnly
+        ? part.properties
+        : [...part.properties, part.guardProperty((guard) => set({ guard }))];
+      const move = (by: -1 | 1) =>
+        change(changedActions(draft, step, moment, movedAction(actions, action.id, by)));
+      return (
+        <PartGrid
+          {...common}
+          {...told(properties)}
+          part={{ ...part, properties }}
+          // Its rank changes, not what is shown.
+          subject={`${at} ${moment} ${action.key}`}
+          kind={texts.actionIn(rank + 1, texts.momentOf[moment](nameOf(step.id)))}
+          title={textOf(action)}
+          onChange={set}
+          footer={(others) =>
+            footer(
+              others,
+              <>
+                <Button onClick={() => setSubject({ type: "step", step: step.id })}>
+                  {texts.backToStep(nameOf(step.id))}
+                </Button>
+                {actions.length > 1 && (
+                  <>
+                    <Button idle={rank === 0} onClick={() => move(-1)}>
+                      {texts.earlier}
+                    </Button>
+                    <Button idle={rank === actions.length - 1} onClick={() => move(1)}>
+                      {texts.later}
+                    </Button>
+                  </>
+                )}
+                <Button
+                  onClick={() => {
+                    change(changedActions(draft, step, moment, actions.toSpliced(rank, 1)));
+                    setSubject({ type: "step", step: step.id });
+                  }}
+                >
+                  {texts.removeAction}
+                </Button>
+              </>,
+            )
+          }
         />
       );
     }
@@ -447,6 +598,13 @@ function Editing({
         known,
         nameOf,
         readOnly,
+        textOf,
+        openAction: (moment, action) =>
+          setSubject(
+            action === null
+              ? { type: "new action", step: step.id, moment }
+              : { type: "action", step: step.id, moment, action },
+          ),
         openWay: (id) => setSubject({ type: "way", step: step.id, way: id }),
       });
       return (
@@ -634,7 +792,34 @@ function Editing({
             <>
               {changed && <OnSaving workflow={workflow} version={version} table={table} />}
               {subject.type === "workflow" && !readOnly && starts}
-              <Diagram draft={draft} known={known} subject={subject} onOpen={setSubject} />
+              {step && action && isReady && reads && relations.data && (
+                <ActionFields
+                  // What is typed belongs to these fields.
+                  key={`${step.id} ${moment} ${action.key} ${JSON.stringify(action.context)}`}
+                  action={action}
+                  moment={moment}
+                  places={placesAt(
+                    draft,
+                    { step, moment, rank },
+                    object,
+                    relations.data,
+                    allEvents,
+                    data.objects,
+                  )}
+                  readOnly={readOnly}
+                  problem={(field) => problem(`${actionAt}.values.${field}`)}
+                  onChange={(values) =>
+                    change(changedAction(draft, step, moment, action.id, { values }))
+                  }
+                />
+              )}
+              <Diagram
+                draft={draft}
+                known={known}
+                subject={subject}
+                textOf={textOf}
+                onOpen={setSubject}
+              />
               {!readOnly && (
                 <div>
                   <Button onClick={() => setSubject({ type: "new step" })}>
@@ -683,12 +868,7 @@ function Editing({
 }
 
 /** Stands for what is told elsewhere on the page. */
-const HIDDEN: Property = {
-  key: "definition.starts",
-  label: "",
-  group: "general",
-  type: "text",
-};
+const hidden = (key: string): Property => ({ key, label: "", group: "general", type: "text" });
 
 /** The guard goes just before where the way leads, or before what is said when it is not met. */
 function withGuardChoice(properties: Property[], guard: Property, before: string): Property[] {
@@ -700,11 +880,17 @@ function withGuardChoice(properties: Property[], guard: Property, before: string
 
 /** The same thing once it is saved: things are found by their place, as their numbers change. */
 function movedTo(subject: Subject, before: WorkflowDraft, after: WorkflowDraft): Subject {
-  if (subject.type !== "step" && subject.type !== "way") return subject;
+  if (!("step" in subject)) return subject;
   const place = before.steps.findIndex(({ id }) => id === subject.step);
   const step = after.steps[place];
   if (!step) return { type: "workflow" };
-  if (subject.type === "step") return { type: "step", step: step.id };
+  if (subject.type === "action") {
+    const { moment } = subject;
+    const rank = before.steps[place]!.actions[moment].findIndex(({ id }) => id === subject.action);
+    const action = step.actions[moment][rank];
+    if (action) return { type: "action", step: step.id, moment, action: action.id };
+  }
+  if (subject.type !== "way") return { type: "step", step: step.id };
   const rank = before.steps[place]!.ways.findIndex(({ id }) => id === subject.way);
   const way = step.ways[rank];
   return way ? { type: "way", step: step.id, way: way.id } : { type: "step", step: step.id };

@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use crate::model::{Change, Definition, check_key};
 use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
+use crate::sources::{self, Checks};
 use crate::{Reason, WORKFLOW, WORKFLOWS, following};
 
 const COLUMNS: &str = "id, module, key, labels, object, version, definition";
@@ -243,8 +244,21 @@ async fn check_links(
     let needs = crm_schemas::needs_of(tx, module).await?;
     let own = crm_schemas::business_events(tx).await?;
     if let Some(used) = out_of_reach(module, &needs, object, definition, &modules(&own)) {
-        return Err(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on("object"));
+        // Told where the action names it, if one does.
+        let mut actions = definition.actions();
+        let action = actions.find(|(.., action)| {
+            action
+                .object()
+                .is_some_and(|name| crm_schemas::block_of(name) == used)
+        });
+        let path = action.map_or("object".to_owned(), |(path, ..)| {
+            format!("definition.{path}.context.object")
+        });
+        return Err(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on(path));
     }
+    let mut actions = Checks::new(tx, &catalogue, object, definition).await?;
+    let checked = actions.all(tx).await;
+    checked.map_err(|error| error.within("definition"))?;
     crm_guards::check_all(tx, object, &guards).await
 }
 
@@ -296,12 +310,14 @@ fn modules(events: &[BusinessEvent]) -> Modules<'_> {
         .collect()
 }
 
-/// Types of record that it is about: its own, then those of its events.
+/// Types of record that it is about: its own, those of its events, and those that its
+/// actions work on.
 pub fn objects<'a>(object: &'a str, definition: &'a Definition) -> BTreeSet<&'a str> {
     let events = definition.events();
     let events = events.filter(|(_, event)| crm_schemas::key_of(event).is_none());
     let of_events = events.filter_map(|(_, event)| Some(event.split_once('.')?.0));
-    of_events.chain([object]).collect()
+    let of_actions = sources::objects(definition);
+    of_events.chain(of_actions).chain([object]).collect()
 }
 
 /// Keys of the modules of its objects, then of the events of the tenant that it
@@ -373,14 +389,11 @@ impl Held {
         })
     }
 
-    /// Whether one of its steps has this property, or something waits for its change.
+    /// Whether one of its steps has this property, one of its actions, or
+    /// something that it waits for.
     fn has_property(&self, catalogue: &Catalogue, target: &str, key: &str) -> bool {
-        let fields = catalogue.all_of(&self.object);
-        self.definition.information().any(|field| {
-            let field = fields.iter().find(|one| one.key == field);
-            let property = field.and_then(|field| field.property.as_ref());
-            property.is_some_and(|one| one.target == target && one.key == key)
-        })
+        let used = sources::properties(catalogue, &self.object, &self.definition);
+        used.contains(&(target, key))
     }
 }
 
@@ -447,6 +460,7 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
             && definition
                 .fields()
                 .all(|(_, key)| has_field(&catalogue, object, key))
+            && sources::objects(definition).all(|name| catalogue.record(name).is_ok())
             && definition
                 .changes()
                 .all(|(_, event, change)| check_change(&catalogue, object, event, change).is_ok())

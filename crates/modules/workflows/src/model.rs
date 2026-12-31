@@ -1,9 +1,10 @@
 //! What a tenant sets of a workflow. Nothing here reads the database.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crm_kernel::culture::{Labels, Language};
 use crm_kernel::{Error, Reason as Common, Result};
+use crm_presets::{Fill, Fills, Since};
 use crm_schemas::{MAX_OBJECT_KEY as MAX_LENGTH, is_key};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -11,8 +12,11 @@ use ts_rs::TS;
 
 use crate::Reason;
 
+/// Most days that a date can be counted from a step.
+const MAX_DAYS: u16 = 3650;
+
 /// Steps, and what leads from one to another. The first step is where it starts.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "WorkflowDefinition")]
 pub struct Definition {
@@ -54,7 +58,7 @@ pub struct Change {
     pub to: Option<Value>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "WorkflowStep")]
 pub struct Step {
@@ -67,15 +71,166 @@ pub struct Step {
     pub fields: Vec<String>,
     /// What is done on entering it, in this order.
     #[serde(default)]
-    #[ts(skip)]
     pub actions: Vec<Action>,
+    /// The same on leaving it. Not kept when there is none: the versions made before it
+    /// existed stay the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<Action>>")]
+    pub exit_actions: Vec<Action>,
     /// What leads out of it. Without any, it is an end.
     pub transitions: Vec<Transition>,
 }
 
-/// There is none so far: a definition always says that its steps do nothing.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Action {}
+/// The call of a service, with where each of its fields comes from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WorkflowAction")]
+pub struct Action {
+    /// Among those of the workflow: the next ones name the record that it makes so.
+    pub key: String,
+    /// Full name of the service: `crm:create_record`.
+    pub service: String,
+    /// What the service has to know first: the type of record, for instance.
+    #[serde(default)]
+    pub context: BTreeMap<String, String>,
+    /// Key of the guard that the record must meet. If it does not, the action is
+    /// skipped.
+    #[serde(default)]
+    pub guard: Option<String>,
+    /// By key of the field of the service. The others stay empty.
+    #[serde(default)]
+    pub values: Fills,
+}
+
+/// When the actions of a step are done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "WorkflowMoment")]
+pub enum Moment {
+    Enter,
+    Exit,
+}
+
+impl Moment {
+    pub const ALL: [Self; 2] = [Self::Enter, Self::Exit];
+
+    /// Name of the list among the settings of a step.
+    fn list(self) -> &'static str {
+        match self {
+            Self::Enter => "actions",
+            Self::Exit => "exit_actions",
+        }
+    }
+}
+
+/// Where an action is among those of a workflow.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot<'a> {
+    pub step: &'a Step,
+    pub moment: Moment,
+    pub rank: usize,
+}
+
+/// Another action whose record is asked for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Maker<'a> {
+    /// With the type of the records that it makes.
+    Before(&'a str),
+    /// It may be done before, but this one never is after it.
+    After,
+}
+
+impl Action {
+    /// The type of record that it works on.
+    pub fn object(&self) -> Option<&str> {
+        self.context.get("object").map(String::as_str)
+    }
+
+    /// The type of record that it adds.
+    pub fn makes(&self) -> Option<&str> {
+        self.object().filter(|_| self.service == CREATE)
+    }
+
+    /// The keys of the fields that it fills in, on its type of record.
+    pub fn filled(&self) -> Vec<&str> {
+        match self.makes() {
+            Some(_) => self.values.keys().map(String::as_str).collect(),
+            None => self
+                .context
+                .get("field")
+                .map(String::as_str)
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    /// The places that its values come from, and the field that is copied there.
+    pub fn sources(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        self.values.values().filter_map(|fill| match fill {
+            Fill::Copy { source } => Some(
+                copied(source).map_or((source.as_str(), None), |(place, key)| (place, Some(key))),
+            ),
+            Fill::Link { source } => Some((source.as_str(), None)),
+            Fill::Constant { .. } | Fill::Date { .. } => None,
+        })
+    }
+
+    fn validate(&mut self, path: &str, moment: Moment) -> Result<()> {
+        check_key(&self.key).map_err(|error| error.on(format!("{path}.key")))?;
+        if self.service.is_empty() {
+            return Err(Error::invalid(Common::Required).on(format!("{path}.service")));
+        }
+        if self.guard.as_deref() == Some("") {
+            self.guard = None;
+        }
+        // What is empty is not filled in.
+        self.values.retain(|_, fill| !is_empty(fill));
+        for (key, fill) in &self.values {
+            let refused = match fill {
+                Fill::Date { days, .. } if *days > MAX_DAYS => {
+                    Error::invalid(Reason::TooManyDays { max: MAX_DAYS })
+                }
+                // It is still there.
+                Fill::Date {
+                    since: Since::Left, ..
+                } if moment == Moment::Enter => Error::invalid(Reason::UnsuitedSource),
+                Fill::Copy { source } | Fill::Link { source } if source.is_empty() => {
+                    Error::invalid(Common::Required)
+                }
+                _ => continue,
+            };
+            return Err(refused.on(format!("{path}.values.{key}")));
+        }
+        Ok(())
+    }
+}
+
+/// The service that adds a record.
+pub const CREATE: &str = "crm:create_record";
+
+fn is_empty(fill: &Fill) -> bool {
+    match fill {
+        Fill::Constant { value } => match value {
+            serde_json::Value::Null => true,
+            serde_json::Value::String(text) => text.trim().is_empty(),
+            serde_json::Value::Array(items) => items.is_empty(),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// The place of what is copied, and the key of the field there: `record` and
+/// `extended.size` for `record.extended.size`, `made.delivery` and `name` for
+/// `made.delivery.fields.name`. A place can have dots too.
+pub fn copied(source: &str) -> Option<(&str, &str)> {
+    let (rest, key) = source.rsplit_once('.')?;
+    match rest.rsplit_once('.')? {
+        (place, "fields") => Some((place, key)),
+        (place, "extended") => Some((place, &source[place.len() + 1..])),
+        _ => None,
+    }
+}
 
 /// Either an event or a button.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -129,6 +284,7 @@ impl Definition {
             return Err(Error::invalid(Reason::StepMissing).on("steps"));
         }
         let mut keys: Vec<String> = Vec::new();
+        let mut made = BTreeSet::new();
         for (place, step) in self.steps.iter_mut().enumerate() {
             let path = format!("steps[{place}]");
             check_key(&step.key).map_err(|error| error.on(format!("{path}.key")))?;
@@ -142,6 +298,17 @@ impl Definition {
             step.labels = labels.validated(&format!("{path}.labels"), reference)?;
             let mut known = BTreeSet::new();
             step.fields.retain(|field| known.insert(field.clone()));
+            for moment in Moment::ALL {
+                for (rank, action) in step.list_mut(moment).iter_mut().enumerate() {
+                    let path = format!("{path}.{}[{rank}]", moment.list());
+                    action.validate(&path, moment)?;
+                    if !made.insert(action.key.clone()) {
+                        let key = action.key.clone();
+                        let refused = Error::conflict(Reason::ActionKeyTaken { key });
+                        return Err(refused.on(format!("{path}.key")));
+                    }
+                }
+            }
         }
         for (place, step) in self.steps.iter_mut().enumerate() {
             for (rank, transition) in step.transitions.iter_mut().enumerate() {
@@ -168,13 +335,13 @@ impl Definition {
 
     /// Keys of the steps that something leads to, from the first one.
     fn reached(&self) -> BTreeSet<&str> {
+        let first = self.steps.first();
+        self.reached_from(first.map(|step| step.key.as_str()).into_iter().collect())
+    }
+
+    /// Keys of these steps, and of those that something leads to from there.
+    fn reached_from<'a>(&'a self, mut next: Vec<&'a str>) -> BTreeSet<&'a str> {
         let mut reached = BTreeSet::new();
-        let mut next: Vec<_> = self
-            .steps
-            .first()
-            .map(|step| step.key.as_str())
-            .into_iter()
-            .collect();
         while let Some(key) = next.pop() {
             if reached.insert(key) {
                 let step = self.step(key).into_iter();
@@ -197,9 +364,71 @@ impl Definition {
         let starts = starts.filter_map(|(place, start)| {
             Some((format!("starts[{place}].guard"), start.guard.as_deref()?))
         });
-        starts.chain(self.transitions().filter_map(|(path, transition)| {
+        let transitions = self.transitions().filter_map(|(path, transition)| {
             Some((format!("{path}.guard"), transition.guard.as_deref()?))
-        }))
+        });
+        let actions = self.actions().filter_map(|(path, _, action)| {
+            Some((format!("{path}.guard"), action.guard.as_deref()?))
+        });
+        starts.chain(transitions).chain(actions)
+    }
+
+    /// Every action, with where it is.
+    pub fn actions(&self) -> impl Iterator<Item = (String, Spot<'_>, &Action)> {
+        let steps = self.steps.iter().enumerate();
+        steps.flat_map(|(place, step)| {
+            Moment::ALL.into_iter().flat_map(move |moment| {
+                let actions = step.list(moment).iter().enumerate();
+                actions.map(move |(rank, action)| {
+                    let path = format!("steps[{place}].{}[{rank}]", moment.list());
+                    (path, Spot { step, moment, rank }, action)
+                })
+            })
+        })
+    }
+
+    /// The action with this key, as the one at this spot knows it. `None` if it makes no
+    /// record, or is not there.
+    pub fn maker(&self, key: &str, spot: Spot<'_>) -> Option<Maker<'_>> {
+        let mut actions = self.actions();
+        let (_, there, action) = actions.find(|(_, _, action)| action.key == key)?;
+        let object = action.makes()?;
+        let before = if there.step.key == spot.step.key {
+            match (there.moment, spot.moment) {
+                (Moment::Enter, Moment::Exit) => true,
+                (Moment::Exit, Moment::Enter) => false,
+                _ => there.rank < spot.rank,
+            }
+        } else {
+            let next = there.step.transitions.iter().map(|one| one.to.as_str());
+            self.reached_from(next.collect())
+                .contains(spot.step.key.as_str())
+        };
+        Some(if before {
+            Maker::Before(object)
+        } else {
+            Maker::After
+        })
+    }
+
+    /// The events that can have the actions of a spot done.
+    pub fn events_to(&self, spot: Spot<'_>) -> impl Iterator<Item = &str> {
+        let first = self
+            .steps
+            .first()
+            .is_some_and(|first| first.key == spot.step.key);
+        let enters = spot.moment == Moment::Enter;
+        let starts = self.starts.iter().filter(move |_| enters && first);
+        let ways = self.steps.iter().flat_map(move |from| {
+            let ways = from.transitions.iter();
+            ways.filter(move |way| match enters {
+                true => way.to == spot.step.key,
+                false => from.key == spot.step.key,
+            })
+        });
+        starts
+            .map(|start| start.event.as_str())
+            .chain(ways.filter_map(|way| way.event.as_deref()))
     }
 
     /// Every event, with where it is.
@@ -249,6 +478,23 @@ impl Definition {
             let transitions = step.transitions.iter().enumerate();
             transitions.map(move |(rank, one)| (format!("steps[{place}].transitions[{rank}]"), one))
         })
+    }
+}
+
+impl Step {
+    /// What is done then.
+    pub fn list(&self, moment: Moment) -> &[Action] {
+        match moment {
+            Moment::Enter => &self.actions,
+            Moment::Exit => &self.exit_actions,
+        }
+    }
+
+    fn list_mut(&mut self, moment: Moment) -> &mut Vec<Action> {
+        match moment {
+            Moment::Enter => &mut self.actions,
+            Moment::Exit => &mut self.exit_actions,
+        }
     }
 }
 
@@ -468,5 +714,118 @@ mod tests {
             "steps[3]",
             "step_out_of_reach",
         );
+    }
+
+    fn action(key: &str, values: Value) -> Value {
+        json!({ "key": key, "service": CREATE, "context": { "object": "contact" },
+                "values": values })
+    }
+
+    #[test]
+    fn a_step_without_action_is_kept_as_before() {
+        let kept = serde_json::to_value(validated(workflow()).unwrap()).unwrap();
+        assert_eq!(kept["steps"][0]["actions"], json!([]));
+        assert_eq!(kept["steps"][0].get("exit_actions"), None);
+    }
+
+    #[test]
+    fn what_an_action_lacks_is_told() {
+        let with = |list: &str, action: Value| {
+            let list = list.to_owned();
+            move |w: &mut Value| w["steps"][1][&list] = json!([action])
+        };
+        assert_refused(
+            with("actions", action("Une livraison", json!({}))),
+            "steps[1].actions[0].key",
+            "key_format",
+        );
+        for (values, reason) in [
+            (
+                json!({ "due": { "mode": "date", "days": 3651, "since": "entered" } }),
+                "too_many_days",
+            ),
+            (
+                json!({ "due": { "mode": "date", "days": 3, "since": "left" } }),
+                "unsuited_source",
+            ),
+            (
+                json!({ "due": { "mode": "copy", "source": "" } }),
+                "required",
+            ),
+        ] {
+            assert_refused(
+                with("actions", action("one", values)),
+                "steps[1].actions[0].values.due",
+                reason,
+            );
+        }
+        assert_refused(
+            |w| {
+                w["steps"][0]["actions"] = json!([action("one", json!({}))]);
+                w["steps"][1]["exit_actions"] = json!([action("one", json!({}))]);
+            },
+            "steps[1].exit_actions[0].key",
+            "action_key_taken",
+        );
+        let mut left = workflow();
+        let values = json!({ "due": { "mode": "date", "days": 0, "since": "left" },
+                             "name": { "mode": "constant", "value": " " } });
+        left["steps"][1]["exit_actions"] = json!([action("one", values)]);
+        let left = validated(left).unwrap();
+        assert_eq!(left.steps[1].exit_actions[0].values.len(), 1);
+    }
+
+    #[test]
+    fn an_action_only_knows_those_done_before_it() {
+        let mut definition = workflow();
+        let one = |key: &str| action(key, json!({}));
+        definition["steps"][0]["exit_actions"] = json!([one("leaving")]);
+        definition["steps"][1]["actions"] = json!([one("first"), one("second")]);
+        definition["steps"][1]["exit_actions"] = json!([one("last")]);
+        let definition = validated(definition).unwrap();
+        let spot = |place: usize, moment, rank| Spot {
+            step: &definition.steps[place],
+            moment,
+            rank,
+        };
+        let before = Some(Maker::Before("contact"));
+        for (key, at, expected) in [
+            ("first", spot(1, Moment::Enter, 1), &before),
+            ("second", spot(1, Moment::Enter, 0), &Some(Maker::After)),
+            ("first", spot(1, Moment::Enter, 0), &Some(Maker::After)),
+            ("first", spot(1, Moment::Exit, 0), &before),
+            ("last", spot(1, Moment::Enter, 0), &Some(Maker::After)),
+            ("leaving", spot(1, Moment::Enter, 0), &before),
+            ("first", spot(2, Moment::Enter, 0), &before),
+            ("first", spot(0, Moment::Exit, 0), &Some(Maker::After)),
+            ("nothing", spot(2, Moment::Enter, 0), &None),
+        ] {
+            assert_eq!(definition.maker(key, at), *expected, "{key} {at:?}");
+        }
+        let events = |at| definition.events_to(at).collect::<Vec<_>>();
+        assert_eq!(events(spot(0, Moment::Enter, 0)), ["account.created"]);
+        assert_eq!(events(spot(1, Moment::Enter, 0)), [""; 0]);
+        assert_eq!(events(spot(1, Moment::Exit, 0)), ["account.updated"]);
+        assert_eq!(events(spot(2, Moment::Enter, 0)), ["account.updated"]);
+    }
+
+    #[test]
+    fn a_place_can_have_dots() {
+        for (source, expected) in [
+            ("record.fields.name", Some(("record", "name"))),
+            ("record.extended.size", Some(("record", "extended.size"))),
+            (
+                "record.extended.site.extended.size",
+                Some(("record.extended.site", "extended.size")),
+            ),
+            (
+                "event.m_x:deal.fields.name",
+                Some(("event.m_x:deal", "name")),
+            ),
+            ("record", None),
+            ("record.group", None),
+        ] {
+            assert_eq!(copied(source), expected, "{source}");
+        }
     }
 }

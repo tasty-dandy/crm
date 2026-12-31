@@ -7,15 +7,21 @@
 //!   with, which is kept aside as it was: see [`following`].
 //! - The `urban-workflow` engine decides where a record goes, and stores nothing: see
 //!   [`engine`].
+//! - On entering a step or leaving it, actions are done, in order: each one calls a
+//!   service of the CRM, with values that come from the settings, from the record or from
+//!   what it leads to. See [`sources`] and [`acting`]. The workflow does them, whatever
+//!   the rights of the person. All of them are done and the record advances, or none is.
 //! - Events have records start and advance a moment later, like all that reacts to
 //!   them. A button does at once.
 
+mod acting;
 mod engine;
 mod following;
 mod model;
 mod objects;
 mod reason;
 mod routes;
+mod sources;
 mod store;
 
 use std::sync::Arc;
@@ -39,8 +45,9 @@ pub const WORKFLOW: &str = "workflow";
 const WORKFLOWS: &str = "workflows.workflows";
 const VERSIONS: &str = "workflows.versions";
 const INSTANCES: &str = "workflows.instances";
+const FAILURES: &str = "workflows.failures";
 
-/// Columns of a record in progress with the type of what it follows, and its id.
+/// Columns of what follows a record with the type of what it follows, and its id.
 const TO: (&str, &str) = ("object", "record_id");
 
 const NAMES: Names = Names::new(
@@ -71,14 +78,20 @@ impl Module for Workflows {
     }
 
     fn dependencies(&self) -> &'static [&'static str] {
-        &["schemas", "guards"]
+        &["schemas", "guards", "presets", "services"]
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_workflows.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_workflows.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_actions.sql"),
+            },
+        ]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -86,11 +99,18 @@ impl Module for Workflows {
     }
 
     fn followers(&self) -> &'static [Follower] {
-        &[Follower {
-            object: objects::INSTANCE,
-            table: INSTANCES,
-            to: TO,
-        }]
+        &[
+            Follower {
+                object: objects::INSTANCE,
+                table: INSTANCES,
+                to: TO,
+            },
+            Follower {
+                object: objects::FAILURE,
+                table: FAILURES,
+                to: TO,
+            },
+        ]
     }
 
     fn supplied(&self) -> &'static [Supplied] {
@@ -136,6 +156,7 @@ impl Module for Workflows {
         vec![
             CopiedTable::new(VERSIONS),
             CopiedTable::new(INSTANCES).following(TO.0, TO.1),
+            CopiedTable::new(FAILURES).following(TO.0, TO.1),
         ]
     }
 

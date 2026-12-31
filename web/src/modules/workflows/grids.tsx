@@ -2,7 +2,9 @@
 import type { Labels } from "../../api/types/Labels.ts";
 import type { TenantAccess } from "../../api/types/TenantAccess.ts";
 import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
+import type { WidgetObject } from "../../api/types/WidgetObject.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
+import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 import { languagesOf } from "../../core/languages.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
@@ -11,8 +13,9 @@ import type { Group, Property, Value } from "../../property-grid/index.ts";
 import type { Known as Values } from "../guards/definition.ts";
 import { type GuardSource, guardProperty } from "../guards/guardProperty.tsx";
 import { nameValues, renamed, translations } from "../schemas/objects/Grid.tsx";
+import { CREATE, FILL, objectText } from "./actions.ts";
 import { canChange, changeParts } from "./change.ts";
-import type { DraftStep, DraftWay } from "./draft.ts";
+import type { DraftAction, DraftStep, DraftWay } from "./draft.ts";
 import { eventChoices, type Known, wayText } from "./words.ts";
 
 /** What a grid is made of, and what a change of it gives. */
@@ -53,7 +56,9 @@ export function stepPart({
   known,
   nameOf,
   readOnly,
+  textOf,
   openWay,
+  openAction,
 }: {
   tenant: TenantAccess;
   step: DraftStep;
@@ -68,7 +73,10 @@ export function stepPart({
   known: Known;
   nameOf: (step: number | null) => string;
   readOnly: boolean;
+  textOf: (action: DraftAction) => string;
   openWay: (way: number) => void;
+  /** `null`: another one. */
+  openAction: (moment: WorkflowMoment, action: number | null) => void;
 }): Part<DraftStep> {
   const texts = t.workflows;
   const fields = information.filter(
@@ -77,6 +85,29 @@ export function stepPart({
   );
   const names = `${at}.labels.`;
   const FIELD = "field ";
+  const ADD = "+";
+  const done = (moment: WorkflowMoment): Group => {
+    const actions = step.actions[moment];
+    return {
+      key: moment,
+      label: texts.moments[moment],
+      ...(actions.length === 0 && !readOnly && { help: texts.noAction }),
+      rows: {
+        items: [
+          ...actions.map((action, rank) => ({
+            key: String(action.id),
+            label: `${rank + 1}. ${textOf(action)}`,
+            ...(action.guard !== null && { detail: texts.conditional }),
+          })),
+          ...(readOnly ? [] : [{ key: ADD, label: `+ ${texts.addAction}` }]),
+        ],
+        empty: texts.noAction,
+        onOpen: (key) => openAction(moment, key === ADD ? null : Number(key)),
+      },
+    };
+  };
+  // Nothing leaves the last step.
+  const leaves = step.ways.length > 0 || step.actions.exit.length > 0;
   return {
     groups: [
       { key: "general", label: t.objects.general },
@@ -86,6 +117,8 @@ export function stepPart({
         label: texts.itsFields,
         help: fields.length > 0 ? texts.itsFieldsHelp : texts.noFields,
       },
+      done("enter"),
+      ...(leaves ? [done("exit")] : []),
       {
         key: "ways",
         label: texts.waysOut,
@@ -294,6 +327,118 @@ export function wayPart({
       if (part) return { change: part.after(String(value ?? "")) };
       if (key === `${at}.button.confirm`) return { confirm: value === true };
       if (key === `${at}.to`) return { to: value === null || value === NOWHERE ? null : Number(value) };
+      return null;
+    },
+  };
+}
+
+/** On the right of the fields of an action: what it calls, on what, and when. */
+export function actionPart({
+  action,
+  at,
+  objects,
+  possible,
+  guards,
+  object,
+  service,
+  readOnly,
+}: {
+  action: DraftAction;
+  at: string;
+  objects: WidgetObject[];
+  /** Types of records that it can make. */
+  possible: string[];
+  guards: Omit<GuardSource, "onChange">;
+  /** Type of record that follows the workflow. */
+  object: string;
+  /** Name of the service. */
+  service: string;
+  readOnly: boolean;
+}): Part<DraftAction> & { guardProperty: (onChange: GuardSource["onChange"]) => Property } {
+  const texts = t.workflows;
+  const creates = action.service === CREATE;
+  const about = action.context.object ?? "";
+  const field = action.context.field ?? "";
+  const guard = guards.guards.find(({ key }) => key === action.guard);
+  const types = possible.includes(about) || !about ? possible : [...possible, about];
+  const information = objects.find((one) => one.object === about)?.information ?? [];
+  const fields = information.filter(({ key, archived }) => !archived || key === field);
+  const choice = { group: "general", type: "choice", required: true, readOnly } as const;
+  return {
+    groups: [{ key: "general", label: t.objects.general }],
+    properties: [
+      { key: `${at}.service`, label: texts.service, group: "general", type: "text", readOnly: true },
+      creates
+        ? {
+            ...choice,
+            key: `${at}.context.object`,
+            label: texts.object,
+            help: texts.createHelp,
+            choices: types.map((one) => ({ value: one, label: objectText(objects, one) })),
+          }
+        : {
+            key: `${at}.context.object`,
+            label: texts.object,
+            group: "general",
+            type: "text",
+            readOnly: true,
+          },
+      ...(action.service === FILL
+        ? [
+            {
+              ...choice,
+              key: `${at}.context.field`,
+              label: texts.fieldToFill,
+              choices: fields.map(({ key, labels }) => ({ value: key, label: named(labels) })),
+            } satisfies Property,
+          ]
+        : []),
+      ...(readOnly
+        ? [
+            {
+              key: `${at}.guard`,
+              label: texts.condition,
+              group: "general",
+              type: "text",
+              readOnly: true,
+            } satisfies Property,
+          ]
+        : []),
+    ],
+    guardProperty: (onChange) =>
+      guardProperty(
+        { ...guards, onChange },
+        {
+          property: `${at}.guard`,
+          group: "general",
+          label: texts.condition,
+          object,
+          value: action.guard ?? undefined,
+          none: texts.noCondition,
+          help: texts.conditionHelp,
+        },
+      ),
+    values: {
+      [`${at}.service`]: service,
+      [`${at}.context.object`]: creates ? about || null : objectText(objects, about),
+      [`${at}.context.field`]: field || null,
+      [`${at}.guard`]: guard ? named(guard.labels) : (action.guard ?? texts.noCondition),
+    },
+    changed: (key, value) => {
+      const chosen = String(value ?? "");
+      const context: DraftAction["context"] = {};
+      const values: DraftAction["values"] = {};
+      // Neither has the same fields as before.
+      if (key === `${at}.context.object`) {
+        if (chosen) context.object = chosen;
+        return { context, values };
+      }
+      if (key === `${at}.context.field`) {
+        context.object = about;
+        if (chosen) context.field = chosen;
+        if (action.values.record) values.record = action.values.record;
+        return { context, values };
+      }
       return null;
     },
   };

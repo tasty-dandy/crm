@@ -7,7 +7,8 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-/// How a field is filled.
+/// How a field is filled, by a preset or by an action of a workflow. A preset only knows
+/// the first two: see [`Reason::UnsuitedPresetSource`](crate::Reason).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 #[ts(export, rename = "PresetFill")]
@@ -19,6 +20,21 @@ pub enum Fill {
         /// Key of a [`Source`](crate::source::Source).
         source: String,
     },
+    /// With this record itself: the one that the source is.
+    Link { source: String },
+    /// With a day, counted from something that just happened.
+    Date { days: u16, since: Since },
+}
+
+/// What the day of a [`Fill::Date`] is counted from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "FillSince")]
+pub enum Since {
+    /// The record entered the step.
+    Entered,
+    /// It left it.
+    Left,
 }
 
 /// By key of the field.

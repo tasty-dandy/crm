@@ -1,15 +1,18 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { FollowedWorkflows } from "../../api/types/FollowedWorkflows.ts";
+import type { ServiceField } from "../../api/types/ServiceField.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowDetail } from "../../api/types/WorkflowDetail.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import type { WorkflowPress } from "../../api/types/WorkflowPress.ts";
+import type { WorkflowRelation } from "../../api/types/WorkflowRelation.ts";
 import type { WorkflowWithGuard } from "../../api/types/WorkflowWithGuard.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import type { RecordKind } from "../records/kind.ts";
 import { useRecordChange } from "../records/queries.ts";
+import { SERVICES } from "../services/queries.ts";
 
 const KEY = "workflows";
 export const WORKFLOWS = "/workflows";
@@ -35,6 +38,37 @@ export function useWorkflowEvents() {
     // With the objects: it is read again when one changes.
     queryKey: [tenant.id, "schemas", "workflow events"],
     queryFn: () => api<WorkflowEvent[]>("GET", `${WORKFLOWS}/events`),
+  });
+}
+
+/** The single records that those of a type lead to. */
+export function useRelations(object: string, enabled: boolean) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "workflow relations", object],
+    queryFn: () =>
+      api<WorkflowRelation[]>("GET", `${WORKFLOWS}/relations/${encodeURIComponent(object)}`),
+    enabled,
+  });
+}
+
+/** What a service has to be given, in each of these contexts. */
+export function useServiceFields(service: string, contexts: Record<string, string>[], enabled = true) {
+  const { tenant, api } = useTenant();
+  return useQueries({
+    queries: contexts.map((context) => {
+      const query = new URLSearchParams(context).toString();
+      return {
+        // With the objects: they are read again when a field changes.
+        queryKey: [tenant.id, "schemas", "service fields", service, query],
+        queryFn: () =>
+          api<ServiceField[]>(
+            "GET",
+            `${SERVICES}/offers/${encodeURIComponent(service)}/fields?${query}`,
+          ),
+        enabled,
+      };
+    }),
   });
 }
 
@@ -90,6 +124,14 @@ export function useFollowed(kind: RecordKind<string>, id: string) {
     waited.current = waiting;
   }, [waiting, queryClient, tenant.id, kind.name, id]);
   return followed;
+}
+
+/** What an event could not have a record do, once it is corrected. */
+export function useRetry(kind: RecordKind<string>) {
+  const { api } = useTenant();
+  return useRecordChange(kind, (failure: string) =>
+    api("POST", `${WORKFLOWS}/failures/${failure}/retry`),
+  );
 }
 
 /** Presses a button of the step where a record is. */

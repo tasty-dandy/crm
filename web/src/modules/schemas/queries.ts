@@ -31,6 +31,13 @@ function useLinkNames(): LinkNames {
   }).data;
 }
 
+/** A record that no field leads to: see `LinkNames.get`. */
+export function useRecordName(target: string, id: string) {
+  const names = useLinkNames();
+  useSyncExternalStore(names.subscribe, names.version);
+  return names.get(target, id);
+}
+
 /**
  * Every schema of the tenant, archived ones included: old values use them. Whatever shows
  * them is drawn again once the names of the records that links lead to are known.

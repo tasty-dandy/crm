@@ -1,7 +1,9 @@
 import type { Change } from "../../api/types/Change.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
+import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
 import type { WorkflowPassage } from "../../api/types/WorkflowPassage.ts";
+import type { WorkflowRecord } from "../../api/types/WorkflowRecord.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { IconName } from "../../ui/Icon.tsx";
@@ -9,7 +11,9 @@ import type { Color } from "../../ui/tiles.tsx";
 import { activeOnly, type Values, valueText } from "../schemas/values.ts";
 import { type AnyRecord, fieldsOf, labelOf, type RecordKind, type Words } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
+import { textOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
+import { capital, type Reason } from "../../i18n/words.ts";
 
 export interface Difference {
   key: string;
@@ -99,6 +103,8 @@ export interface Line {
   /** Follows the name of the author. */
   verb: string;
   details: string[];
+  /** Records that it tells of. Their names are read apart: not everyone sees them. */
+  records?: { target: string; id: string; object: string }[];
 }
 
 /** Start of the names of the columns made for properties. */
@@ -265,8 +271,29 @@ export function describeCommon<Key extends string>(
   }
 }
 
+const madeRecords = (made: WorkflowRecord[]) =>
+  made.flatMap(({ target, id, labels }) =>
+    target ? [{ target, id, object: capital(named(labels)) }] : [],
+  );
+
+/** What a workflow could not do for a record. */
+function failureLine(event: Event): Line | null {
+  type Failure = Pick<WorkflowFailure, "labels" | "instance_id" | "reason">;
+  const failure = rowOf<Failure>(event, "workflows.failures").after;
+  if (!failure) return null;
+  const { told } = t.workflows;
+  const workflow = named(failure.labels);
+  return {
+    icon: "tree",
+    color: "orange",
+    verb: failure.instance_id ? told.notAdvanced(workflow) : told.notStarted(workflow),
+    details: [textOf(failure.reason as unknown as Reason) ?? t.failures.invalid],
+  };
+}
+
 /** Where a record goes in a workflow, and why. */
 function passageLine(event: Event): Line | null {
+  if (event.kind === "workflow_failure.created") return failureLine(event);
   const passage = rowOf<{ last: WorkflowPassage }>(event, "workflows.instances").after?.last;
   if (!passage) return null;
   const { told } = t.workflows;
@@ -276,7 +303,11 @@ function passageLine(event: Event): Line | null {
     by.kind === "button"
       ? told.button(named(by.labels))
       : told.event(t.workflows.eventOf(named(by.object), named(by.labels)));
-  const look = { icon: "tree", color: "blue" } as const;
+  const look = {
+    icon: "tree",
+    color: "blue",
+    ...(passage.made && { records: madeRecords(passage.made) }),
+  } as const;
   switch (event.kind) {
     case "workflow_instance.started":
       return { ...look, verb: told.started(workflow, to), details: [why] };
@@ -284,6 +315,9 @@ function passageLine(event: Event): Line | null {
       const from = passage.from ? named(passage.from) : "";
       return { ...look, verb: told.advanced(workflow, from, to), details: [why] };
     }
+    case "workflow_instance.records_made":
+      // Told by the records themselves: the others that it made have their own history.
+      return { icon: "tree", color: "blue", verb: told.made(workflow, to), details: [] };
     case "workflow_instance.start_refused":
       return { ...look, verb: told.refused(workflow), details: [told.already(to), why] };
     default:

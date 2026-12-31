@@ -1,6 +1,6 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
-import { plural } from "../words.ts";
+import { enumeration, plural } from "../words.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflow",
@@ -93,6 +93,61 @@ const workflows: Texts["workflows"] = {
   toChoose: "Da scegliere",
   goesElsewhere: (step) => `→ ${step}`,
 
+  moments: { enter: "Entrando nella fase", exit: "Uscendo dalla fase" },
+  shortMoments: { enter: "Entrando", exit: "Uscendo" },
+  momentOf: {
+    enter: (step) => `entrando in «${step}»`,
+    exit: (step) => `uscendo da «${step}»`,
+  },
+  noAction: "Nessuna azione.",
+  addAction: "Aggiungi un'azione",
+  newAction: "Nuova azione",
+  chooseService: "Che cosa fare?",
+  anyObject: "Di qualsiasi oggetto",
+  ofFollowed: (object) => `Nella scheda seguita (${object})`,
+  actionIn: (rank, where) => `Azione ${rank} ${where}`,
+  removeAction: "Togli questa azione",
+  earlier: "Prima",
+  later: "Dopo",
+  service: "Servizio",
+  object: "Oggetto",
+  fieldToFill: "Campo da compilare",
+  createHelp: "Un'azione crea una scheda: aggiunga tante azioni quante sono le schede da creare. Un'azione può usare le schede create prima di essa.",
+  conditionHelp: "Se la condizione non è soddisfatta, questa azione viene saltata e si eseguono le successive.",
+  conditional: "Con condizione",
+  services: {
+    "crm:create_record": "Creare una scheda",
+    "crm:fill_field": "Compilare un campo",
+    "crm:assign_owner": "Assegnare un responsabile",
+  },
+  recordNamed: (object, name) => `${object} «${name}»`,
+  does: {
+    create: (what) => `Creare una scheda: ${what}`,
+    fill: (field) => `Compilare «${field}»`,
+    assign: "Assegnare un responsabile",
+  },
+  fieldsTitle: "Che cosa compila l'azione",
+  missing: (fields) => `Da impostare prima di salvare: ${enumeration(fields)}.`,
+  requiredHelp: "* Obbligatorio: senza di esso l'azione non si salva.",
+  comesFrom: "Da dove viene il valore",
+  modes: {
+    empty: "Lasciare vuoto",
+    constant: "Valore fisso",
+    link: "Collegamento a una scheda",
+    copy: "Copiato da una scheda",
+    date: "Data calcolata",
+  },
+  leftEmpty: "Si compilerà a mano, nella scheda.",
+  linkedTo: "Scheda",
+  copiedFrom: "Campo da copiare",
+  days: "Giorni",
+  daysAfter: "Dopo",
+  daysSince: { entered: "L'entrata nella fase", left: "L'uscita dalla fase" },
+  notThere: "Non è più disponibile qui",
+  followedOne: (object) => `${object} del workflow`,
+  actionNumber: (rank, what) => `Azione ${rank} · ${what}`,
+  eventRecord: (object) => `La scheda dell'evento (${object})`,
+
   onSaving: "Al salvataggio",
   makesVersion: (version) => `Questo crea la versione ${version} del workflow.`,
   finishOn: (count, records, version) =>
@@ -118,7 +173,15 @@ const workflows: Texts["workflows"] = {
   sure: "È sicuro?",
   sureHelp: (button, workflow) => `«${button}» cambia fase nel workflow «${workflow}».`,
 
+  notAdvanced: (workflow) => `«${workflow}» non ha potuto avanzare`,
+  notStarted: (workflow) => `«${workflow}» non ha potuto avviarsi`,
+  failedAt: (what, when) => `${what} · ${when}`,
+  correctThenRetry: "Corregga ciò che manca, poi riprovi.",
+
   told: {
+    made: (workflow, step) => `ha creato questa scheda dal workflow «${workflow}», alla fase «${step}»`,
+    notAdvanced: (workflow) => `non ha potuto far avanzare «${workflow}»`,
+    notStarted: (workflow) => `non ha potuto avviare il workflow «${workflow}»`,
     started: (workflow, step) => `ha avviato il workflow «${workflow}» alla fase «${step}»`,
     advanced: (workflow, from, to) => `ha fatto avanzare «${workflow}»: ${from} → ${to}`,
     refused: (workflow) => `non ha riavviato il workflow «${workflow}»`,

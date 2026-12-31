@@ -10,6 +10,9 @@
 //! declares of its tables: see `fillable.rs`. How each field is filled is told by its
 //! [`model::Fill`]: a constant, or a copy of a
 //! source: the tenant, the person signed in, or the records that a new row belongs to (`source.rs`).
+//!
+//! The actions of the workflows fill their fields in the same words, with two more ways
+//! that no form has: a link to a record, and a day counted from a step.
 
 pub mod fillable;
 mod model;
@@ -27,7 +30,9 @@ use crm_kernel::{
 };
 use crm_schemas::Table;
 
+pub use model::{Fill, Fills, Since};
 pub use reason::Reason;
+pub use source::{Row, row};
 
 /// Kind of a preset among what uses a setting.
 pub const PRESET: &str = "preset";

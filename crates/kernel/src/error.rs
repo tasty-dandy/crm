@@ -150,6 +150,17 @@ impl Error {
         }
     }
 
+    /// Why it is refused, with what explains it, to tell it again elsewhere. `None` for
+    /// a failure, that says nothing to people.
+    pub fn reason(&self) -> Option<&Map<String, Value>> {
+        match self {
+            Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) => {
+                Some(&refusal.reason)
+            }
+            _ => None,
+        }
+    }
+
     /// Says where in the request the refused part is, e.g. `emails[0]`.
     pub fn within(mut self, parent: &str) -> Self {
         if let Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) =

@@ -85,6 +85,7 @@ test("an event is made with its fields, and all of them are in one list", async 
   await adding.getByLabel("Obligatoire").selectOption("Oui");
   await adding.getByRole("button", { name: "Créer le champ" }).click();
   await expect(fields).toContainText("Date souhaitée Date, obligatoire");
+  await expect(grid(page, "Date souhaitée")).toContainText("est créé.");
 
   await fields.getByRole("link", { name: "Ajouter un champ" }).click();
   await adding.getByLabel("Nom", { exact: true }).fill("E-mail du site");
@@ -92,6 +93,8 @@ test("an event is made with its fields, and all of them are in one list", async 
   await adding.getByLabel("Norme").selectOption("E-mail");
   await adding.getByRole("button", { name: "Créer le champ" }).click();
   await expect(fields).toContainText("E-mail du site Texte, facultatif");
+  // Its page comes a moment later, and starts the names of the event again.
+  await expect(grid(page, "E-mail du site")).toContainText("est créé.");
   await shot(page, "evenement-champ");
 
   // The name changes, the key does not.

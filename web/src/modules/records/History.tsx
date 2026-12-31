@@ -3,6 +3,9 @@ import type { Event } from "../../api/types/Event.ts";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
+import { ToRecord } from "../schemas/FieldText.tsx";
+import { useRecordName } from "../schemas/queries.ts";
+import { nameText } from "../schemas/values.ts";
 import { authorOf, type Line, originOf } from "./changes.ts";
 import type { RecordKind } from "./kind.ts";
 import { useHistory } from "./queries.ts";
@@ -14,6 +17,23 @@ interface Props {
   /** Time at which the record is shown, unless it is now. */
   at: string | null;
   describe: (event: Event) => Line;
+}
+
+/** « Ticket : Livrer la tireuse » */
+function Made({ target, id, object }: NonNullable<Line["records"]>[number]) {
+  const record = useRecordName(target, id);
+  const text = object + t.common.colon + nameText(record);
+  return (
+    <span>
+      {record ? (
+        <ToRecord target={target} id={id}>
+          {text}
+        </ToRecord>
+      ) : (
+        text
+      )}
+    </span>
+  );
 }
 
 export function History({ kind, id, at, describe }: Props) {
@@ -38,6 +58,9 @@ export function History({ kind, id, at, describe }: Props) {
                   </span>
                   {line.details.map((detail) => (
                     <span key={detail}>{detail}</span>
+                  ))}
+                  {line.records?.map((record) => (
+                    <Made key={record.id} {...record} />
                   ))}
                   {origin && <span>{t.records.following(origin)}</span>}
                   <small>

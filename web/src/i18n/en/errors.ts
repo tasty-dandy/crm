@@ -7,7 +7,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
-import { capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import workflows from "./workflows.ts";
+import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "The server is not answering. Check your connection, then try again.",
@@ -503,6 +504,27 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "The condition to go on is not met.",
   followed_archived: "This record is archived: it no longer moves forward. Restore it first.",
+  action_key_taken: ({ key }) => `The key “${key}” is already that of another action.`,
+  action_not_undoable: "This service goes outside the CRM: nothing could undo it if another action failed.",
+  made_after: ({ step, moment, rank }) => {
+    const where = workflows.momentOf[moment](named(step));
+    return `This value comes from action ${rank} ${where}, which is done after this one. Put it before.`;
+  },
+  unknown_source: "This value comes from something that does not exist at this step. Choose another one.",
+  unsuited_source: "This source does not suit this field.",
+  no_fixed_record: "A setting never names a given record or person. Choose where it comes from.",
+  too_many_days: ({ max }) => `${number(max)} days at most.`,
+  action_failed: (details) =>
+    actionFailed(details, {
+      passage: (step) => `The record could not go to “${step}”.`,
+      notMade: (object, name) =>
+        name ? `The record “${name}” (${object}) was not created.` : `The record (${object}) was not created.`,
+      failed: (rank, service) => `Action ${rank}, “${service}”, failed.`,
+      field: (field, why) => `Field “${field}”: ${why}`,
+      nothingKept: "Nothing was saved.",
+    }),
+  workflow_loop: ({ to }) =>
+    `The workflow keeps starting itself again: it was stopped before going back to the step “${named(to)}”. Add a condition to its start or to its actions.`,
 
   preset_exists: ({ name }) => `The preset “${name}” already exists for this object.`,
   unknown_preset_object: "This object cannot have presets.",
