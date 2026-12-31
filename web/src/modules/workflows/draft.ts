@@ -1,6 +1,7 @@
 /** A workflow while someone sets it. */
 import type { Labels } from "../../api/types/Labels.ts";
 import type { PresetFill } from "../../api/types/PresetFill.ts";
+import type { TextPart } from "../../api/types/TextPart.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowAction } from "../../api/types/WorkflowAction.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
@@ -42,6 +43,9 @@ export interface DraftWay {
   by: "button" | "event" | "records";
   button: Labels;
   confirm: boolean;
+  question: TextPart[];
+  /** Their ids. Without any, those who can change the record. */
+  roles: string[];
   event: string;
   change: DraftChange | null;
   guard: string | null;
@@ -120,6 +124,8 @@ export const newWay = (ways: DraftWay[], more: Partial<DraftWay> = {}): DraftWay
   by: "event",
   button: {},
   confirm: false,
+  question: [],
+  roles: [],
   event: "",
   change: null,
   guard: null,
@@ -202,6 +208,8 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
         by: button ? "button" : event ? "event" : "records",
         button: button?.labels ?? {},
         confirm: button?.confirm ?? false,
+        question: button?.question ?? [],
+        roles: button?.roles ?? [],
         event: event ?? "",
         change: change ? changeDraft(change) : null,
         guard,
@@ -219,6 +227,18 @@ const hasText = (otherwise: Labels, records: DraftRecords | null) =>
   records !== null && Object.values(otherwise).some((text) => text?.trim());
 
 /** What the server knows. It tells what is missing. */
+const buttonOf = ({
+  button,
+  confirm,
+  question,
+  roles,
+}: Pick<DraftWay, "button" | "confirm" | "question" | "roles">) => ({
+  labels: button,
+  confirm,
+  ...(confirm && question.length > 0 && { question }),
+  ...(roles.length > 0 && { roles }),
+});
+
 export function definitionOf({ multiple, starts, steps }: WorkflowDraft): WorkflowDefinition {
   return {
     multiple,
@@ -233,10 +253,10 @@ export function definitionOf({ multiple, starts, steps }: WorkflowDraft): Workfl
       fields,
       actions: sentActions(actions.enter),
       ...(actions.exit.length > 0 && { exit_actions: sentActions(actions.exit) }),
-      transitions: ways.map(({ by, button, confirm, event, change, guard, records, otherwise, to }) => ({
+      transitions: ways.map(({ by, event, change, guard, records, otherwise, to, ...way }) => ({
         event: by === "event" && event ? event : null,
         ...(by === "event" && change && { change: changeOf(change) }),
-        button: by === "button" ? { labels: button, confirm } : null,
+        button: by === "button" ? buttonOf(way) : null,
         guard,
         ...(records && { records: recordsOf(records) }),
         otherwise: guard === null && !hasText(otherwise, records) ? null : otherwise,

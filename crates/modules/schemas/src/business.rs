@@ -93,6 +93,12 @@ pub fn is_event(target: Option<&str>) -> bool {
     rest.is_some_and(|rest| rest.starts_with("event:"))
 }
 
+/// Key of the event whose fields are in the schema with this name.
+pub fn event_in(target: &str) -> Option<&str> {
+    let (_, key) = target.rsplit_once(':').filter(|_| is_event(Some(target)))?;
+    Some(key)
+}
+
 /// Those of the modules that are not archived.
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<BusinessEvent>> {
     Ok(sqlx::query_as(
@@ -131,7 +137,7 @@ pub fn check_kind(target: Option<&str>, field: FieldType) -> Result<()> {
 /// Before a field of an event becomes required: what sends it without this field has to
 /// be known. `field`: its key, if it was there already.
 pub async fn check_filled(tx: &mut TenantTx, target: &str, field: Option<&str>) -> Result<()> {
-    let Some((_, key)) = target.rsplit_once(':').filter(|_| is_event(Some(target))) else {
+    let Some(key) = event_in(target) else {
         return Ok(());
     };
     uses::lock(tx).await?;
@@ -430,8 +436,16 @@ pub struct Sending<'a> {
 /// checked here, whatever sends it: a refusal names the field, `extended.wished_date`,
 /// and nothing is recorded. Returns the id of the event in the journal.
 pub async fn send(tx: &mut TenantTx, sending: Sending<'_>) -> Result<Uuid> {
+    let id = Uuid::now_v7();
+    send_as(tx, id, sending).await?;
+    Ok(id)
+}
+
+/// The same with this id, for what must be sent once: see [`events::is_sent`], to call
+/// before.
+pub async fn send_as(tx: &mut TenantTx, id: Uuid, sending: Sending<'_>) -> Result<()> {
     let content = content(tx, &sending).await?;
-    events::send(tx, sending.key, sending.record, &content).await
+    events::send(tx, id, sending.key, sending.record, &content).await
 }
 
 /// The same for one that a rule planned about a record: what was planned goes away.
@@ -627,6 +641,8 @@ mod tests {
         let target = event.target();
         assert_eq!(target, "m_installation.event:installation_requested");
         assert!(is_event(Some(&target)));
+        assert_eq!(event_in(&target), Some("installation_requested"));
+        assert_eq!(event_in("m_sales:deal"), None);
         assert_eq!(module_of(&target), Some("installation"));
         assert_eq!(event.name(), "event.installation_requested");
         assert_eq!(key_of(&event.name()), Some("installation_requested"));

@@ -1,0 +1,29 @@
+.widget-button {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.widget-button output:empty {
+  display: none;
+}
+.widget-button .button {
+  max-width: 100%;
+}
+.button-roles {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.button-values {
+  display: grid;
+  gap: 16px;
+}
+/* Nothing at all for someone who cannot press it. */
+.arranged div:has(> .widget-none:only-child) {
+  display: none;
+}
+/* Where it is set and placed, its frame is around it. */
+.arrange-widget .widget-button {
+  padding: 16px;
+}

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use crm_guards::{Catalogue, Subject};
 use crm_kernel::culture::{Labels, Names};
-use crm_kernel::events::{self, BoxFuture, Listener, Occurrence};
+use crm_kernel::events::{self, BoxFuture, Listener, Occurrence, SentEvent};
 use crm_kernel::records::RecordType;
 use crm_kernel::{Context, Error, Reason as Common, Result, SettingsState, TenantTx};
 use serde::{Deserialize, Serialize};
@@ -349,7 +349,7 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
     let all: Vec<_> = own.into_iter().chain(related).collect();
     let about: BTreeSet<_> = all.iter().map(|one| (one.object.clone(), one.id)).collect();
     let waiting = waiting_for(tx, about.iter().map(|(_, id)| *id).collect()).await?;
-    let by = told(&catalogue, &event.name);
+    let by = told(&catalogue, event);
     let changes = match by {
         Some(_) => events::changes(tx, event.operation_id).await?,
         None => Vec::new(),
@@ -635,8 +635,17 @@ async fn check_rounds(tx: &mut TenantTx, workflow: Uuid, to: &Step) -> Result<()
     Err(Error::conflict(Reason::WorkflowLoop { to }))
 }
 
-/// What an event is called today.
-fn told(catalogue: &Catalogue, name: &str) -> Option<By> {
+/// What an event is called today. One that the tenant made says it itself.
+fn told(catalogue: &Catalogue, event: &Occurrence) -> Option<By> {
+    let name = event.name.as_str();
+    if crm_schemas::key_of(name).is_some() {
+        let sent = SentEvent::deserialize(event.data.as_ref()?).ok()?;
+        return Some(By::Event {
+            name: name.to_owned(),
+            object: sent.module.labels,
+            labels: sent.labels,
+        });
+    }
     let mut objects = catalogue.records().iter().map(|record| record.object);
     objects.find_map(|object| {
         let event = object.events.iter().find(|event| event.name() == name)?;
@@ -1067,7 +1076,7 @@ struct InstanceView {
     /// Key of the step where it is.
     step: String,
     steps: Vec<StepView>,
-    /// None for whoever cannot change the record, nor on an archived one.
+    /// Those that the person can press. None on an archived record.
     buttons: Vec<ButtonView>,
     /// What people read as long as an event would do nothing.
     waits_for: Vec<Labels>,
@@ -1093,6 +1102,8 @@ struct ButtonView {
     transition: usize,
     labels: Labels,
     confirm: bool,
+    /// What it asks then, about this record.
+    question: Option<String>,
     /// Whether it does something now.
     met: bool,
     otherwise: Option<Labels>,
@@ -1112,9 +1123,9 @@ async fn seen(tx: &mut TenantTx, object: &str, id: Uuid) -> Result<(Catalogue, R
 }
 
 pub async fn followed(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<Followed> {
-    let (_, kind, archived) = seen(tx, object, record).await?;
+    let (catalogue, kind, archived) = seen(tx, object, record).await?;
     let ctx = tx.context().clone();
-    let changes = !archived && kind.write.is_some_and(|write| ctx.allows(write));
+    let here = (!archived).then_some((&catalogue, &kind));
     // Before reading them: what is handled meanwhile is not missed.
     let waiting = events::is_waiting(tx, ADVANCING, record).await?;
     let sql = format!(
@@ -1131,7 +1142,7 @@ pub async fn followed(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<F
     for one in all {
         let first = known.insert(one.workflow_id);
         if first || one.ended_at.is_none() {
-            workflows.push(view(tx, &ctx, one, changes).await?);
+            workflows.push(view(tx, &ctx, one, here).await?);
         }
     }
     let failures = sqlx::query_as(
@@ -1149,12 +1160,14 @@ pub async fn followed(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<F
     })
 }
 
+/// `here`: the type of the record, unless it is archived.
 async fn view(
     tx: &mut TenantTx,
     ctx: &Context,
     one: Instance,
-    changes: bool,
+    here: Option<(&Catalogue, &RecordType)>,
 ) -> Result<InstanceView> {
+    let changes = here.is_some_and(|(_, kind)| kind.write.is_some_and(|one| ctx.allows(one)));
     let (mut buttons, mut waits_for, mut records) = (Vec::new(), Vec::new(), Vec::new());
     for (transition, by) in one.step()?.transitions.iter().enumerate() {
         let mut ready = true;
@@ -1164,18 +1177,27 @@ async fn view(
             ready = counted.is_met;
             records.push(counted);
         }
-        if changes {
+        let shown = here.filter(|(_, kind)| match &by.button {
+            Some(button) => crm_filling::may_press(ctx, kind, &button.roles),
+            None => changes,
+        });
+        if let Some((catalogue, _)) = shown {
             let guard = by.guard.as_deref();
             let met = ready && is_met(tx, ctx, guard, &one.object, one.record_id).await?;
             let otherwise = by.otherwise.clone().filter(|_| !met);
             match &by.button {
-                Some(button) => buttons.push(ButtonView {
-                    transition,
-                    labels: button.labels.clone(),
-                    confirm: button.confirm,
-                    met,
-                    otherwise,
-                }),
+                Some(button) => {
+                    let (object, id) = (one.object.as_str(), one.record_id);
+                    let question = &button.question;
+                    buttons.push(ButtonView {
+                        transition,
+                        labels: button.labels.clone(),
+                        confirm: button.confirm,
+                        question: crm_filling::written(tx, catalogue, object, id, question).await?,
+                        met,
+                        otherwise,
+                    });
+                }
                 None => waits_for.extend(otherwise),
             }
         }
@@ -1248,7 +1270,10 @@ pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
     let (object, record) = place_of(tx, id).await?;
     // Nothing tells that it exists to whoever does not see the record.
     lock(tx, record).await?;
-    let catalogue = changed(tx, &object, record).await?;
+    let (catalogue, kind, archived) = seen(tx, &object, record).await?;
+    if archived {
+        return Err(Error::conflict(Reason::FollowedArchived));
+    }
     let ctx = tx.context().clone();
     let open = open(tx, &object, record).await?.into_iter();
     let mut open = open.filter(|one| one.step == press.step && one.entered_at == press.entered_at);
@@ -1256,8 +1281,9 @@ pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
     let one = one.ok_or_else(|| Error::conflict(Reason::StepChanged))?;
     let pressed = one.step()?.transitions.get(press.transition);
     let pressed = pressed.ok_or_else(|| Error::conflict(Common::RecordChanged))?;
-    let button = pressed.button.as_ref();
-    let labels = button.ok_or(Error::NotFound)?.labels.clone();
+    let button = pressed.button.as_ref().ok_or(Error::NotFound)?;
+    crm_filling::check_press(&ctx, &kind, &button.roles)?;
+    let labels = button.labels.clone();
     let otherwise = pressed.otherwise.clone();
     let has = Has::Pressed(press.transition);
     let cause = Cause {

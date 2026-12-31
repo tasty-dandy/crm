@@ -52,6 +52,13 @@ import {
   waysFor,
   withGuard,
 } from "../definition.ts";
+import { ButtonSettings } from "../../buttons/ButtonSettings.tsx";
+import { targetOf } from "../../buttons/effect.ts";
+import { askedAtFirst } from "../../buttons/given.ts";
+import { useApplicationEvents } from "../../events/queries.ts";
+import { reachOf } from "../../schemas/objects/needs.ts";
+import { useSchemas } from "../../schemas/queries.ts";
+import { activeFields } from "../../schemas/values.ts";
 import { ExampleChoice, useExample } from "../Examples.tsx";
 import { WidgetPreview } from "../Preview.tsx";
 import { type Made, WIDGETS_PATH, type WidgetTrip, widgetPath } from "../roundTrip.ts";
@@ -65,6 +72,7 @@ import {
   definitionValues,
   type Filling,
   redefined,
+  withButton,
 } from "./settings.tsx";
 import { titleOf } from "./title.ts";
 
@@ -184,6 +192,7 @@ function Editing({
 
   const formOf = (of: Settings) => data.components.find(({ key }) => key === of.component)!;
   const component = formOf(settings);
+  const isButton = component.reading === "button";
   const several = typeof severalOf === "function" ? severalOf(settings.object) : severalOf;
   const object = data.objects.find((one) => one.object === settings.object)!;
   const uses = widget?.used_by ?? [];
@@ -224,7 +233,8 @@ function Editing({
   const { can } = useTenant();
   const tries = can("schemas.write");
   const shown = tries && seen.record ? { from: way.from, record: seen.record.id } : null;
-  const { guard } = settings.definition;
+  const { button } = settings.definition;
+  const guard = button?.guard ?? settings.definition.guard;
   const asks = guard ? { object: settings.object, path: way.path } : null;
   const total = useRecordCount(shown, asks);
   const met = useRecordCount(shown, asks, guard);
@@ -288,6 +298,24 @@ function Editing({
   };
 
   const origin = useOrigin();
+  const { own: sendable = [] } = useApplicationEvents(isButton).data ?? {};
+  const block = blockOf(data.structure, settings.object) ?? "";
+  const reach = reachOf(data.modules, block);
+  // Those of the base object: every module knows it.
+  const isOwn = data.modules.some(({ key }) => key === block);
+  const events = data.modules
+    .filter(({ key }) => !isOwn || reach.includes(key))
+    .map(({ key, labels }) => ({
+      module: named(labels),
+      events: sendable.filter(({ module }) => module === key),
+    }));
+  const event = sendable.find((one) => targetOf(one) === button?.event);
+  const schemas = useSchemas().data;
+  const fieldsOf = (of: string | undefined) => {
+    const sent = sendable.find((one) => targetOf(one) === of);
+    return activeFields(schemas?.find(({ id }) => id === sent?.schema_id));
+  };
+
   const here = `${WIDGETS_PATH}/${widget?.id ?? "nouveau"}`;
   const query = new URLSearchParams(location.search);
   query.set(RESUMED, "1");
@@ -298,6 +326,7 @@ function Editing({
     several,
     languages,
     guards: data.guards,
+    events,
     readOnly,
     met: guard && met !== null && total !== null ? t.arrange.met(met, total) : undefined,
     change,
@@ -393,11 +422,17 @@ function Editing({
     error && question === null
       ? { [(error instanceof ApiError && error.field) || ""]: messageOf(error) }
       : {};
-  const { placed: errors, others } = sorted({ ...missing, ...refused }, properties);
+  const { placed: errors, others } = sorted({ ...missing, ...refused }, [
+    ...properties,
+    // Told in the middle.
+    ...(isButton ? ["values", "question", "roles"] : []).map(
+      (key): Property => ({ key: `definition.button.${key}`, label: "", group: "", type: "text" }),
+    ),
+  ]);
   if (Object.keys(missing).length > 0) others.unshift(t.arrange.toFix);
 
   const usualNames = (of: WidgetObject) =>
-    titleOf(of, !needsOne(component), [...languages, "en"]);
+    titleOf(of, !needsOne(component), [...languages, "en"], isButton);
   /** Whether nobody named it yet. */
   const isUsual = (of: WidgetObject) => same(settings.labels, usualNames(of));
   /** About other records: what it read of the former ones means nothing any more. */
@@ -476,7 +511,12 @@ function Editing({
                 if (isEmptied(settings.definition)) return showOther(to);
                 return setQuestion({ type: "object", to });
               }
-              change(redefined(settings, property, value));
+              const next = redefined(settings, property, value);
+              const sends = next.definition.button;
+              if (sends && sends.event !== button?.event) {
+                return change(withButton(next, { ...sends, values: askedAtFirst(fieldsOf(sends.event)) }));
+              }
+              change(next);
             }}
             {...(!readOnly && { onSubmit: submit })}
             footer={
@@ -549,6 +589,18 @@ function Editing({
             </>
           ) : (
             <p className="card muted">{t.building.noPreview}</p>
+          )}
+          {button && isButton && (
+            <ButtonSettings
+              button={button}
+              object={settings.object}
+              objects={data.objects}
+              event={event}
+              fields={fieldsOf(button.event)}
+              readOnly={readOnly}
+              problem={(path) => refused[`definition.button.${path}`] ?? null}
+              onChange={(more) => change(withButton(settings, { ...button, ...more }))}
+            />
           )}
         </div>
       </Layout>

@@ -4,6 +4,7 @@ import { languagesOf } from "../../core/languages.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
+import { ButtonLook } from "../buttons/WidgetButton.tsx";
 import { type Start, usePreview } from "./arrange/queries.ts";
 import { problemsOf, type Settings } from "./definition.ts";
 import type { Shown } from "./queries.ts";
@@ -35,6 +36,14 @@ export function WidgetPreview({ settings, component, name, shown, place, size = 
   );
   const draft = { component: component.key, object, definition, path, ...(from && { from }) };
   const read = usePreview(shown, missing ? null : draft);
+  if (component.reading === "button" && (missing || !shown)) {
+    // All that it shows is there already.
+    return (
+      <div inert className="widget-button">
+        <ButtonLook name={named(labels) || name} />
+      </div>
+    );
+  }
   if (missing || !shown) {
     return (
       <section className="card stack">

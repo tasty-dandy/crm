@@ -39,5 +39,6 @@ const roles: Texts["roles"] = {
       : `Los ${number(count)} perfiles que tienen este rol pasarán a`,
   changesAtOnce: "Sus derechos cambiarán de inmediato.",
   unused: "Ningún perfil tiene este rol.",
+  used: (names) => `Estos ajustes usan este rol: ${names.join(", ")}. Quítelo antes de sus botones.`,
 };
 export default roles;

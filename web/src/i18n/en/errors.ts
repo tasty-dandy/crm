@@ -395,6 +395,11 @@ export const reasons: ReasonTexts = {
   unsuited_calculation: "This calculation does not go with this information: a sum or an average needs a number.",
   unsuited_order: "Records cannot be sorted by this information.",
   unsuited_setting: "This setting does not exist for this component.",
+  button_needed: "Choose what the button triggers.",
+  button_value_unsuited: "This value does not suit this field of the event.",
+  button_value_refused: ({ name }) =>
+    `“${named(name)}” does not have a value that the event accepts. Correct the record, or ask whoever set this button.`,
+  role_not_allowed: "Only some roles can click this button.",
   steps_needed: "Choose the steps.",
   step_count: ({ min, max }) => `From ${number(min)} to ${number(max)} steps.`,
   path_not_from_central: "On this page, everything starts from the record shown.",
@@ -521,7 +526,7 @@ export const reasons: ReasonTexts = {
     const where = workflows.momentOf[moment](named(step));
     return `This value comes from action ${rank} ${where}, which is done after this one. Put it before.`;
   },
-  unknown_source: "This value comes from something that does not exist at this step. Choose another one.",
+  unknown_source: "This value comes from something that does not exist here. Choose another one.",
   unsuited_source: "This source does not suit this field.",
   unsuited_look: "This format does not go with this information.",
   no_fixed_record: "A setting never names a given record or person. Choose where it comes from.",

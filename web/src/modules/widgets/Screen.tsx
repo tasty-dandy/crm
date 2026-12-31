@@ -11,6 +11,7 @@ import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
+import { ButtonLook, WidgetButton } from "../buttons/WidgetButton.tsx";
 import { type Linked, pageAt } from "./address.ts";
 import { COMPONENTS } from "./components.tsx";
 import { FormDrawing } from "./forms/FormDrawing.tsx";
@@ -180,7 +181,8 @@ function Tab({ tab, current, to }: { tab: TabView; current: boolean; to: string 
 
 /** Reads what it shows by itself: whatever happens to it, the others are there. */
 function Widget({ widget, whole }: { widget: WidgetView; whole: Whole }) {
-  return <WidgetCard widget={widget} data={useWidgetData(whole, widget.key)} open={whole.open} />;
+  const data = useWidgetData(whole, widget.key);
+  return <WidgetCard widget={widget} data={data} open={whole.open} shown={whole} />;
 }
 
 /** A widget with what it shows, once this is read. */
@@ -188,11 +190,31 @@ export function WidgetCard({
   widget,
   data,
   open,
+  shown = null,
 }: {
   widget: WidgetView;
   data: UseQueryResult<WidgetData>;
   open: (tab: string) => void;
+  /** Where it is. `null` when it is only tried. */
+  shown?: Shown | null;
 }) {
+  if (data.data?.type === "button") {
+    const { button } = data.data;
+    const name = named(widget.labels);
+    if (shown && !button) return <span className="widget-none" />;
+    if (shown && button) {
+      return <WidgetButton name={name} widget={widget.key} view={button} shown={shown} />;
+    }
+    return (
+      <div className="widget-button">
+        <ButtonLook
+          name={name}
+          met={button?.met ?? false}
+          otherwise={button?.otherwise ? named(button.otherwise) : ""}
+        />
+      </div>
+    );
+  }
   // One that a company wrote draws itself, apart from the page.
   const Drawing = widget.form ? FormDrawing : COMPONENTS[widget.component];
   const steps = data.data?.type === "steps" ? data.data.steps : [];

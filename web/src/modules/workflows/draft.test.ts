@@ -56,6 +56,20 @@ describe("a workflow that is being set", () => {
     expect(definitionOf(draft)).toEqual(definition);
   });
 
+  it("keeps what a button asks and who it is for, the question only while it asks", () => {
+    const question = [{ text: "Clôturer " }, { hole: { source: "record.fields.name" } }];
+    const set = structuredClone(definition);
+    Object.assign(set.steps[0]!.transitions[0]!.button!, { question, roles: ["r1"] });
+    const draft = draftOf({ labels: {}, definition: set });
+    expect(definitionOf(draft)).toEqual(set);
+    draft.steps[0]!.ways[0]!.confirm = false;
+    expect(definitionOf(draft).steps[0]!.transitions[0]!.button).toEqual({
+      labels: { fr: "Lancer" },
+      confirm: false,
+      roles: ["r1"],
+    });
+  });
+
   it("gets a step after another one, with a button to go there", () => {
     const step = { ...newStep(draft.steps), key: "check", labels: { fr: "Contrôle" } };
     const { steps } = definitionOf(withStep(draft, step, 0, { fr: "Faire contrôler" }));

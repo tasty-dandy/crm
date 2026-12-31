@@ -192,6 +192,7 @@ const arrange: Texts["arrange"] = {
   titleNeeded: "Choose what serves as the title of each line.",
   problems: {
     title: "Give it a title.",
+    event: "Choose the event.",
     place: "Choose what goes here.",
     steps: "At least 2 steps are needed.",
     step: "Choose the guard of this step.",

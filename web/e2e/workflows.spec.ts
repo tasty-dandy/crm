@@ -122,7 +122,7 @@ test("a workflow is set in its module, then changed under the records that follo
   await button(page, "Ajouter un passage").click();
   await typed(page, "Quand").selectOption("On clique sur un bouton de la fiche");
   await typed(page, "Nom du bouton").fill("Clôturer");
-  await gridOf(page).getByRole("checkbox", { name: "Demander « Êtes-vous sûr ? »" }).check();
+  await page.getByRole("checkbox", { name: "Demander « Êtes-vous sûr ? »" }).check();
   await typed(page, "Si (facultatif)").selectOption("Grand compte");
   await typed(page, "Alors, aller à").selectOption("Clôturé");
   await button(page, "Enregistrer").click();

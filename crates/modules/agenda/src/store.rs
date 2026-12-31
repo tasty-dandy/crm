@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crm_filling::copies;
 use crm_guards::{Catalogue, GUARD};
 use crm_kernel::culture::Labels;
-use crm_kernel::records::EXTENDED;
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Error, Reason as Common, Result, SettingsState, TenantTx, Whole, events};
@@ -15,7 +15,7 @@ use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::choices::{self, Source, is_in_reach, source};
+use crate::choices::{self, is_in_reach};
 use crate::objects::{RULE_CREATED, RULE_DELETED, RULE_UPDATED};
 use crate::rule::{DateRuleInput, Rule};
 use crate::{RULE, RULES, Reason};
@@ -195,7 +195,7 @@ fn check_values(catalogue: &Catalogue, fields: &Definition, input: &DateRuleInpu
                 checked.map_err(|error| on(error, key))?;
             }
             Fill::Copy { source }
-                if choices::is_suited(catalogue, &input.object, source, known[&**key]) => {}
+                if copies::is_suited(catalogue, &input.object, source, known[&**key]) => {}
             _ => return Err(on(Error::invalid(Reason::DateValueUnsuited), key)),
         }
     }
@@ -203,30 +203,17 @@ fn check_values(catalogue: &Catalogue, fields: &Definition, input: &DateRuleInpu
 }
 
 impl Rule {
-    fn sources(&self) -> impl Iterator<Item = Source<'_>> {
-        self.values.values().filter_map(|fill| match fill {
-            Fill::Copy { source: key } => source(key),
-            _ => None,
-        })
-    }
-
     /// The properties that it reads or fills in, each with the name of its table in the
     /// schemas.
-    fn properties(&self, catalogue: &Catalogue) -> HashSet<(String, String)> {
-        let of = |object: &str, key: &str| {
-            let key = key.strip_prefix(EXTENDED)?.strip_prefix('.')?;
-            let record = catalogue.record(object).ok()?;
-            let target = record.object.properties.as_ref()?.target;
-            Some((target.to_owned(), key.to_owned()))
-        };
+    fn properties<'a>(&'a self, catalogue: &Catalogue) -> HashSet<(&'a str, &'a str)> {
+        let of = |key: &'a str| copies::property(catalogue, &self.object, key);
         let mut used = HashSet::new();
-        used.extend(of(&self.object, &self.field));
-        let link = self.timezone_link.as_deref();
-        used.extend(link.and_then(|link| of(&self.object, link)));
-        for source in self.sources() {
-            used.extend(source.link.and_then(|link| of(&self.object, link)));
-            let place = choices::place_of(catalogue, &self.object, &source);
-            used.extend(place.and_then(|(object, _)| of(&object, source.key)));
+        used.extend(of(&self.field));
+        used.extend(self.timezone_link.as_deref().and_then(of));
+        for fill in self.values.values() {
+            if let Fill::Copy { source } = fill {
+                used.extend(copies::properties(catalogue, &self.object, source));
+            }
         }
         used
     }
@@ -252,7 +239,7 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     match setting.kind {
         PROPERTY => {
             let catalogue = Catalogue::load(tx).await?;
-            let asked = (setting.within.to_owned(), setting.key.to_owned());
+            let asked = (setting.within, setting.key);
             // The fields of an event are in a schema of its own.
             let of_event = setting.within.rsplit_once(".event:").map(|(_, key)| key);
             rules.retain(|rule| match of_event {

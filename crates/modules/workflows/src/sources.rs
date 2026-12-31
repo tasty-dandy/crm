@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use crm_filling::copies;
 use crm_guards::{Catalogue, Kind as Information, Via};
 use crm_kernel::culture::Labels;
 use crm_kernel::records::{EXTENDED, Way};
@@ -149,13 +150,15 @@ pub fn properties<'a>(
     object: &'a str,
     definition: &'a Definition,
 ) -> BTreeSet<(&'static str, &'a str)> {
-    let of = |object: &str, key: &'a str| {
-        let key = key.strip_prefix(EXTENDED)?.strip_prefix('.')?;
-        let record = catalogue.record(object).ok()?;
-        Some((record.object.properties.as_ref()?.target, key))
-    };
+    let of = |object: &str, key: &'a str| copies::property(catalogue, object, key);
     let mut used = BTreeSet::new();
     used.extend(definition.information().filter_map(|key| of(object, key)));
+    for (_, button) in definition.buttons() {
+        for (_, hole) in crm_filling::texts::holes_of(&button.question) {
+            let read = copies::properties(catalogue, object, &hole.source);
+            used.extend(read);
+        }
+    }
     used.extend(definition.records().filter_map(|(_, records)| {
         let total = records.total.as_ref()?;
         of(&records.object, &total.field)

@@ -39,4 +39,5 @@ export default {
       : `Les ${number(count)} profils qui ont ce rôle passeront à`,
   changesAtOnce: "Les droits changeront aussitôt.",
   unused: "Aucun profil n'a ce rôle.",
+  used: (names: string[]) => `Ces réglages utilisent ce rôle : ${names.join(", ")}. Retirez-le d'abord de leurs boutons.`,
 };

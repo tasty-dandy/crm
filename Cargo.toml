@@ -14,6 +14,7 @@ crm-kernel = { path = "crates/kernel" }
 crm-agenda = { path = "crates/modules/agenda" }
 crm-accounts = { path = "crates/modules/accounts" }
 crm-contacts = { path = "crates/modules/contacts" }
+crm-filling = { path = "crates/modules/filling" }
 crm-guards = { path = "crates/modules/guards" }
 crm-presets = { path = "crates/modules/presets" }
 crm-linked = { path = "crates/modules/linked" }

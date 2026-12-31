@@ -71,6 +71,8 @@ pub struct Context {
     /// Recorded in the history of every change.
     pub(crate) actor: String,
     pub(crate) rights: Rights,
+    /// That of the profile of the person. None for whoever has every right.
+    pub(crate) role: Option<Uuid>,
     pub(crate) sight: Sight,
 }
 
@@ -97,6 +99,7 @@ impl Context {
             tenant_id,
             actor: actor.into(),
             rights: Rights::Everything,
+            role: None,
             sight: Sight::default(),
         }
     }
@@ -113,6 +116,14 @@ impl Context {
 
     pub fn allows(&self, permission: Permission) -> bool {
         self.rights.allows(permission)
+    }
+
+    /// Whether this is one of theirs. Whoever has every right has every role.
+    pub fn has_role(&self, among: &[Uuid]) -> bool {
+        match self.rights {
+            Rights::Everything => true,
+            Rights::Granted(_) => self.role.is_some_and(|role| among.contains(&role)),
+        }
     }
 
     /// [`Db::begin`] already does it for one permission.
@@ -213,8 +224,9 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
 
     let mut tx = begin_reading(db, tenant_id).await?;
     // Read at each request: a change of profile or a removal applies at once.
-    let (is_admin, permissions, Json(scopes)): (bool, Vec<String>, Json<Scopes>) = sqlx::query_as(
-        "SELECT r.is_admin, r.permissions, r.scopes
+    type Role = (Uuid, bool, Vec<String>, Json<Scopes>);
+    let (role, is_admin, permissions, Json(scopes)): Role = sqlx::query_as(
+        "SELECT r.id, r.is_admin, r.permissions, r.scopes
          FROM kernel.members m JOIN kernel.profiles p ON p.id = m.profile_id
               JOIN kernel.roles r ON r.id = p.role_id
          WHERE m.user_id = $1 AND m.active",
@@ -232,6 +244,7 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
         sight,
         tenant_id,
         actor: format!("user:{user_id}"),
+        role: (!is_admin).then_some(role),
         rights: if is_admin {
             Rights::Everything
         } else {
