@@ -45,7 +45,6 @@ const arrange: Texts["arrange"] = {
   changedByLabel: "Geändert von",
   changedAt: "Geändert am",
   arranged: "geändert",
-  original: "ursprünglich",
   elsewhere: "Die Seite eines Eintrags wird in einer Testumgebung gestaltet und dann in die Produktion übernommen.",
   notOpen: "Um die Seite eines Eintrags zu gestalten, beginnen Sie zuerst, die Einstellungen dieser Umgebung zu ändern.",
   createFirst: "Legen Sie einen ersten Eintrag an, um die Seite mit echten Daten zu sehen.",

@@ -26,7 +26,8 @@ import { ownObjectName } from "../keys.ts";
 import { useArchives } from "../queries.ts";
 import { addressOf, archiveAt, pathToArchive } from "./archives.ts";
 import { Grid } from "./Grid.tsx";
-import { ItsObjects, Layout, Side } from "./Layout.tsx";
+import { Layout } from "./Layout.tsx";
+import { ModuleSide } from "./ModuleSide.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { pathTo, pathToModule } from "./place.ts";
@@ -57,21 +58,13 @@ export function ArchivePage({ structure, modules }: Props) {
   return (
     <Layout
       side={
-        <Side
+        <ModuleSide
           structure={structure}
           modules={modules}
           module={whole ? null : archive.module}
           archived={whole ? archive : undefined}
-        >
-          {!whole && (
-            <ItsObjects
-              structure={structure}
-              modules={modules}
-              module={archive.module}
-              current={pathToArchive(archive)}
-            />
-          )}
-        </Side>
+          current={{ object: pathToArchive(archive) }}
+        />
       }
       path={rest}
       grid={(onShown) => (

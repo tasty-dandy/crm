@@ -6,6 +6,7 @@ import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { layoutOf, placed, section } from "./screens.ts";
 import { startEmpty } from "./server.ts";
+import { opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
 const ADDRESS = "127.0.0.1:3126";
@@ -61,7 +62,7 @@ test("a form is written, tried, used, then accepted for the production", async (
 
   // Written in « Modules », with what it starts from already drawn.
   await page.goto(`${recette}/objets/nos-modules/opportunities`);
-  const forms = page.getByRole("navigation", { name: "Ses formes, avec du code" });
+  const forms = page.getByRole("navigation", { name: "Formes avec du code", exact: true });
   await forms.getByRole("link", { name: "Nouvelle forme" }).click(SLOW);
   await expect(editor(page)).toBeVisible(SLOW);
   await expect(frameOf(page).getByText("Aciéries Durand")).toBeVisible(SLOW);
@@ -109,7 +110,7 @@ test("a form is written, tried, used, then accepted for the production", async (
 
   // In the list of the forms, under its module.
   await page.goto(`${recette}/objets/account`);
-  const widgets = page.getByRole("navigation", { name: "Ses widgets" });
+  const widgets = page.getByRole("navigation", { name: "Widgets", exact: true });
   await widgets.getByRole("link", { name: "Nouveau widget" }).click(SLOW);
   await page.getByRole("radio", { name: /^Entonnoir/ }).check();
   await button(page, "Continuer").click();
@@ -146,6 +147,7 @@ test("a form is written, tried, used, then accepted for the production", async (
 
   // A form that a widget has is not deleted, and changing its places tells which ones.
   await page.goto(`${recette}/objets/nos-modules/opportunities`);
+  await opened(page, "Formes avec du code");
   await forms.getByRole("link", { name: "Entonnoir" }).click(SLOW);
   await button(page, "Supprimer").click(SLOW);
   await page.getByRole("button", { name: "Supprimer la forme" }).click();

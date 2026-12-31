@@ -3,6 +3,7 @@ import type { Texts } from "../index.ts";
 import { plural } from "../words.ts";
 
 const workflows: Texts["workflows"] = {
+  title: "Workflows",
   itsWorkflows: "Sus workflows",
   seeAll: "Ver la tabla",
   none: "Ningún workflow.",

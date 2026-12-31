@@ -34,19 +34,23 @@
 }
 .objects-choices {
   gap: 20px;
-  width: 176px;
-  padding: 24px 14px;
+  width: 256px;
+  /* The chevron of the menu comes over its left edge. */
+  padding: 24px 14px 24px 24px;
   border-right: 1px solid var(--line);
   overflow-y: auto;
 }
 .objects-choices h1 {
   font-size: 24px;
 }
-.objects-choices h2 {
-  margin-bottom: 6px;
+.objects-group > h2 {
+  margin-bottom: 4px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
   color: var(--muted);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 600;
 }
 .objects-choices select {
   min-height: 38px;
@@ -54,37 +58,96 @@
   font-size: 14px;
   border-radius: 12px;
 }
-.objects-choices ul {
+/* What is of a same kind, on one line that opens. */
+.family-head {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
 }
-.objects-choices li a {
-  display: block;
-  padding: 8px 12px;
+.family-head h3 {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+}
+.family-head button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px 4px 2px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.family-head button:hover,
+.family-add:hover {
+  background: #fff;
+}
+.family-head svg {
+  flex: none;
+}
+.family-head button > svg,
+.family-count {
+  color: var(--muted);
+}
+.family-count {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.family-add {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--blue);
+}
+.family-items {
+  margin: 0 0 8px 9px;
+  padding-left: 9px;
+  border-left: 1px solid var(--line);
+  font-size: 14px;
+}
+.family-items > p {
+  padding: 4px 8px;
+}
+.family-items h4 {
+  margin: 8px 0 2px 10px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+}
+.family-items li > * {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 8px;
+  padding: 5px 10px;
   border-radius: 10px;
   color: var(--ink);
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
-.objects-choices li a:hover {
+.family-items li > a:hover {
   background: #fff;
 }
-.objects-choices li a[aria-current] {
+.family-items a[aria-current],
+.family-add[aria-current] {
   background: var(--blue-soft);
   color: var(--blue);
   font-weight: 600;
 }
-.objects-choices li small {
-  display: block;
+.family-items small {
   color: var(--muted);
   font-weight: 400;
-}
-.objects-choices li .objects-add {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--blue);
-  font-weight: 600;
 }
 .objects-empty {
   display: grid;
@@ -112,13 +175,6 @@
 }
 .objects-made a:hover {
   border-color: var(--blue);
-}
-.objects-lists {
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
-}
-.objects-lists > ul + p {
-  margin: 8px 0;
 }
 .objects-diagram > .banner {
   position: absolute;
@@ -215,20 +271,17 @@
     display: none;
   }
   .objects-choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+    align-items: start;
     width: 100%;
-    flex-flow: row wrap;
-    align-items: end;
     max-height: 40vh;
-    padding: 14px;
+    padding: 14px 14px 14px 24px;
     border: 0;
     border-bottom: 1px solid var(--line);
   }
-  .objects-choices ul {
-    flex-flow: row wrap;
-  }
-  .objects-lists {
-    flex-basis: 100%;
-    padding-top: 12px;
+  .objects-choices > :not(.objects-group) {
+    grid-column: 1 / -1;
   }
 }
 @media (max-width: 800px) {
@@ -240,6 +293,7 @@
   }
   .objects-choices {
     max-height: none;
+    padding: 14px;
   }
   .objects-diagram {
     height: 380px;
@@ -322,10 +376,6 @@
 /* Always there: a screen reader only tells what changes inside. */
 .objects-data > output:empty {
   position: absolute;
-}
-/* What is archived. */
-.objects-choices .objects-archived {
-  margin-top: 16px;
 }
 .objects-look {
   padding: 16px 24px;

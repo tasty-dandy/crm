@@ -4,6 +4,7 @@ import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
 import { FILL, FILL_PATH, postal, type Site, startSite } from "./site.ts";
+import { opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
 const ADDRESS = "127.0.0.1:3130";
@@ -52,9 +53,10 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   const hugo = await pageOf(browser, await member(all, "Hugo", ["schemas.write"]));
   await hugo.goto(`${recette}/objets/nos-modules/postal`);
   // All of them have the same base: the list tells who proposes each.
+  await opened(hugo, "Services");
   await expect(itsServices(hugo).getByRole("listitem")).toHaveText(
     ["Créer une fiche", "Désigner un responsable", "Remplir un champ"].map(
-      (name) => `${name}Proposé par le CRM`,
+      (name) => `${name} Proposé par le CRM`,
     ),
     SLOW,
   );
@@ -126,6 +128,7 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
 
   // Changing it now tells where it is used, and it is not deleted.
   await page.goto(`${recette}/objets/nos-modules/postal`);
+  await opened(page, "Services");
   await itsServices(page).getByRole("link", { name: "Trouver une adresse" }).click(SLOW);
   await kept.getByLabel("Nom", { exact: true }).last().fill("Commune", SLOW);
   await button(page, "Enregistrer").click();
@@ -217,6 +220,7 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
 
   // Whoever sets it sees the reason and since when, and gives the new key.
   await page.goto(`${recette}/objets/nos-modules/postal`);
+  await opened(page, "Services");
   await itsServices(page).getByRole("link", { name: "Trouver une adresse" }).click(SLOW);
   await expect(page.getByText(/^Le service refuse la clé d'accès\. Première fois : /)).toBeVisible(SLOW);
   await button(page, "Changer").click();

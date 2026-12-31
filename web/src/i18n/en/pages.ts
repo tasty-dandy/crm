@@ -3,11 +3,9 @@ import type { Texts } from "../index.ts";
 import arrange from "./arrange.ts";
 
 const pages: Texts["pages"] = {
-  itsPages: "Its pages",
-  none: "No page.",
+  title: "Pages",
   add: "New page",
   /** Beside those that the CRM supplies. */
-  madeInModules: (company) => `A new page is created in a module of ${company}.`,
   create: "Create the page",
   created: "The page is created. Add a section, then widgets.",
   intro: "A page brings widgets together. You then arrange it, and choose who sees it.",
@@ -26,6 +24,10 @@ const pages: Texts["pages"] = {
     widgets: "Widgets",
     list: "A list of records",
     title: "Nothing: a title in the menu",
+  },
+  kindsShort: {
+    list: "list",
+    title: "title",
   },
   listOf: (records) => `The list “${records}”`,
   listHelp:

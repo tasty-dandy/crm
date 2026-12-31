@@ -24,15 +24,16 @@ import {
   subject,
   widget,
 } from "./screens.ts";
+import { opened } from "./families.ts";
 
-const its = (page: Page) => page.getByRole("navigation", { name: "Ses widgets" });
+const its = (page: Page) => page.getByRole("navigation", { name: "Widgets", exact: true });
 const preview = (page: Page) => page.locator(".building .arrange-widget");
 const pick = (page: Page, name: string) => page.getByRole("radio", { name, exact: true }).check();
 
 /** The settings of a widget, from « Modules ». */
 async function openWidget(claire: Person, page: Page, name: string) {
   await claire.open(page, "objets");
-  await its(page).getByRole("link", { name, exact: true }).click(SLOW);
+  await (await opened(page, "Widgets")).getByRole("link", { name, exact: true }).click(SLOW);
   await expect(subject(page)).toHaveText(name, SLOW);
 }
 
@@ -44,10 +45,8 @@ test("un widget se construit en trois étapes, sans choisir de fiche", async ({ 
     ["Nora", "Petit", "Gérante"],
   ]);
   await claire.open(page, "objets");
-  await expect(its(page)).toContainText(
-    "Aucun widget. Créez-en un, puis placez-le sur une fiche ou sur une page.",
-    SLOW,
-  );
+  await opened(page, "Widgets");
+  await expect(its(page)).toContainText("Un widget montre des données sur une fiche.");
   await its(page).getByRole("link", { name: "Nouveau widget" }).click();
 
   await press(grid(page), "Continuer");
@@ -93,7 +92,7 @@ test("un widget se construit en trois étapes, sans choisir de fiche", async ({ 
   await expect(grid(page).getByText("Il n'est sur aucune fiche.")).toBeVisible();
   await expect(grid(page).getByText(/^Widget ajouté par /)).toBeVisible();
   const mine = its(page).getByRole("link", { name: "Équipe du compte" });
-  await expect(mine).toHaveAttribute("aria-current", "page");
+  await expect(mine).toHaveAttribute("aria-current", "true");
   const [made] = await claire.api<{ key: string }[]>("GET", "/widgets");
   expect(made?.key).toBe("account_team");
 });
@@ -281,7 +280,8 @@ test("un widget placé ne se supprime pas, et dit où il est", async ({ company,
   await openWidget(claire, page, "Équipe");
   await press(grid(page), "Supprimer");
   await press(dialog, "Supprimer le widget");
-  await expect(its(page)).toContainText("Aucun widget.", SLOW);
+  await opened(page, "Widgets");
+  await expect(its(page)).toContainText("Un widget montre des données sur une fiche.", SLOW);
   expect(await claire.api<Json[]>("GET", "/widgets")).toHaveLength(0);
   await claire.open(page, `comptes/${quai.id}`);
   await loaded(page);

@@ -2,11 +2,8 @@
 import { number } from "../words.ts";
 
 export default {
-  itsPages: "Ses pages",
-  none: "Aucune page.",
+  title: "Pages",
   add: "Nouvelle page",
-  /** Beside those that the CRM supplies. */
-  madeInModules: (company: string) => `Une nouvelle page se crée dans un module de ${company}.`,
   create: "Créer la page",
   created: "La page est créée. Ajoutez une section, puis des widgets.",
   intro: "Une page rassemble des widgets. Vous la composez ensuite, et vous choisissez qui la voit.",
@@ -26,6 +23,11 @@ export default {
     widgets: "Des widgets",
     list: "Une liste de fiches",
     title: "Rien : un titre du menu",
+  },
+  /** The same, beside its name. */
+  kindsShort: {
+    list: "liste",
+    title: "titre",
   },
   listOf: (records: string) => `La liste « ${records} »`,
   listHelp:

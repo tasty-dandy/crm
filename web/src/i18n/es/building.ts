@@ -3,9 +3,8 @@ import type { Texts } from "../index.ts";
 import { number, plural } from "../words.ts";
 
 const building: Texts["building"] = {
+  title: "Widgets",
   itsWidgets: "Sus widgets",
-  none: "Ningún widget.",
-  noneHelp: "Cree uno y colóquelo en una ficha o en una página.",
   create: "Nuevo widget",
   toEdit: "Para crear widgets",
   intro: "Un widget muestra datos en una ficha. Elija su forma, su objeto y lo que muestra.",

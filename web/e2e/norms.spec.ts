@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { addProperty, expect, nameIt, type Person, test } from "./company.ts";
+import { opened } from "./families.ts";
 
 const REFUSED = "Le numéro s'écrit CT, l'année, puis 4 chiffres.";
 const CONTRACT = {
@@ -128,7 +129,7 @@ test("what is wrong in a norm is told, and a value can be tried", async ({ page,
   await example.fill("AG-042");
   await button(page, "Créer la norme").click();
   await expect(grid.getByText("La norme « Code agence » est créée.")).toBeVisible(SLOW);
-  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const own = page.getByRole("navigation", { name: "Normes", exact: true });
   await expect(own.getByRole("link", { name: "Code agence" })).toHaveAttribute("aria-current", "true");
 });
 
@@ -275,7 +276,8 @@ test("a norm tells who uses it, and stays", async ({ page, company }) => {
   const admin = await company.admin();
   await normed(admin);
   await openGrid(admin, page, "objets/account");
-  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const own = page.getByRole("navigation", { name: "Normes", exact: true });
+  await opened(page, "Normes");
   await own.getByRole("link", { name: "Numéro de contrat", exact: true }).click();
   const grid = gridOf(page);
   await shows(page, "Numéro de contrat");
@@ -290,20 +292,21 @@ test("a norm that no field has can be deleted", async ({ page, company }) => {
   const { key } = await admin.api<{ key: string }>("POST", "/schemas/norms", CONTRACT);
   await openGrid(admin, page, `objets/account/normes/${key}`);
   const grid = gridOf(page);
-  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const own = page.getByRole("navigation", { name: "Normes", exact: true });
   await expect(own.getByRole("link", { name: "Numéro de contrat" })).toBeVisible();
   await expect(grid.getByText("Aucun champ", { exact: true })).toBeVisible();
   await button(page, "Supprimer").click();
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer la norme" }).click();
   await expect(grid.getByText("La norme « Numéro de contrat » est supprimée.")).toBeVisible(SLOW);
   // Another one can be made.
-  await expect(own.getByRole("link")).toHaveText(["Nouvelle norme"]);
+  await expect(own.getByRole("link")).toHaveCount(1);
+  await expect(own.getByRole("link", { name: "Nouvelle norme", exact: true })).toBeVisible();
 });
 
 test("a new norm is asked for from the left", async ({ page, company }) => {
   const admin = await company.admin();
   await openGrid(admin, page, "objets/contact");
-  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const own = page.getByRole("navigation", { name: "Normes", exact: true });
   const add = own.getByRole("link", { name: "Nouvelle norme", exact: true });
   // There even before any norm.
   await add.focus();
@@ -337,7 +340,8 @@ test("without the right, or with settings locked, no new norm is asked for", asy
   await admin.api("POST", "/schemas/norms", CONTRACT);
   const ines = await company.member(admin, "Inès Roux", ["accounts.read"]);
   await openGrid(ines, page, "objets/account");
-  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const own = page.getByRole("navigation", { name: "Normes", exact: true });
+  await opened(page, "Normes");
   await expect(own.getByRole("link")).toHaveText([/^Numéro de contrat/]);
 
   const other = await browser.newPage();
@@ -346,7 +350,8 @@ test("without the right, or with settings locked, no new norm is asked for", asy
     await route.fulfill({ response, json: { ...(await response.json()), settings_locked: true } });
   });
   await openGrid(admin, other, "objets/account");
-  const locked = other.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const locked = other.getByRole("navigation", { name: "Normes", exact: true });
+  await opened(other, "Normes");
   await expect(locked.getByRole("link")).toHaveText([/^Numéro de contrat/]);
   await other.close();
 });
