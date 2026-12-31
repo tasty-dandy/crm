@@ -38,6 +38,14 @@ test("an administrator understands what happened", async ({ page, company }) => 
   await expect(page.getByRole("heading", { name: "Contact : Modification" })).toBeVisible();
   await page.getByRole("link", { name: "Compte : Modification, Brasserie Kerven" }).click();
   await expect(page.getByRole("heading", { name: "Compte : Modification" })).toBeVisible();
+
+  // To what happened before to the same record, up to the first time.
+  await page
+    .getByRole("link", { name: "Voir le précédent : Compte : Création, Brasserie Kerven" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Compte : Création" })).toBeVisible();
+  await expect(page.getByText("C'est le premier évènement connu de cette fiche.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Voir le précédent/ })).toHaveCount(0);
   await page.getByRole("link", { name: "Tous les évènements" }).click();
 
   // The filters stay in the address.
@@ -92,7 +100,7 @@ test("an event of the company tells what it gave", async ({ page, company }) => 
   await expect(rows.nth(1).getByRole("row", { name: "Utilisé par" })).toContainText("Ventes");
 
   // On the record too.
-  await rows.nth(1).getByRole("link", { name: "Brasserie Kerven" }).click();
+  await rows.nth(1).getByRole("link", { name: "Brasserie Kerven", exact: true }).click();
   await expect(page.getByText(/a déclenché « Installation demandée »/)).toBeVisible();
 });
 

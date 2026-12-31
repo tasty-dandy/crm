@@ -29,6 +29,26 @@ export default {
   startNumber: (rank: number) => `Départ ${rank}`,
   event: "Évènement",
   chooseEvent: "Choisir un évènement",
+  changedField: "Quel champ change (facultatif)",
+  changedFieldHelp: "Vide : n'importe quelle modification compte.",
+  from: "Passe de",
+  to: "à",
+  /** Instead, for a list with several values. */
+  loses: "Perd la valeur",
+  receives: "Reçoit la valeur",
+  anyValue: "Vide : n'importe quelle valeur.",
+  changes: {
+    any: (field: string) => `${field} change`,
+    from: (field: string, from: string) => `${field} n'est plus ${from}`,
+    to: (field: string, to: string) => `${field} devient ${to}`,
+    both: (field: string, from: string, to: string) => `${field} passe de ${from} à ${to}`,
+  },
+  /** Of a list with several values. */
+  valueMoves: {
+    from: (field: string, from: string) => `${field} perd ${from}`,
+    to: (field: string, to: string) => `${field} reçoit ${to}`,
+    both: (field: string, from: string, to: string) => `${field} perd ${from} et reçoit ${to}`,
+  },
   /** `event`: « Modification », of an object « Compte ». */
   eventOf: (object: string, event: string) => `${object} · ${event}`,
   addStart: "Ajouter un autre départ",

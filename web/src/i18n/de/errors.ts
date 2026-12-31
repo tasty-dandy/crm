@@ -492,6 +492,8 @@ export const reasons: ReasonTexts = {
   trigger_missing: "Wählen Sie, was zu diesem Schritt führt.",
   no_such_step: "Wählen Sie den Schritt, zu dem es weitergeht.",
   step_out_of_reach: ({ name }) => `Nichts führt je zum Schritt „${named(name)}“.`,
+  change_of_nothing: "Nur eine Änderung des Datensatzes selbst kann ein Feld angeben.",
+  same_value: "Wählen Sie einen anderen Wert: Es würde sich nichts ändern.",
   unknown_event: "Dieses Ereignis gibt es für dieses Objekt nicht. Wählen Sie ein anderes.",
   unknown_field: "Dieses Objekt hat dieses Feld nicht. Vielleicht wurde es gelöscht.",
   workflow_out_of_reach: ({ module }) =>

@@ -605,6 +605,8 @@ Un workflow est réglé dans un module, sous « Ses workflows ». Il démarre su
 | `GET /api/workflows/records/{object}/{id}` | Ce que suit une fiche : ses étapes, et ses boutons si la personne peut la modifier |
 | `POST /api/workflows/instances/{id}/press` | Cliquer sur un bouton : `transition`, avec `step` et `entered_at` tels qu'ils ont été montrés. Refusé (`step_changed`) si la fiche a avancé depuis |
 
+`<objet>.updated`, dans un départ ou un passage, peut préciser ce qui a changé : `change` (`field`, puis `from` et `to`, facultatifs). « Statut passe de Prospect à Client » ne réagit qu'à ce passage ; sans `from`, « devient Client » ; sans `to`, « n'est plus Prospect » ; sans aucun des deux, tout changement du champ. Dans une liste à plusieurs valeurs, `from` est une valeur qui part et `to` une valeur qui arrive. Les liaisons et les groupes ne se précisent pas, et d'une personne on sait seulement qu'elle change. Un champ attendu ainsi ne se supprime pas (`setting_used`).
+
 - **Ce qui sert à une version encore suivie** ne se supprime pas : champ, objet, liste ou guard.
 - **Les évènements** sont traités environ une seconde après l'enregistrement qui les a causés.
 
@@ -659,6 +661,7 @@ Le journal réunit la base de l'entreprise et ce que la base système garde sur 
 - **Dans l'ordre** : les évènements d'un même objet sont traités l'un après l'autre.
 - **En cas d'échec** : nouvel essai après 10 secondes, 1 minute, 5 minutes, 30 minutes, puis 2 heures. Ensuite, l'évènement est mis de côté. Seuls ceux du même objet attendent.
 - **Chaîne** : un évènement causé par le traitement d'un autre garde sa cause et la personne à l'origine. Après 20 évènements à la suite, la chaîne est mise de côté : deux traitements se répondent sans doute sans fin.
+- **Évènement précédent** : chaque évènement d'une fiche porte l'identifiant de celui qui le précède sur cette fiche (`previous_id`, `None` pour le premier). La base l'écrit à l'enregistrement, pendant que la fiche est tenue : deux changements en même temps se suivent, et un rappel prend sa place quand il part. Les évènements plus anciens que cette colonne le retrouvent par leur ordre. Le journal propose « Voir le précédent » ; il reste réservé aux administrateurs.
 
 ## Les objets de l'entreprise
 

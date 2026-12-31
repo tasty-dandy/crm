@@ -489,6 +489,8 @@ export const reasons: ReasonTexts = {
   trigger_missing: "Elija lo que lleva a esta etapa.",
   no_such_step: "Elija la etapa a la que ir.",
   step_out_of_reach: ({ name }) => `Nunca se puede llegar a la etapa «${named(name)}».`,
+  change_of_nothing: "Solo una modificación de la propia ficha puede precisar un campo.",
+  same_value: "Elija otro valor: no cambiaría nada.",
   unknown_event: "Este evento no existe para este objeto. Elija otro.",
   unknown_field: "Este objeto no tiene este campo. Quizá se haya eliminado.",
   workflow_out_of_reach: ({ module }) =>

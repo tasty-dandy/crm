@@ -246,6 +246,21 @@ impl Checker<'_> {
     }
 }
 
+/// Whether an information can have this value. Cleans it up.
+pub fn check_value(
+    catalogue: &Catalogue,
+    information: &Information,
+    value: &mut Value,
+) -> Result<(), Reason> {
+    let checker = Checker {
+        catalogue,
+        other: None,
+        count: 0,
+    };
+    let checked = checker.value(information, value, "");
+    checked.map_err(|refused| refused.reason)
+}
+
 fn choices(information: &Information) -> impl Iterator<Item = &'static str> {
     information.choices.iter().map(|choice| choice.key)
 }

@@ -205,12 +205,18 @@ async fn add_notes(
     Json(input): Json<Value>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
-    let about = Uuid::now_v7();
+    let about = input["about"].as_str().map(|id| id.parse().unwrap());
+    let about = about.unwrap_or_else(Uuid::now_v7);
     for _ in 0..input["count"].as_i64().unwrap() {
         add_note(&mut tx, about).await?;
     }
     if input["event"] == true {
         events::record(&mut tx, NOTE_ADDED, about).await?;
+    }
+    if input["more"] == true {
+        events::record(&mut tx, NOTE_DUE, about).await?;
+        let twice = [about, Uuid::now_v7(), about];
+        events::record_all(&mut tx, NOTE_ADDED, &twice).await?;
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -864,4 +870,152 @@ async fn a_reminder_becomes_an_event_at_its_date(pool: PgPool) {
     assert_eq!(tenant_sql(&pool, later).await, 1);
     dispatcher.run_pending().await.unwrap();
     assert_eq!(ear.seen()[0].data, Some(json!({ "step": "later" })));
+}
+
+/// The events about an object, from the last to the first: each one is the one that the
+/// journal gives as the previous one, and that listeners are told.
+async fn chain(client: &Client, object: &str) -> Vec<(String, Value)> {
+    let all = client.ok("GET", "/events?limit=100", Value::Null).await;
+    let mut all = all.as_array().unwrap().iter();
+    let mut next = all.find(|one| one["object_id"] == object).unwrap().clone();
+    let mut chain = Vec::new();
+    while !next.is_null() {
+        assert_eq!(next["object_id"], object);
+        let id = next["id"].as_str().unwrap().to_owned();
+        let detail = client
+            .ok("GET", &format!("/events/{id}"), Value::Null)
+            .await;
+        chain.push((id, next["event"].clone()));
+        next = detail["previous"].clone();
+    }
+    chain
+}
+
+/// What the database keeps for an object: each event, with the previous one.
+async fn kept(pool: &PgPool, object: &str) -> Vec<(Uuid, Option<Uuid>)> {
+    sqlx::query_as(
+        "SELECT uid, previous_id FROM kernel.events WHERE entity_id = $1::uuid ORDER BY id",
+    )
+    .bind(object)
+    .fetch_all(&inside(pool, "Tenant").await)
+    .await
+    .unwrap()
+}
+
+/// One after the other, from a first one without any: no fork, no hole.
+fn assert_single(kept: &[(Uuid, Option<Uuid>)]) {
+    let mut last = None;
+    for (id, previous) in kept {
+        assert_eq!(*previous, last);
+        last = Some(*id);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_event_leads_to_the_previous_one(pool: PgPool) {
+    let ear = Ear::new(&["account.created", "account.updated"], |_| Act::Nothing);
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
+    let account = client.create("Kerven", None).await;
+    client.create("Autre", None).await;
+    rename(&client, &account, 1, "Kerven SA").await;
+    rename(&client, &account, 2, "Kerven SAS").await;
+    let found = chain(&client, &account).await;
+    let names: Vec<_> = found.iter().map(|(_, name)| name.clone()).collect();
+    assert_eq!(
+        names,
+        ["account.updated", "account.updated", "account.created"]
+    );
+    let all = kept(&pool, &account).await;
+    assert_single(&all);
+    assert_eq!(all.len(), 3);
+
+    // Whoever reacts is told too.
+    dispatcher.run_pending().await.unwrap();
+    let seen = ear.seen().into_iter();
+    let ours: Vec<_> = seen
+        .filter(|one| one.object_id.unwrap().to_string() == account)
+        .map(|one| (one.id, one.previous_id))
+        .collect();
+    assert_eq!(ours, all);
+
+    // Those of an older program do not tell it: it is found again.
+    sqlx::raw_sql(
+        "ALTER TABLE kernel.events DISABLE TRIGGER USER;
+         UPDATE kernel.events SET previous_id = NULL;
+         ALTER TABLE kernel.events ENABLE TRIGGER USER;",
+    )
+    .execute(&inside(&pool, "Tenant").await)
+    .await
+    .unwrap();
+    assert_eq!(chain(&client, &account).await, found);
+    rename(&client, &account, 3, "Kerven").await;
+    assert_eq!(chain(&client, &account).await[1..], found);
+    dispatcher.run_pending().await.unwrap();
+    let last = ear.seen().pop().unwrap();
+    assert_eq!(last.previous_id.unwrap().to_string(), found[0].0);
+
+    // Only for whoever reads the journal.
+    let path = format!("/events/{}", found[0].0);
+    let role = json!({ "name": "Lecture", "permissions": ["accounts.read"] });
+    let role = client.ok("POST", "/roles", role).await;
+    let mut ines = crate::backups::join_as(&client, "ines", &role["id"]).await;
+    let tenant: Uuid = sqlx::query_scalar("SELECT id FROM system.tenants WHERE name = 'Tenant'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    ines.tenant = Some(tenant.to_string());
+    assert_eq!(ines.status("GET", &path, Value::Null).await, 403);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_events_of_an_object_are_one_chain(pool: PgPool) {
+    let ear = Ear::new(&["note.added"], |_| Act::Nothing);
+    let (client, dispatcher, _) = listening(&pool, &ear).await;
+    let about = Uuid::now_v7().to_string();
+
+    // Several of the same operation follow one another, even written at once.
+    let body = json!({ "count": 1, "event": true, "more": true, "about": about });
+    client.ok("POST", "/probe/notes", body).await;
+    let names: Vec<_> = chain(&client, &about).await.into_iter().collect();
+    let names: Vec<_> = names.iter().map(|(_, name)| name.clone()).collect();
+    assert_eq!(
+        names,
+        ["note.added", "note.added", "note.due", "note.added"]
+    );
+
+    // Many people at the same time, some with several events.
+    let mut all = tokio::task::JoinSet::new();
+    for turn in 0..24 {
+        let client = Client {
+            app: client.app.clone(),
+            token: client.token.clone(),
+            tenant: client.tenant.clone(),
+        };
+        let more = turn % 3 == 0;
+        let body = json!({ "count": 1, "event": true, "more": more, "about": about });
+        all.spawn(async move { client.status("POST", "/probe/notes", body).await });
+    }
+    while let Some(status) = all.join_next().await {
+        assert_eq!(status.unwrap(), 204);
+    }
+    let known = kept(&pool, &about).await;
+    assert_eq!(known.len(), 4 + 8 * 4 + 16);
+    assert_single(&known);
+
+    // One of the diary takes its place when it goes off, not when it was asked for.
+    let due_at = Utc::now() + Duration::minutes(60);
+    let body = json!({ "about": about, "due_at": due_at, "step": "call" });
+    client.ok("POST", "/probe/reminders", body).await;
+    let body = json!({ "count": 1, "event": true, "about": about });
+    client.ok("POST", "/probe/notes", body).await;
+    let before = kept(&pool, &about).await;
+    assert_eq!(before.len(), known.len() + 1);
+    let now = "WITH now AS (UPDATE kernel.reminders SET due_at = now() RETURNING 1)
+         SELECT count(*) FROM now";
+    assert_eq!(tenant_sql(&pool, now).await, 1);
+    dispatcher.run_pending().await.unwrap();
+    let after = kept(&pool, &about).await;
+    assert_eq!(after.len(), before.len() + 1);
+    assert_eq!(after.last().unwrap().1, Some(before.last().unwrap().0));
+    assert_single(&after);
 }

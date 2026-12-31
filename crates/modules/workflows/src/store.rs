@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crm_guards::{Catalogue, GUARD};
+use crm_guards::{Catalogue, GUARD, Information};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{Setting, Usage};
@@ -15,7 +15,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{Definition, check_key};
+use crate::model::{Change, Definition, check_key};
 use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
 use crate::{Reason, WORKFLOW, WORKFLOWS, following};
 
@@ -222,7 +222,7 @@ async fn check_links(
         .into_iter()
         .map(|(path, key)| (format!("definition.{path}"), key))
         .collect();
-    let catalogue = Catalogue::load(tx).await?;
+    let catalogue = Catalogue::load_with_values(tx).await?;
     if let Err(reason) = catalogue.record(object) {
         return Err(Error::invalid(reason).on("object"));
     }
@@ -235,6 +235,10 @@ async fn check_links(
         if !has_field(&catalogue, object, key) {
             return Err(Error::invalid(Reason::UnknownField).on(format!("definition.{path}")));
         }
+    }
+    for (path, event, change) in definition.changes() {
+        check_change(&catalogue, object, event, change)
+            .map_err(|error| error.within(&format!("definition.{path}")))?;
     }
     let needs = crm_schemas::needs_of(tx, module).await?;
     let own = crm_schemas::business_events(tx).await?;
@@ -252,6 +256,30 @@ pub fn is_about(catalogue: &Catalogue, event: &str, object: &str) -> bool {
         let mut events = of.events.iter().filter(|one| one.name() == event);
         events.any(|one| of.name == object || one.related().contains(&object))
     })
+}
+
+/// A change of the record itself, between values that the field can have.
+fn check_change(catalogue: &Catalogue, object: &str, event: &str, change: &Change) -> Result<()> {
+    if event.strip_suffix(".updated") != Some(object) {
+        return Err(Error::invalid(Reason::ChangeOfNothing).on("field"));
+    }
+    let Some(field) = changing(catalogue, object, &change.field) else {
+        return Err(Error::invalid(Reason::UnknownField).on("field"));
+    };
+    for (place, value) in [("from", &change.from), ("to", &change.to)] {
+        if let Some(mut value) = value.clone() {
+            crm_guards::check_value(catalogue, field, &mut value)
+                .map_err(|reason| Error::invalid(reason).on(place))?;
+        }
+    }
+    Ok(())
+}
+
+/// The information of a record whose change can be told. The rows linked to it have
+/// events of their own.
+pub fn changing<'a>(catalogue: &'a Catalogue, object: &str, key: &str) -> Option<&'a Information> {
+    let field = crm_guards::find(catalogue.all_of(object), key).ok()?;
+    (!field.of_link && field.told_in().is_some()).then_some(field)
 }
 
 /// Among those that the tenant gave to this type of record: the others are filled in
@@ -345,10 +373,10 @@ impl Held {
         })
     }
 
-    /// Whether one of its steps has this property.
+    /// Whether one of its steps has this property, or something waits for its change.
     fn has_property(&self, catalogue: &Catalogue, target: &str, key: &str) -> bool {
         let fields = catalogue.all_of(&self.object);
-        self.definition.fields().any(|(_, field)| {
+        self.definition.information().any(|field| {
             let field = fields.iter().find(|one| one.key == field);
             let property = field.and_then(|field| field.property.as_ref());
             property.is_some_and(|one| one.target == target && one.key == key)
@@ -398,7 +426,7 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
     if all.is_empty() {
         return Ok(Vec::new());
     }
-    let catalogue = Catalogue::load(tx).await?;
+    let catalogue = Catalogue::load_with_values(tx).await?;
     let guards = "SELECT key, object FROM guards.guards";
     let guards: HashMap<String, String> = sqlx::query_as(guards)
         .fetch_all(tx.conn())
@@ -419,6 +447,9 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
             && definition
                 .fields()
                 .all(|(_, key)| has_field(&catalogue, object, key))
+            && definition
+                .changes()
+                .all(|(_, event, change)| check_change(&catalogue, object, event, change).is_ok())
     };
     let lost = all.into_iter().filter(|one| !is_sound(one));
     Ok(usages(lost.map(Held::from)))

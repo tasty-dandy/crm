@@ -21,7 +21,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::engine::{self, Trigger};
-use crate::model::{Definition, Step};
+use crate::model::{Change, Definition, Step};
 use crate::objects::{ADVANCED, START_REFUSED, STARTED};
 use crate::store::{self, Held, Workflow, objects};
 use crate::{Reason, WORKFLOW};
@@ -319,6 +319,7 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
     let Some(by) = told(&catalogue, &event.name) else {
         return Ok(());
     };
+    let changes = events::changes(tx, event).await?;
     for (object, id) in about {
         let Ok(record) = catalogue.record(&object) else {
             continue;
@@ -328,13 +329,17 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
         if is_archived(tx, &catalogue, record, id).await? != Some(false) {
             continue;
         }
+        let news = News {
+            event: &event.name,
+            fields: fields_of(&catalogue, &object, id, &changes),
+        };
         let mut moved = HashSet::new();
         for instance in open(tx, &object, id).await? {
             // Someone pressed a button since: this step had not begun yet.
             if event.occurred_at < instance.entered_at {
                 continue;
             }
-            let trigger = Trigger::Event(&event.name);
+            let trigger = Has::Happened(&news);
             let workflow = instance.workflow_id;
             if advance(tx, &ctx, instance, trigger, by.clone(), event.occurred_at).await? {
                 moved.insert(workflow);
@@ -342,8 +347,7 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
         }
         for workflow in store::started_by(tx, &event.name, &object).await? {
             // One event has it either advance or start.
-            if !moved.contains(&workflow.id) && starts(tx, &ctx, &workflow, &event.name, id).await?
-            {
+            if !moved.contains(&workflow.id) && starts(tx, &ctx, &workflow, &news, id).await? {
                 start(tx, workflow, id, by.clone(), event.occurred_at).await?;
             }
         }
@@ -387,20 +391,97 @@ async fn is_met(
     }
 }
 
-/// Whether the condition of one of the starts with this event is met.
+/// An event, for a record.
+struct News<'a> {
+    event: &'a str,
+    /// The information of the record that changed, with their values before and after.
+    fields: HashMap<String, [Vec<String>; 2]>,
+}
+
+/// What has a record advance.
+#[derive(Clone, Copy)]
+enum Has<'a> {
+    Happened(&'a News<'a>),
+    /// Rank of its transition.
+    Pressed(usize),
+}
+
+impl News<'_> {
+    /// Whether this is what changed. Without anything to wait for, it is.
+    fn tells(&self, change: Option<&Change>) -> bool {
+        let Some(change) = change else {
+            return true;
+        };
+        let Some([before, after]) = self.fields.get(&change.field) else {
+            return false;
+        };
+        // One of several values goes away, or comes.
+        let left = |value: &String| before.contains(value) && !after.contains(value);
+        let came = |value: &String| after.contains(value) && !before.contains(value);
+        change.from.as_ref().is_none_or(|one| left(&plain(one)))
+            && change.to.as_ref().is_none_or(|one| came(&plain(one)))
+    }
+}
+
+/// A value, to compare it whatever the way it is written.
+fn plain(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.trim().to_lowercase(),
+        Value::Number(number) => number.as_f64().unwrap_or_default().to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// What an operation changed in a record, by key of information.
+fn fields_of(
+    catalogue: &Catalogue,
+    object: &str,
+    id: Uuid,
+    changes: &[events::Change],
+) -> HashMap<String, [Vec<String>; 2]> {
+    let mut found = HashMap::new();
+    let Ok(record) = catalogue.record(object) else {
+        return found;
+    };
+    let mut own = changes
+        .iter()
+        .filter(|change| change.row_id == id && change.table_name == record.object.table);
+    // The same row can be written several times.
+    let Some(first) = own.next() else {
+        return found;
+    };
+    let last = own.next_back().unwrap_or(first);
+    for one in catalogue.all_of(object) {
+        let Some(column) = store::changing(catalogue, object, &one.key).and(one.told_in()) else {
+            continue;
+        };
+        let told = |row: &Option<Value>| -> Vec<String> {
+            let mut values = match row.as_ref().and_then(|row| row.get(column)) {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(values)) => values.iter().map(plain).collect(),
+                Some(value) => vec![plain(value)],
+            };
+            values.sort();
+            values
+        };
+        let [before, after] = [told(&first.before), told(&last.after)];
+        if before != after {
+            found.insert(one.key.clone(), [before, after]);
+        }
+    }
+    found
+}
+
+/// Whether the conditions of one of the starts with this event are met.
 async fn starts(
     tx: &mut TenantTx,
     ctx: &Context,
     workflow: &Workflow,
-    event: &str,
+    news: &News<'_>,
     record: Uuid,
 ) -> Result<bool> {
-    for start in workflow
-        .definition
-        .starts
-        .iter()
-        .filter(|one| one.event == event)
-    {
+    let starts = workflow.definition.starts.iter();
+    for start in starts.filter(|one| one.event == news.event && news.tells(one.change.as_ref())) {
         if is_met(tx, ctx, start.guard.as_deref(), &workflow.object, record).await? {
             return Ok(true);
         }
@@ -549,16 +630,19 @@ async fn advance(
     tx: &mut TenantTx,
     ctx: &Context,
     instance: Instance,
-    trigger: Trigger<'_>,
+    has: Has<'_>,
     by: By,
     at: DateTime<Utc>,
 ) -> Result<bool> {
     let from = instance.step()?;
     let mut met = Vec::new();
     for (rank, transition) in from.transitions.iter().enumerate() {
-        let concerned = match trigger {
-            Trigger::Event(name) => transition.event.as_deref() == Some(name),
-            Trigger::Button(pressed) => rank == pressed,
+        let concerned = match has {
+            Has::Happened(news) => {
+                transition.event.as_deref() == Some(news.event)
+                    && news.tells(transition.change.as_ref())
+            }
+            Has::Pressed(pressed) => rank == pressed,
         };
         let guard = transition.guard.as_deref();
         if concerned && is_met(tx, ctx, guard, &instance.object, instance.record_id).await? {
@@ -568,6 +652,10 @@ async fn advance(
     if met.is_empty() {
         return Ok(false);
     }
+    let trigger = match has {
+        Has::Happened(news) => Trigger::Event(news.event),
+        Has::Pressed(rank) => Trigger::Button(rank),
+    };
     let Some(to) = engine::advance(&instance.definition, &instance.step, trigger, &met)? else {
         return Ok(false);
     };
@@ -783,9 +871,9 @@ pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
     let button = pressed.button.as_ref();
     let labels = button.ok_or(Error::NotFound)?.labels.clone();
     let otherwise = pressed.otherwise.clone();
-    let trigger = Trigger::Button(press.transition);
+    let has = Has::Pressed(press.transition);
     let now = now(tx).await?;
-    match advance(tx, &ctx, one, trigger, By::Button { labels }, now).await? {
+    match advance(tx, &ctx, one, has, By::Button { labels }, now).await? {
         true => Ok(()),
         false => Err(Error::conflict(Reason::ConditionUnmet { otherwise })),
     }
@@ -844,7 +932,7 @@ pub async fn check_held(
     }
 }
 
-/// Whether a field of its steps goes away.
+/// Whether a field that it relies on goes away.
 fn lost_property(
     catalogue: &Catalogue,
     held: &Held,
@@ -859,7 +947,7 @@ fn lost_property(
         })
     };
     let known = catalogue.all_of(&held.object);
-    held.definition.fields().any(|(_, field)| {
+    held.definition.information().any(|field| {
         let field = known.iter().find(|one| one.key == field);
         let property = field.and_then(|field| field.property.as_ref());
         property.is_some_and(|one| {

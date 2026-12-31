@@ -323,14 +323,22 @@ function Entry({ id }: { id: string }) {
   );
 }
 
-function Related({ event, state }: { event: JournalEvent; state?: boolean }) {
+function Related({
+  event,
+  state,
+  said = (event) => event,
+}: {
+  event: JournalEvent;
+  state?: boolean;
+  /** What the link says of it. */
+  said?: (event: string) => string;
+}) {
   const { path } = useTenant();
   return (
     <li className="row">
       {state && <State of={event.handling} />}
       <Link to={path(`reglages/evenements/${event.id}`)}>
-        {eventName(event)}
-        {event.title && `, ${titleText(event.title)}`}
+        {said(eventName(event) + (event.title ? `, ${titleText(event.title)}` : ""))}
       </Link>
     </li>
   );
@@ -420,6 +428,18 @@ function Details({ id }: { id: string }) {
           <ul>
             <Related event={event.cause} />
           </ul>
+        </section>
+      )}
+      {event.object_id && (
+        <section>
+          <h3>{t.journal.previous}</h3>
+          {event.previous ? (
+            <ul>
+              <Related event={event.previous} said={t.journal.seePrevious} />
+            </ul>
+          ) : (
+            <p className="muted">{t.journal.firstOne}</p>
+          )}
         </section>
       )}
       {event.sent && <Sent sent={event.sent} />}

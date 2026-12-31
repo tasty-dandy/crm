@@ -489,6 +489,8 @@ export const reasons: ReasonTexts = {
   trigger_missing: "Choose what leads to this step.",
   no_such_step: "Choose the step to go to.",
   step_out_of_reach: ({ name }) => `Nothing ever leads to the step “${named(name)}”.`,
+  change_of_nothing: "Only a change of the record itself can name a field.",
+  same_value: "Choose another value: nothing would change.",
   unknown_event: "This event does not exist for this object. Choose another one.",
   unknown_field: "This object does not have this field. It may have been deleted.",
   workflow_out_of_reach: ({ module }) =>

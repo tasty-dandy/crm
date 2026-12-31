@@ -34,7 +34,7 @@ pub(crate) use catalogue::{Links, link_of};
 pub(crate) use dispatch::register;
 pub use dispatch::{Dispatcher, Listener, Running, is_waiting};
 pub(crate) use failures::routes;
-pub use history::{Change, Event, history};
+pub use history::{Change, Event, changes, history};
 pub use journal::Title;
 pub(crate) use journal::{FieldChange, Linked, Named, block_titles, title};
 pub(crate) use looks::Looks;

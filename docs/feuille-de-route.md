@@ -167,6 +167,7 @@ Trois niveaux, reliés par un même numéro d'opération :
 | 7 | **Environnements** | Copie d'une société, réglages dans git, mise en production | Un réglage est essayé sur une copie avant d'aller en production |
 | 8 | **Personnalisation des objets** | Propriétés, listes et arbres d'un objet, au même endroit | Une société adapte ses fiches sans développement |
 | ✅ | **Évènements d'une société** | Un module apporte ses propres évènements, avec des champs réglés comme ceux d'une table, à côté de ceux du CRM. Restent ce qui les déclenche (bouton, action d'étape) et ce qui les écoute (départ d'un workflow) | « Installation demandée » existe une seule fois pour toute l'application |
+| ✅ | **Passage d'une valeur à une autre** | Un workflow écoute un champ précis d'une fiche, et au besoin sa valeur d'avant et d'après. Chaque évènement d'une fiche mène au précédent | « Statut passe de Prospect à Client » démarre l'accueil, et changer le nom d'un client ne démarre rien |
 | ✅ | **Évènements et suivi** | Les écrans : journal et catalogue des évènements | On voit ce qui s'est passé dans le CRM, et pourquoi |
 | 10 | **Processus** | Un état associé à un objet, que les évènements font évoluer. Moteur : urban-workflow. Le socle est livré, les actions restent | Une fiche avance toute seule d'une étape à l'autre |
 | 11 | **Opportunities et Cases** | Deux nouveaux modules, qui s'ajoutent à l'existant : ils éprouvent l'étape 6 | On les ajoute à une société sans modifier Account ni Contact |

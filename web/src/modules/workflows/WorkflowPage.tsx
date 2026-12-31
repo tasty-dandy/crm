@@ -27,6 +27,8 @@ import {
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import type { Known as Values } from "../guards/definition.ts";
+import { useKnown } from "../guards/queries.ts";
 import type { Returned } from "../guards/roundTrip.ts";
 import { objectKeyFor } from "../schemas/keys.ts";
 import { Deletion, Grid, LABELS, nameValues, renamed, translations } from "../schemas/objects/Grid.tsx";
@@ -111,22 +113,25 @@ interface Loaded {
   data: Building;
   workflows: WorkflowDetail[];
   events: WorkflowEvent[];
+  values: Values;
   again: () => Promise<unknown>;
 }
 
 function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
   const [building, workflows, events] = [useBuilding(), useWorkflows(), useWorkflowEvents()];
+  const values = useKnown();
   const again = () =>
-    Promise.all([building.refetch(), workflows.refetch(), events.refetch()]);
+    Promise.all([building.refetch(), workflows.refetch(), events.refetch(), values.refetch()]);
   // Someone may have changed a workflow since they were last read.
-  if (!building.data || !workflows.data || !workflows.isFetchedAfterMount || !events.data) {
-    const error = building.error ?? workflows.error ?? events.error;
+  if (!building.data || !workflows.data || !workflows.isFetchedAfterMount || !events.data || !values.data) {
+    const error = building.error ?? workflows.error ?? events.error ?? values.error;
     return error ? <LoadFailure error={error} retry={() => void again()} /> : <Loading />;
   }
   return children({
     data: building.data,
     workflows: workflows.data,
     events: events.data,
+    values: values.data,
     again,
   });
 }
@@ -169,6 +174,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 function Editing({
   data,
   events: allEvents,
+  values,
   module,
   workflow,
   again,
@@ -228,7 +234,7 @@ function Editing({
   }, [resumed, tenant.id, workflow?.id]);
 
   const table = objects.find((one) => one.object === object);
-  const known: Known = { events: allEvents, guards: data.guards };
+  const known: Known = { events: allEvents, guards: data.guards, values };
   const events = allEvents.filter(
     ({ about, of }) =>
       about.includes(object) &&
@@ -318,6 +324,8 @@ function Editing({
     <Starts
       starts={draft.starts}
       events={events}
+      object={object}
+      values={values}
       guards={data.guards}
       trip={{ object, back, from: name }}
       problem={problem}
@@ -384,6 +392,7 @@ function Editing({
           .map(({ id }) => ({ id, name: nameOf(id) })),
         events,
         object,
+        values,
         guards,
         readOnly,
       });

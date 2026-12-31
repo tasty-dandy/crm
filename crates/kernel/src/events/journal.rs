@@ -138,6 +138,8 @@ pub(super) struct JournalDetail {
     led_to: Vec<JournalEvent>,
     /// What it happened because of.
     cause: Option<JournalEvent>,
+    /// The one just before about the same object. None for the first one known.
+    previous: Option<JournalEvent>,
     /// All that the same operation changed.
     tables: Vec<TableChange>,
 }
@@ -231,6 +233,10 @@ pub(super) async fn detail(
         Some(cause) => journal.find(cause).await?.map(|(_, row)| row),
         None => None,
     };
+    let previous = match (place, row.entity_id) {
+        (Place::Company, Some(object)) => journal.previous(object, row.id).await?,
+        _ => None,
+    };
     let (led_to, reactions) = match place {
         Place::Company => (journal.led_to(id).await?, journal.reactions(row.id).await?),
         // Nothing reacts to what is in the system database.
@@ -285,6 +291,7 @@ pub(super) async fn detail(
         reactions,
         led_to: journal.told(led_to).await?,
         cause: one(journal.told(cause.into_iter().collect()).await?),
+        previous: one(journal.told(previous.into_iter().collect()).await?),
         tables,
     }))
 }
@@ -504,6 +511,17 @@ impl Journal {
             }
         }
         Ok(None)
+    }
+
+    /// The event about an object just before another one. It is the one that this other
+    /// one names, if it was recorded since events do.
+    async fn previous(&mut self, object: Uuid, event: i64) -> Result<Option<Row>> {
+        let mut query = rows(Place::Company);
+        query.push(" AND entity_id = ").push_bind(object);
+        query.push(" AND id < ").push_bind(event);
+        query.push(" ORDER BY id DESC LIMIT 1");
+        let found = query.build_query_as();
+        Ok(found.fetch_optional(self.company.conn()).await?)
     }
 
     async fn led_to(&mut self, cause: Uuid) -> Result<Vec<Row>> {

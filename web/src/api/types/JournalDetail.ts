@@ -27,6 +27,10 @@ led_to: Array<JournalEvent>,
  */
 cause: JournalEvent | null, 
 /**
+ * The one just before about the same object. None for the first one known.
+ */
+previous: JournalEvent | null, 
+/**
  * All that the same operation changed.
  */
 tables: Array<TableChange>, id: string, occurred_at: string, actor: string, actor_name: string | null, 

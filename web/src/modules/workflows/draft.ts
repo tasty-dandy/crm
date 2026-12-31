@@ -2,12 +2,15 @@
 import type { Labels } from "../../api/types/Labels.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
+import { changeDraft, changeOf, type DraftChange } from "./change.ts";
 
 export interface DraftStart {
   /** Only here, to tell them apart. */
   id: number;
   /** Empty until it is chosen. */
   event: string;
+  /** What must have changed. `null` when anything will do. */
+  change: DraftChange | null;
   guard: string | null;
 }
 
@@ -17,6 +20,7 @@ export interface DraftWay {
   button: Labels;
   confirm: boolean;
   event: string;
+  change: DraftChange | null;
   guard: string | null;
   otherwise: Labels;
   /** `id` of a step. `null` until it is chosen. */
@@ -47,6 +51,7 @@ export const nextId = (parts: { id: number }[]) => Math.max(-1, ...parts.map(({ 
 export const newStart = (starts: DraftStart[]): DraftStart => ({
   id: nextId(starts),
   event: "",
+  change: null,
   guard: null,
 });
 
@@ -65,6 +70,7 @@ export const newWay = (ways: DraftWay[], more: Partial<DraftWay> = {}): DraftWay
   button: {},
   confirm: false,
   event: "",
+  change: null,
   guard: null,
   otherwise: {},
   to: null,
@@ -76,19 +82,25 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
   return {
     labels,
     multiple,
-    starts: starts.map((start, id) => ({ ...start, id })),
+    starts: starts.map(({ event, change, guard }, id) => ({
+      id,
+      event,
+      change: change ? changeDraft(change) : null,
+      guard,
+    })),
     steps: steps.map(({ key, labels, fields, transitions }, id) => ({
       id,
       key,
       saved: true,
       labels,
       fields,
-      ways: transitions.map(({ event, button, guard, otherwise, to }, id) => ({
+      ways: transitions.map(({ event, change, button, guard, otherwise, to }, id) => ({
         id,
         by: button ? "button" : "event",
         button: button?.labels ?? {},
         confirm: button?.confirm ?? false,
         event: event ?? "",
+        change: change ? changeDraft(change) : null,
         guard,
         otherwise: otherwise ?? {},
         to: steps.findIndex((step) => step.key === to),
@@ -101,13 +113,18 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
 export function definitionOf({ multiple, starts, steps }: WorkflowDraft): WorkflowDefinition {
   return {
     multiple,
-    starts: starts.map(({ event, guard }) => ({ event, guard })),
+    starts: starts.map(({ event, change, guard }) => ({
+      event,
+      ...(change && { change: changeOf(change) }),
+      guard,
+    })),
     steps: steps.map(({ key, labels, fields, ways }) => ({
       key,
       labels,
       fields,
-      transitions: ways.map(({ by, button, confirm, event, guard, otherwise, to }) => ({
+      transitions: ways.map(({ by, button, confirm, event, change, guard, otherwise, to }) => ({
         event: by === "event" && event ? event : null,
+        ...(by === "event" && change && { change: changeOf(change) }),
         button: by === "button" ? { labels: button, confirm } : null,
         guard,
         otherwise: guard === null ? null : otherwise,
