@@ -57,6 +57,7 @@ pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
     MODULES, begin as begin_module, check_exists as check_module, needs_in, needs_of,
 };
+pub use norms::{NORM, check as check_norm, find as norms};
 pub use own::{
     MAX_LENGTH as MAX_OBJECT_KEY, Own, all as own_objects, in_all_languages, lasting, module_of,
     rows_in_modules, tables,
@@ -64,9 +65,10 @@ pub use own::{
 pub use reach::{BASE, block_of, link, told as rows_told};
 pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
+pub use rules::{Norm, date};
 pub use store::{fields_by_target, off_rule};
 pub use table::{Inner, Table};
-pub use values::validate;
+pub use values::{definition_of, validate};
 pub use wholes::{archived, modules_in, object_in, objects_in, present};
 pub use wholes_routes::hidden_tables;
 

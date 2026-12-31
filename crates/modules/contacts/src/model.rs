@@ -71,7 +71,7 @@ pub struct Detail {
 }
 
 /// Editable fields, as sent by the client.
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct ContactInput {

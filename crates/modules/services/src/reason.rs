@@ -50,6 +50,10 @@ pub enum Reason {
         key: String,
     },
     UnknownService,
+    /// The service works on something that nobody told: `context.object`.
+    ContextMissing,
+    /// What the service works on is not there, or not any more.
+    ContextUnknown,
     /// Someone saved it since it was read.
     ServiceChanged,
     /// All this uses the service: whoever changes it says that they know.

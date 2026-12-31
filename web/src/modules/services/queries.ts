@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FillProposal } from "../../api/types/FillProposal.ts";
 import type { FillView } from "../../api/types/FillView.ts";
 import type { Service } from "../../api/types/Service.ts";
+import type { ServiceOffer } from "../../api/types/ServiceOffer.ts";
 import type { ServiceView } from "../../api/types/ServiceView.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -13,6 +14,17 @@ export const fillAddress = (target: string) => `${SERVICES}/fills/${encodeURICom
 
 /** Full name of a service, as what uses it has it. */
 export const fullName = ({ module, key }: Pick<Service, "module" | "key">) => `m_${module}:${key}`;
+
+/** Every service that something of this module can call, and who proposes it. */
+export function useOffers(module: string, enabled: boolean) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY, "offers", module],
+    queryFn: () =>
+      api<ServiceOffer[]>("GET", `${SERVICES}/offers?${new URLSearchParams({ module })}`),
+    enabled,
+  });
+}
 
 /** Those of all the modules, for whoever sets them. */
 export function useServices(enabled = true) {

@@ -21,6 +21,21 @@
   margin-top: 29px;
 }
 
+/* A box beside the inputs, as high as them. */
+.service-line > .checkbox {
+  min-height: 44px;
+  margin-top: 29px;
+}
+
+/* A service, and who proposes it below. */
+.service-offers li > * > small {
+  display: block;
+}
+.service-offers li > span {
+  display: block;
+  padding: 8px 12px;
+}
+
 /* What came, to choose from. */
 .service-received {
   display: flex;

@@ -14,15 +14,16 @@ mod structure;
 
 use axum::Router;
 use crm_kernel::culture::Names;
-use crm_kernel::events::{Column, ObjectType};
-use crm_kernel::records::Relation;
+use crm_kernel::events::{BoxFuture, Column, ObjectType};
+use crm_kernel::records::{Relation, Values};
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::Structure;
 use crm_kernel::{
-    Assignment, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
-    SettingsState,
+    Assignment, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal, Result,
+    SettingsState, TenantTx,
 };
 use crm_schemas::Table;
+use uuid::Uuid;
 
 use reach::{EMAILS, PHONES};
 
@@ -264,6 +265,21 @@ impl Module for Contacts {
 
     fn relations(&self) -> &'static [Relation] {
         structure::RELATIONS
+    }
+
+    fn write_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Option<Uuid>,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Uuid>>> {
+        Box::pin(async move {
+            if object != "contact" {
+                return Ok(None);
+            }
+            store::write(tx, id, values).await.map(Some)
+        })
     }
 
     fn screens(&self) -> &'static [Screen] {

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use crm_kernel::records::{self, Values};
 use crm_kernel::text::optional;
 use crm_kernel::{
     Context, Error, Reason as Common, Result, TenantTx, check_in_charge, events, history,
@@ -289,6 +290,29 @@ pub async fn update(
         .await?;
     events::record(tx, objects::CONTACT_UPDATED, id).await?;
     Ok(ExtendedContact { contact, extended })
+}
+
+/// Adds a contact, or changes some fields of one: see [`crm_kernel::records`].
+pub async fn write(tx: &mut TenantTx, id: Option<Uuid>, values: &Values) -> Result<Uuid> {
+    let Some(id) = id else {
+        let new = NewContact {
+            contact: records::input(values)?,
+            emails: Vec::new(),
+            phones: Vec::new(),
+            account: None,
+        };
+        return Ok(create(tx, new).await?.contact.id);
+    };
+    let ExtendedContact { contact, extended } = get_extended(tx, id).await?;
+    let current = ContactInput {
+        first_name: contact.first_name,
+        last_name: contact.last_name,
+        assigned_user_id: contact.assigned_user_id,
+        extended,
+    };
+    let input = records::input_over(&current, values)?;
+    update(tx, id, contact.version, input).await?;
+    Ok(id)
 }
 
 /// Archives or restores a contact. Does nothing if already in that state.

@@ -6,10 +6,12 @@ import type { SentPlace } from "../../api/types/SentPlace.ts";
 import type { ServiceBody } from "../../api/types/ServiceBody.ts";
 import type { ServiceDefinition } from "../../api/types/ServiceDefinition.ts";
 import type { ServiceEffect } from "../../api/types/ServiceEffect.ts";
+import type { ServiceInputType } from "../../api/types/ServiceInputType.ts";
 import type { ServiceMethod } from "../../api/types/ServiceMethod.ts";
 import type { ServiceReceived } from "../../api/types/ServiceReceived.ts";
 import type { ServiceTrial } from "../../api/types/ServiceTrial.ts";
 import type { Service } from "../../api/types/Service.ts";
+import { readNumber } from "../schemas/numbers.ts";
 import { placeKeyFor } from "../schemas/keys.ts";
 import { keyOf } from "../schemas/objects/naming.ts";
 
@@ -26,6 +28,17 @@ export interface DraftPart {
   key: string | null;
   labels: Labels;
 }
+
+/** What the service is given. */
+export interface DraftInput extends DraftPart {
+  type: ServiceInputType;
+  required: boolean;
+  /** Key of a norm: only for a text. */
+  norm: string | null;
+}
+
+export const INPUT_TYPES: ServiceInputType[] = ["text", "number", "date", "boolean"];
+export const NEW_INPUT = { key: null, labels: {}, type: "text", required: false, norm: null } as const;
 
 export interface DraftOutput extends DraftPart {
   path: string[];
@@ -45,7 +58,7 @@ export interface ServiceSettings {
   labels: Labels;
   effect: ServiceEffect;
   several: boolean;
-  inputs: DraftPart[];
+  inputs: DraftInput[];
   method: ServiceMethod;
   address: string;
   body: ServiceBody;
@@ -77,7 +90,14 @@ export function settingsOf({ labels, definition }: Pick<Service, "labels" | "def
   return {
     ...rest,
     labels,
-    inputs: inputs.map((input, id) => ({ ...input, id })),
+    inputs: inputs.map(({ key, labels: names, type = "text", required = false, norm = null }, id) => ({
+      id,
+      key,
+      labels: names,
+      type,
+      required,
+      norm,
+    })),
     outputs: outputs.map((output, id) => ({ ...output, id })),
     sent: sent.map(({ place, name, value }, id) => ({
       id,
@@ -130,7 +150,16 @@ export function definitionOf(
     method,
     access,
     rows: clean(settings.rows),
-    inputs: given,
+    // As the server writes them: a text that nothing is asked of has nothing more to tell.
+    inputs: given.map((part, index) => {
+      const { type, required, norm } = inputs[index]!;
+      return {
+        ...part,
+        ...(type !== "text" && { type }),
+        ...(required && { required }),
+        ...(norm !== null && { norm }),
+      };
+    }),
     outputs: kept.map((part, index) => ({
       ...part,
       path: clean(outputs[index]!.path),
@@ -185,6 +214,13 @@ export const samplesOf = (received: ServiceReceived[], outputs: DraftOutput[]) =
 /** One of the results, in a line: « 12 quai des Belges, 13001, Marseille ». */
 export function resultText(result: Partial<Record<string, string>>, keys: string[]): string {
   return keys.flatMap((key) => result[key] ?? []).join(", ");
+}
+
+/** What was typed, as the service takes it. The server says why it refuses the rest. */
+export function givenAs(type: ServiceInputType, text: string): unknown {
+  if (type === "number") return readNumber(text) ?? text;
+  if (type === "boolean") return text === "" ? null : text === "true";
+  return text;
 }
 
 /** The site of an address: `https://api.example.com`. `null` for what is no address. */

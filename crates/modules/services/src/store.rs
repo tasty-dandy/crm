@@ -11,7 +11,9 @@ use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::model::{Service, ServiceInput, ServiceView, check_service_key, name_of, site};
+use crate::model::{
+    Definition, Service, ServiceInput, ServiceView, check_service_key, name_of, site,
+};
 use crate::{Reason, SERVICE, SERVICES, fills, objects};
 
 const COLUMNS: &str = "id, module, key, labels, definition";
@@ -126,9 +128,63 @@ pub async fn checked(
     })
 }
 
+/// Refuses norms that do not exist. They are not deleted until the end of the transaction
+/// if [`uses::lock`] was called.
+pub async fn check_norms(tx: &mut TenantTx, definition: &Definition) -> Result<()> {
+    for (i, input) in definition.inputs.iter().enumerate() {
+        let checked = crm_schemas::check_norm(tx, input.norm.as_deref()).await;
+        checked.map_err(|error| error.within(&format!("definition.inputs[{i}]")))?;
+    }
+    Ok(())
+}
+
+fn usage(service: Service) -> Usage {
+    Usage {
+        object: SERVICE,
+        id: service.id,
+        labels: service.labels,
+    }
+}
+
+/// Every one of them, archived ones included.
+async fn whole(tx: &mut TenantTx) -> Result<Vec<Service>> {
+    let sql = format!("SELECT {COLUMNS} FROM services.services ORDER BY module, id");
+    Ok(sqlx::query_as(AssertSqlSafe(sql))
+        .fetch_all(tx.conn())
+        .await?)
+}
+
+/// Those that ask a text to respect this norm.
+pub async fn with_norm(tx: &mut TenantTx, norm: &str) -> Result<Vec<Usage>> {
+    let services = whole(tx).await?.into_iter();
+    let has = |service: &Service| service.definition.norms().iter().any(|key| key == norm);
+    Ok(services.filter(has).map(usage).collect())
+}
+
+/// Those that lost a norm.
+pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
+    let mut unsound = Vec::new();
+    for service in all(tx).await? {
+        let keys = service.definition.norms();
+        if keys.is_empty() {
+            continue;
+        }
+        let known = crm_schemas::norms(tx, &keys).await?;
+        if !keys
+            .iter()
+            .all(|key| known.iter().any(|norm| norm.key == *key))
+        {
+            unsound.push(usage(service));
+        }
+    }
+    Ok(unsound)
+}
+
 /// `input` is checked.
 pub async fn create(tx: &mut TenantTx, input: ServiceInput) -> Result<Service> {
     crm_schemas::check_module(tx, &input.module).await?;
+    uses::lock(tx).await?;
+    check_norms(tx, &input.definition).await?;
     let service: Option<Service> = sqlx::query_as(AssertSqlSafe(format!(
         "INSERT INTO services.services (id, module, key, labels, definition)
          VALUES ($1, $2, $3, $4, $5) ON CONFLICT (module, key) DO NOTHING RETURNING {COLUMNS}"
@@ -164,6 +220,7 @@ pub async fn update(
     if before.module != input.module || before.key != input.key {
         return Err(Error::NotFound);
     }
+    check_norms(tx, &input.definition).await?;
     let used_by = fills::unsuited(tx, tables, &before.name(), &input.definition).await?;
     if !used_by.is_empty() {
         return Err(Error::conflict(Reason::ServiceNeeded { used_by }));

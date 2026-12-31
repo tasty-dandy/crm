@@ -3,4 +3,4 @@
 /**
  * What a form gives a service, by the keys of its inputs.
  */
-export type FormCall = { service: string, inputs: { [key in string]: string }, };
+export type FormCall = { service: string, inputs: Record<string, unknown>, };

@@ -36,7 +36,7 @@ const { norelia, member, pageOf } = copiesOn(HOME, () => git);
 const gridOf = (page: Page) => page.locator(".pg");
 const button = (page: Page, name: string) =>
   gridOf(page).getByRole("button", { name, exact: true });
-const itsServices = (page: Page) => page.getByRole("navigation", { name: "Ses services" });
+const itsServices = (page: Page) => page.getByRole("navigation", { name: "Services", exact: true });
 
 test("a service is set and tried, fills in the addresses, then fails", async ({ browser }) => {
   test.slow();
@@ -51,7 +51,13 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   // Whoever changes the settings sees them, and only whoever makes modules adds one.
   const hugo = await pageOf(browser, await member(all, "Hugo", ["schemas.write"]));
   await hugo.goto(`${recette}/objets/nos-modules/postal`);
-  await expect(itsServices(hugo).getByText("Aucun service.")).toBeVisible(SLOW);
+  // All of them have the same base: the list tells who proposes each.
+  await expect(itsServices(hugo).getByRole("listitem")).toHaveText(
+    ["Créer une fiche", "Désigner un responsable", "Remplir un champ"].map(
+      (name) => `${name}Proposé par le CRM`,
+    ),
+    SLOW,
+  );
   await expect(itsServices(hugo).getByRole("link", { name: "Nouveau service" })).toHaveCount(0);
   await hugo.close();
 
@@ -64,7 +70,7 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await gridOf(page).getByLabel("Nom en anglais", { exact: true }).first().fill("Find an address");
   await expect(gridOf(page).getByText("find_an_address", { exact: true })).toBeVisible();
   const given = page.getByRole("region", { name: "1. Ce qu'on lui donne" });
-  await given.getByRole("button", { name: "Ajouter un texte à fournir" }).click();
+  await given.getByRole("button", { name: "Ajouter une information à fournir" }).click();
   await given.getByLabel("Nom", { exact: true }).fill("Texte cherché");
   await given.getByLabel("Nom en anglais").fill("Text");
   const sent = page.getByRole("region", { name: "2. Ce que le CRM envoie" });
