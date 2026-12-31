@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::extract::State;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use openidconnect::url::Url;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -25,6 +25,8 @@ use crate::{Context, Db, Error, Permission, Reason, Result, events};
 pub struct View {
     url: String,
     username: Option<String>,
+    /// As the administrator typed it: a git service does not tell.
+    key_expires_on: Option<NaiveDate>,
     checked_at: DateTime<Utc>,
     /// Reason why the CRM could not write there the last time it was checked.
     #[ts(as = "Option<Reason>")]
@@ -38,7 +40,7 @@ struct Problem {
     reason: String,
 }
 
-const COLUMNS: &str = "url, username, checked_at, problem";
+const COLUMNS: &str = "url, username, key_expires_on, checked_at, problem";
 
 pub async fn find(tx: &mut SystemTx) -> Result<Option<View>> {
     let query = format!("SELECT {COLUMNS} FROM system.git_repositories");
@@ -71,6 +73,7 @@ pub struct Input {
     username: Option<String>,
     /// Unchanged if absent, which is only possible for the same address.
     key: Option<String>,
+    key_expires_on: Option<NaiveDate>,
 }
 
 /// Links a repository, or changes the way to it. Nothing is kept unless the CRM
@@ -111,8 +114,10 @@ pub async fn save(
     }
     let id = before.as_ref().map_or_else(Uuid::now_v7, |(id, _)| *id);
     let query = format!(
-        "INSERT INTO system.git_repositories (id, url, username) VALUES ($1, $2, $3)
+        "INSERT INTO system.git_repositories (id, url, username, key_expires_on)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (id) DO UPDATE SET url = EXCLUDED.url, username = EXCLUDED.username,
+                                        key_expires_on = EXCLUDED.key_expires_on,
                                         checked_at = now(), problem = NULL
          RETURNING {COLUMNS}"
     );
@@ -120,6 +125,7 @@ pub async fn save(
         .bind(id)
         .bind(remote.url.as_str())
         .bind(&remote.username)
+        .bind(input.key_expires_on)
         .fetch_one(tx.conn())
         .await
         .map_err(taken)?;
