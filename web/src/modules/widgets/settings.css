@@ -89,6 +89,25 @@
   display: block;
   color: var(--muted);
 }
+/* What cannot be chosen, and why. */
+.arrange-refused {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+.arrange-refused li {
+  padding: 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.arrange-refused strong {
+  font-weight: 600;
+}
+.arrange-refused small {
+  display: block;
+}
 .arrange-several,
 .arrange-step {
   display: grid;

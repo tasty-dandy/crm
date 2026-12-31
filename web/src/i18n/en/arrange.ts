@@ -108,6 +108,18 @@ const arrange: Texts["arrange"] = {
 
   addTo: (section) => `In “${section}”`,
   noneSet: "No widget goes here yet.",
+  refused: "Do not go on this page",
+  /** Under each of them: what keeps it away, and what to do. */
+  refusals: {
+    hidden: "You do not have access to its records.",
+    object: (module, home) =>
+      `It shows records of the module “${module}”. To add it, tick this module in “Needs”, in “${home}”.`,
+    form: (module, home) =>
+      `Its form comes from the module “${module}”. To add it, tick this module in “Needs”, in “${home}”.`,
+    apart: (object) => `No path that is short enough leads from this record to: ${object}.`,
+    single:
+      "It shows a single record, and several are reached from here. Change its form, to “List” for example.",
+  },
   next: "Continue",
   addHere: "Add to the page",
   deleteWidget: "Delete the widget",

@@ -108,6 +108,18 @@ const arrange: Texts["arrange"] = {
 
   addTo: (section) => `En «${section}»`,
   noneSet: "Todavía no hay ningún widget que vaya aquí.",
+  refused: "No van en esta ficha",
+  /** Under each of them: what keeps it away, and what to do. */
+  refusals: {
+    hidden: "Usted no tiene acceso a sus fichas.",
+    object: (module, home) =>
+      `Muestra fichas del módulo «${module}». Para añadirlo, marque este módulo en «Necesita», en «${home}».`,
+    form: (module, home) =>
+      `Su forma viene del módulo «${module}». Para añadirlo, marque este módulo en «Necesita», en «${home}».`,
+    apart: (object) => `Ningún camino lo bastante corto lleva de esta ficha a: ${object}.`,
+    single:
+      "Muestra una sola ficha, y desde aquí se llega a varias. Cambie su forma, por ejemplo a «Lista».",
+  },
   next: "Continuar",
   addHere: "Añadir a la ficha",
   deleteWidget: "Eliminar el widget",
