@@ -73,11 +73,20 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await url.fill(git.state.address);
   const branch = page.getByLabel("Branche de travail");
   await expect(branch).toHaveValue("crm");
-  await branch.fill("nos réglages");
+  // Those of the repository are offered once the key opens it.
+  git.state.refs.set("refs/heads/main", "a".repeat(40));
   await key.fill(git.state.writer);
+  await key.blur();
+  await expect(branch.locator("option", { hasText: "main" })).toBeDisabled();
+  await expect(page.getByText("La clé permet de lire, mais pas d'écrire.")).toHaveCount(0);
+  await expect(branch.locator("option", { hasText: "crm (à créer)" })).toBeEnabled();
+  git.state.refs.delete("refs/heads/main");
+  await branch.selectOption("Nouvelle branche…");
+  const newBranch = page.getByLabel("Nom de la nouvelle branche");
+  await newBranch.fill("nos réglages");
   await link.click();
   await expect(page.getByText("Ce nom de branche n'est pas possible.")).toBeVisible();
-  await branch.fill("production");
+  await newBranch.fill("production");
   // The first version waits until the service takes it.
   git.state.full = true;
   await key.fill(git.state.writer);
@@ -309,6 +318,9 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Supprimer « Recette » ?" })).toBeVisible();
   await expect(page.getByText("n'est pas en production")).toHaveCount(0);
   await page.getByRole("button", { name: "Supprimer la copie" }).click();
+  await expect
+    .poll(() => git.state.refs.has("refs/heads/norelia-recette"), { timeout: 20_000 })
+    .toBe(false);
   await expect(page.getByRole("heading", { name: "Dépôt git" })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Recette")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^v3\s*Production/ })).toContainText("Réglages verrouillés");

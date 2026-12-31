@@ -6,7 +6,7 @@ use sqlx::PgPool;
 
 use crate::batches::{BATCH, CLOSE, add_field, locks, norelia, open, schema};
 use crate::common::{as_tenant, db, inside};
-use crate::copies::{ENVIRONMENTS, awaken, count, named, reason, silent_server};
+use crate::copies::{Company, ENVIRONMENTS, awaken, count, named, reason, silent_server};
 
 async fn has_database(pool: &PgPool, name: &Value) -> bool {
     sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)")
@@ -14,6 +14,15 @@ async fn has_database(pool: &PgPool, name: &Value) -> bool {
         .fetch_one(pool)
         .await
         .unwrap()
+}
+
+/// Those of the repository, once it is up to date.
+async fn branches(norelia: &Company) -> String {
+    let check = "/environments/repository/check";
+    let checked = norelia.client.ok("POST", check, Value::Null).await;
+    assert_eq!(checked["problem"], Value::Null);
+    let list = ["branch", "--list", "--format=%(refname:short)"];
+    norelia.git.git("norelia", &list).await
 }
 
 #[sqlx::test(migrations = false)]
@@ -60,6 +69,10 @@ async fn a_copy_goes_away_and_its_versions_stay(pool: PgPool) {
         .await;
     assert_eq!(named(&shown, "Recette"), Value::Null, "{shown}");
     assert!(!has_database(&pool, &recette["database"]).await);
+    // Its branch goes too, and nothing else.
+    assert_eq!(branches(&norelia).await, "crm\nnorelia-essai");
+    let tags = norelia.git.git("norelia", &["tag"]).await;
+    assert_eq!(tags, "v1\nv2");
     assert_eq!(shown["versions"].as_array().unwrap().len(), 2);
     assert_eq!(locks(claire).await.0, true);
     let answer = claire
@@ -103,7 +116,22 @@ async fn a_copy_goes_away_and_its_versions_stay(pool: PgPool) {
         204
     );
     // The name is free again.
-    norelia.copy(norelia.input("Recette")).await;
+    let recette = norelia.copy(norelia.input("Recette")).await;
+    let all = "crm\nnorelia-essai\nnorelia-recette";
+    assert_eq!(branches(&norelia).await, all);
+
+    // A repository that keeps its branches is left as it is, and still works.
+    let keep = ["config", "receive.denyDeletes", "true"];
+    norelia.git.git("norelia", &keep).await;
+    claire
+        .ok("DELETE", &path(&recette["id"]), Value::Null)
+        .await;
+    assert_eq!(branches(&norelia).await, all);
+    let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM system.git_branches_gone")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(waiting, 0);
 }
 
 #[sqlx::test(migrations = false)]

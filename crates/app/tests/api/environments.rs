@@ -383,6 +383,22 @@ async fn a_version_waits_until_the_repository_takes_it(pool: PgPool) {
         assert_eq!(git.git("second", &["rev-parse", reference]).await, other);
         git.git("second", &["update-ref", reference, &commit]).await;
     }
+    // Those that hold something else are not for the production.
+    git.git("second", &["update-ref", "refs/heads/other", &other])
+        .await;
+    let way = json!({ "url": second, "username": null, "key": KEY });
+    let branches = client
+        .ok("POST", &format!("{REPOSITORY}/branches"), way)
+        .await;
+    assert_eq!(
+        branches,
+        json!([{ "name": "crm", "free": true }, { "name": "other", "free": false }])
+    );
+    let way = json!({ "url": second, "username": null, "key": READER });
+    let (_, body) = client
+        .send("POST", &format!("{REPOSITORY}/branches"), way)
+        .await;
+    assert_eq!(body["error"]["reason"], "repository_read_only");
     // The production takes another branch, and the former one stays.
     for (branch, reason) in [
         ("nos réglages", json!("repository_branch")),

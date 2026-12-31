@@ -250,10 +250,11 @@ interface SelectOption {
   value: string;
   label: string;
   group?: string;
+  disabled?: boolean;
 }
 
-const toOption = ({ value, label }: SelectOption) => (
-  <option key={value} value={value}>
+const toOption = ({ value, label, disabled }: SelectOption) => (
+  <option key={value} value={value} disabled={disabled}>
     {label}
   </option>
 );
