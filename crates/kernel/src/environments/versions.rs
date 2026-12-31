@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::git::{Remote, Update};
 use super::pack::{Files, Pack};
 use super::settings::{RowFiles, Settings, SettingsState};
-use super::{objects, updates};
+use super::{branches, objects, updates};
 use crate::db::SystemTx;
 use crate::outside::Http;
 use crate::{Context, Db, Error, Permission, Reason, Result, auth, events};
@@ -25,6 +25,8 @@ const SETTINGS: &str = "settings/";
 const MODULES: &str = "modules/";
 /// Tells the form of the tables that a version was made with.
 const REQUIREMENTS: &str = "crm.json";
+/// How many times the same is sent to a repository before giving up.
+const ATTEMPTS: u32 = 2;
 
 #[derive(Clone, Serialize, sqlx::FromRow, TS)]
 #[ts(export, rename = "SettingsVersion")]
@@ -443,36 +445,48 @@ pub async fn send(
     http: &Http,
     remote: &mut Remote,
 ) -> Result<std::result::Result<(), Reason>> {
-    let mut tx = db.begin_system(ctx, Permission::Admin).await?;
-    let versions: Vec<Stored> = sqlx::query_as(
-        "SELECT number, name, commit_id, created_at FROM system.settings_versions ORDER BY number",
-    )
-    .fetch_all(tx.conn())
-    .await?;
-    drop(tx);
+    let mut attempts = 0;
     let mut attempt = None;
-    loop {
+    let (versions, targets) = loop {
         let refs = match remote.check(http).await {
             Ok(refs) => refs,
             Err(reason) => return Ok(Err(reason)),
         };
+        // Read after what is there: a branch never goes back to where an
+        // environment was, as the repository refuses what is out of date.
+        let mut tx = db.begin_system(ctx, Permission::Admin).await?;
+        let versions: Vec<Stored> = sqlx::query_as(
+            "SELECT number, name, commit_id, created_at
+             FROM system.settings_versions ORDER BY number",
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        let targets = branches::targets(tx.conn(), ctx.tenant_id).await?;
+        drop(tx);
+        let places: Vec<_> = (targets.iter())
+            .map(|target| (target.name.as_str(), target.number))
+            .collect();
         let commits: BTreeMap<i32, &str> = versions
             .iter()
             .map(|version| (version.number, version.commit_id.as_str()))
             .collect();
-        let update = match Update::new(&refs, &commits) {
+        let update = match Update::new(&refs, &commits, &places) {
             Ok(Some(update)) => update,
-            Ok(None) => break,
+            Ok(None) => break (versions, targets),
             Err(reason) => return Ok(Err(reason)),
         };
-        // An answer may have been lost, or someone else sent the same.
-        if let Some(attempt) = attempt {
+        // An answer may have been lost, someone else sent the same, or an
+        // environment moved meanwhile.
+        if attempts == ATTEMPTS
+            && let Some(attempt) = attempt
+        {
             return Ok(Err(attempt));
         }
+        attempts += 1;
         let pack = pack(db, ctx, &versions, update.known).await?;
         let pushed = remote.push(http, &update, pack).await;
         attempt = Some(pushed.err().unwrap_or(Reason::RepositoryRejects));
-    }
+    };
     let mut tx = db.begin_system(ctx, Permission::Admin).await?;
     sqlx::query(
         "UPDATE system.settings_version_files f SET sent_at = now()
@@ -482,6 +496,7 @@ pub async fn send(
     .bind(versions.last().map_or(0, |version| version.number))
     .execute(tx.conn())
     .await?;
+    branches::reached(tx.conn(), &targets).await?;
     tx.commit().await?;
     Ok(Ok(()))
 }

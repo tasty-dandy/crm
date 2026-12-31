@@ -14,8 +14,10 @@ destroy_before_deploy = true
 ignore_services = ["tests"]
 # Seule la Procedure la lance.
 webhook_enabled = false
-# L'image du push précédent, remplacée, prendrait de la place.
-post_deploy.command = "docker image prune -f || true"
+# `|| true` : un nettoyage raté n'empêche pas les tests.
+pre_deploy.command = "sh deploy/tests/clean.sh conteneurs || true"
+pre_deploy.shell_mode = true
+post_deploy.command = "sh deploy/tests/clean.sh cache || true"
 post_deploy.shell_mode = true
 
 [[procedure]]

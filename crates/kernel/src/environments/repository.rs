@@ -12,7 +12,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::git::{self, Remote, Update};
-use super::{check_production, objects, versions};
+use super::{branches, check_production, objects, versions};
 use crate::auth::Oidc;
 use crate::db::SystemTx;
 use crate::http::Json;
@@ -48,6 +48,12 @@ pub async fn find(tx: &mut SystemTx) -> Result<Option<View>> {
     Ok(row.fetch_optional(tx.conn()).await?)
 }
 
+/// Whether there is one, where the CRM could write the last time.
+pub async fn works(tx: &mut SystemTx) -> Result<bool> {
+    let query = "SELECT EXISTS (SELECT FROM system.git_repositories WHERE problem IS NULL)";
+    Ok(sqlx::query_scalar(query).fetch_one(tx.conn()).await?)
+}
+
 /// With its key, which must not leave the server.
 async fn stored(db: &Db, tx: &mut SystemTx) -> Result<Option<(Uuid, Remote)>> {
     let row: Option<(Uuid, String, Option<String>, Vec<u8>)> = sqlx::query_as(
@@ -74,6 +80,9 @@ pub struct Input {
     /// Unchanged if absent, which is only possible for the same address.
     key: Option<String>,
     key_expires_on: Option<NaiveDate>,
+    /// The one that follows the production. Unchanged if absent.
+    #[serde(default)]
+    branch: Option<String>,
 }
 
 /// Links a repository, or changes the way to it. Nothing is kept unless the CRM
@@ -93,6 +102,10 @@ pub async fn save(
         .ok_or_else(|| Error::invalid(Reason::RepositoryAddress).on("url"))?;
     let username = optional("username", input.username)?;
     let typed_key = optional("key", input.key)?;
+    let branch = optional("branch", input.branch)?;
+    if branch.as_deref().is_some_and(|name| !git::is_branch(name)) {
+        return Err(Error::invalid(Reason::RepositoryBranch).on("branch"));
+    }
 
     let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let before = stored(&db, &mut tx).await?;
@@ -109,8 +122,24 @@ pub async fn save(
     let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let ours = versions::commits(&mut tx).await?;
     let ours: BTreeMap<_, _> = ours.iter().map(|(n, id)| (*n, id.as_str())).collect();
-    if Update::new(&refs, &ours).is_err() {
+    let branch = match branch {
+        Some(name) => name,
+        None => (branches::of_production(tx.conn(), ctx.tenant_id).await?)
+            .unwrap_or_else(|| branches::DEFAULT.to_owned()),
+    };
+    let targets = branches::targets(tx.conn(), ctx.tenant_id).await?;
+    let copies: Vec<_> = targets
+        .iter()
+        .filter(|target| target.environment_id != ctx.tenant_id)
+        .map(|target| (target.name.as_str(), target.number))
+        .collect();
+    if Update::new(&refs, &ours, &copies).is_err() {
         return Err(Error::conflict(Reason::RepositoryUsed).on("url"));
+    }
+    if git::is_foreign(&refs, &ours, &branch)
+        || branches::is_of_a_copy(tx.conn(), ctx.tenant_id, &branch).await?
+    {
+        return Err(Error::conflict(Reason::RepositoryBranchUsed).on("branch"));
     }
     let id = before.as_ref().map_or_else(Uuid::now_v7, |(id, _)| *id);
     let query = format!(
@@ -139,6 +168,7 @@ pub async fn save(
         .execute(tx.conn())
         .await?;
     }
+    branches::choose(tx.conn(), ctx.tenant_id, &branch).await?;
     let event = match before {
         Some(_) => objects::REPOSITORY_UPDATED,
         None => objects::REPOSITORY_LINKED,
