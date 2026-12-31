@@ -13,7 +13,7 @@ import { useNames } from "./arrange/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
 import { FORMS_PATH, formPath } from "./forms/address.ts";
 import { WIDGETS_PATH, widgetPath } from "./roundTrip.ts";
-import { tellLayout, tellWidget } from "./telling.ts";
+import { tellLayout, tellWidget, widgetIn, withArriving } from "./telling.ts";
 
 /** They only come when someone arranges a screen or builds a widget. */
 const loadArrange = () => import("./arrange/ArrangePage.tsx");
@@ -63,17 +63,18 @@ export const widgets: ScreenModule = {
     { path: `${FORMS_PATH}/:id`, element: shown(EditForm) },
   ],
   objects: { widget, form, screen_layout: layout },
-  useObjects: () => {
-    const names = useNames();
+  useObjects: (changes) => {
+    const names = withArriving(useNames(), changes);
     const modules = useOwnModules().data ?? [];
     const nameOf = (list: { key: string; label: string }[], value: unknown) =>
       list.find(({ key }) => key === value)?.label;
     return {
       widget: {
         ...widget,
-        value: (field, value) => {
+        value: (field, value, whole) => {
           if (field === "definition") {
-            return tellWidget(value as unknown as WidgetDefinition, names);
+            const known = widgetIn(whole, value, names);
+            return tellWidget(value as unknown as WidgetDefinition, names, known);
           }
           if (field === "component") {
             const known = names.components.map((one) => ({ key: one.key, label: named(one.names) }));

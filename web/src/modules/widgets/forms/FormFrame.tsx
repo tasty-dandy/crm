@@ -76,9 +76,9 @@ function told(failure: Failure, places: string[]): string {
   return failure.problem === "error" ? failure.message : t.forms.drawsNothing;
 }
 
-/** Below, a widget would be hard to see. Above, it would take the page: it scrolls instead. */
 /** Around what it drew. The same in `form.html`. */
 const MARGIN = 8;
+/** Below, a widget would be hard to see. Above, it would take the page: it scrolls instead. */
 const HEIGHTS = { least: 40, most: 1200 };
 /** Between two signs of life. */
 const BEAT = 2500;

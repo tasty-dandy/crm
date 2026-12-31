@@ -9,7 +9,8 @@ use crate::backups::{BACKUPS, go_back, join_as, put};
 use crate::batches::{CLOSE, lines, norelia, open};
 use crate::common::{Client, as_tenant, db, inside};
 use crate::copies::Company;
-use crate::modules::{MODULES, module, refusal, why};
+use crate::modules::{MODULES, change, module, refusal, why};
+use crate::objects::{add, object};
 use crate::updates::{ended, update_of};
 
 const FORMS: &str = "/widgets/forms";
@@ -604,4 +605,208 @@ async fn copies_and_the_repository_have_the_code(pool: PgPool) {
         both["files"]
     );
     essais.ok("GET", &code_of(&form), Value::Null).await;
+}
+
+/// One of the records of the claims, with the form of another module.
+fn of_claims() -> Value {
+    let definition = json!({ "places":
+        { "label": [{ "type": "information", "key": "name" }] } });
+    json!({ "key": "claims", "labels": { "fr": "Réclamations" }, "object": "m_claims:claim",
+            "component": "m_opportunities:funnel", "definition": definition })
+}
+
+/// Two modules that need nothing yet, next to the one of the form.
+async fn with_others(recette: &Client) {
+    recette.ok("POST", FORMS, funnel(FUNNEL)).await;
+    let claims = module("claims", "Réclamations", &[]);
+    recette.ok("POST", MODULES, claims).await;
+    let claim = object("claim", "Réclamation", "Réclamations");
+    add(recette, "claims", claim).await;
+    let desk = module("desk", "Accueil", &[]);
+    recette.ok("POST", MODULES, desk).await;
+}
+
+async fn needs(client: &Client, key: &str, name: &str, needs: &[&str]) -> (u16, String, String) {
+    let path = format!("{MODULES}/{key}");
+    let answer = client.send("PUT", &path, change(name, needs)).await;
+    if answer.0 == 200 {
+        return (200, String::new(), String::new());
+    }
+    assert_eq!(answer.1["error"]["uses"].as_array().unwrap().len(), 1);
+    why(&answer)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_widget_only_has_a_form_that_its_module_reaches(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    with_others(&recette).await;
+    let done = (200, String::new(), String::new());
+
+    // The module of the records does not say that it needs the one of the form.
+    let mut tried = of_claims();
+    for key in ["key", "labels"] {
+        tried.as_object_mut().unwrap().remove(key);
+    }
+    tried["path"] = json!([]);
+    let query = format!(
+        "/widgets/preview?from=m_claims:claim&record={}&draft={}",
+        uuid::Uuid::nil(),
+        urlencoded(&tried)
+    );
+    for answer in [
+        recette.send("POST", "/widgets", of_claims()).await,
+        recette.send("GET", &query, Value::Null).await,
+    ] {
+        assert_eq!(
+            why(&answer),
+            refusal(422, "component", "form_out_of_reach"),
+            "{}",
+            answer.1
+        );
+        assert_eq!(answer.1["error"]["by"], "claims");
+        assert_eq!(answer.1["error"]["module"], "opportunities");
+    }
+    let ticked = ["base", "opportunities"];
+    assert_eq!(
+        needs(&recette, "claims", "Réclamations", &ticked).await,
+        done
+    );
+    let saved = recette.ok("POST", "/widgets", of_claims()).await;
+    // It is not taken back while a form serves.
+    let refused = needs(&recette, "claims", "Réclamations", &["base"]).await;
+    assert_eq!(
+        refused,
+        refusal(409, "needs.opportunities", "module_in_use")
+    );
+    let path = format!("{MODULES}/claims");
+    let answer = recette
+        .send("PUT", &path, change("Réclamations", &["base"]))
+        .await;
+    assert_eq!(
+        answer.1["error"]["uses"],
+        json!([{ "widget": { "fr": "Réclamations" } }])
+    );
+    let path = format!("/widgets/{}", saved["id"].as_str().unwrap());
+    recette.ok("DELETE", &path, Value::Null).await;
+    assert_eq!(
+        needs(&recette, "claims", "Réclamations", &["base"]).await,
+        done
+    );
+
+    // The base module needs nothing: on its records, that of the form is the one
+    // that has to need it.
+    recette
+        .ok("POST", "/widgets", widget("Clients", plugged()))
+        .await;
+    let refused = needs(&recette, "opportunities", "Opportunités", &[]).await;
+    assert_eq!(refused, refusal(409, "needs.base", "module_in_use"));
+    let alone = with(&funnel(FUNNEL), json!({ "module": "desk" }));
+    recette.ok("POST", FORMS, alone).await;
+    let alone = with(
+        &widget("Seuls", plugged()),
+        json!({ "component": "m_desk:funnel" }),
+    );
+    let answer = recette.send("POST", "/widgets", alone.clone()).await;
+    assert_eq!(why(&answer), refusal(422, "component", "form_out_of_reach"));
+    assert_eq!(answer.1["error"]["by"], "desk");
+    assert_eq!(answer.1["error"]["module"], "base");
+    assert_eq!(needs(&recette, "desk", "Accueil", &["base"]).await, done);
+    recette.ok("POST", "/widgets", alone).await;
+}
+
+fn urlencoded(value: &Value) -> String {
+    let bytes = value.to_string().into_bytes().into_iter();
+    bytes.map(|byte| format!("%{byte:02X}")).collect()
+}
+
+/// A page starts from no record: a form shows there all that the person sees.
+#[sqlx::test(migrations = false)]
+async fn a_page_of_a_module_shows_a_form(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    with_others(&recette).await;
+    let clients = with(&widget("Clients", plugged()), json!({ "key": "clients" }));
+    recette.ok("POST", "/widgets", clients).await;
+    let page = json!({ "key": "home", "labels": { "fr": "Jour" } });
+    let page = recette.ok("POST", "/widgets/pages/desk", page).await;
+    let placed = json!([{ "key": "top", "width": "full", "arrangement": "left", "content": [
+        { "type": "widget", "key": "clients", "widget": "clients", "path": [], "from": "account" }
+    ] }]);
+    let input = json!({ "version": page["version"], "labels": page["labels"], "in_menu": true,
+        "follows": null, "roles": [], "layout": { "version": null, "sections": placed } });
+    let save = async || {
+        recette
+            .send("PUT", "/widgets/pages/desk/home", input.clone())
+            .await
+    };
+
+    // Both the module of the records and that of the form are needed.
+    for (ticked, missing) in [(&[][..], "base"), (&["base"][..], "opportunities")] {
+        needs(&recette, "desk", "Accueil", ticked).await;
+        let answer = save().await;
+        assert_eq!(
+            why(&answer),
+            refusal(422, "layout.sections", "widget_out_of_reach")
+        );
+        assert_eq!(answer.1["error"]["module"], missing);
+    }
+    needs(&recette, "desk", "Accueil", &["base", "opportunities"]).await;
+    let answer = save().await;
+    assert_eq!(answer.0, 200, "{}", answer.1);
+    let refused = needs(&recette, "desk", "Accueil", &["base"]).await;
+    assert_eq!(
+        refused,
+        refusal(409, "needs.opportunities", "module_in_use")
+    );
+
+    close(&recette, "Page").await;
+    let account = json!({ "name": "Aciéries Durand", "status": "customer" });
+    let account = recette.ok("POST", "/accounts", account).await;
+    let screen = "/widgets/screens/m_desk:page:home";
+    let shown = recette
+        .ok("GET", &format!("{screen}/page"), Value::Null)
+        .await;
+    let form = &shown["sections"][0]["content"][0]["form"];
+    let code = format!("{FORMS}/{}", form.as_str().unwrap());
+    recette
+        .ok("GET", &format!("{code}/code"), Value::Null)
+        .await;
+    let data = format!("{screen}/data/clients");
+    let data = recette.ok("GET", &data, Value::Null).await;
+    assert_eq!(data["rows"][0]["values"], json!(["Aciéries Durand", null]));
+    assert_eq!(data["rows"][0]["id"], account["id"]);
+    let asked = json!({ "action": "open", "object": "account", "record": account["id"] });
+    recette.ok("POST", &format!("{code}/action"), asked).await;
+}
+
+/// Whatever wrote the settings, those of a version hold together.
+#[sqlx::test(migrations = false)]
+async fn settings_with_a_form_out_of_reach_are_refused(pool: PgPool) {
+    let db = db(&pool).await;
+    let (norelia, copy, recette) = ready(&db).await;
+    with_others(&recette).await;
+    needs(&recette, "claims", "Réclamations", &["opportunities"]).await;
+    recette.ok("POST", "/widgets", of_claims()).await;
+    let own = inside(&pool, "Recette").await;
+    let mut tx = own.begin().await.unwrap();
+    sqlx::raw_sql(
+        "ALTER TABLE schemas.modules DISABLE TRIGGER USER;
+         UPDATE schemas.modules SET needs = '{}' WHERE key = 'claims';
+         ALTER TABLE schemas.modules ENABLE TRIGGER USER",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let number = close(&recette, "Formes").await;
+    let shown = norelia
+        .client
+        .ok("GET", &update_of(&copy), Value::Null)
+        .await;
+    let code = &shown["code"][0];
+    let accepted = json!({ code["id"].as_str().unwrap(): code["fingerprint"] });
+    let input = json!({ "version": number, "choices": {}, "accepted": accepted });
+    let answer = norelia.client.send("POST", &update_of(&copy), input).await;
+    assert_eq!(why(&answer).2, "form_out_of_reach", "{}", answer.1);
 }

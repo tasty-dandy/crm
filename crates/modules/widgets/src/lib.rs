@@ -28,6 +28,7 @@ mod page;
 mod pages;
 mod path;
 mod rail;
+mod reach;
 mod reason;
 mod routes;
 mod store;
@@ -113,8 +114,9 @@ impl Module for Widgets {
     }
 
     fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
-        pages::check(settings)?;
-        forms::check_settings(settings)
+        forms::check_settings(settings)?;
+        reach::check_settings(settings, &crm_schemas::needs_in(settings)?)?;
+        pages::check(settings)
     }
 
     fn code(&self, settings: &SettingsState) -> Result<Vec<Code>> {

@@ -17,6 +17,7 @@ import {
   byName,
   type Choice,
   componentOf,
+  formInReach,
   inReach,
   type Panel,
   rootsOf,
@@ -33,7 +34,8 @@ const codeOf = (choice: Choice) => JSON.stringify(choice);
 
 /** The ways from the record of the screen to those of a widget, the best first. */
 const waysTo = (data: Arrangement, widget: WidgetDetail) =>
-  inReach(data, widget.object)
+  inReach(data, widget.object) &&
+  formInReach(data, componentOf(data, widget.component), widget.object)
     ? waysFor(widget, componentOf(data, widget.component), reached(data.objects, rootsOf(data)))
     : [];
 

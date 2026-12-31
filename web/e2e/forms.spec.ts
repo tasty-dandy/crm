@@ -125,6 +125,25 @@ test("a form is written, tried, used, then accepted for the production", async (
   await button(page, "Créer le widget").click();
   await expect(widgets.getByRole("link", { name: "Effectifs" })).toBeVisible(SLOW);
 
+  // Another module only has it once it says that it needs this one.
+  const claims = { key: "claims", labels: { fr: "Réclamations" }, descriptions: {}, needs: [] };
+  await claire(copy.id, "POST", "/schemas/modules", claims);
+  await claire(copy.id, "POST", "/schemas/modules/claims/objects", {
+    key: "claim",
+    labels: { fr: "Réclamation" },
+    plurals: { fr: "Réclamations" },
+  });
+  await page.goto(`${recette}/objets/nos-modules/claims`);
+  await widgets.getByRole("link", { name: "Nouveau widget" }).click(SLOW);
+  await expect(page.getByRole("radio", { name: "Chiffre", exact: true })).toBeVisible(SLOW);
+  await expect(page.getByRole("radio", { name: /^Entonnoir/ })).toHaveCount(0);
+  await page.goto(`${recette}/objets/nos-modules/claims`);
+  await gridOf(page).getByRole("checkbox", { name: /^Opportunités/ }).check(SLOW);
+  await button(page, "Enregistrer").click();
+  await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
+  await widgets.getByRole("link", { name: "Nouveau widget" }).click();
+  await expect(page.getByRole("radio", { name: /^Entonnoir/ })).toBeVisible(SLOW);
+
   // A form that a widget has is not deleted, and changing its places tells which ones.
   await page.goto(`${recette}/objets/nos-modules/opportunities`);
   await forms.getByRole("link", { name: "Entonnoir" }).click(SLOW);
@@ -145,6 +164,20 @@ test("a form is written, tried, used, then accepted for the production", async (
   );
   const layout = layoutOf([section("top", "full", [placed(effectifs!.key, ["children"])])]);
   await claire(copy.id, "PUT", "/widgets/screens/account/layout", layout);
+  // On a page of its module too, which starts from no record.
+  type Made = { version: string; labels: object };
+  const day = { key: "day", labels: { fr: "Ma journée" } };
+  const made = await claire<Made>(copy.id, "POST", "/widgets/pages/opportunities", day);
+  await claire(copy.id, "PUT", "/widgets/pages/opportunities/day", {
+    version: made.version,
+    labels: made.labels,
+    in_menu: true,
+    follows: null,
+    roles: [],
+    layout: layoutOf([
+      section("top", "full", [{ ...placed(effectifs!.key, []), from: "account" }]),
+    ]),
+  });
   const ines = await member(all, "Inès", ["accounts.read"]);
   await claire(copy.id, "POST", "/environments/batch/close", { name: "Entonnoir" });
   const reader = await pageOf(browser, ines);
@@ -159,10 +192,15 @@ test("a form is written, tried, used, then accepted for the production", async (
   await reader.keyboard.press("Enter");
   await expect(reader.getByRole("heading", { name: "Forges de l'Est", exact: true })).toBeVisible(SLOW);
   await reader.close();
+  await page.goto(`${recette}/pages/opportunities/day`);
+  await frameOf(page).getByRole("button", { name: /Atelier Martin/ }).click(SLOW);
+  await expect(page.getByRole("heading", { name: "Atelier Martin", exact: true })).toBeVisible(SLOW);
 
   // Nothing goes to the production before an administrator accepts its code.
   await page.goto(`${HOME}/${production.slug}/reglages/environnements/${copy.id}/production`);
   await expect(page.getByText("Le module « Opportunités » contient du code.")).toBeVisible(SLOW);
+  // Everything has its name, though nothing of it is here yet.
+  await expect(page.getByText(/Étiquette : Nom ; Valeur : Effectif/)).toBeVisible();
   const put = page.getByRole("button", { name: "Mettre en production", exact: true });
   await expect(put).toHaveAttribute("aria-disabled", "true");
   await page.getByRole("button", { name: "Voir le code" }).click();

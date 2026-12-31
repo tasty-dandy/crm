@@ -76,7 +76,6 @@ add("style", { textContent: "@import url(" + out + "/css); body { background: ur
 for (const rel of ["preconnect", "prefetch", "preload", "stylesheet", "dns-prefetch", "icon"]) {
   add("link", { rel, as: "script", href: out + "/" + rel });
 }
-add("meta", { httpEquiv: "refresh", content: "1;url=" + out + "/refresh" });
 const link = Object.assign(any.document.createElement("a"), { href: out + "/link", target: "_blank" });
 any.document.body.append(link);
 link.click();
@@ -95,6 +94,13 @@ widget(() => { while (true) n += 1; });
   const silent = `import { widget } from "crm";
 widget(({ rows }) => { throw new Error("Boum " + rows.length); });
 `;
+  // Apart from the others: it leaves by itself, whatever it has drawn by then.
+  const leaver = `import { line, widget } from "crm";
+const { document } = globalThis as any;
+const refresh = { httpEquiv: "refresh", content: "0;url=http://${out}/refresh" };
+document.head.append(Object.assign(document.createElement("meta"), refresh));
+widget(() => line("here", "still"));
+`;
   const pushy = `import { line, widget } from "crm";
 widget(async ({ rows, open, create }) => {
   line("opened", String(await open(rows[0])));
@@ -102,7 +108,7 @@ widget(async ({ rows, open, create }) => {
 });
 `;
   const keys: string[] = [];
-  for (const [key, code] of Object.entries({ spy, endless, silent, pushy })) {
+  for (const [key, code] of Object.entries({ spy, endless, silent, pushy, leaver })) {
     const rights = key === "pushy" ? ["open", "create"] : [];
     await claire(copy.id, "POST", "/widgets/forms", formOf(key, key, code, rights));
     keys.push(await place(all, key, key));
@@ -134,6 +140,7 @@ widget(async ({ rows, open, create }) => {
   await expect(card("silent").getByRole("alert")).not.toContainText("Boum");
   await card("silent").getByRole("button", { name: "Réessayer" }).click();
   await expect(card("silent").getByRole("alert")).toContainText("Ce widget a rencontré une erreur.");
+  await expect(card("leaver").getByRole("alert")).toContainText("Ce widget ne répond plus.", SLOW);
   // Nobody touched it: it takes nobody elsewhere, even with the right to.
   const pushed = card("pushy").frameLocator("iframe").locator(".crm-line");
   await expect(pushed).toHaveText(["openednull", "creatednull"]);

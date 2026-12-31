@@ -260,7 +260,9 @@ export const reasons: ReasonTexts = {
           ? `das Feld „${named(use.field)}“`
           : "table" in use
             ? `die Tabelle „${named(use.table)}“`
-            : `die Seite „${named(use.page)}“`,
+            : "page" in use
+              ? `die Seite „${named(use.page)}“`
+              : `das Widget „${named(use.widget)}“`,
       ),
     );
     return `„${named(by)}“ verwendet dieses Modul noch: ${things}. Entfernen Sie das zuerst.`;
@@ -357,8 +359,12 @@ export const reasons: ReasonTexts = {
   unknown_menu_entry: "Diesen Eintrag gibt es im Menü nicht mehr. Wählen Sie einen anderen.",
   widget_out_of_reach: ({ module }) =>
     module === "base"
-      ? "Ein Widget zeigt Einträge des Basismoduls: Kreuzen Sie es unter „Benötigt“ an."
-      : `Ein Widget zeigt Einträge eines anderen Moduls mit dem Schlüssel „${module}“: Kreuzen Sie es unter „Benötigt“ an.`,
+      ? "Ein Widget verwendet das Basismodul: Kreuzen Sie es unter „Benötigt“ an."
+      : `Ein Widget verwendet ein anderes Modul mit dem Schlüssel „${module}“: Kreuzen Sie es unter „Benötigt“ an.`,
+  form_out_of_reach: ({ by, module }) =>
+    module === "base"
+      ? `Das Modul mit dem Schlüssel „${by}“ benötigt laut Angabe das Basismodul nicht: Kreuzen Sie es dort unter „Benötigt“ an oder wählen Sie eine andere Form.`
+      : `Diese Form gehört zum Modul mit dem Schlüssel „${module}“: Kreuzen Sie es unter „Benötigt“ beim Modul mit dem Schlüssel „${by}“ an oder wählen Sie eine andere Form.`,
   layout_changed: ({ by }) => `${by ?? "Jemand"} hat diese Seite inzwischen geändert. Laden Sie sie neu.`,
   widget_changed: ({ by }) => `${by ?? "Jemand"} hat inzwischen ein Widget dieser Seite geändert. Laden Sie sie neu.`,
 

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crm_guards::{Catalogue, GUARD};
 use crm_kernel::culture;
+use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, TenantTx, events};
 use sqlx::AssertSqlSafe;
@@ -12,7 +13,7 @@ use crate::component::Component;
 use crate::forms::{self, FORM};
 use crate::model::{Definition, Plug, Steps, Widget, WidgetChange, WidgetDetail, WidgetInput};
 use crate::offer::{self, Offer};
-use crate::{Reason, WIDGET, check, layout, objects, pages};
+use crate::{Reason, WIDGET, check, layout, objects, pages, reach};
 
 const COLUMNS: &str = "id, key, labels, component, object, definition,
      md5(concat_ws(' ', labels, component, object, definition)) AS version";
@@ -103,6 +104,7 @@ pub async fn check_definition(
 ) -> Result<Definition> {
     let language = culture::reference(tx).await?.language();
     let component = check::find(components, component)?;
+    reach::check(tx, object, &component.key).await?;
     let catalogue = Catalogue::load(tx).await?;
     let record = catalogue.record(object);
     record.map_err(|reason| Error::invalid(reason).on("object"))?;
@@ -267,9 +269,10 @@ pub async fn put_back(tx: &mut TenantTx, widget: Widget) -> Result<()> {
 /// Kind of a property among the settings that others use.
 const PROPERTY: &str = "schema.field";
 
-/// The widgets that rely on a property, on a guard or on a form.
+/// The widgets that rely on a property, on a guard, on a form, or on what a module
+/// needs.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, PROPERTY | GUARD | FORM) {
+    if !matches!(setting.kind, PROPERTY | GUARD | FORM | MODULE) {
         return Ok(Vec::new());
     }
     let widgets = all(tx).await?;
@@ -287,6 +290,9 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         let definition = &widget.definition.0;
         if setting.kind == FORM {
             return widget.component == form;
+        }
+        if setting.kind == MODULE {
+            return reach::relies(&widget.object, &widget.component, setting);
         }
         if setting.kind == GUARD {
             return guards(definition)

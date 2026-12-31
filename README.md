@@ -470,7 +470,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 | `DELETE …/screens/{screen}/layout?version=` | Revenir au rangement d'origine |
 | `GET /api/widgets/pages` | Les pages des modules de l'entreprise que la personne peut voir, avec leur écran (`screen`), leur droit (`read`), leur place dans le menu et leurs rôles. Ceux qui créent des modules les voient toutes |
 | `POST /api/widgets/pages/{module}` | Créer une page dans un module, dans une copie dont un lot est ouvert : `key`, `labels`. Demande « Créer des modules », comme les deux lignes suivantes. Refus : `page_key_taken`, `page_exists` |
-| `PUT …/pages/{module}/{clé}` | Tout enregistrer d'un coup : `labels`, `in_menu`, `follows` (l'entrée du menu qui la précède), `roles`, `layout`, et la `version` lue. Refusé (`layout_changed`) si quelqu'un l'a changée depuis, et (`widget_out_of_reach`) si un widget vient d'un module qui n'est pas dans « A besoin de » |
+| `PUT …/pages/{module}/{clé}` | Tout enregistrer d'un coup : `labels`, `in_menu`, `follows` (l'entrée du menu qui la précède), `roles`, `layout`, et la `version` lue. Refusé (`layout_changed`) si quelqu'un l'a changée depuis, et (`widget_out_of_reach`) si un widget utilise un module qui n'est pas dans « A besoin de » |
 | `DELETE …/pages/{module}/{clé}` | La supprimer, avec son rangement et le droit de la voir. Ses widgets restent dans le module |
 | `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. Une page d'un module n'a pas de `record`. `past=true` : la fiche est montrée à une date passée |
 | `GET …/screens/{screen}/data/{clé}?record=` | Les données d'un widget posé |
@@ -521,6 +521,9 @@ Le fichier principal porte la clé de la forme (`funnel.ts`). Il donne une fois 
 | `root` | L'élément à remplir pour tout autre dessin |
 
 D'autres fichiers se déposent à côté et s'importent par leur nom (`import … from "./scale"`). C'est la seule façon d'utiliser une bibliothèque : un seul fichier `.js` ou `.mjs`, sans aucun autre import. 20 fichiers et 1 Mio au plus par forme.
+
+- **À portée de son module** : un widget est au module de son objet. Il ne prend que les formes de ce module, et celles des modules cochés dans son « A besoin de ». Sur un objet du CRM (compte, contact…), c'est le module de la forme qui doit avoir coché le module de base. Sinon : `form_out_of_reach`, qui nomme le module à régler (`by`) et celui qui lui manque (`module`). L'écran ne propose que les formes permises, et décocher un module dont une forme sert est refusé (`module_in_use`).
+- **Sur la page d'un module** : pour un widget sur un objet du CRM, cette page a aussi besoin du module de la forme (`widget_out_of_reach`).
 
 | Appel | Effet |
 |---|---|

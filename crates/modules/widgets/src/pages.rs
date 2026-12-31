@@ -22,9 +22,9 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::component::Component;
-use crate::model::{Kept, LayoutInput, Section};
+use crate::model::{Kept, LayoutInput, Section, Widget};
 use crate::objects::{PAGE, PAGE_CREATED, PAGE_DELETED, PAGE_UPDATED};
-use crate::{LAYOUTS, PAGES, Reason, WIDGETS, layout, store};
+use crate::{LAYOUTS, PAGES, Reason, WIDGETS, layout, reach, store};
 
 /// Between the module and the key of a page. No object has such a name.
 const MARK: &str = ":page:";
@@ -347,9 +347,9 @@ pub fn check_reach(
     module: &str,
     needs: &[String],
     sections: &[Section],
-    object_of: impl Fn(&str) -> Option<String>,
+    uses: impl Fn(&str) -> Option<Uses>,
 ) -> Result<()> {
-    for used in modules_on(sections, object_of) {
+    for used in modules_on(sections, uses) {
         if used != module && !needs.contains(&used) {
             return Err(Error::invalid(Reason::WidgetOutOfReach { module: used }).on("sections"));
         }
@@ -357,23 +357,31 @@ pub fn check_reach(
     Ok(())
 }
 
-/// Keys of the modules whose records are on a page. `object_of` gives the type of
-/// record that a widget shows.
-fn modules_on(
-    sections: &[Section],
-    object_of: impl Fn(&str) -> Option<String>,
-) -> BTreeSet<String> {
+/// Keys of the modules that a widget uses.
+type Uses = BTreeSet<String>;
+
+/// Those of a widget, for the page that has it.
+pub fn uses(widget: &Widget) -> Uses {
+    owned(&widget.object, &widget.component)
+}
+
+fn owned(object: &str, component: &str) -> Uses {
+    let modules = reach::modules(object, component).into_iter();
+    modules.map(str::to_owned).collect()
+}
+
+/// Keys of the modules that a page uses.
+fn modules_on(sections: &[Section], uses: impl Fn(&str) -> Option<Uses>) -> Uses {
     let mut modules = BTreeSet::new();
     for placed in layout::placed(sections) {
-        let objects = object_of(&placed.widget).into_iter();
-        for object in objects.chain(placed.from.clone()) {
-            modules.insert(crm_schemas::block_of(&object).to_owned());
-        }
+        modules.extend(uses(&placed.widget).unwrap_or_default());
+        let start = placed.from.as_deref().map(crm_schemas::block_of);
+        modules.extend(start.map(str::to_owned));
     }
     modules
 }
 
-/// The pages of a module that show records of another one, that it needs.
+/// The pages of a module that use another one, that it needs.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     if setting.kind != MODULE {
         return Ok(Vec::new());
@@ -384,16 +392,13 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         return Ok(Vec::new());
     }
     let widgets = store::all(tx).await?;
-    let object_of = |key: &str| {
-        let widget = widgets.iter().find(|widget| widget.key == key)?;
-        Some(widget.object.clone())
-    };
+    let uses_of = |key: &str| widgets.iter().find(|one| one.key == key).map(uses);
     let layouts = layout::all(tx).await?;
-    let uses = |page: &Page| {
+    let relies = |page: &Page| {
         let sections = layout::sections_of(&layouts, &page.screen()).unwrap_or_default();
-        modules_on(&sections, object_of).contains(setting.key)
+        modules_on(&sections, uses_of).contains(setting.key)
     };
-    pages.retain(uses);
+    pages.retain(relies);
     let usage = |page: Page| Usage {
         object: PAGE,
         id: page.id,
@@ -415,9 +420,10 @@ pub fn check(settings: &SettingsState) -> Result<()> {
         return Ok(());
     }
     let needs = crm_schemas::needs_in(settings)?;
-    let object_of = |key: &str| {
+    let uses_of = |key: &str| {
         let widget = rows(WIDGETS).iter().find(|widget| widget["key"] == key)?;
-        Some(widget["object"].as_str()?.to_owned())
+        let component = widget["component"].as_str()?;
+        Some(owned(widget["object"].as_str()?, component))
     };
     for page in rows(PAGES) {
         let page = Row::deserialize(page)?;
@@ -433,7 +439,7 @@ pub fn check(settings: &SettingsState) -> Result<()> {
         // One that cannot be read is told when the page opens.
         let kept = layout.and_then(|layout| Kept::deserialize(&layout["definition"]).ok());
         let sections = kept.map(|kept| kept.parts().0).unwrap_or_default();
-        check_reach(&page.module, needs, &sections, object_of)?;
+        check_reach(&page.module, needs, &sections, uses_of)?;
     }
     Ok(())
 }

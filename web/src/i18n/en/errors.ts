@@ -259,7 +259,9 @@ export const reasons: ReasonTexts = {
           ? `the field “${named(use.field)}”`
           : "table" in use
             ? `the table “${named(use.table)}”`
-            : `the page “${named(use.page)}”`,
+            : "page" in use
+              ? `the page “${named(use.page)}”`
+              : `the widget “${named(use.widget)}”`,
       ),
     );
     return `“${named(by)}” still uses this module: ${things}. Remove that first.`;
@@ -356,8 +358,12 @@ export const reasons: ReasonTexts = {
   unknown_menu_entry: "This entry is no longer in the menu. Choose another one.",
   widget_out_of_reach: ({ module }) =>
     module === "base"
-      ? "A widget shows records of the base module: tick it in “Needs”."
-      : `A widget shows records of another module, with the key “${module}”: tick it in “Needs”.`,
+      ? "A widget uses the base module: tick it in “Needs”."
+      : `A widget uses another module, with the key “${module}”: tick it in “Needs”.`,
+  form_out_of_reach: ({ by, module }) =>
+    module === "base"
+      ? `The module with the key “${by}” does not say that it needs the base module: tick it in its “Needs”, or choose another form.`
+      : `This form belongs to the module with the key “${module}”: tick it in “Needs” of the module with the key “${by}”, or choose another form.`,
   layout_changed: ({ by }) => `${by ?? "Someone"} changed this page in the meantime. Reload it.`,
   widget_changed: ({ by }) => `${by ?? "Someone"} changed a widget of this page in the meantime. Reload it.`,
 

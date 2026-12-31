@@ -346,8 +346,15 @@ function Details({ id }: { id: string }) {
     );
   }
   const look = lookOf(event.object_type, modules);
+  const whole = { title: event.title, fields: event.changes };
   const changes = event.changes.map((change) =>
-    told(change, look, schemas.data, (field, value) => valueText(field, value, schemas.data)),
+    told(
+      change,
+      look,
+      schemas.data,
+      (field, value) => valueText(field, value, schemas.data),
+      whole,
+    ),
   );
   return (
     <div className="stack tight event-details">

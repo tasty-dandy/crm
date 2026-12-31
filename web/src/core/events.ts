@@ -9,7 +9,7 @@ import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
 import { countryName, cultureName, number, type PermissionTexts } from "../i18n/words.ts";
 import { moment } from "../ui/format.ts";
-import type { ObjectLook, ScreenModule } from "./module.ts";
+import type { Changed, ObjectLook, ScreenModule } from "./module.ts";
 
 /** What is about the company itself. */
 const OWN: Record<string, ObjectLook> = {
@@ -71,9 +71,14 @@ export function eventName(
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:/;
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-function text(field: string, value: JsonValue | undefined, look: ObjectLook): string | null {
+function text(
+  field: string,
+  value: JsonValue | undefined,
+  look: ObjectLook,
+  whole: Changed,
+): string | null {
   if (value === null || value === undefined || value === "") return null;
-  const own = look.value?.(field, value);
+  const own = look.value?.(field, value, whole);
   if (own) return own;
   if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
   if (typeof value === "number") return number(value);
@@ -86,7 +91,7 @@ function text(field: string, value: JsonValue | undefined, look: ObjectLook): st
   }
   if (Array.isArray(value)) {
     const one = field === "cultures" ? "culture" : field;
-    return value.map((item) => text(one, item, look)).join(", ") || null;
+    return value.map((item) => text(one, item, look, whole)).join(", ") || null;
   }
   // The other objects are names in several languages, alone or in what bears them.
   const labels = "labels" in value ? value["labels"] : value;
@@ -101,13 +106,14 @@ export interface Told {
 
 /**
  * A change of a field. `property` writes the values of custom ones, whose names
- * and types are only known by the schemas.
+ * and types are only known by the schemas. `whole`: what this is a change of.
  */
 export function told(
   change: FieldChange,
   look: ObjectLook,
   schemas: ExtendedSchema[],
   property: (field: Field, value: JsonValue) => string,
+  whole: Changed = { title: null, fields: [change] },
 ): Told {
   if (change.extended) {
     const fields = schemas
@@ -128,7 +134,9 @@ export function told(
     label: change.part ? `${ownName(change.part)} · ${name}` : name,
     before: change.before_title
       ? titleText(change.before_title)
-      : text(change.key, change.before, look),
-    after: change.after_title ? titleText(change.after_title) : text(change.key, change.after, look),
+      : text(change.key, change.before, look, whole),
+    after: change.after_title
+      ? titleText(change.after_title)
+      : text(change.key, change.after, look, whole),
   };
 }

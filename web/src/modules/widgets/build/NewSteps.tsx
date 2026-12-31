@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useLocation } from "react-router";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
+import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
@@ -10,7 +11,7 @@ import { named } from "../../../i18n/names.ts";
 import { Button, LinkButton } from "../../../ui/controls.tsx";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
-import { rootsOf } from "../arrange/editor.ts";
+import { formInReach, rootsOf } from "../arrange/editor.ts";
 import { blockOf } from "../blocks.ts";
 import { needsOne, reshaped, type Settings } from "../definition.ts";
 import type { WidgetTrip } from "../roundTrip.ts";
@@ -46,11 +47,12 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
   const ways = screen && reached(data.objects, rootsOf({ ...data, screen }));
   const onlyMany = (object: string) =>
     ways !== null && !ways.some((way) => way.object === object && !way.many);
-  const offered = (one: boolean) =>
+  const offered = (component: WidgetComponent) =>
     data.objects
+      .filter(({ object }) => formInReach({ ...data, screen }, component, object))
       .filter(({ object }) => !module || blockOf(data.structure, object) === module)
       .filter(({ object }) => !ways || ways.some((way) => way.object === object))
-      .filter(({ object }) => !(one && onlyMany(object)))
+      .filter(({ object }) => !(needsOne(component) && onlyMany(object)))
       .toSorted((a, b) => named(a.one).localeCompare(named(b.one), culture));
 
   if (step.type === "settings") {
@@ -64,7 +66,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
         first={settings}
         several={onlyMany}
         starts={ways ?? []}
-        choices={offered(needsOne(component))}
+        choices={offered(component)}
         trip={trip}
         resumed={resumed}
         returned={returned}
@@ -122,11 +124,14 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                     label={label}
                     two
                     value={step.component}
-                    cards={data.components.map(({ key, names, form }) => ({
-                      key,
-                      name: named(names),
-                      under: data.modules.find((one) => one.key === form?.module)?.labels,
-                    }))}
+                    cards={data.components
+                      // Those that no object here can have are only of other modules.
+                      .filter((one) => !one.form || offered(one).length > 0)
+                      .map(({ key, names, form }) => ({
+                        key,
+                        name: named(names),
+                        under: data.modules.find((one) => one.key === form?.module)?.labels,
+                      }))}
                     onChoose={(key) => setStep({ type: "form", component: key })}
                   />
                 ),
@@ -166,7 +171,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                   <Cards
                     label={label}
                     value={step.object}
-                    cards={offered(needsOne(component!)).map(({ object, one }) => ({
+                    cards={offered(component!).map(({ object, one }) => ({
                       key: object,
                       name: named(one),
                     }))}
@@ -234,8 +239,10 @@ function Cards({
             checked={value === key}
             onChange={() => onChoose(key)}
           />
-          <strong>{name}</strong>
-          {under && <small className="muted">{named(under)}</small>}
+          <span>
+            <strong>{name}</strong>
+            {under && <small>{named(under)}</small>}
+          </span>
         </label>
       ))}
     </div>

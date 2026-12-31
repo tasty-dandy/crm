@@ -1,7 +1,9 @@
 import { createContext, useContext } from "react";
+import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
 import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
 import type { Language } from "../../../api/types/Language.ts";
 import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
+import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import type { Property } from "../../../property-grid/index.ts";
@@ -9,7 +11,7 @@ import { type Node, rootOf, type Way } from "../tree/paths.ts";
 import type { Draft } from "./draft.ts";
 import type { Arrangement } from "./queries.ts";
 import type { Container, Direction } from "./sections.ts";
-import { blockOf } from "../blocks.ts";
+import { blockOf, formSuits, isOfProgram, reaches } from "../blocks.ts";
 import type { Shown } from "../queries.ts";
 import type { PageEditor } from "./pageDraft.ts";
 
@@ -70,12 +72,27 @@ export const byName = (a: string, b: string) => a.localeCompare(b, culture);
  * its module, and of the ones that this module needs.
  */
 export function inReach(
-  { screen, modules, structure }: Pick<Arrangement, "screen" | "modules" | "structure">,
+  data: Pick<Arrangement, "screen" | "modules" | "structure">,
   object: string,
 ): boolean {
-  if (screen.module === null) return true;
-  const needs = modules.find(({ key }) => key === screen.module)?.needs ?? [];
-  return [screen.module, ...needs].includes(blockOf(structure, object) ?? "");
+  const { module } = data.screen;
+  return module === null || reaches(data, module, blockOf(data.structure, object) ?? "");
+}
+
+/**
+ * Whether a widget can have a form, on this screen if there is one. On the objects of the program,
+ * the page of a module also needs the module of the form.
+ */
+export function formInReach(
+  data: Pick<Arrangement, "modules" | "structure"> & { screen: ArrangedScreen | null },
+  component: WidgetComponent,
+  object: string,
+): boolean {
+  if (!formSuits(data, component, object)) return false;
+  const { form } = component;
+  const module = data.screen?.module ?? null;
+  if (!form || module === null || !isOfProgram(data, object)) return true;
+  return reaches(data, module, form.module);
 }
 
 /** The words about a screen: a page that the tenant made shows no record. */

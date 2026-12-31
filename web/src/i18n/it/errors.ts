@@ -257,7 +257,9 @@ export const reasons: ReasonTexts = {
           ? `il campo «${named(use.field)}»`
           : "table" in use
             ? `la tabella «${named(use.table)}»`
-            : `la pagina «${named(use.page)}»`,
+            : "page" in use
+              ? `la pagina «${named(use.page)}»`
+              : `il widget «${named(use.widget)}»`,
       ),
     );
     return `«${named(by)}» usa ancora questo modulo: ${things}. Prima lo rimuova.`;
@@ -353,8 +355,12 @@ export const reasons: ReasonTexts = {
   unknown_menu_entry: "Questa voce non è più nel menu. Ne scelga un'altra.",
   widget_out_of_reach: ({ module }) =>
     module === "base"
-      ? "Un widget mostra schede del modulo di base: lo selezioni in «Ha bisogno di»."
-      : `Un widget mostra schede di un altro modulo, con chiave «${module}»: lo selezioni in «Ha bisogno di».`,
+      ? "Un widget usa il modulo di base: lo selezioni in «Ha bisogno di»."
+      : `Un widget usa un altro modulo, con chiave «${module}»: lo selezioni in «Ha bisogno di».`,
+  form_out_of_reach: ({ by, module }) =>
+    module === "base"
+      ? `Il modulo con chiave «${by}» non dice di aver bisogno del modulo di base: lo selezioni nel suo «Ha bisogno di» o scelga un'altra forma.`
+      : `Questa forma è del modulo con chiave «${module}»: lo selezioni in «Ha bisogno di» del modulo con chiave «${by}» o scelga un'altra forma.`,
   layout_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato questa pagina nel frattempo. La ricarichi.`,
   widget_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato un widget di questa pagina nel frattempo. La ricarichi.`,
 

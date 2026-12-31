@@ -98,6 +98,14 @@ pub enum Reason {
         /// Its key.
         module: String,
     },
+    /// A module does not need the one that it would have to, for a widget to have
+    /// this form.
+    FormOutOfReach {
+        /// Key of the module that has to need the other one.
+        by: String,
+        /// Key of the one that it lacks.
+        module: String,
+    },
     /// Someone else saved it meanwhile: their name, when a person did.
     LayoutChanged {
         by: Option<String>,

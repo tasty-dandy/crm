@@ -34,7 +34,7 @@ import {
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
 import { arrangePath } from "../address.ts";
-import { sorted } from "../arrange/editor.ts";
+import { formInReach, sorted } from "../arrange/editor.ts";
 import { Others } from "../arrange/grids.tsx";
 import { type Building, useRecordCount, useWidgetChange } from "../arrange/queries.ts";
 import {
@@ -169,7 +169,8 @@ function Editing({
   const changed = !same(settings, first);
   const unsaved = useUnsavedChanges(changed);
   /** Where it goes back to: a page of a module, or that of a record. */
-  const { module = null } = data.screens.find((one) => one.key === trip?.screen) ?? {};
+  const screen = data.screens.find((one) => one.key === trip?.screen) ?? null;
+  const module = screen?.module ?? null;
   const returning = module === null ? t.building : t.pages;
   const key =
     widget?.key ??
@@ -296,7 +297,12 @@ function Editing({
       required: true,
       readOnly,
       choices: data.components
-        .filter((one) => one.key === component.key || !(several && needsOne(one)))
+        .filter(
+          (one) =>
+            one.key === component.key ||
+            (!(several && needsOne(one)) &&
+              formInReach({ ...data, screen }, one, settings.object)),
+        )
         .map((one) => {
           const module = data.modules.find(({ key }) => key === one.form?.module);
           return {
@@ -314,7 +320,10 @@ function Editing({
       type: "choice",
       required: true,
       readOnly: fixed,
-      choices: (fixed ? [object] : choices).map((one) => ({
+      choices: (fixed
+        ? [object]
+        : choices.filter((one) => formInReach({ ...data, screen }, component, one.object))
+      ).map((one) => ({
         value: one.object,
         label: named(one.one),
       })),

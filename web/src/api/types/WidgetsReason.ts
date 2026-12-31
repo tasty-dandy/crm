@@ -10,4 +10,12 @@ export type WidgetsReason = { "reason": "element_key_format" } | { "reason": "wi
 /**
  * Its key.
  */
+module: string, } | { "reason": "form_out_of_reach", 
+/**
+ * Key of the module that has to need the other one.
+ */
+by: string, 
+/**
+ * Key of the one that it lacks.
+ */
 module: string, } | { "reason": "layout_changed", by: string | null, } | { "reason": "widget_changed", key: string, by: string | null, } | { "reason": "code_syntax", line: number, message: string, } | { "reason": "code_unknown_place", line: number, place: string, places: Array<string>, } | { "reason": "code_import_unknown", line: number, name: string, } | { "reason": "code_import_computed", line: number, } | { "reason": "code_circle", line: number, name: string, } | { "reason": "file_name", name: string, } | { "reason": "too_many_files", max: number, } | { "reason": "code_too_long", max: number, } | { "reason": "form_key_taken", key: string, name: Labels, } | { "reason": "form_changed", by: string | null, } | { "reason": "places_used", widgets: Array<Usage>, } | { "reason": "action_refused", action: Labels, } | { "reason": "code_draws_nothing" };
