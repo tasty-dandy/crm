@@ -204,9 +204,13 @@ async fn drop_leftovers(pool: &PgPool) {
     .await
     .unwrap();
     for name in leftovers {
-        let drop = format!("DROP DATABASE \"{name}\" WITH (FORCE)");
-        let dropped = sqlx::raw_sql(AssertSqlSafe(drop)).execute(pool).await;
-        dropped.unwrap();
+        let drop = format!("DROP DATABASE \"{name}\"");
+        let forced = format!("{drop} WITH (FORCE)");
+        // An autovacuum refuses to be forced out, and leaves for a plain drop.
+        if sqlx::raw_sql(AssertSqlSafe(forced)).execute(pool).await.is_err() {
+            let dropped = sqlx::raw_sql(AssertSqlSafe(drop)).execute(pool).await;
+            dropped.unwrap();
+        }
     }
 }
 
