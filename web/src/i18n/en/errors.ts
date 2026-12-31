@@ -516,7 +516,6 @@ export const reasons: ReasonTexts = {
   record_not_counted: "This workflow waits for no record of this object.",
   followed_archived: "This record is archived: it no longer moves forward. Restore it first.",
   action_key_taken: ({ key }) => `The key “${key}” is already that of another action.`,
-  action_not_undoable: "This service goes outside the CRM: nothing could undo it if another action failed.",
   made_after: ({ step, moment, rank }) => {
     const where = workflows.momentOf[moment](named(step));
     return `This value comes from action ${rank} ${where}, which is done after this one. Put it before.`;

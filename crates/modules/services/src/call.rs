@@ -17,7 +17,7 @@ use crate::model::{
 };
 
 /// Of what is given to a service, in characters.
-const MAX_INPUT: usize = 2000;
+pub const MAX_INPUT: usize = 2000;
 /// Results that are kept, and the length of each value.
 const MAX_ROWS: usize = 20;
 const MAX_VALUE: usize = 1000;
@@ -82,12 +82,17 @@ fn written(value: &Json) -> String {
     }
 }
 
+/// The header that tells a site that a call is the same one as before: a site that knows
+/// it does nothing twice.
+const SAME_CALL: &str = "Idempotency-Key";
+
 /// Every value is written the way that its place asks for: none can change where the
 /// request goes, nor add anything to it.
 pub fn request(
     definition: &Definition,
     inputs: &Inputs,
     key: Option<&Secret>,
+    same: Option<Uuid>,
 ) -> Result<Request<Vec<u8>>> {
     let mut url = definition.url()?;
     let refused = |value: &Value, reason: Common| {
@@ -163,6 +168,12 @@ pub fn request(
             value.set_sensitive(true);
             request = request.header(name, value);
         }
+    }
+    if let Some(id) = same
+        // Whoever described the service knows better what this site expects.
+        && !(request.headers_ref()).is_some_and(|headers| headers.contains_key(SAME_CALL))
+    {
+        request = request.header(SAME_CALL, id.to_string());
     }
     let has_body = matches!(
         definition.method,
@@ -322,18 +333,20 @@ fn example(definition: &Definition) -> Vec<Found> {
     vec![values]
 }
 
-/// `key` is the one that this environment has. Without any transaction open.
+/// `key` is the one that this environment has, and `same` what tells that two calls are
+/// the same one. Without any transaction open.
 async fn ask(
     caller: &Caller,
     ctx: &Context,
     definition: &Definition,
     inputs: &Inputs,
     key: Option<&Secret>,
+    same: Option<Uuid>,
 ) -> Result<std::result::Result<Json, ServiceFailure>> {
     if definition.access.is_some() && key.is_none() {
         return Ok(Err(ServiceFailure::ServiceKeyMissing));
     }
-    let request = request(definition, inputs, key)?;
+    let request = request(definition, inputs, key, same)?;
     let answer = match caller.call(ctx, request).await {
         Ok(answer) => answer,
         // It never had one.
@@ -382,21 +395,34 @@ pub async fn call(
     inputs: &Inputs,
 ) -> Result<Vec<Found>> {
     let inputs = checked(db, ctx, &service.definition, inputs).await?;
-    call_checked(db, caller, ctx, service, &inputs).await
+    let answer = call_checked(db, caller, ctx, service, &inputs, None).await?;
+    Ok(answer.found)
 }
 
-/// `inputs` are checked.
+/// What a service answered.
+#[derive(Debug)]
+pub struct Answer {
+    pub found: Vec<Found>,
+    /// Nothing was called: this is the example.
+    pub example: bool,
+}
+
+/// `inputs` are checked. `same`: see [`crate::Call::send_once`].
 pub async fn call_checked(
     db: &Db,
     caller: &Caller,
     ctx: &Context,
     service: &Service,
     inputs: &Inputs,
-) -> Result<Vec<Found>> {
-    let trial = sent(db, caller, ctx, service, inputs).await?;
+    same: Option<Uuid>,
+) -> Result<Answer> {
+    let trial = sent(db, caller, ctx, service, inputs, same).await?;
     match trial.failure {
         Some(failure) => Err(failure.into()),
-        None => Ok(trial.results),
+        None => Ok(Answer {
+            found: trial.results,
+            example: trial.example,
+        }),
     }
 }
 
@@ -409,7 +435,7 @@ pub async fn tried(
     inputs: &Inputs,
 ) -> Result<ServiceTrial> {
     let inputs = checked(db, ctx, &service.definition, inputs).await?;
-    sent(db, caller, ctx, service, &inputs).await
+    sent(db, caller, ctx, service, &inputs, None).await
 }
 
 /// `inputs` are checked.
@@ -419,6 +445,7 @@ async fn sent(
     ctx: &Context,
     service: &Service,
     inputs: &Inputs,
+    same: Option<Uuid>,
 ) -> Result<ServiceTrial> {
     let definition = &service.definition.0;
     check_code(db, ctx, &service.code(Default::default(), true)?).await?;
@@ -430,7 +457,7 @@ async fn sent(
             ..ServiceTrial::default()
         });
     }
-    let answer = ask(caller, ctx, definition, inputs, opened.key.as_ref()).await?;
+    let answer = ask(caller, ctx, definition, inputs, opened.key.as_ref(), same).await?;
     let trial = trial(definition, answer);
     // Neither is its fault, and what is missing is told already.
     let told = matches!(
@@ -463,7 +490,7 @@ pub async fn drafted(
         });
     }
     let key = typed.or(opened.key);
-    let answer = ask(caller, ctx, definition, inputs, key.as_ref()).await?;
+    let answer = ask(caller, ctx, definition, inputs, key.as_ref(), None).await?;
     Ok(trial(definition, answer))
 }
 
@@ -548,7 +575,7 @@ mod tests {
         let query = service(json!({
             "sent": sent("query", "q"), "access": { "place": "query", "name": "key" },
         }));
-        let uri = request(&query, &given(nasty), Some(&key)).unwrap();
+        let uri = request(&query, &given(nasty), Some(&key), None).unwrap();
         let url = Url::parse(&uri.uri().to_string()).unwrap();
         let pairs: Vec<_> = url.query_pairs().into_owned().collect();
         assert_eq!(
@@ -560,7 +587,7 @@ mod tests {
         let path = service(json!({
             "address": "https://api.example.com/cities/{q}/streets", "sent": sent("path", "q"),
         }));
-        let url = request(&path, &given(nasty), None)
+        let url = request(&path, &given(nasty), None, None)
             .unwrap()
             .uri()
             .to_string();
@@ -569,13 +596,16 @@ mod tests {
             "https://api.example.com/cities/a&key=x%23y%2F..%2Fz%3F%C3%A9%20%252F%22%7D/streets"
         );
         for nowhere in ["", ".", ".."] {
-            assert!(request(&path, &given(nowhere), None).is_err(), "{nowhere}");
+            assert!(
+                request(&path, &given(nowhere), None, None).is_err(),
+                "{nowhere}"
+            );
         }
 
         let header = service(json!({ "sent": sent("header", "X-Text") }));
-        assert!(request(&header, &given("a\r\nHost: other"), None).is_err());
+        assert!(request(&header, &given("a\r\nHost: other"), None, None).is_err());
         assert_eq!(
-            request(&header, &given("a"), None).unwrap().headers()["x-text"],
+            request(&header, &given("a"), None, None).unwrap().headers()["x-text"],
             "a"
         );
 
@@ -583,7 +613,9 @@ mod tests {
             let service = service(json!({
                 "method": "POST", "effect": "changes", "body": body, "sent": sent("body", "text"),
             }));
-            request(&service, &given(nasty), None).unwrap().into_body()
+            request(&service, &given(nasty), None, None)
+                .unwrap()
+                .into_body()
         };
         let read: Json = serde_json::from_slice(&body("json")).unwrap();
         assert_eq!(read, json!({ "text": nasty }));
@@ -623,7 +655,7 @@ mod tests {
         let body = |values: Json| -> Json {
             let service = of("body");
             let checked = check_inputs(&service, &[], &given(values)).unwrap();
-            serde_json::from_slice(request(&service, &checked, None).unwrap().body()).unwrap()
+            serde_json::from_slice(request(&service, &checked, None, None).unwrap().body()).unwrap()
         };
         let all = json!({ "count": 2.5, "urgent": false, "day": "2026-03-01", "text": "a" });
         assert_eq!(body(all.clone()), all);
@@ -632,7 +664,7 @@ mod tests {
             body(json!({ "count": " 12 ", "urgent": "true", "day": "" })),
             json!({ "count": 12, "urgent": true, "day": null, "text": "" })
         );
-        let query = request(&of("query"), &given(all), None).unwrap();
+        let query = request(&of("query"), &given(all), None, None).unwrap();
         assert_eq!(
             query.uri().query(),
             Some("count=2.5&urgent=false&day=2026-03-01&text=a")
@@ -671,12 +703,30 @@ mod tests {
                 &service(json!({ "access": access })),
                 &given("a"),
                 Some(&key),
+                None,
             );
             let request = request.unwrap();
             assert_eq!(request.headers()[header], value);
             // Nobody reads it in what is told of the request.
             assert!(!format!("{request:?}").contains("s3cret"));
         }
+    }
+
+    #[test]
+    fn the_same_call_tells_it() {
+        let id = Uuid::now_v7();
+        let of = |service: &Definition, same| {
+            let request = request(service, &given("a"), None, same).unwrap();
+            let told = request.headers().get_all(SAME_CALL).iter();
+            told.map(|value| value.to_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let plain = service(json!({}));
+        assert_eq!(of(&plain, Some(id)), [id.to_string()]);
+        assert_eq!(of(&plain, None), [] as [&str; 0]);
+        // The service says what it is itself.
+        let own = service(json!({ "sent": sent("header", "idempotency-key") }));
+        assert_eq!(of(&own, Some(id)), ["a"]);
     }
 
     #[test]

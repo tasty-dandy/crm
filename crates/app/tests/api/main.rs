@@ -63,5 +63,6 @@ mod widgets;
 mod withdrawn_values;
 mod workflow_actions;
 mod workflow_records;
+mod workflow_services;
 mod workflow_texts;
 mod workflows;

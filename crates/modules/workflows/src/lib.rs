@@ -11,6 +11,8 @@
 //!   service of the CRM, with values that come from the settings, from the record or from
 //!   what it leads to. See [`sources`] and [`acting`]. The workflow does them, whatever
 //!   the rights of the person. All of them are done and the record advances, or none is.
+//! - An outside service is called once all this is saved, and again if it does not answer:
+//!   see [`calling`].
 //! - A value can be a text with holes, or the one that a guard chooses: see
 //!   [`composing`].
 //! - A step can wait for the records of the workflow: those that its actions made, and
@@ -20,6 +22,7 @@
 //!   them. A button does at once.
 
 mod acting;
+mod calling;
 mod composing;
 mod counting;
 mod engine;
@@ -36,13 +39,14 @@ use std::sync::Arc;
 
 use axum::Router;
 use crm_kernel::culture::Names;
-use crm_kernel::events::{BoxFuture, Listener, ObjectType};
+use crm_kernel::events::{BoxFuture, CalledOut, Listener, ObjectType};
 use crm_kernel::screens::Supplied;
+use crm_kernel::services::Caller;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
-    CopiedTable, Db, Follower, Migration, Module, Result, SettingsState, SettingsTable, TenantTx,
-    Whole,
+    Context, CopiedTable, Db, Follower, Migration, Module, Result, SettingsState, SettingsTable,
+    TenantTx, Whole,
 };
 
 pub use reason::Reason;
@@ -55,6 +59,7 @@ const VERSIONS: &str = "workflows.versions";
 const INSTANCES: &str = "workflows.instances";
 const FAILURES: &str = "workflows.failures";
 const RECORDS: &str = "workflows.records";
+const CALLS: &str = "workflows.calls";
 
 /// Columns of what follows a record with the type of what it follows, and its id.
 const TO: (&str, &str) = ("object", "record_id");
@@ -104,6 +109,10 @@ impl Module for Workflows {
                 version: 3,
                 sql: include_str!("../migrations/0003_records.sql"),
             },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_calls.sql"),
+            },
         ]
     }
 
@@ -128,7 +137,31 @@ impl Module for Workflows {
                 table: RECORDS,
                 to: TO,
             },
+            Follower {
+                object: objects::CALL,
+                table: CALLS,
+                to: TO,
+            },
         ]
+    }
+
+    /// How a call went is saved even if the settings started to change while the service
+    /// was answering: otherwise it would be made again.
+    fn unlocked(&self) -> &'static [&'static str] {
+        &[CALLS]
+    }
+
+    fn derived(&self) -> &'static [&'static str] {
+        &["workflows.waiting_calls"]
+    }
+
+    fn call_out<'a>(
+        &'a self,
+        db: &'a Db,
+        caller: &'a Caller,
+        ctx: &'a Context,
+    ) -> BoxFuture<'a, Result<CalledOut>> {
+        Box::pin(calling::call_next(db, caller, ctx))
     }
 
     fn supplied(&self) -> &'static [Supplied] {
@@ -169,7 +202,8 @@ impl Module for Workflows {
         following::restructure(before, after)
     }
 
-    /// The records of a copy stay where they are. No version says anything of them.
+    /// The records of a copy stay where they are. No version says anything of them. The
+    /// calls stay behind: what waits in the production is not for a copy to send.
     fn copied(&self, _: &SettingsState) -> Vec<CopiedTable> {
         vec![
             CopiedTable::new(VERSIONS),

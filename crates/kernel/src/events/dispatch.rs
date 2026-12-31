@@ -5,6 +5,9 @@
 //! transaction of its own, which also crosses the event off: its effect is
 //! saved once. Events of a same object are handled in order, those of others
 //! in parallel, by any number of programs.
+//!
+//! The same looks also have the modules call the outside services that they were asked
+//! to, apart: a site that is slow to answer keeps no event waiting.
 
 use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
@@ -18,8 +21,10 @@ use tokio::task::{JoinHandle, JoinSet};
 use uuid::Uuid;
 
 use super::{BoxFuture, Catalogue, MAX_CHAIN, Occurrence, SYSTEM, occurrence, reminders};
+use crate::auth::Oidc;
 use crate::culture::Names;
 use crate::migrate::LOCK_TIMEOUT;
+use crate::services::Caller;
 use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx};
 
 /// Part of a module that reacts to events.
@@ -69,6 +74,28 @@ const REST: Duration = Duration::from_secs(5);
 const STATEMENT_TIMEOUT: &str = "30s";
 /// Seconds before each new attempt. Then the event is set aside.
 const RETRIES: [i32; 5] = [10, 60, 5 * 60, 30 * 60, 2 * 60 * 60];
+/// Outside services called at the same time by this program for its modules, in all and
+/// for a tenant.
+const CALLS: usize = 16;
+const CALLS_OF_ONE: usize = 4;
+
+/// Seconds before trying once more what already failed this number of times before. None
+/// when it must be set aside.
+pub fn retry_in(failures: i32) -> Option<i32> {
+    let failures = usize::try_from(failures).unwrap_or(usize::MAX);
+    RETRIES.get(failures).copied()
+}
+
+/// What came of [`crate::Module::call_out`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalledOut {
+    /// There is no call to make.
+    Nothing,
+    /// The next one is for later.
+    Within(Duration),
+    /// It made one, whatever the answer.
+    One,
+}
 
 /// Tells the database of a tenant who listens to what.
 pub(crate) async fn register(
@@ -145,6 +172,8 @@ pub struct Dispatcher {
     db: Db,
     catalogue: Arc<Catalogue>,
     listeners: Arc<[Arc<dyn Listener>]>,
+    /// None: outside services are left alone.
+    caller: Option<Caller>,
 }
 
 /// A [`Dispatcher`] at work until it is stopped.
@@ -188,7 +217,15 @@ impl Dispatcher {
             db,
             catalogue: Arc::new(catalogue),
             listeners: listeners.into(),
+            caller: None,
         }
+    }
+
+    /// Has the modules call outside services too, with the same limits as the API that has
+    /// this configuration.
+    pub fn calling(self, oidc: &Oidc) -> Self {
+        let caller = Some(oidc.caller());
+        Self { caller, ..self }
     }
 
     /// Works in the background from now on.
@@ -203,6 +240,9 @@ impl Dispatcher {
         let turns = Arc::new(Semaphore::new(WORKERS));
         let mut visits = JoinSet::new();
         let mut visited: HashMap<Uuid, usize> = HashMap::new();
+        let places = Arc::new(Semaphore::new(CALLS));
+        let mut calls = JoinSet::new();
+        let mut called: HashMap<Uuid, usize> = HashMap::new();
         while !*stopped.borrow() {
             match self.db.open_tenants().await {
                 Ok(tenants) => {
@@ -214,6 +254,15 @@ impl Dispatcher {
                             // Told even if it panics.
                             let visit = AssertUnwindSafe(visit).catch_unwind();
                             visits.spawn(async move { (tenant, visit.await.is_ok()) });
+                            // Those at work go on until there is nothing left.
+                            let count = called.entry(tenant).or_default();
+                            if self.caller.is_some() && *count < CALLS_OF_ONE {
+                                *count += 1;
+                                let call =
+                                    self.clone().call(tenant, places.clone(), stopped.clone());
+                                let call = AssertUnwindSafe(call).catch_unwind();
+                                calls.spawn(async move { (tenant, call.await.is_ok()) });
+                            }
                         }
                     }
                 }
@@ -223,16 +272,70 @@ impl Dispatcher {
                 _ = tokio::time::sleep(PAUSE) => {}
                 _ = stopped.changed() => {}
             }
-            while let Some(ended) = visits.try_join_next() {
-                let Ok((tenant, fine)) = ended else { continue };
-                if !fine {
-                    tracing::error!(%tenant, "a visit panicked");
+            for (tasks, counts) in [(&mut visits, &mut visited), (&mut calls, &mut called)] {
+                while let Some(ended) = tasks.try_join_next() {
+                    let Ok((tenant, fine)) = ended else { continue };
+                    if !fine {
+                        tracing::error!(%tenant, "a visit panicked");
+                    }
+                    counts.entry(tenant).and_modify(|count| *count -= 1);
                 }
-                visited.entry(tenant).and_modify(|count| *count -= 1);
+                counts.retain(|_, count| *count > 0);
             }
-            visited.retain(|_, count| *count > 0);
         }
         visits.join_all().await;
+        calls.join_all().await;
+    }
+
+    /// Calls all the outside services that are due for a tenant.
+    async fn call(self, tenant: Uuid, places: Arc<Semaphore>, mut stopped: watch::Receiver<bool>) {
+        let answers = tokio::select! {
+            answer = self.db.knock(tenant) => answer.is_ok(),
+            _ = stopped.wait_for(|stopped| *stopped) => false,
+        };
+        while answers && !*stopped.borrow() {
+            let place = places.acquire().await.expect("never closed");
+            let called = self.call_next(tenant).await;
+            drop(place);
+            match called {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) => {
+                    if !matches!(error, Error::Unavailable) {
+                        tracing::error!(?error, %tenant, "outside services cannot be called");
+                    }
+                    self.db.looks().within(tenant, REST);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Calls one outside service, if one is due. Returns whether there was one.
+    async fn call_next(&self, tenant: Uuid) -> Result<bool> {
+        let Some(caller) = &self.caller else {
+            return Ok(false);
+        };
+        let mut tx = self.begin(tenant).await?;
+        let changing: bool = sqlx::query_scalar(
+            "SELECT batch IS NOT NULL OR update_id IS NOT NULL FROM kernel.settings_lock",
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        drop(tx);
+        // What ends the change is noticed as anything that is saved.
+        if changing {
+            return Ok(false);
+        }
+        for module in self.db.settings().modules() {
+            let ctx = Context::unrestricted(tenant, format!("{SYSTEM}:{}", module.name()));
+            match module.call_out(&self.db, caller, &ctx).await? {
+                CalledOut::One => return Ok(true),
+                CalledOut::Within(time) => self.db.looks().within(tenant, time),
+                CalledOut::Nothing => {}
+            }
+        }
+        Ok(false)
     }
 
     /// Handles all that is ready for a tenant. Each event waits for its turn,
@@ -268,7 +371,10 @@ impl Dispatcher {
             let mut done = false;
             for tenant in self.db.open_tenants().await? {
                 // The trouble of a tenant is not that of the others.
-                match self.advance(tenant).await {
+                let advanced = async {
+                    Ok::<_, Error>(self.advance(tenant).await? || self.call_next(tenant).await?)
+                };
+                match advanced.await {
                     Ok(advanced) => done |= advanced,
                     Err(error) => tracing::error!(?error, %tenant, "events cannot be handled"),
                 }
@@ -401,8 +507,7 @@ impl Dispatcher {
             }
             Err(error) => {
                 run(&mut tx, "ROLLBACK TO SAVEPOINT handling").await?;
-                let attempts = usize::try_from(delivery.attempts).unwrap_or(usize::MAX);
-                fail(&mut tx, &delivery, error, RETRIES.get(attempts).copied()).await?;
+                fail(&mut tx, &delivery, error, retry_in(delivery.attempts)).await?;
             }
         }
         tx.commit().await?;

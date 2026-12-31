@@ -24,6 +24,7 @@ pub fn routes() -> Router<Db> {
         .route("/records/{object}/{id}", get(followed))
         .route("/compose/{object}/{id}", post(compose))
         .route("/failures/{id}/retry", post(retry))
+        .route("/calls/{id}/retry", post(call_again))
         .route("/instances/{id}/press", post(press))
         .route("/instances/{id}/records", post(add_record))
         .route("/{module}", post(create))
@@ -193,6 +194,17 @@ async fn add_record(
 async fn retry(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     following::retry(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn call_again(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    following::call_again(&mut tx, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
