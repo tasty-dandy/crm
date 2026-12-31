@@ -1,10 +1,12 @@
 /**
  * The module that someone is in, for the pages that are of none: the guards and the presets of the
- * company. This tab remembers it, so that « Modules » stays where it was around them.
+ * company, and the list of all the events. This tab remembers it, so that « Modules » stays where it was around them.
  */
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
+import { named, ownName } from "../../../i18n/names.ts";
 import { objectsOf } from "./model.ts";
+import { pathTo, pathToModule } from "./place.ts";
 
 const keyOf = (tenant: string) => `crm.modules.last.${tenant}`;
 
@@ -23,4 +25,16 @@ export function lastModule(
   }
   const objects = objectsOf(structure);
   return (objects.find(({ object }) => object === about) ?? objects[0]!).block;
+}
+
+/** Its name, and its address inside the tenant. */
+export function placeOfModule(
+  { structure, modules }: { structure: Structure; modules: OwnModule[] },
+  module: string,
+): { name: string; to: string } {
+  const own = modules.find(({ key }) => key === module);
+  if (own) return { name: named(own.labels), to: pathToModule(module) };
+  const block = structure.blocks.find(({ key }) => key === module);
+  const first = objectsOf(structure).find((object) => object.block === module);
+  return { name: block ? ownName(block.names) : module, to: first ? pathTo(first.object) : "objets" };
 }

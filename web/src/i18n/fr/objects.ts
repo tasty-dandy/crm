@@ -14,6 +14,8 @@ export default {
     company: "Commun à toute l'entreprise",
   },
   seeAll: "Voir la liste",
+  /** Back to the module where someone was. */
+  backTo: (module: string) => `Vers ${module}`,
   diagramOf: (object: string) => `Diagramme de l'objet ${object}`,
   diagramOfList: (list: string) => `Diagramme de la liste ${list}`,
   tableHelp: "Flèches haut et bas pour parcourir ses champs.",
