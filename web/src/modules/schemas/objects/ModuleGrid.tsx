@@ -333,7 +333,7 @@ export function ModuleGrid({
           ) : (
             <>
               <OtherError error={save.error} properties={properties} />
-              <Button type="submit" primary busy={save.isPending}>
+              <Button type="submit" primary busy={save.isPending} idle={!typed}>
                 {t.common.save}
               </Button>
               <RemoveButton

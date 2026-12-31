@@ -312,6 +312,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
                 primary
                 locked={locked}
                 busy={save.isPending}
+                idle={!typed}
               >
                 {t.common.save}
               </Button>
@@ -556,6 +557,7 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
                   primary
                   locked={locked}
                   busy={save.isPending}
+                  idle={!typed}
                 >
                   {t.common.save}
                 </Button>

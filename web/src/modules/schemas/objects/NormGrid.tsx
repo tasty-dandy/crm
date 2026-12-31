@@ -201,6 +201,7 @@ export function NormGrid({ norm }: { norm: Norm }) {
                 primary
                 locked={locked}
                 busy={save.isPending}
+                idle={!typed}
               >
                 {t.common.save}
               </Button>

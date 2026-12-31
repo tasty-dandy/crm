@@ -374,7 +374,8 @@ function Edit({
   const [draft, setDraft] = useState(() => draftOf(guard.definition));
   const definition = groupOf(about, draft);
   const changed = !same(definition, guard.definition);
-  const unsaved = useUnsavedChanges(changed || !same(labels, guard.labels));
+  const touched = changed || !same(labels, guard.labels);
+  const unsaved = useUnsavedChanges(touched);
   const [asking, setAsking] = useState<"save" | "delete" | null>(null);
   const [saved, setSaved] = useState(false);
   const save = useGuardChange(
@@ -442,7 +443,7 @@ function Edit({
         }}
         buttons={
           <>
-            <Button type="submit" primary busy={save.isPending}>
+            <Button type="submit" primary busy={save.isPending} idle={!touched}>
               {t.common.save}
             </Button>
             <Button onClick={() => setAsking("delete")}>{t.common.delete}</Button>

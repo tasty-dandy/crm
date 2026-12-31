@@ -102,6 +102,22 @@ test("a field of an object leads to the records of another one", async ({ browse
   await expect(button(page, "Ajouter un champ")).toHaveCount(0);
   await gridOf(page).getByRole("link", { name: "Ouvrir Comptes" }).click();
   await expect(button(page, "Ajouter un champ")).toBeVisible(SLOW);
+  // There is something to save only once it is changed, and until it is saved.
+  await button(page, "Ajouter un champ").click();
+  await nameIt(page, "Parrain", "Sponsor");
+  await button(page, "Créer le champ").click();
+  await expect(gridOf(page).getByText("Le champ « Parrain » est créé.")).toBeVisible(SLOW);
+  const save = button(page, "Enregistrer");
+  await expect(save).toBeDisabled();
+  await typed(page, "Type").selectOption("Lien vers un objet");
+  await typed(page, "Vers").selectOption("Compte");
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
+  await expect(save).toBeDisabled();
+  await button(page, "Supprimer").click();
+  await page.getByRole("button", { name: "Supprimer le champ" }).click();
+  await expect(gridOf(page).getByText("Le champ « Parrain » est supprimé.")).toBeVisible(SLOW);
   // The objects of the base module only lead to each other.
   await button(page, "Ajouter un champ").click();
   await shows(page, "Nouveau champ");
