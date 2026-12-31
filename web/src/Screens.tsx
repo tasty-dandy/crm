@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { Administration, ToAdministration } from "./core/Administration.tsx";
+import { Crash, WholeCrash } from "./core/Crash.tsx";
 import { CustomerAdmins } from "./core/CustomerAdmins.tsx";
 import { ChangesPage } from "./core/Changes.tsx";
 import { browserCulture } from "./core/culture.ts";
@@ -29,16 +30,20 @@ import { FirstPage, TenantShell, UnknownPage } from "./core/TenantShell.tsx";
 import { WithCulture } from "./core/WithCulture.tsx";
 import { modules } from "./modules/index.ts";
 
+/** What is around stays there when one of them fails. Going elsewhere is then enough. */
+const apart = (children: RouteObject[]): RouteObject => ({ errorElement: <Crash />, children });
+
 const tenantPages = {
   element: <TenantShell modules={modules} />,
-  children: [
+  errorElement: <WholeCrash />,
+  children: [apart([
     { index: true, element: <FirstPage /> },
     ...modules.flatMap((module) => module.routes),
     { path: CHANGES_PAGE, element: <ChangesPage /> },
     {
       path: "reglages",
       element: <Settings />,
-      children: [
+      children: [apart([
         { index: true, element: <TenantSettings /> },
         { path: "membres", element: <Members /> },
         { path: "profils", element: <Profiles /> },
@@ -61,10 +66,10 @@ const tenantPages = {
         { path: "evenements", element: <Journal /> },
         { path: "evenements/possibles", element: <EventCatalogue /> },
         { path: "evenements/:id", element: <JournalEntry /> },
-      ],
+      ])],
     },
     { path: "*", element: <UnknownPage /> },
-  ],
+  ])],
 };
 const everywhere = [
   { path: "/connexion/:providerId", element: <ProviderReturn /> },
@@ -78,6 +83,7 @@ const inBrowserCulture = (children: RouteObject[]): RouteObject => ({
       <Outlet />
     </WithCulture>
   ),
+  errorElement: <WholeCrash />,
   children,
 });
 const generalAddress = () => [

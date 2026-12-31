@@ -271,6 +271,16 @@ ul.steps {
   padding: 48px 24px;
   text-align: center;
 }
+.crash details {
+  max-width: 100%;
+  text-align: left;
+}
+.crash pre {
+  max-height: 16rem;
+  overflow: auto;
+  user-select: all;
+  font-size: 0.8rem;
+}
 .centered h2 {
   font-size: 28px;
 }
