@@ -11,8 +11,9 @@
 //! [`model::Fill`]: a constant, or a copy of a
 //! source: the tenant, the person signed in, or the records that a new row belongs to (`source.rs`).
 //!
-//! The actions of the workflows fill their fields in the same words, with two more ways
-//! that no form has: a link to a record, and a day counted from a step.
+//! The actions of the workflows fill their fields in the same words, with more ways
+//! that no form has: a link to a record, a day counted from a step, and a text with holes,
+//! that a guard can choose.
 
 pub mod fillable;
 mod model;
@@ -30,7 +31,7 @@ use crm_kernel::{
 };
 use crm_schemas::Table;
 
-pub use model::{Fill, Fills, Since};
+pub use model::{Case, Composed, Fill, Fills, Hole, Look, Part, Since};
 pub use reason::Reason;
 pub use source::{Row, row};
 

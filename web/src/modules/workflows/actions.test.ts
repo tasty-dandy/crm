@@ -5,7 +5,9 @@ import {
   actionText,
   called,
   CREATE,
+  insertablesOf,
   isMissing,
+  madeText,
   linksOf,
   modesOf,
   placesAt,
@@ -135,7 +137,13 @@ describe("where the value of a field comes from", () => {
       "made.one.extended.code",
     ]);
     expect(modesOf(link, places, [], "empty")).toEqual(["empty", "link"]);
-    expect(modesOf(field("name"), places, sources, "empty")).toEqual(["empty", "constant", "copy"]);
+    expect(modesOf(field("name"), places, sources, "empty")).toEqual([
+      "empty",
+      "constant",
+      "text",
+      "cases",
+      "copy",
+    ]);
     expect(modesOf(field("due", { type: "date" }), [], [], "empty")).toEqual([
       "empty",
       "constant",
@@ -165,4 +173,52 @@ it("tells what an action does", () => {
     "Remplir « Nom »",
   );
   expect(fill.values).toEqual({ record: { mode: "link", source: "record" } });
+});
+
+describe("a text with holes", () => {
+  const places = [
+    { key: "record", object: "account", label: "Compte du workflow" },
+    { key: "made.one", object: TICKET!, label: "Action 1 · Ticket" },
+  ];
+  const fields = {
+    account: [field("name"), field("extended.site", { type: "record" }), field("visit", { type: "date" })],
+    [TICKET!]: [field("extended.folder")],
+  };
+
+  it("shows the fields of the records, and the step", () => {
+    const all = insertablesOf(places, fields, "enter", objects);
+    expect(all.map(({ key, group, label }) => [key, `${group} · ${label}`])).toEqual([
+      ["record.fields.name", "Compte · name"],
+      ["record.fields.visit", "Compte · visit"],
+      ["made.one.extended.folder", "Action 1 · Ticket · extended.folder"],
+      ["step.name", "L'étape · Nom de l'étape"],
+      ["step.entered", "L'étape · Date d'entrée"],
+    ]);
+    const left = insertablesOf(places, fields, "exit", objects).at(-1);
+    expect(left?.key).toBe("step.left");
+  });
+
+  it("only goes in a text that is alone", () => {
+    const modes = (more: Partial<ServiceField>) => modesOf(field("x", more), [], [], "empty");
+    expect(modes({})).toContain("text");
+    expect(modes({ multiple: true })).not.toContain("text");
+    expect(modes({ type: "date" })).not.toContain("cases");
+  });
+
+  it("is missing as soon as one case of a required field has none", () => {
+    const required = field("name", { required: true });
+    const text = [{ text: "Livrer" }];
+    expect(isMissing(required, { mode: "text", text: [] })).toBe(true);
+    expect(isMissing(required, { mode: "text", text })).toBe(false);
+    const cases = [{ guard: "client", text }];
+    expect(isMissing(required, { mode: "cases", cases, otherwise: [] })).toBe(true);
+    expect(isMissing(required, { mode: "cases", cases, otherwise: text })).toBe(false);
+  });
+
+  it("names a record by what is always the same", () => {
+    const hole = { source: "record.fields.name", look: "as_is" as const, otherwise: null };
+    const action = create(0, TICKET!);
+    action.values.name = { mode: "text", text: [{ text: "Livrer " }, { hole }] };
+    expect(madeText(action, objects)).toBe("Ticket « Livrer … »");
+  });
 });

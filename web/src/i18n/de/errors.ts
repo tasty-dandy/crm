@@ -515,6 +515,7 @@ export const reasons: ReasonTexts = {
   },
   unknown_source: "Dieser Wert kommt von etwas, das es bei diesem Schritt nicht gibt. Wählen Sie einen anderen.",
   unsuited_source: "Diese Quelle passt nicht zu diesem Feld.",
+  unsuited_look: "Diese Darstellung passt nicht zu dieser Information.",
   no_fixed_record: "Eine Einstellung nennt nie einen bestimmten Eintrag oder eine bestimmte Person. Wählen Sie, woher der Wert kommt.",
   too_many_days: ({ max }) => `Höchstens ${number(max)} Tage.`,
   action_failed: (details) =>

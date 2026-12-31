@@ -11,10 +11,13 @@
 //!   service of the CRM, with values that come from the settings, from the record or from
 //!   what it leads to. See [`sources`] and [`acting`]. The workflow does them, whatever
 //!   the rights of the person. All of them are done and the record advances, or none is.
+//! - A value can be a text with holes, or the one that a guard chooses: see
+//!   [`composing`].
 //! - Events have records start and advance a moment later, like all that reacts to
 //!   them. A button does at once.
 
 mod acting;
+mod composing;
 mod engine;
 mod following;
 mod model;
@@ -23,6 +26,7 @@ mod reason;
 mod routes;
 mod sources;
 mod store;
+mod writing;
 
 use std::sync::Arc;
 

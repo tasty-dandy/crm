@@ -49,7 +49,7 @@ async fn values_now(
                 }
             }
             // Refused when it is saved.
-            Fill::Link { .. } | Fill::Date { .. } => None,
+            _ => None,
         };
         values.extend(value.map(|value| (key.clone(), value)));
     }
@@ -286,7 +286,7 @@ async fn checked(
                 check_source(path, &source, Some(Slot::of_column(field)))?;
                 Fill::Copy { source }
             }
-            Fill::Link { .. } | Fill::Date { .. } => return Err(unsuited(path)),
+            _ => return Err(unsuited(path)),
         };
         columns.insert(key, fill);
     }
@@ -321,7 +321,7 @@ async fn checked(
                 check_source(path, &source, Slot::of_property(field))?;
                 Fill::Copy { source }
             }
-            Fill::Link { .. } | Fill::Date { .. } => return Err(unsuited(path)),
+            _ => return Err(unsuited(path)),
         };
         properties.insert(key, fill);
     }
@@ -529,9 +529,9 @@ pub async fn relying_on(
         let filled = preset.target == setting.within && preset.extended.contains_key(setting.key);
         let sources = target.map(|target| source::all(&records, tables, &properties, target));
         let copied = |fill: &Fill| match fill {
-            Fill::Constant { .. } | Fill::Link { .. } | Fill::Date { .. } => false,
             Fill::Copy { source } => (sources.iter().flatten())
                 .any(|one| one.key == *source && one.is_property(setting.within, setting.key)),
+            _ => false,
         };
         filled
             || preset

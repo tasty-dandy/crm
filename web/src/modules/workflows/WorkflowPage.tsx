@@ -32,6 +32,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import type { Known as Values } from "../guards/definition.ts";
 import { useKnown } from "../guards/queries.ts";
 import type { Returned } from "../guards/roundTrip.ts";
+import type { Choice } from "../records/Picker.tsx";
 import { objectKeyFor } from "../schemas/keys.ts";
 import { Deletion, Grid, LABELS, nameValues, renamed, translations } from "../schemas/objects/Grid.tsx";
 import { Layout } from "../schemas/objects/Layout.tsx";
@@ -158,7 +159,9 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
 type GuardPlace =
   | { start: number }
   | { step: number; way: number }
-  | { step: number; moment: WorkflowMoment; action: number };
+  | { step: number; moment: WorkflowMoment; action: number }
+  /** A case of the text of a field. */
+  | { step: number; moment: WorkflowMoment; action: number; field: string; rank: number };
 
 /** What is kept while someone makes a guard. */
 interface Kept {
@@ -180,9 +183,16 @@ function withGuard(draft: WorkflowDraft, target: GuardPlace, guard: string): Wor
   }
   const step = draft.steps.find(({ id }) => id === target.step);
   if (!step) return draft;
-  return "way" in target
-    ? changedWay(draft, step, target.way, { guard })
-    : changedAction(draft, step, target.moment, target.action, { guard });
+  if ("way" in target) return changedWay(draft, step, target.way, { guard });
+  const { moment, action: id } = target;
+  if (!("field" in target)) return changedAction(draft, step, moment, id, { guard });
+  const values = step.actions[moment].find((action) => action.id === id)?.values;
+  const fill = values?.[target.field];
+  if (fill?.mode !== "cases") return draft;
+  const cases = fill.cases.map((one, rank) => (rank === target.rank ? { ...one, guard } : one));
+  return changedAction(draft, step, moment, id, {
+    values: { ...values, [target.field]: { ...fill, cases } },
+  });
 }
 
 /** Nothing but a first step, that is named with the workflow. */
@@ -239,6 +249,8 @@ function Editing({
     resumed?.subject ??
       (workflow ? { type: "step", step: first.steps[0]!.id } : { type: "workflow" }),
   );
+  /** The record that texts are tried on. */
+  const [example, setExample] = useState<Choice | null>(null);
   const [question, setQuestion] = useState<"conflict" | "delete" | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const changed = !same(draft, first) || typedKey !== null;
@@ -811,8 +823,19 @@ function Editing({
                     allEvents,
                     data.objects,
                   )}
+                  objects={data.objects}
+                  guards={{ guards: data.guards, trip: { object, back, from: name } }}
+                  step={step.labels}
+                  example={
+                    table?.target
+                      ? { object, target: table.target, chosen: example, onChoose: setExample }
+                      : null
+                  }
                   readOnly={readOnly}
                   problem={(field) => problem(`${actionAt}.values.${field}`)}
+                  onLeave={(to, field, rank) =>
+                    toGuard(to, { step: step.id, moment, action: action.id, field, rank })
+                  }
                   onChange={(values) =>
                     change(changedAction(draft, step, moment, action.id, { values }))
                   }
