@@ -491,7 +491,7 @@ function Editing({
         <div className="building stack">
           {trip && (
             <Return trip={trip}>
-              {widget ? t.guards.waiting(trip.from) : t.building.comeBack(trip.from)}
+              {widget ? t.guards.waiting(trip.from) : t.building.comeBack(trip.into ?? trip.from)}
             </Return>
           )}
           {widget && home && !readOnly && !trip && (

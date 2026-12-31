@@ -92,6 +92,13 @@ const arrange: Texts["arrange"] = {
   movedOnScreen: (name, place, count) =>
     `«${name}»: posto ${number(place)} di ${number(count)} sulla scheda.`,
   noFurther: "Non può andare oltre.",
+  renameHelp: "Doppio clic per rinominare",
+  widthOf: (name) => `Larghezza di «${name}»`,
+  addWidgetTo: (name) => `Aggiungere un widget in «${name}»`,
+  undone: "Ultima modifica annullata.",
+  redone: "Modifica ripristinata.",
+  nothingToUndo: "Niente da annullare.",
+  nothingToRedo: "Niente da ripristinare.",
   removing: (name) => `Togliere «${name}»?`,
   removingHelp: (names, count) =>
     count > 1
@@ -102,9 +109,20 @@ const arrange: Texts["arrange"] = {
 
   addTo: (section) => `In «${section}»`,
   noneSet: "Per ora nessun widget va qui.",
+  refused: "Non vanno su questa scheda",
+  /** Under each of them: what keeps it away, and what to do. */
+  refusals: {
+    hidden: "Lei non ha accesso alle sue schede.",
+    object: (module, home) =>
+      `Mostra schede del modulo «${module}». Per aggiungerlo, selezioni questo modulo in «Ha bisogno di», in «${home}».`,
+    form: (module, home) =>
+      `La sua forma viene dal modulo «${module}». Per aggiungerlo, selezioni questo modulo in «Ha bisogno di», in «${home}».`,
+    apart: (object) => `Nessun percorso abbastanza breve porta da questa scheda a: ${object}.`,
+    single:
+      "Mostra una sola scheda, e da qui se ne raggiungono diverse. Cambi la sua forma, per esempio in «Lista».",
+  },
   next: "Continuare",
   addHere: "Aggiungere alla scheda",
-  chooseWidget: "Scelga un widget.",
   deleteWidget: "Eliminare il widget",
 
   data: "Dati",

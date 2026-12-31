@@ -95,6 +95,13 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
         .toSorted((a, b) => a.name.localeCompare(b.name, culture)),
     ].filter(({ key }) => blocks.has(key));
   };
+  const objectsIn = (component: WidgetComponent, home: string | null) =>
+    offered(component).filter(({ object }) => blockOf(data.structure, object) === home);
+  /** Chosen from the start when there is no other. */
+  const onlyObject = (component: WidgetComponent, home: string | null) => {
+    const [first, ...others] = objectsIn(component, home);
+    return first && others.length === 0 ? first.object : null;
+  };
   /** Of the page that asks: it only shows what this module needs. */
   const home = homeOf({ ...data, screen });
   const cancel = <LinkButton to={path(trip?.back ?? "objets")}>{t.common.cancel}</LinkButton>;
@@ -105,7 +112,12 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
       setAsked(false);
       const all = homes(component);
       const only = all.length === 1 ? all[0]!.key : module;
-      return setStep({ type: "object", component: component.key, module: only, object: null });
+      return setStep({
+        type: "object",
+        component: component.key,
+        module: only,
+        object: onlyObject(component, only),
+      });
     }
     const object = data.objects.find((one) => one.object === step.object);
     if (!object) return;
@@ -200,7 +212,9 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                           label={label}
                           value={step.module}
                           cards={homes(component!)}
-                          onChoose={(to) => setStep({ ...step, module: to, object: null })}
+                          onChoose={(to) =>
+                            setStep({ ...step, module: to, object: onlyObject(component!, to) })
+                          }
                         />
                       ),
                     } satisfies Property,
@@ -216,9 +230,10 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                       <Cards
                         label={label}
                         value={step.object}
-                        cards={offered(component!)
-                          .filter(({ object }) => blockOf(data.structure, object) === step.module)
-                          .map(({ object, one }) => ({ key: object, name: named(one) }))}
+                        cards={objectsIn(component!, step.module).map(({ object, one }) => ({
+                          key: object,
+                          name: named(one),
+                        }))}
                         onChoose={(object) => setStep({ ...step, object })}
                       />
                     )}
@@ -257,7 +272,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
       }
     >
       <div className="building stack">
-        {trip && <Return trip={trip}>{t.building.comeBack(trip.from)}</Return>}
+        {trip && <Return trip={trip}>{t.building.comeBack(trip.into ?? trip.from)}</Return>}
         {component ? (
           <WidgetExample component={component} />
         ) : (

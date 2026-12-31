@@ -72,6 +72,7 @@ function thing(use: ModuleUse): string {
   if ("form" in use) return `la forma «${named(use.form)}»`;
   if ("fill" in use) return `la compilazione di «${named(use.fill)}»`;
   if ("workflow" in use) return `il workflow «${named(use.workflow)}»`;
+  if ("date_rule" in use) return `la data «${named(use.date_rule)}» di un evento`;
   return `il widget «${named(use.widget)}»`;
 }
 
@@ -482,6 +483,15 @@ export const reasons: ReasonTexts = {
   workflow_key_taken: ({ key, name }) =>
     `La chiave «${key}» è già quella del workflow «${named(name)}» di questo modulo.`,
   workflow_exists: ({ name }) => `Questo modulo ha già un workflow «${name}».`,
+  date_rule_changed: ({ by }) => `${by ?? "Qualcuno"} ha appena modificato questa data. Ricarichi la pagina.`,
+  unknown_date: "Questo campo data non esiste, o non esiste più, per questo tipo di scheda.",
+  invalid_time: "Inserisca un'ora, come 08:00.",
+  no_address_there: "Nessuna azienda è collegata in questo modo a questo tipo di scheda.",
+  date_out_of_reach: ({ module }) =>
+    `Questo modulo non dice di aver bisogno del modulo «${module}», che apporta queste schede.`,
+  unknown_event_field: "L'evento non ha questo campo.",
+  date_value_unsuited: "Questa informazione non è adatta a questo campo dell'evento.",
+  unknown_timezone: "Questo fuso orario non esiste.",
   workflow_changed: ({ by }) => `${by ?? "Qualcuno"} ha appena modificato questo workflow`,
   start_missing: "Aggiunga almeno un avvio.",
   step_missing: "Aggiunga almeno una fase.",

@@ -36,7 +36,7 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { readNumber, typedNumber } from "../schemas/numbers.ts";
 import { Deletion } from "../schemas/objects/Grid.tsx";
 import { Layout } from "../schemas/objects/Layout.tsx";
-import { objectsOf } from "../schemas/objects/model.ts";
+import { lastModule } from "../schemas/objects/lastModule.ts";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { useData } from "../schemas/objects/ObjectsPage.tsx";
 import { type DraftObject, draftsOf, valuesOf } from "../schemas/values.ts";
@@ -65,6 +65,7 @@ const nameOf = (object: PresetObject) => capital(ownName(object.one));
 
 /** Loads what the screen of the objects needs to show presets instead of one of them. */
 function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
+  const { tenant } = useTenant();
   const { pathname } = useLocation();
   const { data, waiting } = useData();
   const presets = usePresets();
@@ -83,7 +84,8 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
       />
     );
   }
-  const module = objectsOf(data.structure)[0]!.block;
+  // They are of no module: the one where someone was stays beside them.
+  const module = lastModule(tenant.id, data);
   const side = <ModuleSide structure={data.structure} modules={data.modules} module={module} />;
   return (
     <Layout side={side} path={pathname}>

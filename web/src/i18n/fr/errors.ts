@@ -74,6 +74,7 @@ function thing(use: ModuleUse): string {
   if ("form" in use) return `la forme « ${named(use.form)} »`;
   if ("fill" in use) return `le remplissage de « ${named(use.fill)} »`;
   if ("workflow" in use) return `le workflow « ${named(use.workflow)} »`;
+  if ("date_rule" in use) return `la date « ${named(use.date_rule)} » d'un évènement`;
   return `le widget « ${named(use.widget)} »`;
 }
 
@@ -488,6 +489,15 @@ export const reasons: ReasonTexts = {
   workflow_key_taken: ({ key, name }) =>
     `La clé « ${key} » est déjà celle du workflow « ${named(name)} » de ce module.`,
   workflow_exists: ({ name }) => `Ce module a déjà un workflow « ${name} ».`,
+  date_rule_changed: ({ by }) => `${by ?? "Quelqu'un"} vient de changer cette date. Rechargez la page.`,
+  unknown_date: "Ce champ date n'existe pas, ou plus, pour ce type de fiche.",
+  invalid_time: "Saisissez une heure, comme 08:00.",
+  no_address_there: "Aucun compte n'est relié de cette façon à ce type de fiche.",
+  date_out_of_reach: ({ module }) =>
+    `Ce module ne dit pas qu'il a besoin du module « ${module} », qui apporte ces fiches.`,
+  unknown_event_field: "L'évènement n'a pas ce champ.",
+  date_value_unsuited: "Cette information ne convient pas à ce champ de l'évènement.",
+  unknown_timezone: "Ce fuseau horaire n'existe pas.",
   workflow_changed: ({ by }) => `${by ?? "Quelqu'un"} vient de changer ce workflow`,
   start_missing: "Ajoutez au moins un départ.",
   step_missing: "Ajoutez au moins une étape.",

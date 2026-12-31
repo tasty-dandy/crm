@@ -25,6 +25,7 @@ pub enum ModuleUse {
     Guard(Labels),
     /// On one of its objects.
     Workflow(Labels),
+    DateRule(Labels),
     Screen(Labels),
 }
 

@@ -46,6 +46,13 @@ crate::declare_events! { SETTINGS_EVENTS:
         "Änderung der Sprachen",
         "Cambio di lingue",
     );
+    SETTINGS_TIMEZONE_CHANGED = "settings.timezone_changed", Names::new(
+        "Changement de fuseau horaire",
+        "Change of time zone",
+        "Cambio de zona horaria",
+        "Änderung der Zeitzone",
+        "Cambio di fuso orario",
+    );
     // Written by the files of the versions.
     _SETTINGS_APPLIED = "settings.applied", Names::new(
         "Version des réglages appliquée",
@@ -202,6 +209,16 @@ const CULTURES: Column = Column {
     key: "cultures",
     names: Names::new("Langues", "Languages", "Idiomas", "Sprachen", "Lingue"),
 };
+const TIMEZONE: Column = Column {
+    key: "timezone",
+    names: Names::new(
+        "Fuseau horaire",
+        "Time zone",
+        "Zona horaria",
+        "Zeitzone",
+        "Fuso orario",
+    ),
+};
 const SLUG: Column = Column {
     key: "slug",
     names: Names::new("Adresse", "Address", "Dirección", "Adresse", "Indirizzo"),
@@ -321,7 +338,7 @@ pub(crate) static OBJECTS: [ObjectType; 10] = [
         id: "id",
         title: &[],
         links: &[],
-        fields: &[CULTURE, CULTURES],
+        fields: &[CULTURE, CULTURES, TIMEZONE],
         archivable: false,
         parts: &[],
         properties: None,

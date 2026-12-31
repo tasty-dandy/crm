@@ -5,10 +5,13 @@ import {
   type MouseEvent,
   type ReactNode,
   useContext,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
 import type { Section } from "../../../api/types/Section.ts";
+import type { SectionWidth } from "../../../api/types/SectionWidth.ts";
 import type { SectionTab } from "../../../api/types/SectionTab.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
@@ -23,6 +26,7 @@ import type { Arrangement } from "./queries.ts";
 import {
   canAddSection,
   canGo,
+  edit,
   type Container,
   type Direction,
   type Element,
@@ -44,6 +48,9 @@ export interface Mode {
   nudge: (key: string, by: Direction) => void;
   move: (key: string, container: Container, index: number) => void;
   addSection: (container: Container) => void;
+  /** Shows those that can go in a section. */
+  addWidget: (section: string) => void;
+  setDraft: (draft: Draft) => void;
   addTab: (section: string) => void;
   /** The one that is open in each section, by key of these. */
   tabs: Record<string, string>;
@@ -244,10 +251,14 @@ function Empty({ container, children }: { container: Container; children: string
 function Handle({
   of,
   name,
+  title,
+  onDoubleClick,
   children,
 }: {
   of: string;
   name: string;
+  title?: string;
+  onDoubleClick?: () => void;
   /** What is seen beside the handle. */
   children: ReactNode;
 }) {
@@ -292,7 +303,9 @@ function Handle({
         className="arrange-select"
         aria-label={t.arrange.setThis(name)}
         aria-pressed={selected === of}
+        title={title}
         onClick={() => select(of)}
+        onDoubleClick={onDoubleClick}
         {...dragged}
       >
         {children}
@@ -309,15 +322,112 @@ const clicked = (key: string, select: Mode["select"]) => ({
   },
 });
 
+/** Its name, written in its place. */
+function NameInput({ section, onDone }: { section: Section; onDone: () => void }) {
+  const { draft, setDraft } = useMode();
+  const { key, name = "" } = section;
+  const [text, setText] = useState(name ?? "");
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.select(), []);
+  /** Leaving the field after Enter or Escape must not write it again. */
+  const over = useRef(false);
+  const finish = (kept: boolean) => {
+    if (over.current) return;
+    over.current = true;
+    const next = text.trim();
+    if (kept && next !== (name ?? "")) {
+      const sections = edit(draft.sections, key, (element) => {
+        if (element.type === "section") element.section.name = next;
+      });
+      setDraft({ ...draft, sections });
+    }
+    onDone();
+  };
+  return (
+    <input
+      ref={input}
+      className="arrange-name"
+      aria-label={t.arrange.name}
+      data-undoes-alone
+      value={text}
+      onChange={({ target }) => setText(target.value)}
+      onClick={(event) => event.stopPropagation()}
+      onBlur={() => finish(true)}
+      onKeyDown={(event) => {
+        // Enter may only choose a word, in some languages.
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter" || event.key === "Escape") finish(event.key === "Enter");
+      }}
+    />
+  );
+}
+
+/** On the right of a section: its width, then what goes in it. */
+function SectionTools({ section }: { section: Section }) {
+  const { draft, setDraft, select, addWidget } = useMode();
+  const { key, width, arrangement } = section;
+  const name = section.name || t.arrange.unnamed;
+  return (
+    // What is pressed here is not the section itself.
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events
+    <span className="arrange-tools" onClick={(event) => event.stopPropagation()}>
+      <span className="arrange-tool" title={t.arrange.width}>
+        <Icon name="pen" size={16} />
+        <select
+          aria-label={t.arrange.widthOf(name)}
+          value={width}
+          onChange={({ target }) => {
+            const sections = edit(draft.sections, key, (element) => {
+              if (element.type === "section") element.section.width = target.value as SectionWidth;
+            });
+            setDraft({ ...draft, sections });
+            select(key);
+          }}
+        >
+          {Object.entries(t.arrange.widths).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </span>
+      {arrangement !== "tabs" && (
+        <button
+          type="button"
+          className="arrange-tool"
+          aria-label={t.arrange.addWidgetTo(name)}
+          title={t.arrange.addWidget}
+          onClick={() => addWidget(key)}
+        >
+          <Icon name="plus" size={16} />
+        </button>
+      )}
+    </span>
+  );
+}
+
 function SectionFrame({ section }: { section: Section }) {
   const { data, selected, select } = useMode();
+  const [naming, setNaming] = useState(false);
   const { key, arrangement, name, content = [] } = section;
   const chosen = selected === key;
   return (
     <div className={`arrange-frame${chosen ? " selected" : ""}`} {...clicked(key, select)}>
-      <Handle of={key} name={name || t.arrange.unnamed}>
-        {name || <em>{t.arrange.unnamed}</em>}
-      </Handle>
+      <div className="arrange-head">
+        {naming ? (
+          <NameInput section={section} onDone={() => setNaming(false)} />
+        ) : (
+          <Handle
+            of={key}
+            name={name || t.arrange.unnamed}
+            title={t.arrange.renameHelp}
+            onDoubleClick={() => setNaming(true)}
+          >
+            {name || <em>{t.arrange.unnamed}</em>}
+          </Handle>
+        )}
+        <SectionTools section={section} />
+      </div>
       {arrangement === "tabs" ? (
         <Tabs section={section} />
       ) : content.length === 0 ? (
@@ -498,7 +608,7 @@ function ListFrame({ list }: { list: Listing }) {
         <Icon name="pen" size={16} />
       </Handle>
       {known ? (
-        <div inert>
+        <div className="arrange-list" inert>
           <ListOnPage list={list} page={named(data.screen.names)} />
         </div>
       ) : (

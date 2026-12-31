@@ -70,6 +70,8 @@ pub enum Reason {
     CultureRequired,
     ClosedCulture,
     UnknownCountry,
+    /// Not a name of the IANA database, such as `Europe/Paris`.
+    UnknownTimezone,
 
     AlreadyInstalled,
     /// The administrator of the CRM comes first.

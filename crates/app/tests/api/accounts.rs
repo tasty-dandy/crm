@@ -217,6 +217,7 @@ async fn access_requires_a_live_token(pool: PgPool) {
                 "presets",
                 "services",
                 "widgets",
+                "agenda",
                 "workflows",
                 "records",
                 "linked",

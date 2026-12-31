@@ -1,4 +1,5 @@
 /** The pages that a company makes in its modules, from no record. */
+import arrange from "./arrange.ts";
 import { number } from "../words.ts";
 
 export default {
@@ -88,6 +89,12 @@ export default {
         : `${names} quitte cette page. Il reste dans « Ajouter un widget ».`,
     noneSet:
       "Aucun widget ne va ici pour l'instant. Seuls ceux de ce module, et des modules cochés dans « A besoin de », sont proposés.",
+    refused: "Ne vont pas sur cette page",
+    refusals: {
+      ...arrange.refusals,
+      single:
+        "Il montre une seule fiche, et cette page les montre toutes. Changez sa forme, en « Liste » par exemple, ou placez-le sur la fiche elle-même.",
+    },
     addHere: "Ajouter à la page",
   },
 };

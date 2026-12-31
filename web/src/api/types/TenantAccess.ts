@@ -59,6 +59,10 @@ cultures: Array<Culture>,
  */
 culture: Culture, 
 /**
+ * IANA name of that of the tenant.
+ */
+timezone: string, 
+/**
  * Chosen by the person, and maybe closed since.
  */
 own_culture: Culture | null, };

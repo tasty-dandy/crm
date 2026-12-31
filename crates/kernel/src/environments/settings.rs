@@ -10,7 +10,7 @@ use super::code::Code;
 use super::profiles::{self, PROFILES, ROLES, TEAMS};
 use crate::events::ObjectType;
 use crate::structure::{Block, Structure};
-use crate::{Module, Permission, Result, TenantTx, auth, migrate};
+use crate::{Module, Permission, Result, TenantTx, auth, migrate, timezone};
 
 /// Among all the settings, the ids of the rows of a table that belong to a module
 /// of the tenant, each with the key of this one.
@@ -122,10 +122,15 @@ impl SettingsTable {
     }
 }
 
+const COMPANY: &str = "kernel.settings";
+
+/// Every tenant had this one before it could choose, as those that are made.
+const FIRST_TIMEZONE: &str = "Europe/Paris";
+
 const KERNEL: [SettingsTable; 4] = [
     SettingsTable {
-        name: "kernel.settings",
-        only: Some(&["culture", "cultures"]),
+        name: COMPANY,
+        only: Some(&["culture", "cultures", "timezone"]),
         rows: None,
         lists: false,
         module: None,
@@ -184,6 +189,9 @@ impl Settings {
 
     /// Refuses settings that cannot be used as they are.
     pub fn check(&self, state: &SettingsState) -> Result<()> {
+        for row in rows(state, COMPANY) {
+            timezone::named(row["timezone"].as_str().unwrap_or_default())?;
+        }
         let blocks = self.blocks();
         let mut modules = self.0.iter();
         modules.try_for_each(|module| module.check_settings(state, &blocks))
@@ -219,6 +227,11 @@ impl Settings {
     /// Settings kept by a former version of the program, as this one has them.
     pub fn upgraded(&self, mut state: SettingsState) -> SettingsState {
         profiles::upgrade(&mut state);
+        let company = state.get_mut(COMPANY).into_iter().flatten();
+        for row in company.filter_map(Value::as_object_mut) {
+            row.entry("timezone")
+                .or_insert_with(|| json!(FIRST_TIMEZONE));
+        }
         for module in self.0.iter() {
             module.upgrade_settings(&mut state);
         }

@@ -1,6 +1,6 @@
 /** All that can happen in the application, with what makes use of it. */
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { ApplicationEvents } from "../../api/types/ApplicationEvents.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { StandardEvent } from "../../api/types/StandardEvent.ts";
@@ -10,33 +10,45 @@ import { Uses } from "../../core/Uses.tsx";
 import { culture, t } from "../../i18n/index.ts";
 import { named, ownName } from "../../i18n/names.ts";
 import { BackLink, LinkButton, LoadFailure, Loading, usePageTitle } from "../../ui/controls.tsx";
+import { lastModule, placeOfModule } from "../schemas/objects/lastModule.ts";
+import { Layout } from "../schemas/objects/Layout.tsx";
 import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
+import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
+import { useStructure } from "../schemas/objects/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
 import { eventPath, newEventPath } from "./address.ts";
 import { useApplicationEvents } from "./queries.ts";
 import "../widgets/build/build.css";
 
 export function EventList() {
-  const { path } = useTenant();
+  const { tenant, path } = useTenant();
+  const { pathname } = useLocation();
   usePageTitle(t.events.title);
-  const [events, modules] = [useApplicationEvents(), useOwnModules()];
+  const [events, modules, structure] = [useApplicationEvents(), useOwnModules(), useStructure()];
   const lock = useModuleLock();
-  if (!events.data || !modules.data) {
-    const error = events.error ?? modules.error;
-    const again = () => void Promise.all([events.refetch(), modules.refetch()]);
+  if (!events.data || !modules.data || !structure.data) {
+    const error = events.error ?? modules.error ?? structure.error;
+    const again = () =>
+      void Promise.all([events.refetch(), modules.refetch(), structure.refetch()]);
     return error ? <LoadFailure error={error} retry={again} /> : <Loading />;
   }
   const { own, standard } = events.data;
+  // They are of every module: the one where someone was stays beside them.
+  const known = { structure: structure.data, modules: modules.data };
+  const module = lastModule(tenant.id, known);
+  const from = placeOfModule(known, module);
+  const isOwn = modules.data.some(({ key }) => key === module);
   const create = !lock && (
-    <LinkButton primary to={path(newEventPath())}>
+    <LinkButton primary to={path(newEventPath(isOwn ? module : undefined))}>
       {t.events.create}
     </LinkButton>
   );
   return (
-    <div className="stack">
-      <BackLink to={path("objets")}>{t.objects.title}</BackLink>
+    <Layout side={<ModuleSide {...known} module={module} />} path={pathname}>
+    <div className="building stack">
+      <BackLink to={path(from.to)}>{t.objects.backTo(from.name)}</BackLink>
       <div className="row apart">
-        <h1>{t.events.title}</h1>
+        <h2>{t.events.title}</h2>
         {own.length > 0 && create}
       </div>
       {lock && (
@@ -46,7 +58,7 @@ export function EventList() {
         </div>
       )}
       <section className="stack tight">
-        <h2>{t.events.own}</h2>
+        <h3>{t.events.own}</h3>
         {own.length === 0 ? (
           <div className="card stack">
             <p>
@@ -59,7 +71,7 @@ export function EventList() {
         )}
       </section>
       <section className="stack tight">
-        <h2>{t.events.standard}</h2>
+        <h3>{t.events.standard}</h3>
         <Table
           label={t.events.standard}
           rows={standard.map((event) => ({
@@ -72,6 +84,7 @@ export function EventList() {
         />
       </section>
     </div>
+    </Layout>
   );
 }
 

@@ -11,7 +11,7 @@ use crate::auth::{self, Oidc};
 use crate::conditions::{Asked, Condition};
 use crate::db::Content;
 use crate::environments::Settings;
-use crate::events::{BoxFuture, Catalogue, Dispatcher, Listener, ObjectType};
+use crate::events::{BoxFuture, Catalogue, Dispatcher, Due, Listener, ObjectType};
 use crate::services::Caller;
 use crate::{
     Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
@@ -24,6 +24,7 @@ use crate::{
     screens::{self, Screen, ScreenType, Supplied},
     standard::{self, Follower},
     structure::{self, Block, Structure},
+    timezone::Located,
     uses::{Setting, Usage},
 };
 
@@ -176,6 +177,40 @@ pub trait Module: Send + Sync {
     /// only tell how something is shown, and nobody's work depends on them.
     /// They are neither settings nor records.
     fn unlocked(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Its tables that only keep what it works out from the settings and the records, by
+    /// their full names: [`Module::work`] would make them again. Neither tracked, nor
+    /// locked, nor copied, and no event tells their changes.
+    fn derived(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Does a small part of what it still has to work out, and says whether there was
+    /// any. Asked again until there is none, each time in a transaction of its own:
+    /// whatever is stopped goes on later. Several programs can ask at the same time.
+    ///
+    /// Asked after each change, whatever it is: it must be quick to say no.
+    fn work<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<bool>> {
+        let _ = tx;
+        Box::pin(async { Ok(false) })
+    }
+
+    /// An event that one of its rules planned is due: it sends it with
+    /// [`events::depart`], or says that it leaves another time, or never. Returns
+    /// whether the rule is one of its own.
+    fn depart<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        due: &'a Due,
+    ) -> BoxFuture<'a, crate::Result<bool>> {
+        let _ = (tx, due);
+        Box::pin(async { Ok(false) })
+    }
+
+    /// The types of record that are somewhere, with where to read it.
+    fn located(&self) -> &'static [Located] {
         &[]
     }
 

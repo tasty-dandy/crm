@@ -52,12 +52,9 @@ test("un administrateur compose la fiche depuis la page de départ", async ({ co
   // Those that exist, by module.
   await press(grid(page), "Widget");
   await expect(grid(page).getByText("Dans « Principale »")).toBeVisible();
-  await expect(grid(page).getByRole("radiogroup", { name: "Module de base" })).toBeVisible();
-  await expect(grid(page).getByRole("radio")).toHaveCount(2);
-  await press(grid(page), "Ajouter à la fiche");
-  await expect(grid(page).getByText("Choisissez un widget.")).toBeVisible();
-  await page.getByRole("radio", { name: "Équipe du compte Liste" }).check();
-  await press(grid(page), "Ajouter à la fiche");
+  const offered = grid(page).getByRole("list", { name: "Module de base" });
+  await expect(offered.getByRole("button")).toHaveCount(2);
+  await offered.getByRole("button", { name: "Équipe du compte Liste" }).click();
   await expect(subject(page)).toHaveText("Équipe du compte");
   await expect(subject(page)).toBeFocused();
   await expect(grid(page).getByRole("button", { name: "Compte › Contacts" })).toBeVisible();
@@ -148,8 +145,7 @@ test("retirer une section ne supprime pas ses widgets", async ({ company, page }
   await expect(dialog).toHaveCount(0);
   await press(page, "Ajouter une section");
   await press(grid(page), "Widget");
-  await page.getByRole("radio", { name: "Équipe Liste" }).check();
-  await press(grid(page), "Ajouter à la fiche");
+  await page.getByRole("button", { name: "Équipe Liste" }).click();
   await expect(card(page, "Équipe")).toContainText("Hugo Denis");
 });
 
@@ -387,7 +383,7 @@ test("la fiche de départ revient sans supprimer de widget", async ({ company, p
   expect(await claire.api<Json[]>("GET", "/widgets")).toHaveLength(1);
   await press(page, "Ajouter une section");
   await press(grid(page), "Widget");
-  await expect(page.getByRole("radio", { name: "Équipe Liste" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Équipe Liste" })).toBeVisible();
 });
 
 test("chaque étape ouvre un onglet de la fiche", async ({ company, page }) => {

@@ -23,30 +23,36 @@ import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 import { FailedReactions } from "./FailedReactions.tsx";
 import { LanguageSettings } from "./LanguageSettings.tsx";
+import { SettingsLockNote } from "./SettingsLock.tsx";
 import { TenantAddress } from "./TenantAddress.tsx";
+import { TimezoneSettings } from "./TimezoneSettings.tsx";
 
-/** Name, address, country and languages of the tenant. */
+/** Name, address, country, time zone and languages of the tenant. */
 export function TenantSettings() {
   usePageTitle(t.core.settings);
   const { tenant } = useTenant();
   const [nameChanged, setNameChanged] = useState(false);
+  const [timezoneChanged, setTimezoneChanged] = useState(false);
   const [languagesChanged, setLanguagesChanged] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const { dialog, release } = useUnsavedChanges(
-    nameChanged || languagesChanged,
-    // The other form may read the whole page again.
-    languagesChanged ? null : form,
+    nameChanged || timezoneChanged || languagesChanged,
+    // Only one form can be saved on the way, and the languages may read the whole page again.
+    timezoneChanged || languagesChanged ? null : form,
   );
   return (
     <>
       {dialog}
       {tenant.is_admin && <FailedReactions />}
       <SettingsForm form={form} onChanged={setNameChanged} release={release} />
+      {/* Both are kept in versions. */}
+      {tenant.is_admin && <SettingsLockNote />}
+      <TimezoneSettings onChanged={setTimezoneChanged} />
       <LanguageSettings
         onChanged={setLanguagesChanged}
         reload={() => {
-          // Otherwise the browser warns about the other form.
-          if (!nameChanged) release();
+          // Otherwise the browser warns about the other forms.
+          if (!nameChanged && !timezoneChanged) release();
           window.location.reload();
         }}
       />
