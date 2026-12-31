@@ -36,7 +36,7 @@ const { norelia, member, pageOf } = copiesOn(HOME, () => git);
 const gridOf = (page: Page) => page.locator(".pg");
 const button = (page: Page, name: string) =>
   gridOf(page).getByRole("button", { name, exact: true });
-const itsServices = (page: Page) => page.getByRole("navigation", { name: "Ses services" });
+const itsServices = (page: Page) => page.getByRole("navigation", { name: "Services", exact: true });
 
 test("a service is set and tried, fills in the addresses, then fails", async ({ browser }) => {
   test.slow();
@@ -51,7 +51,13 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   // Whoever changes the settings sees them, and only whoever makes modules adds one.
   const hugo = await pageOf(browser, await member(all, "Hugo", ["schemas.write"]));
   await hugo.goto(`${recette}/objets/nos-modules/postal`);
-  await expect(itsServices(hugo).getByText("Aucun service.")).toBeVisible(SLOW);
+  // All of them have the same base: the list tells who proposes each.
+  await expect(itsServices(hugo).getByRole("listitem")).toHaveText(
+    ["Créer une fiche", "Désigner un responsable", "Remplir un champ"].map(
+      (name) => `${name}Proposé par le CRM`,
+    ),
+    SLOW,
+  );
   await expect(itsServices(hugo).getByRole("link", { name: "Nouveau service" })).toHaveCount(0);
   await hugo.close();
 
@@ -64,7 +70,7 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await gridOf(page).getByLabel("Nom en anglais", { exact: true }).first().fill("Find an address");
   await expect(gridOf(page).getByText("find_an_address", { exact: true })).toBeVisible();
   const given = page.getByRole("region", { name: "1. Ce qu'on lui donne" });
-  await given.getByRole("button", { name: "Ajouter un texte à fournir" }).click();
+  await given.getByRole("button", { name: "Ajouter une information à fournir" }).click();
   await given.getByLabel("Nom", { exact: true }).fill("Texte cherché");
   await given.getByLabel("Nom en anglais").fill("Text");
   const sent = page.getByRole("region", { name: "2. Ce que le CRM envoie" });
@@ -219,6 +225,106 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await expect(gridOf(page).getByText("Clé d'accès enregistrée.")).toBeVisible();
   await expect(page.getByText(/^Le service refuse la clé d'accès/)).toHaveCount(0);
 
+  expect(failures).toEqual([]);
+  await page.close();
+});
+
+test("what a service is given has a type and a norm, and each one says who proposes it", async ({
+  browser,
+}) => {
+  test.slow();
+  site.state.mood = "well";
+  const all = await norelia();
+  const { claire, copy } = all;
+  await postal(all);
+  await claire(copy.id, "POST", "/schemas/modules", {
+    key: "claims",
+    labels: { fr: "Réclamations" },
+    descriptions: {},
+    needs: ["base"],
+  });
+  const refused = "Un numéro s'écrit avec 10 chiffres.";
+  await claire(copy.id, "POST", "/schemas/norms", {
+    key: "phone",
+    labels: { fr: "Téléphone" },
+    pattern: "0[0-9]{9}",
+    example: "0600000000",
+    messages: { fr: refused },
+  });
+  const recette = `${HOME}/${copy.slug}`;
+  const page = await pageOf(browser, all.token);
+  const failures: string[] = [];
+  page.on("pageerror", (error) => failures.push(error.message));
+
+  await page.goto(`${recette}/objets/nos-modules/postal`);
+  await itsServices(page).getByRole("link", { name: "Nouveau service" }).click(SLOW);
+  await expect(gridOf(page).getByRole("heading", { name: "Nouveau service" })).toBeVisible(SLOW);
+  await gridOf(page).getByLabel("Nom", { exact: true }).first().fill("Prévenir", SLOW);
+  await gridOf(page).getByLabel("Nom en anglais", { exact: true }).first().fill("Warn");
+  const given = page.getByRole("region", { name: "1. Ce qu'on lui donne" });
+  const sent = page.getByRole("region", { name: "2. Ce que le CRM envoie" });
+  await sent.getByLabel("Adresse web").fill(`${site.state.url}/search`);
+  await sent.getByLabel("Méthode").selectOption("POST");
+  for (const [index, [name, english]] of [["Numéro", "Number"], ["Copies", "Copies"]].entries()) {
+    await given.getByRole("button", { name: "Ajouter une information à fournir" }).click();
+    await given.getByLabel("Nom", { exact: true }).nth(index).fill(name!);
+    await given.getByLabel("Nom en anglais").nth(index).fill(english!);
+    await sent.getByRole("button", { name: "Ajouter une information à envoyer" }).click();
+    await sent.getByLabel("Nom attendu").nth(index).fill(english!.toLowerCase());
+  }
+  await given.getByLabel("Obligatoire").first().check();
+  await given.getByLabel("Norme").first().selectOption("Téléphone");
+  // Only a text has a norm.
+  await given.getByLabel("Type").nth(1).selectOption("Nombre");
+  await expect(given.getByLabel("Norme")).toHaveCount(1);
+
+  // Refused where it was typed, before the site is called.
+  const attempt = page.getByRole("region", { name: "Essayer" });
+  const call = attempt.getByRole("button", { name: "Appeler" });
+  const calls = site.state.calls.length;
+  await call.click();
+  await expect(attempt.getByLabel("Numéro")).toHaveAttribute("aria-invalid", "true");
+  await attempt.getByLabel("Numéro").fill("12");
+  await call.click();
+  await expect(attempt.getByText(refused)).toBeVisible();
+  await attempt.getByLabel("Numéro").fill("0612345678");
+  await attempt.getByLabel("Copies").fill("beaucoup");
+  await call.click();
+  await expect(attempt.getByLabel("Copies")).toHaveAttribute("aria-invalid", "true");
+  expect(site.state.calls.length).toBe(calls);
+  await attempt.getByLabel("Copies").fill("2,5");
+  await call.click();
+  const kept = page.getByRole("region", { name: "3. Ce qu'on garde de la réponse" });
+  await kept.getByRole("button", { name: /^city / }).click();
+  await expect(attempt.getByText(/^Réponse reçue/)).toBeVisible();
+  // A number stays one.
+  expect(site.state.calls.slice(calls)).toEqual([
+    'POST /search {"copies":2.5,"number":"0612345678"}',
+  ]);
+
+  // Kept as it was set, and said to be of its module.
+  await button(page, "Créer le service").click();
+  await expect(gridOf(page).getByText(/^Le service est créé/)).toBeVisible(SLOW);
+  await page.reload();
+  await expect(given.getByLabel("Norme")).toHaveValue("phone", SLOW);
+  await expect(given.getByLabel("Obligatoire").first()).toBeChecked();
+  await expect(given.getByLabel("Type").nth(1)).toHaveValue("number");
+  const its = itsServices(page).getByRole("listitem");
+  await expect(its.first()).toHaveText("PrévenirProposé par le module « Adresses postales »");
+  await expect(its.nth(1)).toHaveText("Créer une ficheProposé par le CRM");
+
+  // Another module sees it once it says that it needs this one.
+  const claims = `${recette}/objets/nos-modules/claims`;
+  await page.goto(claims);
+  await expect(its).toHaveCount(4, SLOW);
+  await expect(itsServices(page).getByText("Prévenir")).toHaveCount(0);
+  await claire(copy.id, "PUT", "/schemas/modules/claims", {
+    labels: { fr: "Réclamations" },
+    descriptions: {},
+    needs: ["base", "postal"],
+  });
+  await page.goto(claims);
+  await expect(its.first()).toHaveText("PrévenirProposé par le module « Adresses postales »", SLOW);
   expect(failures).toEqual([]);
   await page.close();
 });

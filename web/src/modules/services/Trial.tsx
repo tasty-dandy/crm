@@ -4,8 +4,8 @@ import type { ServiceTrial } from "../../api/types/ServiceTrial.ts";
 import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
-import { Button, Checkbox, ErrorNote, TextInput } from "../../ui/controls.tsx";
-import { type DraftOutput, keysOf, resultText, samplesOf, type ServiceSettings } from "./draft.ts";
+import { Button, Checkbox, ErrorNote, Select, TextInput } from "../../ui/controls.tsx";
+import { type DraftOutput, givenAs, keysOf, resultText, samplesOf, type ServiceSettings } from "./draft.ts";
 
 interface Props {
   settings: ServiceSettings;
@@ -13,7 +13,7 @@ interface Props {
   busy: boolean;
   error: unknown;
   problem: (field: string) => string | null;
-  onTry: (inputs: Record<string, string>) => void;
+  onTry: (inputs: Record<string, unknown>) => void;
   /** In a copy, for one that changes something elsewhere. `set`: once it is saved. */
   live: { on: boolean; set: ((on: boolean) => void) | null } | null;
 }
@@ -44,18 +44,29 @@ export function Trial({ settings, trial, busy, error, problem, onTry, live }: Pr
         onSubmit={(event) => {
           event.preventDefault();
           if (busy) return;
-          onTry(Object.fromEntries(inputs.map(({ id }, index) => [keys[index]!, typed[id] ?? ""])));
+          onTry(Object.fromEntries(inputs.map(({ id, type }, index) => [keys[index]!, givenAs(type, typed[id] ?? "")])));
         }}
       >
-        {inputs.map(({ id, labels }, index) => (
-          <TextInput
-            key={id}
-            label={named(labels) || texts.unnamed}
-            value={typed[id] ?? ""}
-            onChange={(value) => setTyped({ ...typed, [id]: value })}
-            error={problem(`inputs.${keys[index]!}`)}
-          />
-        ))}
+        {inputs.map(({ id, labels, type }, index) => {
+          const common = {
+            label: named(labels) || texts.unnamed,
+            value: typed[id] ?? "",
+            onChange: (value: string) => setTyped({ ...typed, [id]: value }),
+            error: problem(`inputs.${keys[index]!}`),
+          };
+          if (type === "boolean") {
+            const options = [
+              { value: "", label: t.common.notFilled },
+              { value: "true", label: t.common.yes },
+              { value: "false", label: t.common.no },
+            ];
+            return <Select key={id} {...common} options={options} />;
+          }
+          if (type === "date") return <TextInput key={id} {...common} type="date" max="9999-12-31" />;
+          return (
+            <TextInput key={id} {...common} {...(type === "number" && { inputMode: "decimal" })} />
+          );
+        })}
         <Button type="submit" primary busy={busy}>
           {texts.call}
         </Button>
