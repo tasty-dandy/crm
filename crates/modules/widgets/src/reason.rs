@@ -1,4 +1,5 @@
 use crm_kernel::culture::Labels;
+use crm_kernel::uses::Usage;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -97,6 +98,14 @@ pub enum Reason {
         /// Its key.
         module: String,
     },
+    /// A module does not need the one that it would have to, for a widget to have
+    /// this form.
+    FormOutOfReach {
+        /// Key of the module that has to need the other one.
+        by: String,
+        /// Key of the one that it lacks.
+        module: String,
+    },
     /// Someone else saved it meanwhile: their name, when a person did.
     LayoutChanged {
         by: Option<String>,
@@ -106,4 +115,59 @@ pub enum Reason {
         key: String,
         by: Option<String>,
     },
+
+    /// This is not TypeScript, in the words of what reads it: in English.
+    CodeSyntax {
+        line: usize,
+        message: String,
+    },
+    /// The code reads a place that the form does not have.
+    CodeUnknownPlace {
+        line: usize,
+        place: String,
+        places: Vec<String>,
+    },
+    /// Neither what the CRM supplies nor a file of the form.
+    CodeImportUnknown {
+        line: usize,
+        name: String,
+    },
+    /// Only running the code would tell what it imports.
+    CodeImportComputed {
+        line: usize,
+    },
+    /// This file needs one that needs it.
+    CodeCircle {
+        line: usize,
+        name: String,
+    },
+    /// Neither TypeScript nor JavaScript, or a name that a file cannot have.
+    FileName {
+        name: String,
+    },
+    TooManyFiles {
+        max: usize,
+    },
+    /// All the files together, in bytes.
+    CodeTooLong {
+        max: usize,
+    },
+    FormKeyTaken {
+        key: String,
+        name: Labels,
+    },
+    /// Someone saved the form since it was read.
+    FormChanged {
+        by: Option<String>,
+    },
+    /// These widgets lose what they have in a place, or lack something in a new one.
+    PlacesUsed {
+        widgets: Vec<Usage>,
+    },
+    /// Nobody ticked this in what the form may do.
+    ActionRefused {
+        action: Labels,
+    },
+    /// The code gives no drawing to `widget`.
+    CodeDrawsNothing,
 }

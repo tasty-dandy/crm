@@ -51,6 +51,7 @@ export function WidgetPreview({ settings, component, name, shown, place, size = 
           key: "preview",
           labels: named(labels) ? labels : { [own]: name },
           component: component.key,
+          form: component.form?.id ?? null,
           object,
           opens: Boolean(definition.opens),
           size,

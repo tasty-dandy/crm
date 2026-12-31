@@ -8,7 +8,7 @@
 //! stops in between, whoever finds an update unfinished brings it to its end:
 //! the records never wait for good.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,6 +24,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::changes::{self, Change};
+use super::code::{self, NewCode};
 use super::copies::{self, Environments, check_production};
 use super::deliveries::Delivery;
 use super::profiles;
@@ -133,6 +134,8 @@ pub(super) struct SettingsUpdatePreview {
     from: Option<versions::View>,
     to: versions::View,
     changes: Vec<PlannedChange>,
+    /// The code that is accepted by asking for the version.
+    code: Vec<NewCode>,
     /// The records that come with it.
     deliveries: Vec<Delivery>,
 }
@@ -281,6 +284,7 @@ pub(super) async fn preview(
     let Source { before, after, .. } = &source;
     let mut used = used(&db, &mut system, &mut company, before, after).await?;
     let several = several(&db, &mut company, before, after).await?;
+    let code = code::to_accept(&mut system, db.settings(), before, after).await?;
     let deliveries = db
         .settings()
         .deliveries(&mut company, before, after)
@@ -305,6 +309,7 @@ pub(super) async fn preview(
     });
     Ok(Json(SettingsUpdatePreview {
         changes: changes.collect(),
+        code,
         deliveries,
         from: versions.remove(&source.current),
         to: versions.remove(&source.version).ok_or(Error::NotFound)?,
@@ -328,6 +333,10 @@ pub(super) struct SettingsUpdateInput {
     version: i32,
     /// What becomes of the settings that go away and that records have, by id.
     choices: HashMap<String, SettingChoice>,
+    /// The fingerprint of each code that is accepted, by its id.
+    #[serde(default)]
+    #[ts(optional, as = "Option<BTreeMap<Uuid, String>>")]
+    accepted: BTreeMap<Uuid, String>,
 }
 
 /// Starts putting the version of a copy in production. How it ended is in the
@@ -542,6 +551,7 @@ async fn prepare(
         versions::give(&mut system, copy, version).await?;
         system.turn_to(ctx.tenant_id).await?;
     }
+    code::accept(&mut system, db.settings(), &state, &input.accepted, version).await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO system.settings_updates (id, source_id, source, from_id, version_id, erased)

@@ -61,6 +61,8 @@ struct WidgetView {
     key: String,
     labels: Labels,
     component: String,
+    /// The form that the component is, when a tenant wrote it: its code is read apart.
+    form: Option<Uuid>,
     /// Type of its records.
     object: String,
     /// A click opens a record.
@@ -116,6 +118,7 @@ pub async fn of(
     let met = met(tx, ctx, &catalogue, screen.screen.object, record, &sections).await?;
     let mut shown = Shown {
         ctx,
+        components,
         screen,
         past,
         met,
@@ -230,6 +233,7 @@ async fn met(
 
 struct Shown<'a> {
     ctx: &'a Context,
+    components: &'a [Component],
     screen: &'a ScreenType,
     past: bool,
     /// Keys of the guards.
@@ -294,6 +298,9 @@ impl Shown<'_> {
                     key: placed.key,
                     labels: widget.labels.clone(),
                     component: widget.component.clone(),
+                    form: check::find(self.components, &widget.component)
+                        .ok()
+                        .and_then(|component| Some(component.form.as_ref()?.id)),
                     object: widget.object.clone(),
                     opens: widget.definition.opens,
                     size: placed.size,

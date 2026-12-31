@@ -9,7 +9,7 @@ export default {
   descriptionIn: (language: string) => `Description (${language})`,
 
   needs: "A besoin de",
-  needsHelp: "Vous ne pourrez utiliser que les objets des modules cochés.",
+  needsHelp: "Vous ne pourrez utiliser que les objets, les listes et les formes des modules cochés.",
   neededBy: "Sert à",
   none: "Aucun module",
   noObjectYet: "Aucun objet",

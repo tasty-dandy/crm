@@ -8,7 +8,7 @@ import type { WidgetPlace } from "../../../api/types/WidgetPlace.ts";
 import type { WidgetPlug } from "../../../api/types/WidgetPlug.ts";
 import type { WidgetStep } from "../../../api/types/WidgetStep.ts";
 import { t } from "../../../i18n/index.ts";
-import { named, ownName } from "../../../i18n/names.ts";
+import { named } from "../../../i18n/names.ts";
 import { capital, languageName } from "../../../i18n/words.ts";
 import type { Choice, Control, Property, Value } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
@@ -248,7 +248,7 @@ function nameOfPlug(plug: WidgetPlug, information: WidgetInformation[]): string 
 function placeProperties(place: WidgetPlace, filling: Filling): Property[] {
   const { settings, information, languages, change } = filling;
   const { definition } = settings;
-  const label = ownName(place.names);
+  const label = named(place.names);
   const plugs = definition.places?.[place.key] ?? [];
   const key = PLACES + place.key;
   const offered = choicesFor(place, filling);

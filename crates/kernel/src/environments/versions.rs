@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::git::{Remote, Update};
 use super::pack::{Files, Pack};
-use super::settings::{Settings, SettingsState};
+use super::settings::{RowFiles, Settings, SettingsState};
 use super::{objects, updates};
 use crate::db::SystemTx;
 use crate::outside::Http;
@@ -313,14 +313,66 @@ fn files_of(settings: &Settings, state: &SettingsState) -> Result<Files> {
                 None => others.push(row),
             }
         }
+        let apart = table.and_then(|table| table.files);
         for (module, rows) in by_module {
-            files.insert(format!("{MODULES}{module}/{name}.json"), pretty(&rows)?);
+            let content = match apart {
+                None => pretty(&rows)?,
+                Some(apart) => pretty(&put_apart(module, &rows, apart, &mut files)?)?,
+            };
+            files.insert(format!("{MODULES}{module}/{name}.json"), content);
         }
         if !others.is_empty() || !table.is_some_and(|table| table.only_modules) {
             files.insert(format!("{SETTINGS}{name}.json"), pretty(&others)?);
         }
     }
     Ok(files)
+}
+
+/// The rows, with only the names of the files that they hold: these go on their own.
+fn put_apart(
+    module: &str,
+    rows: &[&Value],
+    RowFiles { column, folder }: RowFiles,
+    files: &mut Files,
+) -> Result<Vec<Value>> {
+    let mut left = Vec::new();
+    for &row in rows {
+        let held: Files = serde_json::from_value(row[column].clone())?;
+        let mut row = row.clone();
+        row[column] = held.keys().cloned().collect();
+        let place = format!("{MODULES}{module}/{folder}/{}", key_of(&row)?);
+        let held = held.into_iter();
+        files.extend(held.map(|(name, content)| (format!("{place}/{name}"), content)));
+        left.push(row);
+    }
+    Ok(left)
+}
+
+/// Gives back their files to such rows. `path` is where they were.
+fn put_together(
+    path: &str,
+    rows: &mut [Value],
+    RowFiles { column, folder }: RowFiles,
+    files: &Files,
+) -> Result<()> {
+    let within = path.rsplit_once('/').map_or("", |(within, _)| within);
+    for row in rows {
+        let place = format!("{within}/{folder}/{}", key_of(row)?);
+        let names: Vec<String> = serde_json::from_value(row[column].clone())?;
+        let mut held = Files::new();
+        for name in names {
+            let content = files.get(&format!("{place}/{name}"));
+            let missing = || Error::Internal(format!("{place}/{name} is missing"));
+            held.insert(name.clone(), content.ok_or_else(missing)?.clone());
+        }
+        row[column] = serde_json::to_value(held)?;
+    }
+    Ok(())
+}
+
+fn key_of(row: &Value) -> Result<&str> {
+    let key = row["key"].as_str();
+    key.ok_or_else(|| Error::Internal("a setting with files has no key".to_owned()))
 }
 
 /// Name of the table that a file describes, whole or for one module.
@@ -337,7 +389,11 @@ fn state_of(settings: &Settings, files: &Files) -> Result<SettingsState> {
     let mut state = SettingsState::new();
     for (path, content) in files {
         if let Some(table) = table_of(path) {
-            let rows: Vec<Value> = serde_json::from_str(content)?;
+            let mut rows: Vec<Value> = serde_json::from_str(content)?;
+            let known = settings.tables().find(|known| known.name() == table);
+            if let Some(apart) = known.and_then(|table| table.files) {
+                put_together(path, &mut rows, apart, files)?;
+            }
             state.entry(table.to_owned()).or_default().extend(rows);
         }
     }

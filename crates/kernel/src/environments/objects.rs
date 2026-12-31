@@ -87,6 +87,62 @@ crate::declare_events! { UPDATE_EVENTS:
     );
 }
 
+crate::declare_events! { CODE_EVENTS:
+    CODE_ACCEPTED = "accepted_code.accepted", Names::new(
+        "Accord pour la production",
+        "Accepted for production",
+        "Aceptado para producción",
+        "Für die Produktion akzeptiert",
+        "Accettato per la produzione",
+    );
+}
+
+const CODE: ObjectType = ObjectType {
+    name: "accepted_code",
+    names: Names::new(
+        "Code d'un module",
+        "Code of a module",
+        "Código de un módulo",
+        "Code eines Moduls",
+        "Codice di un modulo",
+    ),
+    table: "system.accepted_code",
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[("version_id", "settings_version")],
+    fields: &[
+        Column {
+            key: "version_id",
+            names: Names::new("Version", "Version", "Versión", "Version", "Versione"),
+        },
+        Column {
+            key: "fingerprint",
+            names: Names::new(
+                "Empreinte du code",
+                "Fingerprint of the code",
+                "Huella del código",
+                "Fingerabdruck des Codes",
+                "Impronta del codice",
+            ),
+        },
+        Column {
+            key: "rights",
+            names: Names::new(
+                "Ce qu'il peut faire",
+                "What it may do",
+                "Lo que puede hacer",
+                "Was er tun darf",
+                "Cosa può fare",
+            ),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: CODE_EVENTS,
+};
+
 const UPDATE: ObjectType = ObjectType {
     name: "settings_update",
     names: Names::new(
@@ -153,8 +209,9 @@ const VERSION: ObjectType = ObjectType {
     events: VERSION_EVENTS,
 };
 
-pub(crate) static OBJECTS: [ObjectType; 4] = [
+pub(crate) static OBJECTS: [ObjectType; 5] = [
     VERSION,
+    CODE,
     BATCH,
     UPDATE,
     ObjectType {

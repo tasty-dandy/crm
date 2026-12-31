@@ -1,15 +1,17 @@
 /** A new widget: its form, its object, then what it shows, which are its settings. */
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useLocation } from "react-router";
+import type { Labels } from "../../../api/types/Labels.ts";
 import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
+import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
-import { named, ownName } from "../../../i18n/names.ts";
+import { named } from "../../../i18n/names.ts";
 import { Button, LinkButton } from "../../../ui/controls.tsx";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
-import { rootsOf } from "../arrange/editor.ts";
+import { formInReach, rootsOf } from "../arrange/editor.ts";
 import { blockOf } from "../blocks.ts";
 import { needsOne, reshaped, type Settings } from "../definition.ts";
 import type { WidgetTrip } from "../roundTrip.ts";
@@ -45,11 +47,12 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
   const ways = screen && reached(data.objects, rootsOf({ ...data, screen }));
   const onlyMany = (object: string) =>
     ways !== null && !ways.some((way) => way.object === object && !way.many);
-  const offered = (one: boolean) =>
+  const offered = (component: WidgetComponent) =>
     data.objects
+      .filter(({ object }) => formInReach({ ...data, screen }, component, object))
       .filter(({ object }) => !module || blockOf(data.structure, object) === module)
       .filter(({ object }) => !ways || ways.some((way) => way.object === object))
-      .filter(({ object }) => !(one && onlyMany(object)))
+      .filter(({ object }) => !(needsOne(component) && onlyMany(object)))
       .toSorted((a, b) => named(a.one).localeCompare(named(b.one), culture));
 
   if (step.type === "settings") {
@@ -63,7 +66,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
         first={settings}
         several={onlyMany}
         starts={ways ?? []}
-        choices={offered(needsOne(component))}
+        choices={offered(component)}
         trip={trip}
         resumed={resumed}
         returned={returned}
@@ -121,7 +124,14 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                     label={label}
                     two
                     value={step.component}
-                    cards={data.components.map(({ key, names }) => ({ key, name: ownName(names) }))}
+                    cards={data.components
+                      // Those that no object here can have are only of other modules.
+                      .filter((one) => !one.form || offered(one).length > 0)
+                      .map(({ key, names, form }) => ({
+                        key,
+                        name: named(names),
+                        under: data.modules.find((one) => one.key === form?.module)?.labels,
+                      }))}
                     onChoose={(key) => setStep({ type: "form", component: key })}
                   />
                 ),
@@ -142,7 +152,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
         ) : (
           <Grid
             subject="object"
-            kind={ownName(component!.names)}
+            kind={named(component!.names)}
             title={t.building.create}
             groups={[
               {
@@ -161,7 +171,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                   <Cards
                     label={label}
                     value={step.object}
-                    cards={offered(needsOne(component!)).map(({ object, one }) => ({
+                    cards={offered(component!).map(({ object, one }) => ({
                       key: object,
                       name: named(one),
                     }))}
@@ -209,7 +219,8 @@ function Cards({
   /** Id of its name. */
   label: string;
   value: string | null;
-  cards: { key: string; name: ReactNode }[];
+  /** `under`: name of the module that it comes from, for those of the company. */
+  cards: { key: string; name: string; under?: Labels | undefined }[];
   /** Side by side. */
   two?: boolean;
   onChoose: (key: string) => void;
@@ -220,7 +231,7 @@ function Cards({
       role="radiogroup"
       aria-labelledby={label}
     >
-      {cards.map(({ key, name }) => (
+      {cards.map(({ key, name, under }) => (
         <label key={key}>
           <input
             type="radio"
@@ -228,7 +239,10 @@ function Cards({
             checked={value === key}
             onChange={() => onChoose(key)}
           />
-          <strong>{name}</strong>
+          <span>
+            <strong>{name}</strong>
+            {under && <small>{named(under)}</small>}
+          </span>
         </label>
       ))}
     </div>

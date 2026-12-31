@@ -20,7 +20,7 @@ pub struct Setting<'a> {
 }
 
 /// Something that relies on a setting.
-#[derive(Clone, Debug, Serialize, TS)]
+#[derive(Clone, Debug, Serialize, TS, PartialEq, Eq)]
 #[ts(export)]
 pub struct Usage {
     /// Its type of object.

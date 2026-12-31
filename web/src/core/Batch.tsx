@@ -20,7 +20,7 @@ import {
 } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
 import { lookOf, told } from "./events.ts";
-import { useTellingModules } from "./module.ts";
+import { type ScreenModule, useTellingModules } from "./module.ts";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 
@@ -53,12 +53,13 @@ export function SettingChanges<Change extends SettingChange>({
   /** What to add to one of them. */
   below?: (change: Change) => ReactNode;
 }) {
+  const modules = useTellingModules(changes);
   return (
     <ul className="versions">
       {changes.map((change, index) => (
         // Two of them can look the same.
         // oxlint-disable-next-line react/no-array-index-key
-        <Line key={index} change={change}>
+        <Line key={index} change={change} modules={modules}>
           {below?.(change)}
         </Line>
       ))}
@@ -66,10 +67,18 @@ export function SettingChanges<Change extends SettingChange>({
   );
 }
 
-function Line({ change, children }: { change: SettingChange; children: ReactNode }) {
+function Line({
+  change,
+  modules,
+  children,
+}: {
+  change: SettingChange;
+  modules: ScreenModule[];
+  children: ReactNode;
+}) {
   const texts = t.environments;
   const { action, object, names, title, old_title, owner, fields } = change;
-  const look = lookOf(object, useTellingModules());
+  const look = lookOf(object, modules);
   const details: string[] = [];
   if (owner && look.owner) details.push(look.owner(owner));
   if (old_title) details.push(texts.oldName(titleText(old_title)));
@@ -77,15 +86,19 @@ function Line({ change, children }: { change: SettingChange; children: ReactNode
     if (action === "changed") {
       // Its name is told above.
       if (old_title && ["name", "labels"].includes(field.key)) continue;
-      const { label, before, after } = told(field, look, [], (one, value) =>
-        valueText(one, value, []),
+      const { label, before, after } = told(
+        field,
+        look,
+        [],
+        (one, value) => valueText(one, value, []),
+        change,
       );
       const text = before === after ? t.journal.hidden : arrow(before, after);
       details.push(`${label}${t.common.colon}${text}`);
     } else {
       // Only what has words of its own: the type of a property, and its list.
       const value = action === "added" ? field.after : field.before;
-      const text = value === null ? undefined : look.value?.(field.key, value);
+      const text = value === null ? undefined : look.value?.(field.key, value, change);
       const list = action === "added" ? field.after_title : field.before_title;
       if (text) details.push(text);
       // The one that a value or a property is chosen from, or that a preset is for.

@@ -3,6 +3,7 @@
 //! - A [`Component`] comes with the program: it draws something, and tells the
 //!   places where information goes. Nothing here knows any of them: a new one is
 //!   only added to the list given to [`Widgets`].
+//! - A tenant can write some too, in its modules: see `forms`.
 //! - A widget is a setting: a component, a type of record, and what goes in each
 //!   place. It does not know where it is shown.
 //! - A layout is a setting too: the sections of a screen, and the widgets in them.
@@ -18,6 +19,7 @@
 mod check;
 mod component;
 mod data;
+mod forms;
 mod layout;
 mod model;
 mod objects;
@@ -26,6 +28,7 @@ mod page;
 mod pages;
 mod path;
 mod rail;
+mod reach;
 mod reason;
 mod routes;
 mod store;
@@ -34,13 +37,19 @@ use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
-use crm_kernel::{Db, Migration, Module, OwnPage, Result, SettingsState, SettingsTable, TenantTx};
+use crm_kernel::{
+    Code, Db, Migration, Module, OwnPage, Result, SettingsState, SettingsTable, TenantTx,
+};
 
-pub use component::{Accepted, Component, Place, Reading, STANDARD, Sorted};
+use forms::FORMS;
+
+pub use component::{Accepted, Component, FormOf, Place, Reading, STANDARD, Sorted};
 pub use reason::Reason;
 
 /// Kind of a widget among the settings that others use.
 pub const WIDGET: &str = "widget";
+
+pub use forms::FORM;
 
 const WIDGETS: &str = "widgets.widgets";
 const LAYOUTS: &str = "widgets.layouts";
@@ -70,6 +79,10 @@ impl Module for Widgets {
                 version: 2,
                 sql: include_str!("../migrations/0002_pages.sql"),
             },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_forms.sql"),
+            },
         ]
     }
 
@@ -80,6 +93,9 @@ impl Module for Widgets {
     fn settings(&self) -> &'static [SettingsTable] {
         const {
             &[
+                SettingsTable::new(FORMS)
+                    .in_modules(forms::in_modules)
+                    .with_files("files", "forms"),
                 SettingsTable::new(PAGES)
                     .in_modules(|all| crm_schemas::rows_told(all, PAGES, "module")),
                 SettingsTable::new(WIDGETS)
@@ -98,7 +114,13 @@ impl Module for Widgets {
     }
 
     fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
+        forms::check_settings(settings)?;
+        reach::check_settings(settings, &crm_schemas::needs_in(settings)?)?;
         pages::check(settings)
+    }
+
+    fn code(&self, settings: &SettingsState) -> Result<Vec<Code>> {
+        forms::code(settings)
     }
 
     fn uses<'a>(

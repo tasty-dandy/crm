@@ -10,7 +10,7 @@ const modules: Texts["modules"] = {
   descriptionIn: (language) => `Description (${language})`,
 
   needs: "Needs",
-  needsHelp: "You will only be able to use the objects of the ticked modules.",
+  needsHelp: "You will only be able to use the objects, the lists and the forms of the ticked modules.",
   neededBy: "Needed by",
   none: "No module",
   noObjectYet: "No object",

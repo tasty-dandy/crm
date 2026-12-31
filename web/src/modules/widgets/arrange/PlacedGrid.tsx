@@ -2,7 +2,7 @@ import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
 import type { WidgetDefinition } from "../../../api/types/WidgetDefinition.ts";
 import type { WidgetSize } from "../../../api/types/WidgetSize.ts";
 import { t } from "../../../i18n/index.ts";
-import { named, ownName } from "../../../i18n/names.ts";
+import { named } from "../../../i18n/names.ts";
 import type { Property, Value } from "../../../property-grid/index.ts";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { nodesOf, told } from "../tree/paths.ts";
@@ -92,7 +92,7 @@ export function PlacedGrid({ placed, found }: { placed: PlacedWidget; found: Fou
   return (
     <Grid
       subject={key}
-      {...(set && { kind: ownName(componentOf(data, set.component).names) })}
+      {...(set && { kind: named(componentOf(data, set.component).names) })}
       title={widget ? named(widget.labels) : placed.widget}
       warning={!widget ? t.arrange.goneWidget : seen ? undefined : t.arrange.hiddenObject}
       groups={[
