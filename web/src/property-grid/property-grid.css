@@ -260,9 +260,14 @@
 .pg-row span {
   overflow-wrap: anywhere;
 }
+/* The name first goes to the next line between its words, then the detail gives way: a word
+   is only cut if it leaves no room at all. */
+.pg-row .pg-link:not(:only-child) {
+  flex-shrink: 1000;
+  max-width: calc(100% - 72px);
+  overflow-wrap: break-word;
+}
 .pg-row .pg-detail {
-  flex: none;
-  /* Never at the expense of the name. */
   max-width: 65%;
   text-align: right;
 }

@@ -343,3 +343,8 @@ button.workflow-pill[aria-pressed="true"] {
   color: var(--muted);
   font-weight: 400;
 }
+
+/* Read aloud when it fills in: until then, it takes no place among the cards. */
+.workflow-calls:empty {
+  position: absolute;
+}

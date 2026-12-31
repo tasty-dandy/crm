@@ -524,7 +524,6 @@ export const reasons: ReasonTexts = {
   latest_version: "Questa scheda segue già l'ultima versione.",
   followed_archived: "Questa scheda è archiviata: non avanza più. La ripristini prima.",
   action_key_taken: ({ key }) => `La chiave «${key}» è già quella di un'altra azione.`,
-  action_not_undoable: "Questo servizio esce dal CRM: nulla potrebbe annullarlo se un'altra azione non riuscisse.",
   made_after: ({ step, moment, rank }) => {
     const where = workflows.momentOf[moment](named(step));
     return `Questo valore viene dall'azione ${rank} ${where}, che si esegue dopo questa. La metta prima.`;

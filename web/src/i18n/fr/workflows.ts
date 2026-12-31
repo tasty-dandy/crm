@@ -180,6 +180,7 @@ export default {
   service: "Service",
   object: "Objet",
   fieldToFill: "Champ à remplir",
+  outsideHelp: "Le CRM l'appelle en dernier, une fois le passage enregistré. S'il ne répond pas, la fiche reste à sa nouvelle étape et le CRM l'appelle de nouveau un peu plus tard.",
   createHelp: "Une action crée une fiche : ajoutez autant d'actions que de fiches à créer. Une action peut se servir des fiches créées avant elle.",
   conditionHelp: "Si la condition n'est pas remplie, cette action est passée et les suivantes se lancent.",
   conditional: "Sous condition",
@@ -208,6 +209,7 @@ export default {
     date: "Date calculée",
   },
   leftEmpty: "Se remplira à la main, sur la fiche.",
+  leftOut: "Rien ne sera envoyé pour ce champ.",
   linkedTo: "Fiche",
   copiedFrom: "Champ à copier",
   days: "Jours",
@@ -336,6 +338,20 @@ export default {
   notStarted: (workflow: string) => `« ${workflow} » n'a pas pu démarrer`,
   failedAt: (what: string, when: string) => `${what} · ${when}`,
   correctThenRetry: "Corrigez ce qui manque, puis réessayez.",
+
+  /** The outside services that a workflow calls. */
+  calls: {
+    waiting: (services: string[]) => `Appel en cours : ${enumeration(services)}.`,
+    failed: (service: string) => `L'appel de « ${service} » a échoué`,
+    unknown: "Une erreur est survenue dans le CRM.",
+    stays: "La fiche a bien changé d'étape.",
+    now: "Nouvel essai en cours…",
+    next: (when: string) => `Prochain essai automatique : ${when}.`,
+    setAside: "Le CRM n'essaie plus de lui-même : corrigez ce qui ne va pas, puis réessayez.",
+    did: (service: string) => `a appelé le service « ${service} »`,
+    didNot: (service: string) => `n'a pas pu appeler le service « ${service} »`,
+    example: "En test, rien n'est vraiment parti.",
+  },
 
   told: {
     made: (workflow: string, step: string) => `a créé cette fiche depuis le workflow « ${workflow} », à l'étape « ${step} »`,

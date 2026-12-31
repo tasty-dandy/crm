@@ -21,6 +21,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::acting::{self, AllMade, Going, Made, Named};
+use crate::calling::{self, CallView};
 use crate::counting::{self, Counted};
 use crate::engine::{self, Trigger};
 use crate::forcing::{self, Forced, WayView};
@@ -1067,6 +1068,8 @@ pub struct Followed {
     workflows: Vec<InstanceView>,
     /// What an event would have done, if an action had not refused. The latest first.
     failures: Vec<FailureView>,
+    /// The outside services that its passages call, as long as they did not answer.
+    calls: Vec<CallView>,
 }
 
 #[derive(Debug, sqlx::FromRow, Serialize, TS)]
@@ -1191,6 +1194,7 @@ pub async fn followed(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<F
         waiting,
         workflows,
         failures,
+        calls: calling::waiting(tx, object, record).await?,
     })
 }
 
@@ -1477,6 +1481,14 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
     start(tx, &catalogue, one, record, &cause).await
 }
 
+/// The same for an outside service that did not answer: it is called in a moment. The
+/// record stays where it is.
+pub async fn call_again(tx: &mut TenantTx, call: Uuid) -> Result<()> {
+    let (object, record) = calling::place_of(tx, call).await?;
+    changed(tx, &object, record).await?;
+    calling::retry(tx, call).await
+}
+
 /// Refuses settings without something that a version still followed relies on: its
 /// records could never finish.
 pub async fn check_held(
@@ -1513,7 +1525,18 @@ pub async fn check_held(
                 key.is_some_and(|key| gone("schemas.events", &|row| row["key"] == key))
             })
         };
-        object || guard() || event() || lost_property(&catalogue, one, &before, &after)
+        let service = || {
+            let actions = one.definition.actions();
+            let mut called = actions.filter(|(.., action)| action.leaves_to().is_some());
+            called.any(|(.., action)| {
+                gone("services.services", &|row| {
+                    let (module, key) = (row["module"].as_str(), row["key"].as_str());
+                    let name = module.zip(key).map(|(a, b)| crm_services::name_of(a, b));
+                    name.as_ref() == Some(&action.service)
+                })
+            })
+        };
+        object || guard() || event() || service() || lost_property(&catalogue, one, &before, &after)
     });
     let mut known = HashSet::new();
     let used_by: Vec<_> = lost
@@ -1558,7 +1581,8 @@ pub fn restructure(before: &SettingsState, after: &SettingsState) -> Vec<String>
     gone.map(|(_, name)| {
         let name = crm_kernel::quoted(&name);
         format!(
-            "DELETE FROM workflows.records WHERE object = {name};
+            "DELETE FROM workflows.calls WHERE object = {name};
+             DELETE FROM workflows.records WHERE object = {name};
              DELETE FROM workflows.failures WHERE object = {name};
              DELETE FROM workflows.instances WHERE object = {name};"
         )

@@ -10,6 +10,7 @@ use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Error, Result, SettingsState, TenantTx, Whole, events};
 use crm_schemas::{BusinessEvent, HEARD, RECORDS};
+use crm_services::SERVICE;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::AssertSqlSafe;
@@ -268,10 +269,14 @@ async fn check_links(
                 .is_some_and(|name| crm_schemas::block_of(name) == used)
         });
         let action = action.map(|(path, ..)| format!("{path}.context.object"));
+        let mut services = definition.actions();
+        let service = services.find(|(.., one)| one.leaves_to() == Some(used.as_str()));
+        let service = service.map(|(path, ..)| format!("{path}.service"));
         let mut records = definition.records();
         let records = records.find(|(_, one)| crm_schemas::block_of(&one.object) == used);
         let records = records.map(|(path, _)| format!("{path}.object"));
         let path = action
+            .or(service)
             .or(records)
             .map_or("object".to_owned(), |path| format!("definition.{path}"));
         return Err(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on(path));
@@ -377,7 +382,7 @@ pub fn objects<'a>(object: &'a str, definition: &'a Definition) -> BTreeSet<&'a 
 }
 
 /// Keys of the modules of its objects, then of the events of the tenant that it
-/// listens to.
+/// listens to, then of the services that it calls.
 fn blocks<'a>(
     object: &'a str,
     definition: &'a Definition,
@@ -387,7 +392,10 @@ fn blocks<'a>(
     let events = definition.events();
     let events = events.filter_map(|(_, event)| crm_schemas::key_of(event));
     let events = events.filter_map(|key| modules.get(key).copied());
-    objects.map(crm_schemas::block_of).chain(events)
+    let services = definition.actions();
+    let services = services.filter_map(|(.., action)| action.leaves_to());
+    let blocks = objects.map(crm_schemas::block_of);
+    blocks.chain(events).chain(services)
 }
 
 /// Key of a module that it uses and that its own does not say it needs.
@@ -451,6 +459,12 @@ impl Held {
         let used = sources::properties(catalogue, &self.object, &self.definition);
         used.contains(&(target, key))
     }
+
+    /// Whether one of its actions calls this service, by its full name.
+    pub fn calls(&self, service: &str) -> bool {
+        let mut actions = self.definition.actions();
+        actions.any(|(.., action)| action.service == service)
+    }
 }
 
 /// Each workflow is told once, whatever the versions that rely on it.
@@ -463,7 +477,10 @@ fn usages(found: impl Iterator<Item = Held>) -> Vec<Usage> {
 /// The workflows that rely on a setting, even if only a version that records still
 /// follow does.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, PROPERTY | GUARD | HEARD | MODULE | ROLE) {
+    if !matches!(
+        setting.kind,
+        PROPERTY | GUARD | HEARD | MODULE | ROLE | SERVICE
+    ) {
         return Ok(Vec::new());
     }
     let mut held: Vec<Held> = all(tx).await?.into_iter().map(Held::from).collect();
@@ -474,6 +491,10 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     if setting.kind == HEARD {
         let hears = |held: &Held| held.hears(setting.within, setting.key);
         return Ok(usages(held.into_iter().filter(hears)));
+    }
+    if setting.kind == SERVICE {
+        let service = crm_services::name_of(setting.within, setting.key);
+        return Ok(usages(held.into_iter().filter(|held| held.calls(&service))));
     }
     if setting.kind == ROLE {
         let id: Option<Uuid> = setting.key.parse().ok();
@@ -510,6 +531,8 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
         .await?
         .into_iter()
         .collect();
+    let services = crm_services::all(tx).await?;
+    let services: BTreeSet<_> = services.iter().map(crm_services::Service::name).collect();
     let own = crm_schemas::business_events(tx).await?;
     let modules = modules(&own);
     let is_sound = |one: &Workflow| {
@@ -530,6 +553,9 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
                 .fields()
                 .all(|(_, key)| has_field(&catalogue, object, key))
             && sources::objects(definition).all(|name| catalogue.record(name).is_ok())
+            && definition.actions().all(|(.., action)| {
+                action.leaves_to().is_none() || services.contains(&action.service)
+            })
             && definition
                 .changes()
                 .all(|(_, event, change)| check_change(&catalogue, object, event, change).is_ok())
@@ -538,8 +564,8 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
     Ok(usages(lost.map(Held::from)))
 }
 
-/// Refuses settings where a workflow lacks its module, or uses one that this module
-/// does not need.
+/// Refuses settings where a workflow lacks its module or a service, or uses a module that
+/// its own does not need.
 pub fn check_settings(settings: &SettingsState) -> Result<()> {
     let rows = settings.get(WORKFLOWS).cloned().unwrap_or_default();
     if rows.is_empty() {
@@ -547,6 +573,8 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
     }
     let needs = crm_schemas::needs_in(settings)?;
     let events = crm_schemas::events_in(settings);
+    let services = crm_services::kept(settings)?;
+    let services: BTreeSet<_> = services.iter().map(crm_services::Service::name).collect();
     for one in serde_json::from_value::<Vec<Workflow>>(Value::Array(rows))? {
         let Some(needs) = needs.get(&one.module) else {
             return Err(Error::conflict(crm_schemas::Reason::NeededModuleMissing {
@@ -559,6 +587,10 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
             |event| crm_schemas::key_of(event).is_some_and(|key| !events.contains_key(key));
         if heard.any(|(_, event)| is_lost(event)) {
             return Err(Error::conflict(Reason::UnknownEvent));
+        }
+        let mut actions = one.definition.actions();
+        if actions.any(|(.., one)| one.leaves_to().is_some() && !services.contains(&one.service)) {
+            return Err(Error::conflict(crm_services::Reason::UnknownService));
         }
         let needed = out_of_reach(&one.module, needs, &one.object, &one.definition, &events);
         if let Some(needed) = needed {

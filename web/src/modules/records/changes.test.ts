@@ -152,3 +152,34 @@ test("what a workflow made or could not do is told", () => {
     "Le passage à « En cours » n'a pas pu se faire. La fiche « Livrer la tireuse » (Ticket) n'a pas été créée. Champ « Contact » : À remplir. Rien n'a été enregistré.",
   ]);
 });
+
+test("how the call of a service by a workflow went is told", () => {
+  const line = (kind_: string, more: object) => {
+    const after = {
+      labels: { fr: "Installation" },
+      step: { fr: "En cours" },
+      moment: "enter",
+      service: { fr: "Envoyer un SMS" },
+      reason: null,
+      example: false,
+      ...more,
+    };
+    const changes = [change("1", null, after as never, "workflows.calls")];
+    const event = { kind: `workflow_call.${kind_}`, changes } as unknown as Event;
+    const { verb, details } = describeCommon(kind, event, words as never);
+    return [verb, ...details];
+  };
+  const place = "Installation · en entrant dans « En cours »";
+  expect(line("done", {})).toEqual(["a appelé le service « Envoyer un SMS »", place]);
+  expect(line("done", { example: true })).toEqual([
+    "a appelé le service « Envoyer un SMS »",
+    place,
+    "En test, rien n'est vraiment parti.",
+  ]);
+  const verb = "n'a pas pu appeler le service « Envoyer un SMS »";
+  const [failed, why, where] = line("failed", { reason: { reason: "service_refuses", status: 503 } });
+  expect([failed, where]).toEqual([verb, place]);
+  expect(why).toContain("503");
+  expect(line("failed", { reason: { reason: "code_stopped" } })[1]).toMatch(/^Ce service est arrêté/);
+  expect(line("failed", {})[1]).toBe("Une erreur est survenue dans le CRM.");
+});

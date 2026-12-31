@@ -25,6 +25,8 @@ export default {
     title: "Rien : un titre du menu",
   },
   /** Beside its name. */
+  /** The page of the records of an object. */
+  ofRecord: (name: string) => `Fiche « ${name} »`,
   titleShort: "titre",
   addTitle: "Nouveau titre du menu",
   createTitle: "Créer le titre",

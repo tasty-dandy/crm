@@ -91,6 +91,7 @@ const environments: Texts["environments"] = {
   seeChanges: "Vedere le modifiche",
   noChangeYet: "Non è ancora cambiato nulla.",
   doneChanging: "Ho finito di modificare",
+  saveBefore: "Prima salvi o annulli ciò che sta inserendo in questa pagina.",
   stopChanging: "Smettere di modificare",
   abandon: "Annullare le modifiche",
   abandonTitle: "Annullare le modifiche?",

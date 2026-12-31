@@ -1,6 +1,7 @@
 import type { Change } from "../../api/types/Change.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
+import type { WorkflowCall } from "../../api/types/WorkflowCall.ts";
 import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
 import type { WorkflowPassage } from "../../api/types/WorkflowPassage.ts";
 import type { WorkflowRecord } from "../../api/types/WorkflowRecord.ts";
@@ -9,6 +10,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
 import { activeOnly, type Values, valueText } from "../schemas/values.ts";
+import { placeOf, whyOf } from "../workflows/calls.ts";
 import { type AnyRecord, fieldsOf, labelOf, type RecordKind, type Words } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
@@ -292,9 +294,34 @@ function failureLine(event: Event): Line | null {
   };
 }
 
+/** How the call of an outside service by a workflow went. */
+function callLine(event: Event): Line | null {
+  type Call = Pick<WorkflowCall, "labels" | "step" | "moment" | "service" | "reason"> & {
+    example: boolean;
+  };
+  const call = rowOf<Call>(event, "workflows.calls").after;
+  if (!call) return null;
+  const { calls } = t.workflows;
+  const service = named(call.service);
+  return event.kind === "workflow_call.done"
+    ? {
+        icon: "bolt",
+        color: "green",
+        verb: calls.did(service),
+        details: [placeOf(call), ...(call.example ? [calls.example] : [])],
+      }
+    : {
+        icon: "bolt",
+        color: "orange",
+        verb: calls.didNot(service),
+        details: [whyOf(call.reason), placeOf(call)],
+      };
+}
+
 /** Where a record goes in a workflow, and why. */
 function passageLine(event: Event): Line | null {
   if (event.kind === "workflow_failure.created") return failureLine(event);
+  if (event.kind.startsWith("workflow_call.")) return callLine(event);
   const passage = rowOf<{ last: WorkflowPassage }>(event, "workflows.instances").after?.last;
   if (!passage) return null;
   const { told } = t.workflows;

@@ -18,7 +18,7 @@ use serde_json::{Number, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::call::{self, Inputs};
+use crate::call::{self, Answer, Inputs};
 use crate::model::{Found, InputType, Service};
 use crate::native::{self, Act, Native};
 use crate::{Reason, store};
@@ -276,11 +276,34 @@ impl Call {
 
     /// Executes what cannot. Whoever calls has no transaction open.
     pub async fn send(self, db: &Db, caller: &Caller, ctx: &Context) -> Result<Vec<Found>> {
+        Ok(self.sent(db, caller, ctx, None).await?.found)
+    }
+
+    /// The same for whoever may send again what went through without knowing it. `id` is
+    /// always the same for a call: the site receives it, and can tell that it is no other
+    /// one.
+    pub async fn send_once(
+        self,
+        db: &Db,
+        caller: &Caller,
+        ctx: &Context,
+        id: Uuid,
+    ) -> Result<Answer> {
+        self.sent(db, caller, ctx, Some(id)).await
+    }
+
+    async fn sent(
+        self,
+        db: &Db,
+        caller: &Caller,
+        ctx: &Context,
+        same: Option<Uuid>,
+    ) -> Result<Answer> {
         let Ready::Outside(service, values) = self.0 else {
             let why = "a service of the CRM is called in a transaction";
             return Err(Error::Internal(why.to_owned()));
         };
-        call::call_checked(db, caller, ctx, &service, &values).await
+        call::call_checked(db, caller, ctx, &service, &values, same).await
     }
 }
 

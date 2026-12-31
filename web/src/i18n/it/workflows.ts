@@ -173,6 +173,7 @@ const workflows: Texts["workflows"] = {
   service: "Servizio",
   object: "Oggetto",
   fieldToFill: "Campo da compilare",
+  outsideHelp: "Il CRM lo chiama per ultimo, una volta salvato il passaggio. Se non risponde, la scheda resta alla sua nuova fase e il CRM lo richiama un po' più tardi.",
   createHelp: "Un'azione crea una scheda: aggiunga tante azioni quante sono le schede da creare. Un'azione può usare le schede create prima di essa.",
   conditionHelp: "Se la condizione non è soddisfatta, questa azione viene saltata e si eseguono le successive.",
   conditional: "Con condizione",
@@ -201,6 +202,7 @@ const workflows: Texts["workflows"] = {
     date: "Data calcolata",
   },
   leftEmpty: "Si compilerà a mano, nella scheda.",
+  leftOut: "Per questo campo non verrà inviato nulla.",
   linkedTo: "Scheda",
   copiedFrom: "Campo da copiare",
   days: "Giorni",
@@ -324,6 +326,20 @@ const workflows: Texts["workflows"] = {
   notStarted: (workflow) => `«${workflow}» non ha potuto avviarsi`,
   failedAt: (what, when) => `${what} · ${when}`,
   correctThenRetry: "Corregga ciò che manca, poi riprovi.",
+
+  /** The outside services that a workflow calls. */
+  calls: {
+    waiting: (services) => `Chiamata in corso: ${enumeration(services)}.`,
+    failed: (service) => `La chiamata a «${service}» non è riuscita`,
+    unknown: "Si è verificato un errore nel CRM.",
+    stays: "La scheda ha cambiato fase.",
+    now: "Nuovo tentativo in corso…",
+    next: (when) => `Prossimo tentativo automatico: ${when}.`,
+    setAside: "Il CRM non riprova più da solo: corregga ciò che non va, poi riprovi.",
+    did: (service) => `ha chiamato il servizio «${service}»`,
+    didNot: (service) => `non ha potuto chiamare il servizio «${service}»`,
+    example: "In un test, nulla è stato davvero inviato.",
+  },
 
   told: {
     made: (workflow, step) => `ha creato questa scheda dal workflow «${workflow}», alla fase «${step}»`,

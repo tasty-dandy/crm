@@ -173,6 +173,7 @@ const workflows: Texts["workflows"] = {
   service: "Dienst",
   object: "Objekt",
   fieldToFill: "Auszufüllendes Feld",
+  outsideHelp: "Das CRM ruft ihn zuletzt auf, sobald der Übergang gespeichert ist. Antwortet er nicht, bleibt der Eintrag bei seinem neuen Schritt, und das CRM ruft ihn etwas später erneut auf.",
   createHelp: "Eine Aktion erstellt einen Eintrag: Fügen Sie so viele Aktionen hinzu, wie Einträge zu erstellen sind. Eine Aktion kann die vor ihr erstellten Einträge verwenden.",
   conditionHelp: "Ist die Bedingung nicht erfüllt, wird diese Aktion übersprungen und die nächsten werden ausgeführt.",
   conditional: "Mit Bedingung",
@@ -201,6 +202,7 @@ const workflows: Texts["workflows"] = {
     date: "Berechnetes Datum",
   },
   leftEmpty: "Wird von Hand im Eintrag ausgefüllt.",
+  leftOut: "Für dieses Feld wird nichts gesendet.",
   linkedTo: "Eintrag",
   copiedFrom: "Zu kopierendes Feld",
   days: "Tage",
@@ -324,6 +326,20 @@ const workflows: Texts["workflows"] = {
   notStarted: (workflow) => `„${workflow}“ konnte nicht starten`,
   failedAt: (what, when) => `${what} · ${when}`,
   correctThenRetry: "Ergänzen Sie, was fehlt, und versuchen Sie es erneut.",
+
+  /** The outside services that a workflow calls. */
+  calls: {
+    waiting: (services) => `Wird aufgerufen: ${enumeration(services)}.`,
+    failed: (service) => `Der Aufruf von „${service}“ ist fehlgeschlagen`,
+    unknown: "Im CRM ist ein Fehler aufgetreten.",
+    stays: "Der Eintrag hat den Schritt gewechselt.",
+    now: "Neuer Versuch läuft…",
+    next: (when) => `Nächster automatischer Versuch: ${when}.`,
+    setAside: "Das CRM versucht es nicht mehr von selbst: Beheben Sie das Problem und versuchen Sie es erneut.",
+    did: (service) => `hat den Dienst „${service}“ aufgerufen`,
+    didNot: (service) => `konnte den Dienst „${service}“ nicht aufrufen`,
+    example: "Im Test wurde nichts wirklich gesendet.",
+  },
 
   told: {
     made: (workflow, step) => `hat diesen Eintrag aus dem Workflow „${workflow}“ erstellt, beim Schritt „${step}“`,

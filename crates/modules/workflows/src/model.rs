@@ -117,12 +117,29 @@ pub enum Moment {
 impl Moment {
     pub const ALL: [Self; 2] = [Self::Enter, Self::Exit];
 
+    /// As it is told.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Enter => "enter",
+            Self::Exit => "exit",
+        }
+    }
+
     /// Name of the list among the settings of a step.
     fn list(self) -> &'static str {
         match self {
             Self::Enter => "actions",
             Self::Exit => "exit_actions",
         }
+    }
+}
+
+impl TryFrom<String> for Moment {
+    type Error = String;
+
+    fn try_from(name: String) -> std::result::Result<Self, String> {
+        let mut all = Self::ALL.into_iter();
+        all.find(|one| one.name() == name).ok_or(name)
     }
 }
 
@@ -147,6 +164,12 @@ impl Action {
     /// The type of record that it works on.
     pub fn object(&self) -> Option<&str> {
         self.context.get("object").map(String::as_str)
+    }
+
+    /// Key of the module that has its service, if this is an outside one: it is called
+    /// last, once the passage is saved.
+    pub fn leaves_to(&self) -> Option<&str> {
+        crm_schemas::module_of(&self.service)
     }
 
     /// The type of record that it adds.

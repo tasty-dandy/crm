@@ -20,9 +20,13 @@ export const ASSIGN = "crm:assign_owner";
 /** The record that follows the workflow, as a source. */
 export const FOLLOWED = "record";
 
+/** Whether a service leaves the CRM: those of the modules do. It is called last. */
+export const isOutside = (service: string) => service.startsWith("m_");
+
 /** A new call of a service, on the record that follows the workflow unless it makes one. */
 export function called(service: string, object: string): Pick<DraftAction, "service" | "context" | "values"> {
-  if (service === CREATE) return { service, context: {}, values: {} };
+  // They work on no record.
+  if (service === CREATE || isOutside(service)) return { service, context: {}, values: {} };
   return {
     service,
     context: { object },

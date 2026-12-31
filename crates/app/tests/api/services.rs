@@ -25,27 +25,37 @@ use crate::updates::{ended, update_of};
 const SERVICES: &str = "/services";
 const FIND: &str = "m_postal:find_address";
 const FILL: &str = "/services/fills/accounts.addresses";
-const KEY: &str = "s3cret-of-the-site";
+pub const KEY: &str = "s3cret-of-the-site";
 
 /// What a site received: the method, the address, the headers and the body.
-type Received = (String, String, String, String);
+pub type Received = (String, String, String, String);
+
+#[derive(Clone, Copy)]
+pub enum Trouble {
+    /// Longer than the CRM waits.
+    Silent,
+    Refuses(StatusCode),
+}
 
 /// An outside site, on this machine.
 #[derive(Clone)]
-struct Site {
-    url: String,
-    received: Arc<Mutex<Vec<Received>>>,
+pub struct Site {
+    pub url: String,
+    pub received: Arc<Mutex<Vec<Received>>>,
+    /// « Envoyer un SMS » answers this instead, until it is taken away.
+    pub trouble: Arc<Mutex<Option<Trouble>>>,
     /// Looks at the transactions left open while it answers.
     pool: PgPool,
-    waiting: Arc<Mutex<i64>>,
+    pub waiting: Arc<Mutex<i64>>,
 }
 
 impl Site {
-    async fn start(pool: &PgPool) -> Self {
+    pub async fn start(pool: &PgPool) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let site = Self {
             url: format!("http://{}", listener.local_addr().unwrap()),
             received: Arc::default(),
+            trouble: Arc::default(),
             pool: pool.clone(),
             waiting: Arc::default(),
         };
@@ -54,7 +64,7 @@ impl Site {
         site
     }
 
-    fn calls(&self) -> usize {
+    pub fn calls(&self) -> usize {
         self.received.lock().unwrap().len()
     }
 
@@ -101,6 +111,12 @@ async fn answer(State(site): State<Site>, request: Request) -> Response {
         { "street": "12 quai des Belges", "postcode": 13001, "city": "Marseille", "geo": { "lat": 43.29 } },
         { "street": "12 quai du Port", "postcode": "13002", "city": "Marseille" },
     ] });
+    let trouble = *site.trouble.lock().unwrap();
+    match (trouble, parts.uri.path()) {
+        (Some(Trouble::Refuses(status)), "/sms") => return status.into_response(),
+        (Some(Trouble::Silent), "/sms") => tokio::time::sleep(Duration::from_secs(8)).await,
+        _ => {}
+    }
     match parts.uri.path() {
         "/private" if !headers.contains(KEY) => StatusCode::UNAUTHORIZED.into_response(),
         "/slow" => {
@@ -141,7 +157,7 @@ fn find(site: &Site, page: &str) -> Value {
     } })
 }
 
-fn sms(site: &Site) -> Value {
+pub fn sms(site: &Site) -> Value {
     json!({ "module": "postal", "key": "send_sms", "labels": labels("Envoyer un SMS"),
             "definition": {
         "effect": "changes", "several": false,
@@ -213,7 +229,7 @@ async fn close(client: &Client, name: &str) -> i64 {
 }
 
 /// Puts a version in the production with all that it asks for, and these keys.
-async fn deliver(claire: &Client, copy: &Value, version: i64, keys: Value) {
+pub async fn deliver(claire: &Client, copy: &Value, version: i64, keys: Value) {
     let update = update_of(copy);
     let shown = claire.ok("GET", &update, Value::Null).await;
     let code = shown["code"].as_array().unwrap().iter();

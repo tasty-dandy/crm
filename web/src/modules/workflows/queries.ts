@@ -111,12 +111,16 @@ const SOON = 1_000;
 /** The same for the records that a step waits for: someone else may be finishing them. */
 const LATER = 5_000;
 
-const awaited = ({ workflows }: FollowedWorkflows) =>
-  workflows.some(({ ended_at, records }) => ended_at === null && records.length > 0);
+/** Something may change by itself there: how long before looking again. */
+function lookAgain({ waiting, workflows, calls }: FollowedWorkflows): number | false {
+  if (waiting || calls.some(({ soon }) => soon)) return SOON;
+  const awaits = workflows.some(({ ended_at, records }) => ended_at === null && records.length > 0);
+  return awaits || calls.some(({ next_attempt_at }) => next_attempt_at !== null) ? LATER : false;
+}
 
 /**
- * Where a record is, read again as long as something that happened to it is not handled, or
- * as it waits for other records.
+ * Where a record is, read again as long as something that happened to it is not handled, as
+ * it waits for other records, or as a service has to be called.
  */
 export function useFollowed(kind: RecordKind<string>, id: string) {
   const { tenant, api } = useTenant();
@@ -126,8 +130,7 @@ export function useFollowed(kind: RecordKind<string>, id: string) {
     queryKey: [tenant.id, kind.name, id, KEY],
     queryFn: () =>
       api<FollowedWorkflows>("GET", `${WORKFLOWS}/records/${encodeURIComponent(kind.one)}/${id}`),
-    refetchInterval: ({ state: { data } }) =>
-      data?.waiting ? SOON : data && awaited(data) ? LATER : false,
+    refetchInterval: ({ state: { data } }) => (data ? lookAgain(data) : false),
   });
   const waited = useRef(false);
   const waiting = followed.data?.waiting ?? false;
@@ -148,6 +151,15 @@ export function useFollowed(kind: RecordKind<string>, id: string) {
     }
     before.current = place;
   }, [place, queryClient, tenant.id, kind.name, id]);
+  // How each call went is told in the history.
+  const calls = followed.data?.calls.map((one) => `${one.id} ${one.failed_at}`).join();
+  const called = useRef(calls);
+  useEffect(() => {
+    if (called.current !== undefined && called.current !== calls) {
+      void queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name, id, "history"] });
+    }
+    called.current = calls;
+  }, [calls, queryClient, tenant.id, kind.name, id]);
   return followed;
 }
 
@@ -157,6 +169,12 @@ export function useRetry(kind: RecordKind<string>) {
   return useRecordChange(kind, (failure: string) =>
     api("POST", `${WORKFLOWS}/failures/${failure}/retry`),
   );
+}
+
+/** Has a service that did not answer called again now. */
+export function useCallAgain(kind: RecordKind<string>) {
+  const { api } = useTenant();
+  return useRecordChange(kind, (call: string) => api("POST", `${WORKFLOWS}/calls/${call}/retry`));
 }
 
 /** Presses a button of the step where a record is. */

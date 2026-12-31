@@ -530,7 +530,6 @@ export const reasons: ReasonTexts = {
   latest_version: "Dieser Eintrag folgt bereits der neuesten Version.",
   followed_archived: "Dieser Eintrag ist archiviert: Er geht nicht mehr weiter. Stellen Sie ihn zuerst wieder her.",
   action_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einer anderen Aktion.`,
-  action_not_undoable: "Dieser Dienst verlässt das CRM: Nichts könnte ihn rückgängig machen, wenn eine andere Aktion fehlschlägt.",
   made_after: ({ step, moment, rank }) => {
     const where = workflows.momentOf[moment](named(step));
     return `Dieser Wert kommt aus Aktion ${rank} ${where}, die nach dieser ausgeführt wird. Setzen Sie sie davor.`;
