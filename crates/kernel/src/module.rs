@@ -12,8 +12,8 @@ use crate::environments::Settings;
 use crate::events::{BoxFuture, Catalogue, Dispatcher, Listener, ObjectType};
 use crate::{
     Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
-    Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, countries, environments,
-    events,
+    Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery, countries,
+    environments, events,
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage, OwnPart},
@@ -180,6 +180,20 @@ pub trait Module: Send + Sync {
         let _ = (state, whole);
     }
 
+    /// The same for something that is archived, not gone: keeps what the others lost
+    /// with it, so that it can go back there. `state` has it already, marked, and
+    /// `before` is from when it was still there.
+    fn put_aside(&self, state: &mut SettingsState, before: &SettingsState, whole: &Whole) {
+        let _ = (state, before, whole);
+    }
+
+    /// Something is no longer archived: puts back in its other settings what
+    /// [`Module::put_aside`] kept of it.
+    fn come_back<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = tx;
+        Box::pin(async { Ok(()) })
+    }
+
     /// Its settings that cannot be used as they are, though they are saved.
     /// Something they relied on is not there.
     fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<Vec<Usage>>> {
@@ -220,6 +234,18 @@ pub trait Module: Send + Sync {
         before: &'a SettingsState,
         after: &'a SettingsState,
     ) -> BoxFuture<'a, crate::Result<Vec<Delivery>>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The widgets that such a change brings to the tenant with its modules, and
+    /// where they are.
+    fn widgets<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<Vec<WidgetDelivery>>> {
         let _ = (tx, before, after);
         Box::pin(async { Ok(Vec::new()) })
     }

@@ -2,7 +2,7 @@
 //! what it leads to, as the modules and the tenant made them.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use crm_kernel::culture::Labels;
 use crm_kernel::events::{Column, Part, Properties};
@@ -158,6 +158,10 @@ pub struct Link {
     pub via: Via,
     /// Of what is there.
     pub information: Vec<Information>,
+    /// The field of the tenant that makes it, if one does.
+    pub field: Option<Property>,
+    /// This field was put away: still there for the paths that go through it.
+    pub archived: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -182,6 +186,8 @@ pub struct Catalogue {
     types: Arc<[RecordType]>,
     information: HashMap<&'static str, Vec<Information>>,
     links: HashMap<&'static str, Vec<Link>>,
+    /// Those that the fields of the tenant make: see [`Catalogue::ways`].
+    by_fields: HashMap<&'static str, Vec<Link>>,
     /// The tables whose records the person does not all see: the column of the
     /// one in charge, and those whose records are seen.
     owners: HashMap<&'static str, (&'static str, Vec<Uuid>)>,
@@ -220,6 +226,7 @@ impl Catalogue {
                 (record.object.name, links)
             })
             .collect();
+        let by_fields = by_fields(&types, &properties);
         let owners = types.iter().filter_map(|record| {
             let assignment = record.in_charge?;
             let owners = tx.owners_seen(assignment.read)?;
@@ -230,6 +237,7 @@ impl Catalogue {
             types,
             information,
             links,
+            by_fields,
             owners,
             values: HashMap::new(),
             countries: HashSet::new(),
@@ -291,6 +299,24 @@ impl Catalogue {
         let mut links = self.links(object).iter();
         links
             .find(|link| link.key == key)
+            .ok_or_else(|| Reason::UnknownRelation {
+                key: key.to_owned(),
+            })
+    }
+}
+
+impl Catalogue {
+    /// Everything that a path can go through: the relations of the modules, then
+    /// what the links of the objects of the tenant lead to, both ways. Conditions
+    /// only know the first ones.
+    pub fn ways(&self, object: &str) -> impl Iterator<Item = &Link> {
+        let by_fields = self.by_fields.get(object).into_iter().flatten();
+        self.links(object).iter().chain(by_fields)
+    }
+
+    pub fn way(&self, object: &str, key: &str) -> std::result::Result<&Link, Reason> {
+        let mut ways = self.ways(object);
+        ways.find(|link| link.key == key)
             .ok_or_else(|| Reason::UnknownRelation {
                 key: key.to_owned(),
             })
@@ -470,6 +496,8 @@ fn links(
                 way: relation.way,
             },
             information,
+            field: None,
+            archived: false,
         })
     });
     let rows = record.table.parts.iter().filter_map(|shown| {
@@ -488,9 +516,95 @@ fn links(
                 owner: part.owner,
             },
             information: of_part(record, part, shown, added),
+            field: None,
+            archived: false,
         })
     });
     relations.chain(rows).collect()
+}
+
+/// The same text for as long as the program runs, kept once.
+fn lasting(text: String) -> &'static str {
+    static KNOWN: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
+    // Nothing can be left half-written there.
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(text) = known.get(text.as_str()) {
+        return text;
+    }
+    let text: &'static str = Box::leak(text.into_boxed_str());
+    known.insert(text);
+    text
+}
+
+/// The key of the way back from what a field leads to starts with the type of the
+/// records that have the field: this one, if it is such a key.
+pub fn way_back_from(key: &str) -> Option<&str> {
+    Some(key.split_once(':').and(key.rsplit_once('.'))?.0)
+}
+
+/// What the links in the records of the tenant lead to, and the way back.
+fn by_fields(
+    types: &[RecordType],
+    properties: &HashMap<String, Vec<Field>>,
+) -> HashMap<&'static str, Vec<Link>> {
+    let mut ways: HashMap<_, Vec<Link>> = HashMap::new();
+    for record in types {
+        let Some(target) = record.object.properties.as_ref().map(|p| p.target) else {
+            continue;
+        };
+        let fields = properties.get(target).into_iter().flatten();
+        let fields: Vec<_> = fields
+            .filter(|field| field.field_type == FieldType::Link)
+            .filter_map(|field| {
+                let to = field.target.as_deref()?;
+                let is = |one: &&RecordType| {
+                    let properties = one.object.properties.as_ref();
+                    properties.is_some_and(|properties| properties.target == to)
+                };
+                let to = types.iter().find(is)?;
+                Some((field, to))
+            })
+            .collect();
+        for (field, to) in &fields {
+            let Some(column) = field.column_name.clone() else {
+                continue;
+            };
+            let column = lasting(column);
+            let link = |key: String, labels, to: &RecordType, many, way| Link {
+                key: lasting(key),
+                labels,
+                one: to.object.names.into(),
+                many,
+                via: Via::Records {
+                    object: to.object.name,
+                    table: to.object.table,
+                    read: read(to),
+                    way,
+                },
+                information: Vec::new(),
+                field: Some(Property {
+                    target,
+                    key: field.key.clone(),
+                }),
+                archived: field.archived_at.is_some(),
+            };
+            let key = format!("{EXTENDED}{}", field.key);
+            let one = link(key, field.labels.clone(), to, false, Way::Column(column));
+            ways.entry(record.object.name).or_default().push(one);
+            let same = |other: &&(&Field, &RecordType)| other.1.object.name == to.object.name;
+            let alone = fields.iter().filter(same).count() == 1;
+            let names = Labels::from(record.table.names);
+            let labels = names.iter().map(|(language, name)| {
+                let field = field.labels.get(language).filter(|_| !alone);
+                let whole = field.map(|field| format!("{name} – {field}"));
+                (language, whole.unwrap_or_else(|| name.to_owned()))
+            });
+            let key = format!("{}.{}", record.object.name, field.key);
+            let back = link(key, labels.collect(), record, true, Way::Back(column));
+            ways.entry(to.object.name).or_default().push(back);
+        }
+    }
+    ways
 }
 
 /// What the table that links two records says of their link, such as a job title.

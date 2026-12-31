@@ -19,6 +19,8 @@ export interface Node extends Way {
   label: string;
   /** Whether it can lead to several records. */
   many: boolean;
+  /** What leads there was put away: only for the paths that have it already. */
+  archived?: boolean;
 }
 
 export const keyOf = ({ from, path }: Way) => [from, ...path].join("/");
@@ -59,6 +61,7 @@ export function childrenOf(objects: WidgetObject[], node: Node): Node[] {
         object: relation.to,
         label: labelOf(relation, to),
         many: node.many || relation.many,
+        ...(relation.archived && { archived: true }),
       },
     ];
   });
@@ -84,7 +87,9 @@ export const told = (nodes: Node[]) => nodes.map(({ label }) => label).join(" â€
 export function reached(objects: WidgetObject[], roots: Node[]): Node[] {
   const found = [...roots];
   // Grows on the way.
-  for (const node of found) found.push(...childrenOf(objects, node));
+  for (const node of found) {
+    found.push(...childrenOf(objects, node).filter(({ archived }) => !archived));
+  }
   return found;
 }
 

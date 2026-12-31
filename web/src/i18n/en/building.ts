@@ -1,6 +1,6 @@
 /** Building widgets in « Modules », apart from the pages they go on. */
 import type { Texts } from "../index.ts";
-import { number } from "../words.ts";
+import { number, plural } from "../words.ts";
 
 const building: Texts["building"] = {
   itsWidgets: "Its widgets",
@@ -33,6 +33,23 @@ const building: Texts["building"] = {
   removeFirst: "Remove it from these pages first.",
   added: (name, section) => `“${name}” is added in “${section}”.`,
   change: "Change what it shows, in “Modules”",
+
+  /** Those of a module of the company, and what a version of it brings. */
+  ofModule: (module) => `Widget of the module “${module}”`,
+  whichHelp: "A widget is kept in the module of its object.",
+  chooseModule: "Choose a module.",
+  changedHere: "You changed this widget.",
+  takenBack: "The widget is back to the module's version.",
+  screenOfModule: "Its layout is delivered with the module. The company can change it afterwards.",
+  arriving: "Widgets delivered by the modules",
+  arrives: (module, count) =>
+    `The module “${module}” arrives with ${plural(count, "widget", "widgets")}.`,
+  corrects: (module, count) =>
+    `The module “${module}” corrects ${plural(count, "widget", "widgets")}.`,
+  alreadyPlaced: "Already placed",
+  toPlace: "To be placed",
+  on: (name, pages) => `${name}, on: ${pages}`,
+  toPlaceHelp: "A delivered widget never places itself. Add it with “Customise this page”.",
 };
 
 export default building;

@@ -53,7 +53,7 @@ export function DataTree({
   const list = useRef<HTMLUListElement>(null);
   const moving = useRef(false);
 
-  const inside = (node: Node) => childrenOf(objects, node).filter((one) => !leaveOut(one));
+  const inside = (node: Node) => childrenOf(objects, node).filter((one) => !one.archived && !leaveOut(one));
   const searching = text.trim() !== "";
   const matches = searching ? search(objects, roots, text).filter((one) => !leaveOut(one)) : [];
   const wanted = new Set(matches.slice(0, MOST).map(keyOf));

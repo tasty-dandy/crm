@@ -4,6 +4,7 @@ import type { FieldChange } from "../api/types/FieldChange.ts";
 import type { JournalEvent } from "../api/types/JournalEvent.ts";
 import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
 import type { Names } from "../api/types/Names.ts";
+import type { Title } from "../api/types/Title.ts";
 import type { ExtendedSchema } from "../modules/schemas/schema.ts";
 import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
@@ -32,6 +33,10 @@ export function lookOf(object: string, modules: ScreenModule[]): ObjectLook {
   const look = found?.objects?.[object] ?? OWN[object] ?? UNKNOWN;
   return object === "role" ? { ...look, value: permissionText(modules) } : look;
 }
+
+/** Name of a setting that changes. */
+export const titleIn = (look: ObjectLook, title: Title) =>
+  (typeof title === "string" && look.title?.(title)) || titleText(title);
 
 /** Names of permissions: those about the records of an object are also told by the menu. */
 function permissionText(modules: ScreenModule[]) {

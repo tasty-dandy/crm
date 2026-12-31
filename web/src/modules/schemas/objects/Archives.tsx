@@ -299,7 +299,6 @@ function Restoration({ archive, onClose }: { archive: ModuleArchive; onClose: ()
   let content: ReactNode = <Loading />;
   if (error) content = <ErrorNote error={error} />;
   else if (data) {
-    const names = archive.tables.map(({ labels }) => named(labels));
     content = (
       <>
         {others.length > 0 && (
@@ -308,7 +307,7 @@ function Restoration({ archive, onClose }: { archive: ModuleArchive; onClose: ()
           </div>
         )}
         <p>
-          {texts.comeBack(quoted(names.length > 0 ? names : [name]))}
+          {texts.comeBack(quoted(data.names.map(named)))}
           {data.held.length > 0 && ` ${texts.inProduction(heldText(data.held))}`}
         </p>
       </>

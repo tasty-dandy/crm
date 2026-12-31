@@ -19,7 +19,7 @@ import {
   TextInput,
 } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
-import { lookOf, told } from "./events.ts";
+import { lookOf, titleIn, told } from "./events.ts";
 import { type ScreenModule, useTellingModules } from "./module.ts";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
@@ -79,6 +79,7 @@ function Line({
   const texts = t.environments;
   const { action, object, names, title, old_title, owner, fields } = change;
   const look = lookOf(object, modules);
+  const name = title && titleIn(look, title);
   const details: string[] = [];
   if (owner && look.owner) details.push(look.owner(owner));
   if (old_title) details.push(texts.oldName(titleText(old_title)));
@@ -100,6 +101,8 @@ function Line({
       const value = action === "added" ? field.after : field.before;
       const text = value === null ? undefined : look.value?.(field.key, value, change);
       const list = action === "added" ? field.after_title : field.before_title;
+      // Not what its name already tells.
+      if (text === name) continue;
       if (text) details.push(text);
       // The one that a value or a property is chosen from, or that a preset is for.
       else if (["list", "profile_id"].includes(field.key) && list) details.push(titleText(list));
@@ -111,7 +114,7 @@ function Line({
       <span className="lines grow">
         <strong>
           {ownName(names)}
-          {title && `${t.common.colon}${titleText(title)}`}
+          {name && `${t.common.colon}${name}`}
         </strong>
         {details.length > 0 && <span className="muted">{details.join(" · ")}</span>}
       </span>

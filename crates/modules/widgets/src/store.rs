@@ -300,7 +300,7 @@ pub async fn put_back(tx: &mut TenantTx, widget: Widget) -> Result<()> {
 }
 
 /// Kind of a property among the settings that others use.
-const PROPERTY: &str = "schema.field";
+pub const PROPERTY: &str = "schema.field";
 
 /// The widgets that rely on a property, on a guard, on a form, or on what a module
 /// needs.

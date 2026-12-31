@@ -5,4 +5,8 @@ export type WidgetRelation = { key: string, labels: Labels,
 /**
  * Type of record that it leads to.
  */
-to: string, many: boolean, };
+to: string, many: boolean, 
+/**
+ * Put away: still there for the paths that go through it.
+ */
+archived: boolean, };
