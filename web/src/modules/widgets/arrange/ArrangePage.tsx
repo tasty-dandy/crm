@@ -46,6 +46,16 @@ import {
   withGuard,
 } from "./draft.ts";
 import { type Editor, EditorContext, type Panel, textsOf } from "./editor.ts";
+import {
+  askedBy,
+  type History,
+  type Moment,
+  NOTHING,
+  recorded,
+  stepped,
+  undoesAlone,
+  writtenIn,
+} from "./history.ts";
 import { LinkGrid, ListedGrid, namesInside, SectionGrid, SuppliedGrid, TabGrid, WholeGrid } from "./grids.tsx";
 import {
   type Arrangement,
@@ -214,6 +224,7 @@ interface Kept {
   example: string | null;
   tabs: Record<string, string>;
   page: PageDraft | null;
+  changes: History;
   /** Element that gets the guard, or section that gets the widget. */
   target: string | null;
 }
@@ -276,6 +287,14 @@ export function Arranging({
   const [page, setPage] = useState<PageDraft | null>(
     () => resumed?.page ?? (own ? pageDraftOf(own.page) : null),
   );
+  const [changes, setChanges] = useState<History>(() => {
+    if (!resumed) return NOTHING;
+    const before: Moment = { draft: resumed.draft, page: resumed.page };
+    // What was made on the way is one more change.
+    return draft === resumed.draft ? resumed.changes : recorded(resumed.changes, before);
+  });
+  /** The field where the last change was written. */
+  const written = useRef<Element | null>(null);
   const [panel, setPanel] = useState<Panel>(() =>
     added
       ? { type: "element", key: added.key }
@@ -341,8 +360,17 @@ export function Arranging({
     show(draft.sections, key);
   };
   const change = (next: Draft) => {
+    remember();
     setDraft(next);
     touched();
+  };
+  /** What is there before something changes. */
+  const remember = () => {
+    const field = writtenIn(document.activeElement);
+    if (field === null || field !== written.current) {
+      setChanges((before) => recorded(before, { draft, page }));
+    }
+    written.current = field;
   };
   const touched = () => {
     setFailure(null);
@@ -350,6 +378,7 @@ export function Arranging({
     if (save.error) save.reset();
   };
   const changePage = (next: PageDraft) => {
+    remember();
     setPage(next);
     touched();
   };
@@ -427,6 +456,33 @@ export function Arranging({
     },
     { onDone: () => void again(t.arrange.resetDone) },
   );
+  const step = (way: "undo" | "redo") => {
+    const next = stepped(changes, { draft, page }, way);
+    if (!next) return setAnnounced(way === "undo" ? t.arrange.nothingToUndo : t.arrange.nothingToRedo);
+    const { sections } = next.moment.draft;
+    setChanges(next.history);
+    setDraft(next.moment.draft);
+    setPage(next.moment.page);
+    written.current = null;
+    touched();
+    // What it is about may be gone, or not be there yet.
+    const about = "key" in panel ? panel.key : panel.container;
+    if (about !== null && !find(sections, about)) setPanel({ type: "element", key: null });
+    setAnnounced(way === "undo" ? t.arrange.undone : t.arrange.redone);
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const way = askedBy(event);
+      if (!way || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      const alone = undoesAlone(document.activeElement);
+      // Reloading by mistake would lose the work, even from a field that undoes by itself.
+      if (!alone || event.key.toLowerCase() === "r") event.preventDefault();
+      if (!alone && !save.isPending) step(way);
+    };
+    addEventListener("keydown", onKeyDown);
+    return () => removeEventListener("keydown", onKeyDown);
+  });
+
   /** Someone else saved meanwhile. */
   const conflict = (error: unknown) => {
     const reason = error instanceof ApiError ? error.reason : null;
@@ -468,7 +524,7 @@ export function Arranging({
   const backHere = `${arrangePath(screen.key, record)}?${RESUMED}=1`;
   /** Goes to another page, which leads back to all that is here. */
   const leaveFor = (to: string, target: string | null) => {
-    keep(tenant.id, screen.key, { draft, panel, example, tabs, page, target } satisfies Kept);
+    keep(tenant.id, screen.key, { draft, panel, example, tabs, page, changes, target } satisfies Kept);
     // For whoever comes back with the button of the browser.
     history.replaceState(history.state, "", `${location.pathname}?${RESUMED}=1`);
     unsaved.release();
@@ -502,8 +558,11 @@ export function Arranging({
       } else takeAway(key);
     },
     toGuard: leaveFor,
-    toNewWidget: (container, from) =>
-      leaveFor(newWidgetPath({ screen: screen.key, back: backHere, from }), container),
+    toNewWidget: (container, into) => {
+      const from = named(screen.names);
+      const trip = { screen: screen.key, back: backHere, from, into };
+      leaveFor(newWidgetPath(trip), container);
+    },
     toWidget: (id) => {
       const from = named(screen.names);
       leaveFor(widgetPath(id, { screen: screen.key, back: backHere, from }), null);
@@ -574,6 +633,7 @@ export function Arranging({
                   {...editor}
                   supplied={supplied}
                   selected={selected}
+                  addWidget={(container) => setPanel({ type: "form", container })}
                   tabs={tabs}
                   openTab={(section, tab) => setTabs({ ...tabs, [section]: tab })}
                 />

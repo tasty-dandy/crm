@@ -91,8 +91,7 @@ test("la fiche d'un contact se compose depuis « Modules », pour tous les conta
   await press(page, "Ajouter une section");
   await line(page, "Nom").fill("Suivi");
   await press(grid(page), "Widget");
-  await page.getByRole("radio", { name: "Comptes suivis Chiffre" }).check();
-  await press(grid(page), "Ajouter à la fiche");
+  await page.getByRole("button", { name: "Comptes suivis Chiffre" }).click();
   await expect(grid(page).getByRole("button", { name: "Contact › Comptes" })).toBeVisible();
   await expect(card(page, "Comptes suivis")).toContainText("1");
   await save(page);
@@ -158,8 +157,7 @@ test("tout se déplace, se retire et se remet, puis sert encore", async ({ compa
   await customize(page);
   await press(page, "Ajouter une section");
   await press(grid(page), "Widget");
-  await page.getByRole("radio", { name: /^Coordonnées/ }).check();
-  await press(grid(page), "Ajouter à la fiche");
+  await page.getByRole("button", { name: /^Coordonnées/ }).click();
   await saved(page);
   await expect(titles(page)).toHaveText(["Comptes", "Coordonnées"]);
 

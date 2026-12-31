@@ -75,8 +75,7 @@ test("the list of an object, a title of the menu, and a link from a page to anot
   await expect(page.getByText("La page est créée.")).toBeVisible(SLOW);
   await page.locator(".arrange-add").click();
   await button(page, "Widget").click();
-  await gridOf(page).getByRole("radio", { name: /^La liste « Opportunités »/ }).check();
-  await button(page, "Ajouter à la page").click();
+  await gridOf(page).getByRole("button", { name: /^La liste « Opportunités »/ }).click();
   await shows(page, "La liste « Opportunités »");
   await expect(page.locator(".arrange-screen").getByText("Nouvelle fiche").first()).toBeVisible(SLOW);
   await bar(page, "Enregistrer").click();

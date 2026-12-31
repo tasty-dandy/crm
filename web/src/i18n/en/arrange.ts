@@ -91,6 +91,13 @@ const arrange: Texts["arrange"] = {
   movedOnScreen: (name, place, count) =>
     `“${name}”: place ${number(place)} of ${number(count)} on the page.`,
   noFurther: "It cannot go any further.",
+  renameHelp: "Double-click to rename",
+  widthOf: (name) => `Width of “${name}”`,
+  addWidgetTo: (name) => `Add a widget in “${name}”`,
+  undone: "Last change undone.",
+  redone: "Change put back.",
+  nothingToUndo: "Nothing to undo.",
+  nothingToRedo: "Nothing to put back.",
   removing: (name) => `Remove “${name}”?`,
   removingHelp: (names, count) =>
     count > 1
@@ -101,9 +108,20 @@ const arrange: Texts["arrange"] = {
 
   addTo: (section) => `In “${section}”`,
   noneSet: "No widget goes here yet.",
+  refused: "Do not go on this page",
+  /** Under each of them: what keeps it away, and what to do. */
+  refusals: {
+    hidden: "You do not have access to its records.",
+    object: (module, home) =>
+      `It shows records of the module “${module}”. To add it, tick this module in “Needs”, in “${home}”.`,
+    form: (module, home) =>
+      `Its form comes from the module “${module}”. To add it, tick this module in “Needs”, in “${home}”.`,
+    apart: (object) => `No path that is short enough leads from this record to: ${object}.`,
+    single:
+      "It shows a single record, and several are reached from here. Change its form, to “List” for example.",
+  },
   next: "Continue",
   addHere: "Add to the page",
-  chooseWidget: "Choose a widget.",
   deleteWidget: "Delete the widget",
 
   data: "Data",
