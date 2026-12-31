@@ -11,6 +11,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::following::{self, Followed, InProgress, Press, WithGuard};
+use crate::sources::{self, Relation};
 use crate::store::{self, Workflow, WorkflowInput, WorkflowUpdate};
 
 pub fn routes() -> Router<Db> {
@@ -18,7 +19,9 @@ pub fn routes() -> Router<Db> {
         .route("/", get(list))
         .route("/events", get(all_events))
         .route("/with_guard/{key}", get(with_guard))
+        .route("/relations/{object}", get(relations))
         .route("/records/{object}/{id}", get(followed))
+        .route("/failures/{id}/retry", post(retry))
         .route("/instances/{id}/press", post(press))
         .route("/{module}", post(create))
         .route("/{module}/{key}", put(update).delete(delete))
@@ -158,4 +161,22 @@ async fn press(
     following::press(&mut tx, id, input).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn retry(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    following::retry(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The records that those of a type lead to, that an action can use.
+async fn relations(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(object): Path<String>,
+) -> Result<Json<Vec<Relation>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let catalogue = Catalogue::load(&mut tx).await?;
+    Ok(Json(sources::relations(&catalogue, &object)))
 }

@@ -1,0 +1,328 @@
+//! What is done when a record enters a step or leaves it: each action calls a service, in
+//! the transaction that has the record advance. The workflow does it, not the person:
+//! nobody needs the right to create a ticket for a workflow to make one.
+
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, TimeDelta, Utc};
+use crm_guards::{Catalogue, Subject};
+use crm_kernel::culture::Labels;
+use crm_kernel::{Error, Reason as Common, Result, TenantTx, events};
+use crm_presets::{Fill, Row, Since};
+use crm_services::{Field, Inputs, Offer};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::types::Json;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Reason;
+use crate::engine::Move;
+use crate::following::ADVANCING;
+use crate::model::{Action, Definition, Moment, Step, copied};
+use crate::objects::RECORDS_MADE;
+use crate::reason::Failed;
+use crate::sources::{At, place};
+
+/// A record, by its type and its id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Named {
+    #[serde(rename = "type")]
+    pub object: String,
+    pub id: Uuid,
+}
+
+/// A record that the workflow added. Its name is not told: not everyone sees it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, rename = "WorkflowRecord")]
+pub struct Made {
+    pub object: String,
+    pub id: Uuid,
+    /// Of its type.
+    pub labels: Labels,
+    /// Name of its table in the schemas: where the screens read what it is called.
+    pub target: Option<String>,
+}
+
+/// By key of the action: the last record that each one added.
+pub type AllMade = BTreeMap<String, Uuid>;
+
+/// A record that goes to another step, or starts.
+pub struct Going<'a> {
+    pub catalogue: &'a Catalogue,
+    pub instance: Uuid,
+    pub object: &'a str,
+    pub record: Uuid,
+    pub definition: &'a Definition,
+    /// The step that it leaves, and when it entered it.
+    pub from: Option<(&'a Step, DateTime<Utc>)>,
+    pub to: &'a Step,
+    pub at: DateTime<Utc>,
+    /// What the event was about. Nothing for a button.
+    pub about: &'a [Named],
+}
+
+/// Does all that the engine asks, in order. The record is at its new step already, and
+/// the last event of the instance says it. Fails with [`Reason::ActionFailed`] if an
+/// action cannot be done: whoever calls keeps nothing then.
+pub async fn act(
+    tx: &mut TenantTx,
+    going: &Going<'_>,
+    moved: &Move,
+    made: &mut AllMade,
+) -> Result<()> {
+    if moved.actions.is_empty() {
+        return Ok(());
+    }
+    let asking = events::react(tx, ADVANCING, going.instance).await?;
+    let done = going.all(tx, moved, made).await;
+    asking.again(tx, done).await
+}
+
+impl Going<'_> {
+    async fn all(&self, tx: &mut TenantTx, moved: &Move, made: &mut AllMade) -> Result<()> {
+        let mut added = Vec::new();
+        for &(moment, rank) in &moved.actions {
+            let step = match (moment, self.from) {
+                (Moment::Exit, Some((from, _))) => from,
+                _ => self.to,
+            };
+            let action = step.list(moment).get(rank);
+            let action = action.ok_or_else(|| Error::Internal("no such action".to_owned()))?;
+            if let Some(key) = &action.guard {
+                let ctx = tx.context().clone();
+                let subject = Subject::Saved(self.record);
+                if !crm_guards::is_met(tx, &ctx, key, self.object, subject, None).await? {
+                    // What it made another time is not from now.
+                    made.remove(&action.key);
+                    continue;
+                }
+            }
+            let mut context = Doing {
+                step,
+                moment,
+                rank,
+                action,
+                service: None,
+                fields: Vec::new(),
+            };
+            let done = self.one(tx, &mut context, made).await;
+            let id = done.map_err(|error| self.explained(error, context))?;
+            if let (Some(object), Some(id)) = (action.makes(), id) {
+                let record = self.catalogue.record(object).map_err(Error::conflict)?;
+                made.insert(action.key.clone(), id);
+                added.push(Made {
+                    object: object.to_owned(),
+                    id,
+                    labels: record.object.names.into(),
+                    target: (record.object.properties.as_ref()).map(|one| one.target.to_owned()),
+                });
+            }
+        }
+        if added.is_empty() {
+            return Ok(());
+        }
+        sqlx::query(
+            "UPDATE workflows.instances
+             SET made = $2, last = last || jsonb_build_object('made', $3::jsonb) WHERE id = $1",
+        )
+        .bind(self.instance)
+        .bind(Json(&*made))
+        .bind(Json(&added))
+        .execute(tx.conn())
+        .await?;
+        let about: Vec<_> = added
+            .iter()
+            .map(|one| (one.object.as_str(), one.id))
+            .collect();
+        events::record_about(tx, RECORDS_MADE, self.instance, &about).await
+    }
+
+    /// Calls the service. Gives the id of the record that it worked on.
+    async fn one(
+        &self,
+        tx: &mut TenantTx,
+        doing: &mut Doing<'_>,
+        made: &AllMade,
+    ) -> Result<Option<Uuid>> {
+        let action = doing.action;
+        let service = crm_services::find(tx, &action.service).await?;
+        let service = doing.service.insert(service);
+        doing.fields = service.fields(tx, &action.context).await?;
+        let mut values = Inputs::new();
+        for field in &doing.fields {
+            let Some(fill) = action.values.get(&field.key) else {
+                continue;
+            };
+            if let Some(value) = self.value(tx, doing.moment, fill, made).await? {
+                let several = field.multiple && !value.is_array();
+                let value = if several {
+                    Value::Array(vec![value])
+                } else {
+                    value
+                };
+                values.insert(field.key.clone(), value);
+            }
+        }
+        // A field that is gone since is refused, rather than forgotten.
+        for (key, fill) in &action.values {
+            if let Fill::Constant { value } = fill
+                && !values.contains_key(key)
+            {
+                values.insert(key.clone(), value.clone());
+            }
+        }
+        let call = service.prepare(tx, &action.context, &values).await?;
+        let found = call.run(tx).await?;
+        let id = found.first().and_then(|found| found.get("record"));
+        Ok(id.and_then(|id| id.parse().ok()))
+    }
+
+    /// What a field is given now. A source that has nothing gives nothing.
+    async fn value(
+        &self,
+        tx: &mut TenantTx,
+        moment: Moment,
+        fill: &Fill,
+        made: &AllMade,
+    ) -> Result<Option<Value>> {
+        Ok(match fill {
+            Fill::Constant { value } => Some(value.clone()),
+            Fill::Date { days, since } => {
+                let from = match (since, self.from) {
+                    (Since::Entered, Some((_, entered))) if moment == Moment::Exit => entered,
+                    _ => self.at,
+                };
+                let day = from.checked_add_signed(TimeDelta::days((*days).into()));
+                day.map(|day| day.date_naive().to_string().into())
+            }
+            Fill::Link { source } => {
+                let there = self.there(tx, source, made).await?;
+                there.map(|(_, id)| id.to_string().into())
+            }
+            Fill::Copy { source } => {
+                let Some((place, key)) = copied(source) else {
+                    return Ok(None);
+                };
+                match self.there(tx, place, made).await? {
+                    Some((object, id)) => {
+                        let row = self.read(tx, &object, id).await?;
+                        row.and_then(|row| row.value(key).cloned())
+                    }
+                    None => None,
+                }
+            }
+        })
+    }
+
+    /// The type and the id of the record of a place, if there is one now.
+    async fn there(
+        &self,
+        tx: &mut TenantTx,
+        key: &str,
+        made: &AllMade,
+    ) -> Result<Option<(String, Uuid)>> {
+        let Some(found) = place(self.catalogue, self.object, self.definition, key) else {
+            return Ok(None);
+        };
+        let id = match found.at {
+            At::Record => Some(self.record),
+            At::Relation(column) => {
+                let row = self.read(tx, self.object, self.record).await?;
+                row.and_then(|row| row.value(column)?.as_str()?.parse().ok())
+            }
+            At::Made(action) => made.get(action).copied(),
+            At::Event => {
+                let mut about = self.about.iter();
+                about
+                    .find(|one| one.object == found.object)
+                    .map(|one| one.id)
+            }
+        };
+        Ok(id.map(|id| (found.object.to_owned(), id)))
+    }
+
+    async fn read(&self, tx: &mut TenantTx, object: &str, id: Uuid) -> Result<Option<Row>> {
+        let Ok(record) = self.catalogue.record(object) else {
+            return Ok(None);
+        };
+        let ctx = tx.context().clone();
+        crm_presets::row(tx, &ctx, record, id).await
+    }
+
+    /// Why an action could not be done, for people. What is not a refusal stays as it
+    /// is, and so does what will go through in a moment.
+    fn explained(&self, error: Error, doing: Doing<'_>) -> Error {
+        let cause = match error.reason() {
+            Some(reason) => Some(Value::Object(reason.clone())),
+            None if matches!(error, Error::NotFound) => None,
+            None => return error,
+        };
+        let passing = [
+            Common::RecordsLocked,
+            Common::RecordsPaused,
+            Common::SettingsLocked,
+        ];
+        let mut passing = passing
+            .iter()
+            .filter_map(|reason| serde_json::to_value(reason).ok());
+        let is = |reason: Value| {
+            cause
+                .as_ref()
+                .is_some_and(|one| one["reason"] == reason["reason"])
+        };
+        if passing.any(is) {
+            return error;
+        }
+        let Doing {
+            step,
+            moment,
+            rank,
+            action,
+            service,
+            fields,
+        } = doing;
+        let field = error.field().and_then(|at| {
+            let at = at.strip_prefix("inputs.")?;
+            let of = |field: &&Field| {
+                let rest = at.strip_prefix(field.key.as_str());
+                rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+            };
+            fields.iter().find(of).map(|field| field.labels.clone())
+        });
+        let record = action
+            .object()
+            .and_then(|name| self.catalogue.record(name).ok());
+        let fixed = |key: &&str| match action.values.get(*key) {
+            Some(Fill::Constant { value }) => value.as_str(),
+            _ => None,
+        };
+        let name: Vec<_> = record
+            .filter(|_| action.makes().is_some())
+            .map_or(Vec::new(), |one| {
+                one.object.title.iter().filter_map(fixed).collect()
+            });
+        Error::conflict(Reason::ActionFailed(Box::new(Failed {
+            to: self.to.labels.clone(),
+            step: step.labels.clone(),
+            moment,
+            rank: rank + 1,
+            service: service.map(|service| service.labels).unwrap_or_default(),
+            creates: action.makes().is_some(),
+            object: record.map(|record| record.object.names.into()),
+            name: (!name.is_empty()).then(|| name.join(" ")),
+            on: field,
+            cause,
+        })))
+    }
+}
+
+/// An action being done.
+struct Doing<'a> {
+    step: &'a Step,
+    moment: Moment,
+    rank: usize,
+    action: &'a Action,
+    service: Option<Offer>,
+    fields: Vec<Field>,
+}

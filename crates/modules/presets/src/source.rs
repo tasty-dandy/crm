@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use crm_kernel::culture::{Labels, Names};
-use crm_kernel::records::{RecordType, Way};
+use crm_kernel::records::{EXTENDED, RecordType, Way};
 use crm_kernel::{Context, Result, TenantTx, auth};
 use crm_schemas::{Field, FieldType, Table};
 use serde::Serialize;
@@ -227,9 +227,67 @@ pub fn all(
     found
 }
 
-struct Row {
+/// What a record has now.
+pub struct Row {
     columns: Value,
     extended: Map<String, Value>,
+}
+
+impl Row {
+    /// Of its own field, or of a property.
+    fn get(&self, key: &str, custom: bool) -> Option<&Value> {
+        let value = match custom {
+            true => self.extended.get(key),
+            false => self.columns.get(key),
+        };
+        value.filter(|value| !value.is_null())
+    }
+
+    /// `city`, or `extended.region` for a property.
+    pub fn value(&self, key: &str) -> Option<&Value> {
+        match key
+            .strip_prefix(EXTENDED)
+            .and_then(|key| key.strip_prefix('.'))
+        {
+            Some(key) => self.get(key, true),
+            None => self.get(key, false),
+        }
+    }
+}
+
+/// Reads a record. `None` if it is not there, or if whoever asks does not see it.
+pub async fn row(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    record: &RecordType,
+    id: Uuid,
+) -> Result<Option<Row>> {
+    if !ctx.allows(record.table.read) {
+        return Ok(None);
+    }
+    let limit = record.in_charge.and_then(|charge| {
+        let owners = tx.owners_seen(charge.read)?;
+        Some((charge.column, owners))
+    });
+    let (column, owners) = limit.unzip();
+    let column = column.unwrap_or("id");
+    // The names come from the modules.
+    let columns: Option<Value> = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT to_jsonb(r) FROM {} r
+         WHERE id = $1 AND ($2::uuid[] IS NULL OR \"{column}\" = ANY ($2))",
+        record.object.table
+    )))
+    .bind(id)
+    .bind(owners)
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(match columns {
+        Some(columns) => Some(Row {
+            columns,
+            extended: crm_schemas::values_of(tx, record, id).await?,
+        }),
+        None => None,
+    })
 }
 
 /// What the sources have now, for a new row of this parent. One that the person
@@ -284,11 +342,8 @@ impl<'a> Reader<'a> {
             let row = self.read(tx, table, next).await?;
             self.rows.insert(via, row);
         }
-        let value = self.rows[&via].as_ref().and_then(|row| match custom {
-            true => row.extended.get(&source.field),
-            false => row.columns.get(&source.field),
-        });
-        Ok(value.filter(|value| !value.is_null()).cloned())
+        let row = self.rows[&via].as_ref();
+        Ok(row.and_then(|row| row.get(&source.field, custom)).cloned())
     }
 
     async fn read(
@@ -299,38 +354,9 @@ impl<'a> Reader<'a> {
     ) -> Result<Option<Row>> {
         let records = tx.records().await?;
         let record = records.iter().find(|r| r.object.table == table.name);
-        let record = record.filter(|record| self.ctx.allows(record.table.read));
-        let (Some(id), Some(record)) = (id, record) else {
-            return Ok(None);
-        };
-        let limit = record.in_charge.and_then(|charge| {
-            let owners = tx.owners_seen(charge.read)?;
-            Some((charge.column, owners))
-        });
-        let (column, owners) = limit.unzip();
-        let column = column.unwrap_or("id");
-        // The names come from the modules.
-        let columns: Option<Value> = sqlx::query_scalar(AssertSqlSafe(format!(
-            "SELECT to_jsonb(r) FROM {} r
-             WHERE id = $1 AND ($2::uuid[] IS NULL OR \"{column}\" = ANY ($2))",
-            table.name
-        )))
-        .bind(id)
-        .bind(owners)
-        .fetch_optional(tx.conn())
-        .await?;
-        Ok(match columns {
-            Some(columns) => Some(Row {
-                columns,
-                extended: extended(tx, table, id).await?,
-            }),
-            None => None,
-        })
+        match id.zip(record) {
+            Some((id, record)) => row(tx, self.ctx, record, id).await,
+            None => Ok(None),
+        }
     }
-}
-
-async fn extended(tx: &mut TenantTx, table: &Table, id: Uuid) -> Result<Map<String, Value>> {
-    let definition = table.definition(tx).await?;
-    let mut all = table.read_all(tx, &[id], definition.as_ref()).await?;
-    Ok(all.remove(&id).unwrap_or_default())
 }

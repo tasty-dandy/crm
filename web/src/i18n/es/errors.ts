@@ -7,7 +7,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
-import { capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import workflows from "./workflows.ts";
+import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "El servidor no responde. Compruebe su conexión y vuelva a intentarlo.",
@@ -503,6 +504,27 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "No se cumple la condición de este paso.",
   followed_archived: "Esta ficha está archivada: ya no avanza. Restáurela primero.",
+  action_key_taken: ({ key }) => `La clave «${key}» ya es la de otra acción.`,
+  action_not_undoable: "Este servicio sale del CRM: nada podría anularlo si otra acción fallara.",
+  made_after: ({ step, moment, rank }) => {
+    const where = workflows.momentOf[moment](named(step));
+    return `Este valor viene de la acción ${rank} ${where}, que se hace después de esta. Colóquela antes.`;
+  },
+  unknown_source: "Este valor viene de algo que no existe en esta etapa. Elija otro.",
+  unsuited_source: "Este origen no es adecuado para este campo.",
+  no_fixed_record: "Un ajuste nunca designa una ficha ni una persona concreta. Elija de dónde viene.",
+  too_many_days: ({ max }) => `${number(max)} días como máximo.`,
+  action_failed: (details) =>
+    actionFailed(details, {
+      passage: (step) => `No se ha podido pasar a «${step}».`,
+      notMade: (object, name) =>
+        name ? `La ficha «${name}» (${object}) no se ha creado.` : `La ficha (${object}) no se ha creado.`,
+      failed: (rank, service) => `La acción ${rank}, «${service}», ha fallado.`,
+      field: (field, why) => `Campo «${field}»: ${why}`,
+      nothingKept: "No se ha guardado nada.",
+    }),
+  workflow_loop: ({ to }) =>
+    `El workflow se vuelve a iniciar a sí mismo sin fin: se ha detenido antes de volver a la etapa «${named(to)}». Añada una condición a su inicio o a sus acciones.`,
 
   preset_exists: ({ name }) => `El preset «${name}» ya existe para este objeto.`,
   unknown_preset_object: "Este objeto no puede tener presets.",

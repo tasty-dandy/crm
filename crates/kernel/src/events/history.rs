@@ -126,9 +126,9 @@ fn about(record: Uuid, changes: Vec<Change>) -> Vec<Change> {
         .collect()
 }
 
-/// All that the operation of an event changed, in order.
-pub async fn changes(tx: &mut TenantTx, event: &super::Occurrence) -> Result<Vec<Change>> {
-    changes_of(tx, &[event.operation_id]).await
+/// All that an operation, such as the one of an event, changed, in order.
+pub async fn changes(tx: &mut TenantTx, operation: Uuid) -> Result<Vec<Change>> {
+    changes_of(tx, &[operation]).await
 }
 
 /// Rows changed by some operations, in order.

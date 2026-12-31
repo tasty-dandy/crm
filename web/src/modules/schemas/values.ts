@@ -1,4 +1,5 @@
 import type { Field } from "../../api/types/Field.ts";
+import type { LinkedRecord } from "../../api/types/LinkedRecord.ts";
 import type { Norm } from "../../api/types/Norm.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "./schema.ts";
@@ -73,8 +74,11 @@ export const namesOf = (field: Field, schemas: ExtendedSchema[]) =>
 export const linkedRecord = (field: Field, value: JsonValue, schemas: ExtendedSchema[]) =>
   namesOf(field, schemas)?.get(field.target!, String(value));
 
-function linkText(field: Field, value: JsonValue, schemas: ExtendedSchema[]): string {
-  const record = linkedRecord(field, value, schemas);
+const linkText = (field: Field, value: JsonValue, schemas: ExtendedSchema[]) =>
+  nameText(linkedRecord(field, value, schemas));
+
+/** The name of a record, as far as it is known: see `LinkNames.get`. */
+export function nameText(record: LinkedRecord | null | undefined): string {
   if (!record) return record === null ? t.links.hidden : t.links.reading;
   return record.archived ? t.links.archived(record.name) : record.name;
 }

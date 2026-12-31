@@ -3,8 +3,11 @@ import { type RefObject, useId, useRef, useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
 import type { FollowedButton } from "../../api/types/FollowedButton.ts";
 import type { FollowedWorkflow } from "../../api/types/FollowedWorkflow.ts";
+import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
 import { t } from "../../i18n/index.ts";
+import { textOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
+import type { Reason } from "../../i18n/words.ts";
 import {
   Button,
   Dialog,
@@ -22,7 +25,7 @@ import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
-import { useFollowed, usePress } from "./queries.ts";
+import { useFollowed, usePress, useRetry } from "./queries.ts";
 import "./workflows.css";
 
 interface Props {
@@ -57,9 +60,9 @@ export function RecordWorkflows(props: Props) {
     if (!followed.error) return <Loading />;
     return <LoadFailure error={followed.error} retry={() => void followed.refetch()} />;
   }
-  const { waiting, workflows } = followed.data;
+  const { waiting, workflows, failures } = followed.data;
   // Most records follow none.
-  if (workflows.length === 0) return null;
+  if (workflows.length === 0 && failures.length === 0) return null;
   if (props.at !== null) {
     return (
       <section className="card stack">
@@ -91,6 +94,15 @@ export function RecordWorkflows(props: Props) {
   };
   return (
     <div className="stack">
+      {failures.map((failure) => (
+        <Failed
+          key={failure.id}
+          kind={kind}
+          failure={failure}
+          canRetry={!frozen && !locked}
+          idle={typing !== null || waiting}
+        />
+      ))}
       {workflows.map((workflow) => (
         <Followed
           key={workflow.id}
@@ -108,6 +120,49 @@ export function RecordWorkflows(props: Props) {
 
 function Leaving({ typing, form }: { typing: boolean; form: RefObject<HTMLFormElement | null> }) {
   return useUnsavedChanges(typing, form).dialog;
+}
+
+/** What an event would have done, if an action had not refused. */
+function Failed({
+  kind,
+  failure,
+  canRetry,
+  idle,
+}: {
+  kind: RecordKind<string>;
+  failure: WorkflowFailure;
+  canRetry: boolean;
+  idle: boolean;
+}) {
+  const texts = t.workflows;
+  const title = useId();
+  const retry = useRetry(kind);
+  const { by } = failure;
+  const why = by.kind === "event" ? texts.eventOf(named(by.object), named(by.labels)) : named(by.labels);
+  return (
+    <section className="card stack tight" aria-labelledby={title}>
+      <h2 id={title}>
+        {failure.instance_id
+          ? texts.notAdvanced(named(failure.labels))
+          : texts.notStarted(named(failure.labels))}
+      </h2>
+      <p className="error">
+        {textOf(failure.reason as unknown as Reason) ?? t.failures.invalid}
+      </p>
+      <p className="muted">{texts.failedAt(why, moment(failure.failed_at))}</p>
+      {canRetry && (
+        <>
+          <p>{texts.correctThenRetry}</p>
+          <div>
+            <Button writes idle={idle} busy={retry.isPending} onClick={() => retry.mutate(failure.id)}>
+              {t.common.retry}
+            </Button>
+          </div>
+          <ErrorNote error={retry.error} />
+        </>
+      )}
+    </section>
+  );
 }
 
 interface StepForm {

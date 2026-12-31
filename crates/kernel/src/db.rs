@@ -616,6 +616,11 @@ impl TenantTx {
         &self.ctx
     }
 
+    /// Someone else asks from now on. Gives back who did: see [`events::react`].
+    pub(crate) fn asked_by(&mut self, ctx: Context) -> Context {
+        std::mem::replace(&mut self.ctx, ctx)
+    }
+
     /// Whether whoever asks has a permission, for what depends on the records
     /// that it is about.
     pub fn allows(&self, permission: Permission) -> bool {

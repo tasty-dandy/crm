@@ -73,3 +73,52 @@ test("a record that goes through a workflow tells from where, to where and why",
     "Évènement : Compte · Création",
   ]);
 });
+
+test("what a workflow made or could not do is told", () => {
+  const made = [
+    { object: "m_support:ticket", id: "9", target: "m_support.ticket", labels: { fr: "ticket" } },
+  ];
+  const last = {
+    workflow: { fr: "Installation" },
+    from: { fr: "À préparer" },
+    to: { fr: "En cours" },
+    by: { kind: "button", labels: { fr: "Lancer" } },
+    made,
+  };
+  const line = (kind_: string, table: string, after: object) =>
+    describeCommon(
+      kind,
+      { kind: kind_, changes: [change("1", null, after as never, table)] } as unknown as Event,
+      words as never,
+    );
+  const advanced = line("workflow_instance.advanced", "workflows.instances", { last });
+  expect(advanced.records).toEqual([
+    { target: "m_support.ticket", id: "9", object: "Ticket" },
+  ]);
+  const ofTicket = line("workflow_instance.records_made", "workflows.instances", { last });
+  expect(ofTicket.verb).toBe(
+    "a créé cette fiche depuis le workflow « Installation », à l'étape « En cours »",
+  );
+  const reason = {
+    reason: "action_failed",
+    to: { fr: "En cours" },
+    step: { fr: "En cours" },
+    moment: "enter",
+    rank: 2,
+    service: { fr: "Créer une fiche" },
+    creates: true,
+    object: { fr: "Ticket" },
+    name: "Livrer la tireuse",
+    on: { fr: "Contact" },
+    cause: { reason: "required" },
+  };
+  const failed = line("workflow_failure.created", "workflows.failures", {
+    labels: { fr: "Installation" },
+    instance_id: null,
+    reason,
+  });
+  expect(failed.verb).toBe("n'a pas pu démarrer le workflow « Installation »");
+  expect(failed.details).toEqual([
+    "Le passage à « En cours » n'a pas pu se faire. La fiche « Livrer la tireuse » (Ticket) n'a pas été créée. Champ « Contact » : À remplir. Rien n'a été enregistré.",
+  ]);
+});

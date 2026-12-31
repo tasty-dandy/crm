@@ -7,7 +7,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
-import { capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import workflows from "./workflows.ts";
+import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Der Server antwortet nicht. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
@@ -506,6 +507,27 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Die Bedingung für diesen Übergang ist nicht erfüllt.",
   followed_archived: "Dieser Eintrag ist archiviert: Er geht nicht mehr weiter. Stellen Sie ihn zuerst wieder her.",
+  action_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einer anderen Aktion.`,
+  action_not_undoable: "Dieser Dienst verlässt das CRM: Nichts könnte ihn rückgängig machen, wenn eine andere Aktion fehlschlägt.",
+  made_after: ({ step, moment, rank }) => {
+    const where = workflows.momentOf[moment](named(step));
+    return `Dieser Wert kommt aus Aktion ${rank} ${where}, die nach dieser ausgeführt wird. Setzen Sie sie davor.`;
+  },
+  unknown_source: "Dieser Wert kommt von etwas, das es bei diesem Schritt nicht gibt. Wählen Sie einen anderen.",
+  unsuited_source: "Diese Quelle passt nicht zu diesem Feld.",
+  no_fixed_record: "Eine Einstellung nennt nie einen bestimmten Eintrag oder eine bestimmte Person. Wählen Sie, woher der Wert kommt.",
+  too_many_days: ({ max }) => `Höchstens ${number(max)} Tage.`,
+  action_failed: (details) =>
+    actionFailed(details, {
+      passage: (step) => `Der Übergang zu „${step}“ war nicht möglich.`,
+      notMade: (object, name) =>
+        name ? `Der Eintrag „${name}“ (${object}) wurde nicht erstellt.` : `Der Eintrag (${object}) wurde nicht erstellt.`,
+      failed: (rank, service) => `Aktion ${rank}, „${service}“, ist fehlgeschlagen.`,
+      field: (field, why) => `Feld „${field}“: ${why}`,
+      nothingKept: "Es wurde nichts gespeichert.",
+    }),
+  workflow_loop: ({ to }) =>
+    `Der Workflow startet sich endlos selbst: Er wurde angehalten, bevor er zum Schritt „${named(to)}“ zurückkehrt. Fügen Sie seinem Start oder seinen Aktionen eine Bedingung hinzu.`,
 
   preset_exists: ({ name }) => `Das Preset „${name}“ gibt es für dieses Objekt schon.`,
   unknown_preset_object: "Für dieses Objekt kann es keine Presets geben.",

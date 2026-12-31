@@ -608,7 +608,10 @@ async fn an_account_goes_through_its_steps(pool: PgPool) {
     assert_eq!(followed(&recette, "account", &acme).await["waiting"], true);
     settle(&db).await;
     let shown = followed(&recette, "account", &acme).await;
-    assert_eq!(shown, json!({ "waiting": false, "workflows": [] }));
+    assert_eq!(
+        shown,
+        json!({ "waiting": false, "workflows": [], "failures": [] })
+    );
     save(&hugo, &acme, "customer", 5).await;
     settle(&db).await;
     assert_eq!(steps(&recette, &acme).await, at("ready", 1));
