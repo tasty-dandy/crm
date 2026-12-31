@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use chrono::{DateTime, Utc};
 use crm_kernel::culture::Labels;
 use crm_kernel::uses::Usage;
 use serde::{Deserialize, Serialize};
@@ -271,7 +272,6 @@ pub struct Placed {
 
 /// The sections of a screen, as a tenant arranged them.
 #[derive(Debug, Serialize, TS)]
-#[ts(export, rename = "ScreenLayout")]
 pub struct Layout {
     /// What it is now, to give back when it is saved. None if nobody arranged it.
     pub version: Option<String>,
@@ -282,6 +282,26 @@ pub struct Layout {
     /// Keys of what the modules supply and people do not want there. The rest is
     /// shown at the end when nobody placed it.
     pub removed: Vec<String>,
+}
+
+/// The same for those who arrange it.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "ScreenLayout")]
+pub struct LayoutView {
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub layout: Layout,
+    /// The last time that it was arranged. None if nobody did, or if it came with
+    /// what the tenant was made from.
+    pub changed: Option<LastChange>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct LastChange {
+    pub at: DateTime<Utc>,
+    /// Name of the person, when it was one.
+    pub by: Option<String>,
 }
 
 #[derive(Debug, Deserialize, TS)]

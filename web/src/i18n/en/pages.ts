@@ -6,6 +6,8 @@ const pages: Texts["pages"] = {
   itsPages: "Its pages",
   none: "No page.",
   add: "New page",
+  /** Beside those that the CRM supplies. */
+  madeInModules: (company) => `A new page is created in a module of ${company}.`,
   create: "Create the page",
   created: "The page is created. Add a section, then widgets.",
   intro: "A page brings widgets together. You then arrange it, and choose who sees it.",

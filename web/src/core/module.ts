@@ -50,10 +50,21 @@ export interface ObjectLook {
   list?: string;
   /** Name of the object that a setting belongs to, from all its columns. */
   owner?: (owner: JsonValue) => string;
+  /** What to say of the page of a record to those who compose it, in the language of the moment. */
+  page?: () => RecordPageTexts;
   /** Its name, when what the server gives is a key. */
   title?: (key: string) => string | undefined;
   /** A value of a field, when it is not shown as it is. `whole`: the change that has it. */
   value?: (field: string, value: JsonValue, whole: Changed) => string | undefined;
+}
+
+export interface RecordPageTexts {
+  /** « Un compte ». */
+  from: string;
+  /** Who sees it, as a sentence. */
+  seenBy: string;
+  /** What to do when there is none to show it with. */
+  createFirst: string;
 }
 
 export interface SuppliedProps {

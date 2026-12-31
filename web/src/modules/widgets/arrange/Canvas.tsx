@@ -433,7 +433,6 @@ function SuppliedFrame({ supplied }: { supplied: Supplied }) {
         {drawn[key] ?? (
           <section className="card stack">
             <h2>{name}</h2>
-            <p className="muted">{t.arrange.noRecord}</p>
           </section>
         )}
       </div>

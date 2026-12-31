@@ -12,6 +12,12 @@ const accounts: Texts["accounts"] = {
     unknown: "Azienda non trovata",
     unknownHelp: "Controlli l'indirizzo o cerchi l'azienda nell'elenco.",
   },
+  /** Its page, for those who compose it. */
+  page: {
+    from: "Un'azienda",
+    seenBy: "I ruoli che hanno il diritto di vedere le aziende.",
+    createFirst: "Crei un'azienda per vedere la scheda con dati reali.",
+  },
   list: {
     search: "Cerca un nome",
     create: "Nuova azienda",

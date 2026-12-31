@@ -33,7 +33,25 @@ const arrange: Texts["arrange"] = {
   quoted: (name) => `“${name}”`,
   toFix: "A setting is missing or does not suit.",
 
-  screen: "Screen",
+  /** About the page itself, and where it cannot be composed. */
+  ofBase: "Page of the base module",
+  startsFrom: "Starts from",
+  suppliedBy: "Supplied by",
+  byCrm: "The CRM: it can be arranged, but not deleted",
+  sameForAll: "The whole company sees the same layout.",
+  layout: "Layout",
+  asItCame: "This is the original page.",
+  noLongerAsItCame: "This is no longer the original page.",
+  changedByLabel: "Changed by",
+  changedAt: "Changed on",
+  arranged: "modified",
+  original: "original",
+  elsewhere: "A record page is arranged in a test environment, then applied in production.",
+  notOpen: "To arrange a record page, first start changing the settings of this environment.",
+  createFirst: "Create a first record to see the page with real data.",
+  /** `names`: « Opportunités ». */
+  seenByRoles: (names) => `The roles that may see: ${names}.`,
+
   section: "Section",
   unnamed: "Unnamed section",
   name: "Name",
