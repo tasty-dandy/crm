@@ -206,6 +206,9 @@ impl Settings {
             now.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
         }
         whole.grant_again(state, before);
+        for module in self.modules() {
+            module.put_aside(state, before, whole);
+        }
     }
 }
 
@@ -248,6 +251,15 @@ pub async fn settings_now(tx: &mut TenantTx) -> Result<SettingsState> {
 /// These settings without something, as the modules see it.
 pub fn settings_without(tx: &TenantTx, state: &SettingsState, whole: &Whole) -> SettingsState {
     tx.settings().without(state, whole)
+}
+
+/// To call once something is no longer archived, in the settings of the tenant.
+pub async fn come_back(tx: &mut TenantTx) -> Result<()> {
+    let settings = tx.settings();
+    for module in settings.modules() {
+        module.come_back(tx).await?;
+    }
+    Ok(())
 }
 
 /// Key of the module of the tenant that has a setting, if one has.

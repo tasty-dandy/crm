@@ -43,7 +43,7 @@ impl<'a> Path<'a> {
         let mut steps = Vec::with_capacity(relations.len());
         let mut many = false;
         for key in relations {
-            let link: &Link = catalogue.link(object, key).map_err(Error::invalid)?;
+            let link: &Link = catalogue.way(object, key).map_err(Error::invalid)?;
             let Via::Records {
                 object: to,
                 table,

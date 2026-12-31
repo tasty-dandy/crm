@@ -6,19 +6,19 @@ use crm_guards::Catalogue;
 use crm_kernel::culture::Labels;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::screens::ScreenType;
-use crm_kernel::{Context, Db, Error, Permission, Result};
-use crm_schemas::WRITE;
+use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, settings_since};
+use crm_schemas::{CREATE_MODULES, WRITE};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::component::Component;
 use crate::data::Data;
-use crate::model::{Layout, LayoutInput, WidgetDetail, WidgetDraft, WidgetInput};
+use crate::model::{Layout, LayoutInput, WidgetChange, WidgetDetail, WidgetDraft, WidgetInput};
 use crate::offer::ObjectView;
 use crate::page::Page;
 use crate::pages::{PageInput, PageUpdate, PageView};
-use crate::{forms, layout, offer, page, pages, store};
+use crate::{delivered, forms, layout, offer, page, pages, store};
 
 pub fn routes(components: &'static [Component]) -> Router<Db> {
     Router::new()
@@ -42,6 +42,7 @@ pub fn routes(components: &'static [Component]) -> Router<Db> {
             put(update_page).delete(delete_page),
         )
         .route("/{id}", get(detail).put(update).delete(delete))
+        .route("/{id}/delivered", get(as_delivered).post(take_back))
         .layer(axum::Extension(Components(components)))
 }
 
@@ -81,6 +82,30 @@ fn one(details: Vec<WidgetDetail>) -> Result<Json<WidgetDetail>> {
     details.into_iter().next().map(Json).ok_or(Error::NotFound)
 }
 
+/// The widgets of a module of the tenant are changed like the module itself. That of
+/// a widget is the one of its records.
+fn check_right(ctx: &Context, object: &str) -> Result<()> {
+    match crm_schemas::module_of(object) {
+        Some(_) => ctx.require(CREATE_MODULES),
+        None => Ok(()),
+    }
+}
+
+/// The same for all those that are saved with a screen.
+async fn check_rights(tx: &mut TenantTx, ctx: &Context, changes: &[WidgetChange]) -> Result<()> {
+    for change in changes {
+        let widget = match change {
+            WidgetChange::New { widget } => widget,
+            WidgetChange::Changed { id, widget, .. } => {
+                check_right(ctx, &store::get(tx, *id).await?.object)?;
+                widget
+            }
+        };
+        check_right(ctx, &widget.object)?;
+    }
+    Ok(())
+}
+
 async fn create(
     State(db): State<Db>,
     axum::Extension(Components(standard)): Installed,
@@ -88,6 +113,7 @@ async fn create(
     Json(input): Json<WidgetInput>,
 ) -> Result<(StatusCode, Json<WidgetDetail>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    check_right(&ctx, &input.object)?;
     let components = forms::with_standard(&mut tx, standard).await?;
     let widget = store::create(&mut tx, &components, input).await?;
     let detail = one(store::details(&mut tx, &ctx, vec![widget]).await?)?;
@@ -110,6 +136,8 @@ async fn update(
     Json(input): Json<WidgetInput>,
 ) -> Result<Json<WidgetDetail>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    check_right(&ctx, &store::get(&mut tx, id).await?.object)?;
+    check_right(&ctx, &input.object)?;
     let components = forms::with_standard(&mut tx, standard).await?;
     let widget = store::update(&mut tx, &components, id, version, input).await?;
     let detail = one(store::details(&mut tx, &ctx, vec![widget]).await?)?;
@@ -119,9 +147,47 @@ async fn update(
 
 async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    check_right(&ctx, &store::get(&mut tx, id).await?.object)?;
     store::delete(&mut tx, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The widget as its module had it when someone started to change the settings.
+/// `None` if it is still the same, or new.
+async fn as_delivered(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Option<WidgetInput>>> {
+    ctx.require(CREATE_MODULES)?;
+    let since = settings_since(&db, &ctx).await?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let widget = store::get(&mut tx, id).await?;
+    Ok(Json(
+        since.and_then(|since| delivered::former(&since, &widget)),
+    ))
+}
+
+/// Gives up what was changed in it since then.
+async fn take_back(
+    State(db): State<Db>,
+    axum::Extension(Components(standard)): Installed,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Query(Read { version }): Query<Read>,
+) -> Result<Json<WidgetDetail>> {
+    ctx.require(CREATE_MODULES)?;
+    let since = settings_since(&db, &ctx).await?;
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let widget = store::get(&mut tx, id).await?;
+    let former = since.and_then(|since| delivered::former(&since, &widget));
+    let former = former.ok_or(Error::NotFound)?;
+    let components = forms::with_standard(&mut tx, standard).await?;
+    let widget = store::update(&mut tx, &components, id, version, former).await?;
+    let detail = one(store::details(&mut tx, &ctx, vec![widget]).await?)?;
+    tx.commit().await?;
+    Ok(detail)
 }
 
 /// What widgets can show, and the way from one to the other.
@@ -212,6 +278,7 @@ async fn save_layout(
     let components = forms::with_standard(&mut tx, standard).await?;
     let screens = tx.screens().await?;
     let screen = arranged_here(&screens, &screen)?;
+    check_rights(&mut tx, &ctx, &input.widgets).await?;
     let saved = layout::save(&mut tx, &components, screen, input).await?;
     tx.commit().await?;
     Ok(Json(saved))

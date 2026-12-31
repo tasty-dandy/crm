@@ -1,18 +1,20 @@
 /** A new widget: its form, its object, then what it shows, which are its settings. */
 import { useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
 import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
-import { named } from "../../../i18n/names.ts";
+import { named, ownName } from "../../../i18n/names.ts";
+import type { Property } from "../../../property-grid/index.ts";
 import { Button, LinkButton } from "../../../ui/controls.tsx";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
-import { formInReach, rootsOf } from "../arrange/editor.ts";
-import { blockOf } from "../blocks.ts";
+import { pathToModule } from "../../schemas/objects/place.ts";
+import { formInReach, homeOf, objectsOn, rootsOf } from "../arrange/editor.ts";
+import { blockOf, isOfProgram } from "../blocks.ts";
 import { needsOne, reshaped, type Settings } from "../definition.ts";
 import type { WidgetTrip } from "../roundTrip.ts";
 import { reached } from "../tree/paths.ts";
@@ -21,7 +23,7 @@ import { type Kept, type Loaded, Return, WidgetEditor } from "./WidgetEditor.tsx
 
 type Step =
   | { type: "form"; component: string | null }
-  | { type: "object"; component: string; object: string | null }
+  | { type: "object"; component: string; module: string | null; object: string | null }
   | { type: "settings"; settings: Settings };
 
 interface Props extends Omit<Loaded, "lock"> {
@@ -36,7 +38,7 @@ interface Props extends Omit<Loaded, "lock"> {
 
 export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }: Props) {
   const { data, side } = loaded;
-  const { tenant, path } = useTenant();
+  const { tenant, path, can } = useTenant();
   const { pathname } = useLocation();
   const [step, setStep] = useState<Step>(() =>
     resumed ? { type: "settings", settings: resumed.first } : { type: "form", component: null },
@@ -44,11 +46,14 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
   const [asked, setAsked] = useState(false);
   const languages = [...languagesOf(tenant), "en" as const];
   /** Those that a page can show, and whether it only shows several of them. */
-  const ways = screen && reached(data.objects, rootsOf({ ...data, screen }));
+  const ways = screen && reached(objectsOn({ ...data, screen }), rootsOf({ ...data, screen }));
   const onlyMany = (object: string) =>
     ways !== null && !ways.some((way) => way.object === object && !way.many);
+  const makes = can("schemas.create_modules");
   const offered = (component: WidgetComponent) =>
     data.objects
+      // Those of a module take the right to make them.
+      .filter(({ object }) => makes || isOfProgram(data, object))
       .filter(({ object }) => formInReach({ ...data, screen }, component, object))
       .filter(({ object }) => !module || blockOf(data.structure, object) === module)
       .filter(({ object }) => !ways || ways.some((way) => way.object === object))
@@ -78,13 +83,28 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
     step.component === null
       ? undefined
       : data.components.find(({ key }) => key === step.component);
+  /** The modules where it can go, those of the CRM first. Not asked when it is already known. */
+  const homes = (component: WidgetComponent) => {
+    if (module) return [];
+    const blocks = new Set(offered(component).map(({ object }) => blockOf(data.structure, object)));
+    return [
+      ...data.structure.blocks.map(({ key, names }) => ({ key, name: ownName(names) })),
+      ...data.modules
+        .map(({ key, labels }) => ({ key, name: named(labels) }))
+        .toSorted((a, b) => a.name.localeCompare(b.name, culture)),
+    ].filter(({ key }) => blocks.has(key));
+  };
+  /** Of the page that asks: it only shows what this module needs. */
+  const home = homeOf({ ...data, screen });
   const cancel = <LinkButton to={path(trip?.back ?? "objets")}>{t.common.cancel}</LinkButton>;
   const next = () => {
     setAsked(true);
     if (!component) return;
     if (step.type === "form") {
       setAsked(false);
-      return setStep({ type: "object", component: component.key, object: null });
+      const all = homes(component);
+      const only = all.length === 1 ? all[0]!.key : module;
+      return setStep({ type: "object", component: component.key, module: only, object: null });
     }
     const object = data.objects.find((one) => one.object === step.object);
     if (!object) return;
@@ -155,6 +175,9 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
             kind={named(component!.names)}
             title={t.building.create}
             groups={[
+              ...(module
+                ? []
+                : [{ key: "module", label: t.objects.module, help: t.building.whichHelp }]),
               {
                 key: "object",
                 label: t.objects.object,
@@ -162,26 +185,60 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
               },
             ]}
             properties={[
+              ...(module
+                ? []
+                : [
+                    {
+                      key: "module",
+                      label: t.objects.module,
+                      group: "module",
+                      type: "custom",
+                      render: ({ "aria-labelledby": label }) => (
+                        <Cards
+                          name="building-module"
+                          label={label}
+                          value={step.module}
+                          cards={homes(component!)}
+                          onChoose={(to) => setStep({ ...step, module: to, object: null })}
+                        />
+                      ),
+                    } satisfies Property,
+                  ]),
               {
                 key: "object",
                 label: t.objects.object,
                 group: "object",
                 type: "custom",
                 render: ({ "aria-labelledby": label }) => (
-                  <Cards
-                    label={label}
-                    value={step.object}
-                    cards={offered(component!).map(({ object, one }) => ({
-                      key: object,
-                      name: named(one),
-                    }))}
-                    onChoose={(object) => setStep({ ...step, object })}
-                  />
+                  <>
+                    {step.module && (
+                      <Cards
+                        label={label}
+                        value={step.object}
+                        cards={offered(component!)
+                          .filter(({ object }) => blockOf(data.structure, object) === step.module)
+                          .map(({ object, one }) => ({ key: object, name: named(one) }))}
+                        onChoose={(object) => setStep({ ...step, object })}
+                      />
+                    )}
+                    {home && (
+                      <p className="wide muted">
+                        {t.links.missing}{" "}
+                        <Link to={path(pathToModule(home))}>{t.links.chooseModules}</Link>
+                      </p>
+                    )}
+                  </>
                 ),
               },
             ]}
             values={{}}
-            errors={asked && !step.object ? { object: t.arrange.chooseObject } : {}}
+            errors={
+              !asked || step.object
+                ? {}
+                : step.module
+                  ? { object: t.arrange.chooseObject }
+                  : { module: t.building.chooseModule }
+            }
             onSubmit={next}
             footer={
               <>
@@ -210,12 +267,15 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
 }
 
 function Cards({
+  name: group = "building-choice",
   label,
   value,
   cards,
   two,
   onChoose,
 }: {
+  /** Of what is chosen, apart from the others. */
+  name?: string;
   /** Id of its name. */
   label: string;
   value: string | null;
@@ -235,7 +295,7 @@ function Cards({
         <label key={key}>
           <input
             type="radio"
-            name="building-choice"
+            name={group}
             checked={value === key}
             onChange={() => onChoose(key)}
           />

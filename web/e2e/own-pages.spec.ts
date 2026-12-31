@@ -122,6 +122,11 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await button(page, "Nouveau widget").click();
   await page.getByRole("radio", { name: "Chiffre", exact: true }).check(SLOW);
   await button(page, "Continuer").click();
+  // It is kept in the module of its object: two are possible here.
+  await expect(gridOf(page).getByRole("radio")).toHaveCount(2);
+  await button(page, "Continuer").click();
+  await expect(gridOf(page).getByText("Choisissez un module.")).toBeVisible();
+  await gridOf(page).getByRole("radio", { name: "Module de base", exact: true }).check();
   await gridOf(page).getByRole("radio", { name: "Compte", exact: true }).check();
   await button(page, "Continuer").click();
   await nameIt(page, "Clients", "Customers");

@@ -18,7 +18,9 @@ export function ItsWidgets({ structure, module }: { structure: Structure; module
     .toSorted((a, b) => named(a.labels).localeCompare(named(b.labels), culture));
   // A widget needs an object to show.
   const has = structure.tables.some(({ kind, block }) => kind === "object" && block === module);
-  const creates = has && can("schemas.write") && !tenant.settings_locked;
+  const ofProgram = structure.blocks.some(({ key }) => key === module);
+  const may = can(ofProgram ? "schemas.write" : "schemas.create_modules");
+  const creates = has && may && !tenant.settings_locked;
   return (
     <nav aria-label={t.building.itsWidgets} className="objects-lists">
       <h2>{t.building.itsWidgets}</h2>

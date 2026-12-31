@@ -68,6 +68,8 @@ export const widgets: ScreenModule = {
     const modules = useOwnModules().data ?? [];
     const nameOf = (list: { key: string; label: string }[], value: unknown) =>
       list.find(({ key }) => key === value)?.label;
+    const screenName = (key: unknown) =>
+      nameOf(names.screens.map((one) => ({ key: one.key, label: named(one.names) })), key);
     return {
       widget: {
         ...widget,
@@ -109,13 +111,13 @@ export const widgets: ScreenModule = {
       },
       screen_layout: {
         ...layout,
+        title: screenName,
         value: (field, value) => {
           if (field === "definition") {
             return tellLayout(value as unknown as Section[], names);
           }
           if (field === "screen") {
-            const known = names.screens.map((one) => ({ key: one.key, label: named(one.names) }));
-            return nameOf(known, value);
+            return screenName(value);
           }
           return undefined;
         },

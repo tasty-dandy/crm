@@ -1,6 +1,6 @@
 /** Building widgets in « Modules », apart from the pages they go on. */
 import type { Texts } from "../index.ts";
-import { number } from "../words.ts";
+import { number, plural } from "../words.ts";
 
 const building: Texts["building"] = {
   itsWidgets: "I suoi widget",
@@ -35,6 +35,23 @@ const building: Texts["building"] = {
   removeFirst: "Lo tolga prima da queste schede.",
   added: (name, section) => `«${name}» è stato aggiunto in «${section}».`,
   change: "Cambiare ciò che mostra, in «Moduli»",
+
+  /** Those of a module of the company, and what a version of it brings. */
+  ofModule: (module) => `Widget del modulo «${module}»`,
+  whichHelp: "Un widget sta nel modulo del suo oggetto.",
+  chooseModule: "Scelga un modulo.",
+  changedHere: "Ha cambiato questo widget.",
+  takenBack: "Il widget ha ripreso la versione del modulo.",
+  screenOfModule: "La sua disposizione è consegnata con il modulo. L'azienda può cambiarla in seguito.",
+  arriving: "Widget consegnati dai moduli",
+  arrives: (module, count) =>
+    `Il modulo «${module}» arriva con ${plural(count, "widget", "widget")}.`,
+  corrects: (module, count) =>
+    `Il modulo «${module}» corregge ${plural(count, "widget", "widget")}.`,
+  alreadyPlaced: "Già collocato",
+  toPlace: "Da collocare",
+  on: (name, pages) => `${name}, su: ${pages}`,
+  toPlaceHelp: "Un widget consegnato non si colloca mai da solo. Lo aggiunga con «Personalizzare la scheda».",
 };
 
 export default building;

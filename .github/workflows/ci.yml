@@ -16,8 +16,10 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
+        # Les statistiques de chaque base sont en mémoire partagée : 64 Mo par
+        # défaut, trop peu pour les centaines de bases des tests.
         options: >-
-          --health-cmd pg_isready --health-interval 2s --health-retries 20
+          --shm-size 1gb --health-cmd pg_isready --health-interval 2s --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable

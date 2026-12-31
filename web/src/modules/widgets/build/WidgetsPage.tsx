@@ -9,6 +9,7 @@ import { Layout } from "../../schemas/objects/Layout.tsx";
 import { scopeOf, objectsOf } from "../../schemas/objects/model.ts";
 import { Choices, useData } from "../../schemas/objects/ObjectsPage.tsx";
 import { useBuilding, usePlacements } from "../arrange/queries.ts";
+import { isOfProgram } from "../blocks.ts";
 import { MODULE, widgetTripOf } from "../roundTrip.ts";
 import { kept, RESUMED } from "../stash.ts";
 import { type Kept, type Loaded, stashOf, WidgetEditor } from "./WidgetEditor.tsx";
@@ -17,9 +18,19 @@ import "../settings.css";
 import "../arrange/arrange.css";
 import "./build.css";
 
-/** Why the widgets can only be read, by this person or for now. */
-function useWidgetLock(): ReactNode {
+/**
+ * Why the widgets can only be read, by this person or for now. `ofModule`: it is in a module that
+ * the company made, which takes the right to make them.
+ */
+function useWidgetLock(ofModule: boolean): ReactNode {
   const { tenant, can } = useTenant();
+  if (ofModule && !can("schemas.create_modules")) {
+    return (
+      <>
+        <strong>{t.common.readOnly}</strong> {t.common.askAccess(t.modules.toEdit, tenant.name)}
+      </>
+    );
+  }
   if (!can("schemas.write")) {
     return (
       <>
@@ -59,7 +70,7 @@ export function NewWidget() {
   const [params] = useSearchParams();
   const { tenant, path } = useTenant();
   const { state } = useLocation();
-  const locked = Boolean(useWidgetLock());
+  const locked = Boolean(useWidgetLock(false));
   usePageTitle(t.building.create);
   if (locked) return <Navigate to={path("objets")} replace />;
   const resumed = params.has(RESUMED) ? kept<Kept>(tenant.id, stashOf(null)) : null;
@@ -110,8 +121,8 @@ function Known({
   const { tenant } = useTenant();
   const [params] = useSearchParams();
   const { state, pathname } = useLocation();
-  const lock = useWidgetLock();
   const { data, side } = loaded;
+  const lock = useWidgetLock(!isOfProgram(data, widget.object));
   const placements = usePlacements(data, widget);
   if (!placements) return <Loading />;
   const component = data.components.find(({ key }) => key === widget.component);

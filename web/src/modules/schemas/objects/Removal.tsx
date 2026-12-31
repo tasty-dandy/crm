@@ -6,10 +6,12 @@ import type { ModuleArchive } from "../../../api/types/ModuleArchive.ts";
 import type { ModuleRemoval } from "../../../api/types/ModuleRemoval.ts";
 import type { SettingChange } from "../../../api/types/SettingChange.ts";
 import { useAction } from "../../../api/useAction.ts";
+import { lookOf, titleIn } from "../../../core/events.ts";
+import { useTellingModules } from "../../../core/module.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { messageOf } from "../../../i18n/messages.ts";
-import { ownName, titleText } from "../../../i18n/names.ts";
+import { ownName } from "../../../i18n/names.ts";
 import { enumeration } from "../../../i18n/words.ts";
 import { Button, Dialog, ErrorNote, Loading } from "../../../ui/controls.tsx";
 import { heldText } from "../held.ts";
@@ -132,10 +134,12 @@ function Going({ changes }: { changes: SettingChange[] }) {
 }
 
 function Kinds({ changes }: { changes: SettingChange[] }) {
+  const modules = useTellingModules(changes);
   const kinds = new Map<string, string[]>();
-  for (const { names, title } of changes) {
+  for (const { object, names, title } of changes) {
     const kind = ownName(names);
-    kinds.set(kind, [...(kinds.get(kind) ?? []), titleText(title!)]);
+    const name = titleIn(lookOf(object, modules), title!);
+    kinds.set(kind, [...(kinds.get(kind) ?? []), name]);
   }
   return (
     <dl className="objects-going">
