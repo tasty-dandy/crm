@@ -1,0 +1,38 @@
+#!/bin/sh
+# Rend la place prise par les tests : clean.sh <quoi>
+#   conteneurs   passages interrompus, qui fausseraient le suivant (machine)
+#   cache        cache de construction de Docker, au-delà de 5 Go (machine)
+#   bases        bases créées par les tests (conteneur des tests)
+#   compilation  fichiers compilés, au-delà de 6 Go (conteneur des tests)
+# Jamais `docker volume prune -a` ni `docker system prune --volumes` : ils
+# effaceraient les données d'une application arrêtée.
+set -u
+
+case "${1:-}" in
+  conteneurs)
+    docker ps -aq --filter label=com.docker.compose.project=crm-tests \
+      --filter label=com.docker.compose.oneoff=True | xargs -r docker rm -f
+    ;;
+  cache)
+    docker image prune -f
+    # Le plus récent est gardé. L'ancien nom de l'option, pour un Docker ancien.
+    docker builder prune -f --max-used-space 5gb \
+      || docker builder prune -f --keep-storage 5gb
+    ;;
+  bases)
+    psql "$DATABASE_URL" -qAt -c "SELECT format('DROP DATABASE IF EXISTS %I WITH (FORCE);', datname)
+        FROM pg_database JOIN pg_roles ON pg_roles.oid = datdba
+        WHERE rolname = current_user AND datname <> current_database()" \
+      | psql "$DATABASE_URL" -q
+    ;;
+  compilation)
+    size=$(du -sm /src/target 2>/dev/null | cut -f1)
+    echo "Fichiers compilés : ${size:=0} Mo"
+    # Le dossier est gardé, son contenu part.
+    if [ "$size" -gt 6144 ]; then find /src/target -mindepth 1 -delete; fi
+    ;;
+  *)
+    echo "usage : clean.sh conteneurs|cache|bases|compilation" >&2
+    exit 2
+    ;;
+esac

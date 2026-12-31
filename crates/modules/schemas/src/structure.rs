@@ -437,6 +437,11 @@ pub fn restructure(
     all
 }
 
+/// Whether a property is there on both sides, with the same values.
+fn stays(was: &Field, now: &Field) -> bool {
+    was.id == now.id && was.keeps_values(now)
+}
+
 type Side<'a> = (&'a Properties, Option<Uuid>);
 
 impl Steps {
@@ -444,7 +449,8 @@ impl Steps {
         let old = old.map_or(Vec::new(), |schema| before.fields_of(schema));
         let new = new.map_or(Vec::new(), |schema| after.fields_of(schema));
         for field in &old {
-            if new.iter().any(|other| other.id == field.id) {
+            // One of another type is a new one.
+            if new.iter().any(|now| stays(field, now)) {
                 continue;
             }
             let column = holder.column(field);
@@ -467,7 +473,7 @@ impl Steps {
             self.gone.extend(drop(holder, field, before));
         }
         for field in new {
-            match old.iter().find(|other| other.id == field.id) {
+            match old.iter().find(|was| stays(was, field)) {
                 None => self.create(holder, field, after),
                 Some(was) => {
                     if was.multiple != field.multiple {
@@ -756,7 +762,7 @@ pub fn removals(
     let rows = before.get(FIELDS).map_or(&[][..], Vec::as_slice);
     let mut removals = wholes::removals(before, after);
     for field in &old.fields {
-        if new.field(field.id).is_some() {
+        if new.field(field.id).is_some_and(|now| stays(field, now)) {
             continue;
         }
         let staying = |table: &&&Table| {
@@ -879,7 +885,7 @@ pub fn corrections(
     let (old, new) = (Properties::of(before), Properties::of(after));
     let single = |field: &&Field| {
         let after = new.field(field.id);
-        field.multiple && after.is_some_and(|after| !after.multiple)
+        field.multiple && after.is_some_and(|after| !after.multiple && stays(field, after))
     };
     let fields = old.fields.iter().filter(single);
     fields

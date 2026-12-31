@@ -5,8 +5,9 @@ import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
+import formats from "./formats.ts";
 import forms from "./forms.ts";
-import { capital, enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import { capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "The server is not answering. Check your connection, then try again.",
@@ -184,8 +185,10 @@ export const reasons: ReasonTexts = {
   repository_key_refused: "The access key is refused. It may have expired, or was not copied correctly.",
   repository_read_only: "The key can read, but not write. At your git service, let it write to this repository.",
   repository_used: "This repository already holds versions of settings. Use another one, empty.",
-  repository_changed: "The git repository has changed: someone modified the “crm” branch or a version tag. Put them back as they were, or link an empty repository.",
-  repository_rejects: "The git repository refuses what the CRM sends. Check that the “crm” branch is not protected there.",
+  repository_branch: "This branch name is not possible. Use unaccented letters, digits, hyphens or dots.",
+  repository_branch_used: "This branch already holds something else, or belongs to a copy. Choose another name.",
+  repository_changed: "The git repository has changed: someone modified a branch of the CRM or a version tag. Put them back as they were, or link an empty repository.",
+  repository_rejects: "The git repository refuses what the CRM sends. Check that the branches of the CRM are not protected there.",
   repository_key_needed: "The address changed: enter the access key of this repository.",
   settings_locked: "Settings are locked here. They are changed in a copy.",
   only_in_copy: "This is changed in a test environment, then applied in production.",
@@ -226,7 +229,9 @@ export const reasons: ReasonTexts = {
   too_many_properties: "This table has reached its maximum number of properties.",
   nested_only_in_groups: "Only a group of fields can contain others.",
   link_mismatch: "Choose the object that this field leads to.",
-  link_not_here: "Only the objects and the tables of your modules can have a link to an object, and not in a group of fields.",
+  link_not_here: "A group of fields cannot have a link to an object.",
+  type_in_use: "Some records already have a value for this field: another type would lose it. Archive this field and create another one.",
+  group_stays: "A group of fields keeps its type, and no other field becomes a group.",
   single_link: "A link leads to a single record.",
   unknown_schema: "This group of fields does not exist.",
   schema_in_itself: "A group cannot contain itself.",
@@ -246,7 +251,7 @@ export const reasons: ReasonTexts = {
   reference_linked: ({ name }) => `“${name}” has a link to this data. Remove it first.`,
 
   unknown_account: "This account does not exist.",
-  group_in_itself: "An account cannot belong to its own group.",
+  group_in_itself: "An account cannot be under itself, nor under an account that is already under it.",
 
   list_mismatch: "Choose a list of values.",
   list_exists: ({ name }) => `The list “${name}” already exists: choose it, or change the name.`,
@@ -329,6 +334,7 @@ export const reasons: ReasonTexts = {
   pattern_too_big: "This rule is too heavy to check. Write it in a simpler way.",
   example_refused: "The example does not respect the rule.",
   off_norm: ({ messages, example }) => `${sentence(named(messages))} Example: ${example}`,
+  off_format: (refusal) => offFormat(refusal, formats),
   norm_too_slow: "This record has too many values to check at once. Save them in several steps.",
   number_out_of_range: ({ min, max }) =>
     min === null

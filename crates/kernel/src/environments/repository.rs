@@ -5,17 +5,18 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::extract::State;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use openidconnect::url::Url;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use super::git::{self, Remote, Update};
-use super::{check_production, objects, versions};
+use super::{branches, check_production, objects, versions};
 use crate::auth::Oidc;
 use crate::db::SystemTx;
 use crate::http::Json;
+use crate::outside::Http;
 use crate::text::{optional, required};
 use crate::{Context, Db, Error, Permission, Reason, Result, events};
 
@@ -25,6 +26,8 @@ use crate::{Context, Db, Error, Permission, Reason, Result, events};
 pub struct View {
     url: String,
     username: Option<String>,
+    /// As the administrator typed it: a git service does not tell.
+    key_expires_on: Option<NaiveDate>,
     checked_at: DateTime<Utc>,
     /// Reason why the CRM could not write there the last time it was checked.
     #[ts(as = "Option<Reason>")]
@@ -38,12 +41,18 @@ struct Problem {
     reason: String,
 }
 
-const COLUMNS: &str = "url, username, checked_at, problem";
+const COLUMNS: &str = "url, username, key_expires_on, checked_at, problem";
 
 pub async fn find(tx: &mut SystemTx) -> Result<Option<View>> {
     let query = format!("SELECT {COLUMNS} FROM system.git_repositories");
     let row = sqlx::query_as(sqlx::AssertSqlSafe(query));
     Ok(row.fetch_optional(tx.conn()).await?)
+}
+
+/// Whether there is one, where the CRM could write the last time.
+pub async fn works(tx: &mut SystemTx) -> Result<bool> {
+    let query = "SELECT EXISTS (SELECT FROM system.git_repositories WHERE problem IS NULL)";
+    Ok(sqlx::query_scalar(query).fetch_one(tx.conn()).await?)
 }
 
 /// With its key, which must not leave the server.
@@ -63,6 +72,74 @@ async fn stored(db: &Db, tx: &mut SystemTx) -> Result<Option<(Uuid, Remote)>> {
     Ok(Some((id, Remote { url, username, key })))
 }
 
+/// How to reach a repository.
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "GitRepositoryWay")]
+pub struct Way {
+    url: String,
+    username: Option<String>,
+    /// Unchanged if absent, which is only possible for the same address.
+    key: Option<String>,
+}
+
+/// The repository that someone describes, and the id of the one before.
+async fn reach(db: &Db, ctx: &Context, http: &Http, way: Way) -> Result<(Remote, Option<Uuid>)> {
+    let typed = required("url", way.url)?;
+    let url = git::address(http, &typed)
+        .ok_or_else(|| Error::invalid(Reason::RepositoryAddress).on("url"))?;
+    let username = optional("username", way.username)?;
+    let key = optional("key", way.key)?;
+    // Another server is waited for without any transaction open.
+    let mut tx = db.begin_system(ctx, Permission::Admin).await?;
+    let before = stored(db, &mut tx).await?;
+    drop(tx);
+    let id = before.as_ref().map(|(id, _)| *id);
+    let key = match (key, before) {
+        (Some(key), _) => key,
+        (None, None) => return Err(Error::invalid(Reason::Required).on("key")),
+        (None, Some((_, before))) if before.url == url => before.key,
+        (None, Some(_)) => return Err(Error::invalid(Reason::RepositoryKeyNeeded).on("key")),
+    };
+    Ok((Remote { url, username, key }, id))
+}
+
+/// A branch of a repository.
+#[derive(Serialize, TS)]
+#[ts(export, rename = "GitBranch")]
+pub struct Branch {
+    name: String,
+    /// Whether it can be that of the production: it holds nothing else, and is
+    /// not that of a copy.
+    free: bool,
+}
+
+/// The branches of a repository, before it is linked. Nothing is kept.
+pub async fn list_branches(
+    State(db): State<Db>,
+    Extension(oidc): Extension<Arc<Oidc>>,
+    ctx: Context,
+    Json(way): Json<Way>,
+) -> Result<Json<Vec<Branch>>> {
+    ctx.require(Permission::Admin)?;
+    check_production(&db, ctx.tenant_id).await?;
+    let http = oidc.outside()?;
+    let (mut remote, _) = reach(&db, &ctx, &http, way).await?;
+    let refs = remote.check(&http).await.map_err(refused)?;
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
+    let ours = versions::commits(&mut tx).await?;
+    let ours: BTreeMap<_, _> = ours.iter().map(|(n, id)| (*n, id.as_str())).collect();
+    let mut all = Vec::new();
+    for name in git::branches(&refs) {
+        let free = git::is_branch(name)
+            && !git::is_foreign(&refs, &ours, name)
+            && !branches::is_of_a_copy(tx.conn(), ctx.tenant_id, name).await?;
+        let name = name.to_owned();
+        all.push(Branch { name, free });
+    }
+    Ok(Json(all))
+}
+
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "GitRepositoryInput")]
@@ -71,6 +148,10 @@ pub struct Input {
     username: Option<String>,
     /// Unchanged if absent, which is only possible for the same address.
     key: Option<String>,
+    key_expires_on: Option<NaiveDate>,
+    /// The one that follows the production. Unchanged if absent.
+    #[serde(default)]
+    branch: Option<String>,
 }
 
 /// Links a repository, or changes the way to it. Nothing is kept unless the CRM
@@ -85,34 +166,48 @@ pub async fn save(
     check_production(&db, ctx.tenant_id).await?;
     let secret_key = db.secret_key()?;
     let http = oidc.outside()?;
-    let typed = required("url", input.url)?;
-    let url = git::address(&http, &typed)
-        .ok_or_else(|| Error::invalid(Reason::RepositoryAddress).on("url"))?;
-    let username = optional("username", input.username)?;
-    let typed_key = optional("key", input.key)?;
+    let branch = optional("branch", input.branch)?;
+    if branch.as_deref().is_some_and(|name| !git::is_branch(name)) {
+        return Err(Error::invalid(Reason::RepositoryBranch).on("branch"));
+    }
 
-    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
-    let before = stored(&db, &mut tx).await?;
-    // Another server is waited for without any transaction open.
-    drop(tx);
-    let key = match (&typed_key, &before) {
-        (Some(key), _) => key.clone(),
-        (None, None) => return Err(Error::invalid(Reason::Required).on("key")),
-        (None, Some((_, before))) if before.url == url => before.key.clone(),
-        (None, Some(_)) => return Err(Error::invalid(Reason::RepositoryKeyNeeded).on("key")),
+    let key = optional("key", input.key)?;
+    let has_key = key.is_some();
+    let way = Way {
+        url: input.url,
+        username: input.username,
+        key,
     };
-    let mut remote = Remote { url, username, key };
+    let (mut remote, before) = reach(&db, &ctx, &http, way).await?;
     let refs = remote.check(&http).await.map_err(refused)?;
     let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let ours = versions::commits(&mut tx).await?;
     let ours: BTreeMap<_, _> = ours.iter().map(|(n, id)| (*n, id.as_str())).collect();
-    if Update::new(&refs, &ours).is_err() {
+    let branch = match branch {
+        Some(name) => name,
+        None => (branches::of_production(tx.conn(), ctx.tenant_id).await?)
+            .unwrap_or_else(|| branches::DEFAULT.to_owned()),
+    };
+    let targets = branches::targets(tx.conn(), ctx.tenant_id).await?;
+    let copies: Vec<_> = targets
+        .iter()
+        .filter(|target| target.environment_id != ctx.tenant_id)
+        .map(|target| (target.name.as_str(), target.number))
+        .collect();
+    if Update::new(&refs, &ours, &copies).is_err() {
         return Err(Error::conflict(Reason::RepositoryUsed).on("url"));
     }
-    let id = before.as_ref().map_or_else(Uuid::now_v7, |(id, _)| *id);
+    if git::is_foreign(&refs, &ours, &branch)
+        || branches::is_of_a_copy(tx.conn(), ctx.tenant_id, &branch).await?
+    {
+        return Err(Error::conflict(Reason::RepositoryBranchUsed).on("branch"));
+    }
+    let id = before.unwrap_or_else(Uuid::now_v7);
     let query = format!(
-        "INSERT INTO system.git_repositories (id, url, username) VALUES ($1, $2, $3)
+        "INSERT INTO system.git_repositories (id, url, username, key_expires_on)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (id) DO UPDATE SET url = EXCLUDED.url, username = EXCLUDED.username,
+                                        key_expires_on = EXCLUDED.key_expires_on,
                                         checked_at = now(), problem = NULL
          RETURNING {COLUMNS}"
     );
@@ -120,10 +215,11 @@ pub async fn save(
         .bind(id)
         .bind(remote.url.as_str())
         .bind(&remote.username)
+        .bind(input.key_expires_on)
         .fetch_one(tx.conn())
         .await
         .map_err(taken)?;
-    if typed_key.is_some() {
+    if has_key {
         sqlx::query(
             "INSERT INTO system.git_repository_keys (repository_id, access_key) VALUES ($1, $2)
              ON CONFLICT (repository_id) DO UPDATE SET access_key = EXCLUDED.access_key",
@@ -133,6 +229,7 @@ pub async fn save(
         .execute(tx.conn())
         .await?;
     }
+    branches::choose(tx.conn(), ctx.tenant_id, &branch).await?;
     let event = match before {
         Some(_) => objects::REPOSITORY_UPDATED,
         None => objects::REPOSITORY_LINKED,

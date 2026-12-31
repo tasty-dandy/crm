@@ -1,23 +1,30 @@
+import type { Account } from "../../api/types/Account.ts";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
+import { useCountryName } from "../../core/countries.ts";
 import { Select } from "../../ui/controls.tsx";
 import { EditRecord, type FormTools } from "../records/EditRecord.tsx";
+import { type Choice, Picker } from "../records/Picker.tsx";
 import { useMemberNames, useOwnerOptions } from "../records/owner.tsx";
 import { ownWords } from "./changes.ts";
-import { GroupLink } from "./GroupLink.tsx";
+import { CountrySelect } from "./CountrySelect.tsx";
 import { IndustryInput } from "./IndustryInput.tsx";
+import { isHidden } from "./ParentLink.tsx";
 import { useIndustryNames, useWithdrawnIndustry } from "./industries.ts";
-import { type AccountField, ACCOUNTS, statusOptions } from "./kind.ts";
+import { type AccountField, ACCOUNTS, offFormat, statusOptions } from "./kind.ts";
+import { useAccount } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
+import { tableName } from "../../i18n/names.ts";
 
 export function EditAccount() {
   const member = useMemberNames();
   const industry = useIndustryNames().full;
   const withdrawn = useWithdrawnIndustry();
+  const country = useCountryName();
   return (
     <EditRecord<AccountField, AccountDetail>
       kind={ACCOUNTS}
       nameOf={(account) => account.name}
-      own={ownWords({ member, industry })}
+      own={ownWords({ member, industry, country })}
       toChange={({ industry }) =>
         industry && withdrawn(industry) ? [ACCOUNTS.labels.industry] : []
       }
@@ -30,6 +37,11 @@ export function EditAccount() {
 function Fields({ base, draft, set, text, problem }: FormTools<AccountField, AccountDetail>) {
   const owners = useOwnerOptions(ACCOUNTS, base.assigned_user_id);
   const { labels } = ACCOUNTS;
+  const number = (key: "registration_number" | "vat_number") => {
+    const same = draft[key] === base[key] && draft.country === base.country;
+    const off = same && base.off_format.includes(key);
+    return text(key, off ? offFormat(key, base.country) : undefined);
+  };
   return (
     <>
       {text("name")}
@@ -53,15 +65,58 @@ function Fields({ base, draft, set, text, problem }: FormTools<AccountField, Acc
         error={problem("industry")}
       />
       {text("website")}
-      {text("registration_number")}
-      {text("vat_number")}
-      {base.parent_id && (
-        <p>
-          {labels.parent_id}
-          {t.common.colon}
-          <GroupLink id={base.parent_id} />
-        </p>
-      )}
+      <CountrySelect
+        value={draft.country}
+        onChange={(country) => set("country", country)}
+        error={problem("country")}
+      />
+      {number("registration_number")}
+      {number("vat_number")}
+      <ParentPicker
+        account={base.id}
+        value={draft.parent_id}
+        onChange={(parent) => set("parent_id", parent)}
+        error={problem("parent_id")}
+      />
     </>
+  );
+}
+
+/** Finds the account that this one is under. */
+function ParentPicker({
+  account,
+  value,
+  onChange,
+  error,
+}: {
+  account: string;
+  value: string;
+  onChange: (id: string) => void;
+  error: string | null;
+}) {
+  const industry = useIndustryNames().full;
+  const parent = useAccount(value);
+  const choiceOf = ({ id, name, industry: key }: Account): Choice => ({
+    id,
+    name,
+    note: key && industry(key),
+  });
+  const chosen = (): Choice => {
+    if (parent.data) return choiceOf(parent.data);
+    return { id: value, name: isHidden(parent.error) ? t.accounts.hiddenParent : t.links.reading };
+  };
+  return (
+    <Picker<Account>
+      kind={ACCOUNTS}
+      label={ACCOUNTS.labels.parent_id}
+      optional
+      search={t.links.search(tableName(ACCOUNTS.name))}
+      noMatch={t.links.noMatch}
+      except={account}
+      choiceOf={choiceOf}
+      value={value ? chosen() : null}
+      onChange={(choice) => onChange(choice?.id ?? "")}
+      error={error}
+    />
   );
 }

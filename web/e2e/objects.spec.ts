@@ -32,7 +32,7 @@ test("going through an object with the mouse", async ({ page, company }) => {
 
   // The links are followed from the grid too, the one of a table with itself included.
   await diagram.getByRole("button", { name: "Comptes, Objet" }).click();
-  await grid.getByRole("button", { name: "Groupe" }).click();
+  await grid.getByRole("button", { name: "Compte parent" }).click();
   await expect(page.getByRole("heading", { name: "Comptes → Comptes" })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Comptes", exact: true })).toBeVisible();
@@ -147,7 +147,11 @@ test("arranging the tables of the diagram", async ({ page, company }) => {
   expect(await moves(before)).toEqual([[-20, 0], [0, 0], [0, 0]]);
 
   // The links are still tied, and the one chosen shows both of its ends.
-  await expect(diagram.locator(".react-flow__edge")).toHaveCount(4);
+  await expect(diagram.locator(".react-flow__edge")).toHaveCount(6);
+  // Those of a table with itself too.
+  for (const itself of ["Comptes → Comptes", "Secteurs d'activité → Secteurs d'activité"]) {
+    await expect(diagram.getByRole("button", { name: itself })).toHaveCount(1);
+  }
   await diagram.getByRole("button", { name: "Comptes → Secteurs d'activité" }).focus();
   await page.keyboard.press("Enter");
   await expect(diagram.locator(".dg-tied")).toHaveText([/^Secteur/, "Secteurs d'activité"]);

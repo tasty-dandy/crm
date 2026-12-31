@@ -4,14 +4,15 @@ import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
 import { authorOf, differences, originOf } from "../records/changes.ts";
 import { draftOf, inputOf, isTouched, merge } from "../records/form.ts";
-import type { Words } from "../records/kind.ts";
+import { labelOf, type Words } from "../records/kind.ts";
 import { describe, ownWords } from "./changes.ts";
-import { type AccountField, ACCOUNTS } from "./kind.ts";
+import { type AccountField, ACCOUNTS, offFormat } from "./kind.ts";
 
 const account: AccountDetail = {
   id: "1",
   name: "Brasserie",
   status: "prospect",
+  country: null,
   registration_number: null,
   vat_number: null,
   website: "a.fr",
@@ -23,6 +24,7 @@ const account: AccountDetail = {
   updated_at: "",
   archived_at: null,
   addresses: [],
+  off_format: [],
   extended: { size: 10 },
 };
 const size: Field = {
@@ -39,7 +41,7 @@ const size: Field = {
   archived_at: null,
   column_name: "x_size",
 };
-const names = { member: (id: string) => `membre ${id}`, addressType: (key: string) => `type ${key}`, industry: (id: string) => `secteur ${id}` };
+const names = { member: (id: string) => `membre ${id}`, addressType: (key: string) => `type ${key}`, industry: (id: string) => `secteur ${id}`, country: (iso2: string) => `pays ${iso2}` };
 const words: Words<AccountField> = { schemas: [], fields: [size], own: ownWords(names) };
 
 function event(kind: string, changes: Partial<Event["changes"][number]>[]): Event {
@@ -77,11 +79,27 @@ test("differences are told with the words of the screens", () => {
     "Responsable : vide → membre 7",
     "Secteur : vide → secteur 3",
     "Site web : a.fr → vide",
-    "Groupe : modifié",
+    "Compte parent : modifié",
     "Effectif : 10 → 12",
   ]);
   const saved = { ...account, version: 2, updated_at: "x" };
   expect(differences(ACCOUNTS, account, saved, words)).toEqual([]);
+});
+
+test("the country gives its name to the number of the company", () => {
+  const number = (country: string | null, registration_number: string) => ({ ...account, country, registration_number });
+  const told = (after: AccountDetail) =>
+    differences(ACCOUNTS, number("FR", "732829320"), after, words).map(({ label, text }) => `${label} : ${text}`);
+  expect(told(number("FR", "404833048"))).toEqual(["SIREN : 732829320 → 404833048"]);
+  expect(told(number("BE", "0400123416"))).toEqual([
+    "Pays : pays FR → pays BE",
+    "Numéro d'entreprise : 732829320 → 0400123416",
+  ]);
+  expect(labelOf(ACCOUNTS, "registration_number", { country: "GB" })).toBe("Company number");
+  // Without a country, or with one whose formats nobody knows.
+  expect(labelOf(ACCOUNTS, "registration_number", {})).toBe("Numéro d'entreprise");
+  expect(labelOf(ACCOUNTS, "registration_number", { country: "GH" })).toBe("Numéro d'entreprise");
+  expect(offFormat("postal_code", "FR")).toBe("Ce n'est pas un code postal français.");
 });
 
 test("events are told in plain words", () => {

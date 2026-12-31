@@ -13,7 +13,7 @@ import { RemoveRow, RowsCard } from "../records/Rows.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { valuesOf } from "../schemas/values.ts";
-import { ADDRESS_TYPES, ADDRESSES } from "./kind.ts";
+import { ADDRESS_TYPES, ADDRESSES, offFormat } from "./kind.ts";
 import { useAccountChange } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -124,6 +124,8 @@ function AddressForm({
         : api("POST", `/accounts/${accountId}/addresses`, input),
     onClose,
   );
+  const same = draft.postal_code === address?.postal_code && draft.country === address.country;
+  const off = same && address.off_format.includes("postal_code");
   const text = (key: "line1" | "line2" | "postal_code" | "city", label: string, optional = false) => (
     <TextInput
       label={label}
@@ -131,6 +133,7 @@ function AddressForm({
       required={!optional}
       value={draft[key]}
       onChange={(value) => set({ [key]: value })}
+      help={off && key === "postal_code" ? offFormat(key, address.country) : undefined}
       error={problemOf(save.error, key)}
     />
   );
@@ -163,8 +166,6 @@ function AddressForm({
         />
         {text("line1", t.accounts.addressLine)}
         {text("line2", t.accounts.addressMore, true)}
-        {text("postal_code", t.accounts.postalCode, true)}
-        {text("city", t.accounts.city)}
         <Select
           label={t.accounts.country}
           value={draft.country}
@@ -172,6 +173,8 @@ function AddressForm({
           options={countries}
           error={problemOf(save.error, "country")}
         />
+        {text("postal_code", t.accounts.postalCode, true)}
+        {text("city", t.accounts.city)}
         <AddedInputs
           fields={start.properties}
           drafts={start.extended}

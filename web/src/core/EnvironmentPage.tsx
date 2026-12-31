@@ -93,6 +93,7 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
         <dl className="halves">
           <Fact label={texts.connection}>{one.connection}</Fact>
           <Fact label={texts.database}>{one.database}</Fact>
+          {one.branch && <Fact label={texts.branch}>{one.branch}</Fact>}
           <Fact
             label={texts.size}
             note={

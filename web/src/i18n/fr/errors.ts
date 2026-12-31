@@ -6,8 +6,9 @@ import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
+import formats from "./formats.ts";
 import forms from "./forms.ts";
-import { capital, enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import { capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.",
@@ -187,8 +188,10 @@ export const reasons: ReasonTexts = {
   repository_key_refused: "La clé d'accès est refusée. Elle a peut-être expiré, ou elle a été mal recopiée.",
   repository_read_only: "La clé permet de lire, mais pas d'écrire. Chez votre service git, donnez-lui le droit d'écrire dans ce dépôt.",
   repository_used: "Ce dépôt contient déjà des versions de réglages. Prenez-en un autre, vide.",
-  repository_changed: "Le dépôt git a changé : quelqu'un a modifié la branche « crm » ou une étiquette de version. Remettez-les comme avant, ou reliez un dépôt vide.",
-  repository_rejects: "Le dépôt git refuse ce que le CRM envoie. Vérifiez que la branche « crm » n'y est pas protégée.",
+  repository_branch: "Ce nom de branche n'est pas possible. Prenez des lettres sans accent, des chiffres, des tirets ou des points.",
+  repository_branch_used: "Cette branche contient déjà autre chose, ou c'est celle d'une copie. Prenez un autre nom.",
+  repository_changed: "Le dépôt git a changé : quelqu'un a modifié une branche du CRM ou une étiquette de version. Remettez-les comme avant, ou reliez un dépôt vide.",
+  repository_rejects: "Le dépôt git refuse ce que le CRM envoie. Vérifiez que les branches du CRM n'y sont pas protégées.",
   repository_key_needed: "L'adresse a changé : entrez la clé d'accès de ce dépôt.",
   settings_locked: "Les réglages sont verrouillés ici. Ils se modifient dans une copie.",
   only_in_copy: "Cela se change dans un environnement de test, puis s'applique en production.",
@@ -229,7 +232,9 @@ export const reasons: ReasonTexts = {
   too_many_properties: "Cette table a atteint son nombre maximum de propriétés.",
   nested_only_in_groups: "Seul un groupe de champs peut en contenir d'autres.",
   link_mismatch: "Choisissez l'objet vers lequel mène ce champ.",
-  link_not_here: "Seuls les objets et les tables de vos modules peuvent avoir un lien vers un objet, et pas dans un groupe de champs.",
+  link_not_here: "Un groupe de champs ne peut pas contenir de lien vers un objet.",
+  type_in_use: "Des fiches ont déjà une valeur dans ce champ : elle serait perdue avec un autre type. Archivez ce champ et créez-en un autre.",
+  group_stays: "Un groupe de champs ne change pas de type, et aucun autre champ ne devient un groupe.",
   single_link: "Un lien ne mène qu'à une seule fiche.",
   unknown_schema: "Ce groupe de champs n'existe pas.",
   schema_in_itself: "Un groupe ne peut pas se contenir lui-même.",
@@ -249,7 +254,7 @@ export const reasons: ReasonTexts = {
   reference_linked: ({ name }) => `« ${name} » a un lien vers cette donnée. Retirez-le d'abord.`,
 
   unknown_account: "Ce compte n'existe pas.",
-  group_in_itself: "Un compte ne peut pas faire partie de son propre groupe.",
+  group_in_itself: "Un compte ne peut pas être rattaché à lui-même, ni à un compte qui lui est déjà rattaché.",
 
   list_mismatch: "Choisissez une liste de valeurs.",
   list_exists: ({ name }) => `La liste « ${name} » existe déjà : choisissez-la, ou changez de nom.`,
@@ -332,6 +337,7 @@ export const reasons: ReasonTexts = {
   pattern_too_big: "Cette règle est trop lourde à vérifier. Écrivez-la plus simplement.",
   example_refused: "L'exemple ne respecte pas la règle.",
   off_norm: ({ messages, example }) => `${sentence(named(messages))} Exemple : ${example}`,
+  off_format: (refusal) => offFormat(refusal, formats),
   norm_too_slow: "Cette fiche a trop de valeurs à vérifier d'un coup. Enregistrez-les en plusieurs fois.",
   number_out_of_range: ({ min, max }) =>
     min === null

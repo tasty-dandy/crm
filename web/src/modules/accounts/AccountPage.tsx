@@ -2,12 +2,14 @@ import { useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
 import type { Status } from "../../api/types/Status.ts";
+import { useCountryName } from "../../core/countries.ts";
 import { useSupplied } from "../../core/module.ts";
 import { Confetti } from "../../ui/art.tsx";
 import { Button, usePageTitle } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { ChooseAnother } from "../records/ChooseAnother.tsx";
+import { labelOf } from "../records/kind.ts";
 import { useSave } from "../records/queries.ts";
 import {
   Fact,
@@ -20,9 +22,9 @@ import {
 import { ToChange, ToChoose } from "../schemas/Withdrawn.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
-import { GroupLink } from "./GroupLink.tsx";
 import { IndustryInput } from "./IndustryInput.tsx";
 import { useIndustryNames, useWithdrawnIndustry } from "./industries.ts";
+import { ParentLink } from "./ParentLink.tsx";
 import { ACCOUNTS } from "./kind.ts";
 import { inputOf } from "./queries.ts";
 import { ownWidgets } from "./supplied.tsx";
@@ -44,6 +46,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   const toChange = account.industry !== null && withdrawn(account.industry);
   /** Another industry is being chosen. */
   const [choosing, setChoosing] = useState(false);
+  const country = useCountryName();
   // What was just done here, and can be undone at once.
   const [statusBefore, setStatusBefore] = useState<Status | null>(null);
   const save = useSave<AccountInput>(ACCOUNTS, account.id);
@@ -131,11 +134,14 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
           {account.website && (
             <Fact icon="globe" color="teal" label={labels.website} value={website || account.website} />
           )}
+          {account.country && (
+            <Fact icon="pin" color="teal" label={labels.country} value={country(account.country)} />
+          )}
           {account.registration_number && (
             <Fact
               icon="box"
               color="purple"
-              label={labels.registration_number}
+              label={labelOf(ACCOUNTS, "registration_number", { country: account.country })}
               value={account.registration_number}
             />
           )}
@@ -152,7 +158,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
               icon="building"
               color="orange"
               label={labels.parent_id}
-              value={<GroupLink id={account.parent_id} />}
+              value={<ParentLink id={account.parent_id} />}
             />
           )}
         </dl>

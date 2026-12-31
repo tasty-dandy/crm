@@ -28,12 +28,15 @@ export function Picker<Item extends { id: string }>({
   kind,
   search: searchLabel,
   choiceOf,
+  except,
   ...props
 }: Chosen & {
   kind: RecordKind<string>;
   search: string;
   noMatch: string;
   choiceOf: (item: Item) => Choice;
+  /** Id of the one that looks for another. */
+  except?: string;
 }) {
   const [search, setSearch] = useState("");
   const query = new URLSearchParams({ limit: String(SHOWN) });
@@ -50,7 +53,7 @@ export function Picker<Item extends { id: string }>({
       onSearch={setSearch}
       searchLabel={searchLabel}
       found={found}
-      choices={found.data?.items.map(choiceOf)}
+      choices={found.data?.items.filter(({ id }) => id !== except).map(choiceOf)}
       more={(found.data?.total ?? 0) > SHOWN}
     />
   );

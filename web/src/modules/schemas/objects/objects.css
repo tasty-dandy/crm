@@ -122,6 +122,14 @@
   z-index: 2;
   inset: 12px 12px auto;
 }
+.objects-diagram > .objects-pick {
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  scroll-margin-top: 12px;
+}
 .objects-diagram {
   position: relative;
   min-width: 0;

@@ -5,8 +5,9 @@ import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
+import formats from "./formats.ts";
 import forms from "./forms.ts";
-import { capital, enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import { capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "El servidor no responde. Compruebe su conexión y vuelva a intentarlo.",
@@ -184,8 +185,10 @@ export const reasons: ReasonTexts = {
   repository_key_refused: "La clave de acceso es rechazada. Quizá haya caducado o esté mal copiada.",
   repository_read_only: "La clave permite leer, pero no escribir. En su servicio git, dele permiso para escribir en este repositorio.",
   repository_used: "Este repositorio ya contiene versiones de ajustes. Use otro, vacío.",
-  repository_changed: "El repositorio git ha cambiado: alguien ha modificado la rama «crm» o una etiqueta de versión. Déjelas como estaban o vincule un repositorio vacío.",
-  repository_rejects: "El repositorio git rechaza lo que envía el CRM. Compruebe que la rama «crm» no esté protegida.",
+  repository_branch: "Este nombre de rama no es posible. Use letras sin acentos, cifras, guiones o puntos.",
+  repository_branch_used: "Esta rama ya contiene otra cosa o es la de una copia. Elija otro nombre.",
+  repository_changed: "El repositorio git ha cambiado: alguien ha modificado una rama del CRM o una etiqueta de versión. Déjelas como estaban o vincule un repositorio vacío.",
+  repository_rejects: "El repositorio git rechaza lo que envía el CRM. Compruebe que las ramas del CRM no estén protegidas.",
   repository_key_needed: "La dirección ha cambiado: introduzca la clave de acceso de este repositorio.",
   settings_locked: "Los ajustes están bloqueados aquí. Se modifican en una copia.",
   only_in_copy: "Esto se cambia en un entorno de prueba y después se aplica en producción.",
@@ -226,7 +229,9 @@ export const reasons: ReasonTexts = {
   too_many_properties: "Esta tabla ha alcanzado su número máximo de propiedades.",
   nested_only_in_groups: "Solo un grupo de campos puede contener otros.",
   link_mismatch: "Elija el objeto al que lleva este campo.",
-  link_not_here: "Solo los objetos y las tablas de sus módulos pueden tener un enlace a un objeto, y no en un grupo de campos.",
+  link_not_here: "Un grupo de campos no puede contener un enlace a un objeto.",
+  type_in_use: "Hay fichas que ya tienen un valor en este campo: se perdería con otro tipo. Archive este campo y cree otro.",
+  group_stays: "Un grupo de campos no cambia de tipo, y ningún otro campo se convierte en grupo.",
   single_link: "Un enlace lleva a una sola ficha.",
   unknown_schema: "Este grupo de campos no existe.",
   schema_in_itself: "Un grupo no puede contenerse a sí mismo.",
@@ -246,7 +251,7 @@ export const reasons: ReasonTexts = {
   reference_linked: ({ name }) => `«${name}» tiene un enlace a este dato. Retírelo primero.`,
 
   unknown_account: "Esta cuenta no existe.",
-  group_in_itself: "Una cuenta no puede formar parte de su propio grupo.",
+  group_in_itself: "Una cuenta no puede depender de sí misma, ni de una cuenta que ya depende de ella.",
 
   list_mismatch: "Elija una lista de valores.",
   list_exists: ({ name }) => `La lista «${name}» ya existe: elíjala o cambie el nombre.`,
@@ -329,6 +334,7 @@ export const reasons: ReasonTexts = {
   pattern_too_big: "Esta regla es demasiado pesada de comprobar. Escríbala de forma más sencilla.",
   example_refused: "El ejemplo no respeta la regla.",
   off_norm: ({ messages, example }) => `${sentence(named(messages))} Ejemplo: ${example}`,
+  off_format: (refusal) => offFormat(refusal, formats),
   norm_too_slow: "Esta ficha tiene demasiados valores que comprobar a la vez. Guárdelos en varias veces.",
   number_out_of_range: ({ min, max }) =>
     min === null

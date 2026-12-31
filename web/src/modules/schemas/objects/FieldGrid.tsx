@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Field } from "../../../api/types/Field.ts";
-import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { FieldInput } from "../../../api/types/FieldInput.ts";
 import type { FieldType } from "../../../api/types/FieldType.ts";
 import type { FieldUpdate } from "../../../api/types/FieldUpdate.ts";
@@ -10,14 +9,13 @@ import type { NativeField } from "../../../api/types/NativeField.ts";
 import type { Schema } from "../../../api/types/Schema.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
-import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
-import { keyFor, listKeyFor } from "../keys.ts";
-import { useLists, useNorms, useOwnModules, useSchemaChange } from "../queries.ts";
+import { keyFor } from "../keys.ts";
+import { useNorms, useSchemaChange } from "../queries.ts";
 import { typeOptions } from "../types.ts";
 import { activeOnly, listOf, nestedFields } from "../values.ts";
 import {
@@ -41,12 +39,11 @@ import {
   listsLeftBy,
   nativeType,
   objectsOf,
-  type Scope,
   schemaOf,
   tableOf,
 } from "./model.ts";
-import { listsFor, reachOf } from "./needs.ts";
-import { englishName, keyOf, namesToSend } from "./naming.ts";
+import { answersProperty, type KindDraft, kindOf, useKind } from "./kind.ts";
+import { keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { pathTo, pathToModule, type Place } from "./place.ts";
 import { useTableLock } from "./TableGrid.tsx";
@@ -120,31 +117,12 @@ export function NativeFieldGrid({
 }
 
 /** What can be changed in a field that exists. */
-interface Draft extends Rules {
+interface Draft extends Rules, KindDraft {
   labels: Labels;
   required: boolean;
-  multiple: boolean;
   /** What comes before it. */
   after: string;
 }
-
-/** One value of a list, or several. */
-const answersProperty = (readOnly: boolean): Property => ({
-  key: "multiple",
-  label: t.objects.answers,
-  group: "general",
-  type: "segmented",
-  choices: [
-    { value: ONE, label: t.objects.oneAnswer },
-    { value: SEVERAL, label: t.objects.severalAnswers },
-  ],
-  required: true,
-  readOnly,
-  help: t.objects.answersHelp,
-});
-const ONE = "one";
-const SEVERAL = "several";
-const answersOf = (multiple: boolean) => (multiple ? SEVERAL : ONE);
 
 /** A field added by the tenant. */
 export function AddedFieldGrid({
@@ -176,7 +154,7 @@ export function AddedFieldGrid({
   const saved: Draft = {
     labels: field.labels,
     required: field.required,
-    multiple: field.multiple,
+    ...kindOf(field),
     after: placeAmong(siblings, field.id),
     ...rulesOf(field),
   };
@@ -186,22 +164,45 @@ export function AddedFieldGrid({
   const draft = typed ?? saved;
   const leaving = useUnsavedChanges(typed !== null);
   function change(changes: Partial<Draft>) {
-    setTyped({ ...draft, ...changes });
+    // What is pointed at in the diagram comes later than the rest.
+    setTyped((now) => ({ ...(now ?? saved), ...changes }));
     setDone(null);
   }
+  /** Another type would lose the values. */
+  const canTurn = !frozen && !used && field.type !== "object";
 
   const tried = useTry(draft.norm && !frozen ? { norm: draft.norm } : null);
+  const place: Place = { kind: "field", table: table.key, field: field.id };
+  const kind = useKind({
+    table,
+    draft,
+    change,
+    locked: frozen,
+    onModules() {
+      leaving.release();
+      goTo(pathToModule(table.block), {
+        typing: { object, place, draft, changed: typed !== null },
+      });
+    },
+  });
   const url = `/schemas/${field.schema_id}/fields/${field.id}`;
   const save = useSchemaChange(
-    async ({ labels, required, multiple, after, ...rules }: Draft) => {
+    async (entered: Draft) => {
+      const { labels, required, multiple, after, ...rules } = entered;
+      const turned =
+        entered.type !== saved.type ||
+        entered.list !== saved.list ||
+        entered.target !== saved.target;
       const input: FieldUpdate = {
         labels,
         required,
         multiple,
+        ...(turned && kind.sent(entered)),
         ...rulesToSend(rules),
         position: field.position,
       };
       if (
+        turned ||
         labels !== saved.labels ||
         required !== saved.required ||
         multiple !== saved.multiple ||
@@ -248,8 +249,20 @@ export function AddedFieldGrid({
   const properties: Property[] = [
     ...nameProperties(tenant, frozen),
     { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
-    { key: "type", label: t.common.type, group: "general", type: "text", readOnly: true },
-    ...(list
+    {
+      key: "type",
+      label: t.common.type,
+      group: "general",
+      type: "choice",
+      choices: typeOptions({ links: !group, groups: !canTurn }),
+      required: true,
+      readOnly: !canTurn,
+      ...(field.type !== "object" &&
+        !frozen && { help: used ? t.schemas.typeInUse : t.schemas.typeHelp }),
+    },
+    // Once chosen, a list opens from here.
+    ...(draft.type !== field.type || (draft.type === "link" && canTurn) ? kind.properties : []),
+    ...(list && draft.type === "list"
       ? [
           {
             key: "list",
@@ -265,7 +278,7 @@ export function AddedFieldGrid({
           answersProperty(frozen),
         ]
       : []),
-    ...(target
+    ...(target && !canTurn
       ? [
           {
             key: "target",
@@ -306,7 +319,7 @@ export function AddedFieldGrid({
       required: true,
       readOnly: frozen,
     },
-    ...(field.type === "list" || field.type === "link"
+    ...(draft.type === "list" || draft.type === "link"
       ? []
       : [
           {
@@ -320,7 +333,7 @@ export function AddedFieldGrid({
           } as const,
         ]),
     ...ruleProperties({
-      type: field.type,
+      type: draft.type,
       rules: draft,
       readOnly: frozen,
       norms,
@@ -359,19 +372,26 @@ export function AddedFieldGrid({
     if (tried.onChange(key, value)) return;
     if (key === "norm" && value === NEW_NORM) {
       leaving.release();
-      const place: Place = { kind: "field", table: table.key, field: field.id };
       goTo(pathTo(object, { kind: "newNorm" }), {
         typing: { object, place, draft, changed: typed !== null },
       });
       return;
     }
     const labels = renamed(draft.labels, key, value);
-    const rules = changedRules(field.type, draft, key, value);
+    const rules = changedRules(draft.type, draft, key, value);
     if (labels) change({ labels });
     else if (rules) change(rules);
     else if (key === "required") change({ required: value === true });
-    else if (key === "multiple") change({ multiple: value === true || value === SEVERAL });
     else if (key === "after") change({ after: String(value) });
+    else if (key === "type") {
+      // What is asked of a text means nothing for a date. Back to its own, it is as it was.
+      const type = value as FieldType;
+      change(
+        type === field.type
+          ? { ...kindOf(field), ...rulesOf(field) }
+          : { type, multiple: false, ...NO_RULES },
+      );
+    } else kind.onChange(key, value);
   };
   const deleteButton = !used && (
     <Button locked={locked} onClick={() => setDeleting(true)}>
@@ -392,15 +412,15 @@ export function AddedFieldGrid({
         values={{
           ...nameValues(draft.labels),
           key: field.key,
-          type: t.schemas.types[field.type],
+          type: draft.type,
+          ...kind.values,
           home: group ? named(group.labels) : ownName(table.names),
           after: draft.after,
           required: draft.required,
           ...ruleValues(draft),
           ...tried.values,
-          multiple: list ? answersOf(draft.multiple) : draft.multiple,
-          list: list ? named(list.labels) : null,
-          target: target ? ownName(target.one) : null,
+          ...(list && draft.type === "list" && { list: named(list.labels) }),
+          ...(target && !canTurn && { target: ownName(target.one) }),
           count:
             count !== undefined
               ? countOf(count, table)
@@ -441,6 +461,7 @@ export function AddedFieldGrid({
                   primary
                   locked={locked}
                   busy={save.isPending}
+                  idle={!typed}
                 >
                   {t.common.save}
                 </Button>
@@ -492,23 +513,9 @@ export function AddedFieldGrid({
   );
 }
 
-/** Not the key of a list. */
-const NEW_LIST = "+";
-/** Of its names and its key, in the words of the server. */
-const LIST_LABELS = "new_list.labels.";
-const LIST_KEY = "new_list.key";
-
-interface NewDraft extends Rules {
+interface NewDraft extends Rules, KindDraft {
   labels: Labels;
-  type: FieldType;
-  multiple: boolean;
   required: boolean;
-  /** Key of a list, or `NEW_LIST`. Empty until someone chooses. */
-  list: string;
-  listLabels: Labels;
-  tree: boolean;
-  /** The object that a link leads to. Empty until someone chooses. */
-  target: string;
   after: string;
 }
 
@@ -530,7 +537,7 @@ export function NewFieldGrid({
   const siblings = activeOnly(schema?.fields ?? []);
   const last = placeAmong(siblings);
   const [typed, setTyped] = useState(useReturned<NewDraft>());
-  const draft = typed ?? {
+  const empty: NewDraft = {
     labels: {},
     type: "text",
     multiple: false,
@@ -542,41 +549,38 @@ export function NewFieldGrid({
     after: last,
     ...NO_RULES,
   };
-  const change = (changes: Partial<NewDraft>) => setTyped({ ...draft, ...changes });
+  const draft = typed ?? empty;
+  // What is pointed at in the diagram comes later than the rest.
+  const change = (changes: Partial<NewDraft>) =>
+    setTyped((now) => ({ ...(now ?? empty), ...changes }));
   const norms = useNorms().data ?? [];
   const tried = useTry(draft.norm && !locked ? { norm: draft.norm } : null);
-  const isList = draft.type === "list";
-  const newList = isList && draft.list === NEW_LIST;
-  const lists = useLists().data;
-  const modules = useOwnModules().data ?? [];
-  const inReach = listsFor(lists ?? [], modules, table.block);
-  const isLink = draft.type === "link";
-  const ownModule = modules.find(({ key }) => key === table.block);
   const leaving = useUnsavedChanges(typed !== null);
   const goTo = useArrivals(leaving.leave);
-  const reference = languagesOf(tenant)[0];
   const key = keyOf(draft.labels, schema?.fields.map((field) => field.key) ?? [], keyFor);
-  const listKey = keyOf(draft.listLabels, lists?.map((list) => list.key) ?? [], listKeyFor);
   const { object } = scope.main;
   const place: Place = { kind: "newField", table: table.key, group: group?.id ?? null };
+  const kind = useKind({
+    table,
+    draft,
+    change,
+    locked,
+    onModules() {
+      leaving.release();
+      goTo(pathToModule(table.block), {
+        typing: { object, place, draft, changed: typed !== null },
+      });
+    },
+  });
   const add = useSchemaChange(
     async (entered: NewDraft) => {
       // First the names, before anything is made.
       const input: FieldInput = {
         key,
         labels: namesToSend(tenant, entered.labels, LABELS),
-        type: entered.type,
+        ...kind.sent(entered),
         multiple: entered.multiple,
         required: entered.required,
-        target: isLink ? entered.target || null : null,
-        list: isList && !newList ? entered.list || null : null,
-        new_list: newList
-          ? {
-              ...(listKey && { key: listKey }),
-              labels: namesToSend(tenant, entered.listLabels, LIST_LABELS),
-              tree: entered.tree,
-            }
-          : null,
         ...rulesToSend(entered),
         nested_schema_id: null,
         position: null,
@@ -592,7 +596,7 @@ export function NewFieldGrid({
     },
     (field) => {
       leaving.release();
-      if (newList) {
+      if (kind.newList) {
         goTo(pathTo(object, { kind: "table", table: field.list! }), {
           notice: t.objects.listCreated,
         });
@@ -611,13 +615,12 @@ export function NewFieldGrid({
       label: t.common.type,
       group: "general",
       type: "choice",
-      choices: typeOptions(ownModule !== undefined && !group),
+      choices: typeOptions({ links: !group, groups: true }),
       required: true,
       readOnly: locked,
       help: draft.type === "object" ? t.schemas.groupExample : t.schemas.typeHelp,
     },
-    ...(isList ? listProperties() : []),
-    ...(isLink ? [targetProperty()] : []),
+    ...kind.properties,
     {
       key: "after",
       label: t.objects.place,
@@ -635,7 +638,7 @@ export function NewFieldGrid({
       required: true,
       readOnly: locked,
     },
-    ...(isList || isLink
+    ...(draft.type === "list" || draft.type === "link"
       ? []
       : [
           {
@@ -658,62 +661,6 @@ export function NewFieldGrid({
     }),
     ...tried.properties,
   ];
-  function targetProperty(): Property {
-    return {
-      key: "target",
-      label: t.links.to,
-      group: "general",
-      type: "choice",
-      required: true,
-      readOnly: locked,
-      choices: targetsOf(scope, modules, table.block),
-      ...(!locked && {
-        help: `${t.links.neverChanges} ${t.links.missing}`,
-        action: { label: t.links.chooseModules, onClick: chooseModules },
-      }),
-    };
-  }
-  function chooseModules() {
-    leaving.release();
-    goTo(pathToModule(table.block), { typing: { object, place, draft, changed: typed !== null } });
-  }
-  function listProperties(): Property[] {
-    const common = { group: "general", required: true, readOnly: locked } as const;
-    return [
-      {
-        ...common,
-        key: "list",
-        label: t.objects.kinds.value,
-        type: "choice",
-        ...(ownModule && !locked && { help: t.modules.listsHelp }),
-        choices: [
-          ...inReach.map(({ key, labels }) => ({ value: key, label: named(labels) })),
-          { value: NEW_LIST, label: `＋ ${t.objects.newList}` },
-        ],
-      },
-      ...(newList
-        ? [
-            {
-              ...common,
-              key: LIST_LABELS + reference,
-              label: t.objects.listName,
-              type: "text",
-              help: t.objects.listExample,
-            } as const,
-            ...englishName(tenant, locked, LIST_LABELS, t.objects.englishListName),
-            { ...common, key: LIST_KEY, label: t.objects.listKey, type: "text", readOnly: true } as const,
-            {
-              ...common,
-              key: "tree",
-              label: t.objects.tree,
-              type: "boolean",
-              help: t.objects.treeHelp,
-            } as const,
-          ]
-        : []),
-      answersProperty(locked),
-    ];
-  }
   return (
     <>
       <Grid
@@ -737,32 +684,24 @@ export function NewFieldGrid({
           required: draft.required,
           ...ruleValues(draft),
           ...tried.values,
-          multiple: isList ? answersOf(draft.multiple) : draft.multiple,
-          list: draft.list || null,
-          target: draft.target || null,
-          ...nameValues(draft.listLabels, LIST_LABELS),
-          [LIST_KEY]: listKey,
-          tree: draft.tree,
+          ...kind.values,
         }}
         onChange={(property, value) => {
           if (tried.onChange(property, value)) return;
           if (property === "norm" && value === NEW_NORM) {
             leaving.release();
             goTo(pathTo(object, { kind: "newNorm" }), {
-        typing: { object, place, draft, changed: typed !== null },
-      });
+              typing: { object, place, draft, changed: typed !== null },
+            });
             return;
           }
           const labels = renamed(draft.labels, property, value);
           const rules = changedRules(draft.type, draft, property, value);
-          const listLabels = renamed(draft.listLabels, property, value, LIST_LABELS);
           if (labels) change({ labels });
-          else if (listLabels) change({ listLabels });
           else if (rules) change(rules);
           // What is asked of a text means nothing for a date.
           else if (property === "type") change({ type: value as FieldType, multiple: false, ...NO_RULES });
-          else if (property === "multiple") change({ multiple: value === true || value === SEVERAL });
-          else change({ [property]: value });
+          else if (!kind.onChange(property, value)) change({ [property]: value });
         }}
         errors={errorsOf(add.error, properties)}
         onSubmit={() => {
@@ -786,20 +725,6 @@ export function NewFieldGrid({
       />
       {leaving.dialog}
     </>
-  );
-}
-
-/** The objects that a field of a module can lead to, by module: those that it needs come first. */
-function targetsOf({ structure }: Scope, modules: OwnModule[], module: string) {
-  const nameOf = (key: string) => {
-    const block = structure.blocks.find((one) => one.key === key);
-    const own = modules.find((one) => one.key === key);
-    return block ? ownName(block.names) : own ? named(own.labels) : key;
-  };
-  return reachOf(modules, module).flatMap((key) =>
-    objectsOf(structure)
-      .filter(({ block, target }) => block === key && target)
-      .map(({ target, one }) => ({ value: target!, label: ownName(one), group: nameOf(key) })),
   );
 }
 

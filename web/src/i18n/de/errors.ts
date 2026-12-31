@@ -5,8 +5,9 @@ import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
+import formats from "./formats.ts";
 import forms from "./forms.ts";
-import { capital, enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import { capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Der Server antwortet nicht. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
@@ -185,8 +186,10 @@ export const reasons: ReasonTexts = {
   repository_key_refused: "Der Zugriffsschlüssel wird abgelehnt. Vielleicht ist er abgelaufen oder falsch kopiert.",
   repository_read_only: "Der Schlüssel erlaubt Lesen, aber nicht Schreiben. Geben Sie ihm bei Ihrem Git-Dienst Schreibrecht für dieses Repository.",
   repository_used: "Dieses Repository enthält bereits Versionen von Einstellungen. Nehmen Sie ein anderes, leeres.",
-  repository_changed: "Das Git-Repository wurde verändert: Jemand hat den Branch „crm“ oder ein Versions-Tag geändert. Stellen Sie den vorherigen Zustand wieder her oder verbinden Sie ein leeres Repository.",
-  repository_rejects: "Das Git-Repository lehnt ab, was das CRM sendet. Prüfen Sie, ob der Branch „crm“ dort geschützt ist.",
+  repository_branch: "Dieser Branch-Name ist nicht möglich. Verwenden Sie Buchstaben ohne Akzente, Ziffern, Bindestriche oder Punkte.",
+  repository_branch_used: "Dieser Branch enthält bereits etwas anderes oder gehört zu einer Kopie. Wählen Sie einen anderen Namen.",
+  repository_changed: "Das Git-Repository wurde verändert: Jemand hat einen Branch des CRM oder ein Versions-Tag geändert. Stellen Sie den vorherigen Zustand wieder her oder verbinden Sie ein leeres Repository.",
+  repository_rejects: "Das Git-Repository lehnt ab, was das CRM sendet. Prüfen Sie, ob die Branches des CRM dort geschützt sind.",
   repository_key_needed: "Die Adresse hat sich geändert: Geben Sie den Zugriffsschlüssel dieses Repositorys ein.",
   settings_locked: "Die Einstellungen sind hier gesperrt. Sie werden in einer Kopie geändert.",
   only_in_copy: "Dies wird in einer Testumgebung geändert und dann in die Produktion übernommen.",
@@ -227,7 +230,9 @@ export const reasons: ReasonTexts = {
   too_many_properties: "Diese Tabelle hat die maximale Anzahl an Eigenschaften erreicht.",
   nested_only_in_groups: "Nur eine Feldgruppe kann andere Felder enthalten.",
   link_mismatch: "Wählen Sie das Objekt, zu dem dieses Feld führt.",
-  link_not_here: "Nur die Objekte und Tabellen Ihrer Module können mit einem Objekt verknüpft werden, und nicht in einer Feldgruppe.",
+  link_not_here: "Eine Feldgruppe kann keine Verknüpfung mit einem Objekt enthalten.",
+  type_in_use: "Einträge haben bereits einen Wert in diesem Feld: Mit einem anderen Typ ginge er verloren. Archivieren Sie dieses Feld und erstellen Sie ein neues.",
+  group_stays: "Eine Feldgruppe behält ihren Typ, und kein anderes Feld wird zu einer Gruppe.",
   single_link: "Eine Verknüpfung führt nur zu einem Eintrag.",
   unknown_schema: "Diese Feldgruppe gibt es nicht.",
   schema_in_itself: "Eine Gruppe kann sich nicht selbst enthalten.",
@@ -247,7 +252,7 @@ export const reasons: ReasonTexts = {
   reference_linked: ({ name }) => `„${name}“ ist mit diesen Daten verknüpft. Entfernen Sie das zuerst.`,
 
   unknown_account: "Diese Firma gibt es nicht.",
-  group_in_itself: "Eine Firma kann nicht zu ihrem eigenen Konzern gehören.",
+  group_in_itself: "Eine Firma kann weder sich selbst noch einer ihr bereits untergeordneten Firma untergeordnet sein.",
 
   list_mismatch: "Wählen Sie eine Werteliste.",
   list_exists: ({ name }) => `Die Liste „${name}“ gibt es bereits: Wählen Sie sie aus oder ändern Sie den Namen.`,
@@ -332,6 +337,7 @@ export const reasons: ReasonTexts = {
   pattern_too_big: "Diese Regel ist zu aufwendig zu prüfen. Schreiben Sie sie einfacher.",
   example_refused: "Das Beispiel entspricht nicht der Regel.",
   off_norm: ({ messages, example }) => `${sentence(named(messages))} Beispiel: ${example}`,
+  off_format: (refusal) => offFormat(refusal, formats),
   norm_too_slow: "Dieser Eintrag hat zu viele Werte, um sie auf einmal zu prüfen. Speichern Sie sie in mehreren Schritten.",
   number_out_of_range: ({ min, max }) =>
     min === null

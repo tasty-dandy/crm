@@ -10,11 +10,13 @@
 //!
 //! The lists of values that tenants change are here too, those of the modules
 //! and those they make for their properties: see [`ValueList`]. So are the norms
-//! that the values of a property have to respect: see `rules`. The modules that
+//! that the values of a property have to respect: see `rules`. What each country
+//! asks of the numbers of a company and of a postal code is in [`formats`]. The modules that
 //! tenants make are in `modules`, and their objects in `own`: these have
 //! properties like the others.
 
 mod definition;
+pub mod formats;
 mod layouts;
 mod linked;
 mod linked_routes;
@@ -233,6 +235,21 @@ impl Module for Schemas {
         tables.extend(linked::copied(settings, &objects));
         tables.push(CopiedTable::new(layouts::LAYOUTS));
         tables
+    }
+
+    /// Through the fields that the tenant added to the tables of the program.
+    fn copied_links(&self, settings: &SettingsState) -> Vec<CopiedTable> {
+        let settings = &wholes::present(settings);
+        let objects = own::objects(self.tables, settings);
+        let tables = self.tables.iter().map(|table| {
+            let rows = CopiedTable::new(table.name);
+            let rows = match &table.owner {
+                Some(owner) => rows.part_of(owner.key, table.object),
+                None => rows,
+            };
+            table.with_links(rows, settings, &objects)
+        });
+        tables.collect()
     }
 
     /// Each property of a table is one of its columns, or a table of its own. Once

@@ -34,6 +34,13 @@ export const TABLES = {
         "fr": "Responsable",
         "it": "Responsabile"
       },
+      "country": {
+        "de": "Land",
+        "en": "Country",
+        "es": "País",
+        "fr": "Pays",
+        "it": "Paese"
+      },
       "industry": {
         "de": "Branche",
         "en": "Industry",
@@ -49,17 +56,17 @@ export const TABLES = {
         "it": "Nome"
       },
       "parent_id": {
-        "de": "Konzern",
-        "en": "Group",
-        "es": "Grupo",
-        "fr": "Groupe",
-        "it": "Gruppo"
+        "de": "Übergeordnete Firma",
+        "en": "Parent account",
+        "es": "Cuenta principal",
+        "fr": "Compte parent",
+        "it": "Azienda madre"
       },
       "registration_number": {
         "de": "Registernummer",
         "en": "Company number",
         "es": "Número de registro",
-        "fr": "SIREN",
+        "fr": "Numéro d'entreprise",
         "it": "Numero di registro"
       },
       "status": {

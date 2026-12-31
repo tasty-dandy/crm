@@ -5,8 +5,9 @@ import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
+import formats from "./formats.ts";
 import forms from "./forms.ts";
-import { capital, enumeration, type FailureTexts, number, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
+import { capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
 export const failures: FailureTexts = {
   unreachable: "Il server non risponde. Controlli la connessione e riprovi.",
@@ -182,8 +183,10 @@ export const reasons: ReasonTexts = {
   repository_key_refused: "La chiave di accesso è rifiutata. Forse è scaduta o è stata copiata male.",
   repository_read_only: "La chiave permette di leggere, ma non di scrivere. Nel suo servizio git, le dia il diritto di scrivere in questo repository.",
   repository_used: "Questo repository contiene già versioni di impostazioni. Ne usi un altro, vuoto.",
-  repository_changed: "Il repository git è cambiato: qualcuno ha modificato il branch «crm» o un'etichetta di versione. Li ripristini com'erano oppure colleghi un repository vuoto.",
-  repository_rejects: "Il repository git rifiuta ciò che il CRM invia. Verifichi che il branch «crm» non sia protetto.",
+  repository_branch: "Questo nome di branch non è possibile. Usi lettere senza accenti, cifre, trattini o punti.",
+  repository_branch_used: "Questo branch contiene già altro oppure è quello di una copia. Scelga un altro nome.",
+  repository_changed: "Il repository git è cambiato: qualcuno ha modificato un branch del CRM o un'etichetta di versione. Li ripristini com'erano oppure colleghi un repository vuoto.",
+  repository_rejects: "Il repository git rifiuta ciò che il CRM invia. Verifichi che i branch del CRM non siano protetti.",
   repository_key_needed: "L'indirizzo è cambiato: inserisca la chiave di accesso di questo repository.",
   settings_locked: "Qui le impostazioni sono bloccate. Si modificano in una copia.",
   only_in_copy: "Si modifica in un ambiente di prova, poi si applica in produzione.",
@@ -224,7 +227,9 @@ export const reasons: ReasonTexts = {
   too_many_properties: "Questa tabella ha raggiunto il numero massimo di proprietà.",
   nested_only_in_groups: "Solo un gruppo di campi può contenerne altri.",
   link_mismatch: "Scelga l'oggetto a cui porta questo campo.",
-  link_not_here: "Solo gli oggetti e le tabelle dei suoi moduli possono avere un collegamento a un oggetto, e non in un gruppo di campi.",
+  link_not_here: "Un gruppo di campi non può contenere un collegamento a un oggetto.",
+  type_in_use: "Alcune schede hanno già un valore in questo campo: con un altro tipo andrebbe perso. Archivi questo campo e ne crei un altro.",
+  group_stays: "Un gruppo di campi non cambia tipo, e nessun altro campo diventa un gruppo.",
   single_link: "Un collegamento porta a una sola scheda.",
   unknown_schema: "Questo gruppo di campi non esiste.",
   schema_in_itself: "Un gruppo non può contenere se stesso.",
@@ -244,7 +249,7 @@ export const reasons: ReasonTexts = {
   reference_linked: ({ name }) => `«${name}» ha un collegamento a questo dato. Prima lo rimuova.`,
 
   unknown_account: "Questa azienda non esiste.",
-  group_in_itself: "Un'azienda non può far parte del proprio gruppo.",
+  group_in_itself: "Un'azienda non può dipendere da sé stessa, né da un'azienda che già dipende da lei.",
 
   list_mismatch: "Scelga un elenco di valori.",
   list_exists: ({ name }) => `L'elenco «${name}» esiste già: lo scelga, o cambi il nome.`,
@@ -327,6 +332,7 @@ export const reasons: ReasonTexts = {
   pattern_too_big: "Questa regola è troppo pesante da verificare. La scriva in modo più semplice.",
   example_refused: "L'esempio non rispetta la regola.",
   off_norm: ({ messages, example }) => `${sentence(named(messages))} Esempio: ${example}`,
+  off_format: (refusal) => offFormat(refusal, formats),
   norm_too_slow: "Questa scheda ha troppi valori da verificare in una volta. Li salvi in più volte.",
   number_out_of_range: ({ min, max }) =>
     min === null

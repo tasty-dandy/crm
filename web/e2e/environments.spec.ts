@@ -70,19 +70,45 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await key.fill(git.state.reader);
   await link.click();
   await expect(page.getByText("La clé permet de lire, mais pas d'écrire.")).toBeVisible();
+  // GitHub is known by its address, and so is where to make a key.
+  const make = page.getByRole("link", { name: "Créer une clé d'accès sur GitHub" });
+  await expect(make).toHaveCount(0);
+  await url.fill("https://github.com/norelia/reglages");
+  await expect(make).toHaveAttribute("href", /target_name=norelia/);
+  await url.fill(git.state.address);
+  const branch = page.getByLabel("Branche de travail");
+  await expect(branch).toHaveValue("crm");
+  // Those of the repository are offered once the key opens it.
+  git.state.refs.set("refs/heads/main", "a".repeat(40));
+  await key.fill(git.state.writer);
+  await key.blur();
+  await expect(branch.locator("option", { hasText: "main" })).toBeDisabled();
+  await expect(page.getByText("La clé permet de lire, mais pas d'écrire.")).toHaveCount(0);
+  await expect(branch.locator("option", { hasText: "crm (à créer)" })).toBeEnabled();
+  git.state.refs.delete("refs/heads/main");
+  await branch.selectOption("Nouvelle branche…");
+  const newBranch = page.getByLabel("Nom de la nouvelle branche");
+  await newBranch.fill("nos réglages");
+  await link.click();
+  await expect(page.getByText("Ce nom de branche n'est pas possible.")).toBeVisible();
+  await newBranch.fill("production");
   // The first version waits until the service takes it.
   git.state.full = true;
   await key.fill(git.state.writer);
   await link.click();
   await expect(page.getByRole("heading", { name: "Dépôt git" })).toBeVisible();
   await expect(page.getByText("Vérifié : À l'instant.")).toBeVisible();
+  // The address kept is the one that answers.
+  const repository = page.locator(`a[href="${git.state.address}.git"]`);
+  await expect(repository).toBeVisible();
+  await expect(repository).toHaveAttribute("target", "_blank");
   await expect(page.getByText("Premiers réglages")).toBeVisible();
   await expect(page.getByText("En attente d'envoi vers le dépôt git")).toBeVisible();
   git.state.full = false;
   await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page.getByText("En attente d'envoi")).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
-  expect([...git.state.refs.keys()].sort()).toEqual(["refs/heads/crm", "refs/tags/v1"]);
+  expect([...git.state.refs.keys()].sort()).toEqual(["refs/heads/production", "refs/tags/v1"]);
 
   // The key expires.
   git.state.writer = "nouvelle";
@@ -92,8 +118,19 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Modifier le dépôt git" })).toBeVisible();
   await expect(key).toHaveValue("");
   await key.fill("nouvelle");
+  const expiry = page.getByLabel("Date d'expiration de la clé");
+  await expiry.fill("2020-01-30");
+  await page.getByRole("button", { name: "Vérifier et enregistrer" }).click();
+  await expect(page.getByRole("alert")).toContainText("La clé a expiré le 30 janvier 2020.");
+  // The date of the former key goes with it.
+  await page.getByRole("link", { name: "Modifier" }).click();
+  await expect(expiry).toHaveValue("2020-01-30");
+  await key.fill("nouvelle");
+  await expect(expiry).toHaveValue("");
+  await expiry.fill("2090-01-30");
   await page.getByRole("button", { name: "Vérifier et enregistrer" }).click();
   await expect(page.getByRole("heading", { name: "Dépôt git" })).toBeVisible();
+  await expect(page.getByText("La clé expire le 30 janvier 2090.")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 
   // Copies are given by the administrator of the CRM.
@@ -151,6 +188,11 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await copy.click();
   await expect(page.getByRole("heading", { name: "Recette" })).toBeVisible();
   await expect(page.getByText("Copie de", { exact: true })).toBeVisible();
+  // Its branch was made with it.
+  await expect(page.getByText("norelia-recette", { exact: true })).toBeVisible();
+  await expect
+    .poll(() => git.state.refs.has("refs/heads/norelia-recette"), { timeout: 20_000 })
+    .toBe(true);
   await page.getByRole("link", { name: "Ouvrir cet environnement" }).click();
   await expect(page).toHaveURL(/\/norelia-recette\//);
   await expect(page.getByText("Recette, une copie de Norélia.")).toBeVisible();
@@ -290,6 +332,9 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Supprimer « Recette » ?" })).toBeVisible();
   await expect(page.getByText("n'est pas en production")).toHaveCount(0);
   await page.getByRole("button", { name: "Supprimer la copie" }).click();
+  await expect
+    .poll(() => git.state.refs.has("refs/heads/norelia-recette"), { timeout: 20_000 })
+    .toBe(false);
   await expect(page.getByRole("heading", { name: "Dépôt git" })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Recette")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^v3\s*Production/ })).toContainText("Réglages verrouillés");

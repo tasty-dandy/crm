@@ -44,12 +44,13 @@ export function recordQuery<Detail>(
 }
 
 /** A record as it is, or as it was at some time. */
+/** Without an id, nothing is read. */
 export function useRecord<Detail extends AnyRecord>(
   kind: Kind,
   id: string,
   at: string | null = null,
 ) {
-  return useQuery(recordQuery<Detail>(kind, id, at, useTenant()));
+  return useQuery({ ...recordQuery<Detail>(kind, id, at, useTenant()), enabled: id !== "" });
 }
 
 const HISTORY_PAGE = 20;

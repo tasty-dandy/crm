@@ -57,6 +57,20 @@
   outline: 3px solid var(--focus);
   outline-offset: 1px;
 }
+/* One of the tables is to be pointed at. */
+.dg-picking .dg-table:not(.dg-out) {
+  cursor: pointer;
+}
+.dg-picking .dg-table:not(.dg-out):hover {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+.dg-table.dg-out {
+  opacity: 0.4;
+}
+.dg-table.dg-out button {
+  cursor: not-allowed;
+}
 .dg-line {
   position: relative;
 }

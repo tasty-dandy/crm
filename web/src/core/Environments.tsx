@@ -1,10 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router";
 import type { Environment } from "../api/types/Environment.ts";
 import type { Environments } from "../api/types/Environments.ts";
+import type { GitBranch } from "../api/types/GitBranch.ts";
 import type { GitRepository } from "../api/types/GitRepository.ts";
 import type { GitRepositoryInput } from "../api/types/GitRepositoryInput.ts";
+import type { GitRepositoryWay } from "../api/types/GitRepositoryWay.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf, textOf } from "../i18n/messages.ts";
@@ -15,20 +17,23 @@ import {
   LoadFailure,
   Loading,
   PasswordInput,
+  Select,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
 } from "../ui/controls.tsx";
-import { moment } from "../ui/format.ts";
+import { calendarDate, moment } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import {
   environmentName,
+  expiryOf,
   ENVIRONMENTS_PAGE,
   pageOf,
   REPOSITORY_PAGE,
   versionName,
 } from "./environments.ts";
 import { VersionTile } from "./EnvironmentTile.tsx";
+import { gitServiceOf } from "./gitServices.ts";
 import { profileQuery, useEnvironments, useRefresh, useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 import { UpdateNote } from "./Update.tsx";
@@ -223,7 +228,12 @@ function Repository({ repository }: { repository: GitRepository }) {
     mutationFn: () => api<GitRepository>("POST", "/environments/repository/check"),
     onSettled: useRefresh(),
   });
-  const { url, checked_at, problem } = repository;
+  const { url, checked_at, problem, key_expires_on } = repository;
+  const expiry = key_expires_on ? expiryOf(key_expires_on) : null;
+  const expires =
+    key_expires_on &&
+    (expiry === "past" ? texts.keyExpired : texts.keyExpires)(calendarDate(key_expires_on));
+  const warns = !problem && (expiry === "past" || expiry === "soon");
   return (
     <section className="card stack">
       <h2>{texts.repository}</h2>
@@ -236,16 +246,27 @@ function Repository({ repository }: { repository: GitRepository }) {
           </div>
         </div>
       )}
+      {warns && (
+        <div role="alert" className="banner warm">
+          <div className="lines">
+            <strong>{expires}</strong>
+            <span>{texts.replaceKey}</span>
+          </div>
+        </div>
+      )}
       <div className="row apart">
         <span className="lines grow sentence">
-          <span>{url.replace(/^https:\/\//, "").replace(/\.git$/, "")}</span>
+          <a href={url} target="_blank" rel="noreferrer">
+            {url.replace(/^https:\/\//, "").replace(/\.git$/, "")}
+          </a>
           <span className="muted">{texts.checkedOn(moment(checked_at))}</span>
+          {expires && !warns && <span className="muted">{expires}</span>}
         </span>
         <span className="row">
           <Button writes busy={check.isPending} onClick={() => check.mutate()}>
             {texts.check}
           </Button>
-          <LinkButton writes primary={Boolean(problem)} to={path(REPOSITORY_PAGE)}>
+          <LinkButton writes primary={Boolean(problem) || warns} to={path(REPOSITORY_PAGE)}>
             {t.common.edit}
           </LinkButton>
         </span>
@@ -259,14 +280,79 @@ export function RepositoryPage() {
   usePageTitle(t.environments.repository);
   const { path, production } = useTenant();
   if (production) return <Navigate to={path(ENVIRONMENTS_PAGE)} replace />;
-  return <WithEnvironments>{({ repository }) => <Form repository={repository} />}</WithEnvironments>;
+  return <WithEnvironments>{(all) => <Form all={all} />}</WithEnvironments>;
 }
 
 const CODE = { autoCapitalize: "none", autoComplete: "off", spellCheck: false };
 
-function Form({ repository }: { repository: GitRepository | null }) {
+/** That of the production, unless another one is chosen. */
+const BRANCH = "crm";
+
+/** Not the name of a branch. */
+const NEW = "";
+
+/** One that the repository has, or another to be made there. */
+function BranchChoice({
+  value,
+  onChange,
+  known,
+  error,
+}: {
+  value: string;
+  onChange: (branch: string) => void;
+  known: GitBranch[] | undefined;
+  error: string | null;
+}) {
   const texts = t.environments;
-  const { api, path } = useTenant();
+  const [naming, setNaming] = useState(false);
+  const has = (name: string) => known?.some((branch) => branch.name === name);
+  const free = known?.filter((branch) => branch.free).map(({ name }) => name) ?? [];
+  const made = [...new Set([BRANCH, value])].filter((name) => name && !has(name));
+  return (
+    <>
+      <Select
+        label={texts.workBranch}
+        help={known ? texts.workBranchHelp : `${texts.workBranchHelp} ${texts.branchesLater}`}
+        error={naming ? null : error}
+        value={naming ? NEW : value}
+        onChange={(branch) => {
+          setNaming(branch === NEW);
+          onChange(branch);
+        }}
+        options={[
+          ...free.map((name) => ({ value: name, label: name })),
+          ...(naming ? made.filter((name) => name === BRANCH) : made).map((name) => ({
+            value: name,
+            label: known ? texts.branchToMake(name) : name,
+          })),
+          { value: NEW, label: texts.newBranch },
+          ...(known ?? [])
+            .filter((branch) => !branch.free)
+            .map(({ name }) => ({
+              value: name,
+              label: name,
+              group: texts.takenBranches,
+              disabled: true,
+            })),
+        ]}
+      />
+      {naming && (
+        <TextInput
+          label={texts.newBranchName}
+          required
+          {...CODE}
+          value={value}
+          onChange={onChange}
+          error={error}
+        />
+      )}
+    </>
+  );
+}
+
+function Form({ all: { repository, environments } }: { all: Environments }) {
+  const texts = t.environments;
+  const { tenant, api, path } = useTenant();
   const refresh = useRefresh();
   // As it was when the form was opened.
   const [linked] = useState(repository !== null);
@@ -274,6 +360,8 @@ function Form({ repository }: { repository: GitRepository | null }) {
     url: repository?.url ?? "",
     username: repository?.username ?? "",
     key: "",
+    key_expires_on: repository?.key_expires_on ?? "",
+    branch: (repository && environments[0]?.branch) ?? BRANCH,
   });
   const [typed, setTyped] = useState(initial);
   const unsaved = useUnsavedChanges(JSON.stringify(typed) !== JSON.stringify(initial));
@@ -286,11 +374,32 @@ function Form({ repository }: { repository: GitRepository | null }) {
     },
     onDone: () => unsaved.leave(path(ENVIRONMENTS_PAGE), { replace: true }),
   });
+  const branches = useMutation({
+    mutationFn: (way: GitRepositoryWay) =>
+      api<GitBranch[]>("POST", "/environments/repository/branches", way),
+  });
+  const { mutate: list } = branches;
+  const { isError: refused, reset: forgive } = save;
+  const asked = useRef("");
+  // Once a field is left, rather than at each letter of a key.
+  const look = useCallback(() => {
+    const way = { url: typed.url.trim(), username: typed.username, key: typed.key || null };
+    const reachable = way.url && (way.key || (linked && way.url === initial.url));
+    if (!reachable || JSON.stringify(way) === asked.current) return;
+    asked.current = JSON.stringify(way);
+    // What was refused is not what is there now.
+    if (refused) forgive();
+    list(way);
+  }, [refused, forgive, typed.url, typed.username, typed.key, linked, initial.url, list]);
+  // Those of a repository that is linked are known from the start.
+  const first = useRef(look);
+  useEffect(() => first.current(), []);
   const input = (field: keyof typeof typed) => ({
     value: typed[field],
     onChange: (value: string) => setTyped((typed) => ({ ...typed, [field]: value })),
-    error: problemOf(save.error, field),
+    error: problemOf(save.error, field) ?? problemOf(branches.error, field),
   });
+  const service = gitServiceOf(typed.url, tenant.name);
   const inPlace = Object.keys(typed).some((field) => problemOf(save.error, field));
   return (
     <section className="card stack edit">
@@ -300,7 +409,11 @@ function Form({ repository }: { repository: GitRepository | null }) {
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
-          save.mutate({ ...typed, key: typed.key || null });
+          save.mutate({
+            ...typed,
+            key: typed.key || null,
+            key_expires_on: typed.key_expires_on || null,
+          });
         }}
       >
         <TextInput
@@ -309,13 +422,42 @@ function Form({ repository }: { repository: GitRepository | null }) {
           placeholder={texts.urlExample}
           {...CODE}
           {...input("url")}
+          onBlur={look}
         />
+        {service && (
+          <p className="lines">
+            <a href={service.keyPage} target="_blank" rel="noreferrer">
+              {texts.createKey(service.name)}
+            </a>
+            {service.name === "GitHub" && <span className="muted">{texts.createKeyHelp}</span>}
+          </p>
+        )}
         <PasswordInput
           label={texts.key}
           help={linked ? `${texts.keyKept} ${texts.keyHelp}` : texts.keyHelp}
           required={!linked}
           autoComplete="new-password"
           {...input("key")}
+          onBlur={look}
+          onChange={(key) =>
+            setTyped((typed) => ({
+              ...typed,
+              key,
+              // The date of the former key says nothing of a new one.
+              key_expires_on:
+                !typed.key && typed.key_expires_on === initial.key_expires_on
+                  ? ""
+                  : typed.key_expires_on,
+            }))
+          }
+        />
+        <TextInput
+          label={texts.keyExpiry}
+          optional
+          type="date"
+          max="9999-12-31"
+          help={texts.keyExpiryHelp}
+          {...input("key_expires_on")}
         />
         <TextInput
           label={texts.username}
@@ -323,6 +465,13 @@ function Form({ repository }: { repository: GitRepository | null }) {
           help={texts.usernameHelp}
           {...CODE}
           {...input("username")}
+          onBlur={look}
+        />
+        <BranchChoice
+          value={typed.branch}
+          onChange={(branch) => setTyped((typed) => ({ ...typed, branch }))}
+          known={branches.data}
+          error={problemOf(save.error, "branch")}
         />
         {!inPlace && <ErrorNote error={save.error} />}
         <div className="row">

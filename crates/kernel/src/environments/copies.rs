@@ -89,6 +89,8 @@ struct Environment {
     /// Name of the connection to the server that holds its database.
     connection: String,
     database: String,
+    /// That it has in the git repository, if there is one.
+    branch: Option<String>,
     created_at: DateTime<Utc>,
     /// Not as long as it is being made.
     open: bool,
@@ -133,13 +135,14 @@ pub(super) async fn find(db: &Db, ctx: &Context) -> Result<Environments> {
     }
     let mut environments: Vec<Environment> = sqlx::query_as(
         "SELECT t.id, t.name, t.slug, t.production_id, t.source_id, s.name AS connection,
-                t.database_name AS database, t.created_at, t.state = 'open' AS open,
+                t.database_name AS database, b.name AS branch, t.created_at, t.state = 'open' AS open,
                 t.state = 'deleting' AS deleting, c.failure,
                 EXISTS (SELECT FROM system.accesses a
                         WHERE a.tenant_id = t.id AND a.user_id = $2) AS member,
                 t.server_id, t.version_id
          FROM system.tenants t JOIN system.servers s ON s.id = t.server_id
              LEFT JOIN system.creations c ON c.tenant_id = t.id
+             LEFT JOIN system.git_branches b ON b.environment_id = t.id
          WHERE t.id = $1 OR t.production_id = $1
          ORDER BY t.production_id IS NOT NULL, t.created_at, t.id",
     )
@@ -376,6 +379,8 @@ pub(super) async fn create(
         repository::send_soon(&db, &oidc, &ctx);
     }
     see_to_it(&db, copy.id).await;
+    // Its own branch, if it is open already. Otherwise a little later.
+    repository::send_soon(&db, &oidc, &ctx);
     Ok(Json(find(&db, &ctx).await?))
 }
 
@@ -403,6 +408,7 @@ pub(super) async fn try_again(
 /// Deletes a copy, or gives it up if it could not be made.
 pub(super) async fn delete(
     State(db): State<Db>,
+    Extension(oidc): Extension<Arc<Oidc>>,
     ctx: Context,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Environments>> {
@@ -411,6 +417,8 @@ pub(super) async fn delete(
         abandon(&db, id, &ctx.of(id)).await?;
     } else {
         deletions::delete(&db, &ctx, id).await?;
+        // Its branch goes too.
+        repository::send_soon(&db, &oidc, &ctx);
     }
     Ok(Json(find(&db, &ctx).await?))
 }
@@ -486,7 +494,11 @@ pub(crate) async fn fill(
     drop(db.begin(&ctx.of(copy.source), Permission::Admin).await?);
     tools::apply(to, &[], &files).await?;
     let modules = db.settings().modules().iter();
-    let mut tables: Vec<_> = modules.flat_map(|module| module.copied(&state)).collect();
+    let mut tables: Vec<_> = (modules.clone())
+        .flat_map(|module| module.copied(&state))
+        .collect();
+    let links = modules.flat_map(|module| module.copied_links(&state));
+    copied::complete(&mut tables, links.collect());
     copied::follow(&mut tables);
     tools::copy(from, to, &tables).await?;
     Ok(version)

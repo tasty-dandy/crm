@@ -80,7 +80,13 @@ test("a field of an object leads to the records of another one", async ({ browse
   // One has to be chosen.
   await button(page, "Créer le champ").click();
   await expect(typed(page, "Vers")).toHaveAttribute("aria-invalid", "true");
-  await typed(page, "Vers").selectOption("Compte");
+  // The diagram does not have it yet: it comes for the time of the choice.
+  const accounts = page.getByRole("button", { name: "Comptes, objet, d'un autre module" });
+  await expect(accounts).toHaveCount(0);
+  await button(page, "Choisir dans le diagramme").click();
+  await accounts.click();
+  await expect(typed(page, "Vers")).toHaveValue("accounts");
+  await expect(accounts).toHaveCount(0);
   await typed(page, "Obligatoire").selectOption("Oui");
   await button(page, "Créer le champ").click();
   await expect(gridOf(page).getByText("Le champ « Compte » est créé.")).toBeVisible(SLOW);
@@ -96,10 +102,28 @@ test("a field of an object leads to the records of another one", async ({ browse
   await expect(button(page, "Ajouter un champ")).toHaveCount(0);
   await gridOf(page).getByRole("link", { name: "Ouvrir Comptes" }).click();
   await expect(button(page, "Ajouter un champ")).toBeVisible(SLOW);
-  // Not for the objects of the base module.
+  // There is something to save only once it is changed, and until it is saved.
+  await button(page, "Ajouter un champ").click();
+  await nameIt(page, "Parrain", "Sponsor");
+  await button(page, "Créer le champ").click();
+  await expect(gridOf(page).getByText("Le champ « Parrain » est créé.")).toBeVisible(SLOW);
+  const save = button(page, "Enregistrer");
+  await expect(save).toBeDisabled();
+  await typed(page, "Type").selectOption("Lien vers un objet");
+  await typed(page, "Vers").selectOption("Compte");
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
+  await expect(save).toBeDisabled();
+  await button(page, "Supprimer").click();
+  await page.getByRole("button", { name: "Supprimer le champ" }).click();
+  await expect(gridOf(page).getByText("Le champ « Parrain » est supprimé.")).toBeVisible(SLOW);
+  // The objects of the base module only lead to each other.
   await button(page, "Ajouter un champ").click();
   await shows(page, "Nouveau champ");
-  await expect(typed(page, "Type").locator("option", { hasText: "Lien vers un objet" })).toHaveCount(0);
+  await typed(page, "Type").selectOption("Lien vers un objet");
+  await expect(typed(page, "Vers").locator("option")).toHaveText(["Choisir", "Compte", "Contact"]);
+  await expect(button(page, "Choisir les modules nécessaires")).toHaveCount(0);
 
   // What the module uses, and what keeps the base module ticked.
   await page.goto(`${recette}/objets/nos-modules/sales`);

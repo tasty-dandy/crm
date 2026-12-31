@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
+import { useCountryName } from "../../core/countries.ts";
 import type { ScreenModule, SuppliedProps } from "../../core/module.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
 import { History } from "../records/History.tsx";
@@ -39,7 +40,8 @@ function Changes({ record, at, schemas }: Props) {
   const member = useMemberNames();
   const industry = useIndustryNames().full;
   const addressType = useTypeNames(ADDRESS_TYPES);
-  const own = ownWords({ member, industry });
+  const country = useCountryName();
+  const own = ownWords({ member, industry, country });
   const linked = useTablesOf(ACCOUNTS);
   const words = { schemas, fields: propertiesOf(ACCOUNTS, schemas), linked, own };
   return (
@@ -47,7 +49,7 @@ function Changes({ record, at, schemas }: Props) {
       kind={ACCOUNTS}
       id={record.id}
       at={at}
-      describe={(event) => describe(event, words, { member, addressType, industry })}
+      describe={(event) => describe(event, words, { member, addressType, industry, country })}
     />
   );
 }

@@ -71,7 +71,7 @@ test("la fiche suit le rangement de l'entreprise", async ({ company, page }) => 
   await claire.account("Brasserie du Port", { status: "customer", parent_id: quai.id });
   await page.goto(`${page.url().split("?")[0]}?onglet=group`);
   await loaded(page);
-  const group = card(page, "Comptes du groupe");
+  const group = card(page, "Comptes rattachés");
   await expect(group.getByRole("row")).toHaveText(["NomAdresses – VilleStatut", /Brasserie du Port.*Client/]);
   await group.getByRole("link", { name: "Brasserie du Port" }).click();
   await expect(page.getByRole("heading", { name: "Brasserie du Port" })).toBeVisible();

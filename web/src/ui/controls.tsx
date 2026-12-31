@@ -252,12 +252,13 @@ interface SelectOption {
   value: string;
   label: string;
   group?: string;
+  disabled?: boolean;
   /** The present one, that is not offered any more. */
   withdrawn?: true;
 }
 
-const toOption = ({ value, label, withdrawn }: SelectOption) => (
-  <option key={value} value={value} hidden={withdrawn} disabled={withdrawn}>
+const toOption = ({ value, label, disabled, withdrawn }: SelectOption) => (
+  <option key={value} value={value} hidden={withdrawn} disabled={disabled || withdrawn}>
     {label}
   </option>
 );

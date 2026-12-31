@@ -26,6 +26,37 @@ test("a refusal is told in the language of the screens", async () => {
   expect(messageOf(new Error("a bug"))).toBe("Something unexpected went wrong.");
 });
 
+test("a format is told with an example, in every language", async () => {
+  const refused = (details: object) =>
+    messageOf(
+      new ApiError(422, "invalid", "registration_number", {
+        reason: "off_format",
+        country: "BE",
+        kind: "registration_number",
+        fault: "form",
+        kept: false,
+        example: "0400.123.416",
+        ...details,
+      }),
+    );
+  expect(refused({ country: "FR", example: "732 829 320" })).toBe(
+    "Un SIREN a 9 chiffres. Exemple : 732 829 320.",
+  );
+  expect(refused({ kept: true })).toBe(
+    "Un numéro d'entreprise belge a 10 chiffres et commence par 0 ou 1. Exemple : 0400.123.416. Corrigez-le ou videz-le.",
+  );
+  expect(refused({ fault: "check_digit" })).toMatch(/^Une erreur de saisie.* Exemple : 0400\.123\.416\.$/);
+  for (const [culture, text] of [
+    ["en-GB", "A Belgian enterprise number has 10 digits and starts with 0 or 1. Example: 0400.123.416."],
+    ["es-ES", "Un número de empresa belga tiene 10 cifras y empieza por 0 o 1. Ejemplo: 0400.123.416."],
+    ["de-DE", "Eine belgische Unternehmensnummer hat 10 Ziffern und beginnt mit 0 oder 1. Beispiel: 0400.123.416."],
+    ["it-IT", "Un numero d'impresa belga ha 10 cifre e inizia con 0 o 1. Esempio: 0400.123.416."],
+  ] as const) {
+    await load(culture);
+    expect(refused({})).toBe(text);
+  }
+});
+
 test("a reason this page does not know is still told", () => {
   const reason = { reason: "invented_since" } as unknown as ApiError["reason"];
   expect(messageOf(new ApiError(422, "invalid", null, reason))).toBe("Cette valeur est refusée.");

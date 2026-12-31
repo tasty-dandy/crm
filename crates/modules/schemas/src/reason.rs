@@ -3,6 +3,7 @@ use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::formats;
 use crate::rules::PatternProblem;
 
 /// What a module has that leads to another one.
@@ -57,9 +58,12 @@ pub enum Reason {
     NestedOnlyInGroups,
     /// This type of property needs an object, and no other has any.
     LinkMismatch,
-    /// Only the objects and the tables of the modules of the tenant lead to
-    /// others, and not from inside a group.
+    /// Nothing leads to an object from inside a group.
     LinkNotHere,
+    /// Something has a value for this field, that another type would lose.
+    TypeInUse,
+    /// A group of fields stays one, and nothing else becomes one.
+    GroupStays,
     /// It cannot lead to several records.
     SingleLink,
     UnknownSchema,
@@ -225,6 +229,15 @@ pub enum Reason {
     OffNorm {
         messages: Labels,
         example: String,
+    },
+    /// Not as the country writes it.
+    OffFormat {
+        country: formats::Country,
+        kind: formats::Kind,
+        fault: formats::Fault,
+        /// The value was there already: its country is what changed.
+        kept: bool,
+        example: &'static str,
     },
     /// Too much time was needed to check all the values.
     NormTooSlow,
