@@ -12,14 +12,16 @@ export interface Names {
   member: (id: string) => string;
   addressType: (key: string) => string;
   industry: (id: string) => string;
+  country: (iso2: string) => string;
 }
 
 /** The values that are not shown as they are. */
-export function ownWords({ member, industry }: Pick<Names, "member" | "industry">) {
+export function ownWords({ member, industry, country }: Omit<Names, "addressType">) {
   return (key: AccountField, value: JsonValue) => {
     if (key === "status") return t.accounts.statuses[value as Status];
     if (key === "assigned_user_id") return member(String(value));
     if (key === "industry") return industry(String(value));
+    if (key === "country") return country(String(value));
     return undefined;
   };
 }

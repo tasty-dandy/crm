@@ -5,7 +5,11 @@ import type { JsonValue } from "./serde_json/JsonValue";
 /**
  * Editable fields, as sent by the client.
  */
-export type AccountInput = { name: string, status: Status, registration_number: string | null, vat_number: string | null, website: string | null, 
+export type AccountInput = { name: string, status: Status, 
+/**
+ * Two-letter ISO 3166 code, among those of the reference.
+ */
+country: string | null, registration_number: string | null, vat_number: string | null, website: string | null, 
 /**
  * Key of its industry.
  */

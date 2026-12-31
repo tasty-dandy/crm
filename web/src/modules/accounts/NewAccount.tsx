@@ -22,9 +22,11 @@ import { useSchemas } from "../schemas/queries.ts";
 import { valuesOf } from "../schemas/values.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
+import { labelOf } from "../records/kind.ts";
 import { useOwnerOptions } from "../records/owner.tsx";
 import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
+import { CountrySelect } from "./CountrySelect.tsx";
 import { ACCOUNTS, statusOptions } from "./kind.ts";
 import { useIndustries } from "./industries.ts";
 import { useAccountChange } from "./queries.ts";
@@ -71,6 +73,7 @@ function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: Availa
       status: "prospect",
       industry: "",
       website: "",
+      country: tenant.country,
       registration_number: "",
       vat_number: "",
     },
@@ -99,6 +102,7 @@ function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: Availa
           name: draft.name,
           status: draft.status as Status,
           assigned_user_id: owner || null,
+          country: draft.country || null,
           registration_number: draft.registration_number || null,
           vat_number: draft.vat_number || null,
           website: draft.website || null,
@@ -144,10 +148,16 @@ function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: Availa
           error={problemOf(create.error, "industry")}
         />
       )}
+      <CountrySelect
+        value={draft.country}
+        onChange={(country) => set({ country })}
+        help={draft.country === tenant.country ? t.accounts.countryAtFirst(tenant.name) : undefined}
+        error={problemOf(create.error, "country")}
+      />
       {OTHERS.filter(start.shows).map((key) => (
         <TextInput
           key={key}
-          label={labels[key]}
+          label={labelOf(ACCOUNTS, key, draft)}
           optional
           value={draft[key]}
           onChange={(value) => set({ [key]: value })}
@@ -164,7 +174,7 @@ function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: Availa
         help={t.accounts.askedForEach(tenant.name)}
       />
       <p className="muted">{t.accounts.restLater}</p>
-      <Refusal kind={ACCOUNTS} error={create.error} fields={asked} />
+      <Refusal kind={ACCOUNTS} error={create.error} fields={asked} record={draft} />
       <div className="row">
         <Button type="submit" primary locked={locked} busy={create.isPending}>
           {t.accounts.create}

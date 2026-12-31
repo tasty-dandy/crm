@@ -109,7 +109,7 @@ const core: Texts["core"] = {
   address: "Address in the CRM",
   addressHelp: "Lowercase letters without accents, digits and hyphens.",
   referenceCountry: "Reference country",
-  referenceCountryHelp: "Suggested for each new address.",
+  referenceCountryHelp: "Suggested for each new account and each new address.",
   ownAddress: "Web address",
   noOwnAddress: "No host is set yet. It is chosen in “Administer the CRM”.",
   ownAddressWaiting: "Not used yet: the address above stays the right one meanwhile.",
@@ -166,7 +166,7 @@ const core: Texts["core"] = {
   reservedNameExample: "Example: doc",
 
   countries: "Countries",
-  countriesHelp: "Common to all companies. Addresses take their country from this list.",
+  countriesHelp: "Common to all companies. Accounts and addresses take their country from this list.",
   searchCountries: "Country, code, culture, language or LCID",
   countryCount: (count) => plural(count, "country", "countries"),
   noCountry: "No country matches.",

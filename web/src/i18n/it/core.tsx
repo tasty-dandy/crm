@@ -110,7 +110,7 @@ const core: Texts["core"] = {
   address: "Indirizzo nel CRM",
   addressHelp: "Minuscole senza accenti, cifre e trattini.",
   referenceCountry: "Paese di riferimento",
-  referenceCountryHelp: "Proposto per ogni nuovo indirizzo.",
+  referenceCountryHelp: "Proposto per ogni nuova azienda e ogni nuovo indirizzo.",
   ownAddress: "Indirizzo web",
   noOwnAddress: "Nessun host è ancora impostato. Si sceglie in «Amministra il CRM».",
   ownAddressWaiting: "Non ancora in uso: nel frattempo resta valido l'indirizzo qui sopra.",
@@ -167,7 +167,7 @@ const core: Texts["core"] = {
   reservedNameExample: "Esempio: doc",
 
   countries: "Paesi",
-  countriesHelp: "Comune a tutte le società. Gli indirizzi scelgono il paese da questo elenco.",
+  countriesHelp: "Comune a tutte le società. Le aziende e gli indirizzi scelgono il paese da questo elenco.",
   searchCountries: "Paese, codice, cultura, lingua o LCID",
   countryCount: (count) => plural(count, "paese", "paesi"),
   noCountry: "Nessun paese corrisponde.",

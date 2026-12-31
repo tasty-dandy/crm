@@ -55,6 +55,8 @@ const accounts: Texts["accounts"] = {
   postalCode: "CAP",
   city: "Città",
   country: "Paese",
+  countryAtFirst: (tenant) => `All'inizio, quello di ${tenant}.`,
+  withoutCountry: "Senza paese, non si verifica nulla.",
   saveAddress: "Salva l'indirizzo",
   removingAddress: "Rimuovere questo indirizzo?",
   removeAddress: "Rimuovi l'indirizzo",

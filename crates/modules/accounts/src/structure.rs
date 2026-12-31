@@ -142,6 +142,7 @@ pub const STRUCTURE: Structure = Structure {
                 Shown::link("assigned_user_id"),
                 Shown::link("industry"),
                 Shown::new("website", FieldKind::Url),
+                Shown::new("country", FieldKind::Country),
                 Shown::text("registration_number"),
                 Shown::text("vat_number"),
                 Shown::link("parent_id"),
