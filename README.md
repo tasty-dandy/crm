@@ -781,6 +781,7 @@ Règles à respecter :
 - **Types** : ajouter `#[derive(ts_rs::TS)]` et `#[ts(export)]` aux données échangées. `cargo test` écrit leurs types TypeScript dans `web/src/api/types`, à enregistrer avec le reste. L'intégration continue refuse des types qui ne sont plus à jour.
 - **Changements** : passer par `useAction`, qui ignore un double clic.
 - **Sans le droit** : un bouton reste visible, avec `locked`.
+- **Enregistrer sans quitter l'écran** : `SaveButton`. Il est bleu tant qu'il y a quelque chose à enregistrer, puis vert avec « ✓ Enregistré ».
 - **Listes** : cliquer n'importe où sur une ligne ouvre ce qu'elle montre. Pas de bouton « Modifier » ni « Voir » au bout. Mettre `Opener` sur le nom et la classe `opens` sur la ligne : clavier et lecteur d'écran suivent. `RecordList` pose déjà la classe.
   - Les autres actions (Retirer, Tester…) gardent leur bouton, qui dit ce qu'il fait.
   - Une ligne qui n'ouvre rien, ou qui ouvre plusieurs choses comme un pays, ne se clique pas.

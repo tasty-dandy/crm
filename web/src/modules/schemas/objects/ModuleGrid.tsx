@@ -15,7 +15,7 @@ import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import { languageName } from "../../../i18n/words.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
-import { Button, ErrorNote, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { Button, ErrorNote, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { moduleKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
 import { useArrivals } from "./FieldGrid.tsx";
@@ -361,9 +361,7 @@ export function ModuleGrid({
           ) : (
             <>
               <OtherError error={save.error} properties={properties} />
-              <Button type="submit" primary busy={save.isPending} idle={!typed}>
-                {t.common.save}
-              </Button>
+              <SaveButton changed={typed !== null} busy={save.isPending} />
               <RemoveButton
                 what={{ kind: "module", module: module.key, object: null, key: module.key }}
                 name={named(module.labels)}

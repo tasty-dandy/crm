@@ -127,7 +127,11 @@ test("un widget se règle, et le journal le raconte", async ({ company, page }) 
   const port = await claire.account("Brasserie du Port");
   await people(claire, port.id, [["Lina", "Roche", "Cuisine"]]);
   await openWidget(claire, page, "Équipe");
+  // The button itself tells whether something is left to save.
+  const saved = grid(page).getByRole("button", { name: "Enregistré", exact: true });
+  await expect(saved).toBeDisabled();
   await line(page, "Au plus").fill("1");
+  await expect(saved).toHaveCount(0);
   await expect(preview(page).getByRole("listitem")).toHaveCount(1);
   await page.getByLabel("Aperçu avec").selectOption("Brasserie du Port");
   await expect(preview(page).getByRole("listitem")).toHaveText([/Lina Roche/]);
@@ -139,6 +143,8 @@ test("un widget se règle, et le journal le raconte", async ({ company, page }) 
   await page.keyboard.press("Escape");
   await press(grid(page), "Enregistrer");
   await expect(grid(page).getByText("Modifications enregistrées.")).toBeVisible();
+  await expect(saved).toBeDisabled();
+  await expect(saved).toBeFocused();
   // Nothing is left to save.
   await claire.open(page, "reglages/evenements");
   const event = page.getByRole("listitem").filter({ hasText: "Équipe" }).first();

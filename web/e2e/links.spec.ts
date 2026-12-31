@@ -111,7 +111,8 @@ test("a field of an object leads to the records of another one", async ({ browse
   await button(page, "Créer le champ").click();
   await expect(gridOf(page).getByText("Le champ « Parrain » est créé.")).toBeVisible(SLOW);
   const save = button(page, "Enregistrer");
-  await expect(save).toBeDisabled();
+  const saved = button(page, "Enregistré");
+  await expect(saved).toBeDisabled();
   await typed(page, "Type").selectOption("Lien vers un objet");
   // Chosen in the list after all: nothing waits for the diagram any more.
   await button(page, "Choisir dans le diagramme").click();
@@ -121,7 +122,7 @@ test("a field of an object leads to the records of another one", async ({ browse
   await expect(save).toBeEnabled();
   await save.click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
-  await expect(save).toBeDisabled();
+  await expect(saved).toBeDisabled();
   await button(page, "Supprimer").click();
   await page.getByRole("button", { name: "Supprimer le champ" }).click();
   await expect(gridOf(page).getByText("Le champ « Parrain » est supprimé.")).toBeVisible(SLOW);
@@ -217,7 +218,7 @@ test("a field of an object leads to the records of another one", async ({ browse
   const wide = await pageOf(browser, all.token);
   await wide.goto(`${recette}/objets/m_sales%3Aopportunity/liaisons/${link.id}`);
   await shows(wide, "Opportunités → Comptes");
-  await expect(button(wide, "Enregistrer")).toBeDisabled();
+  await expect(button(wide, "Enregistré")).toBeDisabled();
   await gridOf(wide).getByRole("button", { name: "Nouveau guard" }).first().click();
   await nameIt(wide, "Prospect");
   await wide.getByRole("button", { name: "Condition sur : compte" }).click();

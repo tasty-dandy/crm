@@ -24,6 +24,7 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
@@ -388,9 +389,13 @@ function Editing({
     ) : (
       <>
         <Others texts={others} />
-        <Button type="submit" primary busy={save.isPending} idle={workflow !== null && !changed}>
-          {workflow ? t.common.save : texts.submit}
-        </Button>
+        {workflow ? (
+          <SaveButton changed={changed} busy={save.isPending} />
+        ) : (
+          <Button type="submit" primary busy={save.isPending}>
+            {texts.submit}
+          </Button>
+        )}
         {more}
       </>
     );
