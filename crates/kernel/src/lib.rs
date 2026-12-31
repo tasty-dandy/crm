@@ -37,8 +37,9 @@ pub use environments::{
     Emptied, Held, HeldRows, Kept, Mask, Removal, Sends, SettingAction, SettingChange,
     SettingsState, SettingsTable, Whole, WidgetDelivery, change_settings, check_batch, check_code,
     check_held, check_settings, come_back, describe_settings, finish_deletions, finish_updates,
-    keep_finishing_deletions, keep_finishing_updates, keep_sending_branches, module_with, quoted,
-    send_branches, settings_now, settings_since, settings_without,
+    grant_permissions_again, keep_finishing_deletions, keep_finishing_updates,
+    keep_sending_branches, module_with, quoted, revoke_permissions, send_branches, settings_now,
+    settings_since, settings_without,
 };
 pub use error::{Error, Result};
 pub use migrate::Migration;

@@ -193,6 +193,26 @@ pub static OBJECTS: [ObjectType; 4] = [
                 names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
             },
             Column {
+                key: "kind",
+                names: Names::new(
+                    "Ce qu'elle montre",
+                    "What it shows",
+                    "Lo que muestra",
+                    "Was sie zeigt",
+                    "Cosa mostra",
+                ),
+            },
+            Column {
+                key: "object",
+                names: Names::new(
+                    "Fiches de la liste",
+                    "Records of the list",
+                    "Fichas de la lista",
+                    "Datensätze der Liste",
+                    "Schede dell'elenco",
+                ),
+            },
+            Column {
                 key: "in_menu",
                 names: Names::new(
                     "Dans le menu",
@@ -200,6 +220,16 @@ pub static OBJECTS: [ObjectType; 4] = [
                     "En el menú",
                     "Im Menü",
                     "Nel menu",
+                ),
+            },
+            Column {
+                key: "under",
+                names: Names::new(
+                    "Placée sous",
+                    "Placed under",
+                    "Situada bajo",
+                    "Platziert unter",
+                    "Posizionata sotto",
                 ),
             },
             Column {

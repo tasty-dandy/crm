@@ -1,4 +1,4 @@
-/** Placing a widget: which one, and how its records are related to the one of the screen. */
+/** Placing a widget: which one, and how its records are related to the one of the screen. Or a link. */
 import { useState } from "react";
 import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
 import type { WidgetDetail } from "../../../api/types/WidgetDetail.ts";
@@ -20,6 +20,7 @@ import {
   formInReach,
   inReach,
   objectsOn,
+  pagesFrom,
   type Panel,
   rootsOf,
   startOf,
@@ -170,6 +171,72 @@ function withSupplied(draft: Draft, container: string, key: string) {
   const sections = insert(draft.sections, container, { type: "supplied", supplied });
   const removed = draft.removed.filter((one) => one !== key);
   return { key, draft: { ...draft, sections, removed } };
+}
+
+function withLink(draft: Draft, container: string, page: string) {
+  const link = { type: "link" as const, key: freeKey(draft.sections, "link"), page };
+  const sections = insert(draft.sections, container, { type: "link", link });
+  return { key: link.key, draft: { ...draft, sections } };
+}
+
+type LinkPanel = Extract<Panel, { type: "link" }>;
+
+/** The other pages of the tenant, for a link to one of them. */
+export function AddLinkGrid({ panel }: { panel: LinkPanel }) {
+  const editor = useEditor();
+  const { data, draft, setPanel } = editor;
+  const { container, page } = panel;
+  const [asked, setAsked] = useState(false);
+  const add = () => {
+    if (page === null) return setAsked(true);
+    const placed = withLink(draft, container, page);
+    editor.setDraft(placed.draft);
+    editor.select(placed.key);
+  };
+  return (
+    <Grid
+      subject="link"
+      kind={t.arrange.addTo(nameOf(find(draft.sections, container)!.element, editor))}
+      title={t.pages.linkTo}
+      groups={[{ key: "page", label: t.pages.target }]}
+      properties={[
+        {
+          key: "page",
+          label: t.pages.target,
+          group: "page",
+          type: "custom",
+          render: ({ "aria-labelledby": labelled }) => (
+            <div className="wide arrange-cards known" role="radiogroup" aria-labelledby={labelled}>
+              {pagesFrom(data).map(({ value, label }) => (
+                <label key={value}>
+                  <input
+                    type="radio"
+                    name="arrange-link"
+                    aria-label={label}
+                    checked={page === value}
+                    onChange={() => setPanel({ ...panel, page: value })}
+                  />
+                  <span>
+                    <strong>{label}</strong>
+                  </span>
+                </label>
+              ))}
+            </div>
+          ),
+        },
+      ]}
+      values={{}}
+      errors={asked && page === null ? { page: t.pages.chooseTarget } : {}}
+      footer={
+        <>
+          <Button primary onClick={add}>
+            {textsOf(data).addHere}
+          </Button>
+          <Button onClick={() => editor.select(container)}>{t.common.cancel}</Button>
+        </>
+      }
+    />
+  );
 }
 
 type PathPanel = Extract<Panel, { type: "path" }>;

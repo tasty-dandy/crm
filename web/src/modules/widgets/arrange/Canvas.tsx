@@ -14,6 +14,7 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { Icon } from "../../../ui/Icon.tsx";
 import { type Shown } from "../queries.ts";
+import { PageLinkText } from "../PageLinkText.tsx";
 import { WidgetPreview } from "../Preview.tsx";
 import type { Draft } from "./draft.ts";
 import { componentOf, textsOf } from "./editor.ts";
@@ -25,6 +26,7 @@ import {
   type Direction,
   type Element,
   find,
+  type Linking,
   type Supplied,
 } from "./sections.ts";
 
@@ -78,6 +80,11 @@ export function nameOf(element: Element, { data }: Pick<Mode, "data">): string {
       const { key } = element.supplied;
       const names = data.screen.supplied.find((one) => one.key === key)?.names;
       return names ? named(names) : key;
+    }
+    case "link": {
+      const { labels, page } = element.link;
+      const names = labels ?? data.screens.find(({ key }) => key === page)?.names;
+      return names ? named(names) : page;
     }
   }
 }
@@ -328,10 +335,12 @@ function SectionFrame({ section }: { section: Section }) {
                   of={item.key}
                   container={key}
                   index={index}
-                  className={`${arrangement === "left" ? "" : "width-full "}size-${item.size}`}
+                  className={`${arrangement === "left" ? "" : "width-full "}size-${item.type === "link" ? "small" : item.size}`}
                 >
                   {item.type === "widget" ? (
                     <PlacedFrame placed={item} />
+                  ) : item.type === "link" ? (
+                    <LinkFrame link={item} />
                   ) : (
                     <SuppliedFrame supplied={item} />
                   )}
@@ -435,6 +444,27 @@ function SuppliedFrame({ supplied }: { supplied: Supplied }) {
             <h2>{name}</h2>
           </section>
         )}
+      </div>
+    </div>
+  );
+}
+
+function LinkFrame({ link }: { link: Linking }) {
+  const mode = useMode();
+  const { data, selected, select } = mode;
+  const { key, page } = link;
+  const name = nameOf({ type: "link", link }, mode);
+  const known = data.screens.some((screen) => screen.key === page);
+  return (
+    <div
+      className={`arrange-widget${selected === key ? " selected" : ""}`}
+      {...clicked(key, select)}
+    >
+      <Handle of={key} name={name}>
+        <Icon name="pen" size={16} />
+      </Handle>
+      <div className="card page-link">
+        {known ? <PageLinkText name={name} /> : t.pages.goneTarget}
       </div>
     </div>
   );

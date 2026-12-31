@@ -409,6 +409,9 @@ export const reasons: ReasonTexts = {
     `La clé « ${key} » est déjà celle de la page « ${named(name)} ». Changez le nom en anglais.`,
   page_exists: ({ name }) => `Une page de ce module s'appelle déjà « ${name} » : choisissez un autre nom.`,
   unknown_menu_entry: "Cette entrée n'est plus dans le menu. Choisissez-en une autre.",
+  menu_one_level: "Le menu n'a qu'un niveau sous le premier : choisissez une entrée du premier niveau.",
+  unknown_page: () => "Cette page n'existe plus. Choisissez-en une autre.",
+  page_lacks_object: ({ name }) => `La page « ${named(name)} » montre une liste de fiches qui n'existe pas ici.`,
   widget_out_of_reach: ({ module }) =>
     module === "base"
       ? "Un widget utilise le module de base : cochez-le dans « A besoin de »."

@@ -11,7 +11,8 @@ use crm_schemas::is_key;
 use crate::Reason;
 use crate::component::{Accepted, Component, Reading};
 use crate::model::{
-    Arrangement, Calculation, Definition, Item, Placed, Plug, Section, Sort, Steps, Widget,
+    Arrangement, Calculation, Definition, Item, PageLink, Placed, Plug, Section, Sort, Steps,
+    Widget,
 };
 use crate::offer::{self, Offer};
 use crate::path::Path;
@@ -236,6 +237,8 @@ pub struct Layout<'a> {
     pub screen: &'a ScreenType,
     /// By key.
     pub widgets: &'a HashMap<String, Widget>,
+    /// Keys of the screens of the pages that the tenant made.
+    pub pages: &'a HashSet<&'a str>,
     pub language: Language,
 }
 
@@ -320,6 +323,7 @@ impl Layout<'_> {
                 Item::Section(section) => self.section(section, &path, level + 1, seen)?,
                 Item::Widget(placed) => self.placed(placed, &path, seen)?,
                 Item::Supplied { key, .. } => self.supplied(key, &path, seen)?,
+                Item::Link(link) => self.link(link, &path, seen)?,
             }
         }
         for (i, tab) in section.tabs.iter_mut().enumerate() {
@@ -378,6 +382,20 @@ impl Layout<'_> {
         Err(Error::invalid(reason).on(format!("{path}.key")))
     }
 
+    fn link(&self, link: &mut PageLink, path: &str, seen: &mut Seen) -> Result<()> {
+        key(&link.key, &mut seen.keys).map_err(|error| error.within(path))?;
+        seen.count()?;
+        if !self.pages.contains(link.page.as_str()) {
+            let key = link.page.clone();
+            return Err(Error::invalid(Reason::UnknownPage { key }).on(format!("{path}.page")));
+        }
+        if let Some(labels) = link.labels.take() {
+            let labels = labels.validated("labels", self.language);
+            link.labels = Some(labels.map_err(|error| error.within(path))?);
+        }
+        Ok(())
+    }
+
     fn guard(&self, has_one: bool, path: &str) -> Result<()> {
         if has_one && self.screen.screen.object.is_none() {
             return Err(Error::invalid(Reason::NoCentralRecord).on(format!("{path}.guard")));
@@ -394,6 +412,7 @@ pub fn each<'a>(sections: &'a [Section], visit: &mut impl FnMut(Element<'a>, &st
 pub enum Element<'a> {
     Widget(&'a Placed),
     Supplied(&'a str),
+    Link(&'a PageLink),
     Tab(&'a crate::model::Tab),
 }
 
@@ -410,6 +429,7 @@ fn one<'a>(section: &'a Section, path: &str, visit: &mut impl FnMut(Element<'a>,
             Item::Section(section) => one(section, &path, visit),
             Item::Widget(placed) => visit(Element::Widget(placed), &path),
             Item::Supplied { key, .. } => visit(Element::Supplied(key), &path),
+            Item::Link(link) => visit(Element::Link(link), &path),
         }
     }
     for (i, tab) in section.tabs.iter().enumerate() {

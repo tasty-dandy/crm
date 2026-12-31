@@ -35,6 +35,9 @@ services:
         condition: service_healthy
     environment:
       CI: "true"
+      # Pour demander une correction. Facultatifs : sans eux, rien ne part.
+      CLAUDE_FIRE_URL: ${CLAUDE_FIRE_URL:-}
+      CLAUDE_FIRE_TOKEN: ${CLAUDE_FIRE_TOKEN:-}
       # Des fichiers compilés bien plus petits.
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -45,6 +48,8 @@ services:
       - src:/src
       - cargo:/usr/local/cargo/registry
       - npm:/root/.npm
+      # Le dernier commit où tout passait, pour le rapport.
+      - suivi:/suivi
     # Au déploiement, ne fait rien : la suite est lancée par la Procedure Komodo.
     command: ["true"]
 
@@ -52,3 +57,4 @@ volumes:
   src:
   cargo:
   npm:
+  suivi:

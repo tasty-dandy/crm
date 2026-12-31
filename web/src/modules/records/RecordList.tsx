@@ -41,6 +41,10 @@ interface Props<Item> {
   sorts?: { value: string; label: string }[];
   /** There can be more columns than the page has room for. */
   wide?: boolean;
+  /** Name of the page, when it is one that the tenant made. That of the records otherwise. */
+  title?: string;
+  /** What can be done with this page. */
+  tools?: ReactNode;
   /** To know about all of them. */
   notice?: ReactNode;
   texts: {
@@ -67,6 +71,8 @@ export function RecordList<Item extends { id: string }>({
   row,
   sorts = [],
   wide = false,
+  title: name = titleOf(kind),
+  tools,
   notice,
   texts,
 }: Props<Item>) {
@@ -75,7 +81,7 @@ export function RecordList<Item extends { id: string }>({
   const names = { recherche: "search", [OFF_RULE]: "off_rule", guard: "guard", ...filters };
   const archived = params.has("archives");
   const page = Math.max(1, Math.trunc(Number(params.get("page"))) || 1);
-  usePageTitle(archived ? texts.archived : titleOf(kind));
+  usePageTitle(archived ? texts.archived : name);
 
   const query = new URLSearchParams({ limit: `${PAGE}`, offset: `${(page - 1) * PAGE}` });
   const value = (name: string) => params.get(name) ?? "";
@@ -113,13 +119,16 @@ export function RecordList<Item extends { id: string }>({
     <div className="row apart">
       <div className="page-title">
         <IconTile icon={kind.icon} color={kind.color} size="large" />
-        <h1>{archived ? texts.archived : titleOf(kind)}</h1>
+        <h1>{archived ? texts.archived : name}</h1>
       </div>
       {!archived && (
-        <LinkButton writes primary to={path(`${kind.path}/nouveau`)} locked={locked}>
-          <Icon name="plus" />
-          {texts.create}
-        </LinkButton>
+        <div className="row">
+          {tools}
+          <LinkButton writes primary to={path(`${kind.path}/nouveau`)} locked={locked}>
+            <Icon name="plus" />
+            {texts.create}
+          </LinkButton>
+        </div>
       )}
     </div>
   );
@@ -130,7 +139,7 @@ export function RecordList<Item extends { id: string }>({
     </>
   );
   const otherList = archived ? (
-    <Link to={path(kind.path)}>{texts.seeAll}</Link>
+    <Link to="?">{texts.seeAll}</Link>
   ) : (
     <Link to="?archives">{texts.seeArchived}</Link>
   );
@@ -207,7 +216,7 @@ export function RecordList<Item extends { id: string }>({
         <div
           className={`card table-card${wide ? " scroll" : ""}${records.isPlaceholderData ? " stale" : ""}`}
           // Goes through its columns with the arrows of the keyboard.
-          {...(wide && { role: "region", "aria-label": titleOf(kind), tabIndex: 0 })}
+          {...(wide && { role: "region", "aria-label": name, tabIndex: 0 })}
         >
           <table>
             <thead>

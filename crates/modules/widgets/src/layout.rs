@@ -18,7 +18,7 @@ use crate::model::{
     Arrangement, Item, Kept, Layout, LayoutInput, LayoutView, Placed, Section, Size, Whole,
     WidgetChange, Width,
 };
-use crate::objects::{LAYOUT_CHANGED, LAYOUT_RESET, SCREEN_LAYOUT};
+use crate::objects::{LAYOUT_CHANGED, LAYOUT_RESET, PAGE, SCREEN_LAYOUT};
 use crate::store::PROPERTY;
 use crate::{Reason, WIDGET, pages, store};
 
@@ -203,6 +203,17 @@ pub fn placed(sections: &[Section]) -> Vec<&Placed> {
     placed
 }
 
+/// The screens of the pages that something there leads to.
+pub fn linked(sections: &[Section]) -> Vec<&str> {
+    let mut linked = Vec::new();
+    check::each(sections, &mut |element, _| {
+        if let Element::Link(link) = element {
+            linked.push(link.page.as_str());
+        }
+    });
+    linked
+}
+
 pub async fn widgets_of(
     tx: &mut TenantTx,
     sections: &[Section],
@@ -297,7 +308,7 @@ fn rename(sections: &mut [Section], from: &str, to: &str) {
             match item {
                 Item::Section(section) => rename(std::slice::from_mut(section), from, to),
                 Item::Widget(placed) if placed.widget == from => placed.widget = to.to_owned(),
-                Item::Widget(_) | Item::Supplied { .. } => {}
+                Item::Widget(_) | Item::Supplied { .. } | Item::Link(_) => {}
             }
         }
         for tab in &mut section.tabs {
@@ -398,11 +409,15 @@ async fn check_sections(
         })?;
     }
     let catalogue = Catalogue::load(tx).await?;
+    let screens = tx.screens().await?;
+    let pages = screens.iter().filter(|screen| screen.page.is_some());
+    let pages = pages.map(|page| page.screen.key).collect();
     let layout = check::Layout {
         catalogue: &catalogue,
         components,
         screen,
         widgets: &widgets,
+        pages: &pages,
         language,
     };
     layout.check(sections)
@@ -437,7 +452,7 @@ fn unlink(sections: &mut [Section], widget: &str) {
             match item {
                 Item::Section(section) => unlink(std::slice::from_mut(section), widget),
                 Item::Widget(placed) if placed.widget == widget => placed.tabs.clear(),
-                Item::Widget(_) | Item::Supplied { .. } => {}
+                Item::Widget(_) | Item::Supplied { .. } | Item::Link(_) => {}
             }
         }
         for tab in &mut section.tabs {
@@ -453,7 +468,7 @@ pub fn guards(sections: &[Section]) -> Vec<(String, &str)> {
         let guard = match element {
             Element::Widget(placed) => placed.guard.as_deref(),
             Element::Tab(tab) => tab.guard.as_deref(),
-            Element::Supplied(_) => None,
+            Element::Supplied(_) | Element::Link(_) => None,
         };
         if let Some(key) = guard {
             guards.push((format!("{path}.guard"), key));
@@ -488,9 +503,13 @@ fn using(
 }
 
 /// The screens that rely on a widget, a guard, a relation of a type of record or a
-/// link between two, and those of the objects of a module that use one it needs.
+/// link between two, those that lead to a page, and those of the objects of a module
+/// that use one it needs.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, WIDGET | GUARD | RELATION | PROPERTY | MODULE) {
+    if !matches!(
+        setting.kind,
+        WIDGET | GUARD | RELATION | PROPERTY | MODULE | PAGE
+    ) {
         return Ok(Vec::new());
     }
     let layouts = all(tx).await?;
@@ -502,6 +521,9 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         WIDGET => with_widget(&layouts, &screens, setting.key),
         GUARD => using(&layouts, &screens, |_, sections| {
             guards(sections).iter().any(|(_, key)| *key == setting.key)
+        }),
+        PAGE => using(&layouts, &screens, |_, sections| {
+            linked(sections).contains(&setting.key)
         }),
         MODULE => {
             let widgets = store::all(tx).await?;

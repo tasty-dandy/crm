@@ -93,6 +93,16 @@ pub enum Reason {
     },
     /// Nothing in the menu is like that.
     UnknownMenuEntry,
+    /// What it would be under is under something itself, or it has others under it.
+    MenuOneLevel,
+    /// A link leads to a page that is not there.
+    UnknownPage {
+        key: String,
+    },
+    /// The type of record of this list is not there.
+    PageLacksObject {
+        name: Labels,
+    },
     /// The module of the page does not need the one of this widget.
     WidgetOutOfReach {
         /// Its key.

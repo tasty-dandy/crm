@@ -164,10 +164,12 @@ export async function nameList(page: Page, name: string, english = name) {
   await page.getByLabel("Nom de la liste en anglais", { exact: true }).fill(english);
 }
 
-export const test = base.extend<{ company: Company }>({
+export const test = base.extend<{ company: Company; crash: string | null }>({
+  // What the only failure of the page tells, for the tests that make it fail.
+  crash: [null, { option: true }],
   company: async ({ request }, provide) => provide(new Company(request)),
   // No page may fail on its own, whatever the test looks at.
-  page: async ({ page }, provide) => {
+  page: async ({ page, crash }, provide) => {
     const failures: string[] = [];
     page.on("pageerror", (error) => failures.push(error.message));
     page.on("console", (message) => {
@@ -176,7 +178,8 @@ export const test = base.extend<{ company: Company }>({
       }
     });
     await provide(page);
-    expect(failures).toEqual([]);
+    if (crash) expect(failures).not.toEqual([]);
+    expect(failures.filter((failure) => !crash || !failure.includes(crash))).toEqual([]);
   },
 });
 export { expect };

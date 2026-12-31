@@ -31,6 +31,8 @@ jobs:
       - run: which -a pg_dump && pg_dump --version
       - run: python3 tests/test_komodo_stack.py
       - run: python3 tests/test_notify_komodo.py
+      - run: python3 tests/test_report.py
+      - run: python3 tests/test_fire.py
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Tests also write the types used by the screens: they must be up to date.

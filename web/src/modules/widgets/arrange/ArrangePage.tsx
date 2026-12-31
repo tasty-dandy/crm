@@ -35,7 +35,7 @@ import { sideOf } from "../pages/side.tsx";
 import { Screen } from "../Screen.tsx";
 import { type Made, newWidgetPath, widgetPath } from "../roundTrip.ts";
 import { forget, keep, kept, RESUMED } from "../../../core/stash.ts";
-import { FormGrid, PathGrid, withPlaced } from "./AddGrids.tsx";
+import { AddLinkGrid, FormGrid, PathGrid, withPlaced } from "./AddGrids.tsx";
 import { Canvas, nameOf } from "./Canvas.tsx";
 import {
   type Draft,
@@ -45,7 +45,7 @@ import {
   withGuard,
 } from "./draft.ts";
 import { type Editor, EditorContext, type Panel, textsOf } from "./editor.ts";
-import { namesInside, SectionGrid, SuppliedGrid, TabGrid, WholeGrid } from "./grids.tsx";
+import { LinkGrid, namesInside, SectionGrid, SuppliedGrid, TabGrid, WholeGrid } from "./grids.tsx";
 import {
   type Arrangement,
   layoutPath,
@@ -638,6 +638,7 @@ function Panels({
   const editor = useContext(EditorContext)!;
   const { panel, draft } = editor;
   if (panel.type === "form") return <FormGrid panel={panel} />;
+  if (panel.type === "link") return <AddLinkGrid panel={panel} />;
   if (panel.type === "path") return <PathGrid key={panel.key} panel={panel} />;
   const found = find(draft.sections, panel.key);
   const { page } = editor;
@@ -664,6 +665,8 @@ function Panels({
       return <PlacedGrid placed={element.placed} found={found} />;
     case "supplied":
       return <SuppliedGrid supplied={element.supplied} found={found} />;
+    case "link":
+      return <LinkGrid link={element.link} found={found} />;
   }
 }
 

@@ -1,13 +1,15 @@
 //! The pages that a tenant makes in its modules, from no record.
 
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join, join_as, put};
-use crate::batches::{BATCH, lines};
+use crate::batches::{BATCH, lines, open};
 use crate::common::{Client, app, client, db};
 use crate::modules::{MODULES, change, files, hugo, module, refusal, why};
-use crate::objects::{DEALS, close, id, ready};
+use crate::objects::{DEAL, DEALS, add, close, id, object, ready};
+use crate::removal::apply;
 
 const PAGES: &str = "/widgets/pages";
 const SALES: &str = "/widgets/pages/sales";
@@ -398,4 +400,268 @@ async fn a_page_never_goes_without_what_it_needs(pool: PgPool) {
         .ok("GET", "/events?kind=page.created", Value::Null)
         .await;
     assert!(found.to_string().contains("Suivi"), "{found}");
+}
+
+fn list(key: &str, name: &str, object: &str) -> Value {
+    json!({ "key": key, "labels": { "fr": name }, "kind": "list", "object": object })
+}
+
+fn title(key: &str, name: &str) -> Value {
+    json!({ "key": key, "labels": { "fr": name }, "kind": "title" })
+}
+
+fn at(key: &str) -> String {
+    format!("{SALES}/{key}")
+}
+
+/// All of them, by key.
+async fn page(client: &Client, key: &str) -> Value {
+    let all = client.ok("GET", PAGES, Value::Null).await;
+    let mut all = all.as_array().unwrap().iter();
+    all.find(|page| page["key"] == key)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Changes one that has no widgets, or an empty one.
+async fn set(client: &Client, key: &str, more: Value) -> (StatusCode, Value) {
+    let page = page(client, key).await;
+    let mut input = json!({
+        "version": page["version"], "labels": page["labels"], "in_menu": page["in_menu"],
+        "under": page["under"], "follows": page["follows"], "roles": page["roles"],
+    });
+    if page["kind"] == "widgets" {
+        let path = format!(
+            "/widgets/screens/{}/layout",
+            page["screen"].as_str().unwrap()
+        );
+        let layout = client.ok("GET", &path, Value::Null).await;
+        input["layout"] = json!({ "version": layout["version"], "sections": [] });
+    }
+    for (key, value) in more.as_object().unwrap() {
+        input[key] = value.clone();
+    }
+    client.send("PUT", &at(key), input).await
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_page_is_the_list_of_an_object(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    add(&recette, "sales", object("quote", "Devis", "Devis")).await;
+    let made = recette
+        .ok("POST", SALES, list("deals", "Affaires", DEAL))
+        .await;
+    assert_eq!(
+        (&made["kind"], &made["object"], &made["in_menu"]),
+        (&json!("list"), &json!(DEAL), &json!(false))
+    );
+    let widgets = json!({ "key": "a", "labels": { "fr": "A" }, "object": DEAL });
+    for (input, reason) in [
+        (list("a", "A", "m_sales:nothing"), "unknown_object"),
+        // Of another module.
+        (list("a", "A", "account"), "unknown_object"),
+        (
+            json!({ "key": "a", "labels": { "fr": "A" }, "kind": "list" }),
+            "required",
+        ),
+        (widgets, "unsuited_setting"),
+    ] {
+        let answer = recette.send("POST", SALES, input).await;
+        assert_eq!(why(&answer), refusal(422, "object", reason));
+    }
+
+    // Nothing is arranged on it, and it gives no right on the records.
+    let layout = json!({ "layout": { "version": null, "sections": [] } });
+    let answer = set(&recette, "deals", layout).await;
+    assert_eq!(why(&answer), refusal(422, "layout", "unsuited_setting"));
+    let readers = role(&recette, "Lecture", json!([])).await;
+    let lea = join_as(&recette, "lea", &readers).await;
+    let answer = set(&recette, "deals", json!({ "roles": [readers] })).await;
+    assert_eq!(answer.0, 200, "{}", answer.1);
+    assert_eq!(page(&lea, "deals").await["object"], DEAL);
+    assert_eq!(lea.status("GET", DEALS, Value::Null).await, 403);
+
+    // It goes with its object, with the right to see it and the links to it.
+    recette.ok("POST", SALES, new("follow_up", "Suivi")).await;
+    let link = json!([{ "key": "top", "width": "full", "arrangement": "left", "content": [
+        { "type": "link", "key": "to_deals", "page": "m_sales:page:deals" }] }]);
+    let input = json!({ "version": page(&recette, "follow_up").await["version"],
+        "labels": { "fr": "Suivi" }, "in_menu": true, "under": "m_sales:page:deals",
+        "follows": null, "roles": [],
+        "layout": { "version": null, "sections": link } });
+    recette.ok("PUT", FOLLOW_UP, input).await;
+    let path = format!("{MODULES}/sales/objects/deal");
+    recette.ok("DELETE", &path, Value::Null).await;
+    assert_eq!(page(&recette, "deals").await, Value::Null);
+    let left = page(&recette, "follow_up").await;
+    assert_eq!(left["under"], Value::Null, "{left}");
+    assert_eq!(seen(&recette).await, (vec![], false));
+    let roles = recette.ok("GET", "/roles", Value::Null).await.to_string();
+    assert!(!roles.contains("page"), "{roles}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_list_comes_back_with_its_object(pool: PgPool) {
+    let db = db(&pool).await;
+    let (norelia, copy, recette) = ready(&db).await;
+    let claire = &norelia.client;
+    let base = copy["version"]["number"].as_i64().unwrap();
+    let readers = role(&recette, "Lecture", json!([])).await;
+    recette
+        .ok("POST", SALES, list("deals", "Affaires", DEAL))
+        .await;
+    recette.ok("POST", SALES, new("follow_up", "Suivi")).await;
+    set(&recette, "deals", json!({ "roles": [readers] })).await;
+    let link = json!([{ "key": "top", "width": "full", "arrangement": "left", "content": [
+        { "type": "link", "key": "to_deals", "page": "m_sales:page:deals" }] }]);
+    let sections = json!({ "layout": { "version": null, "sections": link } });
+    let answer = set(&recette, "follow_up", sections).await;
+    assert_eq!(answer.0, 200, "{}", answer.1);
+    close(&recette).await;
+    put(claire, &copy, base + 1).await;
+    let there = page(claire, "deals").await;
+    assert_eq!(there["roles"], json!([readers]));
+    assert_eq!(seen(claire).await.0, ["to_deals"]);
+    let deal = json!({ "name": "Usine", "assigned_user_id": null });
+    claire.ok("POST", DEALS, deal).await;
+
+    // Archived in production, since there is a record.
+    let path = format!("{MODULES}/sales/objects/deal");
+    open(&recette).await;
+    recette.ok("DELETE", &path, Value::Null).await;
+    apply(&norelia, &copy, &recette, "keep").await;
+    assert_eq!(page(claire, "deals").await, Value::Null);
+    assert_eq!(seen(claire).await, (vec![], false));
+
+    open(&recette).await;
+    recette
+        .ok("POST", &format!("{path}/restore"), Value::Null)
+        .await;
+    apply(&norelia, &copy, &recette, "erase").await;
+    let back = page(claire, "deals").await;
+    assert_eq!(back["roles"], json!([readers]), "{back}");
+    assert_eq!(seen(claire).await.0, ["to_deals"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_link_leads_to_another_page(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    recette.ok("POST", SALES, new("follow_up", "Suivi")).await;
+    recette.ok("POST", SALES, new("detail", "Détail")).await;
+    let to = |page: &str, labels: Option<&str>| {
+        let mut link = json!({ "type": "link", "key": "link", "page": page });
+        if let Some(name) = labels {
+            link["labels"] = json!({ "fr": name });
+        }
+        json!([{ "key": "top", "width": "full", "arrangement": "left", "content": [link] }])
+    };
+    let detail = "m_sales:page:detail";
+    let answer = {
+        let nowhere = changed(&recette, json!({ "sections": to("m_sales:page:no", None) })).await;
+        recette.send("PUT", FOLLOW_UP, nowhere).await
+    };
+    let field = "layout.sections[0].content[0].page";
+    assert_eq!(why(&answer), refusal(422, field, "unknown_page"));
+
+    let readers = role(&recette, "Lecture", json!([])).await;
+    let lea = join_as(&recette, "lea", &readers).await;
+    let more = json!({ "sections": to(detail, None), "roles": [readers] });
+    save(&recette, more).await;
+    let link = async |client: &Client| {
+        let page = client
+            .ok("GET", &format!("{SCREEN}/page"), Value::Null)
+            .await;
+        page["sections"][0]["content"][0].clone()
+    };
+    let shown = link(&recette).await;
+    assert_eq!(shown["labels"]["fr"], "Détail", "the name of the page");
+    assert_eq!(
+        (&shown["module"], &shown["page"]),
+        (&json!("sales"), &json!("detail"))
+    );
+    save(&recette, json!({ "sections": to(detail, Some("Voir")) })).await;
+    assert_eq!(link(&recette).await["labels"]["fr"], "Voir");
+    // Not to whom the page is closed.
+    assert_eq!(link(&lea).await, Value::Null);
+    set(&recette, "detail", json!({ "roles": [readers] })).await;
+    assert_eq!(link(&lea).await["labels"]["fr"], "Voir");
+
+    // The page stays while something leads to it.
+    let answer = recette.send("DELETE", &at("detail"), Value::Null).await;
+    assert_eq!(why(&answer).2, "setting_used");
+    assert_eq!(answer.1["error"]["used_by"][0]["labels"]["fr"], "Suivi");
+
+    // One of another module is in reach once this one needs it.
+    recette
+        .ok("POST", MODULES, module("claims", "Réclamations", &[]))
+        .await;
+    let claims = format!("{PAGES}/claims");
+    recette.ok("POST", &claims, new("home", "Accueil")).await;
+    let far = changed(
+        &recette,
+        json!({ "sections": to("m_claims:page:home", None) }),
+    )
+    .await;
+    let answer = recette.send("PUT", FOLLOW_UP, far.clone()).await;
+    assert_eq!(why(&answer).2, "widget_out_of_reach");
+    let sales = format!("{MODULES}/sales");
+    recette
+        .ok("PUT", &sales, change("Ventes", &["claims"]))
+        .await;
+    recette.ok("PUT", FOLLOW_UP, far).await;
+    recette.ok("DELETE", &at("detail"), Value::Null).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_menu_has_one_more_level(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let made = recette.ok("POST", SALES, title("selling", "Ventes")).await;
+    assert_eq!(made["in_menu"], true);
+    for (key, name) in [("a", "A"), ("b", "B"), ("c", "C")] {
+        recette.ok("POST", SALES, new(key, name)).await;
+    }
+    let selling = "m_sales:page:selling";
+    for (key, under, reason) in [
+        ("a", "contact", None),
+        ("a", selling, None),
+        ("b", "m_sales:page:a", Some("menu_one_level")),
+        ("b", "m_sales:page:b", Some("unknown_menu_entry")),
+        ("b", "nothing", Some("unknown_menu_entry")),
+        ("b", "m_sales:page:c", None),
+        // It has one under it.
+        ("c", selling, Some("menu_one_level")),
+        ("selling", "contact", Some("menu_one_level")),
+    ] {
+        let answer = set(&recette, key, json!({ "under": under })).await;
+        match reason {
+            None => assert_eq!(answer.0, 200, "{key} {under} {}", answer.1),
+            Some(reason) => assert_eq!(why(&answer), refusal(422, "under", reason), "{key}"),
+        }
+    }
+
+    // A title is no page: nobody opens it, and nothing leads to it.
+    let screens = recette.ok("GET", "/widgets/screens", Value::Null).await;
+    assert!(!screens.to_string().contains("selling"));
+    let told = recette.ok("GET", "/permissions", Value::Null).await;
+    assert!(!told.to_string().contains("selling"));
+    let readers = role(&recette, "Lecture", json!([])).await;
+    let answer = set(&recette, "selling", json!({ "roles": [readers] })).await;
+    assert_eq!(why(&answer), refusal(422, "roles", "unsuited_setting"));
+    // Known to those that have something under it.
+    let lea = join_as(&recette, "lea", &readers).await;
+    assert_eq!(page(&lea, "selling").await, Value::Null);
+    set(&recette, "a", json!({ "roles": [readers] })).await;
+    assert_eq!(page(&lea, "selling").await["labels"]["fr"], "Ventes");
+
+    // What was under it takes its place.
+    set(&recette, "selling", json!({ "follows": "contact" })).await;
+    recette.ok("DELETE", &at("selling"), Value::Null).await;
+    let left = page(&recette, "a").await;
+    assert_eq!(
+        (&left["under"], &left["follows"]),
+        (&Value::Null, &json!("contact"))
+    );
 }
