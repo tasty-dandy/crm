@@ -1,12 +1,17 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { FollowedWorkflows } from "../../api/types/FollowedWorkflows.ts";
 import type { ServiceField } from "../../api/types/ServiceField.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowDetail } from "../../api/types/WorkflowDetail.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
+import type { WorkflowFollowers } from "../../api/types/WorkflowFollowers.ts";
+import type { WorkflowForce } from "../../api/types/WorkflowForce.ts";
+import type { WorkflowMove } from "../../api/types/WorkflowMove.ts";
+import type { WorkflowMoveChoices } from "../../api/types/WorkflowMoveChoices.ts";
 import type { WorkflowPress } from "../../api/types/WorkflowPress.ts";
 import type { WorkflowRelation } from "../../api/types/WorkflowRelation.ts";
+import type { WorkflowVersion } from "../../api/types/WorkflowVersion.ts";
 import type { WorkflowWithGuard } from "../../api/types/WorkflowWithGuard.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -155,19 +160,70 @@ export function useRetry(kind: RecordKind<string>) {
 }
 
 /** Presses a button of the step where a record is. */
-export function usePress(kind: RecordKind<string>, onDone: () => void) {
+export const usePress = (kind: RecordKind<string>, onDone: () => void) =>
+  useStep<WorkflowPress>(kind, "press", onDone);
+
+/** Has a record go on although the condition is not met. */
+export const useForce = (kind: RecordKind<string>, onDone: () => void) =>
+  useStep<WorkflowForce>(kind, "force", onDone);
+
+/** Has a record follow the version of today. */
+export const useMove = (kind: RecordKind<string>, onDone: () => void) =>
+  useStep<WorkflowMove>(kind, "move", onDone);
+
+/** What someone does about the step where a record is. */
+function useStep<Input extends object>(kind: RecordKind<string>, how: string, onDone: () => void) {
   const { tenant, api } = useTenant();
   const queryClient = useQueryClient();
-  const press = useRecordChange(
+  const change = useRecordChange(
     kind,
-    ({ id, ...press }: WorkflowPress & { id: string }) =>
-      api("POST", `${WORKFLOWS}/instances/${id}/press`, press),
+    ({ id, ...input }: Input & { id: string }) =>
+      api("POST", `${WORKFLOWS}/instances/${id}/${how}`, input),
     onDone,
   );
-  const { error } = press;
+  const { error } = change;
   useEffect(() => {
     // Someone else may have been faster: shows where it is now.
-    if (error) void queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name] });
+    if (!error) return;
+    void queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name] });
+    void queryClient.invalidateQueries({ queryKey: [tenant.id, KEY, "move"] });
   }, [error, queryClient, tenant.id, kind.name]);
-  return press;
+  return change;
+}
+
+/** Where a record can go in the version of today, as it is when asked. */
+export function useMoveChoices(id: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY, "move", id],
+    queryFn: () => api<WorkflowMoveChoices>("GET", `${WORKFLOWS}/instances/${id}/move`),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** The versions of a workflow that records follow now, by its `id`. */
+export function useVersions(id: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY, "versions", id],
+    queryFn: () => api<WorkflowVersion[]>("GET", `${WORKFLOWS}/versions/of/${id}`),
+    staleTime: 0,
+  });
+}
+
+/** The records that follow a version, a page after the other. */
+export function useFollowers(version: string) {
+  const { tenant, api } = useTenant();
+  return useInfiniteQuery({
+    queryKey: [tenant.id, KEY, "followers", version],
+    queryFn: ({ pageParam }) =>
+      api<WorkflowFollowers>(
+        "GET",
+        `${WORKFLOWS}/versions/${version}/records${pageParam && `?after=${pageParam}`}`,
+      ),
+    initialPageParam: "",
+    getNextPageParam: ({ next }) => next,
+    staleTime: 0,
+  });
 }

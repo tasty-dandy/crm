@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use crm_guards::{Catalogue, Conditions};
 use crm_kernel::culture::Labels;
 use crm_kernel::{Context, Error, Result, TenantTx, events};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
@@ -30,19 +30,19 @@ const SHOWN: i64 = 20;
 pub struct Counted {
     /// Rank of the transition at this step.
     #[ts(type = "number")]
-    transition: usize,
+    pub transition: usize,
     /// Type of the records, one of them, and several.
     object: String,
     one: Labels,
-    names: Labels,
+    pub names: Labels,
     /// How many count now, and how many of them meet the guard.
     #[ts(type = "number")]
-    all: i64,
+    pub all: i64,
     #[ts(type = "number")]
-    met: i64,
+    pub met: i64,
     /// Name of this guard, and how many must meet it. None if only a total matters.
-    expected: Option<Expected>,
-    total: Option<TotalView>,
+    pub expected: Option<Expected>,
+    pub total: Option<TotalView>,
     /// Whether all of this is as expected.
     pub is_met: bool,
     /// Those that the person sees, the ones that hold the step back first.
@@ -54,9 +54,9 @@ pub struct Counted {
     pub can_add: bool,
 }
 
-#[derive(Debug, Serialize, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[ts(export, rename = "FollowedCount")]
-struct Expected {
+pub struct Expected {
     guard: Labels,
     quantity: Quantity,
     least: Option<u32>,
@@ -64,14 +64,14 @@ struct Expected {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "FollowedTotal")]
-struct TotalView {
+pub struct TotalView {
     /// Name of the field.
-    field: Labels,
-    is: Bound,
-    value: f64,
+    pub field: Labels,
+    pub is: Bound,
+    pub value: f64,
     /// None if the person does not see one of the records: it would tell of it.
     sum: Option<f64>,
-    is_met: bool,
+    pub is_met: bool,
 }
 
 #[derive(Debug, sqlx::FromRow, Serialize, TS)]

@@ -14,6 +14,7 @@ import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
 import { capital, type Reason } from "../../i18n/words.ts";
+import { unmetText } from "../workflows/words.ts";
 
 export interface Difference {
   key: string;
@@ -304,7 +305,9 @@ function passageLine(event: Event): Line | null {
       ? told.button(named(by.labels))
       : by.kind === "records"
         ? told.records(named(by.object))
-      : told.event(t.workflows.eventOf(named(by.object), named(by.labels)));
+        : by.kind === "event"
+          ? told.event(t.workflows.eventOf(named(by.object), named(by.labels)))
+          : told.reason(by.reason);
   const look = {
     icon: "tree",
     color: "blue",
@@ -316,6 +319,25 @@ function passageLine(event: Event): Line | null {
     case "workflow_instance.advanced": {
       const from = passage.from ? named(passage.from) : "";
       return { ...look, verb: told.advanced(workflow, from, to), details: [why] };
+    }
+    case "workflow_instance.forced": {
+      if (by.kind !== "force") return null;
+      const from = passage.from ? named(passage.from) : "";
+      const details = [
+        why,
+        ...(by.button ? [told.button(named(by.button))] : []),
+        told.unmet(unmetText(by.unmet)),
+      ];
+      return { ...look, color: "orange", verb: told.forced(workflow, from, to), details };
+    }
+    case "workflow_instance.moved": {
+      if (by.kind !== "move") return null;
+      const from = passage.from ? named(passage.from) : "";
+      return {
+        ...look,
+        verb: told.moved(workflow, by.from_version, by.to_version),
+        details: [by.same_step ? told.sameStep(to) : told.otherStep(from, to), why],
+      };
     }
     case "workflow_instance.records_made":
       // Told by the records themselves: the others that it made have their own history.

@@ -84,6 +84,7 @@ import {
   WORKFLOWS,
 } from "./queries.ts";
 import { Starts } from "./Starts.tsx";
+import { Versions } from "./Versions.tsx";
 import { type Known, recordsText } from "./words.ts";
 import "../widgets/build/build.css";
 import "./workflows.css";
@@ -869,6 +870,7 @@ function Editing({
                   </Button>
                 </div>
               )}
+              <Versions workflow={workflow} table={table} />
             </>
           ) : (
             <>

@@ -16,6 +16,9 @@
 //! - A step can wait for the records of the workflow: those that its actions made, and
 //!   those that people added. See [`counting`]. It then goes on by a button, an event, or
 //!   by itself.
+//! - Two ways out for a record that is stuck: someone with the right to do so has it go on
+//!   without the condition, see [`forcing`], and an administrator has it follow the version
+//!   of today, see [`moving`].
 //! - Events have records start and advance a moment later, like all that reacts to
 //!   them. A button does at once.
 
@@ -24,12 +27,15 @@ mod composing;
 mod counting;
 mod engine;
 mod following;
+mod forcing;
 mod model;
+mod moving;
 mod objects;
 mod reason;
 mod routes;
 mod sources;
 mod store;
+mod versions;
 
 use std::sync::Arc;
 
@@ -40,8 +46,8 @@ use crm_kernel::screens::Supplied;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
-    CopiedTable, Db, Follower, Migration, Module, Result, SettingsState, SettingsTable, TenantTx,
-    Whole,
+    CopiedTable, Db, Follower, Migration, Module, Permission, Result, SettingsState, SettingsTable,
+    TenantTx, Whole,
 };
 
 pub use reason::Reason;
@@ -104,6 +110,10 @@ impl Module for Workflows {
                 sql: include_str!("../migrations/0003_records.sql"),
             },
         ]
+    }
+
+    fn permissions(&self) -> &'static [Permission] {
+        &[forcing::FORCE]
     }
 
     fn objects(&self) -> &'static [ObjectType] {

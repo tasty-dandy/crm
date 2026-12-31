@@ -57,6 +57,14 @@ pub enum Reason {
     ConditionUnmet {
         otherwise: Option<Labels>,
     },
+    /// The condition is met: there is nothing to force.
+    NothingToForce,
+    /// Someone saved the workflow since its version was shown.
+    NewerVersion {
+        version: i32,
+    },
+    /// The record follows the version of today already.
+    LatestVersion,
     /// The workflow waits for no record of this type.
     RecordNotCounted,
     /// An archived record stays at its step.

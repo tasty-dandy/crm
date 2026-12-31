@@ -92,6 +92,17 @@ pub async fn started_by(tx: &mut TenantTx, event: &str, object: &str) -> Result<
     Ok(found.fetch_all(tx.conn()).await?)
 }
 
+/// A workflow as it is now. It does not change until the end of the transaction.
+pub async fn current(tx: &mut TenantTx, id: Uuid) -> Result<Workflow> {
+    let sql =
+        format!("SELECT {COLUMNS} FROM workflows.workflows WHERE id = $1 AND {SHOWN} FOR SHARE");
+    let found = sqlx::query_as(AssertSqlSafe(sql)).bind(id);
+    found
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or(Error::NotFound)
+}
+
 async fn find(tx: &mut TenantTx, module: &str, key: &str) -> Result<Workflow> {
     let sql = format!(
         "SELECT {COLUMNS} FROM workflows.workflows

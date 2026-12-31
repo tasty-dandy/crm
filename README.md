@@ -160,6 +160,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 - « Créer des modules » (`schemas.create_modules`) demande celui sur les propriétés. Aucun rôle ne l'a au départ, sauf l'administrateur. Il permet aussi d'ouvrir et de fermer un lot dans une copie où la personne a accès. Appliquer en production, créer ou supprimer une copie, abandonner des changements, revenir à une sauvegarde et régler git restent à l'administrateur.
 - « Créer et modifier les guards » (`guards.write`) ne demande aucun autre droit. Aucun rôle ne l'a au départ, sauf l'administrateur. Tous les membres lisent les guards.
 - « Créer et modifier les presets » (`presets.write`) suit la même règle. Donner un preset à un profil reste à l'administrateur.
+- « Forcer une étape d'un workflow » (`workflows.force`) ne demande aucun autre droit, et le droit de modifier une fiche ne le donne pas. Aucun rôle ne l'a au départ, sauf l'administrateur.
 - Couper un accès garde le nom de la personne dans l'historique. Chaque fiche qui change de responsable y a une ligne. Rendre l'accès ne rend pas ces fiches.
 - Un changement de profil, de rôle ou un retrait d'accès prend effet immédiatement.
 - Après 10 mots de passe faux en 15 minutes, l'adresse e-mail est bloquée jusqu'à la fin de ce délai.
@@ -629,6 +630,11 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | `GET /api/workflows/records/{object}/{id}` | Ce que suit une fiche : ses étapes, et les boutons que la personne peut utiliser |
 | `POST /api/workflows/instances/{id}/press` | Cliquer sur un bouton : `transition`, avec `step` et `entered_at` tels qu'ils ont été montrés. Refusé (`step_changed`) si la fiche a avancé depuis |
 | `POST /api/workflows/instances/{id}/records` | Ajouter une fiche (`object`, `id`) à celles du workflow. Demande le droit de modifier la fiche suivie et de voir l'autre. Refusé (`record_not_counted`) si aucun passage n'attend de fiche de cet objet |
+| `POST /api/workflows/instances/{id}/force` | Faire avancer la fiche sans la condition : `transition`, `step`, `entered_at` et `reason`. Demande le droit `workflows.force`. Refusé (`nothing_to_force`) si la condition est remplie |
+| `GET /api/workflows/instances/{id}/move` | Les étapes où déplacer la fiche dans la version d'aujourd'hui, et celle qui est proposée. Administrateur seulement, comme le suivant |
+| `POST /api/workflows/instances/{id}/move` | La déplacer : `version` montrée, `to` (clé de l'étape), `step`, `entered_at` et `reason`. Refusé (`newer_version`) si une autre version est sortie depuis |
+| `GET /api/workflows/versions/of/{id}` | Les versions d'un workflow que des fiches suivent, et combien : le même nombre pour tous, avec celles que la personne ne voit pas (`hidden`) |
+| `GET /api/workflows/versions/{id}/records` | Ces fiches, 50 à la fois (`after`) : seulement celles que la personne voit |
 | `GET /api/workflows/relations/{object}` | Les fiches reliées à celle qui suit un workflow, dont une action peut se servir |
 | `POST /api/workflows/failures/{id}/retry` | Réessayer ce qu'un évènement n'a pas pu faire. Demande le droit de modifier la fiche |
 | `POST /api/workflows/compose/{object}/{id}` | Essayer un texte sur une fiche : `fill`, `step` (nom de l'étape), `into` (le champ à remplir). Ne change rien. Répond avec les droits de la personne : ce qu'elle ne peut pas lire est signalé (`hidden`), jamais montré |
@@ -643,6 +649,8 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 - **Attendre des fiches.** Un passage peut attendre des fiches du workflow (`records`) : celles que ses actions ont créées et celles ajoutées depuis la fiche suivie. On règle leur objet, lesquelles compter (`filter`, un guard), combien doivent remplir un guard (`count` : `all`, `none` ou `at_least`) et le total d'un champ nombre (`total`). « Toutes » n'est pas rempli tant qu'il n'y en a aucune. Une fiche archivée ne compte plus.
 - **Sans évènement ni bouton**, un passage qui attend des fiches se fait tout seul dès qu'elles sont prêtes. Le workflow les regarde de nouveau quand l'une d'elles change, ou quand la fiche suivie change ; pas quand change une autre fiche que leur guard lit par un lien.
 - **Le compte est le même pour tout le monde.** Une fiche que la personne ne voit pas est comptée sans être nommée, et le total n'est alors pas montré.
+- **Forcer** remplace la condition, rien d'autre : les actions se font, tout ou rien, et un bouton réservé à des rôles le reste. L'historique garde la raison et ce qui manquait, sans nommer de fiche.
+- **Déplacer vers la nouvelle version** se fait à la main, fiche par fiche. Aucune action n'est lancée, les fiches déjà créées restent reliées, et les étapes passées gardent leurs champs. Ensuite, la fiche suit cette version comme les autres : si son étape avance toute seule et que ses fiches sont déjà prêtes, elle avance aussitôt, et la fenêtre le dit avant.
 - **Un workflow qui se relance lui-même** est arrêté à la quatrième fois (`workflow_loop`), et le dit.
 
 `<objet>.updated`, dans un départ ou un passage, peut préciser ce qui a changé : `change` (`field`, puis `from` et `to`, facultatifs). « Statut passe de Prospect à Client » ne réagit qu'à ce passage ; sans `from`, « devient Client » ; sans `to`, « n'est plus Prospect » ; sans aucun des deux, tout changement du champ. Dans une liste à plusieurs valeurs, `from` est une valeur qui part et `to` une valeur qui arrive. Les liaisons et les groupes ne se précisent pas, et d'une personne on sait seulement qu'elle change. Un champ attendu ainsi ne se supprime pas (`setting_used`).

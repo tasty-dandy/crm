@@ -31,6 +31,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "personnaliser les propriétés des fiches",
   "schemas.create_modules": "créer des modules",
   "guards.write": "créer et modifier les guards",
+  "workflows.force": "forcer une étape d'un workflow",
   "presets.write": "créer et modifier les presets",
   "accounts.read": "voir les comptes",
   "accounts.write": "modifier les comptes",
@@ -47,6 +48,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "Il peut aussi ouvrir et fermer un lot dans un environnement de test. Appliquer en production reste à l'administrateur.",
+  "workflows.force":
+    "Il fait passer une fiche à l'étape suivante sans que la condition soit remplie, en donnant une raison. Si le bouton est réservé à certains rôles, il lui en faut un.",
 };
 
 /** What is wrong in a regular expression. */
@@ -522,6 +525,9 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "La condition de ce passage n'est pas remplie.",
   record_not_counted: "Ce workflow n'attend aucune fiche de cet objet.",
+  nothing_to_force: "La condition est remplie : il n'y a rien à forcer.",
+  newer_version: ({ version }) => `Ce workflow est passé à la version ${version} entre-temps. Vérifiez la nouvelle étape, puis recommencez.`,
+  latest_version: "Cette fiche suit déjà la dernière version.",
   followed_archived: "Cette fiche est archivée : elle n'avance plus. Restaurez-la d'abord.",
   action_key_taken: ({ key }) => `La clé « ${key} » est déjà celle d'une autre action.`,
   action_not_undoable: "Ce service sort du CRM : rien ne pourrait l'annuler si une autre action échouait.",

@@ -24,7 +24,7 @@ async fn guard(client: &Client, name: &str, object: &str, field: &str, is: &str,
 }
 
 /// With what tells that a ticket is closed, and how much it costs.
-async fn prepared(db: &Db) -> Client {
+pub async fn prepared(db: &Db) -> Client {
     let (_, recette) = ready(db).await;
     let tickets = schema_of(&recette, "m_support.ticket").await;
     for input in [
@@ -40,7 +40,7 @@ async fn prepared(db: &Db) -> Client {
     recette
 }
 
-fn all(guard: &str) -> Value {
+pub fn all(guard: &str) -> Value {
     json!({ "object": TICKET, "count": { "quantity": "all", "guard": guard } })
 }
 
@@ -54,7 +54,7 @@ fn ticket(key: &str) -> Value {
 }
 
 /// Goes from « En cours », where so many tickets are made, to « Clôturé ».
-fn installation(key: &str, count: usize, ways: Value) -> Value {
+pub fn installation(key: &str, count: usize, ways: Value) -> Value {
     let mut running = step("running", "En cours", ways);
     let tickets = ["Livrer", "Brancher", "Former"].into_iter().take(count);
     let tickets = tickets.enumerate().map(|(rank, name)| {
@@ -69,18 +69,18 @@ fn installation(key: &str, count: usize, ways: Value) -> Value {
     } })
 }
 
-fn by_button(records: Value) -> Value {
+pub fn by_button(records: Value) -> Value {
     let mut way = button("Clôturer", "closed");
     way["records"] = records;
     json!([way])
 }
 
-fn by_itself(records: Value) -> Value {
+pub fn by_itself(records: Value) -> Value {
     json!([{ "records": records, "to": "closed" }])
 }
 
 /// ACME, once it has started.
-async fn acme(db: &Db, client: &Client) -> String {
+pub async fn acme(db: &Db, client: &Client) -> String {
     let acme = account(client, "ACME", Some("D-7")).await;
     settle(db).await;
     acme
@@ -99,11 +99,11 @@ async fn change(client: &Client, ticket: &Value, values: Value) {
     client.ok("PUT", &path, body).await;
 }
 
-async fn finish(client: &Client, ticket: &Value) {
+pub async fn finish(client: &Client, ticket: &Value) {
     change(client, ticket, json!({ "closed": true })).await;
 }
 
-async fn turn(client: &Client, ticket: &Value, how: &str) {
+pub async fn turn(client: &Client, ticket: &Value, how: &str) {
     let path = format!("{TICKETS}/{}/{how}", id(ticket));
     let status = client.status("POST", &path, Value::Null).await;
     assert!(status < 300, "{how}: {status}");
@@ -116,7 +116,7 @@ async fn expected(client: &Client, account: &str) -> Value {
 }
 
 /// « 2 sur 3 », and whether it is enough.
-async fn counted(client: &Client, account: &str) -> (i64, i64, bool) {
+pub async fn counted(client: &Client, account: &str) -> (i64, i64, bool) {
     let one = expected(client, account).await;
     let number = |key: &str| one[key].as_i64().unwrap();
     (
@@ -158,7 +158,7 @@ async fn add(
 }
 
 /// The kinds of events of the workflows in a history, with what the instance had then.
-async fn told(client: &Client, path: &str) -> Vec<(String, Value)> {
+pub async fn told(client: &Client, path: &str) -> Vec<(String, Value)> {
     let path = format!("{path}/history");
     let history = client.ok("GET", &path, Value::Null).await;
     let events = history.as_array().unwrap().iter();

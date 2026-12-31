@@ -35,6 +35,20 @@ crm_kernel::declare_events! { INSTANCE_EVENTS:
         "Schrittwechsel",
         "Cambio di fase",
     );
+    FORCED = "workflow_instance.forced", Names::new(
+        "Étape forcée",
+        "Step forced",
+        "Etapa forzada",
+        "Schritt erzwungen",
+        "Fase forzata",
+    );
+    MOVED = "workflow_instance.moved", Names::new(
+        "Passage à une autre version d'un workflow",
+        "Moved to another version of a workflow",
+        "Paso a otra versión de un workflow",
+        "Wechsel zu einer anderen Version eines Workflows",
+        "Passaggio a un'altra versione di un workflow",
+    );
     START_REFUSED = "workflow_instance.start_refused", Names::new(
         "Workflow déjà en cours",
         "Workflow already in progress",

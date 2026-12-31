@@ -72,6 +72,36 @@ test("a record that goes through a workflow tells from where, to where and why",
     "Il est déjà en cours, à l'étape « En cours ».",
     "Évènement : Compte · Création",
   ]);
+
+  const expected = { guard: { fr: "Est clôturé" }, quantity: "all", least: null };
+  const total = { field: { fr: "Coût" }, is: "at_least", value: 10 };
+  const forced = {
+    kind: "force",
+    reason: "Le client a annulé",
+    button: { fr: "Clôturer" },
+    unmet: { guard: null, records: { names: { fr: "Tickets" }, all: 3, met: 2, expected, total } },
+  };
+  expect(passage("forced", { from: { fr: "Contrôle" }, by: forced })).toEqual([
+    "a forcé « Installation » : Contrôle → En cours",
+    "Raison : Le client a annulé",
+    "Bouton « Clôturer »",
+    "Condition non remplie : Tickets : 2 sur 3 remplissent « Est clôturé ». Il les faut toutes. Le total de « Coût » n'est pas au moins 10.",
+  ]);
+  const unmet = { guard: { fr: "Signé" }, records: null };
+  expect(passage("forced", { from: { fr: "Contrôle" }, by: { ...forced, button: null, unmet } })).toEqual([
+    "a forcé « Installation » : Contrôle → En cours",
+    "Raison : Le client a annulé",
+    "Condition non remplie : « Signé » n'est pas rempli.",
+  ]);
+  const moved = { kind: "move", reason: "Étape sans issue", from_version: 1, to_version: 2, same_step: true };
+  expect(passage("moved", { from: { fr: "En cours" }, by: moved })).toEqual([
+    "a déplacé « Installation » de la version 1 à la version 2",
+    "Étape « En cours » conservée",
+    "Raison : Étape sans issue",
+  ]);
+  expect(passage("moved", { from: { fr: "Contrôle" }, by: { ...moved, same_step: false } })[1]).toBe(
+    "Étape : Contrôle → En cours",
+  );
 });
 
 test("what a workflow made or could not do is told", () => {

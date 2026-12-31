@@ -30,6 +30,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "Eigenschaften der Datensätze anpassen",
   "schemas.create_modules": "Module anlegen",
   "guards.write": "Guards anlegen und ändern",
+  "workflows.force": "einen Schritt eines Workflows erzwingen",
   "presets.write": "Presets anlegen und ändern",
   "accounts.read": "Firmen ansehen",
   "accounts.write": "Firmen bearbeiten",
@@ -46,6 +47,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "Diese Rolle kann in einer Testumgebung auch ein Änderungspaket öffnen und schließen. In die Produktion übernimmt es weiterhin der Administrator.",
+  "workflows.force":
+    "Die Person bringt einen Eintrag zum nächsten Schritt, ohne dass die Bedingung erfüllt ist, und gibt einen Grund an. Ist der Button bestimmten Rollen vorbehalten, braucht sie eine davon.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -522,6 +525,9 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Die Bedingung für diesen Übergang ist nicht erfüllt.",
   record_not_counted: "Dieser Workflow wartet auf keinen Eintrag dieses Objekts.",
+  nothing_to_force: "Die Bedingung ist erfüllt: Es gibt nichts zu erzwingen.",
+  newer_version: ({ version }) => `Dieser Workflow ist inzwischen bei Version ${version}. Prüfen Sie den neuen Schritt und versuchen Sie es erneut.`,
+  latest_version: "Dieser Eintrag folgt bereits der neuesten Version.",
   followed_archived: "Dieser Eintrag ist archiviert: Er geht nicht mehr weiter. Stellen Sie ihn zuerst wieder her.",
   action_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einer anderen Aktion.`,
   action_not_undoable: "Dieser Dienst verlässt das CRM: Nichts könnte ihn rückgängig machen, wenn eine andere Aktion fehlschlägt.",

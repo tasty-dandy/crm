@@ -30,6 +30,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "customise the properties of records",
   "schemas.create_modules": "create modules",
   "guards.write": "create and change guards",
+  "workflows.force": "force a step of a workflow",
   "presets.write": "create and change presets",
   "accounts.read": "see accounts",
   "accounts.write": "edit accounts",
@@ -46,6 +47,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "This role can also open and close a batch in a test environment. Applying in production is still up to the administrator.",
+  "workflows.force":
+    "They move a record to the next step without the condition being met, and give a reason. If the button is reserved for some roles, they need one of them.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -519,6 +522,9 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "The condition to go on is not met.",
   record_not_counted: "This workflow waits for no record of this object.",
+  nothing_to_force: "The condition is met: there is nothing to force.",
+  newer_version: ({ version }) => `This workflow has moved to version ${version} in the meantime. Check the new step, then try again.`,
+  latest_version: "This record already follows the latest version.",
   followed_archived: "This record is archived: it no longer moves forward. Restore it first.",
   action_key_taken: ({ key }) => `The key “${key}” is already that of another action.`,
   action_not_undoable: "This service goes outside the CRM: nothing could undo it if another action failed.",
