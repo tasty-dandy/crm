@@ -294,6 +294,9 @@ impl<'a> Checks<'a> {
         for (path, spot, action) in self.definition.actions() {
             let service = crm_services::find(tx, &action.service).await;
             let service = service.map_err(|error| error.on(format!("{path}.service")))?;
+            if service.lasts && !self.definition.remembers {
+                return Err(Error::invalid(Reason::OnlyInAutomations).on(format!("{path}.service")));
+            }
             let fields = service.fields(tx, &action.context).await;
             let fields = fields.map_err(|error| error.within(&path))?;
             sending::check(action).map_err(|error| error.within(&path))?;
@@ -558,6 +561,11 @@ async fn limits(
     action: &Action,
     values: &Inputs,
 ) -> Result<()> {
+    if action.waits() {
+        // Refused now if both are always the same.
+        let time = crm_services::wait_of(values);
+        return time.map(drop).map_err(|error| error.within("inputs"));
+    }
     if action.leaves_to().is_some() {
         let max = crm_services::MAX_INPUT;
         let long = |value: &Value| (value.as_str()).is_some_and(|text| text.chars().count() > max);

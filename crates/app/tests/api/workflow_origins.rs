@@ -93,7 +93,7 @@ pub fn call_back(key: &str) -> Value {
     action
 }
 
-async fn contact(client: &Client, first: &str, last: &str, account: Option<&str>) -> String {
+pub async fn contact(client: &Client, first: &str, last: &str, account: Option<&str>) -> String {
     let contact = json!({ "first_name": first, "last_name": last,
                           "extended": { "main_account": account } });
     let made = client
@@ -102,7 +102,7 @@ async fn contact(client: &Client, first: &str, last: &str, account: Option<&str>
     id(&made).to_owned()
 }
 
-async fn send(client: &Client, from: Option<(&str, &str)>) {
+pub async fn send(client: &Client, from: Option<(&str, &str)>) {
     let mut input = json!({ "event": "installation_requested",
                             "values": { "wished_date": "2027-03-01" } });
     if let Some((object, record)) = from {

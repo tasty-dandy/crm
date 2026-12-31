@@ -25,7 +25,7 @@ use crate::workflow_actions::{
 pub const SMS: &str = "m_postal:send_sms";
 
 /// What handles the events and calls the services, as the server does.
-fn server(db: &Db) -> Dispatcher {
+pub fn server(db: &Db) -> Dispatcher {
     let config = OidcConfig {
         public_url: "https://crm.example.com".to_owned(),
         secret_key: secret_key(),
@@ -121,12 +121,12 @@ async fn due(company: &PgPool, minutes: i32) {
         .unwrap();
 }
 
-fn trouble(site: &Site, trouble: Option<Trouble>) {
+pub fn trouble(site: &Site, trouble: Option<Trouble>) {
     *site.trouble.lock().unwrap() = trouble;
 }
 
 /// The ids that the site received, in order.
-fn ids(site: &Site) -> Vec<String> {
+pub fn ids(site: &Site) -> Vec<String> {
     let received = site.received.lock().unwrap();
     let of = |headers: &String| {
         let (_, rest) = headers.split_once("\"idempotency-key\": \"").unwrap();

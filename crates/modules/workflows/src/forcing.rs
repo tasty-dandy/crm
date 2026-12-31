@@ -216,6 +216,7 @@ pub async fn force(tx: &mut TenantTx, id: Uuid, force: Force) -> Result<()> {
         about: Vec::new(),
         operation: None,
         sent: None,
+        event: None,
     };
     let has = Has::Forced(force.transition);
     advance(tx, &ctx, &catalogue, one, has, &cause).await?;

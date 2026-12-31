@@ -194,6 +194,16 @@ impl Action {
         event.filter(|_| self.service == SEND)
     }
 
+    /// The automation that it starts, by its full name.
+    pub fn starts(&self) -> Option<&str> {
+        let automation = self.context.get("automation").map(String::as_str);
+        automation.filter(|_| self.service == START)
+    }
+
+    pub fn waits(&self) -> bool {
+        self.service == WAIT
+    }
+
     /// The keys of the fields that it fills in, on its type of record.
     pub fn filled(&self) -> Vec<&str> {
         match self.makes() {
@@ -288,6 +298,9 @@ impl Action {
 pub const CREATE: &str = "crm:create_record";
 /// The one that sends an event of the tenant.
 const SEND: &str = "crm:send_event";
+/// The one that starts an automation.
+const START: &str = "crm:start_automation";
+const WAIT: &str = "crm:wait";
 
 fn is_empty(fill: &Fill) -> bool {
     match fill {

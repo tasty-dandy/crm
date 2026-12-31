@@ -110,6 +110,33 @@ pub enum Reason {
         /// alone.
         with: Vec<Labels>,
     },
+    /// The automation to start is not there.
+    UnknownAutomation,
+    /// Only an automation can wait: a step has its own delays.
+    OnlyInAutomations,
+    /// The automation has itself start again without end.
+    AutomationLoop {
+        /// Its name: a box that starts it tells this too.
+        automation: Labels,
+        /// What else has it start again, workflows and automations, in order. None if it
+        /// does so alone.
+        with: Vec<Labels>,
+    },
+    /// A box failed, and the automation says nothing of what comes next.
+    BoxFailed {
+        service: Labels,
+        /// The field that is refused.
+        on: Option<Labels>,
+        /// Why, as the service tells it. None if nothing can be told of it.
+        cause: Option<Value>,
+    },
+    /// The program stopped while the service was called: nobody knows whether it went
+    /// through.
+    ServiceResultUnknown,
+    /// The automation is no longer in progress.
+    RunEnded,
+    /// The record was archived meanwhile.
+    RunArchived,
     /// Another automation of the module has this key.
     AutomationKeyTaken {
         key: String,

@@ -1,4 +1,4 @@
-//! The automations that a tenant sets in its modules. Nothing runs them yet.
+//! The automations that a tenant sets in its modules. See `automation_runs` for what they do.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -18,10 +18,10 @@ use crate::workflow_origins::{EVENT, MAIN, ON_EVENT, call_back, support};
 use crate::workflow_services::{SMS, set};
 
 const AUTOMATIONS: &str = "/workflows/module-automations";
-const SUPPORT: &str = "/workflows/module-automations/support";
-const WELCOME: &str = "/workflows/module-automations/support/welcome";
+pub const SUPPORT: &str = "/workflows/module-automations/support";
+pub const WELCOME: &str = "/workflows/module-automations/support/welcome";
 
-fn send(key: &str, message: Value) -> Value {
+pub fn send(key: &str, message: Value) -> Value {
     json!({ "key": key, "service": SMS, "context": {},
             "values": { "number": constant(json!("0601020304")), "message": message } })
 }
@@ -52,7 +52,7 @@ fn welcome() -> Value {
         "places": { "ticket": { "x": 0, "y": 120 }, "message": { "x": 280, "y": 120 } } })
 }
 
-fn update(version: i64, automation: &Value) -> Value {
+pub fn update(version: i64, automation: &Value) -> Value {
     json!({ "version": version, "labels": automation["labels"],
             "definition": automation["definition"], "places": automation["places"] })
 }
@@ -188,7 +188,7 @@ async fn what_could_not_work_is_refused_with_its_box(pool: PgPool) {
 }
 
 /// The names of what is told to use something, with what they are.
-fn users(answer: &(StatusCode, Value)) -> Vec<(&str, &str)> {
+pub fn users(answer: &(StatusCode, Value)) -> Vec<(&str, &str)> {
     let users = answer.1["error"]["used_by"].as_array().unwrap().iter();
     users
         .map(|one| {

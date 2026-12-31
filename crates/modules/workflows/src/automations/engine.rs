@@ -159,13 +159,6 @@ pub fn start(automation: &Automation) -> Result<Option<String>> {
 
 /// The box that comes after this one, once its call went so. `None` if this branch ends.
 /// `taken` then counts the way back, if it took one.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing has an automation run yet, only start is asked"
-    )
-)]
 pub fn advance(
     automation: &Automation,
     at: &str,

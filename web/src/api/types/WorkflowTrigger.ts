@@ -16,4 +16,4 @@ from?: WorkflowSender, } | { "kind": "button", labels: Labels, } | { "kind": "re
 /**
  * Of their type.
  */
-object: Labels, } | { "kind": "force" } & WorkflowForced | { "kind": "move" } & WorkflowMoved;
+object: Labels, } | { "kind": "force" } & WorkflowForced | { "kind": "move" } & WorkflowMoved | { "kind": "launch" } & WorkflowSender;

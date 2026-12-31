@@ -21,4 +21,8 @@ context: Array<ServiceContext>,
 /**
  * Goes away with the rest if what called it fails.
  */
-undoable: boolean, };
+undoable: boolean, 
+/**
+ * It ends later: only an automation can call it, that stops there and goes on then.
+ */
+lasts: boolean, };

@@ -19,12 +19,13 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::automations::{self, Automation};
 use crate::following::By;
 use crate::model::{Definition, Start};
-use crate::objects::REFUSED;
+use crate::objects::{REFUSED, RUN_REFUSED};
 use crate::sources::{self, RECORD};
 use crate::store::{self, Workflow};
-use crate::{Reason, WORKFLOW};
+use crate::{AUTOMATION, Reason, WORKFLOW};
 
 /// Why an event had nothing start.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -199,6 +200,8 @@ async fn is_archived(
 /// rank, then the record.
 pub struct Aimed {
     pub workflow: Workflow,
+    /// It is this automation, told as a workflow.
+    pub automation: Option<Automation>,
     pub starts: Vec<(usize, std::result::Result<Uuid, Why>)>,
 }
 
@@ -240,7 +243,11 @@ pub async fn starts(
 pub async fn aimed(tx: &mut TenantTx, catalogue: &Catalogue, sent: &Sent) -> Result<Vec<Aimed>> {
     let name = format!("{}.{}", events::BUSINESS, sent.key);
     let mut all = Vec::new();
-    for workflow in store::started_by(tx, &name, None).await? {
+    let workflows = store::started_by(tx, &name, None).await?.into_iter();
+    let automations = automations::started_by(tx, &name, None).await?.into_iter();
+    let automations = automations.map(|one| (one.as_workflow(), Some(one)));
+    let both = workflows.map(|one| (one, None)).chain(automations);
+    for (workflow, automation) in both {
         let mut starts = Vec::new();
         for (rank, start) in workflow.definition.starts.iter().enumerate() {
             if start.event == name {
@@ -248,9 +255,20 @@ pub async fn aimed(tx: &mut TenantTx, catalogue: &Catalogue, sent: &Sent) -> Res
                 starts.push((rank, to));
             }
         }
-        all.push(Aimed { workflow, starts });
+        all.push(Aimed {
+            workflow,
+            automation,
+            starts,
+        });
     }
     Ok(all)
+}
+
+/// What an event had not start: a workflow or an automation.
+pub struct Unstarted {
+    pub is_automation: bool,
+    pub id: Uuid,
+    pub labels: Labels,
 }
 
 /// Has the history of the record that an event was sent from say why nothing started. That
@@ -258,12 +276,13 @@ pub async fn aimed(tx: &mut TenantTx, catalogue: &Catalogue, sent: &Sent) -> Res
 pub async fn refuse(
     tx: &mut TenantTx,
     sent: &Sent,
-    (workflow, labels): (Uuid, &Labels),
+    unstarted: &Unstarted,
     (by, why, at): (&By, &Why, DateTime<Utc>),
 ) -> Result<()> {
     let (object, record) = match &sent.record {
         Some((object, id)) => (object.as_str(), *id),
-        None => (WORKFLOW, workflow),
+        None if unstarted.is_automation => (AUTOMATION, unstarted.id),
+        None => (WORKFLOW, unstarted.id),
     };
     let id = sqlx::query_scalar(
         "INSERT INTO workflows.refusals
@@ -275,16 +294,20 @@ pub async fn refuse(
          RETURNING id",
     )
     .bind(Uuid::now_v7())
-    .bind(workflow)
+    .bind(unstarted.id)
     .bind(object)
     .bind(record)
-    .bind(Json(labels))
+    .bind(Json(&unstarted.labels))
     .bind(Json(by))
     .bind(Json(why))
     .bind(at)
     .fetch_one(tx.conn())
     .await?;
-    events::record_about(tx, REFUSED, id, &[(object, record)]).await
+    let event = match unstarted.is_automation {
+        true => RUN_REFUSED,
+        false => REFUSED,
+    };
+    events::record_about(tx, event, id, &[(object, record)]).await
 }
 
 /// Refuses a start that could never find the record to follow, or that would not know which

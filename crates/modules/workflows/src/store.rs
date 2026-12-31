@@ -280,6 +280,10 @@ pub async fn check_links(
         let event = events
             .find(|(.., one)| one.sends().and_then(crm_schemas::module_of) == Some(used.as_str()));
         let event = event.map(|(path, ..)| format!("{path}.context.event"));
+        let mut automations = definition.actions();
+        let automation = automations
+            .find(|(.., one)| one.starts().and_then(crm_schemas::module_of) == Some(&*used));
+        let automation = automation.map(|(path, ..)| format!("{path}.context.automation"));
         let mut services = definition.actions();
         let service = services.find(|(.., one)| one.leaves_to() == Some(used.as_str()));
         let service = service.map(|(path, ..)| format!("{path}.service"));
@@ -294,6 +298,7 @@ pub async fn check_links(
         });
         let path = action
             .or(event)
+            .or(automation)
             .or(service)
             .or(records)
             .or(start)
@@ -401,7 +406,8 @@ pub fn objects<'a>(object: &'a str, definition: &'a Definition) -> BTreeSet<&'a 
 }
 
 /// Keys of the modules of its objects, then of the events of the tenant that it
-/// listens to, then of the services that it calls and of the events that it sends.
+/// listens to, then of the services that it calls, of the events that it sends and of the
+/// automations that it starts.
 fn blocks<'a>(
     object: &'a str,
     definition: &'a Definition,
@@ -414,7 +420,8 @@ fn blocks<'a>(
     let services = definition.actions();
     let services = services.filter_map(|(.., action)| {
         let sent = || action.sends().and_then(crm_schemas::module_of);
-        action.leaves_to().or_else(sent)
+        let started = || action.starts().and_then(crm_schemas::module_of);
+        action.leaves_to().or_else(sent).or_else(started)
     });
     let blocks = objects.map(crm_schemas::block_of);
     blocks.chain(events).chain(services)
@@ -436,6 +443,8 @@ fn out_of_reach(
 /// Something with the settings of a workflow: a workflow as it is now, or a version
 /// that records still follow.
 pub struct Held {
+    /// [`WORKFLOW`], or [`AUTOMATION`] for what [`automations`] tells as one.
+    pub kind: &'static str,
     pub id: Uuid,
     pub module: String,
     pub labels: Labels,
@@ -443,9 +452,10 @@ pub struct Held {
     pub definition: Definition,
 }
 
-impl From<Workflow> for Held {
-    fn from(workflow: Workflow) -> Self {
+impl Held {
+    pub fn new(kind: &'static str, workflow: Workflow) -> Self {
         Self {
+            kind,
             id: workflow.id,
             module: workflow.module,
             labels: workflow.labels,
@@ -458,7 +468,7 @@ impl From<Workflow> for Held {
 impl Held {
     fn usage(self) -> Usage {
         Usage {
-            object: WORKFLOW,
+            object: self.kind,
             id: self.id,
             labels: self.labels,
         }
@@ -488,6 +498,12 @@ impl Held {
         actions.any(|(.., action)| action.sends().and_then(crm_schemas::event_in) == Some(key))
     }
 
+    /// Whether one of its actions starts this automation, by its full name.
+    fn starts(&self, name: &str) -> bool {
+        let mut actions = self.definition.actions();
+        actions.any(|(.., action)| action.starts() == Some(name))
+    }
+
     /// Whether one of its actions calls this service, by its full name.
     pub fn calls(&self, service: &str) -> bool {
         let mut actions = self.definition.actions();
@@ -502,30 +518,23 @@ fn usages(found: impl Iterator<Item = Held>) -> Vec<Usage> {
     found.map(Held::usage).collect()
 }
 
-/// The same for what [`automations`] tells as workflows.
-fn as_automations(mut found: Vec<Usage>) -> Vec<Usage> {
-    for usage in &mut found {
-        usage.object = AUTOMATION;
-    }
-    found
-}
-
-/// The workflows that rely on a setting, even if only a version that records still
-/// follow does, then the automations.
+/// The workflows and the automations that rely on a setting, even if only a version that
+/// something still follows does.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     if !matches!(
         setting.kind,
-        PROPERTY | GUARD | HEARD | SENT | MODULE | ROLE | SERVICE
+        PROPERTY | GUARD | HEARD | SENT | MODULE | ROLE | SERVICE | AUTOMATION
     ) {
         return Ok(Vec::new());
     }
-    let mut held: Vec<Held> = all(tx).await?.into_iter().map(Held::from).collect();
+    let workflows = all(tx).await?.into_iter();
+    let workflows = workflows.map(|one| Held::new(WORKFLOW, one));
+    let mut held: Vec<Held> = workflows.collect();
     held.extend(following::held(tx).await?);
-    let mut found = relying_among(tx, setting, held).await?;
-    let held = automations::as_workflows(tx).await?;
-    let held = held.into_iter().map(Held::from).collect();
-    found.extend(as_automations(relying_among(tx, setting, held).await?));
-    Ok(found)
+    let automations = automations::as_workflows(tx).await?.into_iter();
+    held.extend(automations.map(|one| Held::new(AUTOMATION, one)));
+    held.extend(automations::held(tx).await?);
+    relying_among(tx, setting, held).await
 }
 
 async fn relying_among(
@@ -543,6 +552,10 @@ async fn relying_among(
     if setting.kind == SENT {
         let sends = |held: &Held| held.sends(setting.key);
         return Ok(usages(held.into_iter().filter(sends)));
+    }
+    if setting.kind == AUTOMATION {
+        let name = automations::name_of(setting.within, setting.key);
+        return Ok(usages(held.into_iter().filter(|held| held.starts(&name))));
     }
     if setting.kind == SERVICE {
         let service = crm_services::name_of(setting.within, setting.key);
@@ -573,13 +586,17 @@ async fn relying_among(
 /// Those that lost something they lead to.
 pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
     let workflows = all(tx).await?;
-    let mut found = unsound_among(tx, workflows).await?;
+    let mut found = unsound_among(tx, WORKFLOW, workflows).await?;
     let automations = automations::as_workflows(tx).await?;
-    found.extend(as_automations(unsound_among(tx, automations).await?));
+    found.extend(unsound_among(tx, AUTOMATION, automations).await?);
     Ok(found)
 }
 
-async fn unsound_among(tx: &mut TenantTx, all: Vec<Workflow>) -> Result<Vec<Usage>> {
+async fn unsound_among(
+    tx: &mut TenantTx,
+    kind: &'static str,
+    all: Vec<Workflow>,
+) -> Result<Vec<Usage>> {
     if all.is_empty() {
         return Ok(Vec::new());
     }
@@ -592,6 +609,11 @@ async fn unsound_among(tx: &mut TenantTx, all: Vec<Workflow>) -> Result<Vec<Usag
         .collect();
     let services = crm_services::all(tx).await?;
     let services: BTreeSet<_> = services.iter().map(crm_services::Service::name).collect();
+    let started = automations::as_workflows(tx).await?;
+    let started: BTreeSet<_> = started
+        .iter()
+        .map(|one| automations::name_of(&one.module, &one.key))
+        .collect();
     let own = crm_schemas::business_events(tx).await?;
     let modules = modules(&own);
     let is_sound = |one: &Workflow| {
@@ -621,14 +643,15 @@ async fn unsound_among(tx: &mut TenantTx, all: Vec<Workflow>) -> Result<Vec<Usag
             && sources::objects(definition).all(|name| catalogue.record(name).is_ok())
             && definition.actions().all(|(.., action)| {
                 let is_offered = action.leaves_to().is_none() || services.contains(&action.service);
-                is_offered && sending::is_there(&own, action)
+                let is_known = action.starts().is_none_or(|name| started.contains(name));
+                is_offered && is_known && sending::is_there(&own, action)
             })
             && definition
                 .changes()
                 .all(|(_, event, change)| check_change(&catalogue, object, event, change).is_ok())
     };
     let lost = all.into_iter().filter(|one| !is_sound(one));
-    Ok(usages(lost.map(Held::from)))
+    Ok(usages(lost.map(|one| Held::new(kind, one))))
 }
 
 /// Refuses settings where a workflow or an automation lacks its module or a service, or uses a module that
@@ -636,7 +659,12 @@ async fn unsound_among(tx: &mut TenantTx, all: Vec<Workflow>) -> Result<Vec<Usag
 pub fn check_settings(settings: &SettingsState) -> Result<()> {
     let rows = settings.get(WORKFLOWS).cloned().unwrap_or_default();
     let mut all: Vec<Workflow> = serde_json::from_value(Value::Array(rows))?;
-    all.extend(automations::kept(settings)?);
+    let kept = automations::kept(settings)?;
+    let started: BTreeSet<_> = kept
+        .iter()
+        .map(|one| automations::name_of(&one.module, &one.key))
+        .collect();
+    all.extend(kept);
     if all.is_empty() {
         return Ok(());
     }
@@ -667,6 +695,10 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
         let mut actions = one.definition.actions();
         if actions.any(|(.., one)| one.leaves_to().is_some() && !services.contains(&one.service)) {
             return Err(Error::conflict(crm_services::Reason::UnknownService));
+        }
+        let mut actions = one.definition.actions();
+        if actions.any(|(.., one)| one.starts().is_some_and(|name| !started.contains(name))) {
+            return Err(Error::conflict(Reason::UnknownAutomation));
         }
         let needed = out_of_reach(&one.module, needs, &one.object, &one.definition, &events);
         if let Some(needed) = needed {

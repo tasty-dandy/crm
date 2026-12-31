@@ -2,6 +2,7 @@
 
 mod accounts;
 mod address_types;
+mod automation_runs;
 mod automations;
 mod backups;
 mod batches;

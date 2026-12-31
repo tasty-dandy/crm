@@ -5,7 +5,11 @@ use axum::routing::{get, post, put};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Permission, Result};
 use crm_services::{Field, Given, Offer};
+use serde::Deserialize;
+use uuid::Uuid;
 
+use super::running;
+use super::shown::{self, Runs};
 use super::store::{self, Automation, AutomationInput, AutomationUpdate};
 
 /// Beside `/{module}` of the workflows: no module has a key with a hyphen.
@@ -17,6 +21,8 @@ pub fn routes() -> Router<Db> {
             "/module-automations/{module}/{key}",
             put(update).delete(delete),
         )
+        .route("/automation-runs/{object}/{id}", get(runs))
+        .route("/automation-runs/{id}/stop", post(stop))
         .route("/automation-services/{module}", get(services))
         .route("/automation-services/{module}/{name}/fields", get(fields))
 }
@@ -58,6 +64,32 @@ async fn delete(
 ) -> Result<StatusCode> {
     let mut tx = crm_schemas::begin_module(&db, &ctx).await?;
     store::delete(&mut tx, &module, &key).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Shown {
+    /// How many that are over.
+    #[serde(default)]
+    ended: u32,
+}
+
+/// What the automations do and did on a record, for whoever sees it.
+async fn runs(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((object, id)): Path<(String, Uuid)>,
+    Query(shown): Query<Shown>,
+) -> Result<Json<Runs>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let runs = shown::of_record(&mut tx, &object, id, shown.ended).await?;
+    Ok(Json(runs))
+}
+
+async fn stop(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    running::stop(&mut tx, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

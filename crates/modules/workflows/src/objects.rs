@@ -6,7 +6,8 @@ use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::structure::MODULE;
 
 use crate::{
-    AUTOMATION, AUTOMATIONS, CALLS, FAILURES, INSTANCES, RECORDS, REFUSALS, WORKFLOW, WORKFLOWS,
+    AUTOMATION, AUTOMATIONS, CALLS, FAILURES, INSTANCES, RECORDS, REFUSALS, RUNS, WORKFLOW,
+    WORKFLOWS,
 };
 
 /// A record that follows a workflow.
@@ -18,6 +19,9 @@ pub const RECORD: &str = "workflow_record";
 
 /// The call of an outside service by a workflow.
 pub const CALL: &str = "workflow_call";
+
+/// An automation that was started on a record.
+pub const RUN: &str = "automation_run";
 
 /// An event that had nothing start.
 pub const REFUSAL: &str = "workflow_refusal";
@@ -113,7 +117,52 @@ crm_kernel::declare_events! { CALL_EVENTS:
     );
 }
 
+crm_kernel::declare_events! { RUN_EVENTS:
+    RUN_STARTED = "automation_run.started", Names::new(
+        "Départ d'un automatisme",
+        "Automation started",
+        "Inicio de un automatismo",
+        "Automatisierung gestartet",
+        "Avvio di un automatismo",
+    );
+    RUN_ENDED = "automation_run.ended", Names::new(
+        "Fin d'un automatisme",
+        "Automation ended",
+        "Fin de un automatismo",
+        "Automatisierung beendet",
+        "Fine di un automatismo",
+    );
+    RUN_FAILED = "automation_run.failed", Names::new(
+        "Automatisme arrêté par une erreur",
+        "Automation stopped by an error",
+        "Automatismo detenido por un error",
+        "Automatisierung durch einen Fehler gestoppt",
+        "Automatismo interrotto da un errore",
+    );
+    RUN_STOPPED = "automation_run.stopped", Names::new(
+        "Automatisme arrêté",
+        "Automation stopped",
+        "Automatismo detenido",
+        "Automatisierung gestoppt",
+        "Automatismo interrotto",
+    );
+    RUN_MADE = "automation_run.record_made", Names::new(
+        "Fiche créée par un automatisme",
+        "Record created by an automation",
+        "Ficha creada por un automatismo",
+        "Von einer Automatisierung erstellter Eintrag",
+        "Scheda creata da un automatismo",
+    );
+}
+
 crm_kernel::declare_events! { REFUSAL_EVENTS:
+    RUN_REFUSED = "workflow_refusal.automation", Names::new(
+        "Automatisme non démarré",
+        "Automation not started",
+        "Automatismo no iniciado",
+        "Automatisierung nicht gestartet",
+        "Automatismo non avviato",
+    );
     REFUSED = "workflow_refusal.created", Names::new(
         "Workflow non démarré",
         "Workflow not started",
@@ -130,9 +179,9 @@ const AUTOMATION_OBJECT: ObjectType = ObjectType {
     names: Names::new(
         "Automatisme",
         "Automation",
-        "Automatización",
+        "Automatismo",
         "Automatisierung",
-        "Automazione",
+        "Automatismo",
     ),
     table: AUTOMATIONS,
     list: None,
@@ -181,8 +230,89 @@ const AUTOMATION_OBJECT: ObjectType = ObjectType {
     events: AUTOMATION_EVENTS,
 };
 
-pub static OBJECTS: [ObjectType; 7] = [
+/// What the history shows of a run.
+const RUN_NAME: Names = Names::new(
+    "Automatisme",
+    "Automation",
+    "Automatismo",
+    "Automatisierung",
+    "Automatismo",
+);
+const REASON: Column = Column {
+    key: "reason",
+    names: Names::new("Raison", "Reason", "Motivo", "Grund", "Motivo"),
+};
+const OUTCOME: Column = Column {
+    key: "outcome",
+    names: Names::new("Résultat", "Result", "Resultado", "Ergebnis", "Risultato"),
+};
+const ENDED: Column = Column {
+    key: "ended_at",
+    names: Names::new(
+        "Terminé le",
+        "Ended",
+        "Terminado el",
+        "Beendet",
+        "Terminato il",
+    ),
+};
+
+const RUN_OBJECT: ObjectType = ObjectType {
+    name: RUN,
+    names: Names::new(
+        "Passage d'un automatisme",
+        "Run of an automation",
+        "Ejecución de un automatismo",
+        "Ausführung einer Automatisierung",
+        "Esecuzione di un automatismo",
+    ),
+    table: RUNS,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "object",
+            names: OBJECT,
+        },
+        Column {
+            key: "labels",
+            names: RUN_NAME,
+        },
+        Column {
+            key: "by",
+            names: Names::new(
+                "Déclenché par",
+                "Triggered by",
+                "Activado por",
+                "Ausgelöst durch",
+                "Attivato da",
+            ),
+        },
+        Column {
+            key: "started_at",
+            names: Names::new(
+                "Démarré le",
+                "Started",
+                "Iniciado el",
+                "Gestartet",
+                "Avviato il",
+            ),
+        },
+        ENDED,
+        OUTCOME,
+        REASON,
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: RUN_EVENTS,
+};
+
+pub static OBJECTS: [ObjectType; 8] = [
     AUTOMATION_OBJECT,
+    RUN_OBJECT,
     ObjectType {
         name: WORKFLOW,
         names: Names::new("Workflow", "Workflow", "Workflow", "Workflow", "Workflow"),

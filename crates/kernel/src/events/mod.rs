@@ -35,12 +35,12 @@ pub(crate) use catalogue::{Links, link_of};
 pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
-pub use history::{Change, Event, changes, history};
+pub use history::{Change, Event, Origin, changes, history, origins};
 pub use journal::Title;
 pub(crate) use journal::{FieldChange, Linked, Named, block_titles, title};
 pub(crate) use looks::Looks;
 pub use occurrence::{Occurrence, Related};
-pub use reminders::{Due, Planned, cancel_reminder, depart, plan, remind, unplan};
+pub use reminders::{Due, Planned, cancel_reminder, depart, pause, plan, remind, unplan};
 
 /// Who does what no person asked for directly.
 pub(crate) const SYSTEM: &str = "system";
@@ -190,6 +190,21 @@ pub async fn follow(tx: &mut TenantTx, cause: Uuid) -> Result<()> {
     Ok(())
 }
 
+/// This transaction goes on with what a listener began in another one, saved since: it is
+/// a reaction to the same event, with every right of the system. Without any, a chain
+/// starts here.
+pub async fn resume(tx: &mut TenantTx, listener: &str, cause: Option<Uuid>) -> Result<()> {
+    let actor = format!("{SYSTEM}:{listener}");
+    sqlx::query("SELECT set_config('app.actor', $1, true), set_config('app.cause_id', $2, true)")
+        .bind(&actor)
+        .bind(cause.map(|cause| cause.to_string()).unwrap_or_default())
+        .execute(tx.conn())
+        .await?;
+    let system = Context::unrestricted(tx.tenant_id(), actor);
+    tx.asked_by(system);
+    Ok(())
+}
+
 /// Whoever asks, while the system reads for them: see [`look`].
 #[must_use = "whoever asked would keep the rights of the system"]
 pub struct Looking(Context);
@@ -220,6 +235,16 @@ pub async fn check_chain(tx: &mut TenantTx) -> Result<()> {
         return Err(Error::conflict(Reason::ChainTooLong { max: MAX_CHAIN }));
     }
     Ok(())
+}
+
+/// Whether the settings are locked or being replaced: nothing begins meanwhile, and what
+/// began goes on later.
+pub async fn is_paused(tx: &mut TenantTx) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT batch IS NOT NULL OR update_id IS NOT NULL FROM kernel.settings_lock",
+    )
+    .fetch_one(tx.conn())
+    .await?)
 }
 
 /// What the events that led one to another to this transaction are about, the latest

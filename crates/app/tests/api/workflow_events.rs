@@ -18,7 +18,7 @@ pub const DONE: &str = "m_follow_up.event:installation_done";
 const VALUES: &str = "definition.steps[1].actions[0].values";
 
 /// An event of a module. Gives where its fields are.
-async fn event(client: &Client, module: &str, key: &str, name: &str) -> (Value, String) {
+pub async fn event(client: &Client, module: &str, key: &str, name: &str) -> (Value, String) {
     let input = json!({ "module": module, "key": key, "labels": labels(name) });
     let made = client.ok("POST", EVENTS, input).await;
     let fields = format!("/schemas/{}/fields", made["schema_id"].as_str().unwrap());
@@ -59,7 +59,7 @@ async fn needs(client: &Client, needed: &[&str]) {
     client.ok("PUT", &path, change("Support", needed)).await;
 }
 
-fn sends(key: &str, event: &str, others: Value) -> Value {
+pub fn sends(key: &str, event: &str, others: Value) -> Value {
     let mut values = others;
     values["record"] = link("record");
     json!({ "key": key, "service": "crm:send_event", "values": values,
@@ -86,7 +86,7 @@ fn installation(actions: Value) -> Value {
 }
 
 /// A workflow with a single step, that these events start.
-fn single(key: &str, name: &str, starts: &[&str], actions: Value) -> Value {
+pub fn single(key: &str, name: &str, starts: &[&str], actions: Value) -> Value {
     let starts: Vec<_> = starts.iter().map(|one| json!({ "event": one })).collect();
     let mut only = step("only", &format!("Étape de {name}"), json!([]));
     only["actions"] = actions;

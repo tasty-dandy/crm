@@ -8,6 +8,7 @@ use crm_presets::Fill;
 use crm_schemas::BusinessEvent;
 use crm_services::{EVENT, Found};
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -24,13 +25,14 @@ pub struct EventSent {
     pub labels: Labels,
 }
 
-/// The passage that sent an event.
+/// What sent an event or started an automation, in the words of that day.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, rename = "WorkflowSender")]
 pub struct Sender {
+    /// Name of the workflow, or of the automation.
     pub workflow: Labels,
-    /// The step where the record was going.
-    pub to: Labels,
+    /// The step where the record was going. None for an automation.
+    pub to: Option<Labels>,
 }
 
 /// What an action just sent, if it sends something.
@@ -47,19 +49,13 @@ pub async fn sent(tx: &mut TenantTx, action: &Action, found: &Found) -> Result<O
     }
 }
 
-/// Key of the module of the workflow that a record follows.
-pub async fn module(tx: &mut TenantTx, instance: Uuid) -> Result<String> {
-    let sql = "SELECT v.module FROM workflows.instances i
-               JOIN workflows.versions v ON v.id = i.version_id WHERE i.id = $1";
-    Ok(sqlx::query_scalar(sql)
-        .bind(instance)
-        .fetch_one(tx.conn())
-        .await?)
-}
-
-/// Which workflow sent this event, if one did. `changes`: those of its operation, where
-/// the passage says what it sent.
-pub fn sender(event: &Occurrence, changes: &[Change]) -> Option<Sender> {
+/// Which workflow or automation sent this event, if one did. `changes`: those of its
+/// operation, where the passage of a workflow says what it sent.
+pub async fn sender(
+    tx: &mut TenantTx,
+    event: &Occurrence,
+    changes: &[Change],
+) -> Result<Option<Sender>> {
     #[derive(Deserialize)]
     struct Last {
         #[serde(default)]
@@ -72,8 +68,19 @@ pub fn sender(event: &Occurrence, changes: &[Change]) -> Option<Sender> {
         let last = one.after.as_ref()?.get("last")?;
         Last::deserialize(last).ok()
     });
-    let passage = passages.find(|last| last.sent_events.iter().any(|one| one.id == event.id))?;
-    Some(passage.sender)
+    let passage = passages.find(|last| last.sent_events.iter().any(|one| one.id == event.id));
+    if let Some(passage) = passage {
+        return Ok(Some(passage.sender));
+    }
+    // No event tells the boxes of an automation one by one.
+    let sql = "SELECT r.labels FROM workflows.runs r JOIN workflows.passages p ON p.run_id = r.id
+               WHERE r.record_id = $1 AND p.sent ->> 'id' = $2 LIMIT 1";
+    let automation: Option<Json<Labels>> = sqlx::query_scalar(sql)
+        .bind(event.object_id)
+        .bind(event.id.to_string())
+        .fetch_optional(tx.conn())
+        .await?;
+    Ok(automation.map(|Json(workflow)| Sender { workflow, to: None }))
 }
 
 /// An event leaves from the record that follows the workflow, and from no other one:

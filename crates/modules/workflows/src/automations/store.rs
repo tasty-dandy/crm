@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use crm_kernel::culture::{self, Labels};
-use crm_kernel::{Error, Result, SettingsState, TenantTx, events};
+use crm_kernel::processes::Process;
+use crm_kernel::uses::{self, Setting};
+use crm_kernel::{Error, OWN_PREFIX, Reason as Common, Result, SettingsState, TenantTx, events};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::AssertSqlSafe;
@@ -16,12 +18,15 @@ use super::model::{Automation as Definition, path_of};
 use crate::model::check_key;
 use crate::objects::{AUTOMATION_CREATED, AUTOMATION_DELETED, AUTOMATION_UPDATED};
 use crate::store::{SHOWN, Workflow, check_links};
-use crate::{AUTOMATIONS, Reason};
+use crate::{AUTOMATION, AUTOMATIONS, Reason};
 
 const COLUMNS: &str = "id, module, key, labels, object, version, definition, places";
 
 /// Furthest that a box can be drawn: nobody goes there by hand.
 const FURTHEST: i32 = 100_000;
+
+/// Between the module and the key, in its full name.
+const NAMED: &str = ".automation:";
 
 /// Where a box is drawn, from the first corner of the drawing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -56,7 +61,7 @@ pub struct Automation {
 
 impl Automation {
     /// For all that looks at what a workflow uses.
-    fn as_workflow(&self) -> Workflow {
+    pub fn as_workflow(&self) -> Workflow {
         Workflow {
             id: self.id,
             module: self.module.clone(),
@@ -111,6 +116,51 @@ pub fn kept(settings: &SettingsState) -> Result<Vec<Workflow>> {
     let rows = settings.get(AUTOMATIONS).cloned().unwrap_or_default();
     let all: Vec<Automation> = serde_json::from_value(Value::Array(rows))?;
     Ok(all.iter().map(Automation::as_workflow).collect())
+}
+
+/// Its full name, for what starts it: `m_support.automation:welcome`.
+pub fn name_of(module: &str, key: &str) -> String {
+    format!("{OWN_PREFIX}{module}{NAMED}{key}")
+}
+
+/// The one with this full name. It does not change until the end of the transaction.
+pub async fn named(tx: &mut TenantTx, name: &str) -> Result<Option<Automation>> {
+    let name = name.strip_prefix(OWN_PREFIX);
+    let Some((module, key)) = name.and_then(|name| name.split_once(NAMED)) else {
+        return Ok(None);
+    };
+    let sql = format!(
+        "SELECT {COLUMNS} FROM workflows.automations
+         WHERE module = $1 AND key = $2 AND {SHOWN} FOR SHARE"
+    );
+    let found = sqlx::query_as(AssertSqlSafe(sql)).bind(module).bind(key);
+    Ok(found.fetch_optional(tx.conn()).await?)
+}
+
+/// What a service that starts one has to know of it.
+pub async fn process(tx: &mut TenantTx, name: &str) -> Result<Option<Process>> {
+    let found = named(tx, name).await?;
+    Ok(found.map(|one| Process {
+        labels: one.labels,
+        object: one.object,
+    }))
+}
+
+/// Those that this event can start, on records of this type if one is given. They do not
+/// change until the end of the transaction.
+pub async fn started_by(
+    tx: &mut TenantTx,
+    event: &str,
+    object: Option<&str>,
+) -> Result<Vec<Automation>> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM workflows.automations
+         WHERE ($1::text IS NULL OR object = $1) AND {SHOWN}
+             AND definition -> 'starts' @> jsonb_build_array(jsonb_build_object('event', $2::text))
+         ORDER BY id FOR SHARE"
+    );
+    let found = sqlx::query_as(AssertSqlSafe(sql)).bind(object).bind(event);
+    Ok(found.fetch_all(tx.conn()).await?)
 }
 
 async fn find(tx: &mut TenantTx, module: &str, key: &str) -> Result<Automation> {
@@ -204,8 +254,21 @@ pub async fn update(
     Ok(saved)
 }
 
+/// What it is doing ends on the version that it follows.
 pub async fn delete(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
+    // Nor does anything start to rely on it meanwhile.
+    uses::lock(tx).await?;
     let found = find(tx, module, key).await?;
+    let setting = Setting {
+        kind: AUTOMATION,
+        within: module,
+        key,
+    };
+    let mut used_by = uses::of(tx, setting).await?;
+    used_by.retain(|one| one.id != found.id);
+    if !used_by.is_empty() {
+        return Err(Error::conflict(Common::SettingUsed { used_by }));
+    }
     sqlx::query("DELETE FROM workflows.automations WHERE id = $1")
         .bind(found.id)
         .execute(tx.conn())

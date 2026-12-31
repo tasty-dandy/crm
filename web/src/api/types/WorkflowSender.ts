@@ -2,10 +2,14 @@
 import type { Labels } from "./Labels";
 
 /**
- * The passage that sent an event.
+ * What sent an event or started an automation, in the words of that day.
  */
-export type WorkflowSender = { workflow: Labels, 
+export type WorkflowSender = { 
 /**
- * The step where the record was going.
+ * Name of the workflow, or of the automation.
  */
-to: Labels, };
+workflow: Labels, 
+/**
+ * The step where the record was going. None for an automation.
+ */
+to: Labels | null, };

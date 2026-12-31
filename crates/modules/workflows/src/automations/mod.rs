@@ -9,14 +9,23 @@
 //!   checked of the actions of a workflow is checked of the boxes, by the same code: see
 //!   [`Automation::as_steps`].
 //! - The places of the boxes are drawing, not behaviour: moving one makes no new version.
-//! - Nothing runs one yet: they are only set.
+//! - An event or a service has one start on a record: it then goes on by itself, one box at
+//!   a time, whatever the rights of whoever did it. See [`running`].
+//! - An outside service is called with no transaction open, and never again by itself: see
+//!   [`calls`]. What waits is in the agenda of the kernel.
+//! - A run ends on the version that it started with. See [`shown`] for what people read.
 //!
 //! [`Automation::as_steps`]: model::Automation::as_steps
 
+mod calls;
 mod engine;
 mod model;
 mod routes;
+mod running;
+mod shown;
 mod store;
 
+pub(crate) use calls::call_next;
 pub(crate) use routes::routes;
-pub(crate) use store::{as_workflows, kept};
+pub(crate) use running::{Launched, begin, go_on, held, launch, wake};
+pub(crate) use store::{Automation, as_workflows, kept, name_of, process, started_by};
