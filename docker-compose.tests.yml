@@ -7,13 +7,15 @@ services:
       dockerfile: deploy/tests/Dockerfile
       target: base
     # Base jetable : écrire sur le disque à chaque opération ne sert à rien.
-    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_wal_size=256MB"]
     environment:
       POSTGRES_PASSWORD: postgres
       # Sans cela, l'image accepte tout mot de passe venant de 127.0.0.1.
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
       # Hors du volume de l'image : la base disparaît avec le conteneur.
       PGDATA: /pgdata
+    # L'image y crée sinon un volume vide et sans nom à chaque passage.
+    tmpfs: /var/lib/postgresql/data
     # Des centaines de bases, avec leurs statistiques en mémoire partagée.
     shm_size: 1gb
     healthcheck:
