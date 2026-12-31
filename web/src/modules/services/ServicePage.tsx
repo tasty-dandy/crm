@@ -526,7 +526,8 @@ function Editing({
             <Trial
               settings={settings}
               trial={trial}
-              busy={attempt.isPending}
+              // What it calls is only known once this is saved.
+              busy={attempt.isPending || setLive.isPending}
               // Nothing is about a value: it is told here.
               error={attempt.error && !inside && !tried ? attempt.error : null}
               problem={problem}

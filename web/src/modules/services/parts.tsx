@@ -121,7 +121,7 @@ export function Given({ settings, change, readOnly, problem }: PartProps) {
         <p className="muted">{texts.givenHelp}</p>
       </div>
       {inputs.map((input, index) => (
-        <div key={input.id} className="service-line">
+        <div key={input.id} className="service-line service-input">
           <Names
             part={input}
             field={`definition.inputs[${index}]`}
@@ -152,24 +152,26 @@ export function Given({ settings, change, readOnly, problem }: PartProps) {
               error={problem(`definition.inputs[${index}].norm`)}
             />
           )}
-          <Checkbox
-            label={t.common.required}
-            checked={input.required}
-            disabled={readOnly}
-            onChange={(required) => set(input.id, { required })}
-          />
-          {!readOnly && (
-            <RemoveButton
-              name={named(input.labels)}
-              onClick={() =>
-                change({
-                  inputs: inputs.filter(({ id }) => id !== input.id),
-                  // What was sent of it has nothing left to send.
-                  sent: sent.filter((one) => one.input !== input.id),
-                })
-              }
+          <div className="service-end">
+            <Checkbox
+              label={t.common.required}
+              checked={input.required}
+              disabled={readOnly}
+              onChange={(required) => set(input.id, { required })}
             />
-          )}
+            {!readOnly && (
+              <RemoveButton
+                name={named(input.labels)}
+                onClick={() =>
+                  change({
+                    inputs: inputs.filter(({ id }) => id !== input.id),
+                    // What was sent of it has nothing left to send.
+                    sent: sent.filter((one) => one.input !== input.id),
+                  })
+                }
+              />
+            )}
+          </div>
         </div>
       ))}
       <Problem text={problem("definition.inputs")} />
