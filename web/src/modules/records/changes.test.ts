@@ -153,6 +153,38 @@ test("what a workflow made or could not do is told", () => {
   ]);
 });
 
+test("the event that a workflow sends links it to the one that it starts", () => {
+  const passage = (kind_: string, last: object) => {
+    const changes = [change("1", null, { last } as never, "workflows.instances")];
+    const event = { kind: `workflow_instance.${kind_}`, changes } as unknown as Event;
+    const { verb, details } = describeCommon(kind, event, words as never);
+    return [verb, ...details];
+  };
+  const labels = { fr: "Installation terminée" };
+  const ended = {
+    workflow: { fr: "Installation" },
+    from: { fr: "En cours" },
+    to: { fr: "Terminée" },
+    by: { kind: "button", labels: { fr: "Terminer" } },
+    sent_events: [{ id: "e", labels }],
+  };
+  expect(passage("advanced", ended)).toEqual([
+    "a fait avancer « Installation » : En cours → Terminée",
+    "Bouton « Terminer »",
+    "A déclenché « Installation terminée »",
+  ]);
+  const from = { workflow: { fr: "Installation" }, to: { fr: "Terminée" } };
+  const by = { kind: "event", name: "event.installation_done", object: { fr: "Suivi" }, labels };
+  const started = { workflow: { fr: "Suivi client" }, from: null, to: { fr: "À appeler" } };
+  expect(passage("started", { ...started, by: { ...by, from } })).toEqual([
+    "a démarré le workflow « Suivi client » à l'étape « À appeler »",
+    "Évènement : Suivi · Installation terminée",
+    "Déclenché par le workflow « Installation », en passant à « Terminée »",
+  ]);
+  // A button of the record sent it.
+  expect(passage("started", { ...started, by })).toHaveLength(2);
+});
+
 test("how the call of a service by a workflow went is told", () => {
   const line = (kind_: string, more: object) => {
     const after = {

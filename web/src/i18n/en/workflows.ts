@@ -181,12 +181,23 @@ const workflows: Texts["workflows"] = {
     "crm:create_record": "Create a record",
     "crm:fill_field": "Fill in a field",
     "crm:assign_owner": "Set an owner",
+    "crm:send_event": "Send an event",
   },
   recordNamed: (object, name) => `${object} “${name}”`,
   does: {
     create: (what) => `Create a record: ${what}`,
     fill: (field) => `Fill in “${field}”`,
     assign: "Set an owner",
+    send: (event) => `Send “${event}”`,
+  },
+  /** An action that sends an event of the company. */
+  sending: {
+    help: "Those of this module and of the modules that it needs. Choosing one shows its fields.",
+    title: "What the action sends",
+    sends: (event) => `It sends the event “${event}” from the followed record.`,
+    unheard: "Nothing listens to this event for now. The action still succeeds: it shows in the history of the record.",
+    record: "The followed record is always given.",
+    noFields: "The followed record is always given. This event has no other field.",
   },
   fieldsTitle: "What the action fills in",
   missing: (fields) => `To be set before saving: ${enumeration(fields)}.`,
@@ -239,6 +250,11 @@ const workflows: Texts["workflows"] = {
       left: "Date of exit",
     },
     caseNumber: (rank) => `Case ${rank}`,
+    /** Those whose condition is not about this record. */
+    unsure: (ranks) =>
+      ranks.length === 1
+        ? `Case ${ranks[0]} cannot be tried here: its condition is about the event or the record it came from. This is the text if it does not apply.`
+        : `Cases ${enumeration(ranks.map(String))} cannot be tried here: their condition is about the event or the record it came from. This is the text if they do not apply.`,
     if: "If",
     met: "Then",
     otherwise: "Otherwise",
@@ -374,6 +390,9 @@ const workflows: Texts["workflows"] = {
     refused: (workflow) => `did not start the workflow “${workflow}” again`,
     already: (step) => `It is already in progress, at the step “${step}”.`,
     event: (event) => `Event: ${event}`,
+    /** Of this event. */
+    sentBy: (workflow, step) => `Sent by the workflow “${workflow}”, on going to “${step}”`,
+    sent: (event) => `Sent “${event}”`,
     button: (button) => `Button “${button}”`,
     forced: (workflow, from, to) => `forced “${workflow}”: ${from} → ${to}`,
     reason: (reason) => `Reason: ${reason}`,

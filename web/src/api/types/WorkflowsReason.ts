@@ -19,7 +19,12 @@ instead: Array<Labels>, } | { "reason": "follows_another" } | { "reason": "no_fi
 /**
  * The step that it goes to each time.
  */
-to: Labels, } | { "reason": "automation_key_taken", key: string, name: Labels, } | { "reason": "automation_exists", name: string, } | { "reason": "automation_changed", by: string | null, } | { "reason": "box_missing" } | { "reason": "box_key_taken", key: string, } | { "reason": "no_such_box" } | { "reason": "box_out_of_reach" } | { "reason": "return_without_limit" } | { "reason": "exit_returns" } | { "reason": "box_done_after", 
+to: Labels, 
+/**
+ * The other workflows that have it start again, in order. None if it does so
+ * alone.
+ */
+with: Array<Labels>, } | { "reason": "automation_key_taken", key: string, name: Labels, } | { "reason": "automation_exists", name: string, } | { "reason": "automation_changed", by: string | null, } | { "reason": "box_missing" } | { "reason": "box_key_taken", key: string, } | { "reason": "no_such_box" } | { "reason": "box_out_of_reach" } | { "reason": "return_without_limit" } | { "reason": "exit_returns" } | { "reason": "box_done_after", 
 /**
  * Rank of the box that makes it, from 1.
  */

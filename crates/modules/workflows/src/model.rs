@@ -188,6 +188,12 @@ impl Action {
         self.object().filter(|_| self.service == CREATE)
     }
 
+    /// The event of the tenant that it sends, by the name of its schema.
+    pub fn sends(&self) -> Option<&str> {
+        let event = self.context.get("event").map(String::as_str);
+        event.filter(|_| self.service == SEND)
+    }
+
     /// The keys of the fields that it fills in, on its type of record.
     pub fn filled(&self) -> Vec<&str> {
         match self.makes() {
@@ -280,6 +286,8 @@ impl Action {
 
 /// The service that adds a record.
 pub const CREATE: &str = "crm:create_record";
+/// The one that sends an event of the tenant.
+const SEND: &str = "crm:send_event";
 
 fn is_empty(fill: &Fill) -> bool {
     match fill {

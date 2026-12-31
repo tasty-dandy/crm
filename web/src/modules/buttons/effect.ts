@@ -1,6 +1,6 @@
 /** What hears the event of a button. */
 import type { BusinessEvent } from "../../api/types/BusinessEvent.ts";
-import type { WorkflowDetail } from "../../api/types/WorkflowDetail.ts";
+import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { enumeration } from "../../i18n/words.ts";
@@ -9,7 +9,10 @@ import { enumeration } from "../../i18n/words.ts";
 export const targetOf = ({ module, key }: Pick<BusinessEvent, "module" | "key">) =>
   `m_${module}.event:${key}`;
 
-type Hearing = Pick<WorkflowDetail, "id" | "definition">;
+interface Hearing {
+  id: string;
+  definition: Pick<WorkflowDefinition, "starts" | "steps">;
+}
 
 /** « Workflow « Installation » : démarrage, étape « Prévue » ». */
 export function hearersOf(

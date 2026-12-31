@@ -82,10 +82,10 @@ test("a form is written, tried, used, then accepted for the production", async (
   // What is not ticked is refused, and the preview tells which.
   const bar = frameOf(page).getByRole("button", { name: /Aciéries Durand/ });
   await bar.click(SLOW);
-  await expect(page.getByText(/^Action refusée : ouvrir une fiche\. Cochez-la/)).toBeVisible();
+  await expect(page.getByText(/^Action refusée\s: ouvrir une fiche\. Cochez-la/)).toBeVisible();
   await gridOf(page).getByRole("checkbox", { name: "Ouvrir une fiche" }).check();
   await bar.click();
-  await expect(page.getByText(/^Action autorisée : ouvrir une fiche/)).toBeVisible();
+  await expect(page.getByText(/^Action autorisée\s: ouvrir une fiche/)).toBeVisible();
   await button(page, "Créer la forme").click();
   await expect(gridOf(page).getByText(/^La forme est créée/)).toBeVisible(SLOW);
   await expect(forms.getByRole("link", { name: "Entonnoir" })).toBeVisible();
@@ -204,7 +204,7 @@ test("a form is written, tried, used, then accepted for the production", async (
   await page.goto(`${HOME}/${production.slug}/reglages/environnements/${copy.id}/production`);
   await expect(page.getByText("Le module « Opportunités » contient du code.")).toBeVisible(SLOW);
   // Everything has its name, though nothing of it is here yet.
-  await expect(page.getByText(/Étiquette : Nom ; Valeur : Effectif/)).toBeVisible();
+  await expect(page.getByText(/Étiquette\s: Nom\s; Valeur\s: Effectif/)).toBeVisible();
   const put = page.getByRole("button", { name: "Mettre en production", exact: true });
   await expect(put).toHaveAttribute("aria-disabled", "true");
   await page.getByRole("button", { name: "Voir le code" }).click();

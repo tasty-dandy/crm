@@ -2,6 +2,7 @@
 import { type ReactNode, useState } from "react";
 import type { AutomationBox } from "../../../api/types/AutomationBox.ts";
 import type { PresetFill } from "../../../api/types/PresetFill.ts";
+import type { ServiceField } from "../../../api/types/ServiceField.ts";
 import type { WorkflowEvent } from "../../../api/types/WorkflowEvent.ts";
 import { t } from "../../../i18n/index.ts";
 import { messageOf } from "../../../i18n/messages.ts";
@@ -13,10 +14,11 @@ import { Grid } from "../../schemas/objects/Grid.tsx";
 import { offersOf } from "../../services/offers.ts";
 import type { Building } from "../../widgets/arrange/queries.ts";
 import { FieldFill } from "../ActionFields.tsx";
-import { CREATE, datesOf, insertablesOf, isMissing, isOutside, sourcesOf } from "../actions.ts";
+import { CREATE, datesOf, FOLLOWED, insertablesOf, isMissing, isOutside, SEND, sourcesOf } from "../actions.ts";
 import type { DraftStart } from "../draft.ts";
 import { actionPart } from "../grids.tsx";
 import { useRelations, useServiceFields } from "../queries.ts";
+import type { Sendable } from "../sending.ts";
 import { changedBox, freeOutcome, type Outcome, unsureOf } from "./graph.ts";
 import { NOWHERE, waysPart } from "./parts.ts";
 import { servicesOf } from "./queries.ts";
@@ -107,6 +109,7 @@ export function BoxGrid({
   starts,
   events,
   possible,
+  sendable,
   guards,
   readOnly,
   told,
@@ -126,6 +129,8 @@ export function BoxGrid({
   events: WorkflowEvent[];
   /** Types of records that it can make. */
   possible: string[];
+  /** Events that it can send. */
+  sendable: Sendable[];
   guards: { guards: Building["guards"]; back: string; from: string; also: GuardSubject[] };
   readOnly: boolean;
   told: (properties: Property[]) => { placed: Record<string, string>; others: string[] };
@@ -142,6 +147,7 @@ export function BoxGrid({
   const rank = boxes.indexOf(box);
   const at = `definition.boxes[${rank}]`;
   const from = servicesOf(module);
+  const sends = service === SEND;
   /** All that a service has to know first is chosen. */
   const isReady = (offers.find(({ name }) => name === service)?.context ?? []).every(
     (key) => context[key],
@@ -166,25 +172,37 @@ export function BoxGrid({
     at,
     objects,
     possible,
-    about: reachable,
+    // An event always leaves from the record of the automation.
+    ...(!sends && { about: reachable }),
+    events: sendable,
     guards: { ...guards, onLeave: () => {} },
     object,
     service: serviceName(names, service),
     readOnly,
   });
-  // The title says its service, and nothing makes a box conditional. The help is about steps.
+  // The title says its service, and nothing makes a box conditional. The help is about steps,
+  // but that of an event.
   const settings = part.properties
     .filter(({ key }) => key !== `${at}.service` && key !== `${at}.guard`)
     .map((property): Property => {
+      if (property.key === `${at}.context.event`) return property;
       const { help: _, ...rest } = property;
       return rest;
     });
   const ways = waysPart(names, box, at, readOnly);
-  const fields = (isReady && !loading && own!.data) || [];
+  const isFollowed = ({ key }: ServiceField) => {
+    const fill = box.values[key];
+    return sends && key === "record" && fill?.mode === "link" && fill.source === FOLLOWED;
+  };
+  const all = (isReady && !loading && own!.data) || [];
+  // Nobody chooses the record that an event leaves from.
+  const fields = all.filter((field) => !isFollowed(field));
   const setFill = (field: string, fill: PresetFill | null) => {
     const { [field]: _, ...others } = box.values;
     set({ values: fill ? { ...others, [field]: fill } : others });
   };
+  const leftEmpty = sends ? t.buttons.leftEmpty : texts.leftEmpty;
+  const empty = isOutside(service) ? texts.leftOut : leftEmpty;
   const fills = fields.map((field): Property => {
     const path = `${at}.values.${field.key}`;
     return {
@@ -206,7 +224,7 @@ export function BoxGrid({
             insertables={insertables}
             guards={{ guards: guards.guards, also: guards.also, trip: { object, back: guards.back, from: guards.from } }}
             readOnly={readOnly}
-            empty={isOutside(service) ? texts.leftOut : texts.leftEmpty}
+            empty={empty}
             trying={null}
             onChange={(fill) => setFill(field.key, fill)}
             onLeave={(path, rank) => onLeave(path, field.key, rank)}
@@ -228,7 +246,9 @@ export function BoxGrid({
       : []),
     ...unsureOf(boxes, box).map((key) => texts.unsure(boxText(names, key))),
   ];
-  const fieldsHelp = own!.error ? messageOf(own!.error) : loading ? t.common.loading : null;
+  const recordHelp = fields.length > 0 ? texts.sending.record : texts.sending.noFields;
+  const readyHelp = sends ? recordHelp : null;
+  const fieldsHelp = own!.error ? messageOf(own!.error) : loading ? t.common.loading : readyHelp;
   return (
     <Grid
       {...common}

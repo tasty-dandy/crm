@@ -14,7 +14,7 @@ use crate::objects::{DEAL, DEALS, add, close, field, id, object, schema_of};
 use crate::services::{KEY, Site, sms};
 use crate::workflow_actions::{
     SUPPORT, TICKET, TICKETS, WORKFLOWS, at, button, copy, create, detail, followed, labels, link,
-    made, names, press, step,
+    made, names, passages, press, step,
 };
 use crate::workflow_services::{SMS, bodies, settle as call_services};
 
@@ -706,4 +706,214 @@ async fn an_outside_service_is_given_what_the_click_said(pool: PgPool) {
     call_services(&place.db).await;
     let sent = json!({ "to": "Morvan", "text": "Pose le 01/03/2027 pour Claire" });
     assert_eq!(bodies(&site), [sent]);
+}
+
+/// An action of a workflow that sends an event from the record that follows it.
+fn sends(object: &str, event: &str, others: Value) -> Value {
+    let mut values = others;
+    values["record"] = link("record");
+    json!({ "key": "send", "service": "crm:send_event", "values": values,
+            "context": { "object": object, "event": format!("m_installation.event:{event}") } })
+}
+
+/// A workflow with a single step, that this has start.
+fn single(key: &str, name: &str, object: &str, starts: Value, actions: Value) -> Value {
+    let mut only = step("only", &format!("Étape de {name}"), json!([]));
+    only["actions"] = actions;
+    json!({ "key": key, "labels": labels(name), "object": object,
+        "definition": { "multiple": true, "starts": starts, "steps": [only] } })
+}
+
+/// An event of the tenant, with these fields.
+async fn event_with(client: &Client, key: &str, name: &str, inputs: &[Value]) {
+    let input = json!({ "module": "installation", "key": key, "labels": labels(name) });
+    let made = client.ok("POST", "/schemas/events", input).await;
+    for input in inputs {
+        client.ok("POST", &fields(&made), input.clone()).await;
+    }
+}
+
+/// A contact sends an event by a workflow: its account follows another one, that sends
+/// what the first event and the contact said, and starts a third one on this account.
+#[sqlx::test(migrations = false)]
+async fn what_a_workflow_sends_is_followed_from_record_to_record(pool: PgPool) {
+    let (place, _) = support(&pool).await;
+    let recette = &place.recette;
+    let given = [
+        field("day", "Jour", "date"),
+        field("after", "Relance", "date"),
+        field("who", "Contact", "text"),
+        field("title", "Titre", "text"),
+    ];
+    event_with(recette, "installed", "Installation posée", &given).await;
+    let wished = json!({ "extended.wished_date": { "mode": "constant", "value": "2027-03-01" } });
+    let first = single(
+        "request",
+        "Demande",
+        "contact",
+        json!([{ "event": "contact.created" }]),
+        json!([sends("contact", "installation_requested", wished)]),
+    );
+    recette.ok("POST", SUPPORT, first).await;
+    let mut second = installation(start(json!({ "contact": MAIN })));
+    let said = json!({
+        "extended.day": copy(DAY),
+        "extended.after": { "mode": "days_after", "days": 3, "source": DAY },
+        "extended.who": copy("origin.contact.fields.last_name"),
+        "extended.title": { "mode": "text", "text": [
+            { "text": "Pour " }, hole("origin.contact.fields.first_name"),
+            { "text": " le " }, hole(DAY) ] },
+    });
+    second["definition"]["steps"][1]["actions"] = json!([sends("account", "installed", said)]);
+    recette.ok("POST", SUPPORT, second).await;
+    let third = single(
+        "customer",
+        "Suivi client",
+        "account",
+        json!([{ "event": "event.installed" }]),
+        json!([]),
+    );
+    recette.ok("POST", SUPPORT, third).await;
+    close(recette).await;
+
+    let acme = recette.create("ACME", None).await;
+    let claire = contact(recette, "Claire", "Morvan", Some(&acme)).await;
+    place.settle().await;
+    let path = format!("/accounts/{acme}");
+    let told = passages(recette, &path).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    // The account says that the workflow of the contact had it start.
+    let from = |workflow: &str, to: &str| json!({ "workflow": labels(workflow), "to": labels(to) });
+    assert_eq!(told[0].1["workflow"]["fr"], "Installation");
+    assert_eq!(told[0].1["by"]["from"], from("Demande", "Étape de Demande"));
+    let sent = passages(recette, &format!("/contacts/{claire}")).await;
+    let labels_of = |passage: &Value| passage["sent_events"][0]["labels"]["fr"].clone();
+    assert_eq!(labels_of(&sent[0].1), "Installation demandée");
+
+    assert_eq!(press(recette, &acme, 0).await.0, 204);
+    place.settle().await;
+    let told = passages(recette, &path).await;
+    assert_eq!(told.len(), 3, "{told:?}");
+    assert_eq!(told[0].1["workflow"]["fr"], "Suivi client");
+    assert_eq!(told[0].1["by"]["from"], from("Installation", "Planifiée"));
+    assert_eq!(labels_of(&told[1].1), "Installation posée");
+    let event = told[1].1["sent_events"][0]["id"].as_str().unwrap();
+    let kept = recette
+        .ok("GET", &format!("/events/{event}"), Value::Null)
+        .await
+        .to_string();
+    for value in [
+        "\"day\":\"2027-03-01\"",
+        "\"after\":\"2027-03-04\"",
+        "\"who\":\"Morvan\"",
+        "Pour Claire le 01/03/2027",
+    ] {
+        assert!(kept.contains(value), "{value}: {kept}");
+    }
+}
+
+/// From a contact to its account, and back.
+#[sqlx::test(migrations = false)]
+async fn a_loop_through_a_linked_record_stops(pool: PgPool) {
+    let (place, _) = support(&pool).await;
+    let recette = &place.recette;
+    event_with(recette, "there", "Aller", &[]).await;
+    event_with(recette, "back", "Retour", &[]).await;
+    let mut main = field("main_contact", "Contact principal", "link");
+    main["target"] = json!("contacts");
+    let accounts = schema_of(recette, "accounts").await;
+    recette.ok("POST", &accounts, main).await;
+    let back = json!({ "event": "event.back",
+                       "follows": { "account": "record.extended.main_contact" } });
+    let first = single(
+        "people",
+        "Personnes",
+        "contact",
+        json!([{ "event": "contact.created" }, back]),
+        json!([sends("contact", "there", json!({}))]),
+    );
+    recette.ok("POST", SUPPORT, first).await;
+    let second = single(
+        "companies",
+        "Sociétés",
+        "account",
+        json!([{ "event": "event.there", "follows": { "contact": MAIN } }]),
+        json!([sends("account", "back", json!({}))]),
+    );
+    recette.ok("POST", SUPPORT, second).await;
+    close(recette).await;
+
+    let acme = recette.create("ACME", None).await;
+    let claire = contact(recette, "Claire", "Morvan", Some(&acme)).await;
+    let path = format!("/accounts/{acme}");
+    let shown = recette.ok("GET", &path, Value::Null).await;
+    let input = json!({ "version": shown["version"], "account": { "name": "ACME",
+        "status": shown["status"], "extended": { "main_contact": claire } } });
+    recette.ok("PUT", &path, input).await;
+    place.settle().await;
+
+    // Each went through its step three times.
+    let person = format!("/contacts/{claire}");
+    assert_eq!(passages(recette, &person).await.len(), 3);
+    assert_eq!(passages(recette, &path).await.len(), 3);
+    let shown = followed(recette, "contact", &claire).await;
+    let failures = shown["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{shown}");
+    let reason = &failures[0]["reason"];
+    assert_eq!(reason["reason"], "workflow_loop");
+    assert_eq!(reason["to"]["fr"], "Étape de Personnes");
+    assert_eq!(reason["with"], json!([labels("Sociétés")]));
+    // The account that sent the last event says that nothing came of it.
+    let history = recette
+        .ok("GET", &format!("{path}/history"), Value::Null)
+        .await;
+    assert!(history.to_string().contains("action_refused"), "{history}");
+    let aside = recette.ok("GET", "/events/failures", Value::Null).await;
+    assert_eq!(aside, json!([]));
+}
+
+/// A record chosen as an example says nothing of the event, nor of who sent it.
+#[sqlx::test(migrations = false)]
+async fn a_text_by_case_is_tried_without_the_event(pool: PgPool) {
+    let (place, _) = support(&pool).await;
+    let recette = &place.recette;
+    for (name, object, field, is, value) in [
+        ("Morvan", "contact", "last_name", "is", "Morvan"),
+        (
+            "Tard",
+            ON_EVENT,
+            "extended.wished_date",
+            "above",
+            "2028-01-01",
+        ),
+        ("Acme", "account", "name", "is", "ACME"),
+    ] {
+        let one = json!({ "type": "field", "field": field, "is": is, "value": value });
+        let guard = json!({ "labels": labels(name), "object": object,
+                            "definition": { "matching": "all", "conditions": [one] } });
+        recette.ok("POST", "/guards", guard).await;
+    }
+    close(recette).await;
+    let case = |guard: &str| json!({ "guard": guard, "text": [{ "text": guard }] });
+    let compose = async |cases: Value, name: &str| {
+        let account = recette.create(name, None).await;
+        let fill = json!({ "mode": "cases", "cases": cases, "otherwise": [{ "text": "Sinon" }] });
+        let path = format!("{WORKFLOWS}/compose/account/{account}");
+        recette.send("POST", &path, json!({ "fill": fill })).await
+    };
+    let (status, tried) =
+        compose(json!([case("tard"), case("morvan"), case("acme")]), "ACME").await;
+    assert_eq!(status, 200, "{tried}");
+    assert_eq!(tried["unsure"], json!([0, 1]));
+    assert_eq!(tried["case"], 2);
+    assert_eq!(tried["parts"], json!([{ "text": "acme" }]));
+    // What comes after the one that is met does not matter.
+    let (_, tried) = compose(json!([case("acme"), case("tard")]), "ACME").await;
+    assert_eq!((&tried["unsure"], &tried["case"]), (&json!([]), &json!(0)));
+    let (_, tried) = compose(json!([case("acme"), case("tard")]), "Quai").await;
+    assert_eq!(tried["unsure"], json!([1]));
+    assert_eq!(tried["parts"], json!([{ "text": "Sinon" }]));
+    // A guard that is not there is still refused.
+    let answer = compose(json!([case("none")]), "Quai").await;
+    assert_eq!(why(&answer).2, "unknown_guard");
 }

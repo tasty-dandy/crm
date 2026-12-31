@@ -359,6 +359,11 @@ function passageLine(event: Event): Line | null {
         : by.kind === "event"
           ? told.event(t.workflows.eventOf(named(by.object), named(by.labels)))
           : told.reason(by.reason);
+  // Another workflow sent it, or this one did.
+  const from =
+    by.kind === "event" && by.from ? [told.sentBy(named(by.from.workflow), named(by.from.to))] : [];
+  const sent = (passage.sent_events ?? []).map(({ labels }) => told.sent(named(labels)));
+  const reasons = [why, ...from, ...sent];
   const look = {
     icon: "tree",
     color: "blue",
@@ -366,28 +371,29 @@ function passageLine(event: Event): Line | null {
   } as const;
   switch (event.kind) {
     case "workflow_instance.started":
-      return { ...look, verb: told.started(workflow, to), details: [why] };
+      return { ...look, verb: told.started(workflow, to), details: reasons };
     case "workflow_instance.advanced": {
-      const from = passage.from ? named(passage.from) : "";
-      return { ...look, verb: told.advanced(workflow, from, to), details: [why] };
+      const before = passage.from ? named(passage.from) : "";
+      return { ...look, verb: told.advanced(workflow, before, to), details: reasons };
     }
     case "workflow_instance.forced": {
       if (by.kind !== "force") return null;
-      const from = passage.from ? named(passage.from) : "";
+      const before = passage.from ? named(passage.from) : "";
       const details = [
         why,
         ...(by.button ? [told.button(named(by.button))] : []),
         told.unmet(unmetText(by.unmet)),
+        ...sent,
       ];
-      return { ...look, color: "orange", verb: told.forced(workflow, from, to), details };
+      return { ...look, color: "orange", verb: told.forced(workflow, before, to), details };
     }
     case "workflow_instance.moved": {
       if (by.kind !== "move") return null;
-      const from = passage.from ? named(passage.from) : "";
+      const before = passage.from ? named(passage.from) : "";
       return {
         ...look,
         verb: told.moved(workflow, by.from_version, by.to_version),
-        details: [by.same_step ? told.sameStep(to) : told.otherStep(from, to), why],
+        details: [by.same_step ? told.sameStep(to) : told.otherStep(before, to), why],
       };
     }
     case "workflow_instance.records_made":
@@ -396,7 +402,7 @@ function passageLine(event: Event): Line | null {
     case "workflow_instance.record_added":
       return { ...look, verb: told.added(workflow), details: [] };
     case "workflow_instance.start_refused":
-      return { ...look, verb: told.refused(workflow), details: [told.already(to), why] };
+      return { ...look, verb: told.refused(workflow), details: [told.already(to), why, ...from] };
     default:
       return null;
   }

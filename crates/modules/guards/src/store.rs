@@ -50,6 +50,12 @@ async fn find(tx: &mut TenantTx, key: &str) -> Result<Option<Guard>> {
     .await?)
 }
 
+/// What a guard is about: a type of record, or an event of the tenant. None for one that is
+/// not there.
+pub async fn object_of(tx: &mut TenantTx, key: &str) -> Result<Option<String>> {
+    Ok(find(tx, key).await?.map(|guard| guard.object))
+}
+
 /// With what uses them, and what is wrong with them.
 pub async fn details(tx: &mut TenantTx, guards: Vec<Guard>) -> Result<Vec<GuardDetail>> {
     let catalogue = Catalogue::load_with_values(tx).await?;

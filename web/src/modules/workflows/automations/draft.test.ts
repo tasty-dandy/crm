@@ -24,6 +24,7 @@ const definition: Automation["definition"] = {
 const names = {
   boxes: [box],
   offers: [],
+  sendable: [{ target: "m_support.event:asked", labels: { fr: "Demande" }, module: { fr: "Support" } }],
   modules: [],
   objects: [{ object: "m_support.ticket", one: { fr: "ticket" }, information: [] }],
 } as unknown as Names;
@@ -50,6 +51,14 @@ it("finds the box and the arrow that the server refuses", () => {
 it("tells what it does", () => {
   expect(boxText(names, "box_1")).toBe("1. Créer une fiche");
   expect(detailText(names, box)).toBe("Ticket « Appeler »");
+  const sent = (event: string) => ({
+    ...box,
+    service: "crm:send_event",
+    context: { object: "account", event },
+  });
+  expect(detailText(names, sent("m_support.event:asked"))).toBe("Demande");
+  // One that is not there any more is still told.
+  expect(detailText(names, sent("m_support.event:gone"))).toBe("m_support.event:gone");
   expect(wayText(names, "started", null)).toBe("Dès le départ : Rien");
   expect(wayText(names, "failed", box.failed)).toBe(
     "En erreur, 3 fois au plus : 1. Créer une fiche. Ensuite : Fin",

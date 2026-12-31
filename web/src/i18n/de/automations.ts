@@ -60,6 +60,13 @@ const automations: Texts["automations"] = {
   followed: (object) => `${object} der Automatisierung`,
   leftEmpty: "Bleibt leer.",
   leftOut: "Für dieses Feld wird nichts gesendet.",
+  sending: {
+    title: "Was das Kästchen auslöst",
+    sends: (event) => `Es löst das Ereignis „${event}“ aus dem Eintrag der Automatisierung aus.`,
+    unheard: "Derzeit reagiert nichts auf dieses Ereignis. Das Kästchen gelingt trotzdem: Es steht im Verlauf des Eintrags.",
+    record: "Der Eintrag der Automatisierung wird immer übermittelt.",
+    noFields: "Der Eintrag der Automatisierung wird immer übermittelt. Dieses Ereignis hat kein weiteres Feld.",
+  },
 
   outcomes: { started: "Gleich beim Start", succeeded: "Erfolgreich", failed: "Fehler" },
   nowhere: { started: "Nichts", succeeded: "Ende", failed: "Ende" },

@@ -60,6 +60,13 @@ const automations: Texts["automations"] = {
   followed: (object) => `${object} dell'automatismo`,
   leftEmpty: "Resterà vuoto.",
   leftOut: "Per questo campo non verrà inviato nulla.",
+  sending: {
+    title: "Che cosa attiva la casella",
+    sends: (event) => `Attiva l'evento «${event}» dalla scheda dell'automatismo.`,
+    unheard: "Per ora nulla ascolta questo evento. La casella riesce lo stesso: si vede nella cronologia della scheda.",
+    record: "La scheda dell'automatismo viene sempre trasmessa.",
+    noFields: "La scheda dell'automatismo viene sempre trasmessa. Questo evento non ha altri campi.",
+  },
 
   outcomes: { started: "Appena parte", succeeded: "Riuscito", failed: "In errore" },
   nowhere: { started: "Nulla", succeeded: "Fine", failed: "Fine" },

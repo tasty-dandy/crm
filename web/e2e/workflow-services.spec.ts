@@ -116,7 +116,7 @@ test("entering a step sends a text, called again if the site does not answer", a
   const failed = hugo.getByRole("region", { name: "L'appel de « Envoyer un SMS » a échoué" });
   await expect(failed).toContainText("503", SLOW);
   await expect(failed).toContainText("Installation · en entrant dans « En cours »");
-  await expect(failed).toContainText(/La fiche a bien changé d'étape\. Prochain essai automatique : /);
+  await expect(failed).toContainText(/La fiche a bien changé d'étape\. Prochain essai automatique\s: /);
   await expect(hugo.getByText("n'a pas pu appeler le service « Envoyer un SMS »")).toBeVisible();
 
   // It answers again: someone asks for it, or the CRM does it alone.

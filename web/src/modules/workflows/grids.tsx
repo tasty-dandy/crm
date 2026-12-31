@@ -15,9 +15,10 @@ import type { WorkflowBound } from "../../api/types/WorkflowBound.ts";
 import type { WorkflowQuantity } from "../../api/types/WorkflowQuantity.ts";
 import { type GuardSource, guardProperty } from "../guards/guardProperty.tsx";
 import { nameValues, renamed, translations } from "../schemas/objects/Grid.tsx";
-import { CREATE, FILL, isOutside, objectText } from "./actions.ts";
+import { CREATE, FILL, isOutside, objectText, SEND } from "./actions.ts";
 import { canChange, changeParts } from "./change.ts";
 import { type DraftAction, type DraftRecords, type DraftStep, type DraftWay, newRecords } from "./draft.ts";
+import type { Sendable } from "./sending.ts";
 import { eventChoices, type Known, wayText } from "./words.ts";
 
 /** What a grid is made of, and what a change of it gives. */
@@ -522,6 +523,7 @@ export function actionPart({
   objects,
   possible,
   about: worksOn,
+  events,
   guards,
   object,
   service,
@@ -534,6 +536,8 @@ export function actionPart({
   possible: string[];
   /** Those that the others can work on, when it is not always the one that follows it. */
   about?: string[];
+  /** Those that it can send. */
+  events: Sendable[];
   guards: Omit<GuardSource, "onChange">;
   /** Type of record that follows the workflow. */
   object: string;
@@ -546,10 +550,19 @@ export function actionPart({
   const outside = isOutside(action.service);
   const about = action.context.object ?? "";
   const field = action.context.field ?? "";
+  const event = action.context.event ?? "";
   const guard = guards.guards.find(({ key }) => key === action.guard);
   const types = possible.includes(about) || !about ? possible : [...possible, about];
   const information = objects.find((one) => one.object === about)?.information ?? [];
   const fields = information.filter(({ key, archived }) => !archived || key === field);
+  const sendable = events.map(({ target, labels, module }) => ({
+    value: target,
+    label: named(labels),
+    group: named(module),
+  }));
+  if (event && !events.some(({ target }) => target === event)) {
+    sendable.push({ value: event, label: event, group: "" });
+  }
   const choice = { group: "general", type: "choice", required: true, readOnly } as const;
   return {
     groups: [{ key: "general", label: t.objects.general }],
@@ -607,6 +620,17 @@ export function actionPart({
             } satisfies Property,
           ]
         : []),
+      ...(action.service === SEND
+        ? [
+            {
+              ...choice,
+              key: `${at}.context.event`,
+              label: texts.event,
+              choices: sendable,
+              ...(!readOnly && { help: events.length > 0 ? texts.sending.help : t.buttons.noEvent }),
+            } satisfies Property,
+          ]
+        : []),
       ...(readOnly
         ? [
             {
@@ -636,6 +660,7 @@ export function actionPart({
       [`${at}.service`]: service,
       [`${at}.context.object`]: creates || worksOn ? about || null : objectText(objects, about),
       [`${at}.context.field`]: field || null,
+      [`${at}.context.event`]: event || null,
       [`${at}.guard`]: guard ? named(guard.labels) : (action.guard ?? texts.noCondition),
     },
     changed: (key, value) => {
@@ -647,9 +672,9 @@ export function actionPart({
         if (chosen) context.object = chosen;
         return { context, values };
       }
-      if (key === `${at}.context.field`) {
+      if (key === `${at}.context.field` || key === `${at}.context.event`) {
         context.object = about;
-        if (chosen) context.field = chosen;
+        if (chosen) context[key.endsWith("event") ? "event" : "field"] = chosen;
         if (action.values.record) values.record = action.values.record;
         return { context, values };
       }

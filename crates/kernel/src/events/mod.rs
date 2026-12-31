@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::db::SystemTx;
-use crate::{Context, Result, TenantTx};
+use crate::{Context, Error, Reason, Result, TenantTx};
 
 pub use business::{BUSINESS, ModuleTold, Sent, SentEvent, SentField, is_sent, send, sent};
 pub use catalogue::{
@@ -207,6 +207,19 @@ impl Looking {
     pub fn over(self, tx: &mut TenantTx) {
         tx.asked_by(self.0);
     }
+}
+
+/// Refuses to record one more event when the chain that leads here is as long as it can
+/// be: nothing would react to it. Whoever asks can say why at once.
+pub async fn check_chain(tx: &mut TenantTx) -> Result<()> {
+    let depth: Option<i32> =
+        sqlx::query_scalar("SELECT depth FROM kernel.events WHERE uid = kernel.current_cause()")
+            .fetch_optional(tx.conn())
+            .await?;
+    if depth.is_some_and(|depth| depth >= MAX_CHAIN) {
+        return Err(Error::conflict(Reason::ChainTooLong { max: MAX_CHAIN }));
+    }
+    Ok(())
 }
 
 /// What the events that led one to another to this transaction are about, the latest

@@ -61,6 +61,14 @@ export default {
   followed: (object: string) => `${object} de l'automatisme`,
   leftEmpty: "Restera vide.",
   leftOut: "Rien ne sera envoyé pour ce champ.",
+  /** A box that sends an event of the company. */
+  sending: {
+    title: "Ce que la case déclenche",
+    sends: (event: string) => `Elle déclenche l'évènement « ${event} » depuis la fiche de l'automatisme.`,
+    unheard: "Rien n'écoute cet évènement pour le moment. La case réussit quand même : il se voit dans l'historique de la fiche.",
+    record: "La fiche de l'automatisme est toujours transmise.",
+    noFields: "La fiche de l'automatisme est toujours transmise. Cet évènement n'a pas d'autre champ.",
+  },
 
   outcomes: { started: "Dès le départ", succeeded: "Réussi", failed: "En erreur" },
   /** Where nothing is linked. */

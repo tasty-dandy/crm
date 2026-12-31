@@ -9,9 +9,10 @@ import type { WorkflowEvent } from "../../../api/types/WorkflowEvent.ts";
 import type { WorkflowRelation } from "../../../api/types/WorkflowRelation.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
-import { CREATE, FILL, FOLLOWED, madeText, objectText, type Place } from "../actions.ts";
+import { CREATE, FILL, FOLLOWED, madeText, objectText, type Place, SEND } from "../actions.ts";
 import type { DraftAction, DraftStart } from "../draft.ts";
 import { originPlaces } from "../origins.ts";
+import type { Sendable } from "../sending.ts";
 import { type Known, startText } from "../words.ts";
 import type { Spot } from "./draft.ts";
 import { END, exitOf, leads, type Outcome } from "./graph.ts";
@@ -20,6 +21,8 @@ export interface Names {
   boxes: AutomationBox[];
   /** The services that its module can call. */
   offers: ServiceOffer[];
+  /** The events of the company, even those out of its reach. */
+  sendable: Sendable[];
   objects: WidgetObject[];
   modules: { key: string; labels: Labels }[];
 }
@@ -58,6 +61,10 @@ export function detailText(names: Names, box: AutomationBox): string {
       objectText(names.objects, context.object),
       field ? named(field.labels) : (context.field ?? t.workflows.toChoose),
     );
+  }
+  if (service === SEND) {
+    const event = names.sendable.find(({ target }) => target === context.event);
+    return event ? named(event.labels) : (context.event ?? t.workflows.toChoose);
   }
   if (context.object) return objectText(names.objects, context.object);
   return providerText(names, service);

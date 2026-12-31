@@ -74,6 +74,10 @@ pub struct ComposedText {
     /// Rank of the case that the record is in, from 0. None in none of them.
     #[ts(type = "number | null")]
     case: Option<usize>,
+    /// Those before it that a record alone does not tell: their guard is about the event, or
+    /// about the record that it was sent from. The text is the one if none of them is met.
+    #[ts(type = "Array<number>")]
+    unsure: Vec<usize>,
     /// Empty for an empty text.
     parts: Vec<Written>,
     /// Why this text would be refused, as an error tells it.
@@ -99,10 +103,16 @@ pub async fn compose(
     let ctx = tx.context().clone();
     let row = crm_presets::row(tx, &ctx, record, id).await?;
     let row = row.ok_or(Error::NotFound)?;
-    let (mut case, mut chosen) = (None, "text".to_owned());
+    let (mut case, mut chosen, mut unsure) = (None, "text".to_owned(), Vec::new());
     if let Fill::Cases { cases, .. } = &fill {
         "otherwise".clone_into(&mut chosen);
         for (rank, one) in cases.iter().enumerate() {
+            // One that is not there is refused below.
+            let about = crm_guards::object_of(tx, &one.guard).await?;
+            if about.is_some_and(|about| about != object) {
+                unsure.push(rank);
+                continue;
+            }
             let met = crm_guards::is_met(tx, &ctx, &one.guard, object, Subject::Saved(id), None);
             if met
                 .await
@@ -207,6 +217,7 @@ pub async fn compose(
     };
     Ok(ComposedText {
         case,
+        unsure,
         parts,
         refused,
     })

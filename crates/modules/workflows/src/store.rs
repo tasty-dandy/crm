@@ -9,7 +9,7 @@ use crm_kernel::culture::{self, Labels};
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Error, Result, SettingsState, TenantTx, Whole, events};
-use crm_schemas::{BusinessEvent, HEARD, RECORDS};
+use crm_schemas::{BusinessEvent, HEARD, RECORDS, SENT};
 use crm_services::SERVICE;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -21,7 +21,9 @@ use uuid::Uuid;
 use crate::model::{Change, Definition, Records, check_key};
 use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
 use crate::sources::{self, Checks};
-use crate::{AUTOMATION, AUTOMATIONS, Reason, WORKFLOW, WORKFLOWS, automations, following, origin};
+use crate::{
+    AUTOMATION, AUTOMATIONS, Reason, WORKFLOW, WORKFLOWS, automations, following, origin, sending,
+};
 
 const COLUMNS: &str = "id, module, key, labels, object, version, definition";
 
@@ -274,6 +276,10 @@ pub async fn check_links(
                 .is_some_and(|name| crm_schemas::block_of(name) == used)
         });
         let action = action.map(|(path, ..)| format!("{path}.context.object"));
+        let mut events = definition.actions();
+        let event = events
+            .find(|(.., one)| one.sends().and_then(crm_schemas::module_of) == Some(used.as_str()));
+        let event = event.map(|(path, ..)| format!("{path}.context.event"));
         let mut services = definition.actions();
         let service = services.find(|(.., one)| one.leaves_to() == Some(used.as_str()));
         let service = service.map(|(path, ..)| format!("{path}.service"));
@@ -287,6 +293,7 @@ pub async fn check_links(
             Some(format!("starts[{rank}].follows.{from}"))
         });
         let path = action
+            .or(event)
             .or(service)
             .or(records)
             .or(start)
@@ -394,7 +401,7 @@ pub fn objects<'a>(object: &'a str, definition: &'a Definition) -> BTreeSet<&'a 
 }
 
 /// Keys of the modules of its objects, then of the events of the tenant that it
-/// listens to, then of the services that it calls.
+/// listens to, then of the services that it calls and of the events that it sends.
 fn blocks<'a>(
     object: &'a str,
     definition: &'a Definition,
@@ -405,7 +412,10 @@ fn blocks<'a>(
     let events = events.filter_map(|(_, event)| crm_schemas::key_of(event));
     let events = events.filter_map(|key| modules.get(key).copied());
     let services = definition.actions();
-    let services = services.filter_map(|(.., action)| action.leaves_to());
+    let services = services.filter_map(|(.., action)| {
+        let sent = || action.sends().and_then(crm_schemas::module_of);
+        action.leaves_to().or_else(sent)
+    });
     let blocks = objects.map(crm_schemas::block_of);
     blocks.chain(events).chain(services)
 }
@@ -472,6 +482,12 @@ impl Held {
         used.contains(&(target, key))
     }
 
+    /// Whether one of its actions sends this event of the tenant.
+    fn sends(&self, key: &str) -> bool {
+        let mut actions = self.definition.actions();
+        actions.any(|(.., action)| action.sends().and_then(crm_schemas::event_in) == Some(key))
+    }
+
     /// Whether one of its actions calls this service, by its full name.
     pub fn calls(&self, service: &str) -> bool {
         let mut actions = self.definition.actions();
@@ -499,7 +515,7 @@ fn as_automations(mut found: Vec<Usage>) -> Vec<Usage> {
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     if !matches!(
         setting.kind,
-        PROPERTY | GUARD | HEARD | MODULE | ROLE | SERVICE
+        PROPERTY | GUARD | HEARD | SENT | MODULE | ROLE | SERVICE
     ) {
         return Ok(Vec::new());
     }
@@ -523,6 +539,10 @@ async fn relying_among(
     if setting.kind == HEARD {
         let hears = |held: &Held| held.hears(setting.within, setting.key);
         return Ok(usages(held.into_iter().filter(hears)));
+    }
+    if setting.kind == SENT {
+        let sends = |held: &Held| held.sends(setting.key);
+        return Ok(usages(held.into_iter().filter(sends)));
     }
     if setting.kind == SERVICE {
         let service = crm_services::name_of(setting.within, setting.key);
@@ -600,7 +620,8 @@ async fn unsound_among(tx: &mut TenantTx, all: Vec<Workflow>) -> Result<Vec<Usag
                 .all(|(_, key)| has_field(&catalogue, object, key))
             && sources::objects(definition).all(|name| catalogue.record(name).is_ok())
             && definition.actions().all(|(.., action)| {
-                action.leaves_to().is_none() || services.contains(&action.service)
+                let is_offered = action.leaves_to().is_none() || services.contains(&action.service);
+                is_offered && sending::is_there(&own, action)
             })
             && definition
                 .changes()
@@ -635,6 +656,13 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
             |event| crm_schemas::key_of(event).is_some_and(|key| !events.contains_key(key));
         if heard.any(|(_, event)| is_lost(event)) {
             return Err(Error::conflict(Reason::UnknownEvent));
+        }
+        let mut sent = one.definition.actions().filter_map(|(.., one)| one.sends());
+        if sent.any(|target| {
+            let there = crm_schemas::event_in(target).and_then(|key| events.get(key).copied());
+            there.is_none() || there != crm_schemas::module_of(target)
+        }) {
+            return Err(Error::conflict(crm_schemas::Reason::UnknownBusinessEvent));
         }
         let mut actions = one.definition.actions();
         if actions.any(|(.., one)| one.leaves_to().is_some() && !services.contains(&one.service)) {

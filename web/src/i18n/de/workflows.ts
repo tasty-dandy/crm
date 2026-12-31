@@ -181,12 +181,23 @@ const workflows: Texts["workflows"] = {
     "crm:create_record": "Eintrag erstellen",
     "crm:fill_field": "Feld ausfüllen",
     "crm:assign_owner": "Verantwortlichen festlegen",
+    "crm:send_event": "Ereignis auslösen",
   },
   recordNamed: (object, name) => `${object} „${name}“`,
   does: {
     create: (what) => `Eintrag erstellen: ${what}`,
     fill: (field) => `Ausfüllen „${field}“`,
     assign: "Verantwortlichen festlegen",
+    send: (event) => `„${event}“ auslösen`,
+  },
+  /** An action that sends an event of the company. */
+  sending: {
+    help: "Die dieses Moduls und der Module, die es benötigt. Die Auswahl zeigt seine Felder.",
+    title: "Was die Aktion auslöst",
+    sends: (event) => `Sie löst das Ereignis „${event}“ aus dem verfolgten Eintrag aus.`,
+    unheard: "Derzeit reagiert nichts auf dieses Ereignis. Die Aktion gelingt trotzdem: Es steht im Verlauf des Eintrags.",
+    record: "Der verfolgte Eintrag wird immer übermittelt.",
+    noFields: "Der verfolgte Eintrag wird immer übermittelt. Dieses Ereignis hat kein weiteres Feld.",
   },
   fieldsTitle: "Was die Aktion ausfüllt",
   missing: (fields) => `Vor dem Speichern festzulegen: ${enumeration(fields)}.`,
@@ -239,6 +250,11 @@ const workflows: Texts["workflows"] = {
       left: "Austrittsdatum",
     },
     caseNumber: (rank) => `Fall ${rank}`,
+    /** Those whose condition is not about this record. */
+    unsure: (ranks) =>
+      ranks.length === 1
+        ? `Fall ${ranks[0]} lässt sich hier nicht ausprobieren: Seine Bedingung betrifft das Ereignis oder den Ursprungseintrag. Dies ist der Text, falls er nicht zutrifft.`
+        : `Die Fälle ${enumeration(ranks.map(String))} lassen sich hier nicht ausprobieren: Ihre Bedingung betrifft das Ereignis oder den Ursprungseintrag. Dies ist der Text, falls sie nicht zutreffen.`,
     if: "Wenn",
     met: "Dann",
     otherwise: "Sonst",
@@ -374,6 +390,9 @@ const workflows: Texts["workflows"] = {
     refused: (workflow) => `hat den Workflow „${workflow}“ nicht neu gestartet`,
     already: (step) => `Er läuft bereits, beim Schritt „${step}“.`,
     event: (event) => `Ereignis: ${event}`,
+    /** Of this event. */
+    sentBy: (workflow, step) => `Ausgelöst vom Workflow „${workflow}“ beim Wechsel zu „${step}“`,
+    sent: (event) => `Hat „${event}“ ausgelöst`,
     button: (button) => `Schaltfläche „${button}“`,
     forced: (workflow, from, to) => `hat „${workflow}“ erzwungen: ${from} → ${to}`,
     reason: (reason) => `Grund: ${reason}`,

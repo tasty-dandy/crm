@@ -45,11 +45,13 @@ import { sorted } from "../../widgets/arrange/editor.ts";
 import { Others } from "../../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../../widgets/arrange/queries.ts";
 import { MODULE } from "../../widgets/roundTrip.ts";
-import { called } from "../actions.ts";
+import { called, SEND } from "../actions.ts";
 import { newStart } from "../draft.ts";
 import { textProperties } from "../grids.tsx";
 import { guardSubjects } from "../origins.ts";
 import { useWorkflowChange, useWorkflowEvents } from "../queries.ts";
+import { sendablesOf } from "../sending.ts";
+import { SentEvent } from "../SentEvent.tsx";
 import { Starts } from "../Starts.tsx";
 import type { Known } from "../words.ts";
 import { AUTOMATIONS_PATH, automationPath } from "./address.ts";
@@ -179,7 +181,9 @@ const isNarrow = () => matchMedia("(max-width: 800px)").matches;
 
 function Editing({ data, events: allEvents, values, module, automation, offers, again }: EditingProps) {
   const texts = t.automations;
-  const { tenant, path } = useTenant();
+  const { tenant, path, can } = useTenant();
+  // As for a workflow.
+  const reads = can("schemas.write");
   const { state, pathname } = useLocation();
   const [params] = useSearchParams();
   const origin = useOrigin();
@@ -233,7 +237,8 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
   const { boxes } = draft;
   const table = objects.find((one) => one.object === object);
   const known: Known = { events: allEvents, guards: data.guards, values, objects: data.objects };
-  const names: Names = { boxes, offers, objects: data.objects, modules: data.modules };
+  const sendable = sendablesOf(allEvents);
+  const names: Names = { boxes, offers, sendable, objects: data.objects, modules: data.modules };
   const events = allEvents.filter(
     ({ about, of, module: by }) =>
       by !== null
@@ -385,6 +390,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
         starts={draft.starts}
         events={allEvents}
         possible={possible.map((one) => one.object)}
+        sendable={sendablesOf(events)}
         guards={{
           guards: data.guards,
           back,
@@ -563,6 +569,17 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
               onLink={(from, outcome, to) => {
                 change({ boxes: linked(boxes, from, outcome, to) });
                 setSubject({ type: "box", box: from, outcome });
+              }}
+            />
+          )}
+          {box?.service === SEND && box.context.event && reads && (
+            <SentEvent
+              target={box.context.event}
+              changed={{
+                object: "automation",
+                id: automation?.id ?? "",
+                labels: draft.labels,
+                definition: { starts: definitionOf(draft).starts, steps: [] },
               }}
             />
           )}

@@ -1342,7 +1342,12 @@ async fn every_service_says_who_proposes_it(pool: PgPool) {
     sms["module"] = json!("claims");
     recette.ok("POST", SERVICES, sms).await;
 
-    let crm = ["crm:create_record", "crm:fill_field", "crm:assign_owner"];
+    let crm = [
+        "crm:create_record",
+        "crm:fill_field",
+        "crm:assign_owner",
+        "crm:send_event",
+    ];
     let with = |modules: &[(&str, &str)]| -> Vec<(String, Value)> {
         let native = crm.iter().map(|name| ((*name).to_owned(), Value::Null));
         let own = modules

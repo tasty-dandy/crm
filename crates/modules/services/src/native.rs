@@ -16,12 +16,12 @@ use crate::call::Inputs;
 use crate::model::Found;
 
 /// Starts the full name of those of the CRM.
-const CRM: &str = "crm";
+pub const CRM: &str = "crm";
 /// Type of object of the people of the company.
 const USER: &str = "user";
 
 /// What they are given besides the fields of a record, and what they give.
-const RECORD: &str = "record";
+pub const RECORD: &str = "record";
 const VALUE: &str = "value";
 const MEMBER: &str = "user";
 
@@ -121,7 +121,7 @@ impl Native {
     }
 }
 
-fn refused(reason: Reason, what: Expected) -> Error {
+pub fn refused(reason: Reason, what: Expected) -> Error {
     Error::invalid(reason).on(format!("context.{}", what.key()))
 }
 

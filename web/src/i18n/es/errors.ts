@@ -95,7 +95,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Entre ${number(min)} y ${number(max)}.`,
   record_changed: "Otra persona ha modificado esta ficha mientras tanto.",
   list_changed: "La lista ha cambiado mientras tanto. Vuelva a empezar.",
-  chain_too_long: ({ max }) => `Demasiadas reacciones en cadena: ${number(max)} como máximo.`,
+  chain_too_long: ({ max }) =>
+    `Demasiadas reacciones en cadena: ${number(max)} como máximo. Compruebe que los workflows no se vuelvan a iniciar entre sí.`,
   missing_permission: ({ permission }) =>
     // Those about the objects of a company have no name here.
     permission in permissions
@@ -564,8 +565,10 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Campo «${field}»: ${why}`,
       nothingKept: "No se ha guardado nada.",
     }),
-  workflow_loop: ({ to }) =>
-    `El workflow se vuelve a iniciar a sí mismo sin fin: se ha detenido antes de volver a la etapa «${named(to)}». Añada una condición a su inicio o a sus acciones.`,
+  workflow_loop: ({ to, with: others = [] }) =>
+    others.length > 0
+      ? `Este workflow y ${enumeration(others.map((one) => `«${named(one)}»`))} se vuelven a iniciar entre sí sin fin: se ha detenido antes de volver a la etapa «${named(to)}». Añada una condición al inicio o a las acciones de uno de ellos.`
+      : `El workflow se vuelve a iniciar a sí mismo sin fin: se ha detenido antes de volver a la etapa «${named(to)}». Añada una condición a su inicio o a sus acciones.`,
 
   preset_exists: ({ name }) => `El preset «${name}» ya existe para este objeto.`,
   unknown_preset_object: "Este objeto no puede tener presets.",

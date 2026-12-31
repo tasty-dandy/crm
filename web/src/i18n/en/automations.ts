@@ -60,6 +60,13 @@ const automations: Texts["automations"] = {
   followed: (object) => `${object} of the automation`,
   leftEmpty: "Will stay empty.",
   leftOut: "Nothing will be sent for this field.",
+  sending: {
+    title: "What the box sends",
+    sends: (event) => `It sends the event “${event}” from the record of the automation.`,
+    unheard: "Nothing listens to this event for now. The box still succeeds: it shows in the history of the record.",
+    record: "The record of the automation is always given.",
+    noFields: "The record of the automation is always given. This event has no other field.",
+  },
 
   outcomes: { started: "As soon as it starts", succeeded: "Succeeded", failed: "Failed" },
   nowhere: { started: "Nothing", succeeded: "End", failed: "End" },

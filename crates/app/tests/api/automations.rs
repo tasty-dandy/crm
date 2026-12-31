@@ -9,10 +9,11 @@ use crate::batches::open;
 use crate::business_events::{fields as fields_of, path as event_path};
 use crate::common::{Client, db};
 use crate::copies::named;
-use crate::modules::{MODULES, change, files, refusal, why};
+use crate::modules::{MODULES, change, files, module, refusal, why};
 use crate::objects::{id, schema_of};
 use crate::removal::apply;
 use crate::workflow_actions::{TICKET, constant, copy, create, labels, link, ready};
+use crate::workflow_events::{DONE, done, ready as with_event};
 use crate::workflow_origins::{EVENT, MAIN, ON_EVENT, call_back, support};
 use crate::workflow_services::{SMS, set};
 
@@ -387,4 +388,82 @@ async fn it_starts_on_an_event_of_the_company_and_knows_who_sent_it(pool: PgPool
         let ours = ("automation", "Accueillir un nouveau client");
         assert!(users(&answer).contains(&ours), "{path}");
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn it_sends_an_event_and_what_waits_for_it_is_known(pool: PgPool) {
+    let db = db(&pool).await;
+    let (recette, event, fields) = with_event(&db).await;
+    let asked = |change: &dyn Fn(&mut Value)| {
+        let mut sends = done();
+        change(&mut sends);
+        json!({ "key": "finish", "labels": labels("Finir"), "object": "account",
+            "definition": { "boxes": [sends], "starts": [{ "event": "account.created" }] } })
+    };
+
+    // Refused as for a workflow, but told by its box.
+    let first = "definition.boxes[0]";
+    let refused: [(&dyn Fn(&mut Value), &str, &str); 3] = [
+        (
+            &|one| one["values"]["record"] = link("record.parent"),
+            "values.record",
+            "unsuited_source",
+        ),
+        (
+            &|one| one["context"]["event"] = json!("m_follow_up.event:gone"),
+            "context.event",
+            "context_unknown",
+        ),
+        (
+            &|one| one["values"]["extended.folder"] = json!({ "mode": "constant", "value": "" }),
+            "values.extended.folder",
+            "required",
+        ),
+    ];
+    for (change, on, reason) in refused {
+        let answer = recette.send("POST", SUPPORT, asked(change)).await;
+        let on = format!("{first}.{on}");
+        assert_eq!(why(&answer), refusal(422, &on, reason), "{answer:?}");
+    }
+    // Its module has to need the one of the event.
+    let alone = SUPPORT.replace("support", "alone");
+    let input = module("alone", "Seul", &["base"]);
+    recette.ok("POST", MODULES, input).await;
+    let answer = recette.send("POST", &alone, asked(&|_| {})).await;
+    let on = format!("{first}.context.event");
+    assert_eq!(why(&answer), refusal(422, &on, "workflow_out_of_reach"));
+
+    // One sends it, the other one waits for it.
+    recette.ok("POST", SUPPORT, asked(&|_| {})).await;
+    let mut waits = asked(&|_| {});
+    (waits["key"], waits["labels"]) = (json!("follow"), labels("Suivre"));
+    waits["definition"] = json!({
+        "boxes": [create("ticket", TICKET, "Appeler", json!({ "extended.folder": constant(json!("D-1")) }))],
+        "starts": [{ "event": "event.installation_done" }] });
+    recette.ok("POST", SUPPORT, waits).await;
+    let all = recette.ok("GET", "/schemas/events", Value::Null).await;
+    let mut own = all["own"].as_array().unwrap().iter();
+    let known = own.find(|one| one["key"] == "installation_done").unwrap();
+    for (side, name) in [("sent_by", "Finir"), ("heard_by", "Suivre")] {
+        let uses = known[side].as_array().unwrap();
+        assert_eq!(uses.len(), 1, "{side}");
+        assert_eq!(uses[0]["object"], "automation");
+        assert_eq!(uses[0]["labels"]["fr"], name);
+    }
+
+    // It stays, with the field that is filled in, and the need of its module.
+    let path = event_path(&event);
+    let answer = recette.send("DELETE", &path, Value::Null).await;
+    assert_eq!(why(&answer).2, "setting_used", "{DONE}");
+    let who = users(&answer);
+    assert!(who.contains(&("automation", "Finir")) && who.contains(&("automation", "Suivre")));
+    let schemas = recette.ok("GET", "/schemas", Value::Null).await;
+    let mut schemas = schemas.as_array().unwrap().iter();
+    let schema = schemas.find(|one| fields.contains(id(one))).unwrap();
+    let mut known = schema["fields"].as_array().unwrap().iter();
+    let folder = known.find(|one| one["key"] == "folder").unwrap();
+    let path = format!("{fields}/{}", id(folder));
+    let answer = recette.send("DELETE", &path, Value::Null).await;
+    assert_eq!(why(&answer).2, "setting_used");
+    assert_eq!(users(&answer), [("automation", "Finir")]);
 }

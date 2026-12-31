@@ -65,8 +65,8 @@ const gridOf = (page: Page) => page.locator(".pg");
 const button = (page: Page, name: string) =>
   gridOf(page).getByRole("button", { name, exact: true });
 const typed = (page: Page, name: string) => gridOf(page).getByLabel(name, { exact: true });
-const chart = (page: Page) =>
-  page.getByRole("region", { name: "Schéma de l'automatisme « Accueillir un nouveau client »" });
+const chart = (page: Page, name = "Accueillir un nouveau client") =>
+  page.getByRole("region", { name: `Schéma de l'automatisme « ${name} »` });
 const list = (page: Page) => page.getByRole("list", { name: "Cases" });
 /** A picture for whoever reads the screens, when a folder is given. */
 const picture = async (page: Page, name: string) => {
@@ -128,7 +128,7 @@ test("a company draws an automation, with a way back", async ({ browser }) => {
   await fill(page, "Message", "Valeur fixe", "Bienvenue");
   // Its error leads nowhere: nobody will react.
   await expect(gridOf(page)).toContainText("Personne ne réagira à cette erreur.");
-  await expect(page.getByText(/En cas d'erreur, personne ne réagira : 1\. Créer une fiche, 2\. Envoyer un SMS\./)).toBeVisible();
+  await expect(page.getByText(/En cas d'erreur, personne ne réagira\s: 1\. Créer une fiche, 2\. Envoyer un SMS\./)).toBeVisible();
   await addTicket(page, "Prévenir l'administrateur", "1. Créer une fiche : En erreur");
   await addTicket(page, "Vérifier le numéro", "2. Envoyer un SMS : En erreur");
   await expect(chart(page).getByRole("button", { name: "4. Créer une fiche, Ticket « Vérifier le numéro »" })).toHaveAttribute("aria-pressed", "true");
@@ -154,7 +154,7 @@ test("a company draws an automation, with a way back", async ({ browser }) => {
 
   // A box that nothing leads to is refused, and shown.
   await addBox(page, "Remplir un champ", "Rien pour l'instant");
-  await expect(page.getByText(/5\. Remplir un champ : Aucune flèche ne mène à cette case/)).toBeVisible();
+  await expect(page.getByText(/5\. Remplir un champ\s: Aucune flèche ne mène à cette case/)).toBeVisible();
   await button(page, "Créer l'automatisme").click();
   await expect(refusal).toContainText("5. Remplir un champ");
   await expect(chart(page).locator(".chart-box.refused")).toContainText("Remplir un champ");
@@ -180,7 +180,7 @@ test("a company draws an automation, with a way back", async ({ browser }) => {
   await fill(page, "Nom", "Copiée d'une fiche", "Nom");
   await expect(gridOf(page)).not.toContainText("qui peut ne pas avoir eu lieu");
   const source = gridOf(page).getByRole("group", { name: "Nom", exact: true }).getByLabel("Champ à copier");
-  const made = source.locator("optgroup[label='1. Ticket « Appeler le client »'] option").first();
+  const made = source.locator("optgroup[label*='Appeler le client'] option").first();
   await source.selectOption({ value: (await made.getAttribute("value"))! });
   await expect(gridOf(page)).toContainText(
     "Se sert du résultat de « 1. Créer une fiche », qui peut ne pas avoir eu lieu.",
@@ -293,6 +293,11 @@ test("it starts from the button of a contact, for its account", async ({ browser
   });
   const day = { key: "wished_date", type: "date", labels: labels("Date souhaitée") };
   await inCopy("POST", `/schemas/${event.schema_id}/fields`, day);
+  await inCopy("POST", "/schemas/events", {
+    module: "support",
+    key: "client_told",
+    labels: labels("Client prévenu"),
+  });
   const contacts = await inCopy<{ id: string }>("PUT", "/schemas/tables/contacts");
   await inCopy("POST", `/schemas/${contacts.id}/fields`, {
     key: "main_account",
@@ -313,8 +318,8 @@ test("it starts from the button of a contact, for its account", async ({ browser
   const followed = starts.getByRole("group", { name: "La fiche suivie" });
   // Nothing runs it yet: no history is promised.
   await expect(followed).toContainText("Depuis un autre type de fiche, ou sans fiche, il ne part pas.");
-  await followed.getByRole("button", { name: /Envoyé depuis : contact/i }).click();
-  const link = followed.getByRole("combobox", { name: /Envoyé depuis : contact/i });
+  await followed.getByRole("button", { name: /Envoyé depuis\s: contact/i }).click();
+  const link = followed.getByRole("combobox", { name: /Envoyé depuis\s: contact/i });
   await expect(link).toHaveValue("record.extended.main_account");
   await picture(page, "depart-fiche-suivie");
 
@@ -331,6 +336,21 @@ test("it starts from the button of a contact, for its account", async ({ browser
   await insert("origin.contact.fields.last_name");
   await insert("started.call_asked.extended.wished_date");
   await picture(page, "case-fiche-d-origine");
+
+  // Another one sends an event of the company.
+  await addBox(page, "Déclencher un évènement");
+  await typed(page, "Évènement").selectOption("Client prévenu");
+  const comes = page.getByRole("region", { name: "Ce que la case déclenche" });
+  await expect(comes).toContainText("Rien n'écoute cet évènement pour le moment.", SLOW);
+  await expect(gridOf(page)).toContainText("Cet évènement n'a pas d'autre champ.");
+  await typed(page, "Évènement").selectOption("Appel demandé");
+  // Even before it is saved, this automation starts on that one.
+  await expect(comes.getByRole("listitem")).toHaveText(["Automatisme « Rappeler »"], SLOW);
+  await expect(gridOf(page)).toContainText("La fiche de l'automatisme est toujours transmise.");
+  await fill(page, "Date souhaitée", "Date calculée");
+  const drawn = chart(page, "Rappeler").getByRole("button", { name: "2. Déclencher un évènement, Appel demandé" });
+  await expect(drawn).toHaveAttribute("aria-pressed", "true");
+  await picture(page, "case-evenement");
 
   // A guard made on the way can be about the event, and nothing typed is lost.
   await button(page, "Voir l'automatisme").click();
@@ -354,7 +374,19 @@ test("it starts from the button of a contact, for its account", async ({ browser
   expect(saved).toEqual([
     expect.objectContaining({ follows: { contact: "record.extended.main_account" } }),
   ]);
-  expect(JSON.stringify(boxes)).toContain("origin.contact.fields.last_name");
+  expect(JSON.stringify(boxes[0])).toContain("origin.contact.fields.last_name");
+  expect(boxes[1]).toMatchObject({
+    service: "crm:send_event",
+    context: { object: "account", event: "m_support.event:call_asked" },
+    values: { record: { mode: "link", source: "record" } },
+  });
+  // Its page knows both sides.
+  type Known = { own: { key: string; sent_by: object[]; heard_by: object[] }[] };
+  const { own } = await inCopy<Known>("GET", "/schemas/events");
+  const uses = own.find(({ key }) => key === "call_asked")!;
+  for (const side of [uses.sent_by, uses.heard_by]) {
+    expect(side).toEqual([expect.objectContaining({ object: "automation" })]);
+  }
   expect(failures).toEqual([]);
 });
 

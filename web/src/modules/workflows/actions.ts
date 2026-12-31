@@ -17,6 +17,7 @@ import { isBlank, outline } from "./texts.ts";
 export const CREATE = "crm:create_record";
 export const FILL = "crm:fill_field";
 export const ASSIGN = "crm:assign_owner";
+export const SEND = "crm:send_event";
 
 /** The record that follows the workflow, as a source. */
 export const FOLLOWED = "record";
@@ -56,8 +57,11 @@ export function madeText(action: DraftAction, objects: Objects): string {
   return name ? t.workflows.recordNamed(object, name) : object;
 }
 
-/** « Créer une fiche : Ticket « Livrer la tireuse » ». */
-export function actionText(action: DraftAction, objects: Objects, services: Record<string, Labels> = {}): string {
+/**
+ * « Créer une fiche : Ticket « Livrer la tireuse » ». `names`: those of the services and of
+ * the events, by their full names.
+ */
+export function actionText(action: DraftAction, objects: Objects, names: Record<string, Labels> = {}): string {
   const texts = t.workflows.does;
   switch (action.service) {
     case CREATE:
@@ -70,8 +74,13 @@ export function actionText(action: DraftAction, objects: Objects, services: Reco
     }
     case ASSIGN:
       return texts.assign;
+    case SEND: {
+      const { event } = action.context;
+      const labels = event ? names[event] : undefined;
+      return texts.send(labels ? named(labels) : (event ?? t.workflows.toChoose));
+    }
     default: {
-      const labels = services[action.service];
+      const labels = names[action.service];
       return labels ? named(labels) : action.service;
     }
   }

@@ -121,11 +121,11 @@ test("a start chooses the record to follow, and the click stays known", async ({
   const starts = page.getByRole("region", { name: "Démarre quand" });
   await starts.getByLabel("Évènement", { exact: true }).selectOption("event.installation_requested");
   const followed = starts.getByRole("group", { name: "La fiche suivie" });
-  await expect(followed.getByText(/Envoyé depuis : compte/i)).toBeVisible();
+  await expect(followed.getByText(/Envoyé depuis\s: compte/i)).toBeVisible();
 
   // From a contact, it is the account of a link.
-  await followed.getByRole("button", { name: /Envoyé depuis : contact/i }).click();
-  const link = followed.getByRole("combobox", { name: /Envoyé depuis : contact/i });
+  await followed.getByRole("button", { name: /Envoyé depuis\s: contact/i }).click();
+  const link = followed.getByRole("combobox", { name: /Envoyé depuis\s: contact/i });
   await expect(link).toHaveValue("record.extended.main_account");
   await shot(page, "1-reglage-du-depart");
 
@@ -182,7 +182,7 @@ test("a start chooses the record to follow, and the click stays known", async ({
   await expect(condition).toHaveValue(/.+/);
   await expect(condition.locator("optgroup")).toHaveAttribute(
     "label",
-    "Évènement de départ « Installation demandée »",
+    /^Évènement de départ «\sInstallation demandée\s»$/,
   );
   await save.click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
