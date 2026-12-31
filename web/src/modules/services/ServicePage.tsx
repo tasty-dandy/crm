@@ -10,6 +10,7 @@ import type { ServiceView } from "../../api/types/ServiceView.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { ApiError } from "../../api/error.ts";
 import { languagesOf } from "../../core/languages.ts";
+import { useOrigin } from "../../core/origin.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { UnknownPage } from "../../core/TenantShell.tsx";
 import { Uses } from "../../core/Uses.tsx";
@@ -123,6 +124,7 @@ function Editing({
   const { state, pathname } = useLocation();
   const [own] = languagesOf(tenant);
   const copy = production !== null;
+  const origin = useOrigin();
   const lock = useModuleLock();
   const readOnly = lock !== null;
   // What an environment has for it is not a setting: no batch is needed.
@@ -474,7 +476,7 @@ function Editing({
                       {t.common.delete}
                     </Button>
                   ) : (
-                    <LinkButton to={path(pathToModule(module.key))}>{t.common.cancel}</LinkButton>
+                    <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
                   )}
                 </>
               )

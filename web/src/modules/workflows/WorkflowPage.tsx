@@ -12,6 +12,8 @@ import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 import type { WorkflowUpdate } from "../../api/types/WorkflowUpdate.ts";
 import { ApiError } from "../../api/error.ts";
 import { languagesOf } from "../../core/languages.ts";
+import { ORIGIN } from "../../core/addresses.ts";
+import { useOrigin } from "../../core/origin.ts";
 import { addressWith, forget, keep, kept, RESUMED } from "../../core/stash.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { UnknownPage } from "../../core/TenantShell.tsx";
@@ -228,6 +230,7 @@ function Editing({
   const { tenant, path, can } = useTenant();
   const { state, pathname } = useLocation();
   const [params] = useSearchParams();
+  const origin = useOrigin();
   const lock = useModuleLock();
   const readOnly = lock !== null;
   const objects = objectsOf(data.structure);
@@ -248,7 +251,9 @@ function Editing({
   });
   const [version, setVersion] = useState(resumed?.version ?? workflow?.version ?? 0);
   const [object, setObject] = useState(
-    resumed?.object ?? workflow?.object ?? possible[0]?.object ?? "",
+    resumed?.object ?? workflow?.object ?? 
+      (possible.find(({ block }) => block === module.key) ?? possible[0])?.object ??
+      "",
   );
   /** `null` as long as nobody typed one: it comes from the name in English, if there is one. */
   const [typedKey, setTypedKey] = useState(resumed?.key ?? null);
@@ -346,7 +351,9 @@ function Editing({
   const unreachable = refusal?.reason?.reason === "step_out_of_reach";
   const problem = (field: string) => (refusal?.field === field ? messageOf(refusal) : null);
 
-  const query = new URLSearchParams(workflow ? {} : { [MODULE]: module.key });
+  const query = new URLSearchParams(
+    workflow ? {} : { [MODULE]: module.key, ...(origin && { [ORIGIN]: origin }) },
+  );
   query.set(RESUMED, "1");
   const back = addressWith(workflow ? workflowPath(workflow.id) : `${WORKFLOWS_PATH}/nouveau`, query);
   const toGuard = (to: string, target: GuardPlace) => {
@@ -790,7 +797,7 @@ function Editing({
           workflow ? (
             <Button onClick={() => setQuestion("delete")}>{texts.delete}</Button>
           ) : (
-            <LinkButton to={path(pathToModule(module.key))}>{t.common.cancel}</LinkButton>
+            <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
           ),
         )}
       />

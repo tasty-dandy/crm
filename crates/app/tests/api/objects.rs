@@ -69,10 +69,11 @@ async fn total(client: &Client, query: &str) -> Vec<String> {
 async fn an_object_is_made_and_named(pool: PgPool) {
     let db = db(&pool).await;
     let (norelia, _, recette) = ready(&db).await;
-    let expected = json!([{ "module": "sales", "key": "deal",
+    let all = recette.ok("GET", "/schemas/objects", Value::Null).await;
+    let expected = json!([{ "id": all[0]["id"], "module": "sales", "key": "deal",
                             "labels": { "fr": "Opportunité" },
                             "plurals": { "fr": "Opportunités" } }]);
-    let all = recette.ok("GET", "/schemas/objects", Value::Null).await;
+    assert!(all[0]["id"].is_string());
     assert_eq!(all, expected);
     let claire = &norelia.client;
     let elsewhere = claire.ok("GET", "/schemas/objects", Value::Null).await;

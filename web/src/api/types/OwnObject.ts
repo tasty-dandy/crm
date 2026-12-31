@@ -4,7 +4,7 @@ import type { Labels } from "./Labels";
 /**
  * An object that the tenant made.
  */
-export type OwnObject = { 
+export type OwnObject = { id: string, 
 /**
  * Key of its module.
  */

@@ -1,7 +1,7 @@
 //! What differs between the settings of two moments, in the words of those who
 //! change them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -16,6 +16,17 @@ use crate::{Error, Result};
 
 /// Column telling the place of a row among others.
 const POSITION: &str = "position";
+/// Columns that tell where a setting is found: what it is, and what has it.
+const PLACE: [&str; 8] = [
+    "id",
+    "key",
+    "module",
+    "object",
+    "object_id",
+    "target",
+    "screen",
+    "list",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -45,6 +56,9 @@ pub struct Change {
     /// What it belongs to, with all its columns.
     #[ts(as = "Option<Value>")]
     owner: Option<Value>,
+    /// What leads to it: its id, and the columns that name what has it. None
+    /// once it is removed, or for an order.
+    place: Option<BTreeMap<&'static str, String>>,
     /// Those that differ, or that say something for a new or a former setting.
     fields: Vec<FieldChange>,
     /// Id of its row. `Null` for an order, or for a table that has one row.
@@ -186,6 +200,7 @@ pub fn describe(
                     old_title: old_title.filter(|old| Some(old) != title.as_ref()),
                     title,
                     owner,
+                    place: is.map(place),
                     fields,
                     row: row["id"].clone(),
                 },
@@ -199,6 +214,7 @@ pub fn describe(
                 title: None,
                 old_title: None,
                 owner,
+                place: None,
                 fields: Vec::new(),
                 row: Value::Null,
             };
@@ -227,6 +243,14 @@ fn pairs<'a>(old: &'a [Value], new: &'a [Value]) -> Vec<Pair<'a>> {
     gone.map(|row| (Some(row), None))
         .chain(new.iter().map(|row| (same(old, row), Some(row))))
         .collect()
+}
+
+fn place(row: &Value) -> BTreeMap<&'static str, String> {
+    let known = PLACE.iter().filter_map(|&column| {
+        let value = row[column].as_str()?;
+        Some((column, value.to_owned()))
+    });
+    known.collect()
 }
 
 fn only_moved(was: &Value, is: &Value) -> bool {

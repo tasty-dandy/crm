@@ -10,6 +10,7 @@ import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
 import { countryName, cultureName, number, type PermissionTexts } from "../i18n/words.ts";
 import { moment } from "../ui/format.ts";
+import type { SettingChange } from "../api/types/SettingChange.ts";
 import type { Changed, ObjectLook, ScreenModule } from "./module.ts";
 
 /** What is about the company itself. */
@@ -17,9 +18,9 @@ const OWN: Record<string, ObjectLook> = {
   user: { icon: "person", color: "teal", path: () => "reglages/membres" },
   access: { icon: "key", color: "orange", path: () => "reglages/membres" },
   invitation: { icon: "mail", color: "pink", path: () => "reglages/membres" },
-  profile: { icon: "person", color: "purple", path: () => "reglages/profils" },
-  team: { icon: "person", color: "pink", path: () => "reglages/equipes" },
-  role: { icon: "lock", color: "purple", path: () => "reglages/roles" },
+  profile: { icon: "person", color: "purple", path: (id) => `reglages/profils/${id}` },
+  team: { icon: "person", color: "pink", path: (id) => `reglages/equipes/${id}` },
+  role: { icon: "lock", color: "purple", path: (id) => `reglages/roles/${id}` },
   oidc_provider: { icon: "key", color: "blue", path: () => "reglages/connexion" },
   settings: { icon: "gear", color: "teal", path: () => "reglages" },
   tenant: { icon: "gear", color: "teal", path: () => "reglages" },
@@ -37,6 +38,18 @@ export function lookOf(object: string, modules: ScreenModule[]): ObjectLook {
 /** Name of a setting that changes. */
 export const titleIn = (look: ObjectLook, title: Title) =>
   (typeof title === "string" && look.title?.(title)) || titleText(title);
+
+/** Where a setting that changed can be opened. Nothing for one that is gone. */
+export function placeOfSetting(
+  look: ObjectLook,
+  { action, place, owner }: Pick<SettingChange, "action" | "place" | "owner">,
+): string | undefined {
+  if (action === "removed") return undefined;
+  if (look.at) return look.at(place ?? {}, owner);
+  // What only belongs to something else is on its page.
+  const id = (owner as { id?: string } | null)?.id ?? place?.["id"];
+  return id && look.path?.(id);
+}
 
 /** Names of permissions: those about the records of an object are also told by the menu. */
 function permissionText(modules: ScreenModule[]) {

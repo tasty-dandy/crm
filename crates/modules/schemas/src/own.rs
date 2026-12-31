@@ -51,8 +51,6 @@ const SHOWN: &[Shown] = &[Shown::text(NAME.key).required(), Shown::link(IN_CHARG
 #[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export, rename = "OwnObject")]
 pub struct Object {
-    #[serde(skip_serializing)]
-    #[ts(skip)]
     pub id: Uuid,
     /// Key of its module.
     pub module: String,

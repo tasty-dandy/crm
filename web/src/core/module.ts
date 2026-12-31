@@ -41,11 +41,18 @@ export interface Changed extends Pick<SettingChange, "title" | "fields"> {
   old_title?: SettingChange["old_title"];
 }
 
+export type SettingPlace = NonNullable<SettingChange["place"]>;
+
 export interface ObjectLook {
   icon: IconName;
   color: Color;
   /** Address of an object, or of the list it is in. */
   path?: (id: string) => string;
+  /**
+   * Address of a setting, when its id says too little: from the columns that tell where it is, and
+   * from what it belongs to. Nothing when no page shows it any more.
+   */
+  at?: (place: SettingPlace, owner: JsonValue | null) => string | undefined;
   /** Address of the list of them, when it can only show those that meet a guard (`?guard=`). */
   list?: string;
   /** Name of the object that a setting belongs to, from all its columns. */

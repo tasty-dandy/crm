@@ -62,6 +62,7 @@ import { activeFields } from "../../schemas/values.ts";
 import { ExampleChoice, useExample } from "../Examples.tsx";
 import { WidgetPreview } from "../Preview.tsx";
 import { type Made, WIDGETS_PATH, type WidgetTrip, widgetPath } from "../roundTrip.ts";
+import { useOrigin } from "../../../core/origin.ts";
 import { addressWith, forget, keep, RESUMED } from "../../../core/stash.ts";
 import { type Node, nodesOf, reached, rootOf, told } from "../tree/paths.ts";
 import { Changed } from "./Delivered.tsx";
@@ -296,6 +297,7 @@ function Editing({
     send();
   };
 
+  const origin = useOrigin();
   const { own: sendable = [] } = useApplicationEvents(isButton).data ?? {};
   const block = blockOf(data.structure, settings.object) ?? "";
   const reach = reachOf(data.modules, block);
@@ -533,7 +535,7 @@ function Editing({
                     </Button>
                   )}
                   {(trip || !widget) && (
-                    <LinkButton to={path(trip?.back ?? "objets")}>{t.common.cancel}</LinkButton>
+                    <LinkButton to={path(trip?.back ?? origin ?? "objets")}>{t.common.cancel}</LinkButton>
                   )}
                   {widget && !trip && (
                     <Button onClick={() => setQuestion({ type: "delete" })}>
