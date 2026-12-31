@@ -14,6 +14,7 @@ const building: Texts["building"] = {
     label: "Esempio di widget",
     note: "Esempio con dati inventati. L'oggetto e ciò che mostra si scelgono dopo.",
     titles: {
+      button: "Richiedere un'installazione",
       number: "Nuove trattative",
       details: "In breve",
       list: "Trattative in corso",

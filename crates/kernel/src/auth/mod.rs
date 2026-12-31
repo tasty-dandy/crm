@@ -38,7 +38,7 @@ pub use client_address::{ClientAddress, with_client_address};
 pub(crate) use deletion::erase;
 pub(crate) use members::has_admin;
 pub(crate) use members::routes as member_routes;
-pub use members::{give, is_active_member, roles_with};
+pub use members::{ROLE, check_roles, give, is_active_member, roles_with};
 pub(crate) use moves::{bring_up, drop_spares, make_room, settle};
 pub(crate) use new_tenant::{Copy, Creation, Failure, abandon, retry, see_to_it};
 pub use new_tenant::{NewTenant, finish_creations, keep_finishing_creations};

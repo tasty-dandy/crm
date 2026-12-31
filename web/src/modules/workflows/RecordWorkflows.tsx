@@ -10,7 +10,6 @@ import { named } from "../../i18n/names.ts";
 import type { Reason } from "../../i18n/words.ts";
 import {
   Button,
-  Dialog,
   ErrorNote,
   LoadFailure,
   Loading,
@@ -19,7 +18,8 @@ import {
 import { moment } from "../../ui/format.ts";
 import { draftOf, inputOf, type RecordDraft } from "../records/form.ts";
 import { type AnyRecord, propertiesOf, type RecordKind } from "../records/kind.ts";
-import { useRecordLock } from "../records/lock.tsx";
+import { usePause, useRecordLock } from "../records/lock.tsx";
+import { PressDialog } from "../buttons/PressDialog.tsx";
 import { useRecord, useSave } from "../records/queries.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
@@ -49,6 +49,7 @@ export function RecordWorkflows(props: Props) {
   const { kind, record, schemas, frozen } = props;
   const followed = useFollowed(kind, record.id);
   const locked = useRecordLock(kind);
+  const paused = usePause();
   // Two workflows can have the same field: it is typed once.
   const [typing, setTyping] = useState<Typing | null>(null);
   /** From then on, leaving the page is watched. */
@@ -112,6 +113,7 @@ export function RecordWorkflows(props: Props) {
           workflow={workflow}
           waiting={waiting}
           form={frozen || locked ? null : form}
+          canPress={!frozen && !paused}
         />
       ))}
       {typed && <Leaving typing={typing !== null} form={toSave} />}
@@ -191,6 +193,7 @@ function Followed({
   workflow,
   waiting,
   form,
+  canPress,
 }: Props & {
   /** Those of the record. */
   fields: Field[];
@@ -198,6 +201,8 @@ function Followed({
   waiting: boolean;
   /** `null`: the record cannot be changed. */
   form: StepForm | null;
+  /** The server tells which buttons this person has, even without changing the record. */
+  canPress: boolean;
 }) {
   const texts = t.workflows;
   const title = useId();
@@ -274,8 +279,13 @@ function Followed({
             canAdd={form !== null}
           />
         ))}
-      {form && !workflow.ended_at && (
-        <Buttons kind={kind} workflow={workflow} waiting={waiting} typing={form.typing} />
+      {canPress && !workflow.ended_at && (
+        <Buttons
+          kind={kind}
+          workflow={workflow}
+          waiting={waiting}
+          typing={form?.typing ?? false}
+        />
       )}
       <output className="muted">{waiting && texts.waiting}</output>
     </section>
@@ -380,29 +390,17 @@ function Buttons({
       {typing && buttons.length > 0 && <p className="muted">{texts.saveFirst}</p>}
       {!sure && <ErrorNote error={press.error} />}
       {sure && (
-        <Dialog
-          title={texts.sure}
+        <PressDialog
+          name={named(sure.labels)}
+          question={sure.question ?? texts.sureHelp(named(sure.labels), named(workflow.labels))}
+          error={press.error}
+          busy={press.isPending}
+          onGo={() => go(sure)}
           onClose={() => {
             setSure(null);
             press.reset();
           }}
-        >
-          <p>{texts.sureHelp(named(sure.labels), named(workflow.labels))}</p>
-          <ErrorNote error={press.error} />
-          <div className="row">
-            <Button primary busy={press.isPending} onClick={() => go(sure)}>
-              {named(sure.labels)}
-            </Button>
-            <Button
-              onClick={() => {
-                setSure(null);
-                press.reset();
-              }}
-            >
-              {t.common.cancel}
-            </Button>
-          </div>
-        </Dialog>
+        />
       )}
     </div>
   );

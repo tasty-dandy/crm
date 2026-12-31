@@ -1,10 +1,12 @@
 use std::collections::HashMap;
 
 use crm_guards::{Catalogue, GUARD};
+use crm_kernel::auth::{self, ROLE};
 use crm_kernel::culture;
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, TenantTx, events};
+use crm_schemas::SENT;
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use uuid::Uuid;
@@ -15,13 +17,15 @@ use crate::model::{
     Definition, LastChange, Plug, Steps, Widget, WidgetChange, WidgetDetail, WidgetInput,
 };
 use crate::offer::{self, Offer};
-use crate::{Reason, WIDGET, check, layout, objects, pages, reach};
+use crate::{Reason, WIDGET, button, check, layout, objects, pages, reach};
 
 const COLUMNS: &str = "id, key, labels, component, object, definition,
      md5(concat_ws(' ', labels, component, object, definition)) AS version";
 
-/// Not those of what is archived, nor those with one of its forms.
-const SHOWN: &str = "NOT schemas.is_archived(object) AND NOT schemas.is_archived(component)";
+/// Not those of what is archived, nor those with one of its forms,
+/// or that send one of its events.
+const SHOWN: &str = "NOT schemas.is_archived(object) AND NOT schemas.is_archived(component)
+     AND NOT coalesce(schemas.is_archived(definition #>> '{button,event}'), false)";
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Widget>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
@@ -109,14 +113,28 @@ pub async fn check_definition(
 ) -> Result<Definition> {
     let language = culture::reference(tx).await?.language();
     let component = check::find(components, component)?;
-    reach::check(tx, object, &component.key).await?;
+    reach::check(tx, object, &component.key, definition.event()).await?;
     let catalogue = Catalogue::load(tx).await?;
     let record = catalogue.record(object);
     record.map_err(|reason| Error::invalid(reason).on("object"))?;
     let offers = offer::of(&catalogue, object);
     check::definition(component, &offers, &mut definition, language)?;
+    if let Some(button) = &mut definition.button {
+        let checked = button::check(tx, &catalogue, object, button, language).await;
+        checked.map_err(|error| error.within("definition.button"))?;
+    }
     crm_guards::check_all(tx, object, &guards(&definition)).await?;
     Ok(definition)
+}
+
+/// Only to save: settings that come from elsewhere can name a role that is not here, and
+/// nobody but an administrator can press the button then.
+async fn check_roles(tx: &mut TenantTx, definition: &Definition) -> Result<()> {
+    let Some(button) = &definition.button else {
+        return Ok(());
+    };
+    let checked = auth::check_roles(tx, &button.roles).await;
+    checked.map_err(|error| error.within("definition.button"))
 }
 
 /// The guards that a widget has, with where they are.
@@ -124,6 +142,9 @@ pub fn guards(definition: &Definition) -> Vec<(String, &str)> {
     let mut guards = Vec::new();
     if let Some(key) = &definition.guard {
         guards.push(("definition.guard".to_owned(), key.as_str()));
+    }
+    if let Some(key) = definition.button.as_ref().and_then(|b| b.guard.as_deref()) {
+        guards.push(("definition.button.guard".to_owned(), key));
     }
     if let Some(Steps::Guards { steps, .. }) = &definition.steps {
         guards.extend(steps.iter().enumerate().map(|(i, step)| {
@@ -140,6 +161,7 @@ pub async fn create(
     input: WidgetInput,
 ) -> Result<Widget> {
     let input = checked(tx, components, input).await?;
+    check_roles(tx, &input.definition).await?;
     if let Some(key) = &input.key {
         if !crm_schemas::is_key(key) {
             return Err(Error::invalid(Reason::ElementKeyFormat).on("key"));
@@ -273,6 +295,7 @@ async fn change_one(
     input: WidgetInput,
 ) -> Result<Widget> {
     let input = checked(tx, components, input).await?;
+    check_roles(tx, &input.definition).await?;
     get(tx, id).await?;
     let saved: Widget = sqlx::query_as(AssertSqlSafe(format!(
         "UPDATE widgets.widgets SET labels = $2, component = $3, object = $4, definition = $5
@@ -312,10 +335,10 @@ pub async fn put_back(tx: &mut TenantTx, widget: Widget) -> Result<()> {
 /// Kind of a property among the settings that others use.
 pub const PROPERTY: &str = "schema.field";
 
-/// The widgets that rely on a property, on a guard, on a form, or on what a module
-/// needs.
+/// The widgets that rely on a property, on a guard, on a form, on an event, on a role, or
+/// on what a module needs.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, PROPERTY | GUARD | FORM | MODULE) {
+    if !matches!(setting.kind, PROPERTY | GUARD | FORM | SENT | ROLE | MODULE) {
         return Ok(Vec::new());
     }
     let widgets = all(tx).await?;
@@ -335,7 +358,18 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
             return widget.component == form;
         }
         if setting.kind == MODULE {
-            return reach::relies(&widget.object, &widget.component, setting);
+            let event = definition.event();
+            return reach::relies(&widget.object, &widget.component, event, setting);
+        }
+        let button = definition.button.as_ref();
+        if setting.kind == ROLE {
+            let id: Option<Uuid> = setting.key.parse().ok();
+            return button.is_some_and(|b| id.is_some_and(|id| b.roles.contains(&id)));
+        }
+        if button.is_some_and(|b| {
+            b.sends(setting) || b.has_property(&catalogue, &widget.object, setting)
+        }) {
+            return true;
         }
         if setting.kind == GUARD {
             return guards(definition)

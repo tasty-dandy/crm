@@ -39,5 +39,6 @@ const roles: Texts["roles"] = {
       : `Die ${number(count)} Profile mit dieser Rolle wechseln zu`,
   changesAtOnce: "Die Rechte ändern sich sofort.",
   unused: "Kein Profil hat diese Rolle.",
+  used: (names) => `Diese Einstellungen verwenden diese Rolle: ${names.join(", ")}. Entfernen Sie sie zuerst aus deren Schaltflächen.`,
 };
 export default roles;

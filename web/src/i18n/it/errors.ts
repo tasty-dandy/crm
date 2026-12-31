@@ -392,6 +392,11 @@ export const reasons: ReasonTexts = {
   unsuited_calculation: "Questo calcolo non va con questa informazione: una somma o una media richiede un numero.",
   unsuited_order: "Non si può ordinare in base a questa informazione.",
   unsuited_setting: "Questa impostazione non esiste per questo componente.",
+  button_needed: "Scelga che cosa attiva il pulsante.",
+  button_value_unsuited: "Questo valore non è adatto a questo campo dell'evento.",
+  button_value_refused: ({ name }) =>
+    `«${named(name)}» non ha un valore che l'evento accetta. Corregga la scheda, o chieda a chi ha impostato questo pulsante.`,
+  role_not_allowed: "Solo alcuni ruoli possono fare clic su questo pulsante.",
   steps_needed: "Scelga i passaggi.",
   step_count: ({ min, max }) => `Da ${number(min)} a ${number(max)} passaggi.`,
   path_not_from_central: "In questa pagina tutto parte dalla scheda mostrata.",
@@ -518,7 +523,7 @@ export const reasons: ReasonTexts = {
     const where = workflows.momentOf[moment](named(step));
     return `Questo valore viene dall'azione ${rank} ${where}, che si esegue dopo questa. La metta prima.`;
   },
-  unknown_source: "Questo valore viene da qualcosa che non esiste in questa fase. Ne scelga un altro.",
+  unknown_source: "Questo valore viene da qualcosa che non esiste qui. Ne scelga un altro.",
   unsuited_source: "Questa fonte non è adatta a questo campo.",
   unsuited_look: "Questa presentazione non va con questa informazione.",
   no_fixed_record: "Un'impostazione non indica mai una scheda o una persona precisa. Scelga da dove viene.",

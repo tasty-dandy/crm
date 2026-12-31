@@ -147,7 +147,6 @@ const workflows: Texts["workflows"] = {
   when: "When",
   whenButton: "Someone clicks a button of the record",
   buttonName: "Name of the button",
-  confirm: "Ask “Are you sure?”",
   otherwise: "Otherwise",
   otherwiseHelp: "What people read as long as the condition is not met.",
   goesTo: "Then, go to",
@@ -277,7 +276,6 @@ const workflows: Texts["workflows"] = {
   noFieldThere: "This step has no field.",
   onlyNow: "Go back to the record as it is today to see where its workflows are.",
   saveFirst: "First save what you have just typed.",
-  sure: "Are you sure?",
   sureHelp: (button, workflow) => `“${button}” changes the step in the workflow “${workflow}”.`,
 
   notAdvanced: (workflow) => `“${workflow}” could not move forward`,

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::button::Button;
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Labels;
 use crm_kernel::uses::Usage;
@@ -87,6 +88,9 @@ pub struct Definition {
     pub opens: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steps: Option<Steps>,
+    /// What a click does, for a button.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub button: Option<Button>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -444,5 +448,12 @@ impl From<Whole> for Kept {
             } if removed.is_empty() && aside.is_empty() => Self::Sections(sections),
             whole => Self::Whole(whole),
         }
+    }
+}
+
+impl Definition {
+    /// The event that it sends, as the schemas name it.
+    pub fn event(&self) -> Option<&str> {
+        self.button.as_ref().map(|button| button.event.as_str())
     }
 }

@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crm_guards::{Catalogue, GUARD, Information, Kind, Place};
+pub use crm_filling::changing;
+use crm_guards::{Catalogue, GUARD, Kind, Place};
+use crm_kernel::auth::{self, ROLE};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{Setting, Usage};
@@ -222,8 +224,10 @@ async fn check_links(
     if let Err(reason) = catalogue.record(object) {
         return Err(Error::invalid(reason).on("object"));
     }
+    let own = crm_schemas::business_events(tx).await?;
+    let modules = modules(&own);
     for (path, event) in definition.events() {
-        if !is_about(&catalogue, event, object) {
+        if !is_known(&catalogue, &modules, event, object) {
             return Err(Error::invalid(Reason::UnknownEvent).on(format!("definition.{path}")));
         }
     }
@@ -232,13 +236,19 @@ async fn check_links(
             return Err(Error::invalid(Reason::UnknownField).on(format!("definition.{path}")));
         }
     }
+    for (path, button) in definition.buttons() {
+        let path = format!("definition.{path}");
+        crm_filling::check_question(&catalogue, object, &button.question)
+            .map_err(|error| error.within(&path))?;
+        let roles = auth::check_roles(tx, &button.roles).await;
+        roles.map_err(|error| error.within(&path))?;
+    }
     for (path, event, change) in definition.changes() {
         check_change(&catalogue, object, event, change)
             .map_err(|error| error.within(&format!("definition.{path}")))?;
     }
     let needs = crm_schemas::needs_of(tx, module).await?;
-    let own = crm_schemas::business_events(tx).await?;
-    if let Some(used) = out_of_reach(module, &needs, object, definition, &modules(&own)) {
+    if let Some(used) = out_of_reach(module, &needs, object, definition, &modules) {
         // Told where the action names it, if one does.
         let mut actions = definition.actions();
         let action = actions.find(|(.., action)| {
@@ -295,6 +305,15 @@ pub fn summed<'a>(catalogue: &'a Catalogue, object: &str, key: &str) -> Option<&
     }
 }
 
+/// Whether an event can have records of this type start or advance. One that the tenant
+/// made can be sent from any record: it is this one that it is about.
+fn is_known(catalogue: &Catalogue, modules: &Modules<'_>, event: &str, object: &str) -> bool {
+    match crm_schemas::key_of(event) {
+        Some(key) => modules.contains_key(key),
+        None => is_about(catalogue, event, object),
+    }
+}
+
 /// Whether an event tells something of a record of this type: about it, or given with
 /// it.
 pub fn is_about(catalogue: &Catalogue, event: &str, object: &str) -> bool {
@@ -320,13 +339,6 @@ fn check_change(catalogue: &Catalogue, object: &str, event: &str, change: &Chang
         }
     }
     Ok(())
-}
-
-/// The information of a record whose change can be told. The rows linked to it have
-/// events of their own.
-pub fn changing<'a>(catalogue: &'a Catalogue, object: &str, key: &str) -> Option<&'a Information> {
-    let field = crm_guards::find(catalogue.all_of(object), key).ok()?;
-    (!field.of_link && field.told_in().is_some()).then_some(field)
 }
 
 /// Among those that the tenant gave to this type of record: the others are filled in
@@ -440,7 +452,7 @@ fn usages(found: impl Iterator<Item = Held>) -> Vec<Usage> {
 /// The workflows that rely on a setting, even if only a version that records still
 /// follow does.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, PROPERTY | GUARD | HEARD | MODULE) {
+    if !matches!(setting.kind, PROPERTY | GUARD | HEARD | MODULE | ROLE) {
         return Ok(Vec::new());
     }
     let mut held: Vec<Held> = all(tx).await?.into_iter().map(Held::from).collect();
@@ -451,6 +463,14 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     if setting.kind == HEARD {
         let hears = |held: &Held| held.hears(setting.within, setting.key);
         return Ok(usages(held.into_iter().filter(hears)));
+    }
+    if setting.kind == ROLE {
+        let id: Option<Uuid> = setting.key.parse().ok();
+        let is_for = |held: &Held| {
+            let mut buttons = held.definition.buttons();
+            buttons.any(|(_, button)| id.is_some_and(|id| button.roles.contains(&id)))
+        };
+        return Ok(usages(held.into_iter().filter(is_for)));
     }
     let own = crm_schemas::business_events(tx).await?;
     let modules = modules(&own);
@@ -479,6 +499,8 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
         .await?
         .into_iter()
         .collect();
+    let own = crm_schemas::business_events(tx).await?;
+    let modules = modules(&own);
     let is_sound = |one: &Workflow| {
         let Workflow {
             object, definition, ..
@@ -492,7 +514,7 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
                 .all(|(_, records)| check_records(&catalogue, records).is_ok())
             && definition
                 .events()
-                .all(|(_, event)| is_about(&catalogue, event, object))
+                .all(|(_, event)| is_known(&catalogue, &modules, event, object))
             && definition
                 .fields()
                 .all(|(_, key)| has_field(&catalogue, object, key))

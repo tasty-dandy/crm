@@ -14,6 +14,7 @@ export default {
     label: "Exemple de widget",
     note: "Exemple avec des données inventées. L'objet et ce qu'il montre se choisissent ensuite.",
     titles: {
+      button: "Demander une installation",
       number: "Nouvelles affaires",
       details: "En bref",
       list: "Affaires en cours",

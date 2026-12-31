@@ -571,6 +571,7 @@ dependencies = [
  "axum",
  "chrono",
  "chrono-tz",
+ "crm-filling",
  "crm-guards",
  "crm-kernel",
  "crm-presets",
@@ -629,6 +630,22 @@ dependencies = [
  "crm-accounts",
  "crm-guards",
  "crm-kernel",
+ "crm-schemas",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
+name = "crm-filling"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "crm-guards",
+ "crm-kernel",
+ "crm-presets",
  "crm-schemas",
  "serde",
  "serde_json",
@@ -770,8 +787,10 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "crm-filling",
  "crm-guards",
  "crm-kernel",
+ "crm-presets",
  "crm-schemas",
  "crm-services",
  "hex",
@@ -800,6 +819,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "crm-filling",
  "crm-guards",
  "crm-kernel",
  "crm-presets",

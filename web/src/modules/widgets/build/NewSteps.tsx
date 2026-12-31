@@ -142,7 +142,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
     go({
       type: "settings",
       settings: {
-        labels: titleOf(object, !needsOne(component), languages),
+        labels: titleOf(object, !needsOne(component), languages, component.reading === "button"),
         component: component.key,
         object: object.object,
         definition,

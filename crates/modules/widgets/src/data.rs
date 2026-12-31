@@ -11,6 +11,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::button::ButtonView;
 use crate::component::{Component, Reading, Sorted};
 use crate::model::{Calculation, Definition, Plug, Steps, Widget};
 use crate::offer::{self, Offer};
@@ -35,6 +36,8 @@ pub enum Data {
     },
     /// No step if there is no record.
     Steps { steps: Vec<StepView> },
+    /// None if nobody can press it from this record, or not this person.
+    Button { button: Option<ButtonView> },
 }
 
 /// What a value is.
@@ -221,6 +224,19 @@ pub fn filled(
             filled.join(" OR ")
         ),
     })
+}
+
+/// The record at the end of a path that only leads to one, if the person sees it and it is
+/// not archived.
+pub async fn single(tx: &mut TenantTx, path: &Path<'_>, from: Uuid) -> Result<Option<Uuid>> {
+    let sql = format!(
+        "SELECT t.id FROM {} t WHERE t.archived_at IS NULL AND {} LIMIT 1",
+        path.table(),
+        path.records(Some(from))
+    );
+    Ok(sqlx::query_scalar(AssertSqlSafe(sql))
+        .fetch_optional(tx.conn())
+        .await?)
 }
 
 pub async fn read(tx: &mut TenantTx, asked: &Asked<'_>) -> Result<Data> {

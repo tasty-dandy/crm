@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::lock_object;
 use crate::culture::Labels;
-use crate::{Error, Result, TenantTx};
+use crate::{Error, Reason, Result, TenantTx};
 
 /// Start of the names of these events, and of no other: `event.installation_requested`.
 pub const BUSINESS: &str = "event";
@@ -49,33 +49,63 @@ pub struct SentField {
     pub chosen: Vec<Labels>,
 }
 
+/// Whether what someone asks for once was sent already: `id` is the one that they gave to
+/// the event. The same one asked for at the same time waits for the end of the transaction.
+/// Refuses the id of anything else.
+pub async fn is_sent(
+    tx: &mut TenantTx,
+    id: Uuid,
+    key: &str,
+    record: Option<(&str, Uuid)>,
+) -> Result<bool> {
+    lock_object(tx, id).await?;
+    let same: Option<bool> = sqlx::query_scalar(
+        "SELECT kind = $2 AND entity_id IS NOT DISTINCT FROM $3
+                AND entity_type IS NOT DISTINCT FROM $4 AND actor = kernel.current_actor()
+         FROM kernel.events WHERE uid = $1",
+    )
+    .bind(id)
+    .bind(format!("{BUSINESS}.{key}"))
+    .bind(record.map(|(_, id)| id))
+    .bind(record.map(|(object, _)| object))
+    .fetch_optional(tx.conn())
+    .await?;
+    match same {
+        Some(false) => Err(Error::conflict(Reason::RecordChanged)),
+        found => Ok(found.is_some()),
+    }
+}
+
 /// Records an event of the tenant, that whoever calls has checked: `key` is that of
-/// the event, and `record` the one that it is about, with its type. Returns its id.
+/// the event, and `record` the one that it is about, with its type. `id`: its own, that
+/// no other has.
 pub async fn send(
     tx: &mut TenantTx,
+    id: Uuid,
     key: &str,
     record: Option<(&str, Uuid)>,
     content: &SentEvent,
-) -> Result<Uuid> {
+) -> Result<()> {
     if let Some((_, id)) = record {
         lock_object(tx, id).await?;
     }
     let content = serde_json::to_value(content).map_err(Error::from)?;
     // Nothing else has to change: it is a fact by itself.
-    Ok(sqlx::query_scalar(
-        "INSERT INTO kernel.events (actor, kind, entity_id, entity_type, version, payload,
+    sqlx::query(
+        "INSERT INTO kernel.events (uid, actor, kind, entity_id, entity_type, version, payload,
                                     tracking_id, cause_id, root_id, depth, root_actor)
-         SELECT kernel.current_actor(), $1, $2, $3, 1, $4,
+         SELECT $5, kernel.current_actor(), $1, $2, $3, 1, $4,
                 (SELECT last_value FROM kernel.tracking_id_seq),
                 c.uid, COALESCE(c.root_id, c.uid), COALESCE(c.depth + 1, 0),
                 COALESCE(c.root_actor, c.actor)
-         FROM (SELECT) one LEFT JOIN kernel.events c ON c.uid = kernel.current_cause()
-         RETURNING uid",
+         FROM (SELECT) one LEFT JOIN kernel.events c ON c.uid = kernel.current_cause()",
     )
     .bind(format!("{BUSINESS}.{key}"))
     .bind(record.map(|(_, id)| id))
     .bind(record.map(|(object, _)| object))
     .bind(content)
-    .fetch_one(tx.conn())
-    .await?)
+    .bind(id)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
 }

@@ -10,7 +10,7 @@ export type FollowedWorkflow = { id: string, labels: Labels, version: number, st
  */
 step: string, steps: Array<FollowedStep>, 
 /**
- * None for whoever cannot change the record, nor on an archived one.
+ * Those that the person can press. None on an archived record.
  */
 buttons: Array<FollowedButton>, 
 /**

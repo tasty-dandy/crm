@@ -565,7 +565,7 @@ async fn what_uses_an_event_keeps_it(pool: PgPool) {
     assert_eq!(left, 0);
 }
 
-/// A workflow cannot be set on such an event yet: only what keeps it is looked at.
+/// The version that a record is on goes on hearing it, whatever the workflow says since.
 #[sqlx::test(migrations = false)]
 async fn a_version_still_followed_keeps_its_event(pool: PgPool) {
     let place = ready(&pool).await;
@@ -590,20 +590,18 @@ async fn a_version_still_followed_keeps_its_event(pool: PgPool) {
         assert_eq!(fact["heard_by"][0]["labels"]["fr"], "Signature", "{fact}");
     }
     assert_eq!(all["standard"][2]["heard_by"], json!([]));
+    let mut hears = waits("event.installation_requested");
+    hears["version"] = json!(1);
+    for key in ["key", "object"] {
+        hears.as_object_mut().unwrap().remove(key);
+    }
+    recette
+        .ok("PUT", &format!("{workflows}/signature"), hears)
+        .await;
     close(recette).await;
     let deal = json!({ "name": "Usine", "assigned_user_id": null });
     recette.ok("POST", DEALS, deal).await;
     place.settle().await;
-    let inside = inside(&pool, "Recette").await;
-    for sql in [
-        "ALTER TABLE workflows.versions DISABLE TRIGGER USER",
-        "UPDATE workflows.versions SET definition = replace(definition::text,
-             'm_sales:deal.updated', 'event.installation_requested')::jsonb",
-        "ALTER TABLE workflows.versions ENABLE TRIGGER USER",
-    ] {
-        sqlx::query(sql).execute(&inside).await.unwrap();
-    }
-
     open(recette).await;
     assert_eq!(
         own(recette).await[0]["heard_by"][0]["labels"]["fr"],

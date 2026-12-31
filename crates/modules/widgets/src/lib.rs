@@ -17,6 +17,7 @@
 //! What a person may not see never leaves, at any step of a path: see `path.rs`.
 
 mod aside;
+mod button;
 mod check;
 mod component;
 mod data;
