@@ -92,6 +92,13 @@ const arrange: Texts["arrange"] = {
   movedOnScreen: (name, place, count) =>
     `„${name}“: Platz ${number(place)} von ${number(count)} auf der Seite.`,
   noFurther: "Weiter geht es nicht.",
+  renameHelp: "Doppelklick zum Umbenennen",
+  widthOf: (name) => `Breite von „${name}“`,
+  addWidgetTo: (name) => `Widget in „${name}“ hinzufügen`,
+  undone: "Letzte Änderung rückgängig gemacht.",
+  redone: "Änderung wiederhergestellt.",
+  nothingToUndo: "Nichts rückgängig zu machen.",
+  nothingToRedo: "Nichts wiederherzustellen.",
   removing: (name) => `„${name}“ entfernen?`,
   removingHelp: (names, count) =>
     count > 1
@@ -104,7 +111,6 @@ const arrange: Texts["arrange"] = {
   noneSet: "Noch kein Widget passt hierher.",
   next: "Weiter",
   addHere: "Zur Seite hinzufügen",
-  chooseWidget: "Wählen Sie ein Widget.",
   deleteWidget: "Widget löschen",
 
   data: "Daten",

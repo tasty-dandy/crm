@@ -92,6 +92,13 @@ export default {
   movedOnScreen: (name: string, place: number, count: number) =>
     `« ${name} » : place ${number(place)} sur ${number(count)} sur la fiche.`,
   noFurther: "Impossible d'aller plus loin.",
+  renameHelp: "Double-clic pour renommer",
+  widthOf: (name: string) => `Largeur de « ${name} »`,
+  addWidgetTo: (name: string) => `Ajouter un widget dans « ${name} »`,
+  undone: "Dernier changement annulé.",
+  redone: "Changement rétabli.",
+  nothingToUndo: "Rien à annuler.",
+  nothingToRedo: "Rien à rétablir.",
   removing: (name: string) => `Retirer « ${name} » ?`,
   /** `names`: what is inside, « Contacts, Effectif et Client depuis ». */
   removingHelp: (names: string, count: number) =>
@@ -105,7 +112,6 @@ export default {
   noneSet: "Aucun widget ne va ici pour l'instant.",
   next: "Continuer",
   addHere: "Ajouter à la fiche",
-  chooseWidget: "Choisissez un widget.",
   deleteWidget: "Supprimer le widget",
 
   data: "Données",

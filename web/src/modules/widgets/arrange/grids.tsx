@@ -250,7 +250,7 @@ export function SectionGrid({ section, found }: { section: Section; found: Found
             ) : (
               <>
                 <Button
-                  onClick={() => editor.setPanel({ type: "form", container: key, choice: null })}
+                  onClick={() => editor.setPanel({ type: "form", container: key })}
                 >
                   <Icon name="plus" size={18} /> Widget
                 </Button>

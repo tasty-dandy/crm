@@ -103,10 +103,9 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   // Only the widgets in reach, and none that needs a record. The list of the records is there too.
   await page.locator(".arrange-add").click();
   await button(page, "Widget").click();
-  await expect(gridOf(page).getByRole("radio")).toHaveCount(2);
+  await expect(gridOf(page).locator(".arrange-cards button")).toHaveCount(2);
   await expect(gridOf(page).getByText("Toutes : cette page ne part pas d'une fiche.")).toBeVisible();
-  await gridOf(page).getByRole("radio", { name: /^Affaires en cours/ }).check();
-  await button(page, "Ajouter à la page").click();
+  await gridOf(page).getByRole("button", { name: /^Affaires en cours/ }).click();
   // Leaving can save it, and goes on.
   await menu(page).getByRole("link", { name: "Contacts" }).click();
   await page.getByRole("button", { name: "Enregistrer et quitter" }).click();
@@ -120,8 +119,8 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await shows(page, "Suivi commercial");
   await page.getByRole("button", { name: "Régler « Section sans nom »" }).click();
   await button(page, "Widget").click();
-  await expect(gridOf(page).getByRole("radio")).toHaveCount(3);
-  await expect(gridOf(page).getByRole("radio", { name: /Étapes/ })).toHaveCount(0);
+  await expect(gridOf(page).locator(".arrange-cards button")).toHaveCount(3);
+  await expect(gridOf(page).getByRole("button", { name: /Étapes/ })).toHaveCount(0);
 
   // One that is not there yet is built on the way: nothing is lost.
   await button(page, "Nouveau widget").click();
@@ -245,9 +244,7 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await phone.keyboard.press("Enter");
   await button(phone, "Widget").focus();
   await phone.keyboard.press("Enter");
-  await gridOf(phone).getByRole("radio", { name: /^Affaires/ }).focus();
-  await phone.keyboard.press("Space");
-  await button(phone, "Ajouter à la page").focus();
+  await gridOf(phone).getByRole("button", { name: /^Affaires/ }).focus();
   await phone.keyboard.press("Enter");
   await phone.locator(".arrange").getByRole("button", { name: "Déplacer « Affaires en cours »" }).focus();
   await phone.keyboard.press("ArrowDown");

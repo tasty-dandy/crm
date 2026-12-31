@@ -21,7 +21,7 @@ import type { PageEditor } from "./pageDraft.ts";
 export type Panel =
   /** `key`: `null` for the whole screen. */
   | { type: "element"; key: string | null }
-  | { type: "form"; container: string; choice: Choice | null }
+  | { type: "form"; container: string }
   /** The page that a new link leads to. */
   | { type: "link"; container: string; page: string | null }
   /** Of a widget that is there, before it is changed. */
@@ -79,6 +79,14 @@ export function homeOf(data: Pick<Arrangement, "modules" | "structure"> & {
   if (module !== null || !object || isOfProgram(data, object)) return module;
   return blockOf(data.structure, object) ?? null;
 }
+
+/** The module that has a screen, of the program or of the tenant. */
+export const moduleOf = (
+  data: Pick<Arrangement, "modules" | "structure"> & {
+    screen: Pick<ArrangedScreen, "module" | "object">;
+  },
+): string | null =>
+  data.screen.module ?? (data.screen.object && blockOf(data.structure, data.screen.object)) ?? null;
 
 /**
  * Whether a screen can show the records of a type. One that comes with a module of the tenant only

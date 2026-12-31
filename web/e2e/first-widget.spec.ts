@@ -60,8 +60,14 @@ test("the first widget of a module is made from its page", async ({ browser }) =
   await page.locator(".arrange-add").click();
   await button(page, "Widget").click();
   await shows(page, "Ajouter un widget");
-  await expect(gridOf(page).getByRole("radio")).toHaveCount(1);
-  await expect(gridOf(page).getByRole("radio", { name: /^La liste « Opportunités »/ })).toBeVisible();
+  await expect(gridOf(page).locator(".arrange-cards button")).toHaveCount(1);
+  await expect(
+    gridOf(page).getByRole("button", { name: /^La liste « Opportunités »/ }),
+  ).toBeVisible();
   await button(page, "Nouveau widget").click();
   await expect(page.getByRole("radio", { name: "Chiffre", exact: true })).toBeVisible(SLOW);
+  // Whoever builds it stays in the module of the page.
+  const module = page.getByLabel("Module", { exact: true });
+  await expect(module.locator("option:checked")).toHaveText("Ventes");
+  await expect(page.getByRole("link", { name: "Suivi", exact: true }).first()).toBeVisible();
 });

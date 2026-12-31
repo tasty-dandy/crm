@@ -33,8 +33,6 @@ import type { Draft } from "./draft.ts";
 import { type Arrangement, useRecordCount } from "./queries.ts";
 import { edit, find, freeKey, insert } from "./sections.ts";
 
-const codeOf = (choice: Choice) => JSON.stringify(choice);
-
 /** The ways from the record of the screen to those of a widget, the best first. */
 const waysTo = (data: Arrangement, widget: WidgetDetail) =>
   inReach(data, widget.object) &&
@@ -47,23 +45,17 @@ type FormPanel = Extract<Panel, { type: "form" }>;
 /** The widgets that can go on this screen, by module. */
 export function FormGrid({ panel }: { panel: FormPanel }) {
   const editor = useEditor();
-  const { data, draft, setPanel } = editor;
-  const { container, choice } = panel;
-  const [asked, setAsked] = useState(false);
+  const { data, draft } = editor;
+  const { container } = panel;
   const section = nameOf(find(draft.sections, container)!.element, editor);
   const card = (value: Choice, name: string, detail?: string) => (
-    <label key={codeOf(value)}>
-      <input
-        type="radio"
-        name="arrange-form"
-        checked={choice !== null && codeOf(choice) === codeOf(value)}
-        onChange={() => setPanel({ ...panel, choice: value })}
-      />
-      <span>
-        <strong>{name}</strong>
-        {detail && <small>{detail}</small>}
-      </span>
-    </label>
+    <li key={JSON.stringify(value)}>
+      <button type="button" onClick={() => add(value)}>
+        <span>
+          <strong>{name}</strong> {detail && <small>{detail}</small>}
+        </span>
+      </button>
+    </li>
   );
   const known = data.widgets
     .filter((widget) => waysTo(data, widget).length > 0)
@@ -110,14 +102,13 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
       group: key,
       type: "custom",
       render: ({ "aria-labelledby": labelled }) => (
-        <div className="wide arrange-cards known" role="radiogroup" aria-labelledby={labelled}>
+        <ul className="wide arrange-cards known" aria-labelledby={labelled}>
           {cards}
-        </div>
+        </ul>
       ),
     }),
   );
-  const add = () => {
-    if (!choice) return setAsked(true);
+  const add = (choice: Choice) => {
     const placed =
       "supplied" in choice
         ? withSupplied(draft, container, choice.supplied)
@@ -125,7 +116,7 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
           ? withList(draft, container, choice.list)
           : withPlaced(data, draft, container, choice.widget);
     // Someone deleted it meanwhile.
-    if (!placed) return setPanel({ ...panel, choice: null });
+    if (!placed) return;
     editor.setDraft(placed.draft);
     editor.select(placed.key);
   };
@@ -145,17 +136,11 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
           : properties
       }
       values={{ which: t.pages.everyRecord }}
-      errors={asked && !choice && !none ? { [blocks[0]!.key]: t.arrange.chooseWidget } : {}}
       footer={
         <>
           <Button onClick={() => editor.toNewWidget(container, section)}>
             <Icon name="plus" size={18} /> {t.building.create}
           </Button>
-          {!none && (
-            <Button primary onClick={add}>
-              {textsOf(data).addHere}
-            </Button>
-          )}
           <Button onClick={() => editor.select(container)}>{t.common.cancel}</Button>
         </>
       }
