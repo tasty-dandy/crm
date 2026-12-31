@@ -1012,7 +1012,11 @@ async fn a_key_is_nowhere_but_in_its_environment(pool: PgPool) {
     assert_eq!(given, 1);
     drop(tx);
 
-    // Nor the git repository, that has the service.
+    // Nor the git repository, that has the service. The branch of the production
+    // moves a little after it.
+    let check = "/environments/repository/check";
+    let checked = claire.ok("POST", check, Value::Null).await;
+    assert_eq!(checked["problem"], Value::Null);
     let git = &norelia.git;
     let files = git
         .git("norelia", &["ls-tree", "-r", "--name-only", "crm"])
