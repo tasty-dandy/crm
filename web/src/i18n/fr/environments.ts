@@ -91,6 +91,7 @@ export default {
   seeChanges: "Voir les changements",
   noChangeYet: "Rien n'a encore changé.",
   doneChanging: "J'ai fini de modifier",
+  saveBefore: "Enregistrez ou annulez d'abord ce que vous êtes en train de saisir sur cette page.",
   stopChanging: "Arrêter de modifier",
   abandon: "Abandonner",
   abandonTitle: "Abandonner les changements ?",

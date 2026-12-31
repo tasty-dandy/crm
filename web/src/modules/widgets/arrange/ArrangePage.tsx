@@ -30,7 +30,7 @@ import { Layout } from "../../schemas/objects/Layout.tsx";
 import { type Lock, useScreenLock } from "../../schemas/objects/ModuleGrid.tsx";
 import { pathTo, pathToModule } from "../../schemas/objects/place.ts";
 import { arrangePath, pageAt } from "../address.ts";
-import { blockOf, isOfProgram } from "../blocks.ts";
+import { blockOf } from "../blocks.ts";
 import { ExampleChoice, useExample } from "../Examples.tsx";
 import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import { Screen } from "../Screen.tsx";
@@ -130,10 +130,10 @@ export function ArrangePage() {
   );
 }
 
-/** What is in the module of the CRM that has it, beside the page of a record. */
+/** What is in the module that has it, beside the page of a record. */
 function besides(data: Arrangement): ReactNode {
   const { object } = data.screen;
-  const block = object !== null && isOfProgram(data, object) && blockOf(data.structure, object);
+  const block = object !== null && blockOf(data.structure, object);
   return block ? (
     <ModuleSide structure={data.structure} modules={data.modules} module={block} />
   ) : null;

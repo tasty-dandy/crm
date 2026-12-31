@@ -83,7 +83,16 @@ export interface Kept {
   example: Example | null;
   /** Where the guard goes. */
   target: GuardPlace;
+  start: number | null;
 }
+
+/** In the state of the address, for a widget that is made in steps. */
+export interface Started {
+  /** Where the first step is in the history of the browser. */
+  start?: number;
+}
+
+export const placeInHistory = () => (history.state as { idx?: number } | null)?.idx ?? 0;
 
 /** Record that the widget is seen with, and its type. */
 interface Example {
@@ -145,7 +154,7 @@ function Editing({
   again,
 }: Props & { again: () => Promise<void> }) {
   const { tenant, production, path } = useTenant();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const languages = languagesOf(tenant);
   const [own] = languages;
   const readOnly = Boolean(lock);
@@ -158,6 +167,13 @@ function Editing({
     return guard ? withGuard(resumed.settings, resumed.target, guard) : resumed.settings;
   });
   const [example, setExample] = useState(resumed?.example ?? null);
+  /** `null` when it was not made in steps. */
+  const [start] = useState(() => resumed?.start ?? (state as Started | null)?.start ?? null);
+  /** To leave them all behind. */
+  const leaving = () => ({
+    replace: true,
+    steps: start === null ? 0 : Math.max(0, placeInHistory() - start),
+  });
   const [asked, setAsked] = useState(false);
   const [question, setQuestion] = useState<Question | null>(null);
   const [done, setDone] = useState(() =>
@@ -190,9 +206,11 @@ function Editing({
     if (!resumed) return;
     const query = new URLSearchParams(location.search);
     query.delete(RESUMED);
-    history.replaceState({ ...history.state, usr: null }, "", addressWith(location.pathname, query));
+    // For a new one, a reload stays at this step.
+    const usr = widget ? null : { step: { type: "settings", settings: given }, start };
+    history.replaceState({ ...history.state, usr }, "", addressWith(location.pathname, query));
     forget(tenant.id, stashOf(widget?.id ?? null));
-  }, [resumed, tenant.id, widget?.id]);
+  }, [resumed, tenant.id, widget, given, start]);
   // The button that was pressed is gone with the steps, or with the page that made it.
   useEffect(() => {
     if (readOnly || document.activeElement !== document.body) return;
@@ -239,11 +257,11 @@ function Editing({
       onDone: (saved) => {
         if (trip) {
           const state: Made = widget ? {} : { widget: saved.key };
-          return unsaved.leave(path(trip.back), { replace: true, state });
+          return unsaved.leave(path(trip.back), { ...leaving(), state });
         }
         if (!widget) {
           const state: Arrival = { made: true };
-          return unsaved.leave(path(widgetPath(saved.id)), { replace: true, state });
+          return unsaved.leave(path(widgetPath(saved.id)), { ...leaving(), state });
         }
         shows(saved, t.building.saved);
       },
@@ -284,7 +302,7 @@ function Editing({
     back: addressWith(here, query),
     from: named(settings.labels) || t.building.create,
     toGuard: (to, target) => {
-      const stash: Kept = { first, settings, example, target };
+      const stash: Kept = { first, settings, example, target, start };
       keep(tenant.id, stashOf(widget?.id ?? null), stash);
       // For whoever comes back with the button of the browser.
       history.replaceState(history.state, "", addressWith(location.pathname, query));

@@ -91,6 +91,7 @@ const environments: Texts["environments"] = {
   seeChanges: "Änderungen ansehen",
   noChangeYet: "Bisher wurde nichts geändert.",
   doneChanging: "Ich bin fertig",
+  saveBefore: "Speichern oder verwerfen Sie zuerst, was Sie gerade auf dieser Seite eingeben.",
   stopChanging: "Ändern beenden",
   abandon: "Verwerfen",
   abandonTitle: "Änderungen verwerfen?",

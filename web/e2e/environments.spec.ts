@@ -203,10 +203,8 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
 
   // Its settings change while its accounts wait.
   await page.getByRole("link", { name: "Rôles" }).click();
-  await page.getByRole("link", { name: "Modifier les réglages" }).click();
+  // It starts without leaving the page.
   await page.getByRole("button", { name: "Modifier les réglages" }).click();
-  await expect(page.getByText("Rien n'a encore changé.")).toBeVisible();
-  await page.getByRole("link", { name: "Rôles" }).click();
   await page.getByRole("link", { name: "Créer un rôle" }).click();
   await page.getByLabel("Nom", { exact: true }).fill("Ventes");
   await page.getByRole("button", { name: "Créer le rôle" }).click();
