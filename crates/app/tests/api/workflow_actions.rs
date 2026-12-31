@@ -12,20 +12,20 @@ use crate::copies::Company;
 use crate::modules::{MODULES, change, module, refusal, why};
 use crate::objects::{add, close, field, id, object, schema_of};
 
-const WORKFLOWS: &str = "/workflows";
-const SUPPORT: &str = "/workflows/support";
-const TICKET: &str = "m_support:ticket";
-const TICKETS: &str = "/records/support/ticket";
-const DELIVERY: &str = "m_support:delivery";
-const DELIVERIES: &str = "/records/support/delivery";
+pub const WORKFLOWS: &str = "/workflows";
+pub const SUPPORT: &str = "/workflows/support";
+pub const TICKET: &str = "m_support:ticket";
+pub const TICKETS: &str = "/records/support/ticket";
+pub const DELIVERY: &str = "m_support:delivery";
+pub const DELIVERIES: &str = "/records/support/delivery";
 
-fn labels(name: &str) -> Value {
+pub fn labels(name: &str) -> Value {
     json!({ "fr": name })
 }
 
 /// Norelia, with tickets and deliveries in a copy that is being changed. A ticket needs a
 /// folder.
-async fn ready(db: &Db) -> (Company, Client) {
+pub async fn ready(db: &Db) -> (Company, Client) {
     let norelia = norelia(db).await;
     let copy = norelia.copy(norelia.input("Recette")).await;
     let recette = norelia.within(&copy);
@@ -73,15 +73,15 @@ async fn ready(db: &Db) -> (Company, Client) {
     (norelia, recette)
 }
 
-fn constant(value: Value) -> Value {
+pub fn constant(value: Value) -> Value {
     json!({ "mode": "constant", "value": value })
 }
 
-fn copy(source: &str) -> Value {
+pub fn copy(source: &str) -> Value {
     json!({ "mode": "copy", "source": source })
 }
 
-fn link(source: &str) -> Value {
+pub fn link(source: &str) -> Value {
     json!({ "mode": "link", "source": source })
 }
 
@@ -89,7 +89,7 @@ fn days(days: u16, since: &str) -> Value {
     json!({ "mode": "date", "days": days, "since": since })
 }
 
-fn create(key: &str, object: &str, name: &str, others: Value) -> Value {
+pub fn create(key: &str, object: &str, name: &str, others: Value) -> Value {
     let mut values = others;
     values["name"] = constant(json!(name));
     json!({ "key": key, "service": "crm:create_record", "context": { "object": object },
@@ -109,11 +109,11 @@ fn delivery() -> Value {
     create("delivery", DELIVERY, "Livraison de la tireuse", values)
 }
 
-fn step(key: &str, name: &str, transitions: Value) -> Value {
+pub fn step(key: &str, name: &str, transitions: Value) -> Value {
     json!({ "key": key, "labels": labels(name), "transitions": transitions })
 }
 
-fn button(name: &str, to: &str) -> Value {
+pub fn button(name: &str, to: &str) -> Value {
     json!({ "button": { "labels": labels(name) }, "to": to })
 }
 
@@ -161,19 +161,19 @@ fn installation() -> Value {
         } })
 }
 
-async fn settle(db: &Db) {
+pub async fn settle(db: &Db) {
     let dispatcher = crm_app::registry().unwrap().dispatcher(db.clone());
     dispatcher.run_pending().await.unwrap();
 }
 
-async fn account(client: &Client, name: &str, folder: Option<&str>) -> String {
+pub async fn account(client: &Client, name: &str, folder: Option<&str>) -> String {
     let account = json!({ "name": name, "status": "prospect",
                           "extended": { "folder": folder } });
     let made = client.ok("POST", "/accounts", account).await;
     id(&made).to_owned()
 }
 
-async fn save(client: &Client, account: &str, status: &str, folder: Option<&str>) {
+pub async fn save(client: &Client, account: &str, status: &str, folder: Option<&str>) {
     let path = format!("/accounts/{account}");
     let before = client.ok("GET", &path, Value::Null).await;
     let account = json!({ "name": before["name"], "status": status,
@@ -182,12 +182,12 @@ async fn save(client: &Client, account: &str, status: &str, folder: Option<&str>
     client.ok("PUT", &path, body).await;
 }
 
-async fn followed(client: &Client, object: &str, record: &str) -> Value {
+pub async fn followed(client: &Client, object: &str, record: &str) -> Value {
     let path = format!("{WORKFLOWS}/records/{object}/{record}");
     client.ok("GET", &path, Value::Null).await
 }
 
-async fn at(client: &Client, account: &str) -> String {
+pub async fn at(client: &Client, account: &str) -> String {
     let shown = followed(client, "account", account).await;
     shown["workflows"][0]["step"]
         .as_str()
@@ -195,7 +195,7 @@ async fn at(client: &Client, account: &str) -> String {
         .to_owned()
 }
 
-async fn press(
+pub async fn press(
     client: &Client,
     account: &str,
     transition: usize,
@@ -209,19 +209,19 @@ async fn press(
 }
 
 /// The records of a list, by name, the first made first.
-async fn made(client: &Client, list: &str) -> Vec<Value> {
+pub async fn made(client: &Client, list: &str) -> Vec<Value> {
     let page = client.ok("GET", list, Value::Null).await;
     let mut items = page["items"].as_array().unwrap().clone();
     items.sort_by_key(|one| id(one).to_owned());
     items
 }
 
-fn names(records: &[Value]) -> Vec<&str> {
+pub fn names(records: &[Value]) -> Vec<&str> {
     let names = records.iter().map(|one| one["name"].as_str().unwrap());
     names.collect()
 }
 
-async fn detail(client: &Client, list: &str, record: &Value) -> Value {
+pub async fn detail(client: &Client, list: &str, record: &Value) -> Value {
     let path = format!("{list}/{}", id(record));
     client.ok("GET", &path, Value::Null).await
 }

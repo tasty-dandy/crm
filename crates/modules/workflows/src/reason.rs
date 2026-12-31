@@ -76,6 +76,8 @@ pub enum Reason {
     UnknownSource,
     /// The value does not go in this field.
     UnsuitedSource,
+    /// The information cannot be written this way: a name has no long date.
+    UnsuitedLook,
     /// Settings never name one record, nor one person: another environment may not have
     /// it.
     NoFixedRecord,

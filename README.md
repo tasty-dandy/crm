@@ -625,9 +625,13 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | `POST /api/workflows/instances/{id}/press` | Cliquer sur un bouton : `transition`, avec `step` et `entered_at` tels qu'ils ont été montrés. Refusé (`step_changed`) si la fiche a avancé depuis |
 | `GET /api/workflows/relations/{object}` | Les fiches reliées à celle qui suit un workflow, dont une action peut se servir |
 | `POST /api/workflows/failures/{id}/retry` | Réessayer ce qu'un évènement n'a pas pu faire. Demande le droit de modifier la fiche |
+| `POST /api/workflows/compose/{object}/{id}` | Essayer un texte sur une fiche : `fill`, `step` (nom de l'étape), `into` (le champ à remplir). Ne change rien. Répond avec les droits de la personne : ce qu'elle ne peut pas lire est signalé (`hidden`), jamais montré |
 
 - **Une étape a deux listes d'actions** : `actions`, faites en y entrant, et `exit_actions`, faites en en sortant, avant celles de l'étape suivante. Une action appelle un service (`service`, `context`, `values`), avec un `guard` si on veut : s'il n'est pas rempli, elle est passée et les suivantes se font.
-- **Une valeur** est fixe, copiée, vide, une date calculée ou un lien. Une source est la fiche suivie (`record`), une fiche reliée (`record.<relation>`), une fiche faite par une action placée avant (`made.<action>`) ou celle de l'évènement (`event.<objet>`). Jamais une fiche ni une personne précise.
+- **Une valeur** est fixe, copiée, vide, une date calculée, un lien ou un texte composé. Une source est la fiche suivie (`record`), une fiche reliée (`record.<relation>`), une fiche faite par une action placée avant (`made.<action>`) ou celle de l'évènement (`event.<objet>`). Jamais une fiche ni une personne précise.
+- **Un texte composé** (`text`) est une suite de morceaux : `{"text": "Livrer chez "}` ou `{"hole": {"source", "look", "otherwise"}}`. Un trou lit les mêmes sources qu'une copie, ou l'étape (`step.name`, `step.entered`, `step.left`). `look` dit comment l'écrire (`as_is`, `uppercase`, `short_date`, `long_date`, `amount`) et `otherwise` quoi écrire s'il est vide. Des accolades tapées par quelqu'un restent des accolades : rien n'est cherché dans un texte.
+- **Un texte selon le cas** (`cases`) prend le texte du premier guard rempli, sinon `otherwise`.
+- **Le résultat** est écrit dans la langue de référence de l'entreprise, libellés et dates compris. S'il est trop long pour le champ, l'action échoue et le dit : rien n'est coupé.
 - **Tout ou rien** : si une action échoue, rien n'est enregistré et la fiche reste à son étape. Après un clic, la personne lit pourquoi. Après un évènement, l'échec est gardé sur la fiche, où on peut réessayer.
 - **Les actions ne dépendent pas des droits de la personne.** L'historique d'une fiche créée dit de quel workflow elle vient.
 - **Un workflow qui se relance lui-même** est arrêté à la quatrième fois (`workflow_loop`), et le dit.

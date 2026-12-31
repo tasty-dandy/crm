@@ -10,7 +10,7 @@ use serde::Serialize;
 use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 
-use crate::culture::Labels;
+use crate::culture::{Labels, Language};
 use crate::http::Json;
 use crate::{Db, Error, Reason, Result, TenantTx, holidays};
 
@@ -106,6 +106,16 @@ pub async fn codes(tx: &TenantTx) -> Result<HashSet<String>> {
         .fetch_all(&tx.system)
         .await?;
     Ok(codes.into_iter().collect())
+}
+
+/// What a country is called. `None` if it is not in the reference.
+pub async fn name(tx: &TenantTx, iso2: &str, language: Language) -> Result<Option<String>> {
+    let names: Option<Jsonb<Labels>> =
+        sqlx::query_scalar("SELECT names FROM system.countries WHERE iso2 = $1")
+            .bind(iso2)
+            .fetch_optional(&tx.system)
+            .await?;
+    Ok(names.and_then(|Jsonb(names)| names.get(language).map(str::to_owned)))
 }
 
 /// Refuses a country that is not in the reference.

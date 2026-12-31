@@ -11,6 +11,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::Reason;
+use crate::composing::{self, Origin};
 
 /// Most days that a date can be counted from a step.
 const MAX_DAYS: u16 = 3650;
@@ -164,14 +165,39 @@ impl Action {
         }
     }
 
-    /// The places that its values come from, and the field that is copied there.
+    /// The places that its values come from, and the field that is read there.
     pub fn sources(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
-        self.values.values().filter_map(|fill| match fill {
-            Fill::Copy { source } => Some(
-                copied(source).map_or((source.as_str(), None), |(place, key)| (place, Some(key))),
-            ),
+        let read = |source| {
+            copied(source).map_or((source, None), |(place, key): (&str, &str)| {
+                (place, Some(key))
+            })
+        };
+        let whole = self.values.values().filter_map(move |fill| match fill {
+            Fill::Copy { source } => Some(read(source.as_str())),
             Fill::Link { source } => Some((source.as_str(), None)),
-            Fill::Constant { .. } | Fill::Date { .. } => None,
+            _ => None,
+        });
+        let holes = self.values.values().flat_map(composing::holes);
+        // The step is no record.
+        let fields = holes.filter_map(move |(_, hole)| match composing::origin(&hole.source) {
+            Some(Origin::Step(_)) => None,
+            _ => Some(read(hole.source.as_str())),
+        });
+        whole.chain(fields)
+    }
+
+    /// The guards that choose a text, each with where it is.
+    fn guards(&self) -> impl Iterator<Item = (String, &str)> {
+        self.values.iter().flat_map(|(key, fill)| {
+            let cases = match fill {
+                Fill::Cases { cases, .. } => cases.as_slice(),
+                _ => &[],
+            };
+            let cases = cases.iter().enumerate();
+            cases.map(move |(rank, case)| {
+                let path = format!("values.{key}.cases[{rank}].guard");
+                (path, case.guard.as_str())
+            })
         })
     }
 
@@ -182,6 +208,10 @@ impl Action {
         }
         if self.guard.as_deref() == Some("") {
             self.guard = None;
+        }
+        for (key, fill) in &mut self.values {
+            composing::clean(fill)
+                .map_err(|error| error.within(&format!("{path}.values.{key}")))?;
         }
         // What is empty is not filled in.
         self.values.retain(|_, fill| !is_empty(fill));
@@ -196,6 +226,11 @@ impl Action {
                 } if moment == Moment::Enter => Error::invalid(Reason::UnsuitedSource),
                 Fill::Copy { source } | Fill::Link { source } if source.is_empty() => {
                     Error::invalid(Common::Required)
+                }
+                Fill::Cases { .. } => {
+                    let checked = composing::check_complete(fill);
+                    checked.map_err(|error| error.within(&format!("{path}.values.{key}")))?;
+                    continue;
                 }
                 _ => continue,
             };
@@ -216,6 +251,7 @@ fn is_empty(fill: &Fill) -> bool {
             serde_json::Value::Array(items) => items.is_empty(),
             _ => false,
         },
+        Fill::Text { text } => text.is_empty(),
         _ => false,
     }
 }
@@ -367,8 +403,10 @@ impl Definition {
         let transitions = self.transitions().filter_map(|(path, transition)| {
             Some((format!("{path}.guard"), transition.guard.as_deref()?))
         });
-        let actions = self.actions().filter_map(|(path, _, action)| {
-            Some((format!("{path}.guard"), action.guard.as_deref()?))
+        let actions = self.actions().flat_map(|(path, _, action)| {
+            let own = action.guard.as_deref().map(|key| ("guard".to_owned(), key));
+            let all = own.into_iter().chain(action.guards());
+            all.map(move |(place, key)| (format!("{path}.{place}"), key))
         });
         starts.chain(transitions).chain(actions)
     }

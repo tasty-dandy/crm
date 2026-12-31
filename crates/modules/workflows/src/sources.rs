@@ -6,25 +6,27 @@
 //! - `made.<action>`: the one that an action done before made.
 //! - `event.<type>`: another one that the event was about.
 //!
-//! A link takes the record itself, and a copy one of its fields: see [`copied`].
+//! A link takes the record itself, and a copy one of its fields: see [`copied`]. A hole in
+//! a text reads one too, or something of the step: `step.name`.
 //!
 //! [`copied`]: crate::model::copied
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crm_guards::{Catalogue, Via};
+use crm_guards::{Catalogue, Kind as Information, Via};
 use crm_kernel::culture::Labels;
 use crm_kernel::records::{EXTENDED, Way};
-use crm_kernel::{Error, Reason as Common, Result, TenantTx, countries};
-use crm_presets::Fill;
+use crm_kernel::{Error, Reason as Common, Result, TenantTx, countries, text};
+use crm_presets::{Fill, Fills, Hole, Part};
 use crm_services::{Field, FieldKind as Kind, Given, Inputs, Offer};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
 use crate::Reason;
-use crate::model::{Action, CREATE, Definition, Maker, Spot, copied};
-use crate::store::is_about;
+use crate::composing::{self, Origin, StepFact};
+use crate::model::{Action, CREATE, Definition, Maker, Moment, Spot, copied};
+use crate::store::{changing, is_about};
 
 const RECORD: &str = "record";
 
@@ -60,17 +62,9 @@ pub fn place<'a>(
     let (kind, rest) = key.split_once('.')?;
     match kind {
         RECORD => {
-            let way = catalogue.way(object, rest).ok()?;
-            let Via::Records { object, way, .. } = way.via else {
-                return None;
-            };
-            match way {
-                Way::Column(column) => Some(Place {
-                    object,
-                    at: At::Relation(column),
-                }),
-                _ => None,
-            }
+            let (object, column) = relation(catalogue, object, rest)?;
+            let at = At::Relation(column);
+            Some(Place { object, at })
         }
         "made" => {
             let mut actions = definition.actions();
@@ -86,6 +80,37 @@ pub fn place<'a>(
         }),
         _ => None,
     }
+}
+
+/// The type of the single record that a relation leads to, and the column that does.
+fn relation(
+    catalogue: &Catalogue,
+    object: &str,
+    key: &str,
+) -> Option<(&'static str, &'static str)> {
+    match catalogue.way(object, key).ok()?.via {
+        Via::Records {
+            object,
+            way: Way::Column(column),
+            ..
+        } => Some((object, column)),
+        _ => None,
+    }
+}
+
+/// The type of the records of a place that is known without any action: the record
+/// itself, or what it leads to by this column.
+pub fn followed<'a>(
+    catalogue: &Catalogue,
+    object: &'a str,
+    place: &str,
+) -> Option<(&'a str, Option<&'static str>)> {
+    if place == RECORD {
+        return Some((object, None));
+    }
+    let key = place.strip_prefix(RECORD)?.strip_prefix('.')?;
+    let (object, column) = relation(catalogue, object, key)?;
+    Some((object, Some(column)))
 }
 
 /// What a record leads to, for the screens: only what leads to a single one.
@@ -223,8 +248,17 @@ impl<'a> Checks<'a> {
                     None => {}
                     Some(Fill::Constant { value }) => fixed.push((field, value)),
                     Some(fill) => {
-                        let suits = self.suits(tx, spot, field, fill).await;
-                        suits.map_err(|error| on(error, &field.key))?;
+                        let suits = match fill {
+                            Fill::Text { .. } | Fill::Cases { .. } => {
+                                self.texts(spot, action, field, fill)
+                            }
+                            _ => self.suits(tx, spot, field, fill).await,
+                        };
+                        let at = format!("{values}.{}", field.key);
+                        suits.map_err(|error| match error.field() {
+                            Some(_) => error.within(&at),
+                            None => error.on(at),
+                        })?;
                     }
                 }
             }
@@ -246,7 +280,7 @@ impl<'a> Checks<'a> {
         let unsuited = || Error::invalid(Reason::UnsuitedSource);
         let is = |yes: bool| yes.then_some(()).ok_or_else(unsuited);
         match fill {
-            Fill::Constant { .. } => Ok(()),
+            Fill::Constant { .. } | Fill::Text { .. } | Fill::Cases { .. } => Ok(()),
             Fill::Date { .. } => is(field.kind == Kind::Date),
             Fill::Link { source } => {
                 let object = self.place(spot, source)?;
@@ -261,6 +295,51 @@ impl<'a> Checks<'a> {
                     .next()
                     .ok_or_else(|| Error::invalid(Reason::UnknownSource))?;
                 is(same(field, there))
+            }
+        }
+    }
+
+    /// Whether the texts of a value can go in this field, and what each hole reads.
+    fn texts(&self, spot: Spot<'_>, action: &Action, field: &Field, fill: &'a Fill) -> Result<()> {
+        if field.kind != Kind::Text || field.multiple {
+            return Err(Error::invalid(Reason::UnsuitedSource));
+        }
+        let max = longest(action, &field.key);
+        for (path, text) in composing::texts(fill) {
+            if field.required && text.is_empty() {
+                return Err(Error::invalid(Common::Required).on(path));
+            }
+            // Whatever the holes give, it could only be longer.
+            let typed = text.iter().map(|part| match part {
+                Part::Text(typed) => typed.trim().chars().count(),
+                Part::Hole(_) => 0,
+            });
+            if typed.sum::<usize>() > max {
+                return Err(Error::invalid(Common::TooLong { max }).on(path));
+            }
+        }
+        for (path, hole) in composing::holes(fill) {
+            let kind = self.hole(spot, hole);
+            let kind = kind.map_err(|error| error.on(path.as_str()))?;
+            if !composing::suits(kind, hole.look) {
+                return Err(Error::invalid(Reason::UnsuitedLook).on(path));
+            }
+        }
+        Ok(())
+    }
+
+    /// What kind of information a hole reads.
+    fn hole(&self, spot: Spot<'_>, hole: &'a Hole) -> Result<Information> {
+        let unknown = || Error::invalid(Reason::UnknownSource);
+        match composing::origin(&hole.source).ok_or_else(unknown)? {
+            Origin::Step(StepFact::Name) => Ok(Information::Text),
+            Origin::Step(StepFact::Left) if spot.moment == Moment::Enter => Err(unknown()),
+            Origin::Step(_) => Ok(Information::Date),
+            Origin::Field(place, key) => {
+                let object = self.place(spot, place)?;
+                let field = changing(self.catalogue, object, key);
+                let field = field.filter(|field| !field.archived);
+                field.map(|field| field.kind).ok_or_else(unknown)
             }
         }
     }
@@ -319,13 +398,11 @@ impl<'a> Checks<'a> {
             }
         }
         let fields: Vec<Field> = fixed.iter().map(|(field, _)| (*field).clone()).collect();
-        let norms: Vec<String> = fields.iter().filter_map(|one| one.norm.clone()).collect();
-        let norms = crm_schemas::norms(tx, &norms).await?;
         let values = fixed.iter();
         let values: Inputs = values
             .map(|(field, value)| (field.key.clone(), (*value).clone()))
             .collect();
-        let values = crm_services::check(&fields, &norms, &values)?;
+        let values = respected(tx, &fields, &values).await?;
         for (field, _) in fixed {
             let known = match (field.kind, &field.list) {
                 (Kind::Country, _) => &self.countries,
@@ -346,38 +423,111 @@ impl<'a> Checks<'a> {
                 return Err(refused.on(format!("inputs.{}", field.key)));
             }
         }
-        self.limits(tx, action, &values).await
+        limits(tx, self.catalogue, action, &values).await
     }
+}
 
-    /// The properties also have limits, that their schema knows.
-    async fn limits(&self, tx: &mut TenantTx, action: &Action, values: &Inputs) -> Result<()> {
-        let record = action
-            .object()
-            .and_then(|name| self.catalogue.record(name).ok());
-        let Some(record) = record else {
-            return Ok(());
-        };
-        let property = |key: &str| Some(key.strip_prefix(EXTENDED)?.strip_prefix('.')?.to_owned());
-        let extended: Map<String, Value> = match (action.makes(), action.filled().first()) {
-            (None, Some(field)) => {
-                let value = property(field).zip(values.get("value").cloned());
-                value.into_iter().collect()
-            }
-            _ => {
-                let values = values.iter();
-                values
-                    .filter_map(|(key, value)| Some((property(key)?, value.clone())))
-                    .collect()
-            }
-        };
-        if let Some(definition) = crm_schemas::definition_of(tx, record).await? {
-            let checked = definition.validate_some(&extended, &Map::new());
-            checked.map_err(|error| match action.makes() {
-                Some(_) => error.within("inputs"),
-                None => error.on("inputs.value"),
-            })?;
+/// The values once their norms are applied.
+async fn respected(tx: &mut TenantTx, fields: &[Field], values: &Inputs) -> Result<Inputs> {
+    let norms: Vec<String> = fields.iter().filter_map(|one| one.norm.clone()).collect();
+    let norms = crm_schemas::norms(tx, &norms).await?;
+    crm_services::check(fields, &norms, values)
+}
+
+/// The key of the field of the record that a field of the service fills in.
+fn written<'a>(action: &'a Action, key: &'a str) -> &'a str {
+    match action.makes() {
+        Some(_) => key,
+        None => action.filled().first().copied().unwrap_or(key),
+    }
+}
+
+/// How long a text can be in a field of the service.
+fn longest(action: &Action, key: &str) -> usize {
+    match written(action, key).starts_with(EXTENDED) {
+        true => crm_schemas::MAX_TEXT,
+        false => text::MAX_LENGTH,
+    }
+}
+
+/// What the record itself asks of the values, besides the service: the properties have
+/// limits that their schema knows, and the texts of the program are short.
+async fn limits(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    action: &Action,
+    values: &Inputs,
+) -> Result<()> {
+    for (key, value) in values {
+        if let Value::String(typed) = value
+            && !written(action, key).starts_with(EXTENDED)
+        {
+            text::optional(&format!("inputs.{key}"), Some(typed.clone()))?;
         }
-        Ok(())
+    }
+    let record = action.object().and_then(|name| catalogue.record(name).ok());
+    let Some(record) = record else {
+        return Ok(());
+    };
+    let property = |key: &str| Some(key.strip_prefix(EXTENDED)?.strip_prefix('.')?.to_owned());
+    let extended: Map<String, Value> = match (action.makes(), action.filled().first()) {
+        (None, Some(field)) => {
+            let value = property(field).zip(values.get("value").cloned());
+            value.into_iter().collect()
+        }
+        _ => {
+            let values = values.iter();
+            values
+                .filter_map(|(key, value)| Some((property(key)?, value.clone())))
+                .collect()
+        }
+    };
+    if let Some(definition) = crm_schemas::definition_of(tx, record).await? {
+        let checked = definition.validate_some(&extended, &Map::new());
+        checked.map_err(|error| match action.makes() {
+            Some(_) => error.within("inputs"),
+            None => error.on("inputs.value"),
+        })?;
+    }
+    Ok(())
+}
+
+/// The field that a text goes in.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "ComposeTarget")]
+pub struct Target {
+    service: String,
+    #[serde(default)]
+    context: BTreeMap<String, String>,
+    /// Its key, among the fields of the service.
+    field: String,
+}
+
+impl Target {
+    /// Refuses a text that the field would refuse.
+    pub async fn check(self, tx: &mut TenantTx, catalogue: &Catalogue, text: &str) -> Result<()> {
+        let service = crm_services::find(tx, &self.service).await?;
+        let fields = service.fields(tx, &self.context).await?;
+        let mut fields = fields.into_iter().filter(|field| field.key == self.field);
+        let field = fields.next();
+        let field = field.ok_or_else(|| Error::invalid(Reason::UnknownField))?;
+        let value = Value::from(text);
+        let value = if field.multiple {
+            Value::Array(vec![value])
+        } else {
+            value
+        };
+        let values = Inputs::from_iter([(self.field, value)]);
+        let values = respected(tx, &[field], &values).await?;
+        let action = Action {
+            key: String::new(),
+            service: self.service,
+            context: self.context,
+            guard: None,
+            values: Fills::new(),
+        };
+        limits(tx, catalogue, &action, &values).await
     }
 }
 

@@ -8,7 +8,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use crm_guards::{Catalogue, Subject};
 use crm_kernel::culture::Labels;
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, events};
-use crm_presets::{Fill, Row, Since};
+use crm_presets::{Composed, Fill, Part, Row, Since};
 use crm_services::{Field, Inputs, Offer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -17,12 +17,14 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::Reason;
+use crate::composing::{self, Origin, Piece, StepFact, Writer};
 use crate::engine::Move;
 use crate::following::ADVANCING;
 use crate::model::{Action, Definition, Moment, Step, copied};
 use crate::objects::RECORDS_MADE;
 use crate::reason::Failed;
 use crate::sources::{At, place};
+use crate::store::changing;
 
 /// A record, by its type and its id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,7 +156,8 @@ impl Going<'_> {
             let Some(fill) = action.values.get(&field.key) else {
                 continue;
             };
-            if let Some(value) = self.value(tx, doing.moment, fill, made).await? {
+            let spot = (doing.step, doing.moment);
+            if let Some(value) = self.value(tx, spot, fill, made).await? {
                 let several = field.multiple && !value.is_array();
                 let value = if several {
                     Value::Array(vec![value])
@@ -166,11 +169,12 @@ impl Going<'_> {
         }
         // A field that is gone since is refused, rather than forgotten.
         for (key, fill) in &action.values {
-            if let Fill::Constant { value } = fill
-                && !values.contains_key(key)
-            {
-                values.insert(key.clone(), value.clone());
-            }
+            let value = match fill {
+                Fill::Constant { value } => value.clone(),
+                Fill::Text { .. } | Fill::Cases { .. } => Value::Null,
+                _ => continue,
+            };
+            values.entry(key.clone()).or_insert(value);
         }
         let call = service.prepare(tx, &action.context, &values).await?;
         let found = call.run(tx).await?;
@@ -182,16 +186,16 @@ impl Going<'_> {
     async fn value(
         &self,
         tx: &mut TenantTx,
-        moment: Moment,
+        (step, moment): (&Step, Moment),
         fill: &Fill,
         made: &AllMade,
     ) -> Result<Option<Value>> {
         Ok(match fill {
             Fill::Constant { value } => Some(value.clone()),
             Fill::Date { days, since } => {
-                let from = match (since, self.from) {
-                    (Since::Entered, Some((_, entered))) if moment == Moment::Exit => entered,
-                    _ => self.at,
+                let from = match since {
+                    Since::Entered => self.entered(moment),
+                    Since::Left => self.at,
                 };
                 let day = from.checked_add_signed(TimeDelta::days((*days).into()));
                 day.map(|day| day.date_naive().to_string().into())
@@ -212,7 +216,73 @@ impl Going<'_> {
                     None => None,
                 }
             }
+            Fill::Text { text } => self.text(tx, (step, moment), text, made).await?,
+            Fill::Cases { cases, otherwise } => {
+                let ctx = tx.context().clone();
+                let mut chosen = otherwise;
+                for case in cases {
+                    let subject = Subject::Saved(self.record);
+                    let met = crm_guards::is_met(tx, &ctx, &case.guard, self.object, subject, None);
+                    if met.await? {
+                        chosen = &case.text;
+                        break;
+                    }
+                }
+                self.text(tx, (step, moment), chosen, made).await?
+            }
         })
+    }
+
+    /// When the record entered the step of an action.
+    fn entered(&self, moment: Moment) -> DateTime<Utc> {
+        match self.from {
+            Some((_, entered)) if moment == Moment::Exit => entered,
+            _ => self.at,
+        }
+    }
+
+    /// A text once its holes are filled. Nothing if it is empty.
+    async fn text(
+        &self,
+        tx: &mut TenantTx,
+        (step, moment): (&Step, Moment),
+        text: &Composed,
+        made: &AllMade,
+    ) -> Result<Option<Value>> {
+        let mut writer = Writer::new(tx).await?;
+        let mut pieces = Vec::with_capacity(text.len());
+        for part in text {
+            let hole = match part {
+                Part::Text(typed) => {
+                    pieces.push(Piece::Typed(typed));
+                    continue;
+                }
+                Part::Hole(hole) => hole,
+            };
+            let value = match composing::origin(&hole.source) {
+                None => None,
+                Some(Origin::Step(StepFact::Name)) => writer.step(&step.labels, hole.look),
+                Some(Origin::Step(fact)) => {
+                    let when = match fact {
+                        StepFact::Entered => self.entered(moment),
+                        _ => self.at,
+                    };
+                    Some(writer.day(when.date_naive(), hole.look))
+                }
+                Some(Origin::Field(place, key)) => match self.there(tx, place, made).await? {
+                    Some((object, id)) => {
+                        let row = self.read(tx, &object, id).await?;
+                        match row.zip(changing(self.catalogue, &object, key)) {
+                            Some((row, field)) => writer.field(tx, &row, field, hole.look).await?,
+                            None => None,
+                        }
+                    }
+                    None => None,
+                },
+            };
+            pieces.push(Writer::piece(hole, value));
+        }
+        Ok(composing::whole(pieces).map(Value::from))
     }
 
     /// The type and the id of the record of a place, if there is one now.

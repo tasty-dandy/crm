@@ -2,7 +2,8 @@
 
 use crate::{Error, Reason, Result};
 
-const MAX_LENGTH: usize = 255;
+/// Of a short text.
+pub const MAX_LENGTH: usize = 255;
 
 pub fn required(field: &str, value: String) -> Result<String> {
     optional(field, Some(value))?.ok_or_else(|| Error::invalid(Reason::Required).on(field))

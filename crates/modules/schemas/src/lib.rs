@@ -54,7 +54,7 @@ use crm_kernel::{
 pub use business::{
     BusinessEvent, HEARD, RECORDS, SENT, Sending, all as business_events, events_in, key_of, send,
 };
-pub use definition::Definition;
+pub use definition::{Definition, MAX_TEXT};
 pub use linked::{OWNER as LINKED_OWNER, OwnTable, all as linked_tables, linked_to};
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};

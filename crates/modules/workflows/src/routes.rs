@@ -10,6 +10,7 @@ use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::composing::{self, ComposeInput, ComposedText};
 use crate::following::{self, Followed, InProgress, Press, WithGuard};
 use crate::sources::{self, Relation};
 use crate::store::{self, Workflow, WorkflowInput, WorkflowUpdate};
@@ -21,6 +22,7 @@ pub fn routes() -> Router<Db> {
         .route("/with_guard/{key}", get(with_guard))
         .route("/relations/{object}", get(relations))
         .route("/records/{object}/{id}", get(followed))
+        .route("/compose/{object}/{id}", post(compose))
         .route("/failures/{id}/retry", post(retry))
         .route("/instances/{id}/press", post(press))
         .route("/{module}", post(create))
@@ -149,6 +151,17 @@ async fn followed(
 ) -> Result<Json<Followed>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     Ok(Json(following::followed(&mut tx, &object, id).await?))
+}
+
+/// Changes nothing: it is what a text would give for this record.
+async fn compose(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((object, id)): Path<(String, Uuid)>,
+    Json(input): Json<ComposeInput>,
+) -> Result<Json<ComposedText>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(composing::compose(&mut tx, &object, id, input).await?))
 }
 
 async fn press(
