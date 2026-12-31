@@ -47,7 +47,7 @@ test("a role limits the records seen to those of the team", async ({ page, brows
 
   // The group is there, without its name.
   await his.goto(`/${company.slug}/comptes/${acier.id}`);
-  await expect(his.getByText("Un groupe que vous ne voyez pas")).toBeVisible();
+  await expect(his.getByText("Un compte que vous ne voyez pas")).toBeVisible();
   // A new one can only be given to those whose records he sees.
   await his.goto(`/${company.slug}/comptes/nouveau`);
   await expect(his.getByLabel("Responsable").getByRole("option")).toHaveText(people);
