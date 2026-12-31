@@ -153,7 +153,7 @@ const environments: Texts["environments"] = {
   deleteCopy: "Delete this copy",
   deleteTitle: (name) => `Delete “${name}”?`,
   deleteHelp: "Its database is erased for good, with everything entered there. Production does not change.",
-  deleteKeeps: "The versions of your settings stay in the git repository.",
+  deleteKeeps: "Its git branch is deleted too. The versions of your settings stay in the repository.",
   deleteChanging: "The changes in progress will be lost.",
   deleteLast: (number) => `Version ${number} is not in production, and no other environment has it.`,
   deleteForGood: "Delete the copy",

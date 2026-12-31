@@ -129,6 +129,10 @@ const SYSTEM: &[Migration] = &[
         version: 29,
         sql: include_str!("../migrations/system/0029_git_branches.sql"),
     },
+    Migration {
+        version: 30,
+        sql: include_str!("../migrations/system/0030_git_branches_gone.sql"),
+    },
 ];
 
 /// Longest wait for a table that someone else is using, so that nobody waits

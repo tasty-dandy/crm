@@ -153,7 +153,7 @@ const environments: Texts["environments"] = {
   deleteCopy: "Eliminar esta copia",
   deleteTitle: (name) => `¿Eliminar «${name}»?`,
   deleteHelp: "Su base se borra definitivamente, con todo lo que se introdujo en ella. Producción no cambia.",
-  deleteKeeps: "Las versiones de sus ajustes permanecen en el repositorio git.",
+  deleteKeeps: "Su rama git también se elimina. Las versiones de sus ajustes permanecen en el repositorio.",
   deleteChanging: "Los cambios en curso se perderán.",
   deleteLast: (number) => `La versión ${number} no está en producción y ningún otro entorno la tiene.`,
   deleteForGood: "Eliminar la copia",

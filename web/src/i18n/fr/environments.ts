@@ -153,7 +153,7 @@ export default {
   deleteCopy: "Supprimer cette copie",
   deleteTitle: (name: string) => `Supprimer « ${name} » ?`,
   deleteHelp: "Sa base est effacée pour de bon, avec tout ce qui y a été saisi. La production ne change pas.",
-  deleteKeeps: "Les versions de vos réglages restent dans le dépôt git.",
+  deleteKeeps: "Sa branche git est supprimée aussi. Les versions de vos réglages restent dans le dépôt.",
   deleteChanging: "Les changements en cours seront perdus.",
   deleteLast: (number: number) => `La version ${number} n'est pas en production, et aucun autre environnement ne l'a.`,
   deleteForGood: "Supprimer la copie",

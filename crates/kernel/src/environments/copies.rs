@@ -408,6 +408,7 @@ pub(super) async fn try_again(
 /// Deletes a copy, or gives it up if it could not be made.
 pub(super) async fn delete(
     State(db): State<Db>,
+    Extension(oidc): Extension<Arc<Oidc>>,
     ctx: Context,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Environments>> {
@@ -416,6 +417,8 @@ pub(super) async fn delete(
         abandon(&db, id, &ctx.of(id)).await?;
     } else {
         deletions::delete(&db, &ctx, id).await?;
+        // Its branch goes too.
+        repository::send_soon(&db, &oidc, &ctx);
     }
     Ok(Json(find(&db, &ctx).await?))
 }

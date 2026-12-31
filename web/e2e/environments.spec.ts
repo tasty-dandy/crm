@@ -318,6 +318,9 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Supprimer « Recette » ?" })).toBeVisible();
   await expect(page.getByText("n'est pas en production")).toHaveCount(0);
   await page.getByRole("button", { name: "Supprimer la copie" }).click();
+  await expect
+    .poll(() => git.state.refs.has("refs/heads/norelia-recette"), { timeout: 20_000 })
+    .toBe(false);
   await expect(page.getByRole("heading", { name: "Dépôt git" })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Recette")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^v3\s*Production/ })).toContainText("Réglages verrouillés");
