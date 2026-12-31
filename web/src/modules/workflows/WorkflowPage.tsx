@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
+import type { ServiceOffer } from "../../api/types/ServiceOffer.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowDetail } from "../../api/types/WorkflowDetail.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
@@ -86,6 +87,7 @@ import {
   WORKFLOWS,
 } from "./queries.ts";
 import { Starts } from "./Starts.tsx";
+import { Versions } from "./Versions.tsx";
 import { type Known, recordsText } from "./words.ts";
 import "../widgets/build/build.css";
 import "./workflows.css";
@@ -382,6 +384,13 @@ function Editing({
   const relations = useRelations(object, action !== undefined);
   const services = Object.fromEntries((offers.data ?? []).map((one) => [one.name, one.labels]));
   const textOf = (one: DraftAction) => actionText(one, data.objects, services);
+  const detailOf = ({ name, module: by }: ServiceOffer) => {
+    if (by !== null) {
+      const labels = data.modules.find(({ key }) => key === by)?.labels;
+      return t.services.byModule(labels ? named(labels) : by);
+    }
+    return name === CREATE ? texts.anyObject : texts.ofFollowed(objectText(data.objects, object));
+  };
   /** All that a service has to know first is chosen. */
   const isReady =
     action !== undefined &&
@@ -466,15 +475,11 @@ function Editing({
               key: "services",
               label: texts.chooseService,
               rows: {
-                items: offersOf(offers.data ?? [], module.key)
-                  // Nothing would undo the others.
-                  .filter(({ undoable }) => undoable)
-                  .map(({ name, labels }) => ({
-                    key: name,
-                    label: named(labels),
-                    detail:
-                      name === CREATE ? texts.anyObject : texts.ofFollowed(objectText(data.objects, object)),
-                  })),
+                items: offersOf(offers.data ?? [], module.key).map((offer) => ({
+                  key: offer.name,
+                  label: named(offer.labels),
+                  detail: detailOf(offer),
+                })),
                 empty: offers.error ? messageOf(offers.error) : t.common.loading,
                 onOpen: (service) => {
                   const added = newAction(draft, actions, called(service, object));
@@ -876,6 +881,7 @@ function Editing({
                   </Button>
                 </div>
               )}
+              <Versions workflow={workflow} table={table} />
             </>
           ) : (
             <>

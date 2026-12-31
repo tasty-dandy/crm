@@ -11,8 +11,7 @@ use crate::auth::{self, Oidc};
 use crate::conditions::{Asked, Condition};
 use crate::db::Content;
 use crate::environments::Settings;
-use crate::events::{BoxFuture, Catalogue, Dispatcher, Due, Listener, ObjectType};
-use crate::services::Caller;
+use crate::events::{BoxFuture, CalledOut, Catalogue, Dispatcher, Due, Listener, ObjectType};
 use crate::{
     Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
     Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery, countries,
@@ -22,6 +21,7 @@ use crate::{
     own::{self, OwnObject, OwnPage, OwnPart},
     records::{self, RecordType, Relation, Values},
     screens::{self, Screen, ScreenType, Supplied},
+    services::Caller,
     standard::{self, Follower},
     structure::{self, Block, Structure},
     timezone::Located,
@@ -181,8 +181,9 @@ pub trait Module: Send + Sync {
     }
 
     /// Its tables that only keep what it works out from the settings and the records, by
-    /// their full names: [`Module::work`] would make them again. Neither tracked, nor
-    /// locked, nor copied, and no event tells their changes.
+    /// their full names: [`Module::work`] would make them again. The same goes for what
+    /// waits to be called by [`Module::call_out`], that no copy may call too. Neither
+    /// tracked, nor locked, nor copied, and no event tells their changes.
     fn derived(&self) -> &'static [&'static str] {
         &[]
     }
@@ -195,6 +196,22 @@ pub trait Module: Send + Sync {
     fn work<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<bool>> {
         let _ = tx;
         Box::pin(async { Ok(false) })
+    }
+
+    /// Calls one outside service that a transaction saved before asked for, and saves how
+    /// it went. Asked again until there is none that is due. Several programs can ask at
+    /// the same time, and any of them can stop at any time.
+    ///
+    /// No transaction is open while a site is waited for. Not asked while the settings are
+    /// being replaced or changed.
+    fn call_out<'a>(
+        &'a self,
+        db: &'a Db,
+        caller: &'a Caller,
+        ctx: &'a Context,
+    ) -> BoxFuture<'a, crate::Result<CalledOut>> {
+        let _ = (db, caller, ctx);
+        Box::pin(async { Ok(CalledOut::Nothing) })
     }
 
     /// An event that one of its rules planned is due: it sends it with
@@ -664,7 +681,7 @@ impl Registry {
         let names = self.names();
         let (structure, catalogue) = (self.structure.clone(), self.catalogue.clone());
         let oidc = oidc.into();
-        let caller = Caller::new(&oidc);
+        let caller = oidc.caller();
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
             .route(

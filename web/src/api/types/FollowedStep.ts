@@ -5,4 +5,8 @@ export type FollowedStep = { key: string, labels: Labels, fields: Array<string>,
 /**
  * When it was left last. None if it never was.
  */
-left_at: string | null, };
+left_at: string | null, 
+/**
+ * The version that it was in then, if these fields are those of another one.
+ */
+version: number | null, };

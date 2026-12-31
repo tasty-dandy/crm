@@ -137,8 +137,8 @@ async fn main() -> anyhow::Result<()> {
             };
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
-            let events = registry.dispatcher(db.clone()).start();
             let oidc = Arc::new(oidc);
+            let events = registry.dispatcher(db.clone()).calling(&oidc).start();
             let creations = tokio::spawn(auth::keep_finishing_creations(db.clone()));
             let updates = tokio::spawn(crm_kernel::keep_finishing_updates(db.clone()));
             let deletions = tokio::spawn(crm_kernel::keep_finishing_deletions(db.clone()));

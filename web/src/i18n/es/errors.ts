@@ -30,6 +30,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "personalizar las propiedades de las fichas",
   "schemas.create_modules": "crear módulos",
   "guards.write": "crear y modificar los guards",
+  "workflows.force": "forzar una etapa de un workflow",
   "presets.write": "crear y modificar los presets",
   "accounts.read": "ver las cuentas",
   "accounts.write": "modificar las cuentas",
@@ -46,6 +47,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "También puede abrir y cerrar un lote en un entorno de prueba. Aplicar en producción sigue siendo cosa del administrador.",
+  "workflows.force":
+    "Hace pasar una ficha a la etapa siguiente sin que se cumpla la condición, indicando un motivo. Si el botón está reservado a ciertos roles, necesita uno de ellos.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -519,9 +522,11 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "No se cumple la condición de este paso.",
   record_not_counted: "Este workflow no espera ninguna ficha de este objeto.",
+  nothing_to_force: "La condición se cumple: no hay nada que forzar.",
+  newer_version: ({ version }) => `Este workflow ha pasado a la versión ${version} mientras tanto. Compruebe la nueva etapa y vuelva a intentarlo.`,
+  latest_version: "Esta ficha ya sigue la última versión.",
   followed_archived: "Esta ficha está archivada: ya no avanza. Restáurela primero.",
   action_key_taken: ({ key }) => `La clave «${key}» ya es la de otra acción.`,
-  action_not_undoable: "Este servicio sale del CRM: nada podría anularlo si otra acción fallara.",
   made_after: ({ step, moment, rank }) => {
     const where = workflows.momentOf[moment](named(step));
     return `Este valor viene de la acción ${rank} ${where}, que se hace después de esta. Colóquela antes.`;

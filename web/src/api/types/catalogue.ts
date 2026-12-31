@@ -9,6 +9,7 @@ export const PERMISSIONS = [
   "schemas.create_modules",
   "guards.write",
   "presets.write",
+  "workflows.force",
   "accounts.read",
   "accounts.write",
   "accounts.archive",

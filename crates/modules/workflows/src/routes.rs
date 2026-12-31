@@ -5,16 +5,19 @@ use axum::routing::{get, post, put};
 use crm_guards::Catalogue;
 use crm_kernel::culture::Labels;
 use crm_kernel::events::BUSINESS;
-use crm_kernel::http::{Json, Path};
+use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, OWN_PREFIX, Permission, Result, TenantTx};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::composing::{self, ComposeInput, ComposedText};
 use crate::following::{self, Added, Followed, InProgress, Press, WithGuard};
+use crate::forcing::{self, Force};
+use crate::moving::{self, Choices, Move};
 use crate::sources::{self, Relation};
 use crate::store::{self, Workflow, WorkflowInput, WorkflowUpdate};
+use crate::versions::{self, Followers, Version};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -25,8 +28,16 @@ pub fn routes() -> Router<Db> {
         .route("/records/{object}/{id}", get(followed))
         .route("/compose/{object}/{id}", post(compose))
         .route("/failures/{id}/retry", post(retry))
+        .route("/calls/{id}/retry", post(call_again))
         .route("/instances/{id}/press", post(press))
         .route("/instances/{id}/records", post(add_record))
+        .route("/instances/{id}/force", post(force))
+        .route(
+            "/instances/{id}/move",
+            get(move_choices).post(change_version),
+        )
+        .route("/versions/of/{id}", get(versions))
+        .route("/versions/{id}/records", get(followers))
         .route("/{module}", post(create))
         .route("/{module}/{key}", put(update).delete(delete))
 }
@@ -209,9 +220,80 @@ async fn add_record(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The record goes on although the condition is not met.
+async fn force(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<Force>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    forcing::force(&mut tx, id, input).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Where the record can go in the version of today.
+async fn move_choices(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Choices>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    Ok(Json(moving::choices(&mut tx, id).await?))
+}
+
+async fn change_version(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<Move>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    moving::change_version(&mut tx, id, input).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The versions of a workflow that records follow now, by the id of the workflow.
+async fn versions(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<Version>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(versions::of(&mut tx, id).await?))
+}
+
+#[derive(Deserialize)]
+struct After {
+    after: Option<Uuid>,
+}
+
+async fn followers(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Query(page): Query<After>,
+) -> Result<Json<Followers>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(versions::followers(&mut tx, id, page.after).await?))
+}
+
 async fn retry(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     following::retry(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn call_again(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    following::call_again(&mut tx, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
