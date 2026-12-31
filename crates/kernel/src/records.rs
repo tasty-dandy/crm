@@ -3,11 +3,16 @@
 
 use std::sync::Arc;
 
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
 use crate::assignment::Assignment;
 use crate::culture::Names;
 use crate::events::{ListKey, ObjectType, link_of};
 use crate::structure::{ObjectTable, PartLook};
-use crate::{Module, Permission, RegistryError};
+use crate::{Error, Module, Permission, RegistryError, TenantTx};
 
 /// Kind of a relation among the settings that others use: it is a part of the type
 /// of record that it starts from.
@@ -134,4 +139,65 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
         }
     }
     Ok(records.into())
+}
+
+/// Some fields of a record: its own by their keys, then its properties by theirs in
+/// `extended`, as the API of its module takes them.
+pub type Values = Map<String, Value>;
+
+/// Where the properties are among the [`Values`].
+pub const EXTENDED: &str = "extended";
+
+/// Adds a record of any type, the way that its module does. Gives its id. Whoever calls
+/// this checked that the person may, and undoes the transaction if it fails.
+pub async fn create(tx: &mut TenantTx, object: &str, values: &Values) -> crate::Result<Uuid> {
+    write(tx, object, None, values).await
+}
+
+/// The same for some fields of a record: the others stay as they are.
+pub async fn change(
+    tx: &mut TenantTx,
+    object: &str,
+    id: Uuid,
+    values: &Values,
+) -> crate::Result<()> {
+    write(tx, object, Some(id), values).await?;
+    Ok(())
+}
+
+async fn write(
+    tx: &mut TenantTx,
+    object: &str,
+    id: Option<Uuid>,
+    values: &Values,
+) -> crate::Result<Uuid> {
+    let settings = tx.settings();
+    for module in settings.modules() {
+        if let Some(id) = module.write_record(tx, object, id, values).await? {
+            return Ok(id);
+        }
+    }
+    Err(Error::Internal(format!("no module writes {object}")))
+}
+
+/// What a module saves for a new record: these fields, and nothing in the others.
+pub fn input<T: DeserializeOwned>(values: &Values) -> crate::Result<T> {
+    Ok(serde_json::from_value(Value::Object(values.clone()))?)
+}
+
+/// The same for one that has these fields already.
+pub fn input_over<T: Serialize + DeserializeOwned>(
+    current: &T,
+    values: &Values,
+) -> crate::Result<T> {
+    let mut merged = serde_json::to_value(current)?;
+    for (key, value) in values {
+        match (value, merged[key].as_object_mut()) {
+            (Value::Object(given), Some(there)) if key == EXTENDED => {
+                there.extend(given.clone());
+            }
+            _ => merged[key] = value.clone(),
+        }
+    }
+    Ok(serde_json::from_value(merged)?)
 }

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use crm_kernel::records::{self, Values};
 use crm_kernel::{
     Context, Error, Reason as Common, Result, TenantTx, check_in_charge, countries, events, history,
 };
@@ -275,6 +276,32 @@ pub async fn update(
         .await?;
     events::record(tx, objects::ACCOUNT_UPDATED, id).await?;
     Ok(ExtendedAccount::new(account, extended))
+}
+
+/// Adds an account, or changes some fields of one: see [`crm_kernel::records`].
+pub async fn write(tx: &mut TenantTx, id: Option<Uuid>, values: &Values) -> Result<Uuid> {
+    let Some(id) = id else {
+        let made = create(tx, records::input(values)?).await?;
+        return Ok(made.account.id);
+    };
+    let ExtendedAccount {
+        account, extended, ..
+    } = get_extended(tx, id).await?;
+    let version = account.version;
+    let current = AccountInput {
+        name: account.name,
+        status: account.status,
+        country: account.country,
+        registration_number: account.registration_number,
+        vat_number: account.vat_number,
+        website: account.website,
+        industry: account.industry,
+        parent_id: account.parent_id,
+        assigned_user_id: account.assigned_user_id,
+        extended,
+    };
+    update(tx, id, version, records::input_over(&current, values)?).await?;
+    Ok(id)
 }
 
 /// Archives or restores an account. Does nothing if already in that state.
