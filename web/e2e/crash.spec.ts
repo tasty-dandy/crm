@@ -1,6 +1,7 @@
 import { expect, test } from "./company.ts";
 
-test.use({ crash: "Cannot read properties of undefined (reading 'find')" });
+// Whatever the page reads first in an empty answer.
+test.use({ crash: "Cannot read properties of undefined" });
 
 test("a page that fails says so, and the menu still leads elsewhere", async ({ page, company }) => {
   const admin = await company.admin();

@@ -81,7 +81,7 @@ async fn a_preset_fills_what_the_modules_and_the_tenant_have(pool: PgPool) {
             "accounts: name text, status choice, industry list accounts.industries, website text, \
              country country, registration_number text, vat_number text",
             "accounts.addresses: kind list accounts.address_types, line1 text, line2 text, \
-             postal_code text, city text, country country",
+             postal_code text, city text, country country, is_primary boolean",
             "contacts: first_name text, last_name text",
             "contacts.emails: kind list contacts.email_types, value text",
             "contacts.phones: kind list contacts.phone_types, value text",
@@ -150,6 +150,10 @@ async fn a_preset_fills_what_the_modules_and_the_tenant_have(pool: PgPool) {
         (
             preset("accounts.addresses", "A", json!({ "country": "XX" })),
             (422, "fields.country", "unknown_country"),
+        ),
+        (
+            preset("accounts.addresses", "A", json!({ "is_primary": "true" })),
+            (422, "fields.is_primary", "boolean_expected"),
         ),
         (
             preset("accounts.nowhere", "A", json!({ "country": "FR" })),

@@ -5,14 +5,14 @@ use std::collections::{HashMap, HashSet};
 use crm_guards::{Catalogue, Kind};
 use crm_kernel::culture::Language;
 use crm_kernel::screens::ScreenType;
-use crm_kernel::{Error, Reason as Common, Result, text};
+use crm_kernel::{Error, OWN_PREFIX, Reason as Common, Result, text};
 use crm_schemas::is_key;
 
 use crate::Reason;
 use crate::component::{Accepted, Component, Reading};
 use crate::model::{
-    Arrangement, Calculation, Definition, Item, PageLink, Placed, Plug, Section, Sort, Steps,
-    Widget,
+    Arrangement, Calculation, Definition, Item, PageLink, Placed, Plug, RecordList, Section, Sort,
+    Steps, Widget,
 };
 use crate::offer::{self, Offer};
 use crate::path::Path;
@@ -324,6 +324,7 @@ impl Layout<'_> {
                 Item::Widget(placed) => self.placed(placed, &path, seen)?,
                 Item::Supplied { key, .. } => self.supplied(key, &path, seen)?,
                 Item::Link(link) => self.link(link, &path, seen)?,
+                Item::List(list) => self.list(list, &path, seen)?,
             }
         }
         for (i, tab) in section.tabs.iter_mut().enumerate() {
@@ -396,6 +397,20 @@ impl Layout<'_> {
         Ok(())
     }
 
+    fn list(&self, list: &RecordList, path: &str, seen: &mut Seen) -> Result<()> {
+        key(&list.key, &mut seen.keys).map_err(|error| error.within(path))?;
+        seen.count()?;
+        if self.screen.page.is_none() {
+            return Err(Error::invalid(Reason::UnsuitedSetting).on(path));
+        }
+        let known = self.catalogue.record(&list.object).is_ok();
+        if !known || !list.object.starts_with(OWN_PREFIX) {
+            let error = Error::invalid(crm_schemas::Reason::UnknownObject);
+            return Err(error.on(format!("{path}.object")));
+        }
+        Ok(())
+    }
+
     fn guard(&self, has_one: bool, path: &str) -> Result<()> {
         if has_one && self.screen.screen.object.is_none() {
             return Err(Error::invalid(Reason::NoCentralRecord).on(format!("{path}.guard")));
@@ -413,6 +428,7 @@ pub enum Element<'a> {
     Widget(&'a Placed),
     Supplied(&'a str),
     Link(&'a PageLink),
+    List(&'a RecordList),
     Tab(&'a crate::model::Tab),
 }
 
@@ -430,6 +446,7 @@ fn one<'a>(section: &'a Section, path: &str, visit: &mut impl FnMut(Element<'a>,
             Item::Widget(placed) => visit(Element::Widget(placed), &path),
             Item::Supplied { key, .. } => visit(Element::Supplied(key), &path),
             Item::Link(link) => visit(Element::Link(link), &path),
+            Item::List(list) => visit(Element::List(list), &path),
         }
     }
     for (i, tab) in section.tabs.iter().enumerate() {

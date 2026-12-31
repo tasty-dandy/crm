@@ -16,7 +16,7 @@ import { Uses } from "../../../core/Uses.tsx";
 import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
-import { Button, Dialog, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { Button, Dialog, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { keyFor } from "../keys.ts";
 import { useNorms, useSchemaChange } from "../queries.ts";
 import { typeOptions } from "../types.ts";
@@ -495,15 +495,7 @@ export function AddedFieldGrid({
               </>
             ) : (
               <>
-                <Button
-                  type={locked ? "button" : "submit"}
-                  primary
-                  locked={locked}
-                  busy={save.isPending}
-                  idle={!typed}
-                >
-                  {t.common.save}
-                </Button>
+                <SaveButton changed={typed !== null} busy={save.isPending} locked={locked} />
                 {field.type === "object" && (
                   <Button
                     writes

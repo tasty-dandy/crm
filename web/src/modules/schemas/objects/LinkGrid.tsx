@@ -5,7 +5,7 @@ import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
-import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { Button, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { useSchemaChange } from "../queries.ts";
 import { errorsOf, Grid, OtherError } from "./Grid.tsx";
 import { type LinkGuards, NO_GUARDS, useLinkGuards, useResumed } from "./linkGuards.ts";
@@ -179,15 +179,11 @@ export function LinkGrid({ link }: { link: StructureLink }) {
           <>
             <OtherError error={save.error} properties={properties} />
             {guarded && (
-              <Button
-                type={lock ? "button" : "submit"}
-                primary
-                locked={Boolean(lock)}
+              <SaveButton
+                changed={typed !== null}
                 busy={save.isPending}
-                idle={!typed}
-              >
-                {t.common.save}
-              </Button>
+                locked={Boolean(lock)}
+              />
             )}
             {relation && extendable && <AddFieldButton table={relation} />}
             <Button onClick={() => open({ kind: "table", table: to.key })}>

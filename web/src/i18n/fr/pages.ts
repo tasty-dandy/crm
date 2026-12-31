@@ -17,30 +17,28 @@ export default {
   inMenu: "Y figurer",
   follows: "Placée après",
   last: "À la fin",
-  /** What a page is made of. */
-  shows: "Ce qu'elle montre",
+  /** As the journal tells them: a page could be a list, before a list was placed on it. */
   kinds: {
     widgets: "Des widgets",
     list: "Une liste de fiches",
     title: "Rien : un titre du menu",
   },
-  /** The same, beside its name. */
-  kindsShort: {
-    list: "liste",
-    title: "titre",
-  },
+  /** Beside its name. */
+  titleShort: "titre",
+  addTitle: "Nouveau titre du menu",
+  createTitle: "Créer le titre",
+  list: "Liste",
+  listDetail: "Recherche, tri, filtres et nouvelle fiche",
   listOf: (records: string) => `La liste « ${records} »`,
   listHelp:
     "Les fiches s'y cherchent, se trient, se filtrent et se créent. Chacun n'y voit que celles auxquelles il a droit.",
   titleHelp: "Un titre range d'autres pages sous lui, dans le menu. Il ne s'ouvre pas.",
   titleOf: (module: string) => `Titre du menu, module « ${module} »`,
-  createdList: "La page est créée. Choisissez qui la voit.",
   createdTitle: "Le titre est créé. Pour ranger une page dessous, ouvrez-la et choisissez « Placée sous ».",
   under: "Placée sous",
-  underHelp: "Une entrée du menu, ou un titre. Un titre se crée avec « Nouvelle page ».",
+  underHelp: "Une entrée du menu, ou un titre. Un titre se crée depuis « Nouvelle page ».",
   firstLevel: "Rien : au premier niveau",
   holds: "D'autres pages sont placées sous celle-ci : elle reste au premier niveau.",
-  set: "Régler la page",
   back: "Retour",
   link: "Lien",
   linkTo: "Lien vers une page",
@@ -52,7 +50,6 @@ export default {
   goneTarget: "Cette page n'existe plus.",
   deleteTitle: "Supprimer le titre",
   titleGoes: "Les pages placées dessous reviennent au premier niveau du menu.",
-  recordsStay: "Les fiches restent.",
   seenBy: "Qui la voit",
   seenByHelp: "Chacun n'y voit que les fiches auxquelles il a droit.",
   administrator: "Il voit toutes les pages.",

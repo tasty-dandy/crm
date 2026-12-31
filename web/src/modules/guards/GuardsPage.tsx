@@ -27,6 +27,7 @@ import {
   Loading,
   LockNote,
   Opener,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
@@ -452,9 +453,7 @@ function Edit({
         }}
         buttons={
           <>
-            <Button type="submit" primary busy={save.isPending} idle={!touched}>
-              {t.common.save}
-            </Button>
+            <SaveButton changed={touched} busy={save.isPending} />
             <Button onClick={() => setAsking("delete")}>{t.common.delete}</Button>
           </>
         }

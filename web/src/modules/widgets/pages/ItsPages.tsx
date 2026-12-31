@@ -37,7 +37,7 @@ function OwnPages({ module }: { module: string }) {
         pages.map(({ id, key, labels, kind }) => ({
           key: id,
           label: named(labels),
-          detail: kind === "widgets" ? undefined : t.pages.kindsShort[kind],
+          detail: kind === "title" ? t.pages.titleShort : undefined,
           to: pathToPage(module, key),
         }))
       }

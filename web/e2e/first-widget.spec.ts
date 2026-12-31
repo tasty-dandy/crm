@@ -56,11 +56,12 @@ test("the first widget of a module is made from its page", async ({ browser }) =
   await button(page, "Créer la page").click();
   await expect(page.getByText(EMPTY)).toBeVisible(SLOW);
 
-  // There is none to choose yet.
+  // Nobody made one yet: only the list of the records is there.
   await page.locator(".arrange-add").click();
   await button(page, "Widget").click();
   await shows(page, "Ajouter un widget");
-  await expect(gridOf(page).getByRole("radio")).toHaveCount(0);
+  await expect(gridOf(page).getByRole("radio")).toHaveCount(1);
+  await expect(gridOf(page).getByRole("radio", { name: /^La liste « Opportunités »/ })).toBeVisible();
   await button(page, "Nouveau widget").click();
   await expect(page.getByRole("radio", { name: "Chiffre", exact: true })).toBeVisible(SLOW);
 });

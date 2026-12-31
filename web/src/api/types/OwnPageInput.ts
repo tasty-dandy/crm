@@ -8,10 +8,6 @@ export type OwnPageInput = {
  */
 key: string, labels: Labels, kind: OwnPageKind, 
 /**
- * Type of the records of a list, in the same module.
- */
-object: string | null, 
-/**
  * Not unless someone asks for it. A title always is.
  */
 in_menu: boolean, };

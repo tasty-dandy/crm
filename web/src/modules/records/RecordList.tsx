@@ -25,6 +25,14 @@ const PAGE = 25;
 /** In the address. */
 const SORT = "tri";
 
+/** What has the list, when it is only a part of a page that the tenant made. */
+export interface Within {
+  /** Of the list, on this page. */
+  key: string;
+  /** Name of the page. */
+  page: string;
+}
+
 interface Props<Item> {
   kind: RecordKind<string>;
   /** Filters besides the search: name in the address, name for the server. */
@@ -41,10 +49,7 @@ interface Props<Item> {
   sorts?: { value: string; label: string }[];
   /** There can be more columns than the page has room for. */
   wide?: boolean;
-  /** Name of the page, when it is one that the tenant made. That of the records otherwise. */
-  title?: string;
-  /** What can be done with this page. */
-  tools?: ReactNode;
+  within?: Within;
   /** To know about all of them. */
   notice?: ReactNode;
   texts: {
@@ -71,20 +76,23 @@ export function RecordList<Item extends { id: string }>({
   row,
   sorts = [],
   wide = false,
-  title: name = titleOf(kind),
-  tools,
+  within,
   notice,
   texts,
 }: Props<Item>) {
   const { path } = useTenant();
   const [params, setParams] = useSearchParams();
   const names = { recherche: "search", [OFF_RULE]: "off_rule", guard: "guard", ...filters };
-  const archived = params.has("archives");
-  const page = Math.max(1, Math.trunc(Number(params.get("page"))) || 1);
-  usePageTitle(archived ? texts.archived : name);
+  // Several lists can be on a page: each one has its own names in the address.
+  const prefix = within ? `${within.key}.` : "";
+  const archived = params.has(`${prefix}archives`);
+  const page = Math.max(1, Math.trunc(Number(params.get(`${prefix}page`))) || 1);
+  const name = titleOf(kind);
+  const heading = archived ? texts.archived : name;
+  usePageTitle(within ? null : heading);
 
   const query = new URLSearchParams({ limit: `${PAGE}`, offset: `${(page - 1) * PAGE}` });
-  const value = (name: string) => params.get(name) ?? "";
+  const value = (name: string) => params.get(prefix + name) ?? "";
   const asked = Object.entries(names).filter(([name]) => value(name));
   for (const [name, server] of asked) query.set(server, value(name));
   if (archived) query.set("archived", "true");
@@ -100,9 +108,9 @@ export function RecordList<Item extends { id: string }>({
   function set(name: string, value: string, replace = false) {
     setParams(
       (current) => {
-        if (value) current.set(name, value);
-        else current.delete(name);
-        current.delete("page");
+        if (value) current.set(prefix + name, value);
+        else current.delete(prefix + name);
+        current.delete(`${prefix}page`);
         return current;
       },
       { replace },
@@ -110,20 +118,31 @@ export function RecordList<Item extends { id: string }>({
   }
   function address(target: number) {
     const next = new URLSearchParams(params);
-    if (target > 1) next.set("page", String(target));
-    else next.delete("page");
+    if (target > 1) next.set(`${prefix}page`, String(target));
+    else next.delete(`${prefix}page`);
     return `?${next}`;
+  }
+  /** Without a search. What else is on the page stays as it is. */
+  function whole(archived: boolean) {
+    const kept = within ? [...params].filter(([name]) => !name.startsWith(prefix)) : [];
+    return new URLSearchParams(archived ? [...kept, [`${prefix}archives`, ""]] : kept);
   }
 
   const title = (
     <div className="row apart">
-      <div className="page-title">
-        <IconTile icon={kind.icon} color={kind.color} size="large" />
-        <h1>{archived ? texts.archived : name}</h1>
-      </div>
+      {!within ? (
+        <div className="page-title">
+          <IconTile icon={kind.icon} color={kind.color} size="large" />
+          <h1>{heading}</h1>
+        </div>
+      ) : (
+        // Just under the name of the page, the same one says nothing more.
+        <div>
+          <h2 className={heading === within.page ? "visually-hidden" : undefined}>{heading}</h2>
+        </div>
+      )}
       {!archived && (
         <div className="row">
-          {tools}
           <LinkButton writes primary to={path(`${kind.path}/nouveau`)} locked={locked}>
             <Icon name="plus" />
             {texts.create}
@@ -139,9 +158,9 @@ export function RecordList<Item extends { id: string }>({
     </>
   );
   const otherList = archived ? (
-    <Link to="?">{texts.seeAll}</Link>
+    <Link to={`?${whole(false)}`}>{texts.seeAll}</Link>
   ) : (
-    <Link to="?archives">{texts.seeArchived}</Link>
+    <Link to={`?${whole(true)}`}>{texts.seeArchived}</Link>
   );
 
   if (records.data?.total === 0 && asked.length === 0 && !records.isPlaceholderData) {
@@ -208,7 +227,7 @@ export function RecordList<Item extends { id: string }>({
         <div className="card centered">
           <h2>{texts.noMatch}</h2>
           <p className="muted">{texts.noMatchHelp}</p>
-          <Button onClick={() => setParams(archived ? { archives: "" } : {})}>
+          <Button onClick={() => setParams(whole(archived))}>
             {t.records.clearFilters}
           </Button>
         </div>

@@ -85,6 +85,44 @@ export function Button({
   );
 }
 
+/**
+ * Saves what stays open afterwards. Without anything to save, it says so: whoever
+ * clicked sees at once that it is done.
+ */
+export function SaveButton({
+  changed,
+  busy,
+  locked = false,
+  idle = false,
+  onClick,
+}: {
+  /** Something is not saved yet. */
+  changed: boolean;
+  busy: boolean;
+  locked?: boolean;
+  /** Cannot be saved as it is. */
+  idle?: boolean;
+  /** Out of a form. */
+  onClick?: () => void;
+}) {
+  const saved = !changed && !busy && !locked;
+  return (
+    <Button
+      type={locked || onClick ? "button" : "submit"}
+      primary
+      writes
+      locked={locked}
+      busy={busy}
+      idle={!changed || idle}
+      onClick={onClick}
+      className={saved ? "saved" : undefined}
+    >
+      {saved && <Icon name="check" size={18} />}
+      {saved ? t.common.isSaved : t.common.save}
+    </Button>
+  );
+}
+
 export function LinkButton({
   to,
   children,
@@ -572,8 +610,9 @@ export function BackLink({ to, children }: { to: string; children: ReactNode }) 
   );
 }
 
-export function usePageTitle(title: string) {
+/** `null`: what is around has one. */
+export function usePageTitle(title: string | null) {
   useEffect(() => {
-    document.title = `${title} · CRM`;
+    if (title !== null) document.title = `${title} · CRM`;
   }, [title]);
 }

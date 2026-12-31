@@ -124,9 +124,10 @@
 .arrange-others {
   flex-basis: 100%;
 }
-/* The name on the left, the form on the right. */
+/* The name on the left, the form on the right, or below when they are long. */
 .arrange-cards.known label > span {
   display: flex;
+  flex-wrap: wrap;
   flex: 1;
   align-items: baseline;
   justify-content: space-between;
@@ -136,5 +137,5 @@
   font-weight: 600;
 }
 .arrange-cards.known small {
-  flex: none;
+  flex: 0 1 auto;
 }

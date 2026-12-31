@@ -392,7 +392,7 @@ async fn check_parent(
     Ok(())
 }
 
-const ADDRESS_COLUMNS: &str = "id, kind, line1, line2, postal_code, city, country";
+const ADDRESS_COLUMNS: &str = "id, kind, line1, line2, postal_code, city, country, is_primary";
 
 pub async fn addresses(tx: &mut TenantTx, account_id: Uuid) -> Result<Vec<ExtendedAddress>> {
     let definition = ADDRESSES.definition(tx).await?;
@@ -411,6 +411,30 @@ pub async fn addresses(tx: &mut TenantTx, account_id: Uuid) -> Result<Vec<Extend
     Ok(addresses.collect())
 }
 
+/// Two people who choose a main address at the same time do it one after the
+/// other. Before the addresses are held, so that neither waits for the other.
+async fn hold(tx: &mut TenantTx, account_id: Uuid) -> Result<()> {
+    sqlx::query("SELECT 1 FROM accounts.accounts WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(account_id)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+/// The main address of the account no longer is: `id` will be.
+async fn make_way(tx: &mut TenantTx, account_id: Uuid, id: Uuid) -> Result<()> {
+    hold(tx, account_id).await?;
+    sqlx::query(
+        "UPDATE accounts.addresses SET is_primary = false
+         WHERE account_id = $1 AND id <> $2 AND is_primary",
+    )
+    .bind(account_id)
+    .bind(id)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
 pub async fn add_address(
     tx: &mut TenantTx,
     account_id: Uuid,
@@ -424,12 +448,16 @@ pub async fn add_address(
     let postal_code = formatted(Kind::PostalCode, code, Some(&input.country), None)?;
     let definition = ADDRESSES.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    let id = Uuid::now_v7();
+    if input.is_primary {
+        make_way(tx, account_id, id).await?;
+    }
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.addresses
-             (id, account_id, kind, line1, line2, postal_code, city, country)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {ADDRESS_COLUMNS}"
+             (id, account_id, kind, line1, line2, postal_code, city, country, is_primary)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {ADDRESS_COLUMNS}"
     )))
-    .bind(Uuid::now_v7())
+    .bind(id)
     .bind(account_id)
     .bind(input.kind)
     .bind(input.line1)
@@ -437,6 +465,7 @@ pub async fn add_address(
     .bind(postal_code)
     .bind(input.city)
     .bind(input.country)
+    .bind(input.is_primary)
     .fetch_one(tx.conn())
     .await?;
     ADDRESSES
@@ -454,6 +483,9 @@ pub async fn update_address(
 ) -> Result<ExtendedAddress> {
     let input = input.validated()?;
     get(tx, account_id).await?;
+    if input.is_primary {
+        hold(tx, account_id).await?;
+    }
     let before: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ADDRESS_COLUMNS} FROM accounts.addresses
          WHERE id = $1 AND account_id = $2 FOR UPDATE"
@@ -477,9 +509,13 @@ pub async fn update_address(
     let definition = ADDRESSES.definition(tx).await?;
     let current = ADDRESSES.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
+    if input.is_primary {
+        make_way(tx, account_id, id).await?;
+    }
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.addresses
-         SET kind = $3, line1 = $4, line2 = $5, postal_code = $6, city = $7, country = $8
+         SET kind = $3, line1 = $4, line2 = $5, postal_code = $6, city = $7, country = $8,
+             is_primary = $9
          WHERE id = $1 AND account_id = $2 RETURNING {ADDRESS_COLUMNS}"
     )))
     .bind(id)
@@ -490,6 +526,7 @@ pub async fn update_address(
     .bind(postal_code)
     .bind(input.city)
     .bind(input.country)
+    .bind(input.is_primary)
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)?;

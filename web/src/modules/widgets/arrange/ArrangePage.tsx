@@ -21,6 +21,7 @@ import {
   LoadFailure,
   Loading,
   LockNote,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
@@ -45,7 +46,7 @@ import {
   withGuard,
 } from "./draft.ts";
 import { type Editor, EditorContext, type Panel, textsOf } from "./editor.ts";
-import { LinkGrid, namesInside, SectionGrid, SuppliedGrid, TabGrid, WholeGrid } from "./grids.tsx";
+import { LinkGrid, ListedGrid, namesInside, SectionGrid, SuppliedGrid, TabGrid, WholeGrid } from "./grids.tsx";
 import {
   type Arrangement,
   layoutPath,
@@ -540,9 +541,13 @@ export function Arranging({
             </p>
             <div className="row">
               <LinkButton to={back}>{t.common.cancel}</LinkButton>
-              <Button primary writes busy={save.isPending} onClick={send}>
-                {t.common.save}
-              </Button>
+              {stays ? (
+                <SaveButton changed={changed} busy={save.isPending} onClick={send} />
+              ) : (
+                <Button primary writes busy={save.isPending} onClick={send}>
+                  {t.common.save}
+                </Button>
+              )}
             </div>
           </div>
           <div className="arrange-screen stack">
@@ -669,6 +674,8 @@ function Panels({
       return <SuppliedGrid supplied={element.supplied} found={found} />;
     case "link":
       return <LinkGrid link={element.link} found={found} />;
+    case "list":
+      return <ListedGrid list={element.list} found={found} />;
   }
 }
 

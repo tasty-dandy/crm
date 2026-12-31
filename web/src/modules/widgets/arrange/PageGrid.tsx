@@ -11,8 +11,6 @@ import { named } from "../../../i18n/names.ts";
 import { enumeration } from "../../../i18n/words.ts";
 import type { Choice, Property, Value } from "../../../property-grid/index.ts";
 import { Button, Dialog, ErrorNote, useUnsavedChanges } from "../../../ui/controls.tsx";
-import { useKinds } from "../../own/queries.ts";
-import { titleOf } from "../../records/kind.ts";
 import { useArrivals } from "../../schemas/objects/FieldGrid.tsx";
 import {
   Grid,
@@ -49,7 +47,6 @@ export function PageGrid({ page, draft, module, onChange, errors = {}, lock, lea
   const { data: roles = [], error } = useRoles();
   const [deleting, setDeleting] = useState(false);
   const locked = Boolean(lock);
-  const shows = useShown(page);
   const isTitle = page.kind === "title";
   const entries = useEntries(page, draft.under);
   const follows = draft.follows ?? "";
@@ -57,7 +54,6 @@ export function PageGrid({ page, draft, module, onChange, errors = {}, lock, lea
   const properties: Property[] = [
     ...nameProperties(tenant, locked),
     { ...READ_ONLY, key: "key", label: t.objects.key },
-    { ...READ_ONLY, key: "shows", label: t.pages.shows },
     ...(isTitle
       ? []
       : [
@@ -143,7 +139,6 @@ export function PageGrid({ page, draft, module, onChange, errors = {}, lock, lea
         values={{
           ...nameValues(draft.labels),
           key: page.key,
-          shows,
           in_menu: draft.in_menu,
           under,
           follows,
@@ -204,14 +199,6 @@ function useEntries(page: OwnPage, under: string | null) {
   };
 }
 
-/** What the page shows, in a few words. */
-export function useShown({ kind, object }: Pick<OwnPage, "kind" | "object">): string {
-  const { data } = useKinds();
-  if (kind !== "list") return t.pages.kinds[kind];
-  const listed = data?.find(({ name }) => name === object);
-  return listed ? t.pages.listOf(titleOf(listed)) : t.pages.kinds.list;
-}
-
 function PageDeletion({
   page,
   roles,
@@ -247,7 +234,6 @@ function PageDeletion({
               ? t.pages.deleteInMenu(enumeration(roles), roles.length)
               : t.pages.deleteHidden(enumeration(roles), roles.length),
           ...(page.kind === "widgets" ? [t.pages.widgetsStay] : []),
-          ...(page.kind === "list" ? [t.pages.recordsStay] : []),
         ].join(" ")}
       </p>
       <ErrorNote error={remove.error} />

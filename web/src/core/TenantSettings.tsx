@@ -7,6 +7,7 @@ import {
   Button,
   ErrorNote,
   Labeled,
+  SaveButton,
   Select,
   TextInput,
   usePageTitle,
@@ -183,9 +184,7 @@ function SettingsForm({
         <output className="banner good">{t.core.settingsSaved}</output>
       )}
       <div className="row">
-        <Button type="submit" primary locked={locked} busy={save.isPending} idle={!changed}>
-          {t.common.save}
-        </Button>
+        <SaveButton changed={changed} busy={save.isPending} locked={locked} />
         <Button
           idle={!changed}
           onClick={() => {

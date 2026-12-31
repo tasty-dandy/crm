@@ -29,6 +29,7 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
@@ -463,9 +464,7 @@ function Settings({
           ) : (
             <>
               <OtherError error={save.error} properties={properties} />
-              <Button type="submit" primary busy={save.isPending} idle={!typed}>
-                {t.common.save}
-              </Button>
+              <SaveButton changed={typed !== null} busy={save.isPending} />
               <Button onClick={() => setDeleting(true)}>{t.common.delete}</Button>
             </>
           )

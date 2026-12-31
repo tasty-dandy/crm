@@ -142,6 +142,10 @@ pub struct Address {
     pub postal_code: Option<String>,
     pub city: String,
     pub country: String,
+    /// The main one of the account, which has one at most.
+    // The past ones from before this column do not have it.
+    #[serde(default)]
+    pub is_primary: bool,
 }
 
 /// An address with the values of its custom properties.
@@ -189,6 +193,9 @@ pub struct AddressInput {
     pub city: String,
     /// Two-letter ISO 3166 code, among those of the reference.
     pub country: String,
+    /// The one that was the main one no longer is.
+    #[serde(default)]
+    pub is_primary: bool,
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
@@ -203,7 +210,23 @@ impl AddressInput {
             postal_code: optional("postal_code", self.postal_code)?,
             city: required("city", self.city)?,
             country: required("country", self.country)?.to_ascii_uppercase(),
+            is_primary: self.is_primary,
             extended: self.extended,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_past_address_can_be_from_before_there_were_main_ones() {
+        let past = json!({ "id": Uuid::nil(), "kind": "billing", "line1": "1 rue X", "line2": null,
+                           "postal_code": null, "city": "Lyon", "country": "FR" });
+        let address: Address = serde_json::from_value(past).unwrap();
+        assert!(!address.is_primary);
     }
 }

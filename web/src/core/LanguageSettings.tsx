@@ -7,7 +7,7 @@ import { useAction } from "../api/useAction.ts";
 import * as i18n from "../i18n/index.ts";
 import { t } from "../i18n/index.ts";
 import { cultureName } from "../i18n/words.ts";
-import { Button, Checkbox, ErrorNote, Select } from "../ui/controls.tsx";
+import { Button, Checkbox, ErrorNote, SaveButton, Select } from "../ui/controls.tsx";
 import { cultureIn } from "./culture.ts";
 import { accessQuery } from "./queries.ts";
 import { SettingsLockNote, useSettingsLock } from "./SettingsLock.tsx";
@@ -94,9 +94,7 @@ export function LanguageSettings({
         <output className="banner good">{t.core.settingsSaved}</output>
       )}
       <div className="row">
-        <Button type="submit" primary locked={locked} busy={save.isPending} idle={!changed}>
-          {t.common.save}
-        </Button>
+        <SaveButton changed={changed} busy={save.isPending} locked={locked} />
         <Button
           idle={!changed}
           onClick={() => {

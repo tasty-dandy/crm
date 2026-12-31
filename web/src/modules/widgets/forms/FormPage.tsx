@@ -22,6 +22,7 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
@@ -166,7 +167,8 @@ function Editing({
   const [question, setQuestion] = useState<Question | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const toSave = useRef<HTMLFormElement>(null);
-  const unsaved = useUnsavedChanges(JSON.stringify(settings) !== JSON.stringify(first), toSave);
+  const changed = JSON.stringify(settings) !== JSON.stringify(first);
+  const unsaved = useUnsavedChanges(changed, toSave);
   const key = form?.key ?? keyOf(settings.labels, [], objectKeyFor);
   const name = named(settings.labels) || t.forms.create;
   usePageTitle(name);
@@ -431,9 +433,13 @@ function Editing({
               ) : (
                 <>
                   <Others texts={others} />
-                  <Button type="submit" primary busy={save.isPending} idle={wrong !== null}>
-                    {form ? t.common.save : t.forms.submit}
-                  </Button>
+                  {form ? (
+                    <SaveButton changed={changed} busy={save.isPending} idle={wrong !== null} />
+                  ) : (
+                    <Button type="submit" primary busy={save.isPending} idle={wrong !== null}>
+                      {t.forms.submit}
+                    </Button>
+                  )}
                   {form ? (
                     <Button onClick={() => setQuestion({ type: "delete" })}>
                       {t.common.delete}

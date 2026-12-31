@@ -214,6 +214,17 @@ pub fn linked(sections: &[Section]) -> Vec<&str> {
     linked
 }
 
+/// The types of the records that something there lists.
+pub fn listed(sections: &[Section]) -> Vec<&str> {
+    let mut listed = Vec::new();
+    check::each(sections, &mut |element, _| {
+        if let Element::List(list) = element {
+            listed.push(list.object.as_str());
+        }
+    });
+    listed
+}
+
 pub async fn widgets_of(
     tx: &mut TenantTx,
     sections: &[Section],
@@ -308,7 +319,7 @@ fn rename(sections: &mut [Section], from: &str, to: &str) {
             match item {
                 Item::Section(section) => rename(std::slice::from_mut(section), from, to),
                 Item::Widget(placed) if placed.widget == from => placed.widget = to.to_owned(),
-                Item::Widget(_) | Item::Supplied { .. } | Item::Link(_) => {}
+                Item::Widget(_) | Item::Supplied { .. } | Item::Link(_) | Item::List(_) => {}
             }
         }
         for tab in &mut section.tabs {
@@ -452,7 +463,7 @@ fn unlink(sections: &mut [Section], widget: &str) {
             match item {
                 Item::Section(section) => unlink(std::slice::from_mut(section), widget),
                 Item::Widget(placed) if placed.widget == widget => placed.tabs.clear(),
-                Item::Widget(_) | Item::Supplied { .. } | Item::Link(_) => {}
+                Item::Widget(_) | Item::Supplied { .. } | Item::Link(_) | Item::List(_) => {}
             }
         }
         for tab in &mut section.tabs {
@@ -468,7 +479,7 @@ pub fn guards(sections: &[Section]) -> Vec<(String, &str)> {
         let guard = match element {
             Element::Widget(placed) => placed.guard.as_deref(),
             Element::Tab(tab) => tab.guard.as_deref(),
-            Element::Supplied(_) | Element::Link(_) => None,
+            Element::Supplied(_) | Element::Link(_) | Element::List(_) => None,
         };
         if let Some(key) = guard {
             guards.push((format!("{path}.guard"), key));

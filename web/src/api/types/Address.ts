@@ -4,4 +4,8 @@ export type Address = { id: string,
 /**
  * Key of an address type.
  */
-kind: string, line1: string, line2: string | null, postal_code: string | null, city: string, country: string, };
+kind: string, line1: string, line2: string | null, postal_code: string | null, city: string, country: string, 
+/**
+ * The main one of the account, which has one at most.
+ */
+is_primary: boolean, };

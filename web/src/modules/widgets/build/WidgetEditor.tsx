@@ -15,6 +15,7 @@ import {
   Button,
   Dialog,
   LinkButton,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
@@ -462,15 +463,17 @@ function Editing({
               !readOnly && (
                 <>
                   <Others texts={others} />
-                  <Button type="submit" primary busy={save.isPending}>
-                    {widget
-                      ? trip
-                        ? returning.saveAndReturn
-                        : t.common.save
-                      : trip
-                        ? returning.createAndReturn
+                  {widget && !trip ? (
+                    <SaveButton changed={changed} busy={save.isPending} />
+                  ) : (
+                    <Button type="submit" primary busy={save.isPending}>
+                      {trip
+                        ? widget
+                          ? returning.saveAndReturn
+                          : returning.createAndReturn
                         : t.building.submit}
-                  </Button>
+                    </Button>
+                  )}
                   {(trip || !widget) && (
                     <LinkButton to={path(trip?.back ?? "objets")}>{t.common.cancel}</LinkButton>
                   )}
