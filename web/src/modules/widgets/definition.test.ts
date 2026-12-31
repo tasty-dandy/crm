@@ -235,4 +235,11 @@ test("the journal says what the settings are", () => {
   expect(tellLayout({ sections, removed: ["owner"] }, names)).toBe(
     "Chiffres clés [Toute la largeur, Depuis le haut] (Contacts [Petit]) ; Retirés : Responsable",
   );
+  const listed = [
+    { ...SECTIONS[0]!, content: [{ type: "list" as const, key: "list", object: "m_sales:deal" }] },
+  ];
+  const deals = { object: "m_sales:deal", names: { fr: "Opportunités" } };
+  expect(tellLayout(listed, { ...(names as object), objects: [deals] } as never)).toBe(
+    "Section sans nom [Toute la largeur, Depuis le haut] (La liste « Opportunités »)",
+  );
 });

@@ -15,6 +15,7 @@ import { named } from "../../../i18n/names.ts";
 import { Icon } from "../../../ui/Icon.tsx";
 import { type Shown } from "../queries.ts";
 import { PageLinkText } from "../PageLinkText.tsx";
+import { ListOnPage } from "../ListOnPage.tsx";
 import { WidgetPreview } from "../Preview.tsx";
 import type { Draft } from "./draft.ts";
 import { componentOf, textsOf } from "./editor.ts";
@@ -27,6 +28,7 @@ import {
   type Element,
   find,
   type Linking,
+  type Listing,
   type Supplied,
 } from "./sections.ts";
 
@@ -85,6 +87,11 @@ export function nameOf(element: Element, { data }: Pick<Mode, "data">): string {
       const { labels, page } = element.link;
       const names = labels ?? data.screens.find(({ key }) => key === page)?.names;
       return names ? named(names) : page;
+    }
+    case "list": {
+      const { object } = element.list;
+      const names = data.objects.find((one) => one.object === object)?.names;
+      return names ? t.pages.listOf(named(names)) : object;
     }
   }
 }
@@ -335,12 +342,18 @@ function SectionFrame({ section }: { section: Section }) {
                   of={item.key}
                   container={key}
                   index={index}
-                  className={`${arrangement === "left" ? "" : "width-full "}size-${item.type === "link" ? "small" : item.size}`}
+                  className={
+                    item.type === "list"
+                      ? "width-full"
+                      : `${arrangement === "left" ? "" : "width-full "}size-${item.type === "link" ? "small" : item.size}`
+                  }
                 >
                   {item.type === "widget" ? (
                     <PlacedFrame placed={item} />
                   ) : item.type === "link" ? (
                     <LinkFrame link={item} />
+                  ) : item.type === "list" ? (
+                    <ListFrame list={item} />
                   ) : (
                     <SuppliedFrame supplied={item} />
                   )}
@@ -466,6 +479,34 @@ function LinkFrame({ link }: { link: Linking }) {
       <div className="card page-link">
         {known ? <PageLinkText name={name} /> : t.pages.goneTarget}
       </div>
+    </div>
+  );
+}
+
+function ListFrame({ list }: { list: Listing }) {
+  const mode = useMode();
+  const { data, selected, select } = mode;
+  const { key, object } = list;
+  const name = nameOf({ type: "list", list }, mode);
+  const known = data.objects.some((one) => one.object === object);
+  return (
+    <div
+      className={`arrange-widget${selected === key ? " selected" : ""}`}
+      {...clicked(key, select)}
+    >
+      <Handle of={key} name={name}>
+        <Icon name="pen" size={16} />
+      </Handle>
+      {known ? (
+        <div inert>
+          <ListOnPage list={list} page={named(data.screen.names)} />
+        </div>
+      ) : (
+        <section className="card stack">
+          <h2>{name}</h2>
+          <p className="muted">{t.arrange.hiddenObject}</p>
+        </section>
+      )}
     </div>
   );
 }

@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::component::Component;
 use crate::model::{
-    Arrangement, Item, PageLink, Placed, Section, Size, Tab, Widget, WidgetDraft, Width,
+    Arrangement, Item, PageLink, Placed, RecordList, Section, Size, Tab, Widget, WidgetDraft, Width,
 };
 use crate::{check, data, layout, offer, pages, store};
 
@@ -45,8 +45,13 @@ struct SectionView {
 enum ItemView {
     Section(SectionView),
     Widget(WidgetView),
-    Supplied { key: String, size: Size },
+    Supplied {
+        key: String,
+        size: Size,
+    },
     Link(LinkView),
+    /// Its records are read apart, with the rights of the person.
+    List(RecordList),
 }
 
 /// It leads to a page that this person can open.
@@ -120,6 +125,7 @@ pub async fn of(
     let left_out = layout::left_out(screen, &layout);
     let placed = !layout::placed(&layout.sections).is_empty()
         || !layout::linked(&layout.sections).is_empty()
+        || !layout::listed(&layout.sections).is_empty()
         || !screen.supplied.is_empty();
     let mut sections = layout.sections;
     if !left_out.is_empty() {
@@ -137,6 +143,7 @@ pub async fn of(
     let screens = tx.screens().await?;
     let mut shown = Shown {
         ctx,
+        catalogue: &catalogue,
         screens: &screens,
         components,
         screen,
@@ -253,6 +260,7 @@ async fn met(
 
 struct Shown<'a> {
     ctx: &'a Context,
+    catalogue: &'a Catalogue,
     components: &'a [Component],
     screen: &'a ScreenType,
     /// All of them.
@@ -312,6 +320,11 @@ impl Shown<'_> {
                     .then_some(ItemView::Supplied { key, size })
             }
             Item::Link(link) => self.link(link).map(ItemView::Link),
+            Item::List(list) => {
+                let record = self.catalogue.record(&list.object).ok()?;
+                let allowed = self.ctx.allows(crm_guards::read(record));
+                (allowed && !self.past).then_some(ItemView::List(list))
+            }
             Item::Widget(placed) => {
                 if !self.is_meant(&placed) || self.hidden.contains(&placed.key) {
                     return None;
@@ -373,7 +386,7 @@ impl Shown<'_> {
                     ItemView::Widget(widget) => {
                         widget.tabs.retain(|_, tab| self.tabs.contains(tab));
                     }
-                    ItemView::Supplied { .. } | ItemView::Link(_) => {}
+                    ItemView::Supplied { .. } | ItemView::Link(_) | ItemView::List(_) => {}
                 }
             }
             for tab in &mut section.tabs {

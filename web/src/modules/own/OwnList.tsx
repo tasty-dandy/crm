@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { ExtendedOwnRecord } from "../../api/types/ExtendedOwnRecord.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
@@ -8,7 +7,7 @@ import { moment } from "../../ui/format.ts";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { propertiesOf } from "../records/kind.ts";
 import { Owner, OwnerFilter } from "../records/owner.tsx";
-import { RecordList } from "../records/RecordList.tsx";
+import { RecordList, type Within } from "../records/RecordList.tsx";
 import { FieldText } from "../schemas/FieldText.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { activeOnly } from "../schemas/values.ts";
@@ -18,13 +17,10 @@ import type { OwnKind } from "./kind.ts";
 /** With all the fields: nobody chooses the columns yet. */
 export function OwnList({
   kind,
-  title,
-  tools,
+  within,
 }: {
   kind: OwnKind;
-  /** Of the page of the tenant that has this list, and what can be done with it. */
-  title?: string;
-  tools?: ReactNode;
+  within?: Within;
 }) {
   const { tenant, production, path } = useTenant();
   const schemas = useSchemas();
@@ -42,8 +38,7 @@ export function OwnList({
     <RecordList<ExtendedOwnRecord>
       kind={kind}
       wide
-      {...(title !== undefined && { title })}
-      tools={tools}
+      {...(within && { within })}
       notice={
         production && (
           <p className="banner warm">

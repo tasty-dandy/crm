@@ -157,6 +157,15 @@ test("where the server refuses something", () => {
   expect(elementAt(screen(), "elsewhere.sections[0]")).toBeNull();
 });
 
+test("a list of records goes from a section to another, like a widget", () => {
+  const list = { type: "list" as const, key: "list", object: "m_sales:deal" };
+  const page = insert([section("a"), section("b", [widget("w")])], "a", { type: "list", list });
+  expect(told(page)).toBe("a(list) b(w)");
+  expect(inside(page, "a").map((element) => element.type)).toEqual(["list"]);
+  expect(move(page, "list", "b", 0)[1]!.content![0]).toEqual(list);
+  expect(canGo(page, "list", null)).toBe(false);
+});
+
 test("a link goes where a widget goes, and holds nothing", () => {
   const link: SectionItem = { type: "link", key: "to_deals", page: "m_sales:page:deals" };
   const page = insert([section("a"), section("b", [widget("w")])], "a", { type: "link", link });

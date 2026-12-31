@@ -1,12 +1,13 @@
 //! The pages that a tenant makes in its modules, from no record.
 
 use axum::http::StatusCode;
+use crm_kernel::SettingsState;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join, join_as, put};
 use crate::batches::{BATCH, lines, open};
-use crate::common::{Client, app, client, db};
+use crate::common::{Client, app, client, db, inside};
 use crate::modules::{MODULES, change, files, hugo, module, refusal, why};
 use crate::objects::{DEAL, DEALS, add, close, id, object, ready};
 use crate::removal::apply;
@@ -402,8 +403,10 @@ async fn a_page_never_goes_without_what_it_needs(pool: PgPool) {
     assert!(found.to_string().contains("Suivi"), "{found}");
 }
 
-fn list(key: &str, name: &str, object: &str) -> Value {
-    json!({ "key": key, "labels": { "fr": name }, "kind": "list", "object": object })
+/// One section with the list of a type of record.
+fn list(object: &str) -> Value {
+    json!([{ "key": "main", "width": "full", "arrangement": "top", "content": [
+        { "type": "list", "key": "list", "object": object }] }])
 }
 
 fn title(key: &str, name: &str) -> Value {
@@ -445,60 +448,71 @@ async fn set(client: &Client, key: &str, more: Value) -> (StatusCode, Value) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_page_is_the_list_of_an_object(pool: PgPool) {
+async fn a_list_is_placed_on_a_page(pool: PgPool) {
     let db = db(&pool).await;
     let (_, _, recette) = ready(&db).await;
-    add(&recette, "sales", object("quote", "Devis", "Devis")).await;
-    let made = recette
-        .ok("POST", SALES, list("deals", "Affaires", DEAL))
+    // There is only one kind of page.
+    let former = json!({ "key": "a", "labels": { "fr": "A" }, "kind": "list" });
+    assert_eq!(recette.status("POST", SALES, former).await, 422);
+    recette.ok("POST", SALES, new("follow_up", "Suivi")).await;
+    let field = "layout.sections[0].content[0].object";
+    let refused = async |object: &str| {
+        let input = changed(&recette, json!({ "sections": list(object) })).await;
+        let answer = recette.send("PUT", FOLLOW_UP, input).await;
+        assert_eq!(why(&answer), refusal(422, field, "unknown_object"));
+    };
+    refused("m_sales:nothing").await;
+    // That of another module is in reach once this one needs it.
+    recette
+        .ok("POST", MODULES, module("claims", "Réclamations", &[]))
         .await;
-    assert_eq!(
-        (&made["kind"], &made["object"], &made["in_menu"]),
-        (&json!("list"), &json!(DEAL), &json!(false))
-    );
-    let widgets = json!({ "key": "a", "labels": { "fr": "A" }, "object": DEAL });
-    for (input, reason) in [
-        (list("a", "A", "m_sales:nothing"), "unknown_object"),
-        // Of another module.
-        (list("a", "A", "account"), "unknown_object"),
-        (
-            json!({ "key": "a", "labels": { "fr": "A" }, "kind": "list" }),
-            "required",
-        ),
-        (widgets, "unsuited_setting"),
-    ] {
-        let answer = recette.send("POST", SALES, input).await;
-        assert_eq!(why(&answer), refusal(422, "object", reason));
-    }
+    add(&recette, "claims", object("claim", "Plainte", "Plaintes")).await;
+    let far = changed(&recette, json!({ "sections": list("m_claims:claim") })).await;
+    let answer = recette.send("PUT", FOLLOW_UP, far.clone()).await;
+    assert_eq!(why(&answer).2, "widget_out_of_reach");
+    let sales = format!("{MODULES}/sales");
+    recette
+        .ok("PUT", &sales, change("Ventes", &["base", "claims"]))
+        .await;
+    recette.ok("PUT", FOLLOW_UP, far).await;
+    // Those of the CRM have their own page.
+    refused("account").await;
+    let answer = recette
+        .send("PUT", &sales, change("Ventes", &["base"]))
+        .await;
+    assert_eq!(why(&answer).2, "module_in_use");
+    // Not on the screen of a record: it starts from none.
+    let path = "/widgets/screens/m_sales:deal/layout";
+    let layout = json!({ "version": null, "sections": list(DEAL) });
+    let answer = recette.send("PUT", path, layout).await;
+    assert_eq!(why(&answer).2, "unsuited_setting", "{}", answer.1);
 
-    // Nothing is arranged on it, and it gives no right on the records.
-    let layout = json!({ "layout": { "version": null, "sections": [] } });
-    let answer = set(&recette, "deals", layout).await;
-    assert_eq!(why(&answer), refusal(422, "layout", "unsuited_setting"));
+    // It is with other widgets, and gives no right on the records.
+    recette.ok("POST", "/widgets", number("deals", DEAL)).await;
+    let mut both = list(DEAL);
+    let content = both[0]["content"].as_array_mut().unwrap();
+    content.push(placed(&[("deals", DEAL)])[0]["content"][0].clone());
     let readers = role(&recette, "Lecture", json!([])).await;
+    let sellers = role(&recette, "Ventes", json!(["m_sales:deal.read"])).await;
     let lea = join_as(&recette, "lea", &readers).await;
-    let answer = set(&recette, "deals", json!({ "roles": [readers] })).await;
-    assert_eq!(answer.0, 200, "{}", answer.1);
-    assert_eq!(page(&lea, "deals").await["object"], DEAL);
+    let ines = join_as(&recette, "ines", &sellers).await;
+    save(
+        &recette,
+        json!({ "sections": both, "roles": [readers, sellers] }),
+    )
+    .await;
+    assert_eq!(seen(&recette).await.0, ["list", "deals"]);
+    assert_eq!(seen(&ines).await.0, ["list", "deals"]);
+    assert_eq!(seen(&lea).await, (vec![], true));
+    save(&recette, json!({ "sections": list(DEAL) })).await;
+    assert_eq!(seen(&lea).await, (vec![], true));
     assert_eq!(lea.status("GET", DEALS, Value::Null).await, 403);
 
-    // It goes with its object, with the right to see it and the links to it.
-    recette.ok("POST", SALES, new("follow_up", "Suivi")).await;
-    let link = json!([{ "key": "top", "width": "full", "arrangement": "left", "content": [
-        { "type": "link", "key": "to_deals", "page": "m_sales:page:deals" }] }]);
-    let input = json!({ "version": page(&recette, "follow_up").await["version"],
-        "labels": { "fr": "Suivi" }, "in_menu": true, "under": "m_sales:page:deals",
-        "follows": null, "roles": [],
-        "layout": { "version": null, "sections": link } });
-    recette.ok("PUT", FOLLOW_UP, input).await;
+    // It goes with its object. The page stays.
     let path = format!("{MODULES}/sales/objects/deal");
     recette.ok("DELETE", &path, Value::Null).await;
-    assert_eq!(page(&recette, "deals").await, Value::Null);
-    let left = page(&recette, "follow_up").await;
-    assert_eq!(left["under"], Value::Null, "{left}");
+    assert_eq!(page(&recette, "follow_up").await["labels"]["fr"], "Suivi");
     assert_eq!(seen(&recette).await, (vec![], false));
-    let roles = recette.ok("GET", "/roles", Value::Null).await.to_string();
-    assert!(!roles.contains("page"), "{roles}");
 }
 
 #[sqlx::test(migrations = false)]
@@ -507,22 +521,11 @@ async fn a_list_comes_back_with_its_object(pool: PgPool) {
     let (norelia, copy, recette) = ready(&db).await;
     let claire = &norelia.client;
     let base = copy["version"]["number"].as_i64().unwrap();
-    let readers = role(&recette, "Lecture", json!([])).await;
-    recette
-        .ok("POST", SALES, list("deals", "Affaires", DEAL))
-        .await;
     recette.ok("POST", SALES, new("follow_up", "Suivi")).await;
-    set(&recette, "deals", json!({ "roles": [readers] })).await;
-    let link = json!([{ "key": "top", "width": "full", "arrangement": "left", "content": [
-        { "type": "link", "key": "to_deals", "page": "m_sales:page:deals" }] }]);
-    let sections = json!({ "layout": { "version": null, "sections": link } });
-    let answer = set(&recette, "follow_up", sections).await;
-    assert_eq!(answer.0, 200, "{}", answer.1);
+    save(&recette, json!({ "sections": list(DEAL) })).await;
     close(&recette).await;
     put(claire, &copy, base + 1).await;
-    let there = page(claire, "deals").await;
-    assert_eq!(there["roles"], json!([readers]));
-    assert_eq!(seen(claire).await.0, ["to_deals"]);
+    assert_eq!(seen(claire).await.0, ["list"]);
     let deal = json!({ "name": "Usine", "assigned_user_id": null });
     claire.ok("POST", DEALS, deal).await;
 
@@ -531,7 +534,7 @@ async fn a_list_comes_back_with_its_object(pool: PgPool) {
     open(&recette).await;
     recette.ok("DELETE", &path, Value::Null).await;
     apply(&norelia, &copy, &recette, "keep").await;
-    assert_eq!(page(claire, "deals").await, Value::Null);
+    assert_eq!(page(claire, "follow_up").await["labels"]["fr"], "Suivi");
     assert_eq!(seen(claire).await, (vec![], false));
 
     open(&recette).await;
@@ -539,9 +542,7 @@ async fn a_list_comes_back_with_its_object(pool: PgPool) {
         .ok("POST", &format!("{path}/restore"), Value::Null)
         .await;
     apply(&norelia, &copy, &recette, "erase").await;
-    let back = page(claire, "deals").await;
-    assert_eq!(back["roles"], json!([readers]), "{back}");
-    assert_eq!(seen(claire).await.0, ["to_deals"]);
+    assert_eq!(seen(claire).await.0, ["list"]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -664,4 +665,87 @@ async fn the_menu_has_one_more_level(pool: PgPool) {
         (&left["under"], &left["follows"]),
         (&Value::Null, &json!("contact"))
     );
+}
+
+/// Some of the settings, as versions keep them.
+async fn kept(pool: &PgPool) -> SettingsState {
+    let mut state = SettingsState::new();
+    for table in [
+        "schemas.modules",
+        "schemas.objects",
+        "widgets.pages",
+        "widgets.layouts",
+    ] {
+        let rows =
+            format!("SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.id), '[]') FROM {table} t");
+        let rows: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(rows))
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        state.insert(table.to_owned(), rows.as_array().unwrap().clone());
+    }
+    state
+}
+
+/// A page was a list, or had widgets. The tables and the versions that were kept
+/// become the same, or a copy would differ from the production for no reason.
+#[sqlx::test(migrations = false)]
+async fn a_page_that_was_a_list_has_it_now(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    add(&recette, "sales", object("quote", "Devis", "Devis")).await;
+    for one in [
+        new("deals", "Affaires"),
+        new("quotes", "Devis"),
+        new("follow_up", "Suivi"),
+        title("selling", "Ventes"),
+    ] {
+        recette.ok("POST", SALES, one).await;
+    }
+    let inside = inside(&pool, "Recette").await;
+    let change = async |sql: &'static str| {
+        let mut tx = inside.begin().await.unwrap();
+        for sql in [
+            "SELECT set_config('app.operation_id', gen_random_uuid()::text, true),
+                    set_config('app.actor', 'migration', true)",
+            sql,
+        ] {
+            sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+    };
+    change(
+        "ALTER TABLE widgets.pages DROP CONSTRAINT pages_kind_check, ADD COLUMN object text,
+             ADD CONSTRAINT pages_kind_check CHECK (kind IN ('widgets', 'list', 'title')),
+             ADD CHECK ((kind = 'list') = (object IS NOT NULL))",
+    )
+    .await;
+    change(
+        "UPDATE widgets.pages SET kind = 'list', object = 'm_sales:deal' WHERE key = 'deals';
+         UPDATE widgets.pages SET kind = 'list', object = 'm_sales:quote' WHERE key = 'quotes';
+         UPDATE schemas.objects SET archived_at = now(), held = '{}'
+             WHERE key = 'quote'",
+    )
+    .await;
+
+    let mut former = kept(&inside).await;
+    change(include_str!(
+        "../../../modules/widgets/migrations/0005_lists_on_pages.sql"
+    ))
+    .await;
+    for module in crm_app::modules() {
+        module.upgrade_settings(&mut former);
+    }
+    let now = kept(&inside).await;
+    for table in ["widgets.pages", "widgets.layouts"] {
+        assert_eq!(former[table], now[table], "{table}");
+    }
+    let shown = async |key: &str| {
+        let path = format!("/widgets/screens/m_sales:page:{key}/page");
+        let page = recette.ok("GET", &path, Value::Null).await;
+        page["sections"][0]["content"][0]["object"].clone()
+    };
+    assert_eq!(shown("deals").await, DEAL);
+    assert_eq!(shown("quotes").await, Value::Null, "its place waits for it");
+    assert_eq!(now["widgets.layouts"].len(), 2);
 }

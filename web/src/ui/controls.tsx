@@ -572,8 +572,9 @@ export function BackLink({ to, children }: { to: string; children: ReactNode }) 
   );
 }
 
-export function usePageTitle(title: string) {
+/** `null`: what is around has one. */
+export function usePageTitle(title: string | null) {
   useEffect(() => {
-    document.title = `${title} · CRM`;
+    if (title !== null) document.title = `${title} · CRM`;
   }, [title]);
 }

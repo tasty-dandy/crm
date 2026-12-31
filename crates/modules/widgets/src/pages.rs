@@ -16,7 +16,7 @@ use crm_kernel::{
 };
 use crm_schemas::{MAX_OBJECT_KEY as MAX_LENGTH, is_key};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -39,8 +39,6 @@ pub enum Kind {
     /// What people arrange on it.
     #[default]
     Widgets,
-    /// The records of a type, to search and to sort.
-    List,
     /// Nothing: it only groups others in the menu.
     Title,
 }
@@ -53,7 +51,6 @@ pub struct Page {
     #[sqlx(json)]
     labels: Labels,
     kind: Kind,
-    object: Option<String>,
     in_menu: bool,
     under: Option<String>,
     follows: Option<String>,
@@ -61,7 +58,7 @@ pub struct Page {
     version: String,
 }
 
-const COLUMNS: &str = "id, module, key, labels, kind, object, in_menu, under, follows,
+const COLUMNS: &str = "id, module, key, labels, kind, in_menu, under, follows,
      md5(ROW(labels, in_menu, under, follows)::text) AS version";
 
 /// A page of a module, for those who open it and those who set it.
@@ -73,8 +70,6 @@ pub struct PageView {
     key: String,
     labels: Labels,
     kind: Kind,
-    /// Type of the records of a list.
-    object: Option<String>,
     in_menu: bool,
     /// What it is under in the menu: a type of record, or the screen of another page.
     /// On the first level otherwise.
@@ -101,9 +96,6 @@ pub struct PageInput {
     labels: Labels,
     #[serde(default)]
     kind: Kind,
-    /// Type of the records of a list, in the same module.
-    #[serde(default)]
-    object: Option<String>,
     /// Not unless someone asks for it. A title always is.
     #[serde(default)]
     in_menu: bool,
@@ -166,8 +158,7 @@ impl Page {
 pub async fn find_all(tx: &mut TenantTx) -> Result<Vec<Page>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM widgets.pages
-         WHERE NOT schemas.is_archived('m_' || module || '.')
-             AND (object IS NULL OR NOT schemas.is_archived(object)) ORDER BY id"
+         WHERE NOT schemas.is_archived('m_' || module || '.') ORDER BY id"
     )))
     .fetch_all(tx.conn())
     .await?)
@@ -194,7 +185,6 @@ async fn view(tx: &mut TenantTx, page: Page, reference: Language) -> Result<Page
         key: page.key,
         labels: page.labels,
         kind: page.kind,
-        object: page.object,
         in_menu: page.in_menu,
         under: page.under,
         follows: page.follows,
@@ -224,7 +214,7 @@ pub async fn views(tx: &mut TenantTx, ctx: &Context) -> Result<Vec<PageView>> {
     for page in all {
         let known = match page.kind {
             Kind::Title => ctx.allows(crm_schemas::WRITE) || under.contains(&page.screen()),
-            Kind::Widgets | Kind::List => is_known(ctx, page.told(reference)),
+            Kind::Widgets => is_known(ctx, page.told(reference)),
         };
         if known {
             views.push(view(tx, page, reference).await?);
@@ -244,17 +234,15 @@ pub async fn create(tx: &mut TenantTx, module: String, input: PageInput) -> Resu
     let labels = input.labels.validated("labels", reference)?;
     check_key(tx, &module, &input.key).await?;
     check_names(tx, &module, &labels, None).await?;
-    check_object(tx, &module, input.kind, input.object.as_deref()).await?;
     let page: Page = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO widgets.pages (id, module, key, labels, kind, object, in_menu)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {COLUMNS}"
+        "INSERT INTO widgets.pages (id, module, key, labels, kind, in_menu)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING {COLUMNS}"
     )))
     .bind(Uuid::now_v7())
     .bind(module)
     .bind(input.key)
     .bind(Json(labels))
     .bind(input.kind)
-    .bind(input.object)
     .bind(input.in_menu || input.kind == Kind::Title)
     .fetch_one(tx.conn())
     .await?;
@@ -380,7 +368,6 @@ pub async fn delete(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
 }
 
 async fn check_key(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
-    // Even that of a list whose object is archived: it can come back.
     let taken: Option<Json<Labels>> =
         sqlx::query_scalar("SELECT labels FROM widgets.pages WHERE module = $1 AND key = $2")
             .bind(module)
@@ -400,28 +387,6 @@ async fn check_key(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
         return Ok(());
     };
     Err(refused.on("key"))
-}
-
-/// Only a list has a type of record, that is in the same module.
-async fn check_object(
-    tx: &mut TenantTx,
-    module: &str,
-    kind: Kind,
-    object: Option<&str>,
-) -> Result<()> {
-    let refused = match (kind, object) {
-        (Kind::List, None) => Error::invalid(Common::Required),
-        (Kind::List, Some(object)) => {
-            let known = Catalogue::load(tx).await?.record(object).is_ok();
-            if known && crm_schemas::module_of(object) == Some(module) {
-                return Ok(());
-            }
-            Error::invalid(crm_schemas::Reason::UnknownObject)
-        }
-        (_, None) => return Ok(()),
-        (_, Some(_)) => Error::invalid(Reason::UnsuitedSetting),
-    };
-    Err(refused.on("object"))
 }
 
 /// Two pages of a module never have the same name, in the same language.
@@ -517,6 +482,8 @@ pub fn modules_on(sections: &[Section], uses: impl Fn(&str) -> Option<Uses>) -> 
         let through = placed.path.iter().filter_map(|key| way_back_from(key));
         modules.extend(through.map(|object| crm_schemas::block_of(object).to_owned()));
     }
+    let listed = layout::listed(sections).into_iter();
+    modules.extend(listed.map(|object| crm_schemas::block_of(object).to_owned()));
     // One that is not a page is refused elsewhere.
     let linked = layout::linked(sections).into_iter();
     modules.extend(linked.filter_map(|page| Some(crm_schemas::module_of(page)?.to_owned())));
@@ -571,15 +538,14 @@ pub fn key_of(page: &OwnPage) -> &'static str {
     key
 }
 
-/// Whether the page with this row goes away with something: its module, or the
-/// object that it lists.
+/// Whether the page with this row goes away with its module.
 pub fn is_gone(page: &Value, whole: &Whole) -> bool {
-    let text = |key: &str| page[key].as_str();
-    text("module").is_some_and(|key| whole.is_module(key))
-        || text("object").is_some_and(|object| whole.has(object))
+    page["module"]
+        .as_str()
+        .is_some_and(|key| whole.is_module(key))
 }
 
-/// Takes the pages of a module, or the lists of an object, out of some settings, with what is arranged on the
+/// Takes the pages of a module out of some settings, with what is arranged on the
 /// screens of what goes away.
 fn take_pages(state: &mut SettingsState, whole: &Whole) {
     let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
@@ -636,6 +602,40 @@ pub fn take_away(state: &mut SettingsState, whole: &Whole) {
     aside::take_away(state, &gone);
 }
 
+/// A page could be the list of a type of record, and nothing else: see the migration
+/// `0005_lists_on_pages.sql`, that does the same.
+pub fn upgrade(state: &mut SettingsState) {
+    let archived = crm_schemas::archived(state);
+    let mut layouts = Vec::new();
+    for page in state.get_mut(PAGES).into_iter().flatten() {
+        let screen = screen_of(page);
+        let Some(row) = page.as_object_mut() else {
+            continue;
+        };
+        let object = row.remove("object").unwrap_or_default();
+        if row.get("kind").is_none_or(|kind| kind != "list") {
+            continue;
+        }
+        row.insert("kind".to_owned(), json!("widgets"));
+        let list = json!({ "type": "list", "key": "list", "object": object });
+        let section = |content: Value| json!([{ "key": "main", "width": "full", "arrangement": "top", "content": content }]);
+        // Its place waits for an object that is put aside alone.
+        let waits = (archived.iter())
+            .any(|whole| !whole.has(&screen) && object.as_str().is_some_and(|key| whole.has(key)));
+        let definition = match waits {
+            false => section(json!([list])),
+            true => json!({ "sections": section(json!([])),
+                "aside": [{ "item": list, "spot": { "section": "main" } }] }),
+        };
+        layouts.push(json!({ "id": row["id"], "screen": screen, "definition": definition }));
+    }
+    if !layouts.is_empty() {
+        let all = state.entry(LAYOUTS.to_owned()).or_default();
+        all.extend(layouts);
+        all.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    }
+}
+
 /// Refuses settings where a page lacks its module, or where a screen that comes with
 /// a module lacks one that this module needs.
 pub fn check(settings: &SettingsState) -> Result<()> {
@@ -644,8 +644,6 @@ pub fn check(settings: &SettingsState) -> Result<()> {
         module: String,
         key: String,
         labels: Labels,
-        #[serde(default)]
-        object: Option<String>,
     }
     let rows = |table: &str| settings.get(table).map_or(&[][..], Vec::as_slice);
     if rows(PAGES).is_empty() && rows(LAYOUTS).is_empty() {
@@ -678,16 +676,51 @@ pub fn check(settings: &SettingsState) -> Result<()> {
                 needed: page.module,
             }));
         };
-        let object = page.object.as_deref();
-        if object.is_some_and(|object| crm_schemas::object_in(settings, object).is_none()) {
-            let name = page.labels;
-            return Err(Error::conflict(Reason::PageLacksObject { name }));
-        }
         let screen = format!("{OWN_PREFIX}{}{MARK}{}", page.module, page.key);
         let mut layouts = rows(LAYOUTS).iter();
         let layout = layouts.find(|layout: &&Value| layout["screen"] == screen);
         let sections = layout.map(sections_of).unwrap_or_default();
+        let mut listed = layout::listed(&sections).into_iter();
+        if listed.any(|object| crm_schemas::object_in(settings, object).is_none()) {
+            let name = page.labels;
+            return Err(Error::conflict(Reason::PageLacksObject { name }));
+        }
         check_reach(&page.module, needs, &sections, uses_of)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_that_was_a_list_has_it_as_a_widget() {
+        let page = |id: &str, module: &str, kind: &str, object: Value| json!({ "id": id, "module": module, "key": "a", "kind": kind, "object": object });
+        let mut state = SettingsState::from([(
+            PAGES.to_owned(),
+            vec![
+                page("1", "sales", "list", json!("m_sales:deal")),
+                page("2", "claims", "title", Value::Null),
+            ],
+        )]);
+        upgrade(&mut state);
+        let content = json!([{ "type": "list", "key": "list", "object": "m_sales:deal" }]);
+        assert_eq!(
+            state[LAYOUTS],
+            [
+                json!({ "id": "1", "screen": "m_sales:page:a", "definition": [
+                { "key": "main", "width": "full", "arrangement": "top", "content": content }] })
+            ]
+        );
+        assert_eq!(
+            state[PAGES][0],
+            json!({ "id": "1", "module": "sales", "key": "a", "kind": "widgets" })
+        );
+        assert_eq!(state[PAGES][1]["kind"], "title");
+        // Once is enough.
+        let once = state.clone();
+        upgrade(&mut state);
+        assert_eq!(state, once);
+    }
 }

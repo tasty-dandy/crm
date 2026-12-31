@@ -3,4 +3,4 @@
 /**
  * What a page is made of. It never changes.
  */
-export type OwnPageKind = "widgets" | "list" | "title";
+export type OwnPageKind = "widgets" | "title";

@@ -5,11 +5,7 @@ import type { OwnPageKind } from "./OwnPageKind";
 /**
  * A page of a module, for those who open it and those who set it.
  */
-export type OwnPage = { id: string, module: string, key: string, labels: Labels, kind: OwnPageKind, 
-/**
- * Type of the records of a list.
- */
-object: string | null, in_menu: boolean, 
+export type OwnPage = { id: string, module: string, key: string, labels: Labels, kind: OwnPageKind, in_menu: boolean, 
 /**
  * What it is under in the menu: a type of record, or the screen of another page.
  * On the first level otherwise.

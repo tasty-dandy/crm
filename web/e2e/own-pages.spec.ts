@@ -100,10 +100,10 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await expect(typed(page, "Y figurer")).toHaveValue("false");
   await expect(menu(page).getByRole("link", { name: "Suivi commercial" })).toHaveCount(0);
 
-  // Only the widgets in reach, and none that needs a record.
+  // Only the widgets in reach, and none that needs a record. The list of the records is there too.
   await page.locator(".arrange-add").click();
   await button(page, "Widget").click();
-  await expect(gridOf(page).getByRole("radio")).toHaveCount(1);
+  await expect(gridOf(page).getByRole("radio")).toHaveCount(2);
   await expect(gridOf(page).getByText("Toutes : cette page ne part pas d'une fiche.")).toBeVisible();
   await gridOf(page).getByRole("radio", { name: /^Affaires en cours/ }).check();
   await button(page, "Ajouter à la page").click();
@@ -120,7 +120,7 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await shows(page, "Suivi commercial");
   await page.getByRole("button", { name: "Régler « Section sans nom »" }).click();
   await button(page, "Widget").click();
-  await expect(gridOf(page).getByRole("radio")).toHaveCount(2);
+  await expect(gridOf(page).getByRole("radio")).toHaveCount(3);
   await expect(gridOf(page).getByRole("radio", { name: /Étapes/ })).toHaveCount(0);
 
   // One that is not there yet is built on the way: nothing is lost.
