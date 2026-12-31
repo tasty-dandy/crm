@@ -11,7 +11,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::composing::{self, ComposeInput, ComposedText};
-use crate::following::{self, Followed, InProgress, Press, WithGuard};
+use crate::following::{self, Added, Followed, InProgress, Press, WithGuard};
 use crate::sources::{self, Relation};
 use crate::store::{self, Workflow, WorkflowInput, WorkflowUpdate};
 
@@ -25,6 +25,7 @@ pub fn routes() -> Router<Db> {
         .route("/compose/{object}/{id}", post(compose))
         .route("/failures/{id}/retry", post(retry))
         .route("/instances/{id}/press", post(press))
+        .route("/instances/{id}/records", post(add_record))
         .route("/{module}", post(create))
         .route("/{module}/{key}", put(update).delete(delete))
 }
@@ -172,6 +173,19 @@ async fn press(
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     following::press(&mut tx, id, input).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The record counts among those of the workflow from now on.
+async fn add_record(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<Added>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    following::add_record(&mut tx, id, input).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -1,18 +1,19 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
+import { opened } from "./families.ts";
 import { startGit } from "./git.ts";
-import { account, INSTALLATION, sales } from "./installation.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
 
 // A CRM of its own: the others do not contact this machine.
-const ADDRESS = "127.0.0.1:3134";
+const ADDRESS = "127.0.0.1:3144";
 const HOME = `http://${ADDRESS}`;
 // On a slow computer, a page can be long to come.
 const SLOW = { timeout: 30_000 };
 
 let stop: () => void;
 let git: Awaited<ReturnType<typeof startGit>>;
+let all: Awaited<ReturnType<typeof norelia>>;
 
 test.beforeAll(async () => {
   git = await startGit();
@@ -21,6 +22,7 @@ test.beforeAll(async () => {
     CRM_SECRET_KEY: "ab".repeat(32),
     CRM_OIDC_ALLOW_PRIVATE_NETWORK: "true",
   });
+  all = await norelia();
 });
 
 test.afterAll(() => {
@@ -29,92 +31,177 @@ test.afterAll(() => {
 });
 
 const { norelia, member, pageOf } = copiesOn(HOME, () => git);
+const labels = (fr: string) => ({ fr });
+const TICKET = "m_support:ticket";
+const TICKETS = "/records/support/ticket";
 
-test("an account goes through its steps, one click at a time", async ({ browser }) => {
-  test.setTimeout(180_000);
-  const all = await norelia();
+const gridOf = (page: Page) => page.locator(".pg");
+const button = (page: Page, name: string) =>
+  gridOf(page).getByRole("button", { name, exact: true });
+const typed = (page: Page, name: string) => gridOf(page).getByLabel(name, { exact: true });
+const steps = (page: Page) => page.getByRole("list", { name: "Étapes" });
+
+test("a workflow waits for its tickets, then goes on", async ({ browser }) => {
+  test.setTimeout(300_000);
   const { claire, copy } = all;
-  await sales(all);
-  await claire(copy.id, "POST", "/workflows/sales", INSTALLATION);
-  const reader = await member(all, "Inès", ["accounts.read"]);
-  await claire(copy.id, "POST", "/environments/batch/close", { name: "Installation" });
-  const recette = `${HOME}/${copy.slug}`;
-  const acme = await claire<{ id: string }>(copy.id, "POST", "/accounts", account("ACME", "prospect"));
-  const address = `${recette}/comptes/${acme.id}`;
+  await claire(copy.id, "POST", "/environments/batch");
+  const module = { key: "support", labels: labels("Support"), descriptions: {}, needs: ["base"] };
+  await claire(copy.id, "POST", "/schemas/modules", module);
+  const object = { key: "ticket", labels: labels("Ticket"), plurals: labels("Tickets") };
+  await claire(copy.id, "POST", "/schemas/modules/support/objects", object);
+  const { id: schema } = await claire<{ id: string }>(copy.id, "PUT", "/schemas/tables/m_support.ticket");
+  for (const [key, type, label] of [
+    ["closed", "boolean", "Clôturé"],
+    ["cost", "number", "Coût"],
+  ]) {
+    await claire(copy.id, "POST", `/schemas/${schema}/fields`, { key, type, labels: labels(label!) });
+  }
+  const is = { type: "field", field: "extended.closed", is: "is", value: true };
+  await claire(copy.id, "POST", "/guards", {
+    key: "closed",
+    labels: labels("Est clôturé"),
+    object: TICKET,
+    definition: { matching: "all", conditions: [is] },
+  });
+  const action = (name: string, rank: number) => ({
+    key: `action_${rank + 1}`,
+    service: "crm:create_record",
+    context: { object: TICKET },
+    values: { name: { mode: "constant", value: name } },
+  });
+  await claire(copy.id, "POST", "/workflows/support", {
+    key: "installation",
+    labels: labels("Installation"),
+    object: "account",
+    definition: {
+      multiple: false,
+      starts: [{ event: "account.created" }],
+      steps: [
+        {
+          key: "running",
+          labels: labels("En cours"),
+          actions: ["Livrer la tireuse", "Brancher la tireuse", "Former l'équipe"].map(action),
+          transitions: [{ button: { labels: labels("Clôturer") }, to: "check" }],
+        },
+        {
+          key: "check",
+          labels: labels("Contrôle"),
+          transitions: [{ button: { labels: labels("Forcer") }, to: "done" }],
+        },
+        { key: "done", labels: labels("Clôturé"), transitions: [] },
+      ],
+    },
+  });
+  const seller = await member(all, "Hugo", ["accounts.write"]);
+
   const page = await pageOf(browser, all.token);
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(error.message));
-  const followed = (on: Page) => on.getByRole("region", { name: "Installation", exact: true });
-  const card = followed(page);
-  const step = (on: Page) => followed(on).locator("[aria-current=step]");
+  const recette = `${HOME}/${copy.slug}`;
+  await page.goto(`${recette}/objets/nos-modules/support`);
+  const its = await opened(page, "Workflows");
+  await its.getByRole("link", { name: "Installation", exact: true }).click(SLOW);
 
-  // A prospect follows nothing. It starts once it is a customer.
-  await page.goto(address);
-  await expect(page.getByRole("heading", { name: "ACME", exact: true })).toBeVisible(SLOW);
-  await expect(card).toHaveCount(0);
-  await page.getByRole("link", { name: "Modifier", exact: true }).click();
-  await page.getByLabel("Statut").selectOption("Client");
-  await page.getByRole("button", { name: "Enregistrer la fiche", exact: true }).click();
-  await expect(step(page)).toHaveText("À préparer", SLOW);
-  await expect(card.getByRole("listitem")).toHaveText(["À préparer", "En cours", "Clôturé"]);
+  // The button waits for all of the tickets. What lacks is told where it is.
+  await steps(page).getByRole("button", { name: /^On clique sur « Clôturer »/ }).click(SLOW);
+  await typed(page, "Fiches du workflow à attendre").selectOption("Ticket");
+  await button(page, "Enregistrer").click();
+  await expect(typed(page, "Remplissent")).toHaveAccessibleDescription(/À remplir\./);
+  await typed(page, "Remplissent").selectOption("Est clôturé");
   await expect(
-    page.getByText("a démarré le workflow « Installation » à l'étape « À préparer »"),
+    steps(page).getByRole("button", {
+      name: /une fois les fiches prêtes \(Ticket : toutes « Est clôturé »\)/,
+    }),
   ).toBeVisible();
-  await expect(page.getByText("Évènement : Compte · Modification").first()).toBeVisible();
 
-  // Someone else has the page open. Someone who only reads sees no button.
-  const other = await pageOf(browser, all.token);
-  await other.goto(address);
-  await expect(step(other)).toHaveText("À préparer", SLOW);
-  const ines = await pageOf(browser, reader);
-  await ines.goto(address);
-  await expect(step(ines)).toHaveText("À préparer", SLOW);
-  await expect(followed(ines).getByRole("button", { name: "Lancer" })).toHaveCount(0);
-  await ines.close();
+  // The next step goes on by itself, once enough was spent.
+  await steps(page).getByRole("button", { name: /^On clique sur « Forcer »/ }).click();
+  await typed(page, "Quand").selectOption("Tout seul, dès que les fiches attendues sont prêtes");
+  await typed(page, "Fiches du workflow à attendre").selectOption("Ticket");
+  await typed(page, "Combien").selectOption("Peu importe : seul le total compte");
+  await typed(page, "Total du champ (facultatif)").selectOption("Coût");
+  await typed(page, "Valeur à comparer").fill("1000");
+  await button(page, "Enregistrer").click();
+  await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
+  await page.reload();
+  await expect(
+    steps(page).getByRole("button", { name: /total de « Coût » au moins 1/ }),
+  ).toBeVisible(SLOW);
+  await claire(copy.id, "POST", "/environments/batch/close", { name: "Installation" });
 
-  // Its field is filled in there. Two clicks, then the other person: it advances once.
-  await card.getByLabel(/^Effectif/).fill("20");
-  await expect(card.getByText("Enregistrez d'abord ce que vous venez de saisir.")).toBeVisible();
-  await card.getByRole("button", { name: "Enregistrer", exact: true }).click();
-  await expect(card.getByText("Enregistrez d'abord ce que vous venez de saisir.")).toHaveCount(0);
-  await card.getByRole("button", { name: "Lancer", exact: true }).dblclick();
-  await expect(step(page)).toHaveText("En cours");
-  await followed(other).getByRole("button", { name: "Lancer", exact: true }).click();
-  await expect(step(other)).toHaveText("En cours");
-  await expect(followed(other)).toContainText("La fiche a changé d'étape entre-temps.");
-  await other.close();
-  const advanced = page.getByText("a fait avancer « Installation » : À préparer → En cours");
-  await expect(advanced).toHaveCount(1);
+  // Two of the three tickets are closed: the third one is named.
+  const account = { name: "ACME", status: "customer", extended: {} };
+  const { id } = await claire<{ id: string }>(copy.id, "POST", "/accounts", account);
+  await page.goto(`${recette}/comptes/${id}`);
+  const card = page.getByRole("region", { name: "Installation", exact: true });
+  const waits = card.getByRole("region", { name: "Tickets de ce workflow" });
+  await expect(waits.getByRole("listitem")).toHaveCount(3, SLOW);
 
-  // A condition that is not met tells what is missing.
-  const finish = card.getByRole("button", { name: "Clôturer", exact: true });
-  await expect(finish).toHaveAttribute("aria-disabled", "true");
-  await expect(card.getByText("Il faut plus de 100 personnes.")).toBeVisible();
-  await card.getByLabel(/^Effectif/).fill("150");
-  await card.getByRole("button", { name: "Enregistrer", exact: true }).click();
-  await expect(card.getByText("Il faut plus de 100 personnes.")).toHaveCount(0);
+  // Without any of them, « all » is not enough: it says so. They count again once restored.
+  const made = await claire<{ items: { id: string }[] }>(copy.id, "GET", TICKETS);
+  const each = async (how: string) => {
+    for (const one of made.items) await claire(copy.id, "POST", `${TICKETS}/${one.id}/${how}`);
+  };
+  await each("archive");
+  await expect(waits).toContainText("Aucune fiche pour l'instant. Il en faut au moins une", SLOW);
+  await expect(card.getByRole("button", { name: "Clôturer", exact: true })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await each("restore");
+  await expect(waits.getByRole("listitem")).toHaveCount(3, SLOW);
 
-  // What a step that is over looked like.
-  await card.getByRole("button", { name: "Voir l'étape « À préparer »" }).click();
-  const past = page.getByRole("region", { name: "Installation · À préparer" });
-  await expect(past).toContainText("Effectif");
-  await expect(past).toContainText("20");
-  await card.getByRole("button", { name: "Voir l'étape « À préparer »" }).click();
+  const change = async (name: string, extended: object) => {
+    const { items } = await claire<{ items: { id: string; name: string }[] }>(copy.id, "GET", TICKETS);
+    const ticket = items.find((one) => one.name === name)!;
+    type Whole = { version: number; assigned_user_id: string | null; extended: object };
+    const path = `${TICKETS}/${ticket.id}`;
+    const { version, assigned_user_id, ...before } = await claire<Whole>(copy.id, "GET", path);
+    const record = { name, assigned_user_id, extended: { ...before.extended, ...extended } };
+    await claire(copy.id, "PUT", path, { version, record });
+  };
+  await change("Livrer la tireuse", { closed: true });
+  await change("Former l'équipe", { closed: true });
+  await expect(waits).toContainText(
+    "2 sur 3 remplissent « Est clôturé ». Il les faut toutes.",
+    SLOW,
+  );
+  await expect(waits.getByRole("listitem").filter({ hasText: "Pas encore" })).toHaveText(
+    /^Brancher la tireuse/,
+  );
+  const close = card.getByRole("button", { name: "Clôturer", exact: true });
+  await expect(close).toHaveAttribute("aria-disabled", "true");
 
-  // Nothing happens until it is confirmed.
-  const asked = page.getByRole("dialog", { name: "Êtes-vous sûr ?" });
-  await finish.click();
-  await asked.getByRole("button", { name: "Annuler" }).click();
-  await expect(asked).toHaveCount(0);
-  await expect(step(page)).toHaveText("En cours");
-  const last = page.getByText("a fait avancer « Installation » : En cours → Clôturé");
-  await expect(last).toHaveCount(0);
-  await finish.click();
-  await asked.getByRole("button", { name: "Clôturer" }).click();
-  await expect(step(page)).toHaveText("Clôturé");
-  await expect(card.getByText(/^Fini : /)).toBeVisible();
-  await expect(finish).toHaveCount(0);
-  await expect(last).toBeVisible();
-  await expect(page.getByText("Bouton « Clôturer »")).toBeVisible();
+  // Hugo knows how many there are, not which ones.
+  const hugo = await pageOf(browser, seller);
+  await hugo.goto(`${recette}/comptes/${id}`);
+  const his = hugo.getByRole("region", { name: "Tickets de ce workflow" });
+  await expect(his).toContainText("3 fiches que vous ne voyez pas.", SLOW);
+  await expect(his).toContainText("2 sur 3");
+  await expect(his).not.toContainText("tireuse");
+  await expect(his.getByRole("link")).toHaveCount(0);
+
+  // One more, made from there with the keyboard: it counts too.
+  await waits.getByRole("link", { name: "Ajouter une fiche « Ticket »" }).press("Enter");
+  await expect(page.getByText("comptera parmi celles du workflow")).toBeVisible(SLOW);
+  await page.getByLabel(/^Nom/).fill("Rappeler le client");
+  await page.getByLabel(/^Nom/).press("Enter");
+  await expect(waits).toContainText("2 sur 4", SLOW);
+  await expect(page.getByText("a ajouté une fiche au workflow « Installation »")).toBeVisible(SLOW);
+
+  // The last ones are closed elsewhere: the button can be used, without reading the page again.
+  await change("Brancher la tireuse", { closed: true, cost: 600 });
+  await change("Rappeler le client", { closed: true });
+  await expect(waits).toContainText("4 sur 4", SLOW);
+  await expect(close).not.toHaveAttribute("aria-disabled", "true");
+  await close.click();
+  await expect(card.locator("[aria-current=step]")).toHaveText("Contrôle", SLOW);
+  await expect(waits).toContainText("Total de « Coût » : 600. Il doit être au moins 1");
+  await expect(his).toContainText("Il n'est pas affiché", SLOW);
+
+  // Enough was spent: the record goes on by itself.
+  await change("Rappeler le client", { cost: 400 });
+  await expect(card.locator("[aria-current=step]")).toHaveText("Clôturé", SLOW);
+  await expect(page.getByText("Fiches du workflow prêtes : Ticket")).toBeVisible(SLOW);
   expect(failures).toEqual([]);
 });

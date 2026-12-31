@@ -71,7 +71,7 @@ import {
   withoutStep,
   withStep,
 } from "./draft.ts";
-import { actionPart, type Part, stepPart, textProperties, wayPart } from "./grids.tsx";
+import { actionPart, guardOfWay, type Part, stepPart, textProperties, type WayGuard, wayPart } from "./grids.tsx";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import {
   addressOf,
@@ -158,7 +158,7 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
 /** Where the guard being made goes. */
 type GuardPlace =
   | { start: number }
-  | { step: number; way: number }
+  | { step: number; way: number; which: WayGuard }
   | { step: number; moment: WorkflowMoment; action: number }
   /** A case of the text of a field. */
   | { step: number; moment: WorkflowMoment; action: number; field: string; rank: number };
@@ -183,7 +183,10 @@ function withGuard(draft: WorkflowDraft, target: GuardPlace, guard: string): Wor
   }
   const step = draft.steps.find(({ id }) => id === target.step);
   if (!step) return draft;
-  if ("way" in target) return changedWay(draft, step, target.way, { guard });
+  if ("way" in target) {
+    const way = step.ways.find(({ id }) => id === target.way);
+    return way ? changedWay(draft, step, way.id, guardOfWay(way, target.which, guard)) : draft;
+  }
   const { moment, action: id } = target;
   if (!("field" in target)) return changedAction(draft, step, moment, id, { guard });
   const values = step.actions[moment].find((action) => action.id === id)?.values;
@@ -270,7 +273,7 @@ function Editing({
   }, [resumed, tenant.id, workflow?.id]);
 
   const table = objects.find((one) => one.object === object);
-  const known: Known = { events: allEvents, guards: data.guards, values };
+  const known: Known = { events: allEvents, guards: data.guards, values, objects: data.objects };
   const events = allEvents.filter(
     ({ about, of }) =>
       about.includes(object) &&
@@ -545,12 +548,8 @@ function Editing({
       );
     }
     if (step && way) {
-      const guards = {
-        guards: data.guards,
-        back,
-        from: name,
-        onLeave: (to: string) => toGuard(to, { step: step.id, way: way.id }),
-      };
+      const set = (more: Parameters<typeof changedWay>[3]) =>
+        change(changedWay(draft, step, way.id, more));
       const part = wayPart({
         tenant,
         way,
@@ -560,20 +559,19 @@ function Editing({
           .map(({ id }) => ({ id, name: nameOf(id) })),
         events,
         object,
+        objects: data.objects,
+        possible: possible.map((one) => one.object),
         values,
-        guards,
+        guards: { guards: data.guards, back, from: name },
         readOnly,
+        onGuard: (which, guard) => set(guardOfWay(way, which, guard)),
+        onLeave: (to, which) => toGuard(to, { step: step.id, way: way.id, which }),
       });
-      const set = (more: Parameters<typeof changedWay>[3]) =>
-        change(changedWay(draft, step, way.id, more));
-      const properties = readOnly
-        ? part.properties
-        : withGuardChoice(part.properties, part.guardProperty((guard) => set({ guard })), `${wayAt}.to`);
       return (
         <PartGrid
           {...common}
-          {...told(properties)}
-          part={{ ...part, properties }}
+          {...told(part.properties)}
+          part={part}
           subject={wayAt}
           kind={texts.wayFrom(nameOf(step.id))}
           title={way.to === null ? texts.newWay : texts.way(nameOf(way.to))}
@@ -897,14 +895,6 @@ function Editing({
 
 /** Stands for what is told elsewhere on the page. */
 const hidden = (key: string): Property => ({ key, label: "", group: "general", type: "text" });
-
-/** The guard goes just before where the way leads, or before what is said when it is not met. */
-function withGuardChoice(properties: Property[], guard: Property, before: string): Property[] {
-  const place = properties.findIndex(
-    ({ key }) => key === before || key.includes(".otherwise."),
-  );
-  return properties.toSpliced(place, 0, guard);
-}
 
 /** The same thing once it is saved: things are found by their place, as their numbers change. */
 function movedTo(subject: Subject, before: WorkflowDraft, after: WorkflowDraft): Subject {

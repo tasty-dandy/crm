@@ -25,6 +25,7 @@ import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
+import { Awaited } from "./Awaited.tsx";
 import { useFollowed, usePress, useRetry } from "./queries.ts";
 import "./workflows.css";
 
@@ -138,7 +139,12 @@ function Failed({
   const title = useId();
   const retry = useRetry(kind);
   const { by } = failure;
-  const why = by.kind === "event" ? texts.eventOf(named(by.object), named(by.labels)) : named(by.labels);
+  const why =
+    by.kind === "event"
+      ? texts.eventOf(named(by.object), named(by.labels))
+      : by.kind === "records"
+        ? texts.told.records(named(by.object))
+        : named(by.labels);
   return (
     <section className="card stack tight" aria-labelledby={title}>
       <h2 id={title}>
@@ -257,6 +263,16 @@ function Followed({
           />
         ) : (
           <ExtendedValues fields={now} values={record.extended} schemas={schemas} />
+        ))}
+      {!workflow.ended_at &&
+        workflow.records.map((expected) => (
+          <Awaited
+            key={expected.transition}
+            expected={expected}
+            workflow={workflow.id}
+            followed={{ object: kind.one, id: record.id }}
+            canAdd={form !== null}
+          />
         ))}
       {form && !workflow.ended_at && (
         <Buttons kind={kind} workflow={workflow} waiting={waiting} typing={form.typing} />

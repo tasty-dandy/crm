@@ -48,7 +48,9 @@ async fn list(
 ) -> Result<Json<Vec<ObjectView>>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     let catalogue = known.catalogue.of(&mut tx).await?;
-    Ok(Json(catalogue.objects().map(Into::into).collect()))
+    // Some have no event of their own: those of another record tell what happens to them.
+    let objects = catalogue.objects().filter(|one| !one.events.is_empty());
+    Ok(Json(objects.map(Into::into).collect()))
 }
 
 #[derive(sqlx::FromRow)]

@@ -1,8 +1,8 @@
 //! The workflows that a tenant sets, in its modules.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crm_guards::{Catalogue, GUARD, Information};
+use crm_guards::{Catalogue, GUARD, Information, Kind, Place};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{Setting, Usage};
@@ -15,7 +15,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{Change, Definition, check_key};
+use crate::model::{Change, Definition, Records, check_key};
 use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
 use crate::sources::{self, Checks};
 use crate::{Reason, WORKFLOW, WORKFLOWS, following};
@@ -218,11 +218,6 @@ async fn check_links(
     object: &str,
     definition: &Definition,
 ) -> Result<()> {
-    let guards: Vec<_> = definition.guards().collect();
-    let guards: Vec<_> = guards
-        .into_iter()
-        .map(|(path, key)| (format!("definition.{path}"), key))
-        .collect();
     let catalogue = Catalogue::load_with_values(tx).await?;
     if let Err(reason) = catalogue.record(object) {
         return Err(Error::invalid(reason).on("object"));
@@ -251,15 +246,53 @@ async fn check_links(
                 .object()
                 .is_some_and(|name| crm_schemas::block_of(name) == used)
         });
-        let path = action.map_or("object".to_owned(), |(path, ..)| {
-            format!("definition.{path}.context.object")
-        });
+        let action = action.map(|(path, ..)| format!("{path}.context.object"));
+        let mut records = definition.records();
+        let records = records.find(|(_, one)| crm_schemas::block_of(&one.object) == used);
+        let records = records.map(|(path, _)| format!("{path}.object"));
+        let path = action
+            .or(records)
+            .map_or("object".to_owned(), |path| format!("definition.{path}"));
         return Err(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on(path));
     }
     let mut actions = Checks::new(tx, &catalogue, object, definition).await?;
     let checked = actions.all(tx).await;
     checked.map_err(|error| error.within("definition"))?;
-    crm_guards::check_all(tx, object, &guards).await
+    for (path, records) in definition.records() {
+        check_records(&catalogue, records)
+            .map_err(|error| error.within(&format!("definition.{path}")))?;
+    }
+    let mut guards: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+    for one in definition.guards() {
+        let of = guards.entry(one.object.unwrap_or(object)).or_default();
+        of.push((format!("definition.{}", one.path), one.key));
+    }
+    for (object, guards) in guards {
+        crm_guards::check_all(tx, object, &guards).await?;
+    }
+    Ok(())
+}
+
+/// The records are of a type that exists, and what they add up to is a number.
+fn check_records(catalogue: &Catalogue, records: &Records) -> Result<()> {
+    if let Err(reason) = catalogue.record(&records.object) {
+        return Err(Error::invalid(reason).on("object"));
+    }
+    if let Some(total) = &records.total
+        && summed(catalogue, &records.object, &total.field).is_none()
+    {
+        return Err(Error::invalid(Reason::UnknownField).on("total.field"));
+    }
+    Ok(())
+}
+
+/// The column of a field that can be added up: a number that a record has once.
+pub fn summed<'a>(catalogue: &'a Catalogue, object: &str, key: &str) -> Option<&'a str> {
+    let field = crm_guards::find(catalogue.all_of(object), key).ok()?;
+    match &field.place {
+        Place::Column(column) if field.kind == Kind::Number && !field.of_link => Some(column),
+        _ => None,
+    }
 }
 
 /// Whether an event tells something of a record of this type: about it, or given with
@@ -310,8 +343,8 @@ fn modules(events: &[BusinessEvent]) -> Modules<'_> {
         .collect()
 }
 
-/// Types of record that it is about: its own, those of its events, and those that its
-/// actions work on.
+/// Types of record that it is about: its own, those of its events, those that its
+/// actions work on, and those that it waits for.
 pub fn objects<'a>(object: &'a str, definition: &'a Definition) -> BTreeSet<&'a str> {
     let events = definition.events();
     let events = events.filter(|(_, event)| crm_schemas::key_of(event).is_none());
@@ -424,7 +457,7 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     let catalogue = Catalogue::load(tx).await?;
     let relies = |held: &Held| match setting.kind {
         PROPERTY => held.has_property(&catalogue, setting.within, setting.key),
-        GUARD => held.definition.guards().any(|(_, key)| key == setting.key),
+        GUARD => held.definition.guards().any(|one| one.key == setting.key),
         _ => {
             let mut used = blocks(&held.object, &held.definition, &modules);
             held.module == setting.within && used.any(|module| module == setting.key)
@@ -451,9 +484,12 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
             object, definition, ..
         } = one;
         catalogue.record(object).is_ok()
+            && definition.guards().all(|one| {
+                guards.get(one.key).map(String::as_str) == Some(one.object.unwrap_or(object))
+            })
             && definition
-                .guards()
-                .all(|(_, key)| guards.get(key) == Some(object))
+                .records()
+                .all(|(_, records)| check_records(&catalogue, records).is_ok())
             && definition
                 .events()
                 .all(|(_, event)| is_about(&catalogue, event, object))

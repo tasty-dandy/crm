@@ -103,7 +103,16 @@ export function useWorkflowChange<Input, Output = unknown>(
 /** How long before looking again whether an event had an effect. */
 const SOON = 1_000;
 
-/** Where a record is, read again as long as something that happened to it is not handled. */
+/** The same for the records that a step waits for: someone else may be finishing them. */
+const LATER = 5_000;
+
+const awaited = ({ workflows }: FollowedWorkflows) =>
+  workflows.some(({ ended_at, records }) => ended_at === null && records.length > 0);
+
+/**
+ * Where a record is, read again as long as something that happened to it is not handled, or
+ * as it waits for other records.
+ */
 export function useFollowed(kind: RecordKind<string>, id: string) {
   const { tenant, api } = useTenant();
   const queryClient = useQueryClient();
@@ -112,7 +121,8 @@ export function useFollowed(kind: RecordKind<string>, id: string) {
     queryKey: [tenant.id, kind.name, id, KEY],
     queryFn: () =>
       api<FollowedWorkflows>("GET", `${WORKFLOWS}/records/${encodeURIComponent(kind.one)}/${id}`),
-    refetchInterval: ({ state }) => (state.data?.waiting ? SOON : false),
+    refetchInterval: ({ state: { data } }) =>
+      data?.waiting ? SOON : data && awaited(data) ? LATER : false,
   });
   const waited = useRef(false);
   const waiting = followed.data?.waiting ?? false;
@@ -123,6 +133,16 @@ export function useFollowed(kind: RecordKind<string>, id: string) {
     }
     waited.current = waiting;
   }, [waiting, queryClient, tenant.id, kind.name, id]);
+  const steps = followed.data?.workflows.map((one) => `${one.id} ${one.step} ${one.entered_at}`);
+  const place = steps?.join();
+  const before = useRef(place);
+  useEffect(() => {
+    if (before.current !== undefined && before.current !== place) {
+      // It advanced by itself: the actions of the step may have changed the record.
+      void queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name, id] });
+    }
+    before.current = place;
+  }, [place, queryClient, tenant.id, kind.name, id]);
   return followed;
 }
 

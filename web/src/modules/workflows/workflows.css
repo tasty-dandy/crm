@@ -101,6 +101,41 @@ button.workflow-pill[aria-pressed="true"] {
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+/* The records that a step waits for. */
+.workflow-records ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-records li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.workflow-records .is-met {
+  color: var(--green);
+  font-weight: 600;
+}
+.workflow-records .is-missing {
+  color: var(--orange);
+  font-weight: 600;
+}
+.workflow-ready,
+.workflow-missing {
+  display: grid;
+  gap: 2px;
+  font-weight: 600;
+}
+.workflow-ready {
+  color: var(--green);
+}
+.workflow-missing {
+  color: var(--orange);
+}
 /* The choice of a guard comes from the grid, whose colors it needs elsewhere. */
 .workflow-guard {
   --accent: var(--blue);

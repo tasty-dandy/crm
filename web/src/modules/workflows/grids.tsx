@@ -11,11 +11,13 @@ import { named } from "../../i18n/names.ts";
 import { capital, languageName } from "../../i18n/words.ts";
 import type { Group, Property, Value } from "../../property-grid/index.ts";
 import type { Known as Values } from "../guards/definition.ts";
+import type { WorkflowBound } from "../../api/types/WorkflowBound.ts";
+import type { WorkflowQuantity } from "../../api/types/WorkflowQuantity.ts";
 import { type GuardSource, guardProperty } from "../guards/guardProperty.tsx";
 import { nameValues, renamed, translations } from "../schemas/objects/Grid.tsx";
 import { CREATE, FILL, objectText } from "./actions.ts";
 import { canChange, changeParts } from "./change.ts";
-import type { DraftAction, DraftStep, DraftWay } from "./draft.ts";
+import { type DraftAction, type DraftRecords, type DraftStep, type DraftWay, newRecords } from "./draft.ts";
 import { eventChoices, type Known, wayText } from "./words.ts";
 
 /** What a grid is made of, and what a change of it gives. */
@@ -182,19 +184,186 @@ export function stepPart({
 
 /** Instead of an event: a button of the step. */
 const BUTTON = "button";
+/** Instead of an event: nothing but the records of the workflow. */
+const RECORDS = "records";
 const NOWHERE = "";
+/** Neither an object nor a field has this name. */
+const NOTHING = "-";
+/** Only the total matters. */
+const ANY = "any";
 
-export function wayPart({
-  tenant,
-  way,
+/** Which guard of a way: its own, or one about the records that it waits for. */
+export type WayGuard = "guard" | "filter" | "met";
+
+export const guardOfWay = (way: DraftWay, which: WayGuard, guard: string | null): Partial<DraftWay> =>
+  which === "guard"
+    ? { guard }
+    : { records: way.records && { ...way.records, [which === "met" ? "guard" : which]: guard } };
+
+/** What a way waits for, among the records of the workflow. */
+function recordsPart({
+  way: { by, records },
   at,
-  steps,
-  events,
-  object,
-  values,
+  objects,
+  possible,
   guards,
   readOnly,
-}: {
+  onGuard,
+  onLeave,
+}: Pick<WayOptions, "way" | "at" | "objects" | "possible" | "guards" | "readOnly" | "onGuard" | "onLeave">): Pick<
+  Part<DraftRecords | null>,
+  "properties" | "values"
+> & {
+  /** `undefined` when the property is not one of these. */
+  changed: (key: string, value: Value) => DraftRecords | null | undefined;
+} {
+  const texts = t.workflows.records;
+  const places = `${at}.records`;
+  const line = { group: "general", readOnly } as const;
+  const about = records?.object ?? "";
+  const types = possible.includes(about) || !about ? possible : [...possible, about];
+  const information = objects.find((one) => one.object === about)?.information ?? [];
+  const numbers = information.filter(
+    ({ key, kind, several, archived }) =>
+      key === records?.field || (kind === "number" && !several && !archived),
+  );
+  const guard = (which: "filter" | "met", place: string, label: string, none: string, help?: string) => {
+    const value = (which === "met" ? records?.guard : records?.filter) ?? undefined;
+    const found = guards.guards.find(({ key }) => key === value);
+    if (readOnly) {
+      return {
+        property: { ...line, key: place, label, type: "text" } satisfies Property,
+        text: found ? named(found.labels) : (value ?? none),
+      };
+    }
+    const source = {
+      ...guards,
+      onChange: (guard: string | null) => onGuard(which, guard),
+      onLeave: (to: string) => onLeave(to, which),
+    };
+    const options = { property: place, group: "general", label, object: about, value, none };
+    return { property: guardProperty(source, { ...options, ...(help && { help }) }), text: null };
+  };
+  const filter = guard("filter", `${places}.filter`, texts.filter, texts.noFilter);
+  const met = guard(
+    "met",
+    `${places}.count.guard`,
+    texts.guard,
+    texts.chooseGuard,
+    texts.guardHelp(objectText(objects, about)),
+  );
+  const counts = records?.quantity ?? null;
+  const field = records?.field ?? "";
+  return {
+    properties: [
+      {
+        ...line,
+        key: `${places}.object`,
+        label: texts.title,
+        type: "choice",
+        required: true,
+        ...(!readOnly && { help: texts.help }),
+        choices: [
+          ...(by === "records" ? [] : [{ value: NOTHING, label: texts.nothing }]),
+          ...types.map((one) => ({ value: one, label: objectText(objects, one) })),
+        ],
+      },
+      ...(!about
+        ? []
+        : ([
+            filter.property,
+            {
+              ...line,
+              key: `${places}.count.quantity`,
+              label: texts.quantity,
+              type: "choice",
+              required: true,
+              ...(counts === "all" && !readOnly && { help: texts.allHelp }),
+              choices: (["all", "at_least", "none", ANY] as const).map((value) => ({
+                value,
+                label: texts.quantities[value],
+              })),
+            },
+            ...(counts === "at_least"
+              ? [
+                  {
+                    ...line,
+                    key: `${places}.count.least`,
+                    label: texts.least,
+                    type: "number",
+                    required: true,
+                  } satisfies Property,
+                ]
+              : []),
+            ...(counts ? [met.property] : []),
+            {
+              ...line,
+              key: `${places}.total.field`,
+              label: texts.total,
+              type: "choice",
+              required: true,
+              ...(!readOnly && { help: texts.totalHelp }),
+              choices: [
+                { value: NOTHING, label: texts.noTotal },
+                ...numbers.map(({ key, labels }) => ({ value: key, label: named(labels) })),
+              ],
+            },
+            ...(field
+              ? ([
+                  {
+                    ...line,
+                    key: `${places}.total.is`,
+                    label: texts.is,
+                    type: "choice",
+                    required: true,
+                    choices: Object.entries(texts.bounds).map(([value, label]) => ({ value, label })),
+                  },
+                  {
+                    ...line,
+                    key: `${places}.total.value`,
+                    label: texts.value,
+                    type: "number",
+                    required: true,
+                  },
+                ] satisfies Property[])
+              : []),
+          ] satisfies Property[])),
+    ],
+    values: {
+      [`${places}.object`]: about || (by === "records" ? null : NOTHING),
+      [`${places}.filter`]: filter.text,
+      [`${places}.count.quantity`]: counts ?? ANY,
+      [`${places}.count.least`]: records?.least ?? null,
+      [`${places}.count.guard`]: met.text,
+      [`${places}.total.field`]: field || NOTHING,
+      [`${places}.total.is`]: records?.is ?? null,
+      [`${places}.total.value`]: records?.value ?? null,
+    },
+    changed: (key, value) => {
+      if (!key.startsWith(`${places}.`)) return undefined;
+      const chosen = value === null || value === NOTHING ? "" : String(value);
+      // Its guards and its fields are about another object.
+      if (key === `${places}.object`) return chosen ? newRecords(chosen) : null;
+      if (!records) return records;
+      switch (key.slice(places.length + 1)) {
+        case "count.quantity":
+          return { ...records, quantity: chosen === ANY ? null : (chosen as WorkflowQuantity) };
+        case "count.least":
+          return { ...records, least: typeof value === "number" ? value : null };
+        case "total.field":
+          return { ...records, field: chosen };
+        case "total.is":
+          return { ...records, is: chosen as WorkflowBound };
+        case "total.value":
+          return { ...records, value: typeof value === "number" ? value : null };
+        default:
+          return records;
+      }
+    },
+  };
+}
+
+interface WayOptions {
   tenant: TenantAccess;
   way: DraftWay;
   at: string;
@@ -204,23 +373,34 @@ export function wayPart({
   events: WorkflowEvent[];
   /** Type of record that follows the workflow. */
   object: string;
+  objects: WidgetObject[];
+  /** Types of records that it can wait for. */
+  possible: string[];
   values: Values;
-  guards: Omit<GuardSource, "onChange">;
+  guards: Omit<GuardSource, "onChange" | "onLeave">;
   readOnly: boolean;
-}): Part<DraftWay> & { guardProperty: (onChange: GuardSource["onChange"]) => Property } {
+  onGuard: (which: WayGuard, guard: string | null) => void;
+  /** Goes to the page of a guard, that is chosen there. */
+  onLeave: (path: string, which: WayGuard) => void;
+}
+
+export function wayPart(options: WayOptions): Part<DraftWay> {
+  const { tenant, way, at, steps, events, object, values, guards, readOnly } = options;
   const texts = t.workflows;
   const names = `${at}.button.labels.`;
   const otherwise = `${at}.otherwise.`;
   const isButton = way.by === "button";
+  const expected = recordsPart(options);
+  const waits = way.guard !== null || way.records !== null;
   const text = (labels: Labels, prefix: string) => nameValues(labels, prefix);
   const change = `${at}.change.`;
   const parts =
-    !isButton && canChange(way.event, object) ? changeParts(values, object, way.change) : [];
+    way.by === "event" && canChange(way.event, object) ? changeParts(values, object, way.change) : [];
   const guard = guards.guards.find(({ key }) => key === way.guard);
   return {
     groups: [
       { key: "general", label: t.objects.general },
-      ...(isButton || way.guard !== null ? translations(tenant) : []),
+      ...(isButton || waits ? translations(tenant) : []),
     ],
     properties: [
       {
@@ -232,6 +412,7 @@ export function wayPart({
         readOnly,
         choices: [
           { value: BUTTON, label: texts.whenButton },
+          { value: RECORDS, label: texts.records.whenReady },
           ...eventChoices(events, way.event).map((one) => ({ ...one, group: one.group ?? texts.event })),
         ],
       },
@@ -267,12 +448,31 @@ export function wayPart({
               readOnly: true,
             } satisfies Property,
           ]
+        : [
+            guardProperty(
+              {
+                ...guards,
+                onChange: (guard) => options.onGuard("guard", guard),
+                onLeave: (to) => options.onLeave(to, "guard"),
+              },
+              {
+                property: `${at}.guard`,
+                group: "general",
+                label: texts.condition,
+                object,
+                value: way.guard ?? undefined,
+                none: texts.noCondition,
+              },
+            ),
+          ]),
+      ...expected.properties,
+      ...(waits
+        ? textProperties(tenant, readOnly, otherwise, texts.otherwise, texts.otherwiseHelp).map(
+            (property) =>
+              // The records tell by themselves what is missing.
+              (isButton && way.guard !== null ? property : { ...property, required: false }) as Property,
+          )
         : []),
-      ...(way.guard === null
-        ? []
-        : textProperties(tenant, readOnly, otherwise, texts.otherwise, texts.otherwiseHelp).map(
-            (property) => (isButton ? property : { ...property, required: false }) as Property,
-          )),
       {
         key: `${at}.to`,
         label: texts.goesTo,
@@ -283,20 +483,9 @@ export function wayPart({
         choices: steps.map(({ id, name }) => ({ value: String(id), label: name })),
       },
     ],
-    guardProperty: (onChange) =>
-      guardProperty(
-        { ...guards, onChange },
-        {
-          property: `${at}.guard`,
-          group: "general",
-          label: texts.condition,
-          object,
-          value: way.guard ?? undefined,
-          none: texts.noCondition,
-        },
-      ),
     values: {
-      [`${at}.event`]: isButton ? BUTTON : way.event || null,
+      [`${at}.event`]: way.by === "event" ? way.event || null : way.by,
+      ...expected.values,
       ...Object.fromEntries(
         parts.map(({ key, type, value }) => [
           change + key,
@@ -314,7 +503,13 @@ export function wayPart({
       if (button) return { button };
       const sentence = renamed(way.otherwise, key, value, otherwise);
       if (sentence) return { otherwise: sentence };
+      const records = expected.changed(key, value);
+      if (records !== undefined) return { records };
       if (key === `${at}.event`) {
+        if (value === RECORDS) {
+          const records = way.records ?? newRecords(options.possible[0] ?? "");
+          return { by: "records", event: "", change: null, records };
+        }
         return value === BUTTON
           ? { by: "button", event: "", change: null }
           : {
