@@ -410,7 +410,7 @@ function Fields({
       key: propertyKey(property.key),
       name: named(property.labels),
       from:
-        property.type === "object"
+        property.type === "object" || property.type === "link"
           ? []
           : sourcesFor(
               object,

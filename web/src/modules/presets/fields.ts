@@ -24,10 +24,13 @@ export interface Fillable {
   schemas: ExtendedSchema[];
 }
 
-/** The properties that the tenant added there. A group cannot be filled. */
+/**
+ * The properties that the tenant added there. A group cannot be filled, nor a link: a preset
+ * goes to environments where its record is not.
+ */
 export const propertiesIn = (target: string, { schemas }: Fillable) =>
   activeOnly(fieldsOf(target, schemas))
-    .filter(({ type }) => type !== "object")
+    .filter(({ type }) => type !== "object" && type !== "link")
     // Nothing has to be filled.
     .map((field) => ({ ...field, required: false }));
 

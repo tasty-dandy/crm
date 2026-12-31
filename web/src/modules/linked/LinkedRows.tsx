@@ -92,7 +92,9 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
         const first = active.find(
           ({ key, type }) => type !== "object" && (extended[key] ?? null) !== null,
         );
-        const { [first?.key ?? ""]: _, ...others } = extended;
+        const { [first?.key ?? ""]: _, ...rest } = extended;
+        // Unless it can be opened: the name opens the row.
+        const others = first?.type === "link" ? extended : rest;
         return {
           name: rowText(first ? [first] : [], extended, known),
           below: <AddedLines target={table.table} values={others} schemas={known} />,

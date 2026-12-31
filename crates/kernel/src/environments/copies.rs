@@ -13,7 +13,7 @@ use sqlx::postgres::PgConnectOptions;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::{batches, deletions, repository, tools, updates, versions};
+use super::{batches, copied, deletions, repository, tools, updates, versions};
 use crate::auth;
 use crate::auth::{
     Copy, Creation, Failure, Oidc, Share, SpaceLevel, abandon, probe, retry, see_to_it,
@@ -486,7 +486,8 @@ pub(crate) async fn fill(
     drop(db.begin(&ctx.of(copy.source), Permission::Admin).await?);
     tools::apply(to, &[], &files).await?;
     let modules = db.settings().modules().iter();
-    let tables: Vec<_> = modules.flat_map(|module| module.copied(&state)).collect();
+    let mut tables: Vec<_> = modules.flat_map(|module| module.copied(&state)).collect();
+    copied::follow(&mut tables);
     tools::copy(from, to, &tables).await?;
     Ok(version)
 }

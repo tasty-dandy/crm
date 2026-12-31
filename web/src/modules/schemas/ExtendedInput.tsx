@@ -2,10 +2,12 @@ import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { type Draft, type DraftObject, draftOne, listOf, nestedFields, normOf, valueText } from "./values.ts";
+import { expected } from "./expected.ts";
+import { LinkInput } from "./LinkInput.tsx";
+import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText } from "./values.ts";
 import { keyOptions } from "./valueTree.ts";
 import { t } from "../../i18n/index.ts";
-import { problemOf, textOf } from "../../i18n/messages.ts";
+import { problemOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
 
 interface Common {
@@ -200,6 +202,10 @@ function Structure({ field, draft, onChange, path, schemas, error }: PropertyPro
 
 function Simple({ field, label, draft, onChange, path, help, schemas, error }: PropertyProps & { label: string }) {
   const value = typeof draft === "string" ? draft : "";
+  if (field.type === "link") {
+    const problem = problemOf(error, path);
+    return <LinkInput {...{ field, label, value, onChange, schemas }} error={problem} />;
+  }
   const labeled = {
     label,
     help: [help, expected(field, schemas)].filter(Boolean).join(" ") || undefined,
@@ -248,23 +254,4 @@ function Simple({ field, label, draft, onChange, path, help, schemas, error }: P
         </Labeled>
       );
   }
-}
-
-/** What the field asks of its values, before anything is refused. */
-export function expected(field: Field, schemas: ExtendedSchema[]): string | null {
-  const norm = normOf(field, schemas);
-  if (norm) return t.norms.exampleIs(norm.example);
-  const { type, minimum, maximum } = field;
-  if (minimum === null && maximum === null) return null;
-  return type === "number"
-    ? textOf({
-        reason: "number_out_of_range",
-        min: minimum as number | null,
-        max: maximum as number | null,
-      })
-    : textOf({
-        reason: "date_out_of_range",
-        min: minimum as string | null,
-        max: maximum as string | null,
-      });
 }

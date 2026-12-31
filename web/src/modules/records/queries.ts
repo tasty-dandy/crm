@@ -8,6 +8,8 @@ import {
 import type { Event } from "../../api/types/Event.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
+import type { LinkNames } from "../schemas/linkNames.ts";
+import { LINKS } from "../schemas/queries.ts";
 import { type AnyRecord, apiOf, type RecordKind } from "./kind.ts";
 
 type Kind = RecordKind<string>;
@@ -83,6 +85,8 @@ export function useRecordChange<Input, Output>(
     onSuccess: () => {
       onSaved?.();
       void queryClient.invalidateQueries({ queryKey: [tenant.id, WIDGETS] });
+      // Its name may have changed where others lead to it.
+      queryClient.getQueryData<LinkNames>([tenant.id, LINKS])?.expire();
       return queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name] });
     },
     onDone,

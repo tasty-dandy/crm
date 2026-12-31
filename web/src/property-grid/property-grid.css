@@ -258,6 +258,9 @@
 }
 .pg-row .pg-detail {
   flex: none;
+  /* Never at the expense of the name. */
+  max-width: 65%;
+  text-align: right;
 }
 .pg .pg-level-1 {
   padding-left: 38px;

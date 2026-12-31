@@ -14,6 +14,10 @@ list?: string | null,
  */
 new_list?: ValueListInput | null, 
 /**
+ * Name of an object within reach, for a link.
+ */
+target?: string | null, 
+/**
  * Key of a norm, for a text.
  */
 norm?: string | null, 

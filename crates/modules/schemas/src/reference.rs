@@ -252,7 +252,7 @@ fn fit(
 
 fn fit_one(definition: &Definition, field: &Field, value: &Value) -> Option<Value> {
     let fits = match field.field_type {
-        FieldType::Text | FieldType::List | FieldType::Date => value.is_string(),
+        FieldType::Text | FieldType::List | FieldType::Date | FieldType::Link => value.is_string(),
         FieldType::Number => value.is_number(),
         FieldType::Boolean => value.is_boolean(),
         FieldType::Object => {
@@ -414,6 +414,11 @@ pub async fn deliveries(
     let (old, new) = (Content::of(before), Content::of(after));
     let (was, is) = (Properties::of(before), Properties::of(after));
     let labels = value_labels(after);
+    // Those of this version if they changed.
+    let names = old.references.iter().chain(&new.references);
+    let names: Names = names
+        .map(|one| (one.record_id.to_string(), &one.name))
+        .collect();
     let mut deliveries = Vec::new();
     for (object, own) in new.told() {
         let references = new.references.iter();
@@ -450,7 +455,7 @@ pub async fn deliveries(
             let told = |old_name: &str, old: &_, name: &str, new: &_| Delivered {
                 name: name.to_owned(),
                 old_name: (old_name != name).then(|| old_name.to_owned()),
-                fields: differences(&shape, &new_labels, &labels, old, new),
+                fields: differences(&shape, &new_labels, (&labels, &names), old, new),
             };
             let was = old.find(one.id);
             let was = was.map(|was| (&was.name, shape.fitted(was)));
@@ -531,6 +536,9 @@ async fn rows_of(
 /// The names of the values of the lists, by list then by key.
 type ValueLabels = HashMap<(String, String), Labels>;
 
+/// The names of the records that come with the modules, by id.
+type Names<'a> = HashMap<String, &'a String>;
+
 fn value_labels(settings: &SettingsState) -> ValueLabels {
     let rows = settings.get(VALUES).into_iter().flatten();
     let named = rows.filter_map(|row| {
@@ -544,7 +552,7 @@ fn value_labels(settings: &SettingsState) -> ValueLabels {
 fn differences(
     shape: &Shape,
     tables: &impl Fn(&str) -> Labels,
-    labels: &ValueLabels,
+    (labels, names): (&ValueLabels, &Names),
     old: &Whole,
     new: &Whole,
 ) -> Vec<DeliveredField> {
@@ -566,6 +574,9 @@ fn differences(
     });
     let told = |field: &Field, value: Option<&Value>| {
         let value = value?;
+        if field.field_type == FieldType::Link {
+            return Some(json!(names.get(value.as_str()?)?));
+        }
         let list = field.list.as_ref();
         let label = |list: &String| {
             let key = (list.clone(), value.as_str()?.to_owned());
@@ -575,12 +586,25 @@ fn differences(
     };
     differ
         .map(|field| {
-            // A group, or several values, would take too much room.
-            let short = !field.multiple && field.field_type != FieldType::Object;
+            // A link that people changed can lead to a record that they alone know.
+            let nameless = |values: &Map<String, Value>| {
+                let value = values.get(&field.key).and_then(Value::as_str);
+                value.is_some_and(|id| !names.contains_key(id))
+            };
+            let short = match field.field_type {
+                // It would take too much room, like several values.
+                FieldType::Object => false,
+                FieldType::Link => !nameless(old) && !nameless(new),
+                _ => !field.multiple,
+            };
             let value = |values: &Map<String, Value>| told(field, values.get(&field.key));
             DeliveredField {
                 labels: field.labels.clone(),
-                kind: field.field_type.name(),
+                kind: match field.field_type {
+                    // Its name says it.
+                    FieldType::Link => FieldType::Text.name(),
+                    other => other.name(),
+                },
                 short,
                 before: short.then(|| value(old)).flatten(),
                 after: short.then(|| value(new)).flatten(),
@@ -609,7 +633,7 @@ pub struct Uses {
 /// The reference data with a value for this field, in every group that has it.
 pub async fn uses_of_field(tx: &mut TenantTx, id: Uuid) -> Result<Uses> {
     let mut uses = Uses { any: 0, several: 0 };
-    each_value(tx, |field, value| {
+    each_value(tx, |_, field, value| {
         if field.id == id {
             uses.any += 1;
             uses.several += i64::from(value.as_array().is_some_and(|items| items.len() > 1));
@@ -623,7 +647,7 @@ pub async fn uses_of_field(tx: &mut TenantTx, id: Uuid) -> Result<Uses> {
 /// times.
 pub async fn uses_of_list(tx: &mut TenantTx, list: &str) -> Result<HashMap<String, i64>> {
     let mut uses = HashMap::new();
-    each_value(tx, |field, value| {
+    each_value(tx, |_, field, value| {
         if field.list.as_deref() == Some(list) {
             let one = std::slice::from_ref(value);
             let items = value.as_array().map_or(one, Vec::as_slice);
@@ -636,7 +660,24 @@ pub async fn uses_of_list(tx: &mut TenantTx, list: &str) -> Result<HashMap<Strin
     Ok(uses)
 }
 
-async fn each_value(tx: &mut TenantTx, mut told: impl FnMut(&Field, &Value)) -> Result<()> {
+/// The name of another one that leads to this one, if any does.
+pub async fn linked_to(tx: &mut TenantTx, reference: &Reference) -> Result<Option<String>> {
+    let id = reference.record_id.to_string();
+    let mut name = None;
+    each_value(tx, |one, field, value| {
+        let leads = field.field_type == FieldType::Link && value.as_str() == Some(&id);
+        if leads && one.id != reference.id {
+            name = Some(one.name.clone());
+        }
+    })
+    .await?;
+    Ok(name)
+}
+
+async fn each_value(
+    tx: &mut TenantTx,
+    mut told: impl FnMut(&Reference, &Field, &Value),
+) -> Result<()> {
     let content = Content::read(tx).await?;
     if content.references.is_empty() {
         return Ok(());
@@ -656,10 +697,13 @@ async fn each_value(tx: &mut TenantTx, mut told: impl FnMut(&Field, &Value)) -> 
         let references = content.references.iter();
         for one in references.filter(|one| one.object_id == object) {
             if let Some(schema) = of {
-                walk(&properties, schema, &one.extended, &mut told);
+                walk(&properties, schema, &one.extended, &mut |f, v| {
+                    told(one, f, v)
+                });
             }
             for (key, schema) in &linked {
                 for row in one.linked.get(*key).into_iter().flatten() {
+                    let mut told = |field: &Field, value: &Value| told(one, field, value);
                     walk(&properties, *schema, &row.extended, &mut told);
                 }
             }
@@ -767,11 +811,13 @@ pub async fn take_back_rows(tx: &mut TenantTx, own: &'static Own, record: Uuid) 
         .bind(&ids)
         .execute(tx.conn())
         .await?;
-        let definition = definition.as_ref();
-        let current = table.read_all(tx, &ids, definition).await?;
+        let Some(definition) = definition else {
+            continue;
+        };
+        let current = table.read_all(tx, &ids, Some(definition)).await?;
         for (id, values) in wanted {
             let current = current.get(&id).cloned().unwrap_or_default();
-            table.save(tx, id, definition, values, &current).await?;
+            table.write(tx, id, definition, values, &current).await?;
         }
     }
     Ok(())

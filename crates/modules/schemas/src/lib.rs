@@ -18,6 +18,7 @@ mod definition;
 mod layouts;
 mod linked;
 mod linked_routes;
+mod links;
 mod lists;
 mod model;
 mod modules;
@@ -151,6 +152,10 @@ impl Module for Schemas {
                 version: 13,
                 sql: include_str!("../migrations/0013_linked_tables.sql"),
             },
+            Migration {
+                version: 14,
+                sql: include_str!("../migrations/0014_links.sql"),
+            },
         ]
     }
 
@@ -203,11 +208,9 @@ impl Module for Schemas {
     /// A copy starts with the diagrams as people know them, and with some records
     /// of the objects that the tenant made.
     fn copied(&self, settings: &SettingsState) -> Vec<CopiedTable> {
-        let mut tables = own::copied(settings);
-        tables.extend(linked::copied(
-            settings,
-            &own::objects(self.tables, settings),
-        ));
+        let objects = own::objects(self.tables, settings);
+        let mut tables = own::copied(settings, &objects);
+        tables.extend(linked::copied(settings, &objects));
         tables.push(CopiedTable::new(layouts::LAYOUTS));
         tables
     }

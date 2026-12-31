@@ -1,5 +1,6 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
+import { FieldText } from "./FieldText.tsx";
 import type { ExtendedSchema } from "./schema.ts";
 import { isObject, nestedFields, type Values, valueText } from "./values.ts";
 import { t } from "../../i18n/index.ts";
@@ -39,7 +40,13 @@ function Value({
   schemas: ExtendedSchema[];
 }) {
   if (value === undefined || value === null) return <span className="plain muted">{t.common.notFilled}</span>;
-  if (field.type !== "object") return <span className="pre">{valueText(field, value, schemas)}</span>;
+  if (field.type !== "object") {
+    return (
+      <span className="pre">
+        <FieldText {...{ field, value, schemas }} />
+      </span>
+    );
+  }
   const rows = (Array.isArray(value) ? value : [value]).filter(isObject);
   const columns = nestedFields(field, schemas).filter(
     (nested) => !nested.archived_at || rows.some((row) => row[nested.key] !== undefined),

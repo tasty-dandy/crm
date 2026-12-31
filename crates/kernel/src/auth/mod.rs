@@ -32,8 +32,8 @@ mod teams;
 mod tenant;
 mod tenant_database;
 
-pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
+pub(crate) use access::{Rights, authenticate};
 pub use client_address::{ClientAddress, with_client_address};
 pub(crate) use deletion::erase;
 pub(crate) use members::has_admin;

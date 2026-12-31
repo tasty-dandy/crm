@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Names;
 use crm_kernel::events::{BoxFuture, Column, Properties};
-use crm_kernel::{Permission, Result, SettingsState, TenantTx};
+use crm_kernel::{CopiedTable, Permission, Result, SettingsState, TenantTx};
 use std::collections::HashMap;
 
 use crate::{store, structure};
@@ -55,6 +55,24 @@ impl Table {
     /// what they say of someone.
     pub fn free_columns(&self, settings: &SettingsState) -> Vec<String> {
         structure::free_columns(self, settings)
+    }
+
+    /// The records that these lead to go with them in a copy, whatever the object
+    /// among these.
+    pub(crate) fn with_links(
+        &self,
+        copied: CopiedTable,
+        settings: &SettingsState,
+        objects: &[&Table],
+    ) -> CopiedTable {
+        let links = structure::links(self, settings).into_iter();
+        links.fold(copied, |copied, (column, target)| {
+            let mut objects = objects.iter();
+            match objects.find(|object| object.target == target) {
+                Some(object) => copied.leads(column, object.name),
+                None => copied,
+            }
+        })
     }
 
     /// The tables of the properties that are not columns, each one after the

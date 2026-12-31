@@ -8,8 +8,9 @@ import { colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { propertiesOf } from "../records/kind.ts";
 import { Owner, OwnerFilter } from "../records/owner.tsx";
 import { RecordList } from "../records/RecordList.tsx";
+import { FieldText } from "../schemas/FieldText.tsx";
 import { useSchemas } from "../schemas/queries.ts";
-import { activeOnly, valueText } from "../schemas/values.ts";
+import { activeOnly } from "../schemas/values.ts";
 import { Origin } from "./Delivered.tsx";
 import type { OwnKind } from "./kind.ts";
 
@@ -79,7 +80,9 @@ export function OwnList({ kind }: { kind: OwnKind }) {
             const value = record.extended[field.key];
             return (
               <td key={field.id} data-label={named(field.labels)}>
-                {value !== undefined && value !== null && valueText(field, value, schemas.data)}
+                {value !== undefined && value !== null && (
+                  <FieldText {...{ field, value }} schemas={schemas.data} />
+                )}
               </td>
             );
           })}

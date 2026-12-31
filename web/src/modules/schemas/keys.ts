@@ -45,6 +45,8 @@ export const ownObjectName = ({ module, key }: { module: string; key: string }) 
   `m_${module}:${key}`;
 /** The same from the name of its fields in the schemas, or of those of an object of the CRM. */
 export const ownObjectOf = (target: string) => target.replace(".", ":");
+/** Whether it is the name of the fields of an object, or of a table, that the tenant made. */
+export const isOwnTarget = (target: string) => target.startsWith("m_");
 /** The same for its table. */
 export const ownTableName = ({ module, key }: { module: string; key: string }) =>
   `m_${module}.${key}`;

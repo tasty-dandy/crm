@@ -1,5 +1,4 @@
 import type { Field } from "../../../api/types/Field.ts";
-import type { FieldType } from "../../../api/types/FieldType.ts";
 import type { Names } from "../../../api/types/Names.ts";
 import type { NativeField } from "../../../api/types/NativeField.ts";
 import type { ExtendedSchema } from "../schema.ts";
@@ -61,7 +60,11 @@ export function scopeOf(
   const tables = new Set([
     main,
     ...linked(main, "object"),
-    ...linked(main, "part").flatMap((part) => [part, ...linked(part, "list")]),
+    ...linked(main, "part").flatMap((part) => [
+      part,
+      ...linked(part, "list"),
+      ...linked(part, "object"),
+    ]),
     ...linked(main, "list"),
   ]);
   const shown = (key: string) => [...tables].some((table) => table.key === key);
@@ -141,6 +144,12 @@ export function userName(scope: Scope, { field, table }: FieldUser): string {
 export const ownerOf = ({ structure }: Scope, { object }: StructureTable) =>
   structure.tables.find((table) => table.kind === "object" && table.object === object);
 
+/** Whether it belongs to an object of another module than the one on the screen: it is only shown. */
+export function isElsewhere(scope: Scope, table: StructureTable): boolean {
+  const owner = ownerOf(scope, table);
+  return table.kind !== "list" && owner !== undefined && owner.block !== scope.main.block;
+}
+
 /** The object where to see a list of the tenant: this one, unless only another uses it. */
 export function objectOf(scope: Scope, list: string): string {
   if (tableOf(scope, list)) return scope.main.object;
@@ -195,8 +204,13 @@ export function nativeType({ kind, target }: NativeField): string {
   return kind === "object" ? ownName(target!) : t.objects.kinds[kind];
 }
 
-export function addedType(type: FieldType): string {
+/** A link says where it leads. */
+export function addedType({ structure }: Scope, { type, target }: Pick<Field, "type" | "target">) {
   if (type === "object") return t.objects.kinds.group;
+  if (type === "link") {
+    const object = objectsOf(structure).find((table) => table.target === target);
+    return object ? ownName(object.one) : t.schemas.types.link;
+  }
   return t.objects.kinds[type === "list" ? "value" : type];
 }
 
@@ -267,7 +281,12 @@ export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: Diagra
       key: table.key,
       title: ownName(table.names),
       tone: tones[table.kind],
-      label: `${ownName(table.names)}, ${kinds[table.kind]}`,
+      label: [
+        ownName(table.names),
+        kinds[table.kind],
+        ...(isElsewhere(scope, table) ? [t.links.ofAnother] : []),
+      ].join(", "),
+      ...(isElsewhere(scope, table) && { dotted: true }),
       column: table.kind === "object" || scope.tables.length === 1 ? "left" : "right",
       fields: [
         ...nativeFields(scope, table).map(({ field }) => ({
@@ -278,7 +297,7 @@ export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: Diagra
         ...addedFields(scope, table).map((field) => ({
           key: field.id,
           label: named(field.labels),
-          detail: addedType(field.type),
+          detail: addedType(scope, field),
           added: true,
         })),
       ],

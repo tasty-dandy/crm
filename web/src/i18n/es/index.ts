@@ -11,6 +11,7 @@ import { failures, permissionHelp, permissions, reasons } from "./errors.ts";
 import guards from "./guards.ts";
 import journal from "./journal.ts";
 import linked from "./linked.ts";
+import links from "./links.ts";
 import members from "./members.ts";
 import modules from "./modules.ts";
 import norms from "./norms.ts";
@@ -28,5 +29,5 @@ import servers from "./servers.ts";
 import teams from "./teams.ts";
 import widgets from "./widgets.ts";
 
-const texts: Texts = { accounts, arrange, building, common, contacts, core, customers, environments, failures, guards, journal, linked, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, reasons, records, reference, roles, schemas, servers, teams, widgets };
+const texts: Texts = { accounts, arrange, building, common, contacts, core, customers, environments, failures, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, reasons, records, reference, roles, schemas, servers, teams, widgets };
 export default texts;

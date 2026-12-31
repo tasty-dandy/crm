@@ -4,7 +4,7 @@ import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named, tableName } from "../../i18n/names.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
-import { ownTableName } from "./keys.ts";
+import { isOwnTarget, ownTableName } from "./keys.ts";
 import { useLinkedTables, useOwnObjects, useSchemas } from "./queries.ts";
 import { isObject, valueText } from "./values.ts";
 
@@ -55,18 +55,24 @@ const looks: Record<string, ObjectLook> = {
 function useLooks(): Record<string, ObjectLook> {
   const objects = useOwnObjects().data;
   const linked = useLinkedTables().data;
+  const nameOf = (target: string) => {
+    const own = objects?.find((one) => target === ownTableName(one));
+    return own ? named(own.plurals) : tableName(target);
+  };
   return {
     ...looks,
     linked_table: {
       ...looks.linked_table!,
       value: (field, value) => {
-        if (field !== "object" || typeof value !== "string") return undefined;
-        const own = objects?.find((one) => value === ownTableName(one));
-        return own ? named(own.plurals) : tableName(value);
+        return field === "object" && typeof value === "string" ? nameOf(value) : undefined;
       },
     },
     schema: {
       ...looks.schema!,
+      value: (field, value) =>
+        field === "target" && typeof value === "string"
+          ? nameOf(value)
+          : looks.schema!.value!(field, value),
       owner: (owner) => {
         const { target, name } = owner as { target: string | null; name: string };
         const own = objects?.find((one) => target === ownTableName(one));
@@ -107,7 +113,7 @@ export const schemas: ScreenModule = {
           const schema = schemas.find(
             ({ target, fields }) =>
               // Not the lines of one, that have a target as well.
-              target?.startsWith("m_") &&
+              target && isOwnTarget(target) &&
               !target.includes("__") && keys.every((key) => fields.some((one) => one.key === key)),
           );
           return schema?.fields

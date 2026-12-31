@@ -40,12 +40,18 @@ export const neededBy = <Module extends Needing>(modules: Module[], key: string)
 /** The program itself, for the modules of the tenants. */
 const BASE = "base";
 
+/** The modules within the reach of one: those that it needs, then itself. */
+export const reachOf = (modules: Needing[], module: string) => [
+  ...(modules.find(({ key }) => key === module)?.needs ?? []),
+  module,
+];
+
 /** The lists that the fields of a module can have: its own, and those of the modules that it needs. */
 export function listsFor<List extends { module: string | null }>(
   lists: List[],
   modules: Needing[],
   module: string,
 ): List[] {
-  const needs = modules.find(({ key }) => key === module)?.needs ?? [];
-  return lists.filter((list) => [module, ...needs].includes(list.module ?? BASE));
+  const reach = reachOf(modules, module);
+  return lists.filter((list) => reach.includes(list.module ?? BASE));
 }

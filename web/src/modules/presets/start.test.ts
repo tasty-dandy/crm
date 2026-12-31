@@ -13,7 +13,7 @@ const property = (key: string, multiple = false): Field => ({
   multiple,
   required: false,
   list: null,
-  nested_schema_id: null,
+  nested_schema_id: null, target: null,
   norm: null,
   minimum: null,
   maximum: null,

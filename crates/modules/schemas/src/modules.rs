@@ -30,7 +30,7 @@ use crate::own::{self, OBJECTS, Object};
 use crate::reach::block_of;
 use crate::reason::ModuleUse;
 use crate::structure::Properties;
-use crate::{CREATE_MODULES, Reason, Table, WRITE, linked, objects, reach, store};
+use crate::{CREATE_MODULES, Reason, Table, WRITE, linked, links, objects, reach, store};
 
 /// Full name of the table.
 pub const MODULES: &str = "schemas.modules";
@@ -231,9 +231,9 @@ fn modules_in(settings: &SettingsState) -> Result<Vec<Module>> {
     Ok(serde_json::from_value(Value::Array(rows))?)
 }
 
-/// Refuses a field whose module does not need that of its list. To call after
-/// any change of the fields.
-pub async fn check_lists(tx: &mut TenantTx) -> Result<()> {
+/// Refuses a field whose module does not need that of its list, or of the object
+/// that it leads to. To call after any change of the fields.
+pub async fn check_reach(tx: &mut TenantTx) -> Result<()> {
     let modules = find_all(tx).await?;
     if modules.is_empty() {
         return Ok(());
@@ -250,8 +250,8 @@ fn needs(modules: &[Module]) -> HashMap<&str, &[String]> {
 }
 
 /// What a module has that leads to another one: it needs that one for as long as
-/// there is any. The only place that tells it: the fields with one of its lists,
-/// even archived, the tables linked to one of its objects, then the pages with one
+/// there is any. The only place that tells it: the fields with one of its lists
+/// or that lead to one of its objects, even archived, the tables linked to one of its objects, then the pages with one
 /// of its widgets.
 async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec<ModuleUse>> {
     let (properties, lists) = (store::properties(tx).await?, reach::lists(tx).await?);
@@ -454,5 +454,6 @@ pub fn check(tables: &'static [Table], settings: &SettingsState, blocks: &[Block
         }
     }
     let (properties, lists) = (Properties::of(settings), reach::lists_in(settings));
+    links::check(&properties, &known)?;
     reach::check(&properties, &lists, &needs(&own))
 }

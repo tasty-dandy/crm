@@ -321,9 +321,9 @@ pub fn copied(settings: &SettingsState, objects: &[&Table]) -> Vec<CopiedTable> 
     let mut tables = Vec::new();
     for OwnTable { table, .. } in told(settings, objects) {
         let free = table.free_columns(settings).into_iter();
-        tables.push(free.fold(CopiedTable::new(table.name), |rows, column| {
-            rows.mask(Mask::Empty(column))
-        }));
+        let rows = CopiedTable::new(table.name).part_of(OWNER, table.object);
+        let rows = free.fold(rows, |rows, column| rows.mask(Mask::Empty(column)));
+        tables.push(table.with_links(rows, settings, objects));
         let inner = table.inner_tables(settings).into_iter();
         let inner = inner.filter(|inner| !inner.free);
         tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));

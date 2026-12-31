@@ -21,7 +21,7 @@ use crate::own::Object;
 use crate::reference::{
     Content, REFERENCE_CREATED, REFERENCE_DELETED, REFERENCE_UPDATED, Reference, Row, Rows, deliver,
 };
-use crate::{Reason, WRITE, linked, modules, own, store, values};
+use crate::{Definition, Reason, WRITE, linked, links, modules, own, reference, store, values};
 
 /// More than anyone types for a single record.
 const MAX_ROWS: usize = 200;
@@ -99,6 +99,29 @@ async fn all(
     Ok(Json(of(&mut tx, object.id).await?))
 }
 
+/// Where a module goes, there are only the records that come with one.
+fn check_links(
+    content: &Content,
+    definition: Option<&Definition>,
+    extended: &Map<String, Value>,
+) -> Result<()> {
+    for (key, target, value) in links::of(definition, extended) {
+        let mut objects = content.objects.iter();
+        let object = objects.find(|object| object.table().as_deref() == Some(target));
+        let known = object.is_some_and(|object| {
+            let mut references = content.references.iter();
+            references.any(|one| {
+                one.object_id == object.id && value.as_str() == Some(&one.record_id.to_string())
+            })
+        });
+        if !known {
+            let error = Error::invalid(Reason::NotReference);
+            return Err(error.on(format!("extended.{key}")));
+        }
+    }
+    Ok(())
+}
+
 /// What someone typed, as it is kept. `current` is what it was already.
 async fn checked(
     tx: &mut TenantTx,
@@ -111,7 +134,10 @@ async fn checked(
         Some(table) => store::for_target(tx, &table).await?,
         None => return Err(Error::NotFound),
     };
+    let definition = definition.map(Definition::without_required_links);
     let extended = values::validate(definition.as_ref(), &input.extended, &current.extended)?;
+    let content = Content::read(tx).await?;
+    check_links(&content, definition.as_ref(), &extended)?;
     let tables = linked::find_all(tx).await?;
     let mut linked = Rows::new();
     for (key, rows) in input.linked {
@@ -125,6 +151,7 @@ async fn checked(
             return Err(Error::invalid(Reason::TooManyItems { max: MAX_ROWS }).on(within));
         }
         let definition = store::for_target(tx, &table).await?;
+        let definition = definition.map(Definition::without_required_links);
         let known = current.linked.get(&key);
         let mut kept = Vec::<Row>::new();
         for (i, row) in rows.into_iter().enumerate() {
@@ -134,6 +161,10 @@ async fn checked(
             let nothing = Map::new();
             let was = old.map_or(&nothing, |old| &old.extended);
             let extended = values::validate(definition.as_ref(), &row.extended, was)
+                .and_then(|extended| {
+                    check_links(&content, definition.as_ref(), &extended)?;
+                    Ok(extended)
+                })
                 .map_err(|error| error.within(&format!("{within}[{i}]")))?;
             let id = old.map_or_else(Uuid::now_v7, |old| old.id);
             kept.push(Row { id, extended });
@@ -232,7 +263,10 @@ async fn remove(
 ) -> Result<StatusCode> {
     let mut tx = modules::begin(&db, &ctx).await?;
     let object = object(&mut tx, &(module, key)).await?;
-    find(&mut tx, object.id, id).await?;
+    let one = find(&mut tx, object.id, id).await?;
+    if let Some(name) = reference::linked_to(&mut tx, &one).await? {
+        return Err(Error::conflict(Reason::ReferenceLinked { name }));
+    }
     sqlx::query("DELETE FROM schemas.reference WHERE id = $1")
         .bind(id)
         .execute(tx.conn())

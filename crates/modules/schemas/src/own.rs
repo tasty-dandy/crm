@@ -428,22 +428,24 @@ pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
 /// say something of a real person. Nobody is in charge there. Those that came
 /// with a module are already in the copy, that gets them with its settings: they
 /// say nothing of anyone, and can be used to try the module.
-pub fn copied(settings: &SettingsState) -> Vec<CopiedTable> {
+pub fn copied(settings: &SettingsState, objects: &[&Table]) -> Vec<CopiedTable> {
     let mut tables = Vec::new();
     for own in told(settings) {
         let table = &own.table;
         let name = table.name;
         let mut records = CopiedTable::new(name)
+            .records(format!(
+                "SELECT id FROM {name} ORDER BY created_at DESC, id LIMIT 1000"
+            ))
             .only(format!(
-                "{name}.id IN (SELECT r.id FROM {name} r ORDER BY r.created_at DESC, r.id LIMIT 1000)
-                 AND {name}.id NOT IN (SELECT (h.data ->> 'record_id')::uuid FROM {REFERENCE}_history h)"
+                "{name}.id NOT IN (SELECT (h.data ->> 'record_id')::uuid FROM {REFERENCE}_history h)"
             ))
             .mask(Mask::Text(NAME.key))
             .mask(Mask::Empty(IN_CHARGE.key.to_owned()));
         for column in table.free_columns(settings) {
             records = records.mask(Mask::Empty(column));
         }
-        tables.push(records);
+        tables.push(table.with_links(records, settings, objects));
         let inner = table.inner_tables(settings).into_iter();
         let inner = inner.filter(|inner| !inner.free);
         tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));

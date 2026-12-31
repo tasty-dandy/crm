@@ -39,6 +39,8 @@ pub enum FieldType {
     Date,
     /// The key of a value of its `list`.
     List,
+    /// The id of a record of its `target`.
+    Link,
     /// A structure described by another schema.
     Object,
 }
@@ -65,6 +67,8 @@ pub struct Field {
     pub required: bool,
     /// Key of the list whose values can be chosen.
     pub list: Option<String>,
+    /// Name of the object that a link leads to. Never changes.
+    pub target: Option<String>,
     /// Key of the norm that a text respects.
     pub norm: Option<String>,
     /// For a number, a number. For a date, `YYYY-MM-DD`, or `today` for the day
@@ -85,6 +89,7 @@ impl FieldType {
             Self::Boolean => "boolean",
             Self::Date => "date",
             Self::List => "list",
+            Self::Link => "link",
             Self::Object => "object",
         }
     }
@@ -120,6 +125,9 @@ pub struct FieldInput {
     /// Or a new list, made with the field.
     #[ts(optional = nullable)]
     pub new_list: Option<ListInput>,
+    /// Name of an object within reach, for a link.
+    #[ts(optional = nullable)]
+    pub target: Option<String>,
     /// Key of a norm, for a text.
     #[ts(optional = nullable)]
     pub norm: Option<String>,
@@ -174,6 +182,10 @@ impl FieldInput {
         if lists != usize::from(self.field_type == FieldType::List) {
             return Err(Error::invalid(Reason::ListMismatch).on("list"));
         }
+        if self.target.is_some() != (self.field_type == FieldType::Link) {
+            return Err(Error::invalid(Reason::LinkMismatch).on("target"));
+        }
+        check_multiple(self.field_type, self.multiple)?;
         if self.field_type != FieldType::Object && self.nested_schema_id.is_some() {
             return Err(Error::invalid(Reason::NestedOnlyInGroups).on("nested_schema_id"));
         }
@@ -184,6 +196,14 @@ impl FieldInput {
         rules::check_order(&self.minimum, &self.maximum)?;
         Ok(self)
     }
+}
+
+/// A link only leads to one record.
+pub fn check_multiple(field_type: FieldType, multiple: bool) -> Result<()> {
+    if multiple && field_type == FieldType::Link {
+        return Err(Error::invalid(Reason::SingleLink).on("multiple"));
+    }
+    Ok(())
 }
 
 /// What may change once a field exists. Its key, type and structure may not:

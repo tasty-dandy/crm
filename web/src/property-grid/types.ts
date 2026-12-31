@@ -27,6 +27,8 @@ interface Described {
   /** Key of the group it is shown in. */
   group: string;
   help?: string;
+  /** Something to do about it, under its help. */
+  action?: { label: string; onClick: () => void };
   /** What is found about the value, told as soon as it changes. */
   status?: { tone: "success" | "error"; text: string } | undefined;
 }

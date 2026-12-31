@@ -70,14 +70,24 @@ pub struct Context {
     pub(crate) tenant_id: Uuid,
     /// Recorded in the history of every change.
     pub(crate) actor: String,
-    access: Access,
+    pub(crate) rights: Rights,
     pub(crate) sight: Sight,
 }
 
 #[derive(Clone, Debug)]
-enum Access {
+pub(crate) enum Rights {
     Everything,
     Granted(Arc<HashSet<String>>),
+}
+
+impl Rights {
+    pub fn allows(&self, permission: Permission) -> bool {
+        match (self, permission) {
+            (Self::Everything, _) | (_, Permission::Member) => true,
+            (Self::Granted(_), Permission::Admin) => false,
+            (Self::Granted(names), Permission::Grantable { name, .. }) => names.contains(name),
+        }
+    }
 }
 
 impl Context {
@@ -86,7 +96,7 @@ impl Context {
         Self {
             tenant_id,
             actor: actor.into(),
-            access: Access::Everything,
+            rights: Rights::Everything,
             sight: Sight::default(),
         }
     }
@@ -102,11 +112,7 @@ impl Context {
     }
 
     pub fn allows(&self, permission: Permission) -> bool {
-        match (&self.access, permission) {
-            (Access::Everything, _) | (_, Permission::Member) => true,
-            (Access::Granted(_), Permission::Admin) => false,
-            (Access::Granted(names), Permission::Grantable { name, .. }) => names.contains(name),
-        }
+        self.rights.allows(permission)
     }
 
     /// [`Db::begin`] already does it for one permission.
@@ -226,10 +232,10 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
         sight,
         tenant_id,
         actor: format!("user:{user_id}"),
-        access: if is_admin {
-            Access::Everything
+        rights: if is_admin {
+            Rights::Everything
         } else {
-            Access::Granted(Arc::new(permissions.into_iter().collect()))
+            Rights::Granted(Arc::new(permissions.into_iter().collect()))
         },
     })
 }

@@ -34,6 +34,11 @@ test("a label, a help and an error are tied to their input", () => {
   expect(html).toContain(`<p id="${id}-help" class="pg-help">Aide</p>`);
 });
 
+test("something can be done about a property, under its help", () => {
+  const html = one({ help: "Aide", action: { label: "Agir", onClick: () => {} } }, null);
+  expect(html).toContain('Aide</p><button type="button" class="pg-link">Agir</button>');
+});
+
 test("no style is written in the page", () => {
   const rows = { items: [{ key: "a", label: "A", level: 7 }], empty: "", onOpen: () => {} };
   const html = show({ groups: [{ ...GROUPS[0]!, rows }] });

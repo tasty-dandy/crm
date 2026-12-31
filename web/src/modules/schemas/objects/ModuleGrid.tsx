@@ -195,6 +195,70 @@ const itsUses = (uses: Use[], open: (to: string) => void): Group => ({
   },
 });
 
+/**
+ * What a module needs, and nothing else, for a field that misses an object: goes back to it,
+ * with what was typed there.
+ */
+export function NeedsGrid({
+  structure,
+  modules,
+  module,
+  typing,
+}: Props & { module: OwnModule; typing: NonNullable<Arrival["typing"]> }) {
+  const { api } = useTenant();
+  const lock = useModuleLock();
+  const { labels, descriptions } = module;
+  const [needs, setNeeds] = useState<string[] | null>(null);
+  const draft = { labels, descriptions, needs: needs ?? module.needs };
+  const leaving = useUnsavedChanges(needs !== null || typing.changed);
+  const goTo = useArrivals(leaving.leave);
+  const back = (arrival: Arrival) => {
+    leaving.release();
+    goTo(pathTo(typing.object, typing.place), arrival);
+  };
+  const save = useSchemaChange(
+    (input: ModuleUpdate) => api("PUT", `/schemas/modules/${module.key}`, input),
+    () => back({ notice: t.links.modulesSaved, typing: { ...typing, changed: true } }),
+  );
+  const properties = lock
+    ? []
+    : needProperties(needable({ structure, modules }, module), module.needs);
+  return (
+    <>
+      <Grid
+        subject={`${module.key} needs${lock ? " locked" : ""}`}
+        kind={named(labels)}
+        title={t.links.chooseModules}
+        lock={lock?.why}
+        groups={lock ? [] : [NEEDED()]}
+        properties={properties}
+        values={valuesOf(draft)}
+        onChange={(key, value) => setNeeds(changed(draft, key, value).needs)}
+        errors={errorsOf(save.error, properties)}
+        {...(!lock && { onSubmit: () => !save.isPending && save.mutate(draft) })}
+        footer={
+          <>
+            {lock ? (
+              lock.action
+            ) : (
+              <>
+                <OtherError error={save.error} properties={properties} />
+                <Button type="submit" primary busy={save.isPending}>
+                  {t.links.saveAndReturn}
+                </Button>
+              </>
+            )}
+            <Button onClick={() => back(typing.changed ? { typing } : {})}>
+              {t.common.cancel}
+            </Button>
+          </>
+        }
+      />
+      {leaving.dialog}
+    </>
+  );
+}
+
 /** A module that the tenant made: its key never changes. */
 export function ModuleGrid({
   structure,

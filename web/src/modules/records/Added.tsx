@@ -6,6 +6,7 @@ import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { FieldText } from "../schemas/FieldText.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, draftsOf, type Values, valuesOf, valueText } from "../schemas/values.ts";
@@ -89,7 +90,11 @@ export function AddedLines({
 function Filled({ field, values, schemas }: { field: Field; values: Values; schemas: ExtendedSchema[] }) {
   const value = values[field.key]!;
   if (field.type !== "object" || !Array.isArray(value)) {
-    return <span className="pre">{valueText(field, value, schemas)}</span>;
+    return (
+      <span className="pre">
+        <FieldText {...{ field, value, schemas }} />
+      </span>
+    );
   }
   // Each one on its line, rather than how many there are.
   return (

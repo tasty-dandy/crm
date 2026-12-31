@@ -36,6 +36,8 @@ import { useModuleLock } from "./ModuleGrid.tsx";
 import { pathTo } from "./place.ts";
 import { referencesOf, useReferences } from "./queries.ts";
 import { type DraftRow, isInRow, ReferenceRows, rowsDraft } from "./ReferenceRows.tsx";
+import { DeliveredLink, ofReference } from "./DeliveredLink.tsx";
+import { LinkSource } from "../LinkInput.tsx";
 import { EXTENDED, propertyOf, typedAs, valueIn } from "./referenceFields.ts";
 import { useObject } from "./scope.ts";
 
@@ -65,7 +67,7 @@ function useFields(object: OwnObject) {
   const schema = schemas.find(
     ({ target, archived_at }) => target === ownTableName(object) && !archived_at,
   );
-  return { schemas, fields: activeFields(schema) };
+  return { schemas, fields: ofReference(activeFields(schema)) };
 }
 
 interface TableOf {
@@ -85,7 +87,7 @@ function useTables(object: OwnObject, schemas: ExtendedSchema[]): TableOf[] {
       table,
       key,
       name: named(labels),
-      fields: activeOnly(fieldsOf(table, schemas)),
+      fields: ofReference(activeOnly(fieldsOf(table, schemas))),
     }));
 }
 
@@ -331,7 +333,7 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
     }),
   );
   return (
-    <>
+    <LinkSource value={DeliveredLink}>
       <Grid
         subject={`${one?.id ?? "new"}${lock ? " locked" : ""}`}
         kind={texts.one}
@@ -386,6 +388,6 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
         </Dialog>
       )}
       {leaving.dialog}
-    </>
+    </LinkSource>
   );
 }

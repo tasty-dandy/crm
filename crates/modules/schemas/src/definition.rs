@@ -74,6 +74,15 @@ impl Definition {
         }
     }
 
+    /// What comes with a module can have links that lead nowhere yet: nothing of
+    /// the program comes with one.
+    pub(crate) fn without_required_links(mut self) -> Self {
+        for field in self.fields.values_mut().flatten() {
+            field.required &= field.field_type != FieldType::Link;
+        }
+        self
+    }
+
     pub fn active_fields(&self) -> impl Iterator<Item = &Field> {
         self.fields_of(self.schema.id)
             .iter()
@@ -135,7 +144,7 @@ impl Definition {
     }
 
     /// Checks values that a record could have, as [`Definition::validate`] does,
-    /// without asking for the others. Groups are not accepted.
+    /// without asking for the others. Groups and links are not accepted.
     pub fn validate_some(
         &self,
         values: &Map<String, Value>,
@@ -146,7 +155,7 @@ impl Definition {
         for (key, value) in values {
             let path = format!("extended.{key}");
             let mut fields = self.active_fields();
-            let field = fields.find(|f| f.key == *key && f.field_type != FieldType::Object);
+            let field = fields.find(|f| f.key == *key && !beyond(f));
             let field = field.ok_or_else(|| unknown(&path))?;
             let nothing = match value {
                 Value::Null => true,
@@ -303,6 +312,11 @@ impl Definition {
                     None => return expected(Reason::UnknownValue),
                 }
             }
+            // Where it leads is checked in the database: see `links`.
+            (FieldType::Link, _) => match value.as_str().map(Uuid::parse_str) {
+                Some(Ok(id)) => Some(id.to_string().into()),
+                _ => return expected(Reason::UnknownRecord),
+            },
             (FieldType::Object, Value::Object(object)) => {
                 let nested = self.nested(field);
                 if let Some(key) = object
@@ -323,6 +337,11 @@ impl Definition {
             (FieldType::Object, _) => return expected(Reason::GroupExpected),
         })
     }
+}
+
+/// Whether a value would not be enough by itself.
+fn beyond(field: &Field) -> bool {
+    matches!(field.field_type, FieldType::Object | FieldType::Link)
 }
 
 fn unknown(path: &str) -> Error {

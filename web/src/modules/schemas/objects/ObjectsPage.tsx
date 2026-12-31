@@ -39,6 +39,7 @@ import { ModulePage, NewModulePage } from "./ModulePages.tsx";
 import { NewNormGrid, NormGrid } from "./NormGrid.tsx";
 import {
   addedField,
+  isElsewhere,
   diagramOf,
   linkOf,
   listUsers,
@@ -406,9 +407,13 @@ function Made({ title, items, current, add }: MadeProps) {
 
 function Legend() {
   const { tenant } = useTenant();
+  const { scope } = useObject();
   return (
     <>
       <span className="dg-key">{t.objects.object}</span>
+      {scope.tables.some((table) => isElsewhere(scope, table)) && (
+        <span className="dg-key dg-dotted">{t.links.elsewhereShort}</span>
+      )}
       <span className="dg-key dg-linked">{t.objects.part}</span>
       <span className="dg-key dg-list">{t.objects.list}</span>
       <span className="dg-added">{t.objects.addedBy(tenant.name)}</span>
@@ -469,9 +474,11 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
 
 /** An object can be named again when the tenant made it, and so can a table that it linked. */
 function OwnOr({ table, modules }: { table: StructureTable; modules: OwnModule[] }) {
+  const { scope } = useObject();
   const object = useOwnObjects().data?.find((one) => ownTableName(one) === table.key);
   const linked = useLinkedTables().data?.find((one) => one.table === table.key);
   const module = modules.find(({ key }) => key === (object ?? linked)?.module);
+  if (isElsewhere(scope, table)) return <TableGrid table={table} />;
   if (module && object) return <ObjectGrid table={table} object={object} module={module} />;
   if (module && linked) return <LinkedGrid table={table} linked={linked} module={module} />;
   return <TableGrid table={table} />;

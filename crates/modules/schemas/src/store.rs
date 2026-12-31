@@ -13,10 +13,12 @@ use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::model::{Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput};
+use crate::model::{
+    Field, FieldInput, FieldType, FieldUpdate, Schema, SchemaInput, check_multiple,
+};
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
-use crate::{Definition, Reason, Table, lists, modules, norms, objects, reach, reference};
+use crate::{Definition, Reason, Table, links, lists, modules, norms, objects, reach, reference};
 
 /// The schema extending a type of record, if the tenant defined one.
 pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Definition>> {
@@ -310,6 +312,9 @@ pub async fn add_field(
     } else if let Some(list) = &input.list {
         check_list(tx, list).await?;
     }
+    if let Some(target) = &input.target {
+        links::check_field(tables, table, target)?;
+    }
     norms::check(tx, input.norm.as_deref()).await?;
     let column_name = match table {
         Some(_) => Some(new_column(tx, &input.key).await?),
@@ -318,8 +323,8 @@ pub async fn add_field(
     let field: Field = sqlx::query_as(
         "INSERT INTO schemas.fields
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
-              column_name, norm, minimum, maximum, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, COALESCE($10,
+              column_name, norm, minimum, maximum, target, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
          ON CONFLICT (schema_id, key) DO NOTHING RETURNING *",
@@ -338,11 +343,12 @@ pub async fn add_field(
     .bind(&input.norm)
     .bind(&input.minimum)
     .bind(&input.maximum)
+    .bind(&input.target)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
     restructure(tx, tables, &before).await?;
-    modules::check_lists(tx).await?;
+    modules::check_reach(tx).await?;
     events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
 }
@@ -755,6 +761,7 @@ pub async fn update_field(
     let before = fields
         .find(|field| field.id == id && field.schema_id == schema_id)
         .ok_or(Error::NotFound)?;
+    check_multiple(before.field_type, input.multiple)?;
     let (norm, mut minimum, mut maximum) = (input.norm, input.minimum, input.maximum);
     if norm.is_some() && before.field_type != FieldType::Text {
         return Err(Error::invalid(Reason::RuleMismatch).on("norm"));

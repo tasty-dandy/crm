@@ -1,5 +1,5 @@
-//! What a module of the tenant can use of the others: only the lists of those
-//! that it says it needs. Nothing else tells what leads from one to another, so
+//! What a module of the tenant can use of the others: only the lists and the
+//! objects of those that it says it needs. Nothing else tells what leads from one to another, so
 //! that a module can be taken elsewhere with what it needs.
 
 use std::collections::{BTreeSet, HashMap};
@@ -24,10 +24,11 @@ pub fn block_of(object: &str) -> &str {
     own::module_of(object).unwrap_or(BASE)
 }
 
-/// A field with the values of a list, in the records of a module.
+/// A field with the values of a list, or that leads to an object, in the records
+/// of a module.
 pub struct Choice<'a> {
     pub field: &'a Field,
-    /// Keys of the modules of the records, then of the list.
+    /// Keys of the modules of the records, then of the list or of the object.
     pub of: &'a str,
     pub from: &'a str,
 }
@@ -80,22 +81,24 @@ fn within(properties: &Properties, root: Uuid) -> BTreeSet<Uuid> {
     seen
 }
 
-/// Every field with a list, archived ones included: their values are still there.
+/// Every field with a list or a link, archived ones included: their values are still there.
 pub fn choices<'a>(properties: &'a Properties, lists: &'a Lists) -> Vec<Choice<'a>> {
     let modules = modules(properties);
     let mut choices = Vec::new();
     for field in &properties.fields {
-        let Some(list) = &field.list else {
-            continue;
+        let from = match (&field.list, &field.target) {
+            (Some(list), _) => lists.get(list).map_or(BASE, String::as_str),
+            (_, Some(target)) => block_of(target),
+            _ => continue,
         };
-        let from = lists.get(list).map_or(BASE, String::as_str);
         let modules = modules.get(&field.schema_id).into_iter().flatten();
         choices.extend(modules.map(|&of| Choice { field, of, from }));
     }
     choices
 }
 
-/// Refuses a list out of the reach of the module that has a field with it.
+/// Refuses a list or an object out of the reach of the module that has a field
+/// with it.
 /// `needs` gives what each module of the tenant needs.
 pub fn check(
     properties: &Properties,
@@ -105,11 +108,12 @@ pub fn check(
     for choice in choices(properties, lists) {
         let needed = needs.get(choice.of).copied().unwrap_or_default();
         if !choice.is_inside() && !needed.iter().any(|key| key == choice.from) {
-            let error = Error::invalid(Reason::ListOutOfReach {
-                name: choice.field.labels.clone(),
-                module: choice.from.to_owned(),
+            let module = choice.from.to_owned();
+            let name = choice.field.labels.clone();
+            return Err(match choice.field.target {
+                Some(_) => Error::invalid(Reason::ObjectOutOfReach { module }).on("target"),
+                None => Error::invalid(Reason::ListOutOfReach { name, module }).on("list"),
             });
-            return Err(error.on("list"));
         }
     }
     Ok(())

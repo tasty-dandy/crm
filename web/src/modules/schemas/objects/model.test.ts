@@ -88,7 +88,7 @@ const field = (id: string, schema_id: string, nested: string | null = null): Fie
   multiple: false,
   required: false,
   list: null,
-  nested_schema_id: nested,
+  nested_schema_id: nested, target: null,
   norm: null,
   minimum: null,
   maximum: null,
@@ -286,4 +286,34 @@ test("a norm belongs to no table, and tells the fields that have it", () => {
   expect(users.map(({ field, table }) => [field.id, table?.key])).toEqual([[first!.id, ACCOUNTS]]);
   expect(normUsers(account, "other")).toEqual([]);
   expect(selectionOf(account, { kind: "norm", norm: "agency" })).toBeNull();
+});
+
+test("a link of an added field leads to an object, dotted when it is that of another module", () => {
+  const deal = {
+    ...table("m_sales.deal", "object", "m_sales:deal", "Opportunités"),
+    block: "sales",
+    target: "m_sales.deal",
+  };
+  const structure = { ...STRUCTURE, tables: [...STRUCTURE.tables, deal] };
+  const account: Field = { ...field("account", "d"), type: "link", target: "accounts" };
+  const before: Field = { ...field("before", "d"), type: "link", target: "m_sales.deal" };
+  const schemas = [...SCHEMAS, schema("d", "m_sales.deal", [account, before])];
+  const drawn = (object: string) => {
+    const { tables, links } = diagramOf(scopeOf(structure, schemas, [], object, () => true)!);
+    return {
+      tables: tables.map(({ title, dotted }) => [title, dotted ?? false]),
+      links: links.map(({ key, to, ends }) => [key, to, ...ends]),
+      details: tables.find(({ key }) => key === "m_sales.deal")!.fields.map((one) => one.detail),
+    };
+  };
+  expect(drawn("m_sales:deal")).toEqual({
+    tables: [["Opportunités", false], ["Comptes", true]],
+    // Not the one to itself.
+    links: [["account", ACCOUNTS, "n", "1"]],
+    details: ["Texte", "Compte", "Opportunité"],
+  });
+  // Seen from the account too, whose own tables are not dotted.
+  const { tables } = drawn("account");
+  expect(tables).toContainEqual(["Opportunités", true]);
+  expect(tables).toContainEqual(["Adresses", false]);
 });

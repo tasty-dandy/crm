@@ -45,3 +45,17 @@ test("nothing is within reach of a module that needs none", () => {
   const apart = { ...structure, links: [] };
   expect(usesOf(apart, schemas, [], { key: "sales", needs: [] })).toEqual([]);
 });
+
+test("a link is told with the object that it leads to", () => {
+  const link = { ...field, id: "f2", labels: { fr: "Compte" }, type: "link", target: "accounts.accounts" };
+  const linked = [
+    { ...schemas[0]!, fields: [link as unknown as Field] },
+  ] as unknown as ExtendedSchema[];
+  const uses = usesOf({ ...structure, links: [] }, linked, [], { key: "sales", needs: ["base"] });
+  expect(uses.map(({ label, detail }) => [label, detail])).toEqual([
+    ["Comptes", "Table liée « Contrats »"],
+    ["Comptes", "Champ « Compte » (Opportunités)"],
+    ["Contacts", "Rien"],
+  ]);
+  expect(uses[1]!.to).toBe("objets/sales%3Adeal/tables/m_sales.deal/champs/f2");
+});

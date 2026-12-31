@@ -11,7 +11,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::structure::{Holder, Storage, type_of};
-use crate::{Definition, Field, Reason, Table, store};
+use crate::{Definition, Field, Reason, Table, links, store};
 
 // The name of a `Table` only comes from literals in the code. Keys and columns
 // of the fields are made of [a-z0-9_]: see `FieldInput::validated`.
@@ -129,6 +129,20 @@ impl Table {
         let Some(definition) = definition else {
             return Ok(());
         };
+        links::check_values(tx, definition, extended, current).await?;
+        self.write(tx, id, definition, extended, current).await
+    }
+
+    /// The same for what comes with a module: whoever takes it back may not see
+    /// what it leads to.
+    pub(crate) async fn write(
+        &self,
+        tx: &mut TenantTx,
+        id: Uuid,
+        definition: &Definition,
+        extended: &Map<String, Value>,
+        current: &Map<String, Value>,
+    ) -> Result<()> {
         let record = Holder::new(self, definition.schema.id);
         let mut inner = Writing::default();
         let mut columns = Vec::new();

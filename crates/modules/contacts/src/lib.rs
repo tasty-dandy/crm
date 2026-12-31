@@ -13,7 +13,6 @@ mod store;
 mod structure;
 
 use axum::Router;
-use crm_accounts::COPIED;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::records::Relation;
@@ -300,17 +299,16 @@ impl Module for Contacts {
             copied
         };
         let contacts = CopiedTable::new(TABLE.name)
-            .only(format!(
-                "contacts.contacts.id IN (SELECT l.contact_id FROM contacts.links l
-                                          WHERE l.account_id IN ({COPIED}))"
-            ))
+            // Only those that something leads to.
+            .records("SELECT id FROM contacts.contacts WHERE false")
             .mask(Mask::Person {
                 first_name: "first_name",
                 last_name: "last_name",
             })
             .mask(Mask::Empty(IN_CHARGE.key.to_owned()));
-        let links =
-            CopiedTable::new(LINKS.name).only(format!("contacts.links.account_id IN ({COPIED})"));
+        let links = CopiedTable::new(LINKS.name)
+            .part_of("account_id", crm_accounts::TABLE.name)
+            .leads("contact_id", TABLE.name);
         let emails = CopiedTable::new(EMAIL_TABLE.name).mask(Mask::Email("value"));
         let phones = CopiedTable::new(PHONE_TABLE.name).mask(Mask::Phone("value"));
         let mut tables = vec![

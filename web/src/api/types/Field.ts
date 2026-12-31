@@ -27,6 +27,10 @@ multiple: boolean, required: boolean,
  */
 list: string | null, 
 /**
+ * Name of the object that a link leads to. Never changes.
+ */
+target: string | null, 
+/**
  * Key of the norm that a text respects.
  */
 norm: string | null, 

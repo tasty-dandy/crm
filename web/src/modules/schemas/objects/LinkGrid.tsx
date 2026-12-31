@@ -3,7 +3,7 @@ import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
-import { Grid, useFieldLock } from "./Grid.tsx";
+import { Grid } from "./Grid.tsx";
 import {
   addedFields,
   addedType,
@@ -15,16 +15,16 @@ import {
   tableOf,
 } from "./model.ts";
 import { useObject } from "./scope.ts";
-import { AddFieldButton, archivedGroup, useModuleName } from "./TableGrid.tsx";
+import { AddFieldButton, archivedGroup, useModuleName, useTableLock } from "./TableGrid.tsx";
 
 /** How two tables are linked, which the CRM decides, and the fields added to this link. */
 export function LinkGrid({ link }: { link: StructureLink }) {
   const { scope, arrival, open } = useObject();
-  const fieldLock = useFieldLock();
   const relation = scope.relations.find(({ key }) => key === link.key);
   const extendable = Boolean(relation?.target);
-  const lock = extendable && fieldLock;
   const from = tableOf(scope, link.from)!;
+  const tableLock = useTableLock(relation ?? from);
+  const lock = extendable && tableLock;
   const to = tableOf(scope, link.to)!;
   const module = useModuleName(from);
   const added = linkedField(scope, link);
@@ -94,7 +94,7 @@ export function LinkGrid({ link }: { link: StructureLink }) {
                     ...addedFields(scope, relation).map((own) => ({
                       key: own.id,
                       label: named(own.labels),
-                      detail: addedType(own.type),
+                      detail: addedType(scope, own),
                     })),
                   ],
                   empty: "",

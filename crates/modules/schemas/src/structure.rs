@@ -190,6 +190,7 @@ pub fn type_of(field: &Field) -> &'static str {
         FieldType::Text | FieldType::List => "text",
         FieldType::Number => "numeric",
         FieldType::Boolean => "boolean",
+        FieldType::Link => "uuid",
         FieldType::Date => "date",
         FieldType::Object => unreachable!("a group has a column for each of its fields"),
     }
@@ -705,6 +706,19 @@ pub fn free_columns(table: &Table, settings: &SettingsState) -> Vec<String> {
         .collect()
 }
 
+/// The columns of the records that lead to others, each with the name of the
+/// object that it leads to.
+pub fn links(table: &Table, settings: &SettingsState) -> Vec<(String, String)> {
+    let properties = Properties::of(settings);
+    let Some(root) = properties.root(table) else {
+        return Vec::new();
+    };
+    let fields = properties.fields_of(root.schema).into_iter();
+    fields
+        .filter_map(|field| Some((root.column(field)?, field.target.clone()?)))
+        .collect()
+}
+
 /// The inner tables of the records, each one after the one it belongs to.
 pub fn inner_tables(table: &Table, settings: &SettingsState) -> Vec<Inner> {
     let properties = Properties::of(settings);
@@ -815,7 +829,7 @@ fn values_gone(
 }
 
 /// Gives the settings of a former version the form that the migrations 0005,
-/// 0008, 0011 and 0013 gave to the tables.
+/// 0008, 0011, 0013 and 0014 gave to the tables.
 pub fn upgrade(state: &mut SettingsState) {
     for row in state.get_mut(FIELDS).into_iter().flatten() {
         let Some(field) = row.as_object_mut() else {
@@ -827,7 +841,7 @@ pub fn upgrade(state: &mut SettingsState) {
                 field.insert("type".to_owned(), "text".into());
             }
         }
-        for column in ["norm", "minimum", "maximum"] {
+        for column in ["norm", "minimum", "maximum", "target"] {
             field.entry(column).or_insert(Value::Null);
         }
     }

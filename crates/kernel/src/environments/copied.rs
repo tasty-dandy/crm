@@ -1,5 +1,7 @@
 //! What a module lets go into a copy of a tenant.
 
+use std::collections::HashSet;
+
 /// Records copied from one table. Those of the other tables stay out.
 ///
 /// A row whose parents stay out does too, without having to say so, as long as
@@ -9,6 +11,12 @@ pub struct CopiedTable {
     /// The full one.
     pub(super) name: String,
     pub(super) condition: Option<String>,
+    /// A query for the ids of some of its rows, which are records.
+    records: Option<String>,
+    /// The column that has the record that a row belongs to, and its table.
+    owner: Option<(String, String)>,
+    /// The columns that lead to records, each with their table.
+    leads: Vec<(String, String)>,
     pub(super) masks: Vec<Mask>,
 }
 
@@ -17,6 +25,9 @@ impl CopiedTable {
         Self {
             name: name.into(),
             condition: None,
+            records: None,
+            owner: None,
+            leads: Vec::new(),
             masks: Vec::new(),
         }
     }
@@ -28,9 +39,86 @@ impl CopiedTable {
         self
     }
 
+    /// The records with the ids that this query gives, and those that others in
+    /// the copy lead to.
+    pub fn records(mut self, query: impl Into<String>) -> Self {
+        self.records = Some(query.into());
+        self
+    }
+
+    /// Each row belongs to a record of this table, and goes with it.
+    pub fn part_of(mut self, column: impl Into<String>, table: impl Into<String>) -> Self {
+        self.owner = Some((column.into(), table.into()));
+        self
+    }
+
+    /// This column leads to a record of that table: the copy has it too, however
+    /// far from the ones that it starts with. Its table tells its
+    /// [`CopiedTable::records`].
+    pub fn leads(mut self, column: impl Into<String>, table: impl Into<String>) -> Self {
+        self.leads.push((column.into(), table.into()));
+        self
+    }
+
     pub fn mask(mut self, mask: Mask) -> Self {
         self.masks.push(mask);
         self
+    }
+}
+
+/// Has each table of records take those that the others lead to.
+pub(super) fn follow(tables: &mut [CopiedTable]) {
+    let starts = tables.iter().filter_map(|table| {
+        let (name, records) = (&table.name, table.records.as_ref()?);
+        Some(format!("SELECT '{name}', s.id FROM ({records}) s (id)"))
+    });
+    let starts: Vec<_> = starts.collect();
+    let is_known = |name: &String| {
+        let mut tables = tables.iter();
+        tables.any(|table| table.name == *name && table.records.is_some())
+    };
+    let steps = tables.iter().flat_map(|table| {
+        // From the record that has it, for a row that belongs to one.
+        let (id, from) = match &table.owner {
+            Some((column, owner)) => (column.as_str(), owner),
+            None => ("id", &table.name),
+        };
+        let leads = table.leads.iter().filter(|(_, to)| is_known(to));
+        leads.map(move |(column, to)| {
+            format!(
+                "SELECT '{to}', r.\"{column}\" FROM {} r WHERE t.place = '{from}' AND r.{id} = t.id",
+                table.name
+            )
+        })
+    });
+    let steps: Vec<_> = steps.collect();
+    let reached: HashSet<String> = (tables.iter().flat_map(|table| &table.leads))
+        .map(|(_, to)| to.clone())
+        .collect();
+    let all = format!(
+        "WITH RECURSIVE taken (place, id) AS (
+             SELECT * FROM ({}) starts
+             UNION
+             SELECT l.place, l.id
+             FROM taken t, LATERAL ({}) l (place, id) WHERE l.id IS NOT NULL
+         ) SELECT id FROM taken",
+        starts.join(" UNION ALL "),
+        steps.join(" UNION ALL ")
+    );
+    for table in tables {
+        let Some(records) = &table.records else {
+            continue;
+        };
+        let name = &table.name;
+        let ids = match reached.contains(name) {
+            true => format!("{all} WHERE place = '{name}'"),
+            false => records.clone(),
+        };
+        let taken = format!("{name}.id IN ({ids})");
+        table.condition = Some(match &table.condition {
+            Some(condition) => format!("{taken} AND {condition}"),
+            None => taken,
+        });
     }
 }
 

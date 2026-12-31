@@ -13,7 +13,8 @@ import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { LinkButton } from "../../../ui/controls.tsx";
 import { ItsObjects, Layout, Side } from "./Layout.tsx";
 import { objectsOf } from "./model.ts";
-import { ModuleGrid, NewModuleGrid } from "./ModuleGrid.tsx";
+import type { Arrival } from "./scope.ts";
+import { ModuleGrid, NeedsGrid, NewModuleGrid } from "./ModuleGrid.tsx";
 import { NewObjectGrid } from "./ObjectGrid.tsx";
 import { NEW_OBJECT, pathTo, pathToNewObject } from "./place.ts";
 
@@ -26,11 +27,18 @@ interface Props {
 /** A module that the tenant made, or an object to make in it. */
 export function ModulePage(props: Props & { schemas: ExtendedSchema[]; lists: ValueList[] }) {
   const [key, what, ...more] = useParams()["*"]!.split("/");
+  const typing = (useLocation().state as Arrival | null)?.typing;
   const module = props.modules.find((one) => one.key === key);
   if (!module || more.length > 0 || (what && what !== NEW_OBJECT)) return <UnknownPage />;
   return (
     <InModule {...props} module={module.key} making={what === NEW_OBJECT}>
-      {what ? <NewObjectGrid module={module} /> : <ModuleGrid {...props} module={module} />}
+      {what ? (
+        <NewObjectGrid module={module} />
+      ) : typing ? (
+        <NeedsGrid {...props} module={module} typing={typing} />
+      ) : (
+        <ModuleGrid {...props} module={module} />
+      )}
     </InModule>
   );
 }
