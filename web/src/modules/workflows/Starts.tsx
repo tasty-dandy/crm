@@ -50,15 +50,17 @@ export function Starts({
             />
             <Labeled label={texts.condition} error={problem(`${at}.guard`)}>
               {(attributes) => (
-                <GuardChoice
-                  control={{ ...attributes, "aria-labelledby": title }}
-                  value={guard ?? undefined}
-                  guards={guards}
-                  none={texts.noCondition}
-                  trip={trip}
-                  onChange={(guard) => set(id, { guard })}
-                  onLeave={(path) => onLeave(path, id)}
-                />
+                <div className="workflow-guard">
+                  <GuardChoice
+                    control={{ ...attributes, "aria-labelledby": title }}
+                    value={guard ?? undefined}
+                    guards={guards}
+                    none={texts.noCondition}
+                    trip={trip}
+                    onChange={(guard) => set(id, { guard })}
+                    onLeave={(path) => onLeave(path, id)}
+                  />
+                </div>
               )}
             </Labeled>
           </>
