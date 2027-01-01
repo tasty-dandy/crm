@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use crm_kernel::SettingsState;
 use crm_kernel::culture::{self, Labels};
+use crm_kernel::elements::{self, Element, Kind, Row};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, TenantTx, auth, events};
 use crm_schemas::{Definition, Field, Table};
@@ -79,6 +80,17 @@ async fn presets(tx: &mut TenantTx) -> Result<Vec<Preset>> {
     let mut presets: Vec<Preset> = presets.fetch_all(tx.conn()).await?;
     presets.retain(|preset| !hidden.contains(&preset.target));
     Ok(presets)
+}
+
+/// All of them, for « Modules ». They have no key.
+pub async fn elements(tx: &mut TenantTx) -> Result<Vec<Element>> {
+    let row = Row {
+        key: "NULL::text",
+        labels: "labels",
+        module: "NULL::text",
+        archived_at: "schemas.archived_at(target)",
+    };
+    elements::rows(tx, Kind::Preset, TABLE, row).await
 }
 
 /// With the profiles that have them.

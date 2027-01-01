@@ -21,6 +21,7 @@ mod copying;
 mod definition;
 mod duplicate_routes;
 mod duplicates;
+mod elements;
 pub mod formats;
 mod forms;
 mod layouts;
@@ -54,6 +55,7 @@ mod wholes_routes;
 
 use axum::Router;
 use crm_kernel::duplicates::Duplicates;
+use crm_kernel::elements::{Detail, Element};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::people::Person;
 use crm_kernel::structure::Block;
@@ -80,8 +82,8 @@ pub use links::{leading_to, names as record_names};
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
-    MODULES, begin as begin_module, check_exists as check_module, lock as module_lock,
-    names as module_names, needs_in, needs_of,
+    MODULES, Module as OwnModule, begin as begin_module, check_exists as check_module,
+    every as every_module, lock as module_lock, names as module_names, needs_in, needs_of,
 };
 pub use norms::{NORM, check as check_norm, find as norms};
 pub use own::{
@@ -247,6 +249,10 @@ impl Module for Schemas {
                 version: 22,
                 sql: include_str!("../migrations/0022_duplicate_rules.sql"),
             },
+            Migration {
+                version: 23,
+                sql: include_str!("../migrations/0023_archived_at.sql"),
+            },
         ]
     }
 
@@ -397,6 +403,18 @@ impl Module for Schemas {
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
         structure::removals(self.tables, before, after)
+    }
+
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
+        Box::pin(elements::all(tx))
+    }
+
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, Result<Option<Detail>>> {
+        Box::pin(elements::detail(tx, self.tables, element))
     }
 
     fn routes(&self) -> Router<Db> {

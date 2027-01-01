@@ -17,19 +17,40 @@ use uuid::Uuid;
 use super::changes::{self, Change};
 use super::settings::SettingsState;
 use super::{copies, objects, repository, versions};
+use crate::actions::Action;
 use crate::auth::Oidc;
+use crate::culture::Names;
 use crate::db::SystemTx;
 use crate::http::Json;
 use crate::text::required;
 use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx, events};
 
-#[derive(Serialize, sqlx::FromRow, TS)]
+#[derive(Debug, Serialize, sqlx::FromRow, TS)]
 #[ts(export, rename = "SettingsBatch")]
 pub struct Opening {
+    #[serde(skip)]
+    #[ts(skip)]
+    pub id: Uuid,
     /// Who started, if a person did.
-    author: Option<String>,
-    opened_at: DateTime<Utc>,
+    pub author: Option<String>,
+    /// Name of the program that did it for them.
+    pub connection: Option<String>,
+    pub opened_at: DateTime<Utc>,
 }
+
+/// « Modifier les réglages », for the screens and for the programs. What would refuse it is
+/// not told to the screens beforehand: it depends on what happens in the other copies.
+pub const CHANGE: Action<&str> = Action {
+    key: "change_settings",
+    names: Names::new(
+        "Modifier les réglages",
+        "Change the settings",
+        "Modificar los ajustes",
+        "Einstellungen ändern",
+        "Modificare le impostazioni",
+    ),
+    off: None,
+};
 
 /// By copy, in all those of a production.
 pub async fn opened(tx: &mut SystemTx) -> Result<HashMap<Uuid, Opening>> {
@@ -40,7 +61,8 @@ pub async fn opened(tx: &mut SystemTx) -> Result<HashMap<Uuid, Opening>> {
         opening: Opening,
     }
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT b.environment_id, u.name AS author, b.opened_at
+        "SELECT b.environment_id, b.id, u.name AS author, b.connection_name AS connection,
+                b.opened_at
          FROM system.settings_batches b
              LEFT JOIN system.users u ON b.opened_by = 'user:' || u.id
          WHERE b.closed_at IS NULL",
@@ -170,10 +192,13 @@ pub(super) async fn show(
     State(db): State<Db>,
     ctx: Context,
 ) -> Result<Json<Option<SettingsChanges>>> {
-    let Sides { copy, production } = sides(&db, &ctx).await?;
-    let mut tx = db.begin_system(&production, Permission::Admin).await?;
+    Ok(Json(shown(&db, &sides(&db, &ctx).await?).await?))
+}
+
+async fn shown(db: &Db, Sides { copy, production }: &Sides) -> Result<Option<SettingsChanges>> {
+    let mut tx = db.begin_system(production, Permission::Admin).await?;
     let Some(batch) = find(&mut tx, copy.tenant_id).await? else {
-        return Ok(Json(None));
+        return Ok(None);
     };
     let opening = opened(&mut tx).await?.remove(&copy.tenant_id);
     let opening = opening.ok_or(Error::NotFound)?;
@@ -181,14 +206,42 @@ pub(super) async fn show(
     let since = versions::all(&mut tx).await?.remove(&batch.base_id);
     let since = since.ok_or(Error::NotFound)?;
     drop(tx);
-    let mut tx = db.begin(&copy, Permission::Admin).await?;
+    let mut tx = db.begin(copy, Permission::Admin).await?;
     let after = db.settings().read(&mut tx).await?;
     let changes = changes::describe(db.settings(), &before, &after)?;
-    Ok(Json(Some(SettingsChanges {
+    Ok(Some(SettingsChanges {
         opening,
         since,
         changes,
-    })))
+    }))
+}
+
+/// Whether the settings of a copy are being changed, for the programs.
+pub enum Batch {
+    /// Who started, and what changed since.
+    Open(Opening, Vec<Change>),
+    /// What would refuse to start, if anything does.
+    Closed(Option<Error>),
+}
+
+/// `None` in a production: nobody changes its settings there in batches.
+pub async fn batch(db: &Db, ctx: &Context) -> Result<Option<Batch>> {
+    if copies::production_of(db, ctx.tenant_id).await?.is_none() {
+        return Ok(None);
+    }
+    let sides = sides(db, ctx).await?;
+    if let Some(shown) = shown(db, &sides).await? {
+        return Ok(Some(Batch::Open(shown.opening, shown.changes)));
+    }
+    let mut tx = db
+        .begin_system(&sides.production, Permission::Admin)
+        .await?;
+    let refused = match check_start(&mut tx, sides.copy.tenant_id).await {
+        Ok(_) => None,
+        Err(error @ Error::Conflict(_)) => Some(error),
+        Err(error) => return Err(error),
+    };
+    Ok(Some(Batch::Closed(refused)))
 }
 
 /// What the settings of a copy were when someone started to change them. `None` if
@@ -208,22 +261,32 @@ pub async fn settings_since(db: &Db, ctx: &Context) -> Result<Option<SettingsSta
 
 /// Starts changing the settings, or goes on.
 pub(super) async fn open(State(db): State<Db>, ctx: Context) -> Result<StatusCode> {
-    let Sides { copy, production } = sides(&db, &ctx).await?;
+    start(&db, &ctx).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The same for the programs, that never end it. Returns the batch.
+pub async fn start(db: &Db, ctx: &Context) -> Result<Uuid> {
+    let Sides { copy, production } = sides(db, ctx).await?;
+    let db = db.clone();
     whole(async move {
         let (mut company, mut system) = both(&db, &copy, &production).await?;
         let id = match find(&mut system, copy.tenant_id).await? {
             Some(batch) => batch.id,
-            None => create(&mut system, copy.tenant_id).await?,
+            None => {
+                let program = program(&mut company, &copy).await?;
+                create(&mut system, copy.tenant_id, program).await?
+            }
         };
         system.commit().await?;
         sqlx::query("UPDATE kernel.settings_lock SET locked = false, batch = $1")
             .bind(id)
             .execute(company.conn())
             .await?;
-        company.commit().await
+        company.commit().await?;
+        Ok(id)
     })
-    .await?;
-    Ok(StatusCode::NO_CONTENT)
+    .await
 }
 
 /// Name of a copy whose settings are being changed.
@@ -235,7 +298,8 @@ pub async fn open_one(tx: &mut SystemTx) -> Result<Option<String>> {
     .await?)
 }
 
-async fn create(tx: &mut SystemTx, copy: Uuid) -> Result<Uuid> {
+/// Refused when this copy cannot start now. Its name, and the version that it has.
+async fn check_start(tx: &mut SystemTx, copy: Uuid) -> Result<(String, Uuid)> {
     let (name, base_id): (String, Option<Uuid>) =
         sqlx::query_as("SELECT name, version_id FROM system.tenants WHERE id = $1")
             .bind(copy)
@@ -259,15 +323,32 @@ async fn create(tx: &mut SystemTx, copy: Uuid) -> Result<Uuid> {
     if last != base {
         return Err(Error::conflict(Reason::CopyBehind { version: last }));
     }
+    Ok((name, base_id))
+}
+
+/// Name of the one that works for the person, if it is not them.
+async fn program(company: &mut TenantTx, ctx: &Context) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT name FROM kernel.connections WHERE id = $1")
+            .bind(ctx.connection)
+            .fetch_optional(company.conn())
+            .await?,
+    )
+}
+
+async fn create(tx: &mut SystemTx, copy: Uuid, program: Option<String>) -> Result<Uuid> {
+    let (name, base_id) = check_start(tx, copy).await?;
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO system.settings_batches (id, environment_id, environment, base_id)
-         VALUES ($1, $2, $3, $4)",
+        "INSERT INTO system.settings_batches (id, environment_id, environment, base_id,
+                                              connection_name)
+         VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(id)
     .bind(copy)
     .bind(name)
     .bind(base_id)
+    .bind(program)
     .execute(tx.conn())
     .await?;
     events::record_system(tx, objects::BATCH_OPENED, id).await?;

@@ -13,6 +13,7 @@ use crate::conditions::{Asked, Condition};
 use crate::db::Content;
 use crate::deeds::{Asks, Deed, Done, Place};
 use crate::duplicates::Duplicates;
+use crate::elements::{Detail, Element};
 use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
@@ -279,6 +280,24 @@ pub trait Module: Send + Sync {
         page: Page,
     ) -> BoxFuture<'a, crate::Result<Option<Part>>> {
         let _ = (tx, key, object, id, page);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// What it brings to the modules of « Modules », those of the tenant and those of the
+    /// program, archived ones included: see [`crate::elements`].
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<Vec<Element>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// What one of them has. `None` from the modules that did not tell it, and for a kind
+    /// that has nothing more to tell.
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, crate::Result<Option<Detail>>> {
+        let _ = (tx, element);
         Box::pin(async { Ok(None) })
     }
 
@@ -805,7 +824,7 @@ pub enum RegistryError {
 pub struct Registry {
     modules: Vec<Arc<dyn Module>>,
     catalogue: Catalogue,
-    structure: structure::View,
+    structure: Arc<structure::View>,
     records: Arc<[RecordType]>,
     screens: Arc<[ScreenType]>,
     listeners: Vec<Arc<dyn Listener>>,
@@ -909,7 +928,7 @@ impl Registry {
         Ok(Self {
             modules,
             catalogue,
-            structure,
+            structure: Arc::new(structure),
             records,
             screens,
             listeners,
@@ -1010,6 +1029,8 @@ impl Registry {
                 records: self.records.clone(),
                 screens: self.screens.clone(),
                 listeners: self.listeners.clone(),
+                structure: self.structure.clone(),
+                catalogue: self.catalogue.clone(),
             },
         ))
     }
@@ -1020,18 +1041,15 @@ impl Registry {
     /// `/api/incoming`.
     pub fn router(&self, db: Db, oidc: impl Into<Arc<Oidc>>) -> Router {
         let names = self.names();
-        let (structure, catalogue) = (self.structure.clone(), self.catalogue.clone());
         let oidc = oidc.into();
         let caller = oidc.caller();
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
             .route(
                 "/structure",
-                get(async move |State(db): State<Db>, ctx: Context| {
+                get(async |State(db): State<Db>, ctx: Context| {
                     let mut tx = db.begin(&ctx, Permission::Member).await?;
-                    let own = own::all(&mut tx).await?;
-                    let parts = own::parts(&mut tx).await?;
-                    structure.with(&own, &parts, &catalogue).map(Json)
+                    tx.structure().await.map(Json)
                 }),
             )
             .merge(auth::member_routes(

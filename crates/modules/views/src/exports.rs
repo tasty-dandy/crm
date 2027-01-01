@@ -158,7 +158,8 @@ impl From {
                 let record = views::record(tx, object).await?;
                 ctx.require(record.table.read)?;
                 let listing = listing::listing(tx, object, columns.as_deref()).await?;
-                let asked = listing::asked(tx, teller, &record, &listing, parameters).await?;
+                let asked =
+                    listing::asked(tx, teller, record.table.read, &listing, parameters).await?;
                 let asked = views::Asked {
                     page,
                     guard,

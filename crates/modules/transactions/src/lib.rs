@@ -34,6 +34,7 @@ mod store;
 mod trial;
 
 use axum::Router;
+use crm_kernel::elements::{self, Element, Kind, Row};
 use crm_kernel::events::{BoxFuture, Expected, Known, ObjectType, Processing, Received};
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
@@ -166,6 +167,20 @@ impl Module for Transactions {
         message: &'a Received,
     ) -> BoxFuture<'a, Result<Processing>> {
         Box::pin(playing::receive(db, self.tables, message))
+    }
+
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
+        Box::pin(elements::rows(
+            tx,
+            Kind::Transaction,
+            TRANSACTIONS,
+            Row {
+                key: "method",
+                // Nobody translates it.
+                labels: "jsonb_build_object('en', method)",
+                ..elements::IN_A_MODULE
+            },
+        ))
     }
 
     fn routes(&self) -> Router<Db> {

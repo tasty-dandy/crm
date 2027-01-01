@@ -66,6 +66,17 @@ pub struct DuplicateRule {
     pub loose: bool,
 }
 
+/// Those of a table, by its name in the schemas.
+pub async fn rules_of(tx: &mut TenantTx, target: &str) -> Result<Vec<DuplicateRule>> {
+    Ok(sqlx::query_as(
+        "SELECT id, target, key, labels, fields, loose FROM schemas.duplicate_rules
+         WHERE target = $1 ORDER BY key",
+    )
+    .bind(target)
+    .fetch_all(tx.conn())
+    .await?)
+}
+
 /// Those of some settings.
 fn rules_in(state: &SettingsState) -> Vec<DuplicateRule> {
     let rows = state.get(RULES).into_iter().flatten();
