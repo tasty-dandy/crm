@@ -89,6 +89,8 @@ test("names are proposed in English once the CRM has a key", async ({ browser })
   await page.goto(`${HOME}/${copy.slug}/objets/nos-modules/sales`);
   await page.getByRole("link", { name: "Ajouter un objet", exact: true }).click(SLOW);
   const english = typed(page, "Nom en anglais");
+  // The module, shown until the form comes, has a name too.
+  await expect(english).toBeVisible();
   await typed(page, "Nom").pressSequentially("Opportunité", { delay: 30 });
   await expect(english).toHaveValue("Opportunity");
   await expect(page.getByText("Traduit automatiquement", { exact: false })).toBeVisible();
