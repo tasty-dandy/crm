@@ -18,6 +18,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
 | `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise décrit dans ses modules, sans code, avec les tables qu'ils remplissent |
+| `crates/modules/webhooks` | Les services webhook : ce que d'autres logiciels envoient à l'entreprise, d'après leur contrat OpenAPI, et ce qui y est personnel |
 | `crates/modules/agenda` | Les dates des fiches qui déclenchent un évènement, réglées par chaque entreprise, et leurs prochains départs |
 | `crates/modules/workflows` | Les workflows que chaque entreprise règle dans ses modules, sans code, et les fiches qui les suivent étape par étape. Moteur : `urban-workflow` |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
@@ -762,6 +763,27 @@ Un évènement d'une société peut partir à une date de ses fiches : « 30 jou
 - **Une date déjà passée** ne déclenche rien. Avec `when_past: "send"`, l'évènement part tout de suite, mais seulement pour une date que quelqu'un vient de saisir : ni une nouvelle règle, ni une copie, ni une fiche restaurée n'envoie rien pour les dates du passé.
 - **Le fuseau** est celui de l'entreprise, ou celui d'un compte : la fiche elle-même, ou celui où mène un de ses liens. Il vient du pays et du code postal de son adresse principale, pour la France et ses territoires seulement (`crm_kernel::timezone`). Sinon, celui de l'entreprise. L'heure est celle des horloges : une heure qui n'existe pas devient la première qui existe, une heure qui revient deux fois est la première.
 - **Pendant un lot ou une mise à jour des réglages**, ces départs attendent. Une copie ne reçoit pas ceux de sa production : elle calcule ceux de ses propres fiches.
+
+### Services webhook
+
+Un service webhook reçoit les données d'un autre logiciel. Un administrateur le déclare dans « Réglages », « Services webhook » : son nom, son contrat, les méthodes que les modules peuvent utiliser, et ce qui est personnel (RGPD). Rien n'est encore reçu.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/webhooks` | Les services, et les fichiers de l'espace « Contrats entrants » |
+| `POST /api/webhooks/read` | Lit le contrat publié à une adresse. N'enregistre rien : rend les fichiers lus, à renvoyer en enregistrant |
+| `POST /api/webhooks/contracts`, `GET …/{id}`, `DELETE …/{id}` | Les fichiers de l'espace. Un fichier utilisé ne se supprime pas (`contract_used`) |
+| `POST /api/webhooks/services`, `GET …/{id}`, `PUT …/{id}`, `DELETE …/{id}` | Un service, avec ce que dit son contrat |
+| `GET /api/webhooks/exposed` | Pour qui crée des modules (`schemas.create_modules`) : les méthodes exposées seulement, et leurs modèles |
+
+Les autres appels demandent d'être administrateur. Un service est un réglage : il se change dans un lot, et part en production avec lui.
+
+- **Un contrat est du OpenAPI 3.1**, en JSON ou en YAML. Seule sa section `webhooks` est lue. Une méthode est un webhook ; si elle a plusieurs opérations, seule la première compte, `post` d'abord. Seul le JSON est décrit.
+- **Le CRM garde sa copie**, avec les fichiers vers lesquels le contrat renvoie. Un contrat qui change ailleurs ne change rien ici, jusqu'à ce que quelqu'un le relise et enregistre. L'écran nomme alors ce que le nouveau contrat n'a plus.
+- **Un contrat n'est pas de confiance** (`document.rs`, `reading.rs`) : 1 Mio et 20 fichiers au plus, 64 niveaux, 200 000 valeurs une fois les répétitions du YAML écrites, 20 secondes pour tout lire. Le serveur ne lit que des adresses publiques en `https`, suit 5 redirections, et contrôle chacune.
+- **Un modèle est décrit une seule fois** (`contract.rs`), même s'il se contient lui-même. Sa clé est sa place dans le contrat (`#/components/schemas/Client`).
+- **Les marques RGPD sont à côté du contrat**, jamais dedans, par modèle : elles valent pour toutes les méthodes qui l'utilisent. Un modèle marqué sans propriété est traité comme entièrement personnel.
+- **Ce qui utilise un service** le dit dans `Module::uses`, pour un réglage de type `webhook_service` dont la clé est l'id. Il ne peut alors pas être supprimé.
 
 ### Scripts JSLT
 

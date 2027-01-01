@@ -35,8 +35,9 @@ import schemas from "./schemas.ts";
 import servers from "./servers.ts";
 import services from "./services.ts";
 import teams from "./teams.ts";
+import webhooks from "./webhooks.ts";
 import widgets from "./widgets.ts";
 import workflows from "./workflows.ts";
 
-const texts: Texts = { accounts, arrange, automations, building, buttons, common, contacts, core, customers, dates, environments, events, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, reasons, records, reference, removal, roles, schemas, servers, services, teams, widgets, workflows };
+const texts: Texts = { accounts, arrange, automations, building, buttons, common, contacts, core, customers, dates, environments, events, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, reasons, records, reference, removal, roles, schemas, servers, services, teams, webhooks, widgets, workflows };
 export default texts;

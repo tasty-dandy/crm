@@ -1,0 +1,87 @@
+/** What other programs send to the company: who they are, their contracts, and what is about people. */
+import { number, plural } from "../words.ts";
+
+export default {
+  title: "Webhook services",
+  intro: "A webhook service receives the data of another program and gives it to your modules.",
+  none: "No service",
+  add: "Add a service",
+  exposes: (count: number) =>
+    count === 0 ? "No exposed method" : plural(count, "exposed method", "exposed methods"),
+
+  name: "Name of the service",
+  example: "Example: Online shop",
+  from: "Where the contract is",
+  address: "External address",
+  space: "Incoming contracts",
+  spaceHelp: "The contracts that you add here can be used by several services.",
+  contractAddress: "Address of the contract",
+  read: "Read the contract",
+  reading: "Reading…",
+  contract: "Contract",
+  choose: "Choose a contract",
+  chooseFirst: "Choose a contract first.",
+  emptySpace: "No contract yet. Add one.",
+  deposit: "Add a contract",
+  depositHelp: "A JSON or YAML file, saved right away.",
+  nothingSaved: "Nothing is saved.",
+  usedBy: (services: string) => `Used by ${services}`,
+  unused: "No service uses it",
+  deleteContract: "Delete the contract",
+
+  methods: "Methods to expose",
+  expose: (method: string) => `Expose ${method}`,
+  count: (exposed: number, all: number) => `${number(exposed)} of ${number(all)} exposed`,
+  lost: (names: string) => `This contract no longer has: ${names}. These choices will be removed when you save.`,
+  reserved:
+    "This contract describes fields whose names are reserved for the CRM, which adds them itself to each message it receives:",
+
+  structure: (method: string) => `Structure of ${method}`,
+  quoted: (text: string) => `“${text}”`,
+  noBody: "The contract describes no JSON data for this method.",
+  onlyOne: (type: string) => `This method sends a single value: ${type}.`,
+  property: "Property",
+  model: (name: string) => `Model ${name}`,
+  object: (path: string) => `Object ${path}`,
+  message: "Message",
+  same: (model: string, many: boolean) => `same as ${model}${many ? " (list)" : ""}`,
+  also: (models: string) => `Also with the properties of ${models}, described in another part.`,
+  choice: "One of the possible forms",
+  required: "required",
+  optional: "optional",
+  kinds: {
+    text: "text",
+    number: "number",
+    integer: "whole number",
+    boolean: "yes or no",
+    object: "object",
+    list: "list",
+  },
+  formats: {
+    "date-time": "date and time",
+    date: "date",
+    time: "time",
+    email: "email",
+    uri: "web address",
+    url: "web address",
+    uuid: "identifier",
+  },
+  wraps: { list: "list", map: "by name" },
+  or: " or ",
+  orEmpty: ", can be empty",
+  unsaid: "type not given",
+
+  personal: "GDPR",
+  isPersonal: (what: string) => `GDPR: ${what}`,
+  whole: "All of this model is treated as personal. Mark the properties concerned instead.",
+  shared: (model: string, methods: string) =>
+    `The model ${model} is also used by ${methods}: its marks apply there too.`,
+  clearing: (model: string) => `Remove the GDPR mark: ${model}?`,
+  clears: (count: number) =>
+    count === 1 ? "This property will no longer be marked either:" : "These properties will no longer be marked either:",
+  clear: "Remove the marks",
+
+  askDeletion: "Delete the service…",
+  delete: "Delete the service",
+  deletes: "Its exposed methods and its GDPR marks will be deleted with it. This cannot be undone.",
+};

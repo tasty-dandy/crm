@@ -568,6 +568,33 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Feld „${field}“: ${why}`,
       nothingKept: "Es wurde nichts gespeichert.",
     }),
+  webhook_name_taken: "Ein Webhook-Dienst hat bereits diesen Namen.",
+  contract_address: "Geben Sie eine vollständige Webadresse ein, die mit https:// beginnt, ohne Passwort.",
+  contract_not_public: "Diese Adresse führt zu keiner öffentlichen Website.",
+  contract_silent: "Die Website antwortet unter dieser Adresse nicht oder zu langsam.",
+  contract_refused: ({ status }) =>
+    status === 404 ? "Unter dieser Adresse ist nichts." : `Die Website gibt den Vertrag nicht heraus (Code ${status}).`,
+  contract_too_large: ({ max }) => `Dieser Vertrag ist zu groß: höchstens ${number(max / 1_048_576)} MB.`,
+  contract_unreadable: ({ line, column }) =>
+    line === null
+      ? "Dieser Vertrag ist nicht lesbar: Er ist weder JSON noch YAML."
+      : `Dieser Vertrag ist nicht lesbar: Fehler in Zeile ${number(line)}${column === null ? "" : `, Spalte ${number(column)}`}.`,
+  contract_too_complex: "Dieser Vertrag ist zu komplex, um gelesen zu werden.",
+  contract_version: ({ found }) =>
+    found === null
+      ? "Das ist kein OpenAPI-Vertrag. Nötig ist ein OpenAPI-3.1-Vertrag."
+      : `Dieser Vertrag hat die Version ${found}. Nötig ist ein OpenAPI-3.1-Vertrag.`,
+  contract_without_webhook: "Dieser Vertrag beschreibt keinen Webhook.",
+  contract_part_missing: ({ part }) => `Dieser Vertrag verweist auf einen Teil, der nicht zu finden ist: ${part}.`,
+  contract_too_scattered: ({ max }) => `Dieser Vertrag verweist auf zu viele Dateien: höchstens ${number(max)}.`,
+  unknown_contract: "Dieser Vertrag ist nicht mehr in „Eingehende Verträge“.",
+  unknown_method: ({ name }) => `Der Vertrag hat keine Methode „${name}“.`,
+  unknown_model: "Eine DSGVO-Markierung betrifft eine Eigenschaft, die der Vertrag nicht hat.",
+  contract_not_read: "Lesen Sie zuerst den Vertrag dieser Adresse.",
+  contract_name_taken: "Ein Vertrag mit diesem Namen ist bereits in „Eingehende Verträge“.",
+  contract_used: ({ used_by }) => `Dieser Vertrag wird verwendet von ${uses(used_by)}.`,
+  webhook_service_used: ({ used_by }) => `Dieser Dienst wird verwendet von ${uses(used_by)}. Entfernen Sie ihn zuerst dort.`,
+  webhook_service_changed: "Jemand hat diesen Dienst gerade geändert. Laden Sie die Seite neu.",
   only_in_automations: "Nur eine Automatisierung kann warten. Verwenden Sie in einem Workflow die Frist eines Pfeils.",
   unknown_automation: "Diese Automatisierung gibt es nicht mehr. Wählen Sie eine andere.",
   automation_loop: ({ automation, with: others }) =>

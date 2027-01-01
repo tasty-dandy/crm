@@ -1039,7 +1039,7 @@ async fn a_key_is_nowhere_but_in_its_environment(pool: PgPool) {
         .git("norelia", &["ls-tree", "-r", "--name-only", "crm"])
         .await;
     let mut seen = String::new();
-    for file in files.lines().filter(|file| file.contains("services.")) {
+    for file in files.lines().filter(|file| file.contains("/services.")) {
         assert!(file.starts_with("modules/postal/"), "{file}");
         seen += &git.git("norelia", &["show", &format!("crm:{file}")]).await;
     }

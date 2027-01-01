@@ -63,6 +63,7 @@ mod upgrades;
 mod users;
 mod value_lists;
 mod web;
+mod webhooks;
 mod widgets;
 mod withdrawn_values;
 mod workflow_actions;
