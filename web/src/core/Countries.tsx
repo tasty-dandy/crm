@@ -69,45 +69,48 @@ function List({
       </div>
       {found.length > 0 && (
         <div className="card table-card">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{t.core.countries}</th>
-                <th scope="col">ISO2</th>
-                <th scope="col">ISO3</th>
-                <th scope="col">{t.core.currencies}</th>
-                <th scope="col">{t.core.cultures}</th>
-                <th scope="col">{t.core.holidays}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {found.map((country) => (
-                <tr key={country.iso2}>
-                  <th scope="row">{named(country.names)}</th>
-                  <td>{country.iso2}</td>
-                  <td>{country.iso3}</td>
-                  <td data-label={t.core.currencies}>
-                    <Currencies codes={country.currencies} names={money} />
-                  </td>
-                  <td data-label={t.core.cultures}>
-                    <Cultures country={country} languages={spoken} />
-                  </td>
-                  <td data-label={country.has_holidays ? undefined : t.core.holidays}>
-                    {country.has_holidays ? (
-                      <Button
-                        aria-label={t.core.holidaysOf(named(country.names))}
-                        onClick={() => setOpened(country)}
-                      >
-                        {t.core.showHolidays}
-                      </Button>
-                    ) : (
-                      <span className="muted">{t.core.unknownHolidays}</span>
-                    )}
-                  </td>
+          {/* A narrow window moves it sideways. */}
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{t.core.countries}</th>
+                  <th scope="col">ISO2</th>
+                  <th scope="col">ISO3</th>
+                  <th scope="col">{t.core.currencies}</th>
+                  <th scope="col">{t.core.cultures}</th>
+                  <th scope="col">{t.core.holidays}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {found.map((country) => (
+                  <tr key={country.iso2}>
+                    <th scope="row">{named(country.names)}</th>
+                    <td>{country.iso2}</td>
+                    <td>{country.iso3}</td>
+                    <td data-label={t.core.currencies}>
+                      <Currencies codes={country.currencies} names={money} />
+                    </td>
+                    <td data-label={t.core.cultures}>
+                      <Cultures country={country} languages={spoken} />
+                    </td>
+                    <td data-label={country.has_holidays ? undefined : t.core.holidays}>
+                      {country.has_holidays ? (
+                        <Button
+                          aria-label={t.core.holidaysOf(named(country.names))}
+                          onClick={() => setOpened(country)}
+                        >
+                          {t.core.showHolidays}
+                        </Button>
+                      ) : (
+                        <span className="muted">{t.core.unknownHolidays}</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
       <output className="muted">
