@@ -4,14 +4,17 @@ use crm_kernel::culture::Labels;
 use crm_kernel::events::{self, EventType};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Error, Result, SettingsState, TenantTx};
+use crm_openapi::reading::{self, File};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::identifiers::Identifiers;
-use crate::{CONTRACT, Contract, METHOD, Proof, Reason, SERVICE, SERVICES, keys, objects};
-use crm_openapi::reading::{self, File};
+use crate::versions::Policy;
+use crate::{
+    CONTRACT, Contract, METHOD, Proof, Reason, SERVICE, SERVICES, VERSIONS, keys, objects,
+};
 
 /// What is about people: the properties, by the key of their model. Without any, the
 /// whole model is.
@@ -23,7 +26,9 @@ pub type Marks = BTreeMap<String, BTreeSet<String>>;
 pub struct ServiceRow {
     id: Uuid,
     name: String,
-    /// Where its contract is published…
+    /// The versions of its contract that it takes, the oldest first.
+    versions: Vec<String>,
+    /// Where the newest one is published…
     url: Option<String>,
     /// … or the file of « Contrats entrants » that it is.
     file: Option<String>,
@@ -43,20 +48,79 @@ pub struct ContractRow {
 #[derive(sqlx::FromRow)]
 pub struct Service {
     pub name: String,
-    pub contract_id: Uuid,
-    pub exposed: Json<Vec<String>>,
-    pub personal: Json<Marks>,
     pub sender: String,
     pub contract_key: String,
     pub method_source: MethodSource,
     pub method_name: String,
+    /// Where the messages say which version of the contract they follow, if they do.
+    pub version_source: Option<MethodSource>,
+    pub version_name: Option<String>,
+    pub unknown_version: Policy,
     pub proof: Json<Proof>,
-    pub identifiers: Json<Identifiers>,
     pub version: i32,
+    /// The oldest first, with the last one removed.
+    #[sqlx(skip)]
+    pub versions: Vec<Version>,
 }
 
-/// A contract has a single version for now.
-pub const VERSION: &str = "v1";
+/// A version of the contract of a service.
+#[derive(Clone, sqlx::FromRow)]
+pub struct Version {
+    pub id: Uuid,
+    /// `v1`
+    pub name: String,
+    pub contract_id: Uuid,
+    pub exposed: Json<Vec<String>>,
+    pub personal: Json<Marks>,
+    pub identifiers: Json<Identifiers>,
+    pub removed: bool,
+}
+
+/// The most that a service takes at once.
+const MAX_VERSIONS: usize = 2;
+
+impl Service {
+    /// Those whose messages are taken. There is always one.
+    pub fn taken(&self) -> impl DoubleEndedIterator<Item = &Version> {
+        self.versions.iter().filter(|version| !version.removed)
+    }
+
+    /// `None`: the newest one.
+    pub fn taken_one(&self, name: Option<&str>) -> Result<&Version> {
+        let found = match name {
+            Some(name) => self.taken().find(|version| version.name == name),
+            None => self.taken().next_back(),
+        };
+        found.ok_or(Error::NotFound)
+    }
+
+    /// Why no other version can be added.
+    pub fn check_room(&self) -> Result<()> {
+        if self.taken().count() < MAX_VERSIONS {
+            return Ok(());
+        }
+        let max = MAX_VERSIONS;
+        Err(Error::conflict(Reason::WebhookVersionsFull { max }))
+    }
+
+    /// Why none can be removed.
+    pub fn check_other(&self) -> Result<()> {
+        match self.taken().count() {
+            0 | 1 => Err(Error::conflict(Reason::WebhookLastVersion)),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Of a name that the database checks. They are never given twice: in order, too.
+fn rank(name: &str) -> u32 {
+    name.trim_start_matches('v').parse().unwrap_or_default()
+}
+
+/// Names a version of a service, in [`Setting::within`] of its methods.
+pub fn version_within(service: Uuid, version: &str) -> String {
+    format!("{service}/{version}")
+}
 
 /// Where the messages of a service say which method they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
@@ -86,7 +150,7 @@ pub struct Exposed {
     pub name: String,
     /// Names the contract in each message, with its version.
     pub contract_key: String,
-    pub contract_version: &'static str,
+    pub contract_version: String,
     /// With the exposed methods only.
     pub contract: Contract,
     #[ts(type = "Record<string, Array<string>>")]
@@ -116,13 +180,27 @@ pub enum Source {
 
 pub struct Wanted {
     pub name: String,
-    pub contract: Uuid,
-    pub exposed: Vec<String>,
-    pub personal: Marks,
     /// What is not said stays, or is the usual for a new one.
     pub sender: Option<String>,
     pub reception: Option<Reception>,
+    pub versioning: Option<Versioning>,
+    pub contract: WantedVersion,
+}
+
+/// A version of its contract.
+pub struct WantedVersion {
+    pub contract: Uuid,
+    pub exposed: Vec<String>,
+    pub personal: Marks,
     pub identifiers: Identifiers,
+}
+
+/// How a service tells the versions of its messages.
+#[derive(Clone)]
+pub struct Versioning {
+    /// Where they say it, with the name of the field or of the header.
+    pub said: Option<(MethodSource, String)>,
+    pub unknown: Policy,
 }
 
 /// How the messages of a service say what they are, and who sends them.
@@ -144,8 +222,15 @@ impl Default for Reception {
 
 pub async fn services(tx: &mut TenantTx) -> Result<Vec<ServiceRow>> {
     Ok(sqlx::query_as(
-        "SELECT s.id, s.name, c.url, c.name AS file, jsonb_array_length(s.exposed) AS exposed
-         FROM webhooks.services s JOIN webhooks.contracts c ON c.id = s.contract_id
+        "SELECT s.id, s.name, c.url, c.name AS file, jsonb_array_length(v.exposed) AS exposed,
+                ARRAY(SELECT name FROM webhooks.versions
+                      WHERE service_id = s.id AND NOT removed
+                      ORDER BY length(name), name) AS versions
+         FROM webhooks.services s
+         JOIN LATERAL (SELECT contract_id, exposed FROM webhooks.versions
+                       WHERE service_id = s.id AND NOT removed
+                       ORDER BY length(name) DESC, name DESC LIMIT 1) v ON true
+         JOIN webhooks.contracts c ON c.id = v.contract_id
          ORDER BY lower(s.name), s.id",
     )
     .fetch_all(tx.conn())
@@ -155,7 +240,9 @@ pub async fn services(tx: &mut TenantTx) -> Result<Vec<ServiceRow>> {
 pub async fn contracts(tx: &mut TenantTx) -> Result<Vec<ContractRow>> {
     Ok(sqlx::query_as(
         "SELECT c.id, c.name, ARRAY(
-             SELECT s.name FROM webhooks.services s WHERE s.contract_id = c.id
+             SELECT s.name FROM webhooks.services s
+             WHERE EXISTS (SELECT FROM webhooks.versions v
+                           WHERE v.service_id = s.id AND v.contract_id = c.id)
              ORDER BY lower(s.name)
          ) AS services
          FROM webhooks.contracts c WHERE c.name IS NOT NULL ORDER BY lower(c.name), c.id",
@@ -165,15 +252,23 @@ pub async fn contracts(tx: &mut TenantTx) -> Result<Vec<ContractRow>> {
 }
 
 pub async fn service(tx: &mut TenantTx, id: Uuid) -> Result<Service> {
-    sqlx::query_as(
-        "SELECT name, contract_id, exposed, personal, sender, contract_key, method_source,
-                method_name, proof, identifiers, version
+    let found: Option<Service> = sqlx::query_as(
+        "SELECT name, sender, contract_key, method_source, method_name, version_source,
+                version_name, unknown_version, proof, version
          FROM webhooks.services WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(tx.conn())
-    .await?
-    .ok_or(Error::NotFound)
+    .await?;
+    let mut found = found.ok_or(Error::NotFound)?;
+    found.versions = sqlx::query_as(
+        "SELECT id, name, contract_id, exposed, personal, identifiers, removed
+         FROM webhooks.versions WHERE service_id = $1 ORDER BY length(name), name",
+    )
+    .bind(id)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(found)
 }
 
 pub async fn contract(tx: &mut TenantTx, id: Uuid) -> Result<Stored> {
@@ -326,42 +421,113 @@ pub async fn create(tx: &mut TenantTx, wanted: Wanted) -> Result<Uuid> {
         None => keys::free(&wanted.name, &taken_keys(tx, Named::Sender, id).await?),
     };
     let reception = wanted.reception.unwrap_or_default();
+    let (version_source, version_name, unknown) = told(wanted.versioning, None);
     sqlx::query(
-        "INSERT INTO webhooks.services (id, name, contract_id, exposed, personal, sender,
-                                        contract_key, method_source, method_name, proof, identifiers,
-                                        version)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1)",
+        "INSERT INTO webhooks.services (id, name, sender, contract_key, method_source,
+                                        method_name, proof, version_source, version_name,
+                                        unknown_version, version)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1)",
     )
     .bind(id)
     .bind(&wanted.name)
-    .bind(wanted.contract)
-    .bind(Json(&wanted.exposed))
-    .bind(Json(&wanted.personal))
     .bind(sender)
     .bind(keys::free(&wanted.name, &contracts))
     .bind(reception.method_source)
     .bind(reception.method_name)
     .bind(Json(reception.proof))
-    .bind(Json(&wanted.identifiers))
+    .bind(version_source)
+    .bind(version_name)
+    .bind(unknown)
     .execute(tx.conn())
     .await
     .map_err(|error| taken(error, Reason::WebhookNameTaken))?;
     record(tx, objects::SERVICE_CREATED, id).await?;
+    insert_version(tx, id, FIRST, &wanted.contract).await?;
     Ok(id)
 }
 
-/// `version`: the one that was read.
-pub async fn update(tx: &mut TenantTx, id: Uuid, version: i32, wanted: Wanted) -> Result<()> {
-    uses::lock(tx).await?;
-    let before = service(tx, id).await?;
-    for method in before
-        .exposed
-        .iter()
-        .filter(|one| !wanted.exposed.contains(one))
-    {
+/// The version of the contract that a new service has.
+const FIRST: &str = "v1";
+
+/// As the database has it: what is not asked for stays as it is.
+fn told(
+    wanted: Option<Versioning>,
+    before: Option<&Service>,
+) -> (Option<MethodSource>, Option<String>, Policy) {
+    match (wanted, before) {
+        (Some(Versioning { said, unknown }), _) => {
+            let (source, name) = said.unzip();
+            (source, name, unknown)
+        }
+        (None, Some(before)) => (
+            before.version_source,
+            before.version_name.clone(),
+            before.unknown_version,
+        ),
+        (None, None) => (None, None, Policy::Error),
+    }
+}
+
+async fn insert_version(
+    tx: &mut TenantTx,
+    service: Uuid,
+    name: &str,
+    wanted: &WantedVersion,
+) -> Result<()> {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO webhooks.versions (id, service_id, name, contract_id, exposed, personal,
+                                        identifiers)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(id)
+    .bind(service)
+    .bind(name)
+    .bind(wanted.contract)
+    .bind(Json(&wanted.exposed))
+    .bind(Json(&wanted.personal))
+    .bind(Json(&wanted.identifiers))
+    .execute(tx.conn())
+    .await?;
+    record(tx, objects::VERSION_CREATED, id).await
+}
+
+/// Nothing if it is the same.
+async fn update_version(tx: &mut TenantTx, before: &Version, wanted: &WantedVersion) -> Result<()> {
+    let done = sqlx::query(
+        "UPDATE webhooks.versions
+         SET contract_id = $2, exposed = $3, personal = $4, identifiers = $5
+         WHERE id = $1
+             AND (contract_id, exposed, personal, identifiers) IS DISTINCT FROM ($2, $3, $4, $5)",
+    )
+    .bind(before.id)
+    .bind(wanted.contract)
+    .bind(Json(&wanted.exposed))
+    .bind(Json(&wanted.personal))
+    .bind(Json(&wanted.identifiers))
+    .execute(tx.conn())
+    .await?;
+    if done.rows_affected() == 0 {
+        return Ok(());
+    }
+    record(tx, objects::VERSION_UPDATED, before.id).await?;
+    if before.contract_id != wanted.contract {
+        forget_its_own(tx, before.contract_id).await?;
+    }
+    Ok(())
+}
+
+/// Refuses that these methods are no longer exposed while something is done with them.
+async fn check_unused(
+    tx: &mut TenantTx,
+    service: Uuid,
+    version: &str,
+    methods: impl Iterator<Item = &String>,
+) -> Result<()> {
+    for method in methods {
         let setting = Setting {
             kind: METHOD,
-            within: &id.to_string(),
+            within: &version_within(service, version),
             key: method,
         };
         let used_by = uses::of(tx, setting).await?;
@@ -371,33 +537,51 @@ pub async fn update(tx: &mut TenantTx, id: Uuid, version: i32, wanted: Wanted) -
             return Err(Error::conflict(reason).on("exposed"));
         }
     }
+    Ok(())
+}
+
+/// `version`: the one that was read. `of`: the version of the contract that changes, or
+/// else the newest one.
+pub async fn update(
+    tx: &mut TenantTx,
+    id: Uuid,
+    version: i32,
+    of: Option<&str>,
+    wanted: Wanted,
+) -> Result<()> {
+    uses::lock(tx).await?;
+    let before = service(tx, id).await?;
+    let changed = before.taken_one(of)?;
+    let exposed = &wanted.contract.exposed;
+    let gone = changed.exposed.iter().filter(|one| !exposed.contains(one));
+    check_unused(tx, id, &changed.name, gone).await?;
     let sender = match &wanted.sender {
         Some(typed) => sender(tx, typed, id).await?,
         None => before.sender.clone(),
     };
+    let (version_source, version_name, unknown) = told(wanted.versioning, Some(&before));
     let reception = wanted.reception.unwrap_or(Reception {
         method_source: before.method_source,
-        method_name: before.method_name,
-        proof: before.proof.0,
+        method_name: before.method_name.clone(),
+        proof: before.proof.0.clone(),
     });
     let done = sqlx::query(
         "UPDATE webhooks.services
-         SET name = $3, contract_id = $4, exposed = $5, personal = $6, sender = $7,
-             method_source = $8, method_name = $9, proof = $10, identifiers = $11,
+         SET name = $3, sender = $4, method_source = $5, method_name = $6, proof = $7,
+             version_source = $8, version_name = $9, unknown_version = $10,
              version = version + 1
          WHERE id = $1 AND version = $2",
     )
     .bind(id)
     .bind(version)
     .bind(&wanted.name)
-    .bind(wanted.contract)
-    .bind(Json(&wanted.exposed))
-    .bind(Json(&wanted.personal))
     .bind(&sender)
     .bind(reception.method_source)
     .bind(reception.method_name)
     .bind(Json(reception.proof))
-    .bind(Json(&wanted.identifiers))
+    .bind(version_source)
+    .bind(version_name)
+    .bind(unknown)
     .execute(tx.conn())
     .await
     .map_err(|error| taken(error, Reason::WebhookNameTaken))?;
@@ -409,10 +593,85 @@ pub async fn update(tx: &mut TenantTx, id: Uuid, version: i32, wanted: Wanted) -
         put_aside(tx, Named::Sender, &before.sender, id).await?;
         take_back(tx, Named::Sender, &sender).await?;
     }
-    if before.contract_id != wanted.contract {
-        forget_its_own(tx, before.contract_id).await?;
+    update_version(tx, changed, &wanted.contract).await
+}
+
+/// Someone who reads the service before this can no longer save it.
+async fn move_on(tx: &mut TenantTx, id: Uuid, read: i32) -> Result<()> {
+    let done = sqlx::query(
+        "UPDATE webhooks.services SET version = version + 1 WHERE id = $1 AND version = $2",
+    )
+    .bind(id)
+    .bind(read)
+    .execute(tx.conn())
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(Error::conflict(Reason::WebhookServiceChanged));
     }
-    Ok(())
+    record(tx, objects::SERVICE_UPDATED, id).await
+}
+
+/// Takes the messages of another version too. Returns its name.
+pub async fn add_version(
+    tx: &mut TenantTx,
+    id: Uuid,
+    read: i32,
+    wanted: &WantedVersion,
+) -> Result<String> {
+    uses::lock(tx).await?;
+    let before = service(tx, id).await?;
+    before.check_room()?;
+    move_on(tx, id, read).await?;
+    let last = before
+        .versions
+        .last()
+        .map_or(0, |version| rank(&version.name));
+    let name = format!("v{}", last + 1);
+    // What comes now is told from the one that is there.
+    for gone in before.versions.iter().filter(|version| version.removed) {
+        delete_version(tx, gone).await?;
+    }
+    insert_version(tx, id, &name, wanted).await?;
+    Ok(name)
+}
+
+/// Its messages are not taken any more. What is done with them goes first.
+pub async fn remove_version(tx: &mut TenantTx, id: Uuid, read: i32, name: &str) -> Result<()> {
+    let before = service(tx, id).await?;
+    let gone = before.taken_one(Some(name))?;
+    before.check_other()?;
+    check_unused(tx, id, name, gone.exposed.iter()).await?;
+    move_on(tx, id, read).await?;
+    sqlx::query(
+        "UPDATE webhooks.versions
+         SET removed = true, exposed = '[]', personal = '{}', identifiers = '{}' WHERE id = $1",
+    )
+    .bind(gone.id)
+    .execute(tx.conn())
+    .await?;
+    record(tx, objects::VERSION_REMOVED, gone.id).await
+}
+
+/// Nothing is left of it but the messages that came.
+async fn delete_version(tx: &mut TenantTx, version: &Version) -> Result<()> {
+    sqlx::query("DELETE FROM webhooks.versions WHERE id = $1")
+        .bind(version.id)
+        .execute(tx.conn())
+        .await?;
+    record(tx, objects::VERSION_DELETED, version.id).await?;
+    forget_its_own(tx, version.contract_id).await
+}
+
+/// Exposes a method of a version, with this identifier unless it has one.
+pub async fn expose(
+    tx: &mut TenantTx,
+    id: Uuid,
+    read: i32,
+    version: &Version,
+    wanted: &WantedVersion,
+) -> Result<()> {
+    move_on(tx, id, read).await?;
+    update_version(tx, version, wanted).await
 }
 
 pub async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<()> {
@@ -421,14 +680,16 @@ pub async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<()> {
     if !used_by.is_empty() {
         return Err(Error::conflict(Reason::WebhookServiceUsed { used_by }));
     }
+    for version in &service.versions {
+        delete_version(tx, version).await?;
+    }
     sqlx::query("DELETE FROM webhooks.services WHERE id = $1")
         .bind(id)
         .execute(tx.conn())
         .await?;
     record(tx, objects::SERVICE_DELETED, id).await?;
     put_aside(tx, Named::Sender, &service.sender, id).await?;
-    put_aside(tx, Named::Contract, &service.contract_key, id).await?;
-    forget_its_own(tx, service.contract_id).await
+    put_aside(tx, Named::Contract, &service.contract_key, id).await
 }
 
 /// The copy of what is published elsewhere only was for its service. A file of
@@ -451,9 +712,10 @@ fn taken(error: sqlx::Error, reason: Reason) -> Error {
     }
 }
 
-/// `(id, name, contract_key, exposed, personal, identifiers, files)`
+/// `(id, name, contract_key, version, exposed, personal, identifiers, files, method field)`
 type ExposedRow = (
     Uuid,
+    String,
     String,
     String,
     Json<Vec<String>>,
@@ -463,19 +725,22 @@ type ExposedRow = (
     Option<String>,
 );
 
-/// What the modules of the tenant can use: of each service, its exposed methods.
+/// What the modules of the tenant can use: of each version of a service, its exposed
+/// methods.
 pub async fn exposed(tx: &mut TenantTx) -> Result<Vec<Exposed>> {
     let rows: Vec<ExposedRow> = sqlx::query_as(
-        "SELECT s.id, s.name, s.contract_key, s.exposed, s.personal, s.identifiers, c.files,
-                    CASE WHEN s.method_source = 'field' THEN s.method_name END
-             FROM webhooks.services s JOIN webhooks.contracts c ON c.id = s.contract_id
-             WHERE s.exposed <> '[]' ORDER BY lower(s.name), s.id",
+        "SELECT s.id, s.name, s.contract_key, v.name, v.exposed, v.personal, v.identifiers,
+                c.files, CASE WHEN s.method_source = 'field' THEN s.method_name END
+         FROM webhooks.services s JOIN webhooks.versions v ON v.service_id = s.id
+              JOIN webhooks.contracts c ON c.id = v.contract_id
+         WHERE v.exposed <> '[]' ORDER BY lower(s.name), s.id, length(v.name), v.name",
     )
     .fetch_all(tx.conn())
     .await?;
     let mut all = Vec::with_capacity(rows.len());
     for row in rows {
-        let (id, name, contract_key, Json(exposed), personal, identifiers, files, method) = row;
+        let (id, name, contract_key, version, Json(exposed), personal, identifiers, files, method) =
+            row;
         let (Json(mut personal), Json(mut identifiers), Json(files)) =
             (personal, identifiers, files);
         let (_, contract): (_, Contract) = reading::again(files).await?;
@@ -486,7 +751,7 @@ pub async fn exposed(tx: &mut TenantTx) -> Result<Vec<Exposed>> {
             id,
             name,
             contract_key,
-            contract_version: VERSION,
+            contract_version: version,
             contract,
             personal,
             identifiers,
@@ -496,32 +761,83 @@ pub async fn exposed(tx: &mut TenantTx) -> Result<Vec<Exposed>> {
     Ok(all)
 }
 
-/// A service, with the names of its exposed methods.
+/// A version of a service, with the names of its exposed methods.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Methods {
+    /// Of the service.
     pub id: Uuid,
     pub name: String,
+    pub version: String,
     #[sqlx(json)]
     pub exposed: Vec<String>,
 }
 
 /// The same without what their contracts say, for whoever only needs their names.
 pub async fn methods(tx: &mut TenantTx) -> Result<Vec<Methods>> {
-    let all = "SELECT id, name, exposed FROM webhooks.services ORDER BY lower(name), id";
+    let all = "SELECT s.id, s.name, v.name AS version, v.exposed
+               FROM webhooks.services s JOIN webhooks.versions v ON v.service_id = s.id
+               WHERE NOT v.removed ORDER BY lower(s.name), s.id, length(v.name), v.name";
     Ok(sqlx::query_as(all).fetch_all(tx.conn()).await?)
 }
 
 /// The same among settings that go to another environment.
 pub fn methods_in(settings: &SettingsState) -> Result<Vec<Methods>> {
-    let rows = settings.get(SERVICES).into_iter().flatten();
+    let rows = |table: &str| settings.get(table).map(Vec::as_slice).unwrap_or_default();
     let methods = |row: &serde_json::Value| {
+        let mut services = rows(SERVICES).iter();
+        let service = services.find(|service| service["id"] == row["service_id"]);
+        let name = service.map(|service| service["name"].clone());
         Ok(Methods {
-            id: serde_json::from_value(row["id"].clone())?,
-            name: serde_json::from_value(row["name"].clone())?,
+            id: serde_json::from_value(row["service_id"].clone())?,
+            name: serde_json::from_value(name.unwrap_or_default())?,
+            version: serde_json::from_value(row["name"].clone())?,
             exposed: serde_json::from_value(row["exposed"].clone())?,
         })
     };
-    rows.map(methods).collect()
+    let taken = rows(VERSIONS).iter().filter(|row| row["removed"] != true);
+    taken.map(methods).collect()
+}
+
+/// What a version of a service was made from, and what it says: to tell what becomes of
+/// what was copied from one to the other.
+pub struct Successive {
+    pub service: Uuid,
+    pub version: String,
+    before: Vec<File>,
+    after: Vec<File>,
+}
+
+impl Successive {
+    /// The contract of the version before, and its own.
+    pub async fn read(self) -> Result<(Contract, Contract)> {
+        let (_, before) = reading::again::<Contract>(self.before).await?;
+        let (_, after) = reading::again::<Contract>(self.after).await?;
+        Ok((before, after))
+    }
+}
+
+/// Those that come after another one, even one that was removed since.
+pub async fn successive(tx: &mut TenantTx) -> Result<Vec<Successive>> {
+    let rows: Vec<(Uuid, String, bool, Json<Vec<File>>)> = sqlx::query_as(
+        "SELECT v.service_id, v.name, v.removed, c.files
+         FROM webhooks.versions v JOIN webhooks.contracts c ON c.id = v.contract_id
+         WHERE (SELECT count(*) FROM webhooks.versions o WHERE o.service_id = v.service_id) > 1
+         ORDER BY v.service_id, length(v.name), v.name",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let pairs = rows.windows(2).filter_map(|pair| {
+        let [(of, _, _, before), (service, version, removed, after)] = pair else {
+            return None;
+        };
+        (of == service && !removed).then(|| Successive {
+            service: *service,
+            version: version.clone(),
+            before: before.0.clone(),
+            after: after.0.clone(),
+        })
+    });
+    Ok(pairs.collect())
 }
 
 /// The services that have this contract.
@@ -533,7 +849,10 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         return Ok(Vec::new());
     };
     let found: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, name FROM webhooks.services WHERE contract_id = $1 ORDER BY lower(name)",
+        "SELECT id, name FROM webhooks.services s
+         WHERE EXISTS (SELECT FROM webhooks.versions v
+                       WHERE v.service_id = s.id AND v.contract_id = $1)
+         ORDER BY lower(name)",
     )
     .bind(id)
     .fetch_all(tx.conn())

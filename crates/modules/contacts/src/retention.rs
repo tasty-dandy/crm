@@ -14,7 +14,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::actions::Action;
 use crm_kernel::culture::Names;
 use crm_kernel::http::{Json, Path, Query};
-use crm_kernel::people::{self, Anonymised, phone_mark};
+use crm_kernel::people::{Anonymised, phone_mark};
 use crm_kernel::{
     Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events, retention,
 };
@@ -303,7 +303,8 @@ async fn leave(db: &Db, ctx: &Context, id: Uuid) -> Result<()> {
     }
     let done = Anonymised::now(&tx, CONTACT, id);
     anonymising::empty(&mut tx, &done).await?;
-    people::commit(tx, &done).await
+    tx.note_anonymised(done);
+    tx.commit().await
 }
 
 /// What happened since the backup is lost: everyone has 30 days again.

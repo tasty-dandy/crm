@@ -547,6 +547,15 @@ function Message({
           <Link to={path(`${BLOCKAGES}/${event.id}`)}>{t.blockages.see}</Link>
         </p>
       )}
+      {told.contract_version && (
+        <section>
+          <h3>{t.journal.contractVersion}</h3>
+          <p>
+            <strong>{told.contract_version}</strong>
+            {told.version_from && ` · ${t.journal.versionFrom[told.version_from]}`}
+          </p>
+        </section>
+      )}
       {(identifier || full) && (
         <section>
           <h3>{t.journal.identifier}</h3>

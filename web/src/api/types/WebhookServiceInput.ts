@@ -2,8 +2,14 @@
 import type { WebhookIdentifierInput } from "./WebhookIdentifierInput";
 import type { WebhookReceptionInput } from "./WebhookReceptionInput";
 import type { WebhookSource } from "./WebhookSource";
+import type { WebhookVersioningInput } from "./WebhookVersioningInput";
 
-export type WebhookServiceInput = { name: string, source: WebhookSource, 
+export type WebhookServiceInput = { name: string, 
+/**
+ * The version of its contract that the source, the methods, the marks and the
+ * identifiers are for. `null`: the newest one.
+ */
+contract_version: string | null, source: WebhookSource, 
 /**
  * Names of the methods that the modules can use.
  */
@@ -21,6 +27,10 @@ sender: string | null,
  * `null`: what it has, or the usual for a new one.
  */
 reception: WebhookReceptionInput | null, 
+/**
+ * `null`: what it has, or none for a new one.
+ */
+versioning: WebhookVersioningInput | null, 
 /**
  * By method. `null`: what it has, or none for a new one.
  */

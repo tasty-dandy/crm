@@ -8,26 +8,29 @@ import { Button, LoadFailure, Loading, Opener } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Avatar } from "../../ui/tiles.tsx";
 import { AddedLines } from "../records/Added.tsx";
+import { useRowActions } from "../records/actions.tsx";
 import { useSchemas } from "../schemas/queries.ts";
-import { usePause, useRecordLock } from "../records/lock.tsx";
+import { usePause } from "../records/lock.tsx";
 import { useRecords } from "../records/queries.ts";
-import { LinkActions, LinkDialog } from "./Accounts.tsx";
+import { ACCOUNTS } from "../accounts/kind.ts";
+import { LinkActions, LinkDialog, type OpenLink } from "./Accounts.tsx";
 import { CONTACTS, fullName, LINKS } from "./kind.ts";
-import { AddLink, type LinkShown } from "./LinkDialogs.tsx";
+import { AddLink } from "./LinkDialogs.tsx";
 import { ReachLines } from "./Reach.tsx";
 import { t } from "../../i18n/index.ts";
-import { tableName } from "../../i18n/names.ts";
+import { named, tableName } from "../../i18n/names.ts";
 
 const SHOWN = 10;
 
 /** The people of an account, shown on its page. */
 export function AccountContacts({ id, name, frozen }: SuppliedProps) {
   const { tenant, path } = useTenant();
-  const [open, setOpen] = useState<"add" | { link: LinkShown; removing: boolean } | null>(null);
+  const [open, setOpen] = useState<"add" | OpenLink | null>(null);
   const query = new URLSearchParams({ account_id: id, limit: String(SHOWN) });
   const contacts = useRecords<ContactPage>(CONTACTS, query.toString());
   const schemas = useSchemas().data ?? [];
-  const locked = useRecordLock(CONTACTS);
+  const actions = useRowActions(ACCOUNTS, id, "contact");
+  const { add } = actions;
   const paused = usePause();
   const close = () => setOpen(null);
   const title = useBlockTitle(tableName(CONTACTS.name));
@@ -35,13 +38,13 @@ export function AccountContacts({ id, name, frozen }: SuppliedProps) {
     <section className="card stack">
       <div className="row apart">
         <h2>{title}</h2>
-        {!frozen && (
-          <Button writes locked={locked} onClick={() => setOpen("add")}>
-            {t.contacts.addContact}
+        {!frozen && add && (
+          <Button writes locked={add.off !== null} onClick={() => setOpen("add")}>
+            {named(add.names)}
           </Button>
         )}
       </div>
-      {!frozen && locked && !paused && (
+      {!frozen && add?.off && !paused && (
         <p className="muted">{t.common.askAccess(CONTACTS.texts.toEdit, tenant.name)}</p>
       )}
       {contacts.error ? (
@@ -74,9 +77,10 @@ export function AccountContacts({ id, name, frozen }: SuppliedProps) {
                   {!frozen && (
                     <LinkActions
                       of={contactName}
-                      locked={locked}
-                      open={(removing) =>
+                      actions={actions}
+                      open={(action, removing) =>
                         setOpen({
+                          action,
                           link: {
                             contactId: contact.id,
                             contactName,
@@ -101,7 +105,7 @@ export function AccountContacts({ id, name, frozen }: SuppliedProps) {
         <Link to={path(`contacts?compte=${id}`)}>{t.contacts.seeThese(contacts.data.total)}</Link>
       )}
       {open === "add" ? (
-        <AddLink account={{ id, name }} onClose={close} />
+        add && <AddLink action={add} account={{ id, name }} onClose={close} />
       ) : (
         open && <LinkDialog {...open} onClose={close} />
       )}

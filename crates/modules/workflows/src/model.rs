@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::Reason;
 use crate::composing::{self, Origin};
+use crate::delay::Delay;
 
 /// Most days that a date can be counted from a step.
 const MAX_DAYS: u16 = 3650;
@@ -91,8 +92,23 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<Action>>")]
     pub exit_actions: Vec<Action>,
-    /// What leads out of it. Without any, it is an end.
+    /// What leads out of it. Without any, nor an expiration, it is an end.
     pub transitions: Vec<Transition>,
+    /// Where a record goes by itself when it stays there too long. Not kept when there is
+    /// none, for the same reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub expiration: Option<Expiration>,
+}
+
+/// The only one of a step. It counts from when the record entered it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WorkflowExpiration")]
+pub struct Expiration {
+    pub after: Delay,
+    /// Key of the step that it leads to.
+    pub to: String,
 }
 
 /// The call of a service, with where each of its fields comes from.
@@ -570,6 +586,16 @@ impl Definition {
                 }
             }
             step.settle(&format!("steps[{place}]"), reference)?;
+            if let Some(one) = &step.expiration {
+                let path = format!("steps[{place}].expiration");
+                one.after.validate(&format!("{path}.after"))?;
+                if one.to.is_empty() {
+                    return Err(Error::invalid(Common::Required).on(format!("{path}.to")));
+                }
+                if one.to == step.key || !keys.contains(&one.to) {
+                    return Err(Error::invalid(Reason::NoSuchStep).on(format!("{path}.to")));
+                }
+            }
         }
         let reached = self.reached();
         let lost = self
@@ -595,11 +621,7 @@ impl Definition {
         let mut reached = BTreeSet::new();
         while let Some(key) = next.pop() {
             if reached.insert(key) {
-                let step = self.step(key).into_iter();
-                next.extend(
-                    step.flat_map(|step| &step.transitions)
-                        .map(|one| one.to.as_str()),
-                );
+                next.extend(self.step(key).into_iter().flat_map(Step::next));
             }
         }
         reached
@@ -690,8 +712,7 @@ impl Definition {
                 _ => there.rank < spot.rank,
             }
         } else {
-            let next = there.step.transitions.iter().map(|one| one.to.as_str());
-            self.reached_from(next.collect())
+            self.reached_from(there.step.next().collect())
                 .contains(spot.step.key.as_str())
         };
         Some(if before {
@@ -790,6 +811,17 @@ impl Definition {
 }
 
 impl Step {
+    /// Keys of the steps that it leads to.
+    pub fn next(&self) -> impl Iterator<Item = &str> {
+        let ways = self.transitions.iter().map(|one| one.to.as_str());
+        ways.chain(self.expiration.iter().map(|one| one.to.as_str()))
+    }
+
+    /// Nothing leads out of it: the workflow is over there.
+    pub fn is_end(&self) -> bool {
+        self.transitions.is_empty() && self.expiration.is_none()
+    }
+
     /// The ranks of the cases of what happens in the one with this rank, in the order that
     /// they are tried.
     pub fn cases(&self, rank: usize) -> Vec<usize> {
@@ -1162,6 +1194,37 @@ mod tests {
             "steps[0].transitions[0].otherwise.fr",
             "required",
         );
+    }
+
+    #[test]
+    fn an_expiration_is_a_way_out() {
+        let expires = |after: Value, to: &str| json!({ "after": after, "to": to });
+        let days = |amount: i64| json!({ "amount": amount, "unit": "day" });
+        let mut definition = workflow();
+        definition["steps"][1]["transitions"] = json!([]);
+        definition["steps"][1]["expiration"] = expires(days(15), "closed");
+        let definition = validated(definition).unwrap();
+        assert!(!definition.steps[1].is_end());
+        assert!(definition.steps[2].is_end());
+        for (one, field, reason) in [
+            (expires(days(0), "closed"), "after.amount", "out_of_range"),
+            (expires(days(-1), "closed"), "after.amount", "out_of_range"),
+            (
+                expires(json!({ "amount": null, "unit": "hour" }), "closed"),
+                "after.amount",
+                "required",
+            ),
+            (expires(days(15), ""), "to", "required"),
+            (expires(days(15), "running"), "to", "no_such_step"),
+            (expires(days(15), "gone"), "to", "no_such_step"),
+        ] {
+            let field = format!("steps[1].expiration.{field}");
+            assert_refused(
+                |w| w["steps"][1]["expiration"] = one.clone(),
+                &field,
+                reason,
+            );
+        }
     }
 
     fn with_records(records: Value) -> impl Fn(&mut Value) {

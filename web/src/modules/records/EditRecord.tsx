@@ -1,5 +1,5 @@
 import { type ReactNode, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { Navigate, useParams } from "react-router";
 import { isRefused } from "../../api/error.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
@@ -20,6 +20,7 @@ import { IconTile } from "../../ui/tiles.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { withdrawnIn } from "../schemas/values.ts";
+import { actionOf, useRecordActions } from "./actions.tsx";
 import { authorOf, differences, same } from "./changes.ts";
 import { draftOf, inputOf, isTouched, merge, type RecordDraft } from "./form.ts";
 import { type AnyRecord, apiOf, labelOf, propertiesOf, type RecordKind, type Words } from "./kind.ts";
@@ -61,7 +62,20 @@ export function EditRecord<Key extends string, Detail extends AnyRecord>(
   const { path } = useTenant();
   const record = useRecord<Detail>(kind, id!);
   const schemas = useSchemas();
-  const error = record.error ?? schemas.error;
+  const actions = useRecordActions(kind, id!);
+  const error = record.error ?? schemas.error ?? actions.error;
+  const ready =
+    record.data && schemas.data && actions.data && record.isFetchedAfterMount
+      ? { initial: record.data, schemas: schemas.data }
+      : null;
+  // Only asked when it opens: archived meanwhile, what was typed is still there.
+  const [wasOpen, setOpen] = useState(false);
+  if (ready && !wasOpen) {
+    if (!actionOf(actions.data, "edit")) {
+      return <Navigate to={path(`${kind.path}/${id}`)} replace />;
+    }
+    setOpen(true);
+  }
   return (
     <div className="stack">
       <BackLink to={path(`${kind.path}/${id}`)}>
@@ -72,14 +86,15 @@ export function EditRecord<Key extends string, Detail extends AnyRecord>(
         <h1>{kind.texts.edit}</h1>
       </div>
       {/* Starts from what the server has now, not from what was read before. */}
-      {record.data && record.isFetchedAfterMount && schemas.data ? (
-        <Form key={id} {...props} initial={record.data} schemas={schemas.data} />
+      {ready ? (
+        <Form key={id} {...props} {...ready} />
       ) : error ? (
         <LoadFailure
           error={error}
           retry={() => {
             void record.refetch();
             void schemas.refetch();
+            void actions.refetch();
           }}
         />
       ) : (

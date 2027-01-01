@@ -7,12 +7,14 @@
 //! Another module that writes some does it with [`add_values`], [`change_values`] and
 //! [`set_archived`]: with the same checks, the same events and the same history.
 
+mod deeds;
 mod model;
 mod routes;
 mod store;
 mod views;
 
 use axum::Router;
+use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::events::BoxFuture;
 use crm_kernel::records::Values;
 use crm_kernel::views::{Asked, Lines, Listing, Sheet};
@@ -51,6 +53,50 @@ impl Module for Records {
             };
             store::write_values(tx, own, id, values).await.map(Some)
         })
+    }
+
+    fn archive_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+        archived: bool,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let Some(own) = store::named(tx, object).await? else {
+                return Ok(false);
+            };
+            store::set_archived(tx, own, id, archived).await?;
+            Ok(true)
+        })
+    }
+
+    fn deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(deeds::at(tx, place))
+    }
+
+    fn deed_asks<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        _: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Asks>>> {
+        Box::pin(async move { Ok(deeds::asks(place, key)) })
+    }
+
+    fn act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        _: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Done>>> {
+        Box::pin(deeds::act(tx, place, key))
     }
 
     fn listing<'a>(

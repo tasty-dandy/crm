@@ -183,6 +183,82 @@ export default {
     saveAnyway: "Trotzdem speichern",
   },
 
+  versions: {
+    one: "Version des Vertrags",
+    two: "Zwei Versionen des Vertrags",
+    version: "Version",
+    state: "Status",
+    last: "Letzte Nachricht in der Produktion",
+    transactions: "Transaktionen",
+    see: (version: string) => `${version} ansehen`,
+    shown: "(unten angezeigt)",
+    given: (version: string) => `Vertrag ${version}`,
+    accepted: "Angenommen",
+    prepared: "In Vorbereitung",
+    noMessage: "Keine",
+    noTransaction: "Keine",
+    states: {
+      ready: (count: number) => `${number(count)} bereit`,
+      review: (count: number) => `${number(count)} zu überarbeiten`,
+      check: (count: number) => `${number(count)} zu prüfen`,
+    },
+    saveFirst: "Speichern Sie zuerst, was Sie auf dieser Seite geändert haben.",
+    contractOf: (version: string) => `Vertrag von ${version}`,
+
+    changes: (version: string) => `Was sich mit ${version} ändert`,
+    changesFrom: (version: string) => `Was sich gegenüber ${version} ändert`,
+    looks: { removed: "Entfernt", added: "Hinzugefügt", changed: "Geändert" },
+    method: "Methode",
+    whole: "Die ganze Nachricht",
+    becomes: (before: string, after: string) => `war: ${before}, wird: ${after}`,
+    otherType: "ändert den Typ",
+    nowOptional: "wird optional",
+    nowRequired: "wird Pflicht",
+    more: "Weitere Änderungen werden nicht angezeigt.",
+    toReview: (fields: string) => `die Transaktion liest ${fields}. Sie muss überarbeitet werden.`,
+    toCheck: "die Transaktion muss geprüft werden. Das CRM kann nicht alles wissen, was sie liest.",
+    renamed: (former: string, next: string) =>
+      `Eine entfernte Methode hat in ${next} vielleicht einen anderen Namen. Sie können ihre Einstellung aus ${former} dorthin kopieren.`,
+    copyOf: (method: string) => `Einstellung von ${method} kopieren`,
+    copyHelp: "Ihre Kennung und ihre Transaktion werden kopiert, und die gewählte Methode wird freigegeben.",
+    copyTo: (version: string) => `Methode von ${version}`,
+    chooseMethod: "Wählen Sie eine Methode",
+    nowhere: (version: string) => `Alle Methoden von ${version} haben schon eine Transaktion.`,
+
+    addHelp: (version: string) =>
+      `Was Sie für ${version} eingestellt haben, wird kopiert. Danach hat jede Version ihre eigenen Einstellungen.`,
+    same: (version: string) => `Dieser Vertrag ist derselbe wie der von ${version}. Es gibt nichts hinzuzufügen.`,
+    confirmAdd: "Diese Version hinzufügen",
+
+    removeThis: (version: string) => `${version} löschen`,
+    onlyOther: (version: string) =>
+      `Sobald diese Änderungen in der Produktion angewendet sind, werden nur noch Nachrichten von ${version} angenommen.`,
+    lastOf: (version: string, when: string) => `Letzte Nachricht von ${version} in der Produktion: ${when}.`,
+    neverOf: (version: string) => `In der Produktion ist keine Nachricht von ${version} angekommen.`,
+    noError: "Keine fehlerhafte Nachricht.",
+    errors: (count: number) =>
+      count === 1
+        ? "1 Nachricht ist noch fehlerhaft: Sie kann nicht mehr erneut verarbeitet werden."
+        : `${number(count)} Nachrichten sind noch fehlerhaft: Sie können nicht mehr erneut verarbeitet werden.`,
+    takesAway: (version: string) =>
+      `Die Transaktionen von ${version} werden mit ihr gelöscht. Ihre Nachrichten und Datensätze bleiben.`,
+
+    recognise: "Version erkennen",
+    where: "Wo die Version steht",
+    whereHelp:
+      "Der Absender kann dort v1 oder v2 schreiben, oder die Version, die der Vertrag sich selbst gibt. Sonst vergleicht das CRM die Nachricht mit den Verträgen.",
+    nowhereTold: "Die Nachricht nennt sie nicht",
+    field: "Feld der Version",
+    header: "Header der Version",
+    unknown: "Wenn die Version unbekannt ist",
+    unknownHelp: "Wenn die Nachricht beide Verträge einhält und nichts sie unterscheidet.",
+    policies: {
+      error: "Als fehlerhaft markieren",
+      oldest: "Wie die älteste behandeln",
+      newest: "Wie die neueste behandeln",
+    },
+  },
+
   askDeletion: "Dienst löschen…",
   delete: "Dienst löschen",
   deletes:

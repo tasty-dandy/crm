@@ -403,15 +403,18 @@ async fn put_off(tx: &mut TenantTx, event: Uuid) -> Result<()> {
 pub async fn last_received(
     tx: &mut TenantTx,
     service: Uuid,
+    version: Option<&str>,
     method: &str,
 ) -> Result<Option<(Uuid, Option<String>)>> {
     let last: Option<Uuid> = sqlx::query_scalar(
         "SELECT event_id FROM kernel.incoming
          WHERE method = $2 AND service_id = $1 AND content IS NOT NULL
+             AND ($3::text IS NULL OR contract_version = $3)
          ORDER BY received_at DESC, event_id DESC LIMIT 1",
     )
     .bind(service)
     .bind(method)
+    .bind(version)
     .fetch_optional(tx.conn())
     .await?;
     match last {

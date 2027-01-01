@@ -95,7 +95,7 @@ test.describe("a module saves what another program sends", () => {
   type Norelia = Awaited<ReturnType<typeof norelia>>;
 
   /** Orders with their lines, and a shop that sends some. */
-  async function ready({ claire, copy }: Norelia): Promise<string> {
+  async function ready({ claire, copy }: Norelia, text = SHOP, exposed = ["commande.creee"]): Promise<string> {
     const ask = <T>(method: string, path: string, body?: unknown) => claire<T>(copy.id, method, path, body);
     await ask("POST", "/environments/batch");
     const module = { key: "sales", labels: { fr: "Ventes" }, descriptions: {}, needs: [] };
@@ -115,7 +115,7 @@ test.describe("a module saves what another program sends", () => {
       const field = { key, labels: { fr: name }, type, multiple: false, ...more };
       await ask("POST", `/schemas/${id}/fields`, field);
     }
-    const file = { name: "boutique.yaml", text: SHOP };
+    const file = { name: "boutique.yaml", text };
     const contract = await ask<{ id: string }>("POST", "/webhooks/contracts", file);
     const proof = {
       kind: "hmac", algorithm: "sha256", signed: "body", separator: ".", encoding: "hex",
@@ -124,7 +124,7 @@ test.describe("a module saves what another program sends", () => {
     const service = await ask<{ id: string }>("POST", "/webhooks/services", {
       name: "Boutique en ligne",
       personal: {},
-      exposed: ["commande.creee"],
+      exposed,
       source: { from: "space", contract_id: contract.id },
       reception: { method_source: "field", method_name: "_type", proof },
     });
@@ -398,6 +398,139 @@ test.describe("a module saves what another program sends", () => {
     await page.setViewportSize({ width: 375, height: 800 });
     await shot(page, "25-journal-warning-phone");
     await page.context().close();
+  });
+
+  test("a second version of the contract is prepared, taken beside the first one, then alone", async ({ browser }) => {
+    test.slow();
+    const all = await norelia();
+    const { claire, copy, token } = all;
+    const cancelled = `  commande.annulee:
+    post:
+      requestBody: { content: { application/json: { schema: { type: object, properties: { numero: { type: string } } } } } }
+`;
+    const first = SHOP.replace("components:\n", `${cancelled}components:\n`);
+    // The day has another name, the quantity is a text, and so has a method.
+    const second = first
+      .replace('version: "4"', 'version: "5"')
+      .replace("required: [numero, date]", "required: [numero]")
+      .replace("date: { type: string", "jour: { type: string")
+      .replace("quantite: { type: number }", "quantite: { type: string }")
+      .replace("commande.annulee", "commande.supprimee");
+    const address = await ready(all, first, ["commande.creee", "commande.annulee"]);
+    const ask = <T>(method: string, path: string, body?: unknown) => claire<T>(copy.id, method, path, body);
+    const [service] = (await ask<{ services: { id: string }[] }>("GET", "/webhooks")).services;
+    const step = { table: "m_sales.order", action: "upsert", key: ["number"] };
+    const number = '{ "name": "Commande " + $.event.numero, "number": $.event.numero }';
+    for (const [method, script] of [["commande.creee", ORDER_SCRIPT], ["commande.annulee", number]] as const) {
+      const made = { service_id: service!.id, contract_version: "v1", method, steps: [{ ...step, script }] };
+      await ask("POST", "/transactions/sales", made);
+    }
+    const page = await pageOf(browser, token);
+    const over = () =>
+      page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    const home = `${HOME}/${copy.slug}/reglages/services-webhook/${service!.id}`;
+    await page.goto(home);
+    const one = page.getByRole("region", { name: "Version du contrat" });
+    await expect(one.getByRole("row")).toHaveCount(2);
+    await expect(one).toContainText("2 prêtes");
+    await expect(page.getByLabel("Si la version est inconnue")).toHaveCount(0);
+
+    // The same contract adds nothing.
+    await one.getByRole("button", { name: "Ajouter une version" }).click();
+    const adding = page.getByRole("dialog");
+    await expect(button(page, "Ajouter cette version")).toBeDisabled();
+    await adding.getByLabel("Contrat", { exact: true }).selectOption({ label: "boutique.yaml" });
+    await expect(adding).toContainText("Ce contrat est le même que celui de v1. Il n'y a rien à ajouter.");
+    await shot(page, "1-same");
+    const file = { name: "boutique-5.yaml", mimeType: "text/yaml", buffer: Buffer.from(second) };
+    await adding.locator("input[type=file]").setInputFiles(file);
+    await expect(adding).toContainText("Ce qui change par rapport à v1");
+    await expect(adding.getByRole("listitem").filter({ hasText: "jour" })).toContainText("Ajouté");
+    await shot(page, "2-add");
+    await button(page, "Ajouter cette version").click();
+
+    // What changes, and what someone has to do for it.
+    const two = page.getByRole("region", { name: "Deux versions du contrat" });
+    await expect(two.getByRole("row", { name: /^v2/ })).toContainText("1 à revoir");
+    await expect(two.getByRole("row", { name: /^v2/ })).toContainText("En préparation");
+    await expect(page.getByRole("heading", { name: "Contrat de v2" })).toBeVisible();
+    await expect(page.getByLabel("Exposer commande.supprimee")).not.toBeChecked();
+    const changes = page.getByRole("region", { name: "Ce qui change avec v2" });
+    await expect(changes.getByRole("listitem").filter({ hasText: "commande.annulee" })).toContainText("Retiré");
+    await expect(changes).toContainText(/commande\.creee\s: la transaction lit date\. Elle est à revoir\./);
+    await shot(page, "3-two-versions");
+    await changes.getByRole("button", { name: "Copier le réglage de commande.annulee" }).click();
+    await page.getByLabel("Méthode de v2").selectOption("commande.supprimee");
+    await shot(page, "4-copy");
+    await button(page, "Copier le réglage").click();
+    await expect(page.getByLabel("Exposer commande.supprimee")).toBeChecked();
+    await expect(two.getByRole("row", { name: /^v2/ })).toContainText("1 prête, 1 à revoir");
+
+    // The changes do not end before it is corrected.
+    await button(page, "J'ai fini de modifier").click();
+    await page.getByLabel(/^Qu'avez-vous changé/).fill("La v2");
+    await button(page, "Enregistrer la version").click();
+    await expect(page.getByRole("dialog")).toContainText(
+      /Transactions à revoir avant de terminer\s: «\scommande\.creee · Boutique en ligne v2\s»\./,
+    );
+    await shot(page, "5-not-yet");
+    await button(page, "Annuler").click();
+    await changes.getByRole("link", { name: "commande.creee" }).click();
+    const review = page.getByRole("region", { name: "À revoir" });
+    await expect(review).toContainText(/Étape 1, ligne 4\s: lit «\sdate\s», que le contrat n'a plus\./);
+    await shot(page, "6-review");
+    await write(page, 1, ORDER_SCRIPT.replace("event.date", "event.jour"));
+    await button(page, "Enregistrer").click();
+    await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
+    await expect(review).toHaveCount(0);
+    const family = page.getByRole("navigation", { name: "Quand un évènement arrive" });
+    await expect(family.getByRole("link", { name: "commande.creee Boutique en ligne v1" })).toBeVisible();
+
+    // Each one is known by its contract, or by what the message says.
+    await page.goto(home);
+    await page.getByLabel("Où lire la version").selectOption("field");
+    await page.getByLabel("Champ de la version").fill("version");
+    await page.getByLabel("Si la version est inconnue").selectOption("newest");
+    await expect(button(page, "Ajouter une version")).toBeDisabled();
+    await shot(page, "7-recognise");
+    await button(page, "Enregistrer").click();
+    await expect(page.getByRole("link", { name: "Ajouter un service" })).toBeVisible();
+    await ask("POST", "/environments/batch/close", { name: "Deux versions" });
+    await send(address, { _type: "commande.creee", numero: "C-1", date: "2026-12-30" });
+    await send(address, { _type: "commande.creee", numero: "C-2", jour: "2026-12-31" });
+    await send(address, { _type: "commande.creee", numero: "C-3", date: "2026-12-30", version: "v9" });
+    await expect
+      .poll(async () => (await ask<{ items: unknown[] }>("GET", "/records/sales/order")).items.length)
+      .toBe(2);
+    await page.goto(`${HOME}/${copy.slug}/reglages/evenements?objet=incoming`);
+    const messages = page.getByRole("listitem").filter({ hasText: "Message reçu" });
+    await expect(messages).toHaveCount(3);
+    await expect(messages.first()).toContainText("En erreur");
+    await messages.first().getByRole("button").first().click();
+    await expect(messages.first()).toContainText(/Le message annonce une version inconnue\s: «\sv9\s»\./);
+    await messages.nth(1).getByRole("button").first().click();
+    await expect(messages.nth(1)).toContainText(/v2 · la seule (que le message respecte|qui décrit tous ses champs)/);
+    await shot(page, "8-journal");
+
+    // The first one goes away, and what goes with it is said.
+    await ask("POST", "/environments/batch");
+    await page.goto(home);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(two.getByRole("row", { name: /^Version v2/ })).toBeVisible();
+    expect(await over()).toBeLessThanOrEqual(0);
+    await shot(page, "9-phone");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await two.getByRole("button", { name: "Supprimer v1" }).click();
+    const removing = page.getByRole("dialog");
+    await expect(removing).toContainText(
+      "Une fois ces changements appliqués en production, seuls les messages de v2 seront acceptés.",
+    );
+    await expect(removing).toContainText("Aucun message en erreur.");
+    await shot(page, "10-remove");
+    await removing.getByRole("button", { name: "Supprimer v1" }).click();
+    await expect(one.getByRole("row")).toHaveCount(2);
+    await expect(one.getByRole("row", { name: /^v2/ })).toContainText("2 prêtes");
+    await expect(one.getByRole("button", { name: /^Supprimer/ })).toHaveCount(0);
   });
 
   test("a message is tried before anything is saved", async ({ browser }) => {

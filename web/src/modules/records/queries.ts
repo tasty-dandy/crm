@@ -5,11 +5,15 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useState } from "react";
+import { ApiError } from "../../api/error.ts";
 import type { Event } from "../../api/types/Event.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import type { LinkNames } from "../schemas/linkNames.ts";
 import { LINKS } from "../schemas/queries.ts";
+import { actionOf, useRecordActions } from "./actions.tsx";
 import { type AnyRecord, apiOf, type RecordKind } from "./kind.ts";
 
 type Kind = RecordKind<string>;
@@ -94,26 +98,37 @@ export function useRecordChange<Input, Output>(
   });
 }
 
-/** Saves the fields of a record, on top of the version that was read. */
+/**
+ * Saves the fields of a record, on top of the version that was read. `as`: the button that
+ * does it, when it is not « Edit ».
+ */
 export function useSave<Input>(
   kind: Kind,
   id: string,
   onDone?: () => void,
   onSaved?: () => void,
 ) {
-  const { api } = useTenant();
+  const { perform } = useTenant();
+  const now = actionOf(useRecordActions(kind, id).data, "edit");
+  // Once someone else has archived it, what this person typed can still be merged.
+  const [edit, setEdit] = useState(now);
+  if (now && now !== edit) setEdit(now);
   return useRecordChange(
     kind,
-    ({ version, input }: { version: number; input: Input }) =>
-      api("PUT", `${apiOf(kind)}/${id}`, { version, [kind.made?.body ?? kind.one]: input }),
+    async ({ version, input, as = edit }: { version: number; input: Input; as?: ScreenAction }) => {
+      if (!as) throw new ApiError(409, "conflict", null, { reason: "record_changed" });
+      const body = { version, [kind.made?.body ?? kind.one]: input };
+      return perform(as, "PUT", `${apiOf(kind)}/${id}`, body);
+    },
     onDone,
     onSaved,
   );
 }
 
+/** « Archive » or « Restore ». */
 export function useArchive(kind: Kind, id: string) {
-  const { api } = useTenant();
-  return useRecordChange(kind, (archived: boolean) =>
-    api("POST", `${apiOf(kind)}/${id}/${archived ? "archive" : "restore"}`),
+  const { perform } = useTenant();
+  return useRecordChange(kind, (action: ScreenAction) =>
+    perform(action, "POST", `${apiOf(kind)}/${id}/${action.key}`),
   );
 }

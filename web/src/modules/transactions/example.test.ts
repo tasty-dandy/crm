@@ -30,7 +30,8 @@ const object = (key: string): Partial<ContractShape> => ({ kinds: ["object"], mo
 const example = (models: ContractModel[], method_field: string | null = "_type") => {
   const body = shape(object(models[0]!.key));
   const methods = [{ name: "commande.creee", documentation: null, body }];
-  const contract = { title: null, reserved: [], methods, models };
+  const contract = { title: null,
+    version: null, reserved: [], methods, models };
   return JSON.parse(exampleOf({ contract, method_field }, "commande.creee")) as Record<string, unknown>;
 };
 

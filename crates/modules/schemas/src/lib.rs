@@ -19,6 +19,7 @@ mod asked;
 mod business;
 mod definition;
 pub mod formats;
+mod forms;
 mod layouts;
 mod linked;
 mod linked_routes;
@@ -37,6 +38,7 @@ mod reason;
 mod reference;
 mod reference_routes;
 mod routes;
+mod rows;
 mod rules;
 mod store;
 mod structure;
@@ -61,6 +63,9 @@ pub use business::{
     event_with_fields, events_in, key_of, listening_to, send, send_as,
 };
 pub use definition::{Definition, MAX_TEXT};
+pub use forms::{
+    new_record, property_key, record_fields, record_values, row_fields, schema_fields, usual,
+};
 pub use linked::{
     OWNER as LINKED_OWNER, OwnTable, all as linked_tables, ever_linked_to, linked_to,
 };
@@ -79,6 +84,7 @@ pub use own::{
 pub use reach::{BASE, block_of, link, told as rows_told};
 pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
+pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input};
 pub use rules::{Norm, date};
 pub use store::{fields_by_target, off_rule};
 pub use table::{Inner, Table};

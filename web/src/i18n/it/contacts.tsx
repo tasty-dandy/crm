@@ -43,8 +43,6 @@ const contacts: Texts["contacts"] = {
   roleAt: (account) => `Il suo ruolo presso ${account}.`,
   askedForEach: (tenant) => `Richiesto da ${tenant} per ogni contatto.`,
 
-  addContact: "Aggiungi un contatto",
-  addAccount: "Aggiungi un'azienda",
   account: "Azienda",
   notKnownYet: "Questa persona non è ancora tra i Suoi contatti?",
   createOne: "Crea un contatto",
@@ -54,12 +52,10 @@ const contacts: Texts["contacts"] = {
   noContactFound: "Nessun contatto corrispondente.",
   chooseInList: "Scelga dall'elenco.",
   someoneAt: (contact, account) => `${contact} presso ${account}`,
-  changeLink: "Modifica il collegamento",
   editLink: (name) => `Modifica il collegamento: ${name}`,
   removingLink: "Rimuovere questo collegamento?",
   removingLinkHelp: (contact, account) =>
     `${contact} non sarà più un contatto di ${account}. Entrambe le schede vengono conservate.`,
-  removeLink: "Rimuovi il collegamento",
 
   accountAdded: "ha aggiunto un'azienda",
   accountRemoved: "ha rimosso un'azienda",
@@ -132,7 +128,6 @@ const contacts: Texts["contacts"] = {
   emails: {
     label: "E-mail",
     add: "Aggiungi un'e-mail",
-    edit: "Modifica l'e-mail",
     removing: "Rimuovere questa e-mail?",
     added: "ha aggiunto un'e-mail",
     updated: "ha modificato un'e-mail",
@@ -141,7 +136,6 @@ const contacts: Texts["contacts"] = {
   phones: {
     label: "Telefono",
     add: "Aggiungi un telefono",
-    edit: "Modifica il telefono",
     removing: "Rimuovere questo telefono?",
     added: "ha aggiunto un telefono",
     updated: "ha modificato un telefono",

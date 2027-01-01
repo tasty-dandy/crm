@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TransactionReview } from "../../api/types/TransactionReview.ts";
 import type { TransactionShown } from "../../api/types/TransactionShown.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 
-const KEY = "transactions";
+export const KEY = "transactions";
 export const TRANSACTIONS = "/transactions";
 
 /** Those of all the modules. */
@@ -12,6 +13,15 @@ export function useTransactions() {
   return useQuery({
     queryKey: [tenant.id, KEY],
     queryFn: () => api<TransactionShown[]>("GET", TRANSACTIONS),
+  });
+}
+
+/** Those that were copied to a new version of a contract, and what someone has to look at there. */
+export function useTransactionReviews() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY, "reviews"],
+    queryFn: () => api<TransactionReview[]>("GET", `${TRANSACTIONS}/to-review`),
   });
 }
 

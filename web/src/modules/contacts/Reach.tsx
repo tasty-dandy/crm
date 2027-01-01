@@ -3,15 +3,18 @@ import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import type { ExtendedReach } from "../../api/types/ExtendedReach.ts";
 import type { ReachInput } from "../../api/types/ReachInput.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { ContactSummary } from "../../api/types/ContactSummary.ts";
 import { useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
+import { named } from "../../i18n/names.ts";
 import { Button, Dialog, ErrorNote, Opener, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { ToChange } from "../schemas/Withdrawn.tsx";
+import { type RowActions, useRowActions } from "../records/actions.tsx";
 import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import { useRecordChange } from "../records/queries.ts";
@@ -56,16 +59,16 @@ interface Open {
   removing?: boolean;
 }
 
+const NONE: RowActions = { add: undefined, edit: undefined, remove: undefined };
+
 /** How to reach a contact, on its page. */
 export function Reaches({
   contact,
   frozen,
-  locked,
   schemas,
 }: {
   contact: ContactDetail;
   frozen: boolean;
-  locked: boolean;
   schemas: ExtendedSchema[];
 }) {
   const [open, setOpen] = useState<Open | null>(null);
@@ -74,7 +77,13 @@ export function Reaches({
     emails: useWithdrawnTypes(EMAILS.types),
     phones: useWithdrawnTypes(PHONES.types),
   };
+  const actions: Record<Channel["name"], RowActions> = {
+    emails: useRowActions(CONTACTS, contact.id, EMAILS.one),
+    phones: useRowActions(CONTACTS, contact.id, PHONES.one),
+  };
   const close = () => setOpen(null);
+  const { edit: saving, add: adding, remove: removing } = open ? actions[open.channel.name] : NONE;
+  const action = !open?.reach ? adding : open.removing ? removing : saving;
   const title = useBlockTitle(t.contacts.reach);
   return (
     <section className="card stack">
@@ -83,8 +92,9 @@ export function Reaches({
         <p className="muted">{t.contacts.noReach}</p>
       ) : (
         <ul className="stack tight">
-          {CHANNELS.flatMap((channel) =>
-            contact[channel.name].map((reach) => (
+          {CHANNELS.flatMap((channel) => {
+            const { edit, remove } = actions[channel.name];
+            return contact[channel.name].map((reach) => (
               <li key={reach.id} className="row apart opens">
                 <span className="identity">
                   <IconTile icon={channel.icon} color={channel.color} />
@@ -101,7 +111,8 @@ export function Reaches({
                 </span>
                 {!frozen && (
                   <span className="actions">
-                    {!locked &&
+                    {edit &&
+                      !edit.off &&
                       (withdrawn[channel.name](reach.kind) ||
                         hasWithdrawn(channel.table, reach.extended, schemas)) && (
                         <Button
@@ -112,46 +123,61 @@ export function Reaches({
                           {t.records.chooseAnother}
                         </Button>
                       )}
-                    <Button
-                      aria-label={t.common.removeThis(reach.value)}
-                      locked={locked}
-                      onClick={() => setOpen({ channel, reach, removing: true })}
-                    >
-                      {t.common.remove}
-                    </Button>
+                    {remove && (
+                      <Button
+                        aria-label={t.common.removeThis(reach.value)}
+                        locked={remove.off !== null}
+                        onClick={() => setOpen({ channel, reach, removing: true })}
+                      >
+                        {t.common.remove}
+                      </Button>
+                    )}
                     {/* Its name already writes or calls. */}
-                    <Opener
-                      writes
-                      aria-label={t.common.editThis(reach.value)}
-                      locked={locked}
-                      onOpen={() => setOpen({ channel, reach })}
-                    >
-                      <Icon name="right" />
-                    </Opener>
+                    {edit && (
+                      <Opener
+                        writes
+                        aria-label={t.common.editThis(reach.value)}
+                        locked={edit.off !== null}
+                        onOpen={() => setOpen({ channel, reach })}
+                      >
+                        <Icon name="right" />
+                      </Opener>
+                    )}
                   </span>
                 )}
               </li>
-            )),
-          )}
+            ));
+          })}
         </ul>
       )}
       {!frozen && (
         <div className="row">
-          {CHANNELS.map((channel) => (
-            <Button writes key={channel.name} locked={locked} onClick={() => setOpen({ channel })}>
-              {channel.texts.add}
-            </Button>
-          ))}
+          {CHANNELS.map((channel) => {
+            const { add } = actions[channel.name];
+            return (
+              add && (
+                <Button
+                  writes
+                  key={channel.name}
+                  locked={add.off !== null}
+                  onClick={() => setOpen({ channel })}
+                >
+                  {named(add.names)}
+                </Button>
+              )
+            );
+          })}
         </div>
       )}
-      {open?.reach && open.removing ? (
-        <RemoveReach {...open} contactId={contact.id} reach={open.reach} onClose={close} />
+      {!action ? null : open?.reach && open.removing ? (
+        <RemoveReach {...open} action={action} contactId={contact.id} reach={open.reach} onClose={close} />
       ) : (
         open && (
           <WithPresets target={open.channel.table} parent={contact.id}>
             {(presets) => (
               <ReachForm
                 {...open}
+                action={action}
                 contactId={contact.id}
                 presets={open.reach ? [] : presets}
                 schemas={schemas}
@@ -166,6 +192,7 @@ export function Reaches({
 }
 
 function ReachForm({
+  action,
   contactId,
   channel,
   reach,
@@ -173,12 +200,13 @@ function ReachForm({
   schemas,
   onClose,
 }: Open & {
+  action: ScreenAction;
   contactId: string;
   presets: AvailablePreset[];
   schemas: ExtendedSchema[];
   onClose: () => void;
 }) {
-  const { api } = useTenant();
+  const { perform } = useTenant();
   const start = useStart({
     target: channel.table,
     schemas,
@@ -192,7 +220,10 @@ function ReachForm({
   const url = `/contacts/${contactId}/${channel.name}`;
   const save = useRecordChange(
     CONTACTS,
-    (input: ReachInput) => (reach ? api("PUT", `${url}/${reach.id}`, input) : api("POST", url, input)),
+    (input: ReachInput) =>
+      reach
+        ? perform(action, "PUT", `${url}/${reach.id}`, input)
+        : perform(action, "POST", url, input),
     onClose,
   );
   const problems = {
@@ -200,7 +231,7 @@ function ReachForm({
     value: problemOf(save.error, "value"),
   };
   return (
-    <Dialog title={reach ? channel.texts.edit : channel.texts.add} onClose={onClose}>
+    <Dialog title={named(action.names)} onClose={onClose}>
       <form
         noValidate
         className="stack tight"
@@ -248,15 +279,21 @@ function ReachForm({
 }
 
 function RemoveReach({
+  action,
   contactId,
   channel,
   reach,
   onClose,
-}: Open & { contactId: string; reach: ExtendedReach; onClose: () => void }) {
-  const { api } = useTenant();
+}: Open & {
+  action: ScreenAction;
+  contactId: string;
+  reach: ExtendedReach;
+  onClose: () => void;
+}) {
+  const { perform } = useTenant();
   const remove = useRecordChange(
     CONTACTS,
-    () => api("DELETE", `/contacts/${contactId}/${channel.name}/${reach.id}`),
+    () => perform(action, "DELETE", `/contacts/${contactId}/${channel.name}/${reach.id}`),
     onClose,
   );
   return (

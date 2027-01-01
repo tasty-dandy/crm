@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::auth::{self, Calls, Oidc};
 use crate::conditions::{Asked, Condition};
 use crate::db::Content;
+use crate::deeds::{Asks, Deed, Done, Place};
 use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
@@ -132,6 +133,65 @@ pub trait Module: Send + Sync {
         values: &'a Values,
     ) -> BoxFuture<'a, crate::Result<Option<Uuid>>> {
         let _ = (tx, object, id, values);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Archives a record of this type, or restores it: see [`records::set_archived`]. Gives
+    /// whether it is of this module.
+    fn archive_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+        archived: bool,
+    ) -> BoxFuture<'a, crate::Result<bool>> {
+        let _ = (tx, object, id, archived);
+        Box::pin(async { Ok(false) })
+    }
+
+    /// Whether nothing can be done any more with this record of its own.
+    fn is_closed<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, crate::Result<bool>> {
+        let _ = (tx, object, id);
+        Box::pin(async { Ok(false) })
+    }
+
+    /// What can be done there that only this module knows, in the order shown: see
+    /// [`crate::deeds`].
+    fn deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+    ) -> BoxFuture<'a, crate::Result<Vec<Deed>>> {
+        let _ = (tx, place);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// What one of its deeds needs. `None` for those of the others.
+    fn deed_asks<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, crate::Result<Option<Asks>>> {
+        let _ = (tx, place, key, given);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Does one of its deeds. `None` for those of the others.
+    fn act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, crate::Result<Option<Done>>> {
+        let _ = (tx, place, key, values);
         Box::pin(async { Ok(None) })
     }
 
@@ -442,6 +502,18 @@ pub trait Module: Send + Sync {
     fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<Vec<Usage>>> {
         let _ = tx;
         Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Refuses that the changes of the settings end, when something in them is still to be
+    /// looked at by someone. `ctx` has every right in this copy. No transaction is open
+    /// when it is called.
+    fn check_closing<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (db, ctx);
+        Box::pin(async { Ok(()) })
     }
 
     /// The types of record that this tenant no longer has, or that are put aside:

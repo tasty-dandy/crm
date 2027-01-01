@@ -36,6 +36,11 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Missing::is_kept")]
     #[ts(as = "Option<Missing>", optional)]
     pub missing: Missing,
+    /// It came with a new version of the contract, and nobody looked at it since. The
+    /// program says it, whatever is sent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub copied: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -209,6 +214,7 @@ mod tests {
             key: vec!["number".to_owned()],
             script: script.to_owned(),
             missing: Missing::Keep,
+            copied: false,
         }
     }
 

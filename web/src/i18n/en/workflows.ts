@@ -1,6 +1,7 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
 import { enumeration, number, plural } from "../words.ts";
+import { time } from "./coming.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflows",
@@ -166,6 +167,20 @@ const workflows: Texts["workflows"] = {
     condition: "If",
     chooseGuard: "Choose a guard",
     last: "In all other cases",
+  },
+
+  expiration: {
+    title: "Expiry",
+    after: "This step expires after",
+    unit: "Unit",
+    units: { minute: "minutes", hour: "hours", day: "days" },
+    help: "Counted from when the record enters the step. Empty: it never expires.",
+    badge: (amount, unit) => `expires after ${time(amount, unit)}`,
+    line: "The step expires",
+    only: "Nothing but its expiry.",
+    on: (when, step) => `This step expires: ${when}. The record will then go to “${step}”.`,
+    fromNow: (when) => `The time starts again from now. This step expires: ${when}.`,
+    told: (amount, unit) => `The step expired, after ${time(amount, unit)}`,
   },
 
   moments: { enter: "On entering the step", exit: "On leaving the step" },

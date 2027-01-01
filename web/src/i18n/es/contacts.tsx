@@ -43,8 +43,6 @@ const contacts: Texts["contacts"] = {
   roleAt: (account) => `Su función en ${account}.`,
   askedForEach: (tenant) => `${tenant} lo pide para cada contacto.`,
 
-  addContact: "Añadir un contacto",
-  addAccount: "Añadir una cuenta",
   account: "Cuenta",
   notKnownYet: "¿Esta persona aún no está en sus contactos?",
   createOne: "Crear un contacto",
@@ -54,12 +52,10 @@ const contacts: Texts["contacts"] = {
   noContactFound: "Ningún contacto coincide.",
   chooseInList: "Elija de la lista.",
   someoneAt: (contact, account) => `${contact} en ${account}`,
-  changeLink: "Modificar el vínculo",
   editLink: (name) => `Modificar el vínculo: ${name}`,
   removingLink: "¿Quitar este vínculo?",
   removingLinkHelp: (contact, account) =>
     `${contact} dejará de ser un contacto de ${account}. Se conservan ambas fichas.`,
-  removeLink: "Quitar el vínculo",
 
   accountAdded: "ha añadido una cuenta",
   accountRemoved: "ha quitado una cuenta",
@@ -131,7 +127,6 @@ const contacts: Texts["contacts"] = {
   emails: {
     label: "Correo electrónico",
     add: "Añadir un correo",
-    edit: "Modificar el correo",
     removing: "¿Quitar este correo?",
     added: "ha añadido un correo",
     updated: "ha modificado un correo",
@@ -140,7 +135,6 @@ const contacts: Texts["contacts"] = {
   phones: {
     label: "Teléfono",
     add: "Añadir un teléfono",
-    edit: "Modificar el teléfono",
     removing: "¿Quitar este teléfono?",
     added: "ha añadido un teléfono",
     updated: "ha modificado un teléfono",

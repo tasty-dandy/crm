@@ -43,8 +43,6 @@ const contacts: Texts["contacts"] = {
   roleAt: (account) => `Their role at ${account}.`,
   askedForEach: (tenant) => `${tenant} asks for it for every contact.`,
 
-  addContact: "Add a contact",
-  addAccount: "Add an account",
   account: "Account",
   notKnownYet: "Is this person not in your contacts yet?",
   createOne: "Create a contact",
@@ -54,12 +52,10 @@ const contacts: Texts["contacts"] = {
   noContactFound: "No matching contact.",
   chooseInList: "Choose from the list.",
   someoneAt: (contact, account) => `${contact} at ${account}`,
-  changeLink: "Edit the link",
   editLink: (name) => `Edit the link: ${name}`,
   removingLink: "Remove this link?",
   removingLinkHelp: (contact, account) =>
     `${contact} will no longer be a contact of ${account}. Both records are kept.`,
-  removeLink: "Remove the link",
 
   accountAdded: "added an account",
   accountRemoved: "removed an account",
@@ -126,7 +122,6 @@ const contacts: Texts["contacts"] = {
   emails: {
     label: "Email",
     add: "Add an email",
-    edit: "Edit the email",
     removing: "Remove this email?",
     added: "added an email",
     updated: "edited an email",
@@ -135,7 +130,6 @@ const contacts: Texts["contacts"] = {
   phones: {
     label: "Phone",
     add: "Add a phone",
-    edit: "Edit the phone",
     removing: "Remove this phone?",
     added: "added a phone",
     updated: "edited a phone",

@@ -57,7 +57,7 @@ pub async fn done(client: &Client, tool: &str, arguments: Value) -> Value {
     answer
 }
 
-async fn refused(client: &Client, tool: &str, arguments: Value) -> Value {
+pub async fn refused(client: &Client, tool: &str, arguments: Value) -> Value {
     let (refused, answer) = call(client, tool, arguments).await;
     assert!(refused, "{tool}: {answer}");
     answer["error"].clone()
@@ -92,7 +92,13 @@ async fn an_agent_finds_a_view_and_opens_a_record(pool: PgPool) {
     let listed = ask(&agent, "tools/list", json!({})).await;
     let tools = listed["result"]["tools"].as_array().unwrap();
     let names: Vec<_> = tools.iter().map(|tool| &tool["name"]).collect();
-    let expected = ["list_views", "describe_view", "read_view", "open_record"];
+    let expected = [
+        "list_views",
+        "describe_view",
+        "read_view",
+        "open_record",
+        "call_action",
+    ];
     assert_eq!(names, expected);
     // Nothing of the company is where the agent reads what to do.
     assert!(!listed.to_string().contains("Durand"));

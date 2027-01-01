@@ -2,6 +2,7 @@
 import type { TenantAccess } from "../../api/types/TenantAccess.ts";
 import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
 import type { WidgetObject } from "../../api/types/WidgetObject.ts";
+import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import type { WorkflowSingle } from "../../api/types/WorkflowSingle.ts";
 import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
@@ -29,6 +30,7 @@ import {
   type DraftRecords,
   type DraftStep,
   eventLike,
+  expires,
   isOtherwise,
   isPlain,
   movedCase,
@@ -76,6 +78,7 @@ export function stepPart({
   about,
   known,
   nameOf,
+  steps,
   readOnly,
   textOf,
   openEvent,
@@ -93,6 +96,8 @@ export function stepPart({
   about: string;
   known: Known;
   nameOf: (step: number | null) => string;
+  /** Where it can lead. */
+  steps: { id: number; name: string }[];
   readOnly: boolean;
   textOf: (action: DraftAction) => string;
   openEvent: (event: number) => void;
@@ -128,7 +133,10 @@ export function stepPart({
     };
   };
   // Nothing leaves the last step.
-  const leaves = step.events.length > 0 || step.actions.exit.length > 0;
+  const leaves = step.events.length > 0 || expires(step) || step.actions.exit.length > 0;
+  const { expiration } = step;
+  const time = `${at}.expiration`;
+  const inExpiration = { group: "expiration", readOnly } as const;
   return {
     groups: [
       { key: "general", label: t.objects.general },
@@ -152,9 +160,13 @@ export function stepPart({
                 .map((one) => `${caseText(known, event, one)} ${texts.cases.leadsTo(nameOf(one.to))}`)
                 .join(" · ") || texts.toChoose,
           })),
-          empty: texts.isEnd,
+          empty: expires(step) ? texts.expiration.only : texts.isEnd,
           onOpen: (key) => openEvent(Number(key)),
         },
+      },
+      {
+        key: "expiration",
+        label: texts.expiration.title,
       },
     ],
     properties: [
@@ -183,17 +195,59 @@ export function stepPart({
           disabled: readOnly,
         }),
       ),
+      {
+        ...inExpiration,
+        key: `${time}.after.amount`,
+        label: texts.expiration.after,
+        type: "number",
+        ...(!readOnly && { help: texts.expiration.help }),
+      },
+      ...(expires(step)
+        ? ([
+            {
+              ...inExpiration,
+              key: `${time}.after.unit`,
+              label: texts.expiration.unit,
+              type: "choice",
+              required: true,
+              choices: (["minute", "hour", "day"] as const).map((value) => ({
+                value,
+                label: texts.expiration.units[value],
+              })),
+            },
+            {
+              ...inExpiration,
+              key: `${time}.to`,
+              label: texts.goesTo,
+              type: "choice",
+              required: true,
+              choices: steps.map(({ id, name }) => ({ value: String(id), label: name })),
+            },
+          ] satisfies Property[])
+        : []),
     ],
     values: {
       ...nameValues(step.labels, names),
       [`${at}.key`]: step.key,
       about,
       ...Object.fromEntries(fields.map(({ key }) => [FIELD + key, step.fields.includes(key)])),
+      [`${time}.after.amount`]: expiration.amount,
+      [`${time}.after.unit`]: expiration.unit,
+      [`${time}.to`]: expiration.to === null ? null : String(expiration.to),
     },
     changed: (key, value) => {
       const labels = renamed(step.labels, key, value, names);
       if (labels) return { labels };
       if (key === `${at}.key`) return { key: String(value ?? "") };
+      if (key === `${time}.after.amount`) {
+        return { expiration: { ...expiration, amount: typeof value === "number" ? value : null } };
+      }
+      if (key === `${time}.after.unit`) {
+        return { expiration: { ...expiration, unit: value as WorkflowDelayUnit } };
+      }
+      if (key === `${time}.to`) {
+        return { expiration: { ...expiration, to: value === null || value === "" ? null : Number(value) } };
+      }
       if (!key.startsWith(FIELD)) return null;
       const field = key.slice(FIELD.length);
       const others = step.fields.filter((one) => one !== field);

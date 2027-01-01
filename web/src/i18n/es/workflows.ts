@@ -1,6 +1,7 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
 import { enumeration, number, plural } from "../words.ts";
+import { time } from "./coming.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflows",
@@ -166,6 +167,20 @@ const workflows: Texts["workflows"] = {
     condition: "Si",
     chooseGuard: "Elegir un guard",
     last: "En todos los demás casos",
+  },
+
+  expiration: {
+    title: "Vencimiento",
+    after: "Esta etapa vence después de",
+    unit: "Unidad",
+    units: { minute: "minutos", hour: "horas", day: "días" },
+    help: "Se cuenta desde la entrada en la etapa. Vacío: no vence nunca.",
+    badge: (amount, unit) => `vence después de ${time(amount, unit)}`,
+    line: "La etapa vence",
+    only: "Nada más que su vencimiento.",
+    on: (when, step) => `Esta etapa vence: ${when}. La ficha irá entonces a «${step}».`,
+    fromNow: (when) => `El plazo vuelve a empezar desde ahora. Esta etapa vence: ${when}.`,
+    told: (amount, unit) => `La etapa venció, después de ${time(amount, unit)}`,
   },
 
   moments: { enter: "Al entrar en la etapa", exit: "Al salir de la etapa" },

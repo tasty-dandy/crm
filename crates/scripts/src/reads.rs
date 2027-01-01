@@ -5,6 +5,7 @@ use serde_json::Value;
 use urban_json::ast::{Node, NodeKind, Operator, PathNode};
 use urban_json::jsonpath::{JsonPath, PathFunction, Segment, Selector};
 
+use crate::places::{self, Places};
 use crate::records::object_in;
 
 /// The functions of the engine that give another result each time.
@@ -22,6 +23,9 @@ pub struct Reads {
     pub changes: bool,
     #[serde(default)]
     pub rows: Rows,
+    /// The same as `paths`, each time that the script reads something: inside a list too.
+    #[serde(default)]
+    pub places: Places,
     /// The types of the records that it reads in the CRM: see [`crate::Records`].
     #[serde(default)]
     pub records: Vec<String>,
@@ -127,6 +131,7 @@ fn gives(node: &Node, names: &mut Vec<String>) -> Option<()> {
 pub fn of(script: &Node) -> Reads {
     let mut names = Vec::new();
     let mut reads = Reads {
+        places: places::of(script),
         gives: gives(script, &mut names).map(|()| names),
         ..Reads::default()
     };
@@ -164,7 +169,7 @@ pub fn of(script: &Node) -> Reads {
 
 /// The names that it goes through, and whether they are all of it: only the data say
 /// where the rest leads.
-fn names_of(path: &JsonPath) -> (Vec<String>, bool) {
+pub fn names_of(path: &JsonPath) -> (Vec<String>, bool) {
     let mut names = Vec::new();
     for Segment {
         selector,

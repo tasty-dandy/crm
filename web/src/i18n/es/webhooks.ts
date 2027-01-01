@@ -183,6 +183,82 @@ export default {
     saveAnyway: "Guardar de todos modos",
   },
 
+  versions: {
+    one: "Versión del contrato",
+    two: "Dos versiones del contrato",
+    version: "Versión",
+    state: "Estado",
+    last: "Último mensaje en producción",
+    transactions: "Transacciones",
+    see: (version: string) => `Ver ${version}`,
+    shown: "(se muestra abajo)",
+    given: (version: string) => `Contrato ${version}`,
+    accepted: "Aceptada",
+    prepared: "En preparación",
+    noMessage: "Ninguno",
+    noTransaction: "Ninguna",
+    states: {
+      ready: (count: number) => plural(count, "lista", "listas"),
+      review: (count: number) => `${number(count)} por revisar`,
+      check: (count: number) => `${number(count)} por verificar`,
+    },
+    saveFirst: "Guarde primero lo que ha cambiado en esta página.",
+    contractOf: (version: string) => `Contrato de ${version}`,
+
+    changes: (version: string) => `Lo que cambia con ${version}`,
+    changesFrom: (version: string) => `Lo que cambia respecto a ${version}`,
+    looks: { removed: "Retirado", added: "Añadido", changed: "Modificado" },
+    method: "Método",
+    whole: "Todo el mensaje",
+    becomes: (before: string, after: string) => `era: ${before}, pasa a ser: ${after}`,
+    otherType: "cambia de tipo",
+    nowOptional: "pasa a ser opcional",
+    nowRequired: "pasa a ser obligatorio",
+    more: "Hay otros cambios que no se muestran.",
+    toReview: (fields: string) => `la transacción lee ${fields}. Hay que revisarla.`,
+    toCheck: "hay que verificar la transacción. El CRM no puede saber todo lo que lee.",
+    renamed: (former: string, next: string) =>
+      `Un método retirado puede tener otro nombre en ${next}. Puede copiar allí su configuración de ${former}.`,
+    copyOf: (method: string) => `Copiar la configuración de ${method}`,
+    copyHelp: "Se copian su identificador y su transacción, y el método elegido queda expuesto.",
+    copyTo: (version: string) => `Método de ${version}`,
+    chooseMethod: "Elija un método",
+    nowhere: (version: string) => `Todos los métodos de ${version} ya tienen una transacción.`,
+
+    addHelp: (version: string) =>
+      `Se copia lo que ha configurado para ${version}. Después, cada versión tiene su propia configuración.`,
+    same: (version: string) => `Este contrato es el mismo que el de ${version}. No hay nada que añadir.`,
+    confirmAdd: "Añadir esta versión",
+
+    removeThis: (version: string) => `Eliminar ${version}`,
+    onlyOther: (version: string) =>
+      `Cuando estos cambios se apliquen en producción, solo se aceptarán los mensajes de ${version}.`,
+    lastOf: (version: string, when: string) => `Último mensaje de ${version} en producción: ${when}.`,
+    neverOf: (version: string) => `No ha llegado ningún mensaje de ${version} en producción.`,
+    noError: "Ningún mensaje con error.",
+    errors: (count: number) =>
+      count === 1
+        ? "1 mensaje sigue con error: ya no se podrá volver a procesar."
+        : `${number(count)} mensajes siguen con error: ya no se podrán volver a procesar.`,
+    takesAway: (version: string) =>
+      `Las transacciones de ${version} se eliminan con ella. Sus mensajes y sus fichas se conservan.`,
+
+    recognise: "Reconocer la versión",
+    where: "Dónde leer la versión",
+    whereHelp:
+      "El remitente puede escribir ahí v1 o v2, o la versión que el contrato se da. Si no, el CRM compara el mensaje con los contratos.",
+    nowhereTold: "El mensaje no la dice",
+    field: "Campo de la versión",
+    header: "Cabecera de la versión",
+    unknown: "Si la versión es desconocida",
+    unknownHelp: "Cuando el mensaje respeta los dos contratos y nada permite distinguirlos.",
+    policies: {
+      error: "Poner en error",
+      oldest: "Tratar como la más antigua",
+      newest: "Tratar como la más reciente",
+    },
+  },
+
   askDeletion: "Eliminar el servicio…",
   delete: "Eliminar el servicio",
   deletes:

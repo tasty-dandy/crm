@@ -400,9 +400,11 @@ function passageLine(event: Event): Line | null {
           ? (by.record ? told.because : told.event)(
               t.workflows.eventOf(named(by.object), named(by.labels)),
             )
-          : by.kind === "launch"
-            ? byText(by)
-            : told.reason(by.reason);
+          : by.kind === "expired"
+            ? t.workflows.expiration.told(by.after.amount ?? 0, by.after.unit)
+            : by.kind === "launch"
+              ? byText(by)
+              : told.reason(by.reason);
   // Another workflow sent it, or this one did.
   const from = by.kind === "event" && by.from ? [senderText(by.from)] : [];
   const sent = (passage.sent_events ?? []).map(({ labels }) => told.sent(named(labels)));

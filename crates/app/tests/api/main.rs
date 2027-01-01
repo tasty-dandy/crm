@@ -2,6 +2,8 @@
 
 mod access_profiles;
 mod accounts;
+mod actions;
+mod actions_on_rows;
 mod address_types;
 mod agents;
 mod api_keys;
@@ -80,6 +82,7 @@ mod updates;
 mod upgrades;
 mod users;
 mod value_lists;
+mod versions;
 mod view_reads;
 mod views;
 mod web;
@@ -90,6 +93,7 @@ mod workflow_actions;
 mod workflow_arrivals;
 mod workflow_cases;
 mod workflow_events;
+mod workflow_expiry;
 mod workflow_origins;
 mod workflow_records;
 mod workflow_rescue;

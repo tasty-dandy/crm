@@ -202,8 +202,8 @@ async fn a_service_exposes_what_is_chosen_in_its_contract(pool: PgPool) {
     assert_eq!(made["exposed"], json!(["commande.creee", "client.modifie"]));
     assert_eq!(&made["contract"], contract);
     let all = recette.ok("GET", WEBHOOKS, Value::Null).await;
-    let row = json!({ "id": made["id"], "name": "Boutique en ligne", "url": read["url"],
-                      "file": null, "exposed": 2 });
+    let row = json!({ "id": made["id"], "name": "Boutique en ligne", "versions": ["v1"],
+                      "url": read["url"], "file": null, "exposed": 2 });
     assert_eq!(all, json!({ "services": [row], "contracts": [] }));
 
     // What is not exposed does not exist for the modules.
@@ -569,7 +569,7 @@ async fn a_batch_takes_them_to_the_production(pool: PgPool) {
         .filter(|one| one.0.starts_with("webhook"))
         .collect();
     told.sort();
-    assert_eq!(told.len(), 3, "{told:?}");
+    assert_eq!(told.len(), 4, "{told:?}");
     let input = json!({ "version": version, "choices": {} });
     claire.ok("POST", &update, input).await;
     let shown = ended(claire).await;

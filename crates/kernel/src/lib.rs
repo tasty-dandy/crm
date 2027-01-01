@@ -10,10 +10,12 @@ mod connections;
 pub mod countries;
 pub mod culture;
 pub mod db;
+pub mod deeds;
 pub mod emails;
 mod environments;
 mod error;
 pub mod events;
+pub mod fields;
 pub mod history;
 mod holidays;
 pub mod http;
@@ -50,8 +52,9 @@ pub use environments::{
     SettingsLock, SettingsState, SettingsTable, Whole, WidgetDelivery, change_settings,
     check_batch, check_code, check_held, check_settings, come_back, describe_settings,
     finish_deletions, finish_updates, grant_permissions_again, keep_finishing_deletions,
-    keep_finishing_updates, keep_sending_branches, module_with, quoted, revoke_permissions,
-    send_branches, settings_lock, settings_now, settings_since, settings_without,
+    keep_finishing_updates, keep_sending_branches, module_with, quoted, read_production,
+    revoke_permissions, send_branches, settings_lock, settings_now, settings_since,
+    settings_without,
 };
 pub use error::{Error, Result};
 pub use migrate::Migration;

@@ -2,6 +2,7 @@
 import { useContext } from "react";
 import { Link } from "react-router";
 import type { IncomingError } from "../api/types/IncomingError.ts";
+import type { IncomingFault } from "../api/types/IncomingFault.ts";
 import type { StepWarnings } from "../api/types/StepWarnings.ts";
 import type { Title } from "../api/types/Title.ts";
 import { t } from "../i18n/index.ts";
@@ -19,7 +20,6 @@ import { useTenant } from "./tenant.ts";
 export function IncomingProblem({ error, stuckOn = null }: { error: IncomingError; stuckOn?: Title | null }) {
   const { path } = useTenant();
   const { errors } = t.journal;
-  const { missing, type, unknown, value } = faultsOf(error);
   const unidentified = identifierProblem(error);
   return (
     <>
@@ -35,6 +35,29 @@ export function IncomingProblem({ error, stuckOn = null }: { error: IncomingErro
           <Link to={path(`reglages/evenements/${error.event_id}`)}>{t.journal.identifiedFirst}</Link>
         </li>
       )}
+      {error.reason === "off_contract" && <Faults faults={error.faults} />}
+      {error.reason === "version_unknown" && <li>{errors.version_unknown(error.version)}</li>}
+      {error.reason === "version_removed" && <li>{errors.version_removed(error.version)}</li>}
+      {error.reason === "version_unsure" && <li>{errors.version_unsure}</li>}
+      {error.reason === "off_versions" &&
+        error.versions.map(({ version, has_method, faults }) => (
+          <li key={version}>
+            {errors.off_version(version)}
+            <ul>
+              {has_method ? <Faults faults={faults} /> : <li>{errors.method_unknown(error.method)}</li>}
+            </ul>
+          </li>
+        ))}
+    </>
+  );
+}
+
+/** What is not as a contract says. */
+function Faults({ faults }: { faults: IncomingFault[] }) {
+  const { errors } = t.journal;
+  const { missing, type, unknown, value } = faultsOf(faults);
+  return (
+    <>
       {missing.length > 0 && <li>{errors.missing(list(missing))}</li>}
       {type.length > 0 && <li>{errors.type(list(type))}</li>}
       {unknown.length > 0 && <li>{errors.unknown(list(unknown))}</li>}

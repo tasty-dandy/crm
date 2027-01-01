@@ -170,10 +170,8 @@ async fn detail(
     }
     let contact = store::get_extended(&mut tx, id).await?;
     let mut accounts = visible_accounts(&mut tx, &ctx, &[id]).await?;
-    let actions = anonymising::actions(&ctx, contact.contact.anonymised_at.is_some());
     Ok(Json(Detail {
         anonymised: anonymising::done(&mut tx, id).await?,
-        actions,
         contact,
         emails: EMAILS.of_one(&mut tx, id).await?,
         phones: PHONES.of_one(&mut tx, id).await?,

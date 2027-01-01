@@ -43,8 +43,6 @@ export default {
   roleAt: (account: string) => `Son rôle chez ${account}.`,
   askedForEach: (tenant: string) => `Demandé par ${tenant} pour chaque contact.`,
 
-  addContact: "Ajouter un contact",
-  addAccount: "Ajouter un compte",
   account: "Compte",
   notKnownYet: "Cette personne n'est pas encore dans vos contacts ?",
   createOne: "Créer un contact",
@@ -54,12 +52,10 @@ export default {
   noContactFound: "Aucun contact ne correspond.",
   chooseInList: "Choisissez dans la liste.",
   someoneAt: (contact: string, account: string) => `${contact} chez ${account}`,
-  changeLink: "Modifier le lien",
   editLink: (name: string) => `Modifier le lien : ${name}`,
   removingLink: "Retirer ce lien ?",
   removingLinkHelp: (contact: string, account: string) =>
     `${contact} ne sera plus un contact de ${account}. Les deux fiches sont conservées.`,
-  removeLink: "Retirer le lien",
 
   accountAdded: "a ajouté un compte",
   accountRemoved: "a retiré un compte",
@@ -133,7 +129,6 @@ export default {
   emails: {
     label: "E-mail",
     add: "Ajouter un e-mail",
-    edit: "Modifier l'e-mail",
     removing: "Retirer cet e-mail ?",
     added: "a ajouté un e-mail",
     updated: "a modifié un e-mail",
@@ -142,7 +137,6 @@ export default {
   phones: {
     label: "Téléphone",
     add: "Ajouter un téléphone",
-    edit: "Modifier le téléphone",
     removing: "Retirer ce téléphone ?",
     added: "a ajouté un téléphone",
     updated: "a modifié un téléphone",

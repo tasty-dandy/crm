@@ -6,7 +6,7 @@
 //!   also come in OpenAPI 3.0: they are turned into 3.1 as soon as they are read.
 //!
 //! A contract is not trusted: its size, its depth, what it repeats and where it leads
-//! are limited. See `document` for how it is read, `contract` for what it says, and
+//! are limited. `compare` tells what a new one changes in the messages. See `document` for how it is read, `contract` for what it says, and
 //! [`reading`] for the files that it leads to.
 
 mod contract;
@@ -20,6 +20,7 @@ pub use contract::calls::{
     ParameterPlace, Writing,
 };
 pub use contract::{
-    Contract, Field, Kind, Method, Model, Reserved, Shape, Source, Stop, Told, Wrap, check, sample,
+    Contract, Field, Kind, MAX_VERSION, Method, Model, Reserved, Shape, Source, Stop, Told, Wrap,
+    check, compare, sample,
 };
 pub use reason::Reason;

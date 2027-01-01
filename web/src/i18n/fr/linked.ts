@@ -5,7 +5,6 @@ export default {
   /** In the page of a record. */
   add: "Ajouter une ligne",
   adding: (table: string) => `Ajouter une ligne à « ${table} »`,
-  editing: (table: string) => `Modifier une ligne de « ${table} »`,
   save: "Enregistrer la ligne",
   empty: "Aucune ligne. Ajoutez la première.",
   noField: "Cette table n'a pas encore de champ.",

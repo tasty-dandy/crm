@@ -581,7 +581,7 @@ pub async fn event_fields(tx: &mut TenantTx, key: &str) -> Result<Vec<Field>> {
     let Some((_, definition)) = crm_schemas::event_with_fields(tx, key).await? else {
         return Ok(Vec::new());
     };
-    let fields = crm_services::schema_fields(tx, &definition)
+    let fields = crm_schemas::schema_fields(tx, &definition)
         .await?
         .into_iter();
     let named = fields.map(|field| Field {

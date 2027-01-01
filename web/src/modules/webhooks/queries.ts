@@ -6,6 +6,7 @@ import type { Webhooks } from "../../api/types/Webhooks.ts";
 import type { WebhookServiceView } from "../../api/types/WebhookServiceView.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
+import { KEY as TRANSACTIONS_KEY } from "../transactions/queries.ts";
 
 const KEY = "webhooks";
 /** Of a contract, with all its files. The server says it too. */
@@ -13,6 +14,10 @@ export const MAX_SIZE = 1024 * 1024;
 
 export const PAGE = "reglages/services-webhook";
 export const servicePage = (id: string) => `${PAGE}/${id}`;
+/** In the address: which version of the contract is on the screen. */
+export const VERSION = "version";
+export const versionPage = (id: string, version: string) =>
+  `${servicePage(id)}?${new URLSearchParams({ [VERSION]: version })}`;
 
 /** The services, and the files of « Contrats entrants ». */
 export function useWebhooks() {
@@ -23,11 +28,15 @@ export function useWebhooks() {
   });
 }
 
-export function useWebhookService(id: string) {
+/** `version`: of its contract. `null`: the newest one. */
+export function useWebhookService(id: string, version: string | null) {
   const { tenant, api } = useTenant();
   return useQuery({
-    queryKey: [tenant.id, KEY, "service", id],
-    queryFn: () => api<WebhookServiceView>("GET", `/webhooks/services/${id}`),
+    queryKey: [tenant.id, KEY, "service", id, version],
+    queryFn: () => {
+      const asked = version === null ? "" : `?${new URLSearchParams({ version })}`;
+      return api<WebhookServiceView>("GET", `/webhooks/services/${id}${asked}`);
+    },
     // Gone: trying again would only make someone wait.
     retry: false,
   });
@@ -51,6 +60,26 @@ export function useExposedMethods(enabled = true) {
     queryKey: [tenant.id, KEY, "exposed"],
     queryFn: () => api<WebhookExposed[]>("GET", "/webhooks/exposed"),
     enabled,
+  });
+}
+
+/**
+ * A version is added, filled or taken away: the transactions follow. What was read of the service is
+ * only known to be old: the page may ask for what is gone.
+ */
+export function useVersionChange<Input = void, Output = unknown>(
+  change: (input: Input) => Promise<Output>,
+  onDone: (output: Output) => void,
+) {
+  const { tenant } = useTenant();
+  const client = useQueryClient();
+  return useAction<Output, Input>({
+    mutationFn: change,
+    onSuccess: () => {
+      client.removeQueries({ queryKey: [tenant.id, KEY, "service"], type: "inactive" });
+      return client.invalidateQueries({ queryKey: [tenant.id, TRANSACTIONS_KEY] });
+    },
+    onDone,
   });
 }
 

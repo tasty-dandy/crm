@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::servers::sizes_by_server;
 use super::sign_in::SignedIn;
-use crate::{Db, Error, Reason, Result};
+use crate::{Context, Db, Error, Reason, Result};
 
 /// Between two measures.
 const PAUSE: Duration = Duration::from_secs(120);
@@ -194,6 +194,12 @@ pub async fn check_entry(db: &Db, tenant: Uuid, method: &Method) -> Result<()> {
         Some(SpaceLevel::Blocked) => Err(Error::forbidden(Reason::EntryBlocked)),
         _ => Ok(()),
     }
+}
+
+/// The same for a program whose way to call says nothing of what it does: whoever answers
+/// it asks for this before it changes anything.
+pub async fn check_change(db: &Db, ctx: &Context) -> Result<()> {
+    check_entry(db, ctx.tenant_id, &Method::POST).await
 }
 
 /// What someone is told of it in a tenant.

@@ -16,6 +16,7 @@ import {
 } from "../../ui/controls.tsx";
 import type { RecordKind } from "../records/kind.ts";
 import { useFocusOnRefusal } from "../records/Refusal.tsx";
+import { moment } from "../../ui/format.ts";
 import { useMove, useMoveChoices } from "./queries.ts";
 
 interface Props {
@@ -101,6 +102,9 @@ function Choose({ kind, workflow, onClose, choices }: Props & { choices: Workflo
             {/* Always there: a screen reader only tells what changes inside. */}
             <output>
               {arrival?.is_end && <strong>{texts.ends}</strong>}
+              {arrival?.expires_at && (
+                <span>{t.workflows.expiration.fromNow(moment(arrival.expires_at))}</span>
+              )}
               {arrival?.goes_on && <strong>{texts.goesOn}</strong>}
             </output>
           </div>

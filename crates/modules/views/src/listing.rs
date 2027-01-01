@@ -143,6 +143,7 @@ pub async fn describe(tx: &mut TenantTx, teller: &mut Teller, view: &Listed) -> 
         columns: teller.fields(&listing.columns),
         filters,
         sorts: sorts.collect(),
+        actions: Vec::new(),
     })
 }
 
@@ -172,17 +173,7 @@ async fn values_of(
             .iter()
             .map(|choice| plain(choice.key, choice.names.get(language)))
             .collect(),
-        Kind::List(key) => {
-            let values = teller.list(tx, key).await?.to_vec();
-            let active = values.into_iter().filter(|value| !value.archived);
-            active
-                .map(|value| FilterValue {
-                    text: teller.words.text(&value.labels),
-                    key: value.key,
-                    parent: value.parent,
-                })
-                .collect()
-        }
+        Kind::List(key) => teller.active(tx, key).await?,
         Kind::Person => {
             let people = people(tx, view).await?.into_iter();
             people

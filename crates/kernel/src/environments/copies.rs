@@ -37,6 +37,17 @@ pub(crate) async fn production_of(db: &Db, id: Uuid) -> Result<Option<Uuid>> {
     Ok(found.flatten())
 }
 
+/// To read in the production of a copy what a change of the settings would touch there.
+/// `None` if this tenant is no copy. Whoever calls checked the rights of the person here, and
+/// tells them nothing of what the records hold: they may not see those.
+pub async fn read_production(db: &Db, ctx: &Context) -> Result<Option<TenantTx>> {
+    let Some(production) = production_of(db, ctx.tenant_id).await? else {
+        return Ok(None);
+    };
+    let ctx = Context::unrestricted(production, "system");
+    Ok(Some(db.begin(&ctx, Permission::Admin).await?))
+}
+
 /// Refuses in a copy what is only done in the production.
 pub(crate) async fn check_production(db: &Db, id: Uuid) -> Result<()> {
     match production_of(db, id).await? {
@@ -59,6 +70,16 @@ pub(crate) async fn locks(tx: &mut TenantTx) -> Result<Locks> {
                         update_id IS NOT NULL AS updating
                  FROM kernel.settings_lock";
     Ok(sqlx::query_as(query).fetch_one(tx.conn()).await?)
+}
+
+/// Why nobody can change a record for now. `None` the rest of the time.
+pub(crate) async fn pause(tx: &mut TenantTx) -> Result<Option<Reason>> {
+    let locks = locks(tx).await?;
+    Ok(match locks {
+        Locks { updating: true, .. } => Some(Reason::RecordsPaused),
+        Locks { records: true, .. } => Some(Reason::RecordsLocked),
+        _ => None,
+    })
 }
 
 #[derive(Serialize, TS)]

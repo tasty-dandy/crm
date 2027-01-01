@@ -141,11 +141,18 @@ pub const STRUCTURE: Structure = Structure {
         ObjectTable {
             object: "contact",
             names: TABLE.names,
+            adds: Some(Names::new(
+                "Nouveau contact",
+                "New contact",
+                "Nuevo contacto",
+                "Neuer Kontakt",
+                "Nuovo contatto",
+            )),
             read: READ,
             fields: &[
-                Shown::text("first_name"),
-                Shown::text("last_name").required(),
-                Shown::link("assigned_user_id"),
+                Shown::text("first_name").asked(),
+                Shown::text("last_name").required().asked(),
+                Shown::link("assigned_user_id").asked(),
             ],
             values: None,
             parts: &[
@@ -178,6 +185,7 @@ pub const STRUCTURE: Structure = Structure {
                 "E-Mail-Typen",
                 "Tipi di e-mail",
             ),
+            adds: None,
             read: READ,
             fields: TYPE,
             values: Some(Values {
@@ -195,6 +203,7 @@ pub const STRUCTURE: Structure = Structure {
                 "Telefontypen",
                 "Tipi di telefono",
             ),
+            adds: None,
             read: READ,
             fields: TYPE,
             values: Some(Values {

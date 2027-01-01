@@ -351,7 +351,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 
 ### API des programmes
 
-Ce qu'une application lit avec une clé d'API. Elle voit ce que la personne voit à l'écran, ni plus ni moins.
+Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que la personne voit et fait à l'écran, ni plus ni moins.
 
 | Appel | Effet |
 |---|---|
@@ -360,7 +360,17 @@ Ce qu'une application lit avec une clé d'API. Elle voit ce que la personne voit
 | `GET /api/v1/views/{vue}` | Ses colonnes, ses filtres et leurs valeurs, ses tris |
 | `GET /api/v1/views/{vue}/records` | Ses fiches, par pages : `limit` (50, au plus 200), `offset`, `sort`, `search`, `archived`, et ses filtres. Sans rien, ce que montre la page quand on l'ouvre |
 | `GET /api/v1/views/{vue}/records/{clé}` | Une fiche, avec les sections de sa page. Chaque section donne ses premières lignes et leur total ; `section`, `limit` et `offset` donnent la suite |
+| `GET /api/v1/views/{vue}/actions/{action}` | Ce que demande une action de la liste, comme « Nouveau compte » : ses paramètres et leur valeur de départ. Ne change rien |
+| `POST /api/v1/views/{vue}/actions/{action}` | La fait, avec `values` et le `request` de la description. Rend la vue et la clé de la fiche à ouvrir |
+| `GET` ou `POST /api/v1/views/{vue}/records/{clé}/actions/{action}` | Pareil pour une action d'une fiche |
 
+- **Les actions** sont les boutons de l'écran. Une vue et une fiche disent les leurs (`actions`), avec `unavailable` et sa raison quand un bouton est gris. Sans le droit, l'action n'existe pas.
+  - **Où elles sont écrites** : celles de toute fiche dans `crates/modules/views/src/deeds.rs`, celles d'un module dans son `deeds()` (modèle : `crates/modules/accounts/src/deeds.rs`). L'écran dessine les mêmes : `GET /api/views/{objet}/actions` et `/records/{id}/actions`, lus par `web/src/modules/records/actions.tsx`.
+  - **Ce qu'une fiche a en plusieurs exemplaires** (adresses, e-mails, téléphones, contacts d'un compte, lignes d'une table liée) se déclare avec `Rows` (`crates/modules/schemas/src/rows.rs`), qui donne Ajouter, Modifier et Retirer. La ligne à changer est un paramètre (`line`, ou la fiche liée). Ajouter un contact à un compte rend la clé du contact ; le reste rend celle de la fiche.
+  - **Une fiche fermée pour de bon**, comme une personne anonymisée, n'a plus aucune action : son module le dit dans `is_closed()`.
+  - **Refus** : toutes les erreurs des champs d'un coup (`errors`), avec l'action décrite de nouveau (`action`). Rien n'est enregistré.
+  - **Ce qui n'est pas envoyé** garde sa valeur de départ.
+  - **Le numéro `request`** : renvoyé après une coupure, il ne refait rien et rend la même fiche, pendant 30 jours. « Modifier » l'exige : si la fiche a changé depuis la description, l'appel est refusé avec ses valeurs actuelles.
 - **Une seule définition** : chaque module dit ses colonnes, ses filtres, ses tris et le haut de ses fiches dans `listing()`. L'API et les écrans la lisent tous les deux (`GET /api/views/{objet}` pour les écrans, qui ne gardent que le dessin de chaque colonne). En ajouter une ici l'ajoute aux deux.
 - **Seulement à l'écran** : les filtres `guard` et `off_rule`, où mènent des liens des réglages, et la colonne qui dit ce qui part en production.
 - **Un widget écrit en TypeScript** donne ses données : les lignes et les valeurs que le CRM lui remet. Ce que son code calcule ou dessine n'y est pas.
@@ -385,7 +395,7 @@ npx @redocly/cli lint crates/modules/views/contract/v1.json
 
 #### Pour un agent, par MCP
 
-Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, connecté par une personne (ci-dessous) ou avec une clé d'API (`Authorization: Bearer crmkey_…`). Il y trouve quatre outils, les mêmes appels que ci-dessus :
+Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, connecté par une personne (ci-dessous) ou avec une clé d'API (`Authorization: Bearer crmkey_…`). Il y trouve cinq outils, les mêmes appels que ci-dessus :
 
 | Outil | Effet |
 |---|---|
@@ -393,11 +403,12 @@ Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, connecté par une
 | `describe_view` | Les colonnes, les filtres et les tris d'une vue (`view`) |
 | `read_view` | Ses fiches : `view`, `filters` (`{"status": "customer"}`), `sort`, `limit`, `offset` |
 | `open_record` | Une fiche : `view`, `key`, et `section`, `limit`, `offset` pour la suite d'une section |
+| `call_action` | Une action : `view`, `key` pour une fiche, `action`. Sans `values`, la décrit et ne change rien. Avec `values`, même vides, la fait |
 
 - **Aucune règle propre au MCP** : les deux passent par `crates/modules/views/src/calls.rs`, avec les mêmes droits. La vue est un paramètre : rien n'est à écrire pour un objet de plus. La bibliothèque est `rmcp`, celle du protocole.
 - **Un refus** est un résultat (`isError`), avec ce qui existe : l'agent se corrige seul. Une clé absente, coupée ou finie reçoit 401.
 - **Chaque demande est indépendante** : pas de session, et les droits sont relus à chaque fois.
-- **Entreprise pleine** : le MCP envoie tout en `POST`, même pour lire. Le contrôle d'espace laisse donc passer cette adresse. Un outil qui change quelque chose doit le faire lui-même (`check_entry`).
+- **Entreprise pleine** : le MCP envoie tout en `POST`, même pour lire. Le contrôle d'espace laisse donc passer cette adresse. Un outil qui change quelque chose doit le faire lui-même : `call_action` le fait (`check_change`).
 - **Le contenu des fiches** ne va jamais dans la description des outils, où l'agent lit ce qu'il doit faire.
 
 Pour l'essayer avec un client du commerce :
@@ -479,6 +490,7 @@ On n'efface pas une personne : sa fiche reste, archivée, avec ses comptes, mais
 - **Les messages reçus** sont trouvés par ce qu'ils ont créé ou modifié, et par ses e-mails et téléphones, même anciens. Jamais par son nom seul : d'autres portent le même. Dans ceux-là, partent les champs marqués RGPD, ceux que le contrat ne décrit pas, et toute valeur qui cite son e-mail, son téléphone, son nom ou son prénom. Ces messages ne sont plus traités ensuite.
 - **L'historique ne se modifie pas**, sauf par les fonctions `kernel.empty_past` et `kernel.empty_event`, faites pour cela et qui ne savent que vider.
 - **Les sauvegardes** contiennent encore la personne. La base système garde donc quelles fiches ont été anonymisées (`system.anonymised`, sans aucun nom), et l'anonymisation est refaite dès qu'une sauvegarde est remise.
+- **Un programme** le fait avec l'action `anonymise` de la fiche, s'il agit pour un administrateur. Sa description donne la phrase de confirmation.
 - **Un module qui garde quelque chose d'une personne** le vide dans `Module::forget`. Celui qui a la fiche refait l'anonymisation dans `Module::anonymise_again`.
 
 #### Contacts sans activité
@@ -874,6 +886,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 - **Une étape se règle par ce qui peut y arriver** : un évènement, ses guards, puis l'étape d'arrivée. Dans `transitions`, les passages d'une étape sur le même `event` sont les cas de cet évènement ; ceux d'un bouton partagent la même `button.key`. Ils sont essayés dans l'ordre, et le premier rempli donne l'étape. Un cas sans condition vaut « sinon » : il doit être le dernier (`condition_missing` sinon). Aucun cas rempli : la fiche reste à son étape (`condition_unmet` pour un bouton). Le guard est regardé au moment du clic.
 - **Un évènement venu d'ailleurs** fait avancer la fiche à laquelle il mène. Par un lien : `follows`, par type de fiche d'où il vient, comme pour un départ (`{"contact": "record.extended.main_account"}`). Par une valeur, pour un évènement de la société : `matches`, un champ de l'évènement (`field`) égal à un champ de la fiche (`to`), qui ne peut pas être le même sur deux fiches (`not_single` sinon). Aujourd'hui, seul un index unique de la base le garantit. Un évènement qui nomme directement la fiche n'a rien à régler. Le guard d'un cas peut porter sur la fiche suivie, sur celle d'où vient l'évènement, ou sur ce qu'il dit : on ne sait alors qu'à son arrivée s'il est rempli.
 - **S'il ne mène à aucune fiche** (lien vide, aucune fiche avec cette valeur, fiche archivée), rien n'avance, et l'historique de la fiche d'où il vient dit pourquoi, ou celui du workflow s'il ne vient d'aucune. Une fiche qui est à une étape sans passage pour cet évènement y reste, sans rien dire.
+- **Une étape peut expirer** : `expiration` donne la durée (`after` : `amount` et `unit`, `minute`, `hour` ou `day`) et l'étape où aller (`to`). Le temps compte depuis l'entrée dans l'étape. Des jours sont ceux du calendrier de l'entreprise : ils tombent à la même heure, même si l'heure change entre-temps. À l'échéance, la fiche avance comme après un évènement, avec ses actions, et un échec se réessaie depuis la fiche. Si elle quitte l'étape avant, rien ne se passe. Archivée, elle ne bouge pas ; restaurée après l'échéance, elle avance aussitôt. Ce qui attend (`workflows.timers`) ne se copie pas dans un autre environnement.
 - **Attendre des fiches.** Un passage peut attendre des fiches du workflow (`records`) : celles que ses actions ont créées et celles ajoutées depuis la fiche suivie. On règle leur objet, lesquelles compter (`filter`, un guard), combien doivent remplir un guard (`count` : `all`, `none` ou `at_least`) et le total d'un champ nombre (`total`). « Toutes » n'est pas rempli tant qu'il n'y en a aucune. Une fiche archivée ne compte plus.
 - **Sans évènement ni bouton**, un passage qui attend des fiches se fait tout seul dès qu'elles sont prêtes. Le workflow les regarde de nouveau quand l'une d'elles change, ou quand la fiche suivie change ; pas quand change une autre fiche que leur guard lit par un lien.
 - **Le compte est le même pour tout le monde.** Une fiche que la personne ne voit pas est comptée sans être nommée, et le total n'est alors pas montré.
@@ -991,6 +1004,9 @@ Un service webhook reçoit les données d'un autre logiciel. Un administrateur l
 | `POST /api/webhooks/read` | Lit le contrat publié à une adresse. N'enregistre rien : rend les fichiers lus, à renvoyer en enregistrant |
 | `POST /api/webhooks/contracts`, `GET …/{id}`, `DELETE …/{id}` | Les fichiers de l'espace. Un fichier utilisé ne se supprime pas (`contract_used`) |
 | `POST /api/webhooks/services`, `GET …/{id}`, `PUT …/{id}`, `DELETE …/{id}` | Un service, avec ce que dit son contrat |
+| `POST /api/webhooks/services/{id}/versions/compare` | Ce qu'un contrat changerait par rapport à la version la plus récente, sans rien enregistrer |
+| `POST /api/webhooks/services/{id}/versions`, `DELETE …/versions/{nom}` | Ajoute une version du contrat, avec les réglages de la précédente, ou en supprime une. Donnez la `version` lue du service |
+| `POST /api/webhooks/services/{id}/versions/{nom}/methods` | Copie le réglage d'une méthode de la version d'avant (`from`) vers une méthode de celle-ci (`to`) |
 | `POST /api/webhooks/services/{id}/identifier` | Essaie un calcul d'identifiant sur le dernier message reçu de la méthode, sans rien enregistrer |
 | `GET /api/webhooks/services/{id}/receiver` | L'adresse du service dans cet environnement, la date de son secret, et les messages refusés : combien, quand, pourquoi |
 | `PUT /api/webhooks/services/{id}/secret` | Donne ou remplace le secret, ou la clé. Il ne se relit jamais |
@@ -1004,6 +1020,7 @@ Les autres appels demandent d'être administrateur. Un service est un réglage :
 - **Un contrat n'est pas de confiance** (`document.rs`, `reading.rs`) : 1 Mio et 20 fichiers au plus, 64 niveaux, 200 000 valeurs une fois les répétitions du YAML écrites, 20 secondes pour tout lire. Le serveur ne lit que des adresses publiques en `https`, suit 5 redirections, et contrôle chacune.
 - **Un modèle est décrit une seule fois** (`contract.rs`), même s'il se contient lui-même. Sa clé est sa place dans le contrat (`#/components/schemas/Client`).
 - **Les marques RGPD sont à côté du contrat**, jamais dedans, par modèle : elles valent pour toutes les méthodes qui l'utilisent. Un modèle marqué sans propriété est traité comme entièrement personnel.
+- **Un service a une ou deux versions de son contrat** (voir « Deux versions d'un contrat »). `GET` et `PUT` sur un service en concernent une : la plus récente, sauf si `version` (`GET`) ou `contract_version` (`PUT`) en nomme une autre.
 - **Ce qui utilise un service** le dit dans `Module::uses`, pour un réglage de type `webhook_service` dont la clé est l'id. Il ne peut alors pas être supprimé.
 
 **Recevoir un message** (`receiving.rs`)
@@ -1024,6 +1041,18 @@ Les autres appels demandent d'être administrateur. Un service est un réglage :
 - **Un identifiant ne sert qu'une fois** : ceux d'un service supprimé, et les anciens expéditeurs, restent dans `webhooks.former_keys`.
 - **Le contenu est à part** (`kernel.incoming`) : il peut être effacé sans toucher à l'évènement. Il n'est montré qu'aux administrateurs.
 - **Rien de ce qui réagit au CRM** (workflows, automatismes, règles de date) n'est averti d'un message reçu : la base ne le donne à aucun `Listener`. Ce qui le range dans des tables est une transaction.
+
+**Deux versions d'un contrat** (`versions.rs`, `changing.rs`, et `contract/compare.rs` dans `crates/openapi`)
+
+Quand l'autre logiciel change de contrat, le service accepte l'ancien et le nouveau, à la même adresse et avec le même secret. Personne n'a à basculer au bon moment.
+
+- **Chaque version a ses réglages** (`webhooks.versions`) : contrat, méthodes exposées, marques RGPD, identifiants et transactions. La nouvelle reçoit une copie de ceux de la précédente, pour les méthodes que les deux ont. Ensuite, changer l'une ne change pas l'autre. Une méthode qui a changé de nom n'est pas devinée : une personne dit où copier son réglage.
+- **Ajouter et supprimer une version** se fait dans un lot, et part en production avec lui. Il y en a deux au plus (`webhook_versions_full`), et la dernière ne se supprime pas (`webhook_last_version`). Un numéro (`v1`, `v2`…) ne sert qu'une fois. Un module qui règle quelque chose par version le copie et l'enlève par `VersionUses`.
+- **Reconnaître la version d'un message**, dans cet ordre : le message l'annonce, dans le champ ou l'en-tête réglé (`v2`, ou l'`info.version` du contrat) ; il ne respecte qu'un des contrats ; un seul contrat décrit tous ses champs ; le réglage « Si la version est inconnue » (`unknown_version`). Le journal dit comment elle a été trouvée (`version_from`).
+- **Toujours en erreur**, quel que soit ce réglage : une version annoncée que personne ne connaît (`version_unknown`), un message qui ne respecte aucun des contrats (`off_versions`, avec ce qui ne va pas pour chacun).
+- **Une version supprimée reste reconnue** : la dernière supprimée est gardée, marquée `removed`, avec son contrat. Ses messages sont en erreur (`version_removed`), au lieu de passer pour ceux de l'autre version et de perdre des champs.
+- **Rejouer un message** garde sa version, sauf si c'est le réglage qui l'avait choisie : celui du moment s'applique alors.
+- **Les dates et les nombres de messages** de l'écran sont ceux de la production, même vus d'une copie (`crm_kernel::read_production`).
 
 **L'identifiant de la donnée** (`identifiers.rs` dans le noyau et dans le module)
 
@@ -1046,6 +1075,8 @@ Une transaction range les messages d'une méthode dans les tables d'un module. E
 | `POST /api/transactions/{module}` | En crée une, pour une méthode exposée d'un service (`service_id`, `contract_version`, `method`, `steps`) |
 | `PUT /api/transactions/{module}/{id}` | Change ses étapes. Donnez la `version` lue : si quelqu'un l'a changée depuis, c'est refusé (`transaction_changed`) |
 | `DELETE /api/transactions/{module}/{id}` | La supprime. Les messages suivants restent dans le journal |
+| `GET /api/transactions/to-review` | Celles copiées pour une nouvelle version d'un contrat : prête, à revoir ou à vérifier, avec l'étape, la ligne et le champ |
+| `POST /api/transactions/{module}/{id}/checked` | Quelqu'un a vérifié une copie : elle convient |
 | `POST /api/transactions/{module}/trial` | Essaie des étapes, enregistrées ou non, sur un message (`message`, le texte JSON). Rend `error`, `warnings`, et les fiches touchées (`rows`), avant et après |
 
 Les lire demande d'être membre. Les changer demande `schemas.create_modules`, hors production. Une transaction est un réglage : elle est dans git, part avec son module, et n'est pas lue quand celui-ci est archivé.
@@ -1057,9 +1088,10 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Les lignes d'une table liée** vont à la fiche de la dernière étape d'avant sur son objet. Leur clé se cherche dans cette fiche seulement.
 - **Supprimer** : une fiche est archivée, comme à l'écran, et peut être restaurée. Une ligne d'une table liée est vraiment supprimée, et l'historique garde son contenu. Rien à supprimer, ou déjà archivé : il ne se passe rien. Les étapes suivantes voient ce qui a disparu.
 - **Une ligne qui manque** (`missing`, sur une étape qui vise une table liée) est gardée, ou supprimée avec `delete`. Seules les lignes de la fiche reçue sont regardées. Une liste vide supprime tout. Une liste **absente**, ou `null`, ne supprime rien : JSLT rend `[]` dans les deux cas, donc le CRM regarde dans le message les listes que le script parcourt (`crm_scripts::Rows`). Dans le doute, il ne supprime rien.
-- **Une méthode a une seule transaction**, tous modules compris : un message est fait, ou ne l'est pas.
+- **Une méthode d'une version a une seule transaction**, tous modules compris : un message est fait, ou ne l'est pas.
 - **Comme à l'écran** : mêmes normes, mêmes listes, mêmes évènements, même historique. L'auteur est l'expéditeur du service (`sender:<expéditeur>`), et chaque évènement a le message pour cause.
 - **Rien n'est supprimé en silence** : une table, un champ, un service ou une méthode qu'une transaction utilise reste tant qu'elle s'en sert (`Module::uses`, `webhook_method_used`). Les champs cités par un script comptent aussi.
+- **Une transaction copiée pour une nouvelle version** est relue sans être exécutée (`review.rs`, `crm_scripts::Places`). Elle est « à revoir » si son script lit un champ retiré, tant qu'il le lit, ou un champ dont le type a changé. Elle est « à vérifier » si le CRM ne peut pas savoir ce qu'il lit. Une méthode identique donne une transaction prête. Un lot ne se termine pas tant qu'il en reste une « à revoir » (`transactions_to_review`, par `Module::check_closing`).
 - **20 étapes au plus**, et 1 000 fiches par étape. Les comptes et les contacts ne sont pas proposés, et le serveur les refuse.
 
 **Faire un message** (`processing.rs` dans le noyau, `playing.rs` dans le module)
@@ -1269,6 +1301,7 @@ Règles à respecter :
 - <a id="boutons-et-actions"></a>**Boutons et actions** : une action n'est écrite qu'à un seul endroit, sur le serveur. Il donne sa clé, son nom dans chaque langue, et la raison quand elle n'est pas possible (`Action`, dans `crates/kernel/src/actions.rs`). L'écran la dessine, l'API la rend : rien n'est à reporter de l'un vers l'autre.
   - Modèle : `menus.rs`, dans le module `schemas`, décide des menus du diagramme de « Modules », et `diagramMenu.ts` ne dit que ce que chaque action ouvre.
   - Ce que demande une action vient aussi du serveur (`Parameter`, dans `crates/kernel/src/parameters.rs`). Modèle : `asked.rs` décrit les grilles d'un module, d'un objet, d'une table liée et d'une liste, et `parameters.ts` les dessine.
+  - Les boutons des listes et des fiches viennent de `deeds()` : voir « API des programmes ».
   - Un appel qui modifie quelque chose passe par `perform(action, …)` au lieu de `api(…)`. `web/src/writes/writes.test.ts` échoue sinon, et dit lequel.
   - `web/src/writes/lists.ts` garde les exceptions : ce qui ne sert qu'à l'écran, ce qui est réservé aux personnes, et ce qui ne suit pas encore la règle. Cette dernière liste ne fait que raccourcir.
 - **Sans le droit** : un bouton reste visible, avec `locked`.

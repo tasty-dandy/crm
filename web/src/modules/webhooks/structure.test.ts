@@ -32,6 +32,7 @@ const model = (key: string, fields: ContractField[], more: Partial<ContractModel
 
 const shop: WebhookContract = {
   title: null,
+    version: null,
   reserved: [],
   methods: [
     { name: "ordered", documentation: null, body: of("Order") },

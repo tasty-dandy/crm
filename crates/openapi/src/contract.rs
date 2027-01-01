@@ -6,6 +6,7 @@
 
 pub mod calls;
 pub mod check;
+pub mod compare;
 pub mod sample;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -28,6 +29,8 @@ const STEP: usize = 32;
 const MAX_LEAPS: usize = 32;
 /// Characters of an example: a longer one teaches nothing more.
 const MAX_EXAMPLE: usize = 200;
+/// The same for the version that it gives itself.
+pub const MAX_VERSION: usize = 100;
 /// The first that a method has is the one that is told.
 const OPERATIONS: [&str; 6] = ["post", "put", "patch", "delete", "get", "query"];
 
@@ -35,6 +38,8 @@ const OPERATIONS: [&str; 6] = ["post", "put", "patch", "delete", "get", "query"]
 #[ts(export, rename = "WebhookContract")]
 pub struct Contract {
     pub title: Option<String>,
+    /// The one that it gives itself: `4.2.0`.
+    pub version: Option<String>,
     /// In the order of the contract.
     pub methods: Vec<Method>,
     pub models: Vec<Model>,
@@ -185,10 +190,18 @@ pub fn read(sources: &[Source]) -> Result<Contract, Stop> {
         methods.push(reader.method(name, place)?);
     }
     reader.read_models()?;
-    let title = main.content.get("info").and_then(|info| info.text("title"));
+    let info = main.content.get("info");
+    let title = info.and_then(|info| info.text("title"));
+    let version = match info.and_then(|info| info.get("version")) {
+        Some(Node::Text(text)) => Some(text.trim().chars().take(MAX_VERSION).collect()),
+        // `version: 4`, without quotes.
+        Some(Node::Number(number)) => Some(number.to_string()),
+        _ => None,
+    };
     let reserved = reserved(&methods, &reader.found);
     Ok(Contract {
         title: title.map(str::to_owned),
+        version: version.filter(|version: &String| !version.is_empty()),
         methods,
         models: reader.found.into_values().collect(),
         reserved,
