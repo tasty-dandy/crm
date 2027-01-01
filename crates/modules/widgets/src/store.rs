@@ -27,6 +27,10 @@ const COLUMNS: &str = "id, key, labels, component, object, definition,
 const SHOWN: &str = "NOT schemas.is_archived(object) AND NOT schemas.is_archived(component)
      AND NOT coalesce(schemas.is_archived(definition #>> '{button,event}'), false)";
 
+/// When those that are not [`SHOWN`] went away.
+pub const HIDDEN_AT: &str = "coalesce(schemas.archived_at(object), schemas.archived_at(component),
+     schemas.archived_at(definition #>> '{button,event}'))";
+
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Widget>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM widgets.widgets WHERE {SHOWN} ORDER BY id"

@@ -33,6 +33,7 @@ mod store;
 use axum::Router;
 use crm_kernel::conditions::{Asked, Condition};
 use crm_kernel::culture::Labels;
+use crm_kernel::elements::{self, Element, Row};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
@@ -133,6 +134,19 @@ impl Module for Guards {
         setting: &'a Setting<'a>,
     ) -> BoxFuture<'a, Result<Vec<Usage>>> {
         Box::pin(store::relying_on(tx, setting))
+    }
+
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
+        Box::pin(elements::rows(
+            tx,
+            elements::Kind::Guard,
+            TABLE,
+            Row {
+                module: "NULL::text",
+                archived_at: "schemas.archived_at(object)",
+                ..elements::IN_A_MODULE
+            },
+        ))
     }
 
     fn routes(&self) -> Router<Db> {

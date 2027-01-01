@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
 import type { NewVersion } from "../api/types/NewVersion.ts";
+import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import { t } from "../i18n/index.ts";
 import { messageOf } from "../i18n/messages.ts";
+import { ownName } from "../i18n/names.ts";
 import { Button, LockNote } from "../ui/controls.tsx";
 import { SavePlace } from "../ui/Saving.tsx";
 import { EndBatch, useOpenBatch } from "./Batch.tsx";
@@ -45,7 +47,7 @@ function WhereToChange() {
   if (production) {
     return (
       <>
-        {texts.lockedInCopy} {tenant.changes_settings && <Start />}
+        {texts.lockedInCopy} {tenant.change_settings && <Start action={tenant.change_settings} />}
       </>
     );
   }
@@ -58,7 +60,7 @@ function WhereToChange() {
 }
 
 /** Starts changing them without leaving the page. */
-function Start() {
+function Start({ action }: { action: NonNullable<TenantAccess["change_settings"]> }) {
   const { path } = useTenant();
   const changes = useChangesPage();
   const open = useOpenBatch();
@@ -73,7 +75,7 @@ function Start() {
           if (!open.isPending) open.mutate();
         }}
       >
-        {texts.changeSettings}
+        {ownName(action.names)}
       </button>
       {open.error && (
         <span role="alert">

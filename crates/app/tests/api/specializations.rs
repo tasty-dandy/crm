@@ -35,7 +35,7 @@ fn specialization(object: &str, key: &str, name: &str, guard: Value) -> Value {
 }
 
 /// « Panne matérielle », for the opportunities whose category is « hardware ».
-async fn breakdown(recette: &Client) -> Value {
+pub async fn breakdown(recette: &Client) -> Value {
     let fields = schema_of(recette, OBJECT).await;
     for one in [
         field("category", "Catégorie", "text"),

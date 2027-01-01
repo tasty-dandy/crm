@@ -30,6 +30,7 @@ use super::{
     Context, Permission, agents, connections, customer_admins, customers, external, forgotten,
     handoff, hash_secret, new_secret, new_tenant, objects, password, servers, sign_up, site,
 };
+use crate::actions::Action;
 use crate::culture::Culture;
 use crate::db::SystemTx;
 use crate::events::EventType;
@@ -290,6 +291,8 @@ struct TenantAccess {
     /// The person may start and end changing them in a copy, administrator or
     /// not.
     changes_settings: bool,
+    /// To start, in a copy where they are locked. `None` for who may not.
+    change_settings: Option<Action<&'static str>>,
     /// The settings are being changed: the records wait until it is over.
     records_locked: bool,
     /// A version of the settings is being applied: the records wait a moment.
@@ -369,7 +372,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
     let has_connections = connections::has_some(&mut tx, user.id).await?;
     let Identity { country, .. } = identity(&mut tx).await?;
     tx.commit().await?;
-    let tenant = sqlx::query_as(AssertSqlSafe(format!(
+    let tenant: Tenant = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT t.id, t.name, t.slug, {PRODUCTION} FROM system.tenants t WHERE t.id = $1"
     )))
     .bind(tenant_id)
@@ -379,8 +382,10 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
         let given = &membership.permissions;
         membership.is_admin || given.iter().any(|name| name == permission.name())
     });
+    let can_start = changes_settings && locks.settings && tenant.production.is_some();
     Ok(TenantAccess {
         country,
+        change_settings: can_start.then_some(environments::CHANGE_SETTINGS),
         tenant,
         owners_seen: sight.into_owners(),
         has_connections,

@@ -43,6 +43,28 @@ pub struct View {
     pub sorts: Vec<Sort>,
     /// What can be done from this view.
     pub actions: Vec<ActionSummary>,
+    /// Only for the view `modules`: whether what the CRM is built from can be changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<Batch>,
+}
+
+/// The settings of a test copy are changed together, from when someone starts until a person
+/// says that it is over.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Batch {
+    /// Someone started: the settings can be changed.
+    pub open: bool,
+    /// Opens it with the same view, to read all that changed. Null unless it is open.
+    pub key: Option<Uuid>,
+    /// Who started, if this is known.
+    pub opened_by: Option<String>,
+    /// The connection that did it for them, if they did not do it on the screen.
+    pub opened_through: Option<String>,
+    pub opened_at: Option<DateTime<Utc>>,
+    /// What changed since.
+    pub changes: Section,
+    /// What to do now, and what only a person can do.
+    pub note: String,
 }
 
 /// A button that the person has on the screen. One that they never see is not there.

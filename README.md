@@ -374,6 +374,12 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
   - **Refus** : toutes les erreurs des champs d'un coup (`errors`), avec l'action décrite de nouveau (`action`). Rien n'est enregistré.
   - **Ce qui n'est pas envoyé** garde sa valeur de départ.
   - **Le numéro `request`** : renvoyé après une coupure, il ne refait rien et rend la même fiche, pendant 30 jours. « Modifier » l'exige : si la fiche a changé depuis la description, l'appel est refusé avec ses valeurs actuelles.
+- **La vue « Modules »** (`modules`, `crates/modules/views/src/modules.rs`) donne de quoi le CRM est fait, à qui a le droit « Créer des modules ». Elle est dernière dans la liste, et se lit comme les autres, en production aussi.
+  - **Un module** s'ouvre avec ce dont il a besoin, ceux qui ont besoin de lui, puis une section par type d'élément (`object`, `linked_table`, `list`, `page`, `widget`, `workflow`…), même vide. Ce qui est commun à l'entreprise (guards, presets, normes, catégories de services) est marqué `shared`.
+  - **Un élément** s'ouvre avec la même vue et sa propre clé. Un objet et une table liée donnent leurs champs, leurs liaisons et leurs règles de dédoublonnage, une liste ses valeurs.
+  - **Ce qui est archivé** n'est donné que sur demande : `archived=true` pour les modules, `section=archived`, `archived_fields` ou `archived_values` pour le reste. Son nombre est toujours dit.
+  - **Modifier les réglages d'une copie** (`batch.rs`) : la description de la vue dit dans `batch` si une modification est ouverte, par qui, depuis quand, et ce qui a changé. Un programme peut l'ouvrir avec `change_settings`, jamais la terminer ni l'abandonner : une personne le fait, à l'écran. En production, l'action n'existe pas (`only_in_copy`).
+  - **Ajouter un type d'élément** : un `Kind` dans `crates/kernel/src/elements.rs`, puis `elements()` dans le module qui l'a, et `element()` pour ce qu'il contient.
 - **Une seule définition** : chaque module dit ses colonnes, ses filtres, ses tris et le haut de ses fiches dans `listing()`. L'API et les écrans la lisent tous les deux (`GET /api/views/{objet}` pour les écrans, qui ne gardent que le dessin de chaque colonne). En ajouter une ici l'ajoute aux deux.
 - **Seulement à l'écran** : les filtres `guard` et `off_rule`, où mènent des liens des réglages, et la colonne qui dit ce qui part en production.
 - **Un widget écrit en TypeScript** donne ses données : les lignes et les valeurs que le CRM lui remet. Ce que son code calcule ou dessine n'y est pas.

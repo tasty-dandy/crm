@@ -16,13 +16,13 @@ use uuid::Uuid;
 use crate::auth::Calls;
 use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::Settings;
-use crate::events::{self, Listener, Looks};
+use crate::events::{self, Catalogue, Listener, Looks};
 use crate::module::is_reserved;
-use crate::own::{self, OwnObject};
+use crate::own::{self, OwnObject, OwnPart};
 use crate::people::{self, Anonymised};
 use crate::records::RecordType;
 use crate::screens::ScreenType;
-use crate::structure::Block;
+use crate::structure::{self, Block};
 use crate::timezone::Located;
 use crate::view_reads::{self, Noted};
 use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, migrate};
@@ -72,6 +72,8 @@ pub(crate) struct Content {
     pub records: Arc<[RecordType]>,
     pub screens: Arc<[ScreenType]>,
     pub listeners: Vec<Arc<dyn Listener>>,
+    pub structure: Arc<structure::View>,
+    pub catalogue: Catalogue,
 }
 
 /// Where the database of a tenant is.
@@ -725,6 +727,29 @@ impl TenantTx {
         Ok(all
             .map(|one| own::screen_with(one, &records, &parts))
             .collect())
+    }
+
+    /// How the data is arranged: the tables of the program and those of the tenant, with
+    /// their fields and what links them.
+    pub async fn structure(&mut self) -> Result<structure::View> {
+        let own = own::all(self).await?;
+        let parts = own::parts(self).await?;
+        self.structure_with(&own, &parts)
+    }
+
+    /// The same with these objects and these linked tables of the tenant.
+    pub fn structure_with(
+        &self,
+        own: &[&'static OwnObject],
+        parts: &[&'static OwnPart],
+    ) -> Result<structure::View> {
+        let content = &self.db.0.content;
+        content.structure.with(own, parts, &content.catalogue)
+    }
+
+    /// The modules of the program, as people know them.
+    pub fn blocks(&self) -> Vec<Block> {
+        self.db.blocks()
     }
 
     /// The types of record that are somewhere, in all the modules.
