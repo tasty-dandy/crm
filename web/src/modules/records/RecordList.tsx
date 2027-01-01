@@ -31,6 +31,8 @@ export interface Within {
   key: string;
   /** Name of the page. */
   page: string;
+  /** The page is being arranged: what is told to those who use it is not. */
+  arranged?: boolean;
 }
 
 interface Props<Item> {
@@ -151,7 +153,7 @@ export function RecordList<Item extends { id: string }>({
       )}
     </div>
   );
-  const note = (
+  const note = !within?.arranged && (
     <>
       {notice}
       {locked && <RecordLockNote what={kind.texts.toEdit} />}

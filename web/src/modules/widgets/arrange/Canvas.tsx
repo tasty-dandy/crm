@@ -609,7 +609,7 @@ function ListFrame({ list }: { list: Listing }) {
       </Handle>
       {known ? (
         <div className="arrange-list" inert>
-          <ListOnPage list={list} page={named(data.screen.names)} />
+          <ListOnPage list={list} page={named(data.screen.names)} arranged />
         </div>
       ) : (
         <section className="card stack">

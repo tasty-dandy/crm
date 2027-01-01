@@ -78,6 +78,9 @@ test("the list of an object, a title of the menu, and a link from a page to anot
   await gridOf(page).getByRole("button", { name: /^La liste « Opportunités »/ }).click();
   await shows(page, "La liste « Opportunités »");
   await expect(page.locator(".arrange-screen").getByText("Nouvelle fiche").first()).toBeVisible(SLOW);
+  // What is told to those who use the page would only be in the way here.
+  await expect(page.locator(".arrange-list .banner")).toHaveCount(0);
+  await expect(page.locator(".arrange-list").getByText("Saisie en pause.")).toHaveCount(0);
   await bar(page, "Enregistrer").click();
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await expect(menu(page).getByRole("link", { name: "Opportunités" })).toHaveCount(0);
@@ -127,6 +130,8 @@ test("the list of an object, a title of the menu, and a link from a page to anot
   await page.goto(`${recette}/pages/sales/follow_up`);
   await page.getByRole("link", { name: "Toutes les affaires" }).click(SLOW);
   await expect(page.getByRole("heading", { name: "Opportunités", level: 1 })).toBeVisible(SLOW);
+  await expect(page.getByText("Saisie en pause.")).toBeVisible(SLOW);
+  await expect(page.getByText("ne partent pas en production.")).toBeVisible();
   await page.getByRole("link", { name: "Retour", exact: true }).click();
   await expect(page).toHaveURL(/follow_up$/);
 
