@@ -1500,6 +1500,9 @@ dd.plain {
   margin-inline: -12px;
   border-radius: 14px;
 }
+.event-identifier {
+  overflow-wrap: anywhere;
+}
 .event-content {
   max-height: 420px;
   overflow: auto;

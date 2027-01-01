@@ -183,3 +183,22 @@ export const test = base.extend<{ company: Company; crash: string | null }>({
   },
 });
 export { expect };
+
+/** With « ⋯ », at the top of the grid. */
+export async function act(page: Page, name: string) {
+  await page.locator(".pg-header").getByRole("button", { name: "Actions" }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+/** With the « + » of a section: what it offers. */
+export async function adding(page: Page, section = "Section sans nom") {
+  const name = `Ajouter dans « ${section} »`;
+  await page.locator(".arrange").getByRole("button", { name }).first().click();
+  return page.getByRole("menu");
+}
+
+/** With the « + » of a section: one of the things that it offers. */
+export async function addIn(page: Page, name: string | RegExp, section?: string) {
+  const menu = await adding(page, section);
+  await menu.getByRole("menuitem", { name, ...(typeof name === "string" && { exact: true }) }).click();
+}

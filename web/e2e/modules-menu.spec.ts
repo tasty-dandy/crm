@@ -19,7 +19,7 @@ test("the menu « Modules » opens on the base module and its objects", async ({
   await expect(module.locator("option:checked")).toHaveText("Module de base");
   const objects = page.getByRole("navigation", { name: "Objets", exact: true });
   await expect(objects.getByRole("link", { name: "Compte" })).toHaveAttribute("aria-current", "true");
-  await expect(page.getByRole("button", { name: "Ajouter un champ" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Actions" })).toBeVisible();
 
   // The addresses kept from before.
   await claire.open(page, `objets/account/tables/accounts.accounts/champs/${staff}`);

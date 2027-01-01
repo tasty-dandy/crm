@@ -7,6 +7,8 @@
 //!   administrators see the reason, without anything of the message.
 //! - A message that proves its origin is kept, even if it is not as its contract says: it
 //!   is then in error, and its sender does not send it again and again for nothing.
+//! - What a message is about is worked out afterwards, by the kernel: it runs a script of
+//!   the tenant, and its sender does not wait for it.
 //! - Nothing here is logged but failures of the CRM itself: neither an address, nor a
 //!   header, nor a body.
 
@@ -338,12 +340,17 @@ async fn keep(
     let Some((known, error)) = compared else {
         return Ok(Done::Refused(Refusal::NotExposed));
     };
+    // Even in error: what is wrong in it may not be what identifies it.
+    let identifying = (known.as_ref())
+        .and_then(|known| service.identifiers.get(&known.method))
+        .cloned();
     let message = Message {
         service: receiver.service,
         sender: &service.sender,
         contract: &service.contract_key,
         known,
         error,
+        identifying,
         content: &text,
     };
     match events::receive(&mut tx, &message).await {

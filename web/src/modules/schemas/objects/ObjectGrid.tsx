@@ -14,7 +14,7 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { capital, languageName } from "../../../i18n/words.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
-import { Button, LinkButton, useUnsavedChanges, SaveButton } from "../../../ui/controls.tsx";
+import { Button, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor, ownObjectName } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
@@ -31,17 +31,17 @@ import {
   translations,
   useNamedElsewhere,
 } from "./Grid.tsx";
-import { AddTableButton } from "./LinkedGrid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { addedFields, nativeFields } from "./model.ts";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { keyOf, namesToSend } from "./naming.ts";
 import { pathTo, pathToModule } from "./place.ts";
 import { followed } from "./plurals.ts";
-import { RemoveButton } from "./Removal.tsx";
+import { AskedRemoval } from "./Removal.tsx";
 import { SeeArchived } from "./SeeArchived.tsx";
 import { type Arrival, useObject } from "./scope.ts";
-import { AddFieldButton, archivedGroup, linksGroup, shortKey } from "./TableGrid.tsx";
+import { TableActions } from "./TableActions.tsx";
+import { archivedGroup, linksGroup, shortKey } from "./TableGrid.tsx";
 
 /** What can be typed for an object. */
 type Draft = OwnObjectUpdate;
@@ -96,7 +96,7 @@ export function ObjectGrid({
   object: OwnObject;
   module: OwnModule;
 }) {
-  const { tenant, path, api, can } = useTenant();
+  const { tenant, path, api } = useTenant();
   const { scope, open } = useObject();
   const navigate = useNavigate();
   const { state } = useLocation();
@@ -167,31 +167,25 @@ export function ObjectGrid({
         }}
         errors={errorsOf(save.error, properties)}
         {...(!locked && { onSubmit: () => !save.isPending && save.mutate(draft) })}
+        actions={<TableActions table={table.key} />}
         footer={
-          <>
-            {lock ? (
-              lock.action
-            ) : (
-              <>
-                <OtherError error={save.error} properties={properties} />
-                <SaveButton changed={typed !== null} busy={save.isPending} />
-              </>
-            )}
-            {can(`${ownObjectName(object)}.read`) && (
-              <LinkButton to={path(`fiches/${object.module}/${object.key}`)}>{t.modules.seeRecords}</LinkButton>
-            )}
-            <AddFieldButton table={table} />
-            <AddTableButton table={table} />
-            {!lock && (
-              <RemoveButton
-                what={{ kind: "object", module: module.key, object: null, key: object.key }}
-                name={named(object.labels)}
-                to={pathToModule(module.key)}
-              />
-            )}
-          </>
+          lock ? (
+            lock.action
+          ) : (
+            <>
+              <OtherError error={save.error} properties={properties} />
+              <SaveButton changed={typed !== null} busy={save.isPending} />
+            </>
+          )
         }
       />
+      {!lock && (
+        <AskedRemoval
+          what={{ kind: "object", module: module.key, object: null, key: object.key }}
+          name={named(object.labels)}
+          to={pathToModule(module.key)}
+        />
+      )}
       {leaving.dialog}
     </>
   );

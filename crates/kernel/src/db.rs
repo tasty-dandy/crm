@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crm_scripts::Runner;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
@@ -57,6 +58,7 @@ struct Inner {
     looks: Arc<Looks>,
     creations: Semaphore,
     backups: PathBuf,
+    scripts: Arc<Runner>,
 }
 
 /// What the installed modules put in the database of each tenant.
@@ -146,6 +148,7 @@ impl Db {
         secret_key: Option<SecretKey>,
         backups: PathBuf,
         connections: u32,
+        scripts: Arc<Runner>,
         content: Content,
     ) -> Self {
         Self(Arc::new(Inner {
@@ -158,6 +161,7 @@ impl Db {
             looks: Arc::default(),
             creations: Semaphore::new(MAX_CREATIONS),
             backups,
+            scripts,
         }))
     }
 
@@ -189,6 +193,11 @@ impl Db {
         is_reserved(name)
             || modules.iter().any(|module| module.name() == name)
             || self.blocks().iter().any(|block| block.key == name)
+    }
+
+    /// What runs the scripts of the tenants: no transaction is to be open meanwhile.
+    pub fn scripts(&self) -> &Runner {
+        &self.0.scripts
     }
 
     /// When to look for events to handle.

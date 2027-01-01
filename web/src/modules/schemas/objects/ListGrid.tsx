@@ -36,7 +36,7 @@ import {
 } from "../valueTree.ts";
 import { valueKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
-import { CancelButton, useArrivals } from "./FieldGrid.tsx";
+import { useArrivals } from "./FieldGrid.tsx";
 import {
   Deletion,
   errorsOf,
@@ -686,7 +686,7 @@ function Withdrawal({
 /** A value to add to a list. `parent`: the one that it is a part of. */
 export function NewValueGrid({ table, values, parent }: ListProps & { parent: string | null }) {
   const { tenant, api } = useTenant();
-  const { scope, open } = useObject();
+  const { open } = useObject();
   const uses = useUses(table);
   const lock = useListLock(table);
   const locked = Boolean(lock);
@@ -699,12 +699,22 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
   /** `null` until someone changes the one made from the name. */
   const [typedKey, setTypedKey] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
+  /** What was just done, and how many times: the next value is another subject. */
+  const [done, setDone] = useState<{ count: number; notice: string | null }>({
+    count: 0,
+    notice: null,
+  });
   const taken = values.map((value) => value.key);
   const key = typedKey ?? keyOf(draft.labels, taken, valueKeyFor);
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(touched, toSave);
-  const goTo = useArrivals(leaving.leave);
-  const { object } = scope.main;
+  /** Ready for the next one, right after it. */
+  const next = (notice: string, after: Draft["after"] | undefined) => {
+    setDraft((now) => ({ ...now, labels: {}, ...(after && { after }) }));
+    setTypedKey(null);
+    setTouched(false);
+    setDone(({ count }) => ({ count: count + 1, notice }));
+  };
   const add = useValueChange(
     list,
     async (sent: Draft) => {
@@ -719,13 +729,7 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
       }
       return { id, labels: sent.labels };
     },
-    ({ id, labels }) => {
-      leaving.release();
-      goTo(pathTo(object, { kind: "table", table: table.key }), {
-        notice: t.objects.valueCreated(named(labels)),
-        ...(id && { added: id }),
-      });
-    },
+    ({ id, labels }) => next(t.objects.valueCreated(named(labels)), id),
   );
   const reason = add.error instanceof ApiError ? add.error.reason : null;
   // The one that was withdrawn is put back rather than made twice.
@@ -739,11 +743,8 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
       return known;
     },
     (known) => {
-      leaving.release();
-      goTo(pathTo(object, { kind: "table", table: table.key }), {
-        notice: t.objects.valuePutBack(named(known.labels)),
-        added: known.id,
-      });
+      add.reset();
+      next(t.objects.valuePutBack(named(known.labels)), undefined);
     },
   );
   const properties = [
@@ -762,8 +763,9 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
     <>
       <Grid
         form={toSave}
-        subject="new"
+        subject={`new ${done.count}`}
         making
+        done={done.notice}
         kind={ownName(table.names)}
         title={t.objects.newValue}
         lock={lock}
@@ -784,6 +786,7 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
           if (property === "key") setTypedKey(String(entered ?? "") || null);
           else setDraft(changed(draft, values, property, entered));
           setTouched(true);
+          setDone((before) => ({ ...before, notice: null }));
           if (add.error) add.reset();
         }}
         errors={errorsOf(add.error, properties)}
@@ -814,13 +817,17 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
                 {t.objects.putBackThis(named(known.labels))}
               </Button>
             )}
-            <CancelButton
-              to={
-                parent
-                  ? { kind: "value", table: table.key, value: parent }
-                  : { kind: "table", table: table.key }
+            <Button
+              onClick={() =>
+                open(
+                  parent
+                    ? { kind: "value", table: table.key, value: parent }
+                    : { kind: "table", table: table.key },
+                )
               }
-            />
+            >
+              {t.common.close}
+            </Button>
           </>
         }
       />

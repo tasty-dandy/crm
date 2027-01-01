@@ -14,7 +14,8 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::apart::{DONE, FAILED, request};
-use crate::{AT_ONCE, AT_ONCE_BY_TENANT, Big, COMMAND, Failure, MAX_JSON, MAX_SCRIPT, MAX_SECONDS};
+use crate::{AT_ONCE, AT_ONCE_BY_TENANT, Big, COMMAND, Failure, MAX_DATA, MAX_JSON, MAX_SCRIPT};
+use crate::{MAX_SECONDS, Reads};
 
 /// How long a process lives at most, whatever it does. Its limit of processor
 /// comes first, unless the machine is very busy.
@@ -56,7 +57,13 @@ impl Runner {
 
     /// Refuses a script that is badly written, without running it.
     pub async fn check(&self, tenant: Uuid, script: &str) -> Result<(), Failure> {
-        self.ask(tenant, script, None).await.map(drop)
+        self.reads(tenant, script).await.map(drop)
+    }
+
+    /// The same, and tells what it reads.
+    pub async fn reads(&self, tenant: Uuid, script: &str) -> Result<Reads, Failure> {
+        let told = self.ask(tenant, script, None).await?;
+        serde_json::from_str(&told).map_err(|_| Failure::Stopped)
     }
 
     /// Runs a script on data, both as texts: numbers stay exact, whatever their
@@ -69,7 +76,7 @@ impl Runner {
         if script.len() > MAX_SCRIPT {
             return Err(Failure::TooBig(Big::Script));
         }
-        if data.is_some_and(|data| data.len() > MAX_JSON) {
+        if data.is_some_and(|data| data.len() > MAX_DATA) {
             return Err(Failure::TooBig(Big::Data));
         }
         let _turn = timeout(WAIT, self.turn(tenant))
@@ -126,8 +133,9 @@ impl Runner {
             (output, errors, status)
         };
         let Ok((output, errors, status)) = timeout(LIFE, exchange).await else {
+            // It did not even have the time to compute for too long.
             let _ = process.kill().await;
-            return Err(Failure::TooLong);
+            return Err(Failure::Busy);
         };
         let status = status.map_err(|error| {
             tracing::error!(%error, "a script was lost");
@@ -157,10 +165,13 @@ fn stopped(status: ExitStatus, errors: &[u8]) -> Failure {
     let errors = String::from_utf8_lossy(errors);
     match status.signal() {
         Some(SIGXCPU) => Failure::TooLong,
-        // Past its limit of memory, Rust ends the process with these words. The
-        // system itself kills one when the machine lacks memory.
+        // Past its limit of memory, Rust ends the process with these words.
         Some(SIGABRT) if errors.contains("memory allocation of") => Failure::TooMuchMemory,
-        Some(SIGKILL) => Failure::TooMuchMemory,
+        // By the system itself: the machine lacks memory, whoever takes it.
+        Some(SIGKILL) => {
+            tracing::error!("a script was killed: the machine lacks memory");
+            Failure::Stopped
+        }
         _ => {
             tracing::error!(%status, %errors, "a script stopped for no known reason");
             Failure::Stopped

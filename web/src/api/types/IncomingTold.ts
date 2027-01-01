@@ -4,4 +4,12 @@ import type { IncomingError } from "./IncomingError";
 /**
  * What the journal tells of a message, but what it holds.
  */
-export type IncomingTold = { service_id: string, sender: string, contract_id: string, contract_version: string | null, method: string | null, error: IncomingError | null, };
+export type IncomingTold = { service_id: string, sender: string, contract_id: string, contract_version: string | null, method: string | null, error: IncomingError | null, 
+/**
+ * The identifier of what it is about is still to be worked out.
+ */
+identifying: boolean, 
+/**
+ * That identifier is about people.
+ */
+identifier_personal: boolean, };

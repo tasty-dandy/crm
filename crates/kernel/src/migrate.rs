@@ -226,7 +226,11 @@ const TENANT: &[Migration] = &[
     },
     Migration {
         version: 19,
-        sql: include_str!("../migrations/company/0019_access_profiles.sql"),
+        sql: include_str!("../migrations/company/0019_identifiers.sql"),
+    },
+    Migration {
+        version: 20,
+        sql: include_str!("../migrations/company/0020_access_profiles.sql"),
     },
 ];
 

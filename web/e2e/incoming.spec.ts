@@ -58,6 +58,8 @@ const ORDER = {
 };
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+/** How a message of this method says which order it is about. */
+const identifier = (page: Page) => page.getByRole("region", { name: "Identifiant de commande.creee" });
 const here = (page: Page) => page.getByRole("region", { name: "Adresse de cet environnement" });
 
 /** The pictures of the finished screens, when someone wants them. */
@@ -107,6 +109,12 @@ test.describe("another program sends to the company", () => {
     await page.getByLabel("Contrat", { exact: true }).selectOption(contract.id);
     await page.getByLabel("Exposer commande.creee").check();
     await page.getByLabel("Exposer client.modifie").check();
+
+    // Which order they are about: nothing is saved half-way.
+    await identifier(page).getByLabel("Un ou plusieurs champs").check();
+    await button(page, "Enregistrer").click();
+    await expect(identifier(page).getByText("Choisissez au moins un champ.")).toBeVisible();
+    await identifier(page).getByLabel("Champ", { exact: true }).selectOption("numero");
 
     // How its messages are signed, and what the CRM refuses to save.
     await expect(page.getByLabel("Nom du champ")).toHaveValue("_type");
@@ -197,6 +205,10 @@ test.describe("another program sends to the company", () => {
     await expect(card.getByRole("row").filter({ hasText: "client.email" })).toContainText("e-mail");
     await expect(card.getByRole("row").filter({ hasText: "_integrated_at" })).toBeVisible();
     await expect(card).toContainText('"numero": "C-2026-118"');
+    await expect(card.getByRole("row").filter({ hasText: "_external_id" })).toContainText(
+      /Calculé par le CRM\s: \$\.numero/,
+    );
+    await expect(card).toContainText('"_external_id": "C-2026-118"');
     await shot(page, "5-catalogue");
     await card.getByRole("link", { name: /2 ces 30 jours/ }).click();
     await expect(good).toHaveCount(2);
@@ -215,8 +227,57 @@ test.describe("another program sends to the company", () => {
     expect(await over()).toBe(0);
     await shot(page, "6-service-telephone");
 
-    // With a key instead, the former secret is of no use.
+    // Another way to identify the orders, that is tried, then said to lose the former ones.
     await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(identifier(page).getByRole("listitem")).toContainText("numero");
+    await identifier(page).getByLabel("Raccourcir l'identifiant").check();
+    await button(page, "Essayer sur le dernier message reçu").click();
+    await expect(identifier(page)).toContainText("L'identifiant calculé est vide.");
+    expect(await send(address, { ...ORDER, numero: "C-2026-119" })).toBe(200);
+    await identifier(page).getByLabel("Raccourcir l'identifiant").uncheck();
+    await identifier(page).getByLabel("Raccourcir l'identifiant").check();
+    await button(page, "Essayer sur le dernier message reçu").click();
+    await expect(identifier(page)).toContainText(/Identifiant obtenu[0-9a-f]{16}OriginalC-2026-119/);
+    await shot(page, "9-identifiant");
+    await page.setViewportSize({ width: 375, height: 800 });
+    expect(await over()).toBe(0);
+    await shot(page, "10-identifiant-telephone");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByLabel(/^RGPD\s: client\.email$/).check();
+    await identifier(page).getByLabel("Ajouter un autre champ").selectOption("client.email");
+    await expect(identifier(page)).toContainText("Cet identifiant est marqué RGPD");
+    await expect(identifier(page)).toContainText(/Les champs sont réunis dans cet ordre/);
+    await shot(page, "11-identifiant-rgpd");
+    await button(page, "Retirer client.email").click();
+    await identifier(page).getByLabel("Une expression JSLT").check();
+    const expression = identifier(page).getByLabel("Expression", { exact: true });
+    await expect(expression).toHaveValue("$.numero");
+    await expression.fill("[\n  $.client.nom,\n  $.\n]");
+    await button(page, "Enregistrer").click();
+    await expect(asked).toContainText(/Des messages ont déjà été reçus pour commande\.creee\./);
+    await expect(asked).toContainText("les nouvelles fiches ne retrouveront plus les anciennes");
+    await shot(page, "12-identifiant-change");
+    await asked.getByRole("button", { name: "Annuler" }).click();
+    await button(page, "Enregistrer").click();
+    await button(page, "Enregistrer quand même").click();
+    await expect(asked).toHaveCount(0);
+    await expect(identifier(page)).toContainText(/Erreur à la ligne \d, colonne \d+\./);
+    await shot(page, "13-identifiant-erreur");
+    await expression.fill("[$.client.nom, $.numero]");
+    await button(page, "Enregistrer").click();
+    await button(page, "Enregistrer quand même").click();
+    await expect(page.getByRole("link", { name: "Boutique en ligne" })).toBeVisible();
+    expect(await send(address, { ...ORDER, numero: "C-2026-120" })).toBe(200);
+    await open("evenements?objet=incoming");
+    await good.first().getByRole("button").click();
+    await expect(good.first()).toContainText(/Identifiant de la donnée\s*[0-9a-f]{16}/);
+    await expect(good.first()).toContainText("Brasserie du Port/C-2026-120");
+    await expect(good.first()).not.toContainText("Identifiant en cours de calcul");
+    await shot(page, "14-journal-identifiant");
+
+    // With a key instead, the former secret is of no use.
+    await open("services-webhook");
+    await page.getByRole("link", { name: "Boutique en ligne" }).click();
     await page.getByLabel(/^Clé d'API/).check();
     await expect(page.getByLabel("En-tête de la clé")).toHaveValue("Authorization");
     await expect(page.getByText(/Moins sûre qu'une signature/)).toBeVisible();

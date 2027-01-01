@@ -19,7 +19,7 @@ const arrange: Texts["arrange"] = {
   reset: "Tornare alla scheda iniziale",
   resetTitle: "Tornare alla scheda iniziale?",
   resetHelp:
-    "La scheda riprende subito la sua disposizione originale, per tutta l'azienda. Nessun widget viene eliminato: restano in «Aggiungere un widget».",
+    "La scheda riprende subito la sua disposizione originale, per tutta l'azienda. Nessun widget viene eliminato: restano nel menu «+».",
   resetDone: "La scheda ha ripreso la sua disposizione originale.",
 
   leavingLoses: "Le Sue modifiche alla scheda andranno perse.",
@@ -84,7 +84,8 @@ const arrange: Texts["arrange"] = {
   down: "Spostare giù",
   before: "Prima",
   after: "Dopo",
-  remove: "Togliere",
+  /** Of a widget that leaves the page. */
+  staysOffered: "Resta disponibile nel menu «+».",
   moveThis: (name) => `Spostare «${name}»`,
   setThis: (name) => `Impostare «${name}»`,
   moveHelp: "Frecce per spostare, o trascinare.",
@@ -97,17 +98,17 @@ const arrange: Texts["arrange"] = {
   dragHelp: "Trascinare per spostare",
   renameHelp: "Doppio clic per rinominare",
   widthOf: (name) => `Larghezza di «${name}»`,
-  addWidgetTo: (name) => `Aggiungere un widget in «${name}»`,
+  addInside: (name) => `Aggiungere in «${name}»`,
   undone: "Ultima modifica annullata.",
   redone: "Modifica ripristinata.",
   nothingToUndo: "Niente da annullare.",
   nothingToRedo: "Niente da ripristinare.",
-  removing: (name) => `Togliere «${name}»?`,
+  removing: (name) => `Eliminare «${name}»?`,
   removingHelp: (names, count) =>
     count > 1
-      ? `${names} lasciano questa scheda. Restano in «Aggiungere un widget».`
-      : `${names} lascia questa scheda. Resta in «Aggiungere un widget».`,
-  removeSection: "Togliere la sezione",
+      ? `${names} lasciano questa scheda. Restano nel menu «+».`
+      : `${names} lascia questa scheda. Resta nel menu «+».`,
+  removeSection: "Eliminare la sezione",
   removeTab: "Eliminare la linguetta",
 
   addTo: (section) => `In «${section}»`,

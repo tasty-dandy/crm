@@ -17,6 +17,8 @@ import { BlockContext } from "../../../core/block.ts";
 import { languageOf, reference, t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { Icon } from "../../../ui/Icon.tsx";
+import { Menu, type MenuItem, placeFor } from "../../../ui/Menu.tsx";
+import { useSorting } from "../../../ui/sorting.ts";
 import { type Shown } from "../queries.ts";
 import { PageLinkText } from "../PageLinkText.tsx";
 import { ListOnPage } from "../ListOnPage.tsx";
@@ -37,6 +39,12 @@ import {
   type Supplied,
 } from "./sections.ts";
 
+export interface Adding {
+  title: string;
+  items: MenuItem[];
+  note?: string | undefined;
+}
+
 export interface Mode {
   data: Arrangement;
   draft: Draft;
@@ -49,8 +57,10 @@ export interface Mode {
   nudge: (key: string, by: Direction) => void;
   move: (key: string, container: Container, index: number) => void;
   addSection: (container: Container) => void;
-  /** Shows those that can go in a section. */
-  addWidget: (section: string) => void;
+  /** What can be added in a section. */
+  addingTo: (section: string) => Adding;
+  /** Asks first when something would leave with it. */
+  remove: (key: string) => void;
   setDraft: (draft: Draft) => void;
   addTab: (section: string) => void;
   /** The one that is open in each section, by key of these. */
@@ -63,6 +73,12 @@ const HELP = "arrange-moving";
 
 const Whole = createContext<Mode | null>(null);
 const useMode = () => useContext(Whole)!;
+
+/** Opens the menu of an element, where it was clicked. */
+const Asking = createContext<(key: string, event: MouseEvent) => void>(() => {});
+
+/** An element that leaves the page, but that the « + » still offers. */
+export const isKept = ({ type }: Element) => type === "widget" || type === "supplied" || type === "list";
 
 /** What moves, and where it would go. */
 interface Dragging {
@@ -112,14 +128,50 @@ export function Canvas(mode: Mode) {
   const [key, setKey] = useState<string | null>(null);
   const [over, setOver] = useState<Dragging["over"]>(null);
   const { sections } = mode.draft;
+  const [asked, setAsked] = useState<
+    { key: string; x: number; y: number; from: globalThis.Element | null } | null
+  >(null);
+  const about = asked && find(sections, asked.key)?.element;
   return (
     <Whole value={mode}>
-      <Drag value={{ key, setKey, over, setOver }}>
-        <p id={HELP} hidden>
-          {t.arrange.moveHelp}
-        </p>
-        <Sections sections={sections} container={null} />
-      </Drag>
+      <Asking
+        value={(key, event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const from = document.activeElement;
+          setAsked({ key, ...placeFor(event, event.target as globalThis.Element), from });
+        }}
+      >
+        <Drag value={{ key, setKey, over, setOver }}>
+          <p id={HELP} hidden>
+            {t.arrange.moveHelp}
+          </p>
+          <Sections sections={sections} container={null} />
+        </Drag>
+      </Asking>
+      {asked && about && (
+        <Menu
+          key={`${asked.key} ${asked.x} ${asked.y}`}
+          title={nameOf(about, mode)}
+          items={[
+            {
+              key: "delete",
+              label: t.common.delete,
+              danger: true,
+              onSelect: () => mode.remove(asked.key),
+            },
+          ]}
+          note={isKept(about) && t.arrange.staysOffered}
+          x={asked.x}
+          y={asked.y}
+          onClose={(chosen) => {
+            setAsked(null);
+            if (!chosen && asked.from instanceof HTMLElement) {
+              asked.from.focus({ preventScroll: true });
+            }
+          }}
+        />
+      )}
     </Whole>
   );
 }
@@ -251,7 +303,7 @@ function Empty({ container, children }: { container: Container; children: string
   );
 }
 
-/** The name of an element: selects it, and moves it with the arrows or the mouse. */
+/** The name of an element: selects it, and moves it with the arrows. */
 function Handle({
   of,
   name,
@@ -267,20 +319,6 @@ function Handle({
   children: ReactNode;
 }) {
   const { selected, select, nudge } = useMode();
-  const drag = useDrag();
-  const dragged = {
-    draggable: true,
-    onDragStart: (event: DragEvent) => {
-      event.stopPropagation();
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", name);
-      drag.setKey(of);
-    },
-    onDragEnd: () => {
-      drag.setKey(null);
-      drag.setOver(null);
-    },
-  };
   const onKeyDown = (event: KeyboardEvent) => {
     const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
     if (!by) return;
@@ -298,7 +336,6 @@ function Handle({
         data-handle={of}
         onKeyDown={onKeyDown}
         onClick={() => select(of)}
-        {...dragged}
       >
         ⠿
       </button>
@@ -310,7 +347,6 @@ function Handle({
         title={title}
         onClick={() => select(of)}
         onDoubleClick={onDoubleClick}
-        {...dragged}
       >
         {children}
       </button>
@@ -318,13 +354,38 @@ function Handle({
   );
 }
 
-/** Anywhere on an element selects it, as its button does. What is inside goes first. */
-const clicked = (key: string, select: Mode["select"]) => ({
-  onClick: (event: MouseEvent) => {
-    event.stopPropagation();
-    if (!(event.target as HTMLElement).closest("button")) select(key);
-  },
-});
+/**
+ * Anywhere on an element: a click selects it, as its button does, the mouse drags it, and the right
+ * button opens its menu. What is inside goes first.
+ */
+function useHeld(key: string, name: string) {
+  const { select } = useMode();
+  const drag = useDrag();
+  const ask = useContext(Asking);
+  return {
+    draggable: true,
+    onClick: (event: MouseEvent) => {
+      event.stopPropagation();
+      if (!(event.target as HTMLElement).closest("button")) select(key);
+    },
+    onContextMenu: (event: MouseEvent) => {
+      // What is typed has the menu of the browser, to paste.
+      if ((event.target as HTMLElement).closest("input")) event.stopPropagation();
+      else ask(key, event);
+    },
+    onDragStart: (event: DragEvent) => {
+      event.stopPropagation();
+      event.dataTransfer.effectAllowed = "move";
+      // Some browsers drag nothing without it.
+      event.dataTransfer.setData("text/plain", name);
+      drag.setKey(key);
+    },
+    onDragEnd: () => {
+      drag.setKey(null);
+      drag.setOver(null);
+    },
+  };
+}
 
 /** Its name, written in its place. */
 function NameInput({ section, onDone }: { section: Section; onDone: () => void }) {
@@ -371,7 +432,7 @@ function NameInput({ section, onDone }: { section: Section; onDone: () => void }
 
 /** On the right of a section: its width, then what goes in it. */
 function SectionTools({ section }: { section: Section }) {
-  const { draft, setDraft, select, addWidget } = useMode();
+  const { draft, setDraft, select } = useMode();
   const { key, width, arrangement } = section;
   const name = named(section.labels ?? {}) || t.arrange.unnamed;
   return (
@@ -399,28 +460,60 @@ function SectionTools({ section }: { section: Section }) {
         </select>
       </span>
       {arrangement !== "tabs" && (
-        <button
-          type="button"
-          className="arrange-tool"
-          aria-label={t.arrange.addWidgetTo(name)}
-          title={t.arrange.addWidget}
-          onClick={() => addWidget(key)}
-        >
-          <Icon name="plus" size={16} />
-        </button>
+        <AddButton section={key} name={name} />
       )}
     </span>
   );
 }
 
+/** « + »: a section, or what the page can show. */
+function AddButton({ section, name }: { section: string; name: string }) {
+  const { addingTo } = useMode();
+  const button = useRef<HTMLButtonElement>(null);
+  const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="arrange-tool"
+        aria-label={t.arrange.addInside(name)}
+        title={t.common.add}
+        aria-haspopup="menu"
+        aria-expanded={place !== null}
+        onClick={({ currentTarget }) => {
+          if (place) return setPlace(null);
+          const { left, bottom } = currentTarget.getBoundingClientRect();
+          setPlace({ x: left, y: bottom + 4 });
+        }}
+      >
+        <Icon name="plus" size={16} />
+      </button>
+      {place && (
+        <Menu
+          {...addingTo(section)}
+          {...place}
+          onClose={(chosen) => {
+            setPlace(null);
+            // What was chosen shows its settings.
+            if (!chosen) button.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 function SectionFrame({ section }: { section: Section }) {
-  const { data, selected, select } = useMode();
+  const { data, selected } = useMode();
   const [naming, setNaming] = useState(false);
   const { key, arrangement, labels = {}, content = [] } = section;
   const name = named(labels);
   const chosen = selected === key;
+  const held = useHeld(key, name);
   return (
-    <div className={`arrange-frame${chosen ? " selected" : ""}`} {...clicked(key, select)}>
+    // While its name is typed, the mouse selects its letters.
+    <div className={`arrange-frame${chosen ? " selected" : ""}`} {...held} draggable={!naming}>
       <div className="arrange-head">
         {naming ? (
           <NameInput section={section} onDone={() => setNaming(false)} />
@@ -490,14 +583,25 @@ export const shownTab = ({ key, tabs = [] }: Section, open: Record<string, strin
   tabs.find((tab) => tab.key === open[key]) ?? tabs[0];
 
 function Tabs({ section }: { section: Section }) {
-  const { selected, select, tabs: open, openTab, addTab } = useMode();
+  const { selected, select, tabs: open, openTab, addTab, draft, setDraft } = useMode();
   const drag = useDrag();
+  const ask = useContext(Asking);
   const tabs: SectionTab[] = section.tabs ?? [];
   const shown = shownTab(section, open);
+  const sorting = useSorting(
+    tabs,
+    (next) => {
+      const sections = edit(draft.sections, section.key, (element) => {
+        if (element.type === "section") element.section.tabs = next;
+      });
+      setDraft({ ...draft, sections });
+    },
+    "x",
+  );
   return (
     <div className="stack">
       <nav className="tabs arrange-tabs" aria-label={t.widgets.tabs}>
-        {tabs.map((tab) => {
+        {tabs.map((tab, index) => {
           const current = tab === shown;
           const name = named(tab.labels) || t.arrange.tab;
           return (
@@ -505,6 +609,8 @@ function Tabs({ section }: { section: Section }) {
               key={tab.key}
               className={selected === tab.key ? "selected" : undefined}
               data-current={current || undefined}
+              {...sorting(index)}
+              onContextMenu={(event) => ask(tab.key, event)}
               // What is dragged over a closed tab can go inside.
               onDragEnter={() => drag.key && openTab(section.key, tab.key)}
             >
@@ -558,13 +664,14 @@ function TabHandle({ tab, name }: { tab: SectionTab; name: string }) {
 }
 
 function SuppliedFrame({ supplied }: { supplied: Supplied }) {
-  const { selected, select, supplied: drawn, data } = useMode();
+  const { selected, supplied: drawn, data } = useMode();
   const { key } = supplied;
   const name = nameOf({ type: "supplied", supplied }, { data });
+  const held = useHeld(key, name);
   return (
     <div
       className={`arrange-widget${selected === key ? " selected" : ""}`}
-      {...clicked(key, select)}
+      {...held}
     >
       <Handle of={key} name={name}>
         <Icon name="pen" size={16} />
@@ -583,14 +690,15 @@ function SuppliedFrame({ supplied }: { supplied: Supplied }) {
 
 function LinkFrame({ link }: { link: Linking }) {
   const mode = useMode();
-  const { data, selected, select } = mode;
+  const { data, selected } = mode;
   const { key, page } = link;
   const name = nameOf({ type: "link", link }, mode);
+  const held = useHeld(key, name);
   const known = data.screens.some((screen) => screen.key === page);
   return (
     <div
       className={`arrange-widget${selected === key ? " selected" : ""}`}
-      {...clicked(key, select)}
+      {...held}
     >
       <Handle of={key} name={name}>
         <Icon name="pen" size={16} />
@@ -604,14 +712,15 @@ function LinkFrame({ link }: { link: Linking }) {
 
 function ListFrame({ list }: { list: Listing }) {
   const mode = useMode();
-  const { data, selected, select } = mode;
+  const { data, selected } = mode;
   const { key, object } = list;
   const name = nameOf({ type: "list", list }, mode);
+  const held = useHeld(key, name);
   const known = data.objects.some((one) => one.object === object);
   return (
     <div
       className={`arrange-widget${selected === key ? " selected" : ""}`}
-      {...clicked(key, select)}
+      {...held}
     >
       <Handle of={key} name={name}>
         <Icon name="pen" size={16} />
@@ -634,7 +743,8 @@ function PlacedFrame({ placed }: { placed: PlacedWidget }) {
   const mode = useMode();
   const { key } = placed;
   const name = nameOf({ type: "widget", placed }, mode);
-  const { data, shown, selected, select } = mode;
+  const held = useHeld(key, name);
+  const { data, shown, selected } = mode;
   const widget = data.widgets.find((one) => one.key === placed.widget);
   const nobody = data.screen.object !== null && shown.record === null;
   const seen = widget && data.objects.some(({ object }) => object === widget.object);
@@ -642,7 +752,7 @@ function PlacedFrame({ placed }: { placed: PlacedWidget }) {
   return (
     <div
       className={`arrange-widget${selected === key ? " selected" : ""}`}
-      {...clicked(key, select)}
+      {...held}
     >
       <Handle of={key} name={name}>
         <Icon name="pen" size={16} />

@@ -8,10 +8,12 @@
 
 mod apart;
 mod blame;
+mod reads;
 mod runner;
 mod script;
 
 pub use apart::run_apart;
+pub use reads::Reads;
 pub use runner::Runner;
 
 /// The command that makes the program run one script, and nothing else.
@@ -24,8 +26,10 @@ pub const MAX_SECONDS: u64 = 2;
 pub const MAX_MEMORY: u64 = 256 * 1024 * 1024;
 /// How long a script is, in bytes.
 pub const MAX_SCRIPT: usize = 64 * 1024;
-/// How big are the data it reads, and what it gives back, in bytes.
+/// How big is what it gives back, in bytes.
 pub const MAX_JSON: usize = 1024 * 1024;
+/// The same for the data it reads: a message of 1 MiB, with what the CRM adds to it.
+pub const MAX_DATA: usize = MAX_JSON + 64 * 1024;
 
 /// How many scripts run at the same time, and how many of a single tenant.
 pub const AT_ONCE: usize = 6;
@@ -77,7 +81,7 @@ pub enum Failure {
     TooLong,
     #[error("the script took too much memory")]
     TooMuchMemory,
-    /// Too many scripts are running.
+    /// Too many scripts are running, or the machine has too much to do.
     #[error("too many scripts are running")]
     Busy,
     /// The process did not start, or stopped for no known reason.

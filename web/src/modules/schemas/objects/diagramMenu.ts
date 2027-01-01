@@ -101,9 +101,23 @@ export function useDiagramMenu(used: string[]) {
       const { list: address } = lookOf(table.object, screens);
       if (address) records.push(see(address));
     }
-    const lists: MenuItem[] = [];
+    const adds: MenuItem[] = [];
+    if (table.target && !isElsewhere(scope, table) && !fieldLock) {
+      adds.push({
+        key: "field",
+        label: t.objects.addField,
+        onSelect: () => open({ kind: "newField", table: key, group: null }),
+      });
+    }
+    if (key === main.key && main.kind === "object" && main.target && !moduleLock) {
+      adds.push({
+        key: "linked",
+        label: t.linked.addTable,
+        onSelect: () => open({ kind: "newTable" }),
+      });
+    }
     if (table.kind === "list" && !listLockOf(Boolean(list))) {
-      lists.push({
+      adds.push({
         key: "values",
         label: t.objects.menu.addValues,
         onSelect: () => open({ kind: "newValue", table: key, parent: null }),
@@ -118,7 +132,7 @@ export function useDiagramMenu(used: string[]) {
             ? { note: t.objects.listStays(listUsers(scope, key).length) }
             : removable(place, listLockOf(true))
           : { note: t.objects.menu.supplied };
-    return { title, ...rest, items: [...records, ...lists, ...(rest.items ?? [])] };
+    return { title, ...rest, items: [...records, ...adds, ...(rest.items ?? [])] };
   }
 
   function ofField(key: string, id: string): DiagramMenu {

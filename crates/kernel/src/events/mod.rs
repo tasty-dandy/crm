@@ -17,6 +17,7 @@ mod coming;
 mod dispatch;
 mod failures;
 mod history;
+mod identifiers;
 mod incoming;
 mod journal;
 mod looks;
@@ -40,8 +41,13 @@ pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
 pub use history::{Change, Event, Origin, changes, history, origins};
+pub use identifiers::{
+    Identifier, MAX_FULL_IDENTIFIER, MAX_IDENTIFIER, NotNow, identify, last_received,
+    methods_received,
+};
 pub use incoming::{
-    FIELDS, Fault, INCOMING, IncomingError, Known, Message, Wrong, is_unreadable, receive,
+    FIELDS, Fault, INCOMING, Identifying, IncomingError, Known, Message, Wrong, is_unreadable,
+    receive,
 };
 pub use journal::Title;
 pub(crate) use journal::{FieldChange, Linked, Named, block_titles, title};

@@ -146,6 +146,43 @@ export default {
     count === 1 ? "Anche questa proprietà non sarà più contrassegnata:" : "Anche queste proprietà non saranno più contrassegnate:",
   clear: "Togliere i contrassegni",
 
+  /** What a message is about. */
+  identifier: {
+    title: (method: string) => `Identificativo di ${method}`,
+    help: "Dice di che cosa parla un messaggio, per esempio di quale ordine. Due messaggi sullo stesso ordine hanno lo stesso identificativo.",
+    way: "Da dove viene l'identificativo",
+    ways: { none: "Nessun identificativo", fields: "Uno o più campi", expression: "Un'espressione JSLT" },
+    field: "Campo",
+    addField: "Aggiungere un altro campo",
+    choose: "Scelga un campo",
+    joined: "I campi sono uniti in quest'ordine, separati da «/».",
+    gone: "Il contratto non ha questo campo.",
+    noField: "Il contratto non descrive alcun campo adatto. Scriva piuttosto un'espressione.",
+    missingField: "Scelga almeno un campo.",
+    expression: "Espressione",
+    expressionHelp: "Legge il messaggio ricevuto: $.numero per un campo, [$.boutique, $.numero] per unirne due.",
+    missingExpression: "Scriva un'espressione.",
+    wrongAt: ({ line, column }: { line: number | null; column: number | null }) =>
+      line === null
+        ? "Questa espressione non può funzionare."
+        : `Errore alla riga ${number(line)}${column === null ? "" : `, colonna ${number(column)}`}.`,
+    shorten: "Abbreviare l'identificativo",
+    shortenHelp: "Avrà sempre 16 caratteri. L'originale è conservato accanto.",
+    personal:
+      "Questo identificativo ha il contrassegno GDPR: è calcolato con un dato personale. Anche abbreviato, indica ancora la stessa persona.",
+    try: "Provare sull'ultimo messaggio ricevuto",
+    trying: "Prova in corso…",
+    obtained: "Identificativo ottenuto",
+    original: "Originale",
+    noMessage: "Nessun messaggio di questo metodo è ancora conservato qui.",
+    changing: "Cambiare l'identificativo?",
+    changes: (methods: string) => `Sono già stati ricevuti messaggi per ${methods}.`,
+    mayChange: (methods: string) => `La produzione potrebbe aver già ricevuto messaggi per ${methods}.`,
+    consequence:
+      "I prossimi messaggi avranno un altro identificativo: le nuove schede non ritroveranno più le precedenti. I messaggi già ricevuti conservano il loro.",
+    saveAnyway: "Salvare comunque",
+  },
+
   askDeletion: "Eliminare il servizio…",
   delete: "Eliminare il servizio",
   deletes:

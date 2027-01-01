@@ -18,11 +18,11 @@ import type { Shown } from "../queries.ts";
 import type { GuardPlace, Settings } from "../definition.ts";
 import type { PageEditor } from "./pageDraft.ts";
 
-/** What the grid is about: an element, the widgets that can be added, or a path. */
+/** What the grid is about: an element, the widgets that cannot be added, or a path. */
 export type Panel =
   /** `key`: `null` for the whole screen. */
   | { type: "element"; key: string | null }
-  | { type: "form"; container: string }
+  | { type: "refused"; container: string }
   /** The page that a new link leads to. */
   | { type: "link"; container: string; page: string | null }
   /** Of a widget that is there, before it is changed. */

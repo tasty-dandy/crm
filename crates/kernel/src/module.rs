@@ -4,6 +4,7 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Extension, Router, middleware};
+use crm_scripts::Runner;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -537,6 +538,7 @@ pub struct Registry {
     listeners: Vec<Arc<dyn Listener>>,
     backups: PathBuf,
     connections: u32,
+    scripts: Arc<Runner>,
 }
 
 impl std::fmt::Debug for Registry {
@@ -639,6 +641,7 @@ impl Registry {
             listeners,
             backups: std::env::temp_dir().join("crm-backups"),
             connections: 50,
+            scripts: Arc::default(),
         })
     }
 
@@ -653,6 +656,13 @@ impl Registry {
     /// that make, copy or measure a database, a few at most, come on top.
     pub fn with_connections(mut self, most: u32) -> Self {
         self.connections = most;
+        self
+    }
+
+    /// What runs the scripts of the tenants: this very program otherwise, that has to
+    /// answer to [`crm_scripts::COMMAND`].
+    pub fn with_scripts(mut self, runner: Runner) -> Self {
+        self.scripts = Arc::new(runner);
         self
     }
 
@@ -708,6 +718,7 @@ impl Registry {
             secret_key,
             self.backups.clone(),
             self.connections,
+            self.scripts.clone(),
             Content {
                 settings: Settings::new(self.modules.clone()),
                 records: self.records.clone(),

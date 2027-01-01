@@ -50,6 +50,19 @@ pub enum Reason {
     UnknownMethod {
         name: String,
     },
+    /// The expression of the identifier of a method is badly written. `detail`: in the
+    /// words of the engine, in French.
+    IdentifierScript {
+        method: String,
+        line: Option<usize>,
+        column: Option<usize>,
+        detail: Option<String>,
+    },
+    /// It reads the time, draws at random, or reads what each message has of its own: the
+    /// same data would never have the same identifier.
+    IdentifierChanges {
+        method: String,
+    },
     /// The contract does not have this model, or this property of it.
     UnknownModel,
     /// The address changed: the contract is to be read first.

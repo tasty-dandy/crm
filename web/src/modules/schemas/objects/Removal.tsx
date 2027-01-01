@@ -45,6 +45,12 @@ interface Props {
 }
 
 /** Only where it can be done: elsewhere, the grid tells where to. */
+export function AskedRemoval(props: Props) {
+  const [asked, setAsked] = useDeleting();
+  return asked && <Removal {...props} onClose={() => setAsked(false)} />;
+}
+
+/** The same with the button that asks for it. */
 export function RemoveButton({ label = t.common.delete, ...props }: Props & { label?: string }) {
   const [asked, setAsked] = useDeleting();
   return (

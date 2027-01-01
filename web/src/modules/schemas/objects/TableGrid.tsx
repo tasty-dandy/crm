@@ -7,7 +7,6 @@ import { useTenant } from "../../../core/tenant.ts";
 import { Button, LinkButton } from "../../../ui/controls.tsx";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { useOwnModules } from "../queries.ts";
-import { AddTableButton } from "./LinkedGrid.tsx";
 import { Grid, useFieldLock } from "./Grid.tsx";
 import {
   addedFields,
@@ -21,6 +20,7 @@ import {
   tableOf,
 } from "./model.ts";
 import { pathTo, type Place } from "./place.ts";
+import { TableActions } from "./TableActions.tsx";
 import { useObject } from "./scope.ts";
 
 /** « accounts » rather than « accounts.accounts ». */
@@ -123,16 +123,12 @@ export function TableGrid({ table }: { table: StructureTable }) {
         native: nativeFields(scope, table).length,
         added: addedFields(scope, table).length,
       }}
+      actions={<TableActions table={table.key} />}
       footer={
-        elsewhere ? (
+        elsewhere && (
           <LinkButton to={path(pathTo(table.object))}>
             {t.objects.open(ownName(table.names))}
           </LinkButton>
-        ) : extendable && (
-          <>
-            <AddFieldButton table={table} />
-            <AddTableButton table={table} />
-          </>
         )
       }
     />

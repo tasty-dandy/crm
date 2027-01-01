@@ -6,7 +6,7 @@ use std::thread;
 
 use rustix::process::{Resource, Rlimit, nice, setrlimit};
 
-use crate::{Failure, MAX_JSON, MAX_MEMORY, MAX_SCRIPT, MAX_SECONDS, script};
+use crate::{Failure, MAX_DATA, MAX_MEMORY, MAX_SCRIPT, MAX_SECONDS, reads, script};
 
 /// Before its answer, one byte says what it is.
 pub const DONE: u8 = b'+';
@@ -16,7 +16,7 @@ pub const FAILED: u8 = b'-';
 const STACK: usize = 32 * 1024 * 1024;
 
 /// What is asked: the size of the script, then of the data, then both. Without
-/// data, the script is only read.
+/// data, the script is only read: the answer is what it reads, as [`crate::Reads`].
 pub fn request(script: &str, data: Option<&str>) -> Vec<u8> {
     let data_size = data.map_or(u32::MAX, |data| data.len() as u32);
     let mut request = Vec::with_capacity(8 + script.len() + data.map_or(0, str::len));
@@ -82,7 +82,7 @@ fn read(input: &mut impl Read) -> io::Result<(String, Option<String>)> {
         u32::MAX => None,
         size => Some(size as usize),
     };
-    if script_size > MAX_SCRIPT || data_size.is_some_and(|size| size > MAX_JSON) {
+    if script_size > MAX_SCRIPT || data_size.is_some_and(|size| size > MAX_DATA) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let script = read_text(input, script_size)?;
@@ -99,7 +99,8 @@ fn read_text(input: &mut impl Read, size: usize) -> io::Result<String> {
 fn answer(text: &str, data: Option<&str>) -> i32 {
     let result = match data {
         Some(data) => script::run(text, data),
-        None => script::read(text).map(|_| String::new()),
+        None => script::read(text)
+            .map(|script| serde_json::to_string(&reads::of(script.ast())).unwrap_or_default()),
     };
     let (kind, content) = match result {
         Ok(result) => (DONE, result),

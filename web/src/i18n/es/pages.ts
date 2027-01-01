@@ -65,8 +65,6 @@ const pages: Texts["pages"] = {
   seenByHelp: "Cada uno solo ve las fichas a las que tiene derecho.",
   administrator: "Ve todas las páginas.",
   member: "Este rol no cambia nunca.",
-  which: "Cuáles",
-  everyRecord: "Todas: esta página no parte de una ficha.",
   empty: "Esta página está vacía.",
   nothingForYou: "No tiene acceso a ninguno de los datos de esta página.",
   elsewhere:
@@ -92,8 +90,8 @@ const pages: Texts["pages"] = {
       `«${name}»: lugar ${number(place)} de ${number(count)} en la página.`,
     removingHelp: (names, count) =>
       count > 1
-        ? `${names} salen de esta página. Quedan en «Añadir un widget».`
-        : `${names} sale de esta página. Queda en «Añadir un widget».`,
+        ? `${names} salen de esta página. Quedan en el menú «+».`
+        : `${names} sale de esta página. Queda en el menú «+».`,
     noneSet:
       "Todavía no hay ningún widget que vaya aquí. Solo se proponen los de este módulo y los de los módulos marcados en «Necesita».",
     refused: "No van en esta página",

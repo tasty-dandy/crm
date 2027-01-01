@@ -160,6 +160,8 @@ test("the e-mails and phones of a contact, with the types of the company", async
   await types.getByRole("button", { name: "Ajouter une valeur" }).click();
   await nameIt(page, "Standard", "Switchboard");
   await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(page.getByText("« Standard » est ajoutée.")).toBeVisible();
+  await page.getByRole("button", { name: "Fermer" }).click();
   await expect(types.getByRole("listitem")).toHaveCount(4);
   await page.getByRole("button", { name: "Types d'e-mail, Liste de valeurs" }).click();
   await expect(

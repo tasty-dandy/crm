@@ -53,7 +53,7 @@
 }
 .arrange-frame,
 .arrange-widget {
-  cursor: pointer;
+  cursor: grab;
 }
 .arrange-widget {
   position: relative;
@@ -281,10 +281,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.arrange-elsewhere {
-  flex-basis: 100%;
-  text-align: left;
 }
 
 @media (max-width: 800px) {

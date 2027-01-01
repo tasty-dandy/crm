@@ -203,6 +203,7 @@ test("a withdrawn value is put back rather than made again", async ({ page, comp
   await expect(
     grid.getByText("« Annuaire » est de nouveau proposée dans les fiches."),
   ).toBeVisible();
+  await button(grid, "Fermer").click();
   await expect(grid.getByRole("listitem")).toHaveCount(3);
   expect(await valueOf(admin, "annuaire")).toMatchObject({ id, archived_at: null });
 });

@@ -457,6 +457,7 @@ async fn received(tx: &mut TenantTx, event: &str) -> Result<Option<EventExample>
         "SELECT e.uid, e.occurred_at, i.content
          FROM kernel.events e JOIN kernel.incoming i ON i.event_id = e.uid
          WHERE e.kind = $1 AND i.error IS NULL AND i.content IS NOT NULL
+             AND i.identify_at IS NULL
          ORDER BY e.id DESC LIMIT 1",
     )
     .bind(event)
@@ -482,7 +483,9 @@ fn rows(place: Place) -> QueryBuilder<Postgres> {
                     CASE WHEN object_type = 'incoming' THEN
                         (SELECT jsonb_build_object('service_id', i.service_id, 'sender', i.sender,
                              'contract_id', i.contract_id, 'method', i.method,
-                             'contract_version', i.contract_version, 'error', i.error)
+                             'contract_version', i.contract_version, 'error', i.error,
+                             'identifying', i.identify_at IS NOT NULL, 'identifier_personal',
+                             COALESCE((i.identifying ->> 'personal')::boolean, false))
                          FROM kernel.incoming i WHERE i.event_id = e.uid) END AS incoming
              FROM kernel.events e WHERE true"
         }

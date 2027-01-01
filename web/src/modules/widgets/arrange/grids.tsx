@@ -10,7 +10,7 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import type { Choice, Property, Row } from "../../../property-grid/index.ts";
 import { Button, Dialog } from "../../../ui/controls.tsx";
-import { Icon } from "../../../ui/Icon.tsx";
+import { MenuButton, type MenuItem } from "../../../ui/Menu.tsx";
 import { useReveal } from "../../../ui/Saving.tsx";
 import {
   Grid,
@@ -19,14 +19,14 @@ import {
   renamed,
   translations,
 } from "../../schemas/objects/Grid.tsx";
-import { nameOf } from "./Canvas.tsx";
+import { isKept, nameOf } from "./Canvas.tsx";
 import { guardProperty } from "../../guards/guardProperty.tsx";
 import { withGuard } from "./draft.ts";
 import { type Editor, pagesFrom, sorted, textsOf, useEditor } from "./editor.ts";
 import { ScreenGrid } from "./ScreenGrid.tsx";
 import {
   arrange,
-  canAddSection,
+  type Direction,
   edit,
   each,
   type Element,
@@ -73,34 +73,52 @@ export function WholeGrid({ onReset }: { onReset: () => void }) {
       data={editor.data}
       more={[contentGroup(editor, null, t.arrange.content)]}
       footer={
-        <>
-          <Button onClick={() => editor.addSection(null)}>
-            <Icon name="plus" size={18} /> {t.arrange.section}
-          </Button>
-          <Button onClick={onReset}>{t.arrange.reset}</Button>
-        </>
+        <Button onClick={onReset}>{t.arrange.reset}</Button>
       }
     />
   );
 }
 
-/** Up, down, and away. `side`: the tabs are side by side. */
-export function Moves({ of, side = false }: { of: string; side?: boolean }) {
-  const { draft, nudge: go, remove } = useEditor();
+/**
+ * At the top of its grid: the same as its menu on the page. Moving it is there too, for whoever
+ * cannot drag it. `side`: the tabs are side by side.
+ */
+export function Actions({
+  of,
+  side = false,
+  more = [],
+}: {
+  of: string;
+  side?: boolean;
+  more?: MenuItem[];
+}) {
+  const editor = useEditor();
+  const { draft, nudge: go, remove } = editor;
   const { up, down, before, after } = t.arrange;
-  const ways = [
-    { by: -1, label: side ? before : up, icon: side ? "left" : "arrowUp" },
-    { by: 1, label: side ? after : down, icon: side ? "right" : "arrowDown" },
-  ] as const;
+  const { element } = find(draft.sections, of)!;
+  const way = (key: string, by: Direction, label: string): MenuItem => ({
+    key,
+    label,
+    disabled: nudge(draft.sections, of, by) === null,
+    onSelect: () => go(of, by),
+  });
   return (
-    <>
-      {ways.map(({ by, label, icon }) => (
-        <Button key={by} idle={nudge(draft.sections, of, by) === null} onClick={() => go(of, by)}>
-          <Icon name={icon} size={16} /> {label}
-        </Button>
-      ))}
-      <Button onClick={() => remove(of)}>{side ? t.common.delete : t.arrange.remove}</Button>
-    </>
+    <MenuButton
+      title={nameOf(element, editor)}
+      items={[
+        ...more,
+        way("up", -1, side ? before : up),
+        way("down", 1, side ? after : down),
+        {
+          key: "delete",
+          label: t.common.delete,
+          danger: true,
+          apart: true,
+          onSelect: () => remove(of),
+        },
+      ]}
+      note={isKept(element) && t.arrange.staysOffered}
+    />
   );
 }
 
@@ -237,37 +255,8 @@ export function SectionGrid({ section, found }: { section: Section; found: Found
           else if (inTabs && value !== "tabs") setLeaving(value as SectionArrangement);
           else rearrange(value as SectionArrangement);
         }}
-        footer={
-          <>
-            <Others texts={others} />
-            {inTabs ? (
-              <Button onClick={() => editor.addTab(key)}>
-                <Icon name="plus" size={18} /> {t.arrange.tab}
-              </Button>
-            ) : (
-              <>
-                <Button
-                  onClick={() => editor.setPanel({ type: "form", container: key })}
-                >
-                  <Icon name="plus" size={18} /> Widget
-                </Button>
-                {pagesFrom(editor.data).length > 0 && (
-                  <Button
-                    onClick={() => editor.setPanel({ type: "link", container: key, page: null })}
-                  >
-                    <Icon name="plus" size={18} /> {t.pages.linkTo}
-                  </Button>
-                )}
-                {canAddSection(draft.sections, key) && (
-                  <Button onClick={() => editor.addSection(key)}>
-                    <Icon name="plus" size={18} /> {t.arrange.section}
-                  </Button>
-                )}
-              </>
-            )}
-            <Moves of={key} />
-          </>
-        }
+        actions={<Actions of={key} />}
+        footer={others.length > 0 && <Others texts={others} />}
       />
       {leaving && (
         <Dialog title={t.arrange.leaveTabs} onClose={() => setLeaving(null)}>
@@ -316,17 +305,8 @@ export function TabGrid({ tab }: { tab: SectionTab }) {
         });
         editor.setDraft({ ...draft, sections });
       }}
-      footer={
-        <>
-          <Others texts={others} />
-          {canAddSection(draft.sections, key) && (
-            <Button onClick={() => editor.addSection(key)}>
-              <Icon name="plus" size={18} /> {t.arrange.section}
-            </Button>
-          )}
-          <Moves of={key} side />
-        </>
-      }
+      actions={<Actions of={key} side />}
+      footer={others.length > 0 && <Others texts={others} />}
     />
   );
 }
@@ -408,12 +388,8 @@ export function LinkGrid({ link, found }: { link: Linking; found: Found }) {
       values={{ page, ...nameValues(labels), within: found.within ?? "" }}
       errors={placed}
       onChange={change}
-      footer={
-        <>
-          <Others texts={others} />
-          <Moves of={key} />
-        </>
-      }
+      actions={<Actions of={key} />}
+      footer={others.length > 0 && <Others texts={others} />}
     />
   );
 }

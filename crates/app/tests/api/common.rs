@@ -125,9 +125,15 @@ impl Client {
     }
 }
 
+/// The modules of the CRM. Its scripts run in the program itself, not in that of the tests.
+pub fn registry() -> Registry {
+    let runner = crm_scripts::Runner::new(env!("CARGO_BIN_EXE_crm"));
+    crm_app::registry().unwrap().with_scripts(runner)
+}
+
 /// Opens the CRM whose system database is that of the test.
 pub async fn db(pool: &PgPool) -> Db {
-    db_of(pool, &crm_app::registry().unwrap()).await
+    db_of(pool, &registry()).await
 }
 
 pub async fn db_of(pool: &PgPool, registry: &Registry) -> Db {

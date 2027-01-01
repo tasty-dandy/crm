@@ -21,6 +21,11 @@ test("choosing the types of address of the company", async ({ page, company }) =
   await grid.getByLabel("Place", { exact: true }).selectOption("En premier");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(grid.getByText("« Siège social » est ajoutée.")).toBeVisible();
+  // The next one goes right after it.
+  await expect(grid.getByLabel("Place", { exact: true }).locator("option:checked")).toHaveText(
+    "Après Siège social",
+  );
+  await grid.getByRole("button", { name: "Fermer" }).click();
   await expect(values.first()).toContainText("Siège social");
 
   await grid.getByRole("button", { name: "Autre" }).click();
