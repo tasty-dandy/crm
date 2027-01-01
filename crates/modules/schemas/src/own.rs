@@ -15,16 +15,17 @@ use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::{ObjectTable, Shown};
 use crm_kernel::views::Shows;
 use crm_kernel::{
-    Assignment, CopiedTable, IN_CHARGE, Mask, OWN_PREFIX, OwnObject, Permission, Result,
+    Assignment, CopiedTable, Error, IN_CHARGE, Mask, OWN_PREFIX, OwnObject, Permission, Result,
     SettingsState, TenantTx, quoted,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::is_key;
 use crate::reference::REFERENCE;
-use crate::{Table, linked};
+use crate::{FieldType, Table, linked, store};
 
 /// Full name of the table.
 pub const OBJECTS: &str = "schemas.objects";
@@ -394,6 +395,22 @@ pub async fn tables(tx: &mut TenantTx, known: &'static [Table]) -> Result<Vec<&'
     let linked = linked::all(tx, known).await?.into_iter();
     let linked = linked.map(|own| &own.table);
     Ok(known.iter().chain(own).chain(linked).collect())
+}
+
+/// Adds a text to an object of a tenant, or to another table that has properties.
+pub async fn add_text(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    target: &str,
+    key: &str,
+    labels: Labels,
+) -> Result<()> {
+    let tables = tables(tx, known).await?;
+    let table = tables.iter().find(|table| table.target == target);
+    let schema = store::ensure(tx, table.ok_or(Error::NotFound)?).await?;
+    let field = json!({ "key": key, "labels": labels, "type": FieldType::Text });
+    store::add_field(tx, &tables, schema.id, serde_json::from_value(field)?).await?;
+    Ok(())
 }
 
 /// Those of some settings.

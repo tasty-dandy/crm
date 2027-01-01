@@ -74,6 +74,7 @@ mod script_records;
 mod scripts;
 mod servers;
 mod service_base;
+mod service_copies;
 mod services;
 mod setup;
 mod sign_up;

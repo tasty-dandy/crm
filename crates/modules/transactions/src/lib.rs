@@ -18,12 +18,14 @@
 //! [`trial`].
 //!
 //! When a service gets a new version of its contract, its transactions are copied for it:
-//! see [`review`] for what someone has to look at there.
+//! see [`review`] for what someone has to look at there. Another service with the same
+//! contract can get a copy of them too: see [`copying`].
 //!
 //! Nothing waits for a script inside a transaction of the database: see [`playing`]. What
 //! is written goes the same way as on the screens: same norms, same lists, same events,
 //! same history.
 
+mod copying;
 mod model;
 mod objects;
 mod playing;
@@ -41,7 +43,7 @@ use crm_kernel::{
     Context, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 use crm_schemas::Table;
-use crm_webhooks::VersionUses;
+use crm_webhooks::{Adopting, Copied, Offering, VersionUses};
 use uuid::Uuid;
 
 pub use reason::Reason;
@@ -57,8 +59,11 @@ pub struct Transactions {
 }
 
 /// What becomes of the transactions when a service gets a new version of its contract, or
-/// loses one.
-pub struct Versions;
+/// loses one, or when another service starts with what it has.
+pub struct Versions {
+    /// Those of the program that tenants can extend.
+    pub tables: &'static [Table],
+}
 
 impl VersionUses for Versions {
     fn copy<'a>(
@@ -78,6 +83,24 @@ impl VersionUses for Versions {
         version: &'a str,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(store::forget(tx, service, version))
+    }
+
+    fn offered<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+        offering: Offering<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Copied>>> {
+        Box::pin(copying::offered(db, ctx, self.tables, offering))
+    }
+
+    fn adopt<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        copied: &'a [Copied],
+        adopting: Adopting<'a>,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(copying::adopt(tx, self.tables, copied, adopting))
     }
 }
 

@@ -110,7 +110,7 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<TransactionShown>> {
 }
 
 /// The same, even in archived modules.
-async fn every(tx: &mut TenantTx) -> Result<Vec<Transaction>> {
+pub async fn every(tx: &mut TenantTx) -> Result<Vec<Transaction>> {
     let sql = format!("SELECT {COLUMNS} FROM transactions.transactions ORDER BY id");
     let all = sqlx::query_as(AssertSqlSafe(sql));
     Ok(all.fetch_all(tx.conn()).await?)
@@ -200,19 +200,7 @@ pub async fn create(
         steps,
     } = input;
     let services = check_method(tx, service_id, &contract_version, &method).await?;
-    let taken: Option<String> = sqlx::query_scalar(
-        "SELECT module FROM transactions.transactions
-         WHERE service_id = $1 AND contract_version = $2 AND method = $3",
-    )
-    .bind(service_id)
-    .bind(&contract_version)
-    .bind(&method)
-    .fetch_optional(tx.conn())
-    .await?;
-    if let Some(taken) = taken {
-        let module = crm_schemas::module_names(tx).await?.remove(&taken);
-        return Err(Error::conflict(Reason::TransactionExists { module }).on("method"));
-    }
+    check_free(tx, service_id, &contract_version, &method).await?;
     let mut steps = checked(tx, tables, &module, steps).await?;
     steps.iter_mut().for_each(|step| step.copied = false);
     let created = Transaction {
@@ -229,7 +217,30 @@ pub async fn create(
     Ok(with_service(created, &services))
 }
 
-async fn insert(tx: &mut TenantTx, new: &Transaction) -> Result<()> {
+/// Refuses a method that already has a transaction, even in an archived module.
+pub async fn check_free(
+    tx: &mut TenantTx,
+    service: Uuid,
+    version: &str,
+    method: &str,
+) -> Result<()> {
+    let taken: Option<String> = sqlx::query_scalar(
+        "SELECT module FROM transactions.transactions
+         WHERE service_id = $1 AND contract_version = $2 AND method = $3",
+    )
+    .bind(service)
+    .bind(version)
+    .bind(method)
+    .fetch_optional(tx.conn())
+    .await?;
+    let Some(taken) = taken else {
+        return Ok(());
+    };
+    let module = crm_schemas::module_names(tx).await?.remove(&taken);
+    Err(Error::conflict(Reason::TransactionExists { module }).on("method"))
+}
+
+pub async fn insert(tx: &mut TenantTx, new: &Transaction) -> Result<()> {
     sqlx::query(AssertSqlSafe(format!(
         "INSERT INTO transactions.transactions ({COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"
     )))

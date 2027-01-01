@@ -5,7 +5,7 @@ use serde_json::Value;
 use urban_json::ast::{Node, NodeKind, Operator, PathNode};
 use urban_json::jsonpath::{JsonPath, PathFunction, Segment, Selector};
 
-use crate::places::{self, Places};
+use crate::places::{self, Made, Places};
 use crate::records::object_in;
 
 /// The functions of the engine that give another result each time.
@@ -33,6 +33,9 @@ pub struct Reads {
     /// cannot be told.
     #[serde(default)]
     pub gives: Option<Vec<String>>,
+    /// The same, with what fills each of these names. `None` when it cannot be told.
+    #[serde(default)]
+    pub made: Option<Vec<Made>>,
 }
 
 /// Where the rows that a script gives come from. The engine gives an empty list for one
@@ -132,6 +135,7 @@ pub fn of(script: &Node) -> Reads {
     let mut names = Vec::new();
     let mut reads = Reads {
         places: places::of(script),
+        made: places::made(script),
         gives: gives(script, &mut names).map(|()| names),
         ..Reads::default()
     };
