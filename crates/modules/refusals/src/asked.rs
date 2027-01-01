@@ -141,10 +141,9 @@ impl Offer {
 const BUTTON: Names = Names::new("Bouton", "Button", "Botón", "Schaltfläche", "Pulsante");
 
 fn choices(all: &[(String, Labels)]) -> Vec<ParameterChoice> {
-    let all = all.iter().map(|(value, names)| ParameterChoice {
-        value: value.clone(),
-        names: names.clone(),
-    });
+    let all = all
+        .iter()
+        .map(|(value, names)| ParameterChoice::new(value.clone(), names.clone()));
     all.collect()
 }
 
@@ -175,10 +174,7 @@ pub async fn parameters(
     }
     let guards = crm_guards::all(tx).await?.into_iter();
     let guards = guards.filter(|guard| guard.object == object && guard.other.is_none());
-    let guards = guards.map(|guard| ParameterChoice {
-        value: guard.key,
-        names: guard.labels,
-    });
+    let guards = guards.map(|guard| ParameterChoice::new(guard.key, guard.labels));
     all.push(
         Parameter::new("guard", REFUSED_IF, RULE, Choice)
             .required()
@@ -198,10 +194,9 @@ pub async fn parameters(
         sqlx::query_as("SELECT id, name FROM kernel.roles ORDER BY lower(name), id")
             .fetch_all(tx.conn())
             .await?;
-    let roles = roles.into_iter().map(|(id, name)| ParameterChoice {
-        value: id.to_string(),
-        names: Labels::in_each(|_| name.clone()),
-    });
+    let roles = roles
+        .into_iter()
+        .map(|(id, name)| ParameterChoice::new(id.to_string(), Labels::in_each(|_| name.clone())));
     all.push(
         Parameter::new("roles", ROLES, EXCEPTION, Choice)
             .choices(roles.collect())
