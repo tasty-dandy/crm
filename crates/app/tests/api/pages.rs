@@ -516,6 +516,61 @@ async fn a_list_is_placed_on_a_page(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_list_shows_the_columns_that_people_choose(pool: PgPool) {
+    let db = db(&pool).await;
+    let (norelia, copy, recette) = ready(&db).await;
+    recette.ok("POST", SALES, new("follow_up", "Suivi")).await;
+    let deals = "/schemas/tables/m_sales.deal";
+    let deals = recette.ok("PUT", deals, Value::Null).await;
+    let fields = format!("/schemas/{}/fields", id(&deals));
+    let mut made = Vec::new();
+    for key in ["amount", "stage"] {
+        let field = json!({ "key": key, "labels": { "fr": key }, "type": "text",
+                            "multiple": false });
+        made.push(recette.ok("POST", &fields, field).await);
+    }
+    let with = |columns: &[&str]| {
+        let mut list = list(DEAL);
+        list[0]["content"][0]["columns"] = json!(columns);
+        json!({ "sections": list })
+    };
+    let refused = async |columns: &[&str], at: usize, reason: &str| {
+        let input = changed(&recette, with(columns)).await;
+        let answer = recette.send("PUT", FOLLOW_UP, input).await;
+        let field = format!("layout.sections[0].content[0].columns[{at}]");
+        assert_eq!(why(&answer), refusal(422, &field, reason));
+    };
+    refused(&["stage", "nothing"], 1, "unknown_information").await;
+    refused(&["record.name"], 0, "unknown_information").await;
+    refused(&["stage", "amount", "stage"], 2, "element_twice").await;
+
+    let shown = async |client: &Client| {
+        let path = format!("{SCREEN}/page");
+        let page = client.ok("GET", &path, Value::Null).await;
+        page["sections"][0]["content"][0]["columns"].clone()
+    };
+    save(&recette, json!({ "sections": list(DEAL) })).await;
+    assert_eq!(shown(&recette).await, Value::Null, "all of them");
+    save(&recette, with(&[])).await;
+    assert_eq!(shown(&recette).await, json!([]), "only the name");
+    let chosen = ["stage", "record.created_at"];
+    save(&recette, with(&chosen)).await;
+    assert_eq!(shown(&recette).await, json!(chosen));
+
+    // One that is shown stays. The other one can go.
+    let gone = |field: &Value| format!("{fields}/{}", id(field));
+    let answer = recette.send("DELETE", &gone(&made[1]), Value::Null).await;
+    assert_eq!(why(&answer).2, "setting_used");
+    recette.ok("DELETE", &gone(&made[0]), Value::Null).await;
+
+    // They go to production with the page.
+    close(&recette).await;
+    let base = copy["version"]["number"].as_i64().unwrap();
+    put(&norelia.client, &copy, base + 1).await;
+    assert_eq!(shown(&norelia.client).await, json!(chosen));
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_list_comes_back_with_its_object(pool: PgPool) {
     let db = db(&pool).await;
     let (norelia, copy, recette) = ready(&db).await;
