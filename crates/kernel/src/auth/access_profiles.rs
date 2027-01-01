@@ -13,7 +13,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::members::{Assignments, Permissions, grantable};
-use super::{Context, Permission, connections, objects};
+use super::{Context, Permission, connections, objects, reports};
 use crate::http::{Json, Path, Query};
 use crate::text::required;
 use crate::{Db, Error, Reason, Result, TenantTx, events};
@@ -45,6 +45,8 @@ struct AccessProfile {
     gained: Vec<String>,
     /// Names of the connections that have it, without those that no longer work.
     used_by: Vec<String>,
+    /// Those of them that last too long to read the data for reports.
+    too_long: Vec<String>,
 }
 
 /// Those of the person who asks, in one tenant.
@@ -73,7 +75,7 @@ struct Row {
 }
 
 impl Row {
-    fn shown(self, rights: &Offer, used_by: Vec<String>) -> AccessProfile {
+    fn shown(self, rights: &Offer, users: Users) -> AccessProfile {
         let gained = rights.available.iter().map(Permission::name);
         let gained = gained.filter(|name| {
             let has = |names: &[String]| names.iter().any(|one| one == name);
@@ -81,7 +83,8 @@ impl Row {
         });
         AccessProfile {
             gained: gained.map(str::to_owned).collect(),
-            used_by,
+            used_by: users.names,
+            too_long: users.too_long,
             id: self.id,
             name: self.name,
             permissions: (self.permissions.into_iter())
@@ -89,6 +92,25 @@ impl Row {
                 .collect(),
         }
     }
+}
+
+/// Names of the connections that have an access profile.
+#[derive(Default)]
+struct Users {
+    names: Vec<String>,
+    too_long: Vec<String>,
+}
+
+/// Those of a person, by access profile.
+async fn users(tx: &mut TenantTx, person: Uuid) -> Result<HashMap<Uuid, Users>> {
+    let mut users: HashMap<Uuid, Users> = HashMap::new();
+    for (profile, name) in connections::users_of(tx, person).await? {
+        users.entry(profile).or_default().names.push(name);
+    }
+    for (profile, name) in reports::too_long(tx, person).await? {
+        users.entry(profile).or_default().too_long.push(name);
+    }
+    Ok(users)
 }
 
 /// What a person can put in their access profiles.
@@ -173,13 +195,10 @@ async fn list(
     .bind(person)
     .fetch_all(tx.conn())
     .await?;
-    let mut used: HashMap<Uuid, Vec<String>> = HashMap::new();
-    for (profile, connection) in connections::users_of(&mut tx, person).await? {
-        used.entry(profile).or_default().push(connection);
-    }
+    let mut users = users(&mut tx, person).await?;
     let profiles = rows.into_iter().map(|row| {
-        let used_by = used.remove(&row.id).unwrap_or_default();
-        row.shown(&offer, used_by)
+        let users = users.remove(&row.id).unwrap_or_default();
+        row.shown(&offer, users)
     });
     Ok(Json(AccessProfiles {
         available: offer.names(),
@@ -229,7 +248,10 @@ async fn create(
     .map_err(name_taken)?;
     events::record(&mut tx, objects::ACCESS_PROFILE_CREATED, row.id).await?;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(row.shown(&offer, Vec::new()))))
+    Ok((
+        StatusCode::CREATED,
+        Json(row.shown(&offer, Users::default())),
+    ))
 }
 
 /// One of someone else is not found, even by an administrator.
@@ -268,11 +290,9 @@ async fn update(
     .await
     .map_err(name_taken)?;
     events::record(&mut tx, objects::ACCESS_PROFILE_UPDATED, id).await?;
-    let users = connections::users_of(&mut tx, person).await?;
-    let users = users.into_iter().filter(|(profile, _)| *profile == id);
-    let used_by = users.map(|(_, connection)| connection).collect();
+    let users = users(&mut tx, person).await?.remove(&id);
     tx.commit().await?;
-    Ok(Json(row.shown(&offer, used_by)))
+    Ok(Json(row.shown(&offer, users.unwrap_or_default())))
 }
 
 #[derive(Deserialize)]

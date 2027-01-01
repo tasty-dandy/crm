@@ -37,11 +37,11 @@ use crate::db::SystemTx;
 use crate::{Context, Error, Reason, Result, TenantTx};
 
 pub use business::{BUSINESS, ModuleTold, Sent, SentEvent, SentField, is_sent, send, sent};
+pub(crate) use catalogue::link_of;
 pub use catalogue::{
-    BoxFuture, Catalogue, Column, EventType, ListKey, ObjectType, Part, Properties,
+    BoxFuture, Catalogue, Column, EventType, Links, ListKey, ObjectType, Part, Properties,
     PropertyColumns, names,
 };
-pub(crate) use catalogue::{Links, link_of};
 pub use coming::{Coming, Told};
 pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};

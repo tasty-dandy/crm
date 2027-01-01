@@ -45,6 +45,7 @@ pub fn modules() -> Vec<Box<dyn Module>> {
         Box::new(crm_transactions::Transactions { tables: TABLES }),
         Box::new(crm_accounts::Accounts),
         Box::new(crm_contacts::Contacts),
+        Box::new(crm_feed::Feed),
         Box::new(crm_views::Views {
             components: &crm_widgets::STANDARD,
             tables: TABLES,

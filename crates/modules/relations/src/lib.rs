@@ -36,7 +36,9 @@ use crm_kernel::{
 };
 use uuid::Uuid;
 
+pub use model::Type;
 pub use reason::Reason;
+pub use store::all as types;
 
 const TYPE: &str = "relation_type";
 const TYPES: &str = "relations.types";

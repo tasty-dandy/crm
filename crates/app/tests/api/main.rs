@@ -37,6 +37,7 @@ mod environments;
 mod events;
 mod exports;
 mod external_contracts;
+mod feed;
 mod formats;
 mod forms;
 mod git;

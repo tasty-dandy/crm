@@ -1,0 +1,19 @@
+[package]
+name = "odata-params"
+description = "Reads OData V4 filters. Our fork of odata-params 0.4.0: see README.md."
+version = "0.4.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bigdecimal.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+peg.workspace = true
+thiserror.workspace = true
+uuid.workspace = true

@@ -51,6 +51,7 @@ mod rows;
 mod rules;
 mod specializations;
 mod store;
+mod stored;
 mod structure;
 mod table;
 mod values;
@@ -105,7 +106,7 @@ pub use own::{
     MAX_LENGTH as MAX_OBJECT_KEY, Own, add_text, all as own_objects, in_all_languages, lasting,
     module_of, rows_in_modules, tables,
 };
-pub use personal::Personal;
+pub use personal::{NAMES as PERSONAL_NAMES, Personal};
 pub use reach::{BASE, block_of, link, told as rows_told};
 pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
@@ -116,6 +117,7 @@ pub use specializations::{
     read_at as specializations_at,
 };
 pub use store::{fields_by_target, lock_structure, off_rule};
+pub use stored::{Stored, StoredFields, StoredIn};
 pub use table::{Inner, Table};
 pub use values::{definition_of, validate, values_of};
 pub use views::{columns, named_values, property_name, tracked};

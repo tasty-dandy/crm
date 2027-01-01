@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -76,6 +77,14 @@ pub enum Reason {
     UnknownAccessProfile,
     /// A key that would already be over.
     LastDayOver,
+    /// What a key reads for reports is copied elsewhere: it lasts a year at most.
+    ReportsForAYear {
+        /// The last day that one made today can have.
+        #[ts(type = "string")]
+        latest: NaiveDate,
+    },
+    /// The data for reports is only for a program with a key of its own.
+    ReportsNeedKey,
     /// An agent that did not introduce itself, or that sends people elsewhere than it said.
     InvalidAgentRequest,
     /// An address ends up in logs: a key only goes in the header.

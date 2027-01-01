@@ -29,6 +29,7 @@ mod operator;
 mod password;
 mod profiles;
 mod providers;
+mod reports;
 mod servers;
 mod setup;
 mod sight;
@@ -72,6 +73,7 @@ pub use operator::{
 pub use profiles::{Person, actor_name, check_profile, own_profile, person};
 pub(crate) use profiles::{move_invitations, waiting_invitations};
 pub(crate) use providers::routes as provider_routes;
+pub use reports::{CalledAt, READ_FOR_REPORTS, Reader, check_reader, readers};
 pub(crate) use servers::{probe, sizes_by_server};
 pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;

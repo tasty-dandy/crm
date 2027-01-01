@@ -19,7 +19,7 @@ use super::access::{Rights, Standing, begin_reading, has_access, role_of};
 use super::access_profiles::{self, CONNECT_AGENT, CREATE_KEY, MANAGE_CONNECTIONS};
 use super::calls;
 use super::sight::Scopes;
-use super::{Context, Permission, agents, hash_secret, new_secret, objects};
+use super::{Context, Permission, agents, hash_secret, new_secret, objects, reports};
 use crate::http::{Json, Path, Query};
 use crate::text::required;
 use crate::{Db, Error, Reason, Result, TenantTx, events};
@@ -131,7 +131,7 @@ pub(super) fn by_themselves(ctx: &Context) -> Result<Uuid> {
 }
 
 /// In what situation a connection `c` is, from what its owner may do now.
-fn state() -> String {
+pub(super) fn state() -> String {
     format!(
         "CASE WHEN c.cut_at IS NOT NULL THEN 'cut'
               WHEN c.last_day < {TODAY} THEN 'ended'
@@ -435,6 +435,7 @@ async fn create(
     if past {
         return Err(Error::invalid(Reason::LastDayOver).on("end"));
     }
+    reports::check_new(&mut tx, input.access_profile_id, last_day).await?;
     let key = new_secret(PREFIX);
     let profile = input.access_profile_id;
     let id = add(&mut tx, person, Kind::Key, &name, profile, last_day).await?;

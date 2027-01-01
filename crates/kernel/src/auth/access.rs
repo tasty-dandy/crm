@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ use uuid::Uuid;
 use super::entrance::{Opening, check_entrance};
 use super::sight::{Scopes, Sight};
 use super::space::check_entry;
-use super::{connections, hash_secret, objects};
+use super::{connections, hash_secret, objects, reports};
 use crate::db::SystemTx;
 use crate::{Db, Error, Reason, Result, TenantTx, events};
 
@@ -207,7 +208,13 @@ pub(crate) async fn authenticate(
     let published = (request.uri().path().strip_prefix(PUBLISHED))
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
     let by_agents = request.uri().path() == BY_AGENTS;
-    let token = bearer(request.headers())?;
+    let for_reports = reports::is_for_reports(request.uri().path());
+    let token = if for_reports {
+        reports::presented(request.headers())?
+    } else {
+        Cow::Borrowed(bearer(request.headers())?)
+    };
+    let token = token.as_ref();
     let tenant_id = match request.headers().get(TENANT_HEADER) {
         None => None,
         Some(value) => Some(
@@ -221,7 +228,12 @@ pub(crate) async fn authenticate(
     let mut context = if token.starts_with("crm_") {
         api_token(&db, token, tenant_id).await?
     } else if connections::is_program(token) {
-        connections::authenticate(&db, token, tenant_id, by_agents).await?
+        let found = connections::authenticate(&db, token, tenant_id, by_agents).await;
+        match found {
+            // Nothing tells the key of another tenant from one that does not work.
+            Err(Error::Forbidden(_)) if for_reports => return Err(Error::Unauthorized),
+            found => found?,
+        }
     } else {
         session(&db, token, tenant_id).await?
     };
