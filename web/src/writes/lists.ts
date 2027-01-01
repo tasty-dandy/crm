@@ -150,7 +150,7 @@ export const PEOPLE_ONLY: Calls = {
  * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
  * follows it, take it out and lower `WAITING_COUNT`.
  */
-export const WAITING_COUNT = 78;
+export const WAITING_COUNT = 73;
 export const WAITING: Calls = {
   "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
   "core/LanguageSettings.tsx": ['PUT "/tenant/cultures"'],
@@ -192,16 +192,7 @@ export const WAITING: Calls = {
     "PUT `/schemas/${id}/order`",
   ],
   "modules/schemas/objects/LinkGrid.tsx": ["PUT `/schemas/${schema_id}/fields/${id}`"],
-  "modules/schemas/objects/ListGrid.tsx": [
-    "DELETE url",
-    "PUT url",
-    "PUT `${list}/order`",
-    "POST `${url}/archive`",
-    "POST `${url}/restore`",
-    "POST list",
-    "PUT `${list}/order`",
-    "POST `${list}/${known.id}/restore`",
-  ],
+  "modules/schemas/objects/ListGrid.tsx": ["DELETE url", "POST list", "PUT `${list}/order`"],
   "modules/schemas/objects/NormGrid.tsx": ["PUT url", "DELETE url", 'POST "/schemas/norms"'],
   "modules/schemas/objects/References.tsx": [
     "PUT `${address}/${one.id}`",

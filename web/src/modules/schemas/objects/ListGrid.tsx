@@ -7,6 +7,7 @@ import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
 import type { ListValueInput } from "../../../api/types/ListValueInput.ts";
 import type { ListValueOrder } from "../../../api/types/ListValueOrder.ts";
 import type { ListValueUpdate } from "../../../api/types/ListValueUpdate.ts";
+import type { ModuleAction } from "../../../api/types/ModuleAction.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { ValueList } from "../../../api/types/ValueList.ts";
 import type { ValueListUpdate } from "../../../api/types/ValueListUpdate.ts";
@@ -388,6 +389,10 @@ function Known({
   );
 }
 
+/** One of its actions, as the server tells them. Each is only offered where it has it. */
+const actionOf = ({ actions }: ListValueDetail, key: ModuleAction) =>
+  actions.find((action) => action.key === key)!;
+
 interface Draft {
   labels: Labels;
   parent: string | null;
@@ -463,7 +468,7 @@ const orderOf = (values: string[], { parent }: Draft): ListValueOrder => ({
 
 /** A value that exists. */
 export function ValueGrid({ table, values, value }: ListProps & { value: ListValueDetail }) {
-  const { tenant, api } = useTenant();
+  const { tenant, perform } = useTenant();
   const { arrival, open } = useObject();
   const lock = useListLock(table);
   const uses = useUses(table);
@@ -492,13 +497,14 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
   const save = useValueChange(
     list,
     async (sent: Draft) => {
+      const update = actionOf(value, "update");
       const moved = sent.parent !== saved.parent;
-      if (sent.labels !== saved.labels || moved) await api("PUT", url, updateOf(sent));
+      if (sent.labels !== saved.labels || moved) await perform(update, "PUT", url, updateOf(sent));
       const others = activeChildrenOf(values, sent.parent);
       // The server puts it after its new siblings.
       if (sent.after !== (moved ? placeAmong(others) : saved.after)) {
         const ids = reordered(others, value.id, sent.after);
-        await api("PUT", `${list}/order`, orderOf(ids, sent));
+        await perform(update, "PUT", `${list}/order`, orderOf(ids, sent));
       }
     },
     () => {
@@ -508,7 +514,10 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
   );
   const withdraw = useValueChange(
     list,
-    () => api("POST", `${url}/archive`),
+    () => {
+      const action = actionOf(value, "withdraw");
+      return perform(action, "POST", `${url}/archive`);
+    },
     () => {
       setTyped(null);
       setWithdrawing(false);
@@ -517,7 +526,10 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
   );
   const putBack = useValueChange(
     list,
-    () => api("POST", `${url}/restore`),
+    () => {
+      const action = actionOf(value, "put_back");
+      return perform(action, "POST", `${url}/restore`);
+    },
     () => setDone(t.objects.valuePutBack(named(value.labels))),
   );
   const records = uses.records(value, "count");
@@ -695,7 +707,7 @@ function Withdrawal({
 
 /** A value to add to a list. `parent`: the one that it is a part of. */
 export function NewValueGrid({ table, values, parent }: ListProps & { parent: string | null }) {
-  const { tenant, api } = useTenant();
+  const { tenant, api, perform } = useTenant();
   const { open } = useObject();
   const uses = useUses(table);
   const lock = useListLock(table);
@@ -749,7 +761,8 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
   const putBack = useValueChange(
     list,
     async (known: ListValueDetail) => {
-      await api("POST", `${list}/${known.id}/restore`);
+      const action = actionOf(known, "put_back");
+      await perform(action, "POST", `${list}/${known.id}/restore`);
       return known;
     },
     (known) => {

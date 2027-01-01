@@ -40,6 +40,8 @@ pub enum ModuleAction {
     AddList,
     AddField,
     AddValues,
+    Withdraw,
+    PutBack,
     Archive,
     Delete,
 }
@@ -117,6 +119,16 @@ impl ModuleAction {
                 "Añadir valores",
                 "Werte hinzufügen",
                 "Aggiungi valori",
+            ),
+            Self::Withdraw => {
+                Names::new("Retirer", "Withdraw", "Retirar", "Zurückziehen", "Ritira")
+            }
+            Self::PutBack => Names::new(
+                "Remettre",
+                "Put back",
+                "Reponer",
+                "Wieder aufnehmen",
+                "Reinserisci",
             ),
             Self::Archive => {
                 Names::new("Archiver", "Archive", "Archivar", "Archivieren", "Archivia")
@@ -269,6 +281,33 @@ fn of_field(elsewhere: bool, used: bool, locks: &Locks) -> Vec<Told> {
         vec![Archive.told(lock), Delete.told(Some(lock.unwrap_or(&off)))]
     } else {
         vec![Delete.told(lock)]
+    }
+}
+
+/// Where a value of a list is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueState {
+    Offered,
+    /// The only one left of a list that always needs one.
+    Last,
+    Withdrawn,
+    /// With the one that contains it, and it comes back with it.
+    WithdrawnAbove,
+}
+
+/// `own`: the tenant made its list, rather than the program.
+pub fn of_value(own: bool, state: ValueState, locks: &Locks) -> Vec<Told> {
+    use ModuleAction::{PutBack, Update, Withdraw};
+    let lock = match own {
+        true => locks.fields.as_ref(),
+        false => locks.supplied_lists.as_ref(),
+    };
+    let last = Error::conflict(Reason::LastValue);
+    match state {
+        ValueState::Offered => vec![Update.told(lock), Withdraw.told(lock)],
+        ValueState::Last => vec![Update.told(lock), Withdraw.told(lock.or(Some(&last)))],
+        ValueState::Withdrawn => vec![PutBack.told(lock)],
+        ValueState::WithdrawnAbove => Vec::new(),
     }
 }
 
@@ -494,6 +533,15 @@ mod tests {
             ["update", "add_values", "delete: list_has_fields"]
         );
         assert_eq!(used[2].off.as_ref().unwrap()["count"], 2);
+    }
+
+    #[test]
+    fn a_value_is_withdrawn_then_put_back() {
+        let told = |state| told(&of_value(true, state, &OPEN));
+        assert_eq!(told(ValueState::Offered), ["update", "withdraw"]);
+        assert_eq!(told(ValueState::Last), ["update", "withdraw: last_value"]);
+        assert_eq!(told(ValueState::Withdrawn), ["put_back"]);
+        assert!(told(ValueState::WithdrawnAbove).is_empty());
     }
 
     #[test]

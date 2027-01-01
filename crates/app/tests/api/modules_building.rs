@@ -26,13 +26,13 @@ pub async fn asked(client: &Client, on: Option<&Value>, action: &str) -> Value {
     client.ok("GET", &at(on, action), Value::Null).await
 }
 
-fn names(all: &Value, key: &str) -> Vec<String> {
+pub fn names(all: &Value, key: &str) -> Vec<String> {
     let all = all.as_array().unwrap().iter();
     all.map(|one| one[key].as_str().unwrap().to_owned())
         .collect()
 }
 
-fn parameter<'a>(action: &'a Value, name: &str) -> &'a Value {
+pub fn parameter<'a>(action: &'a Value, name: &str) -> &'a Value {
     let all = action["parameters"].as_array().unwrap();
     let found = all.iter().find(|one| one["name"] == name);
     found.unwrap_or_else(|| panic!("{name} in {action}"))
