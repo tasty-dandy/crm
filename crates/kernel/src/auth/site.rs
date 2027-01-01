@@ -110,7 +110,7 @@ pub struct SiteSettings {
     validate_emails: bool,
 }
 
-pub(super) fn check_right(signed_in: &SignedIn) -> Result<()> {
+pub(crate) fn check_right(signed_in: &SignedIn) -> Result<()> {
     if signed_in.administers_crm {
         Ok(())
     } else {

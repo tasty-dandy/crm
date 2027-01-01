@@ -55,6 +55,8 @@ pub(crate) use providers::routes as provider_routes;
 pub(crate) use servers::{probe, sizes_by_server};
 pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;
+pub(crate) use sign_in::{Services, SignedIn};
+pub(crate) use site::check_right;
 pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};
 pub(crate) use space::{Share, SpaceLevel, check_entry, use_of};

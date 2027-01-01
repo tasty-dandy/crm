@@ -22,6 +22,7 @@ use crate::objects::id;
 use crate::removal::ended_batch;
 use crate::services::everywhere;
 use crate::updates::{ended, update_of};
+use crate::users::tenant;
 use crate::webhooks::SHOP;
 
 const SERVICES: &str = "/webhooks/services";
@@ -860,4 +861,43 @@ async fn only_what_is_sent_is_listened_to(pool: PgPool) {
     let path = format!("/incoming/webhooks/{}", token.as_str().unwrap());
     let answer = recette.send("GET", &path, Value::Null).await;
     assert_eq!(answer.0, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_companies_never_receive_the_same_message(pool: PgPool) {
+    let db = db(&pool).await;
+    let norelia = norelia(&db).await.client;
+    let (_, kerlann) = tenant(&db, &norelia.app, "Kerlann", "ada@kerlann.example").await;
+    let (mut shops, mut services) = (Vec::new(), Vec::new());
+    // Alike in everything, but for their secrets.
+    for (client, secret) in [
+        (&norelia, SECRET),
+        (&kerlann, "the secret of the other shop"),
+    ] {
+        let made = service(client, "Boutique Paris", json!({})).await;
+        give(client, &made, secret).await;
+        shops.push(Shop::of(client, &made, secret).await);
+        services.push(made);
+    }
+    let kept = shops[0].kept(ORDER).await;
+    assert_eq!(received(&norelia, "").await.len(), 1);
+    assert_eq!(received(&kerlann, "").await.len(), 0);
+    let path = format!("/events/{kept}");
+    let (status, _) = kerlann.send("GET", &path, Value::Null).await;
+    assert_eq!(status, 404);
+
+    // The secret of one proves nothing at the address of the other, that counts it alone.
+    let wrong = Shop {
+        secret: SECRET.to_owned(),
+        ..shops[1].clone()
+    };
+    assert_eq!(wrong.send(ORDER).await.status, 401);
+    assert_eq!(received(&kerlann, "").await.len(), 0);
+    for (client, service, refused) in [(&norelia, 0, 0), (&kerlann, 1, 1)] {
+        let receiver = receiver(client, &services[service]).await;
+        assert_eq!(receiver["refused"]["today"], refused);
+    }
+    shops[1].kept(ORDER).await;
+    assert_eq!(received(&norelia, "").await.len(), 1);
+    assert_eq!(received(&kerlann, "").await.len(), 1);
 }

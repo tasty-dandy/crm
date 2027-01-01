@@ -35,6 +35,8 @@ async function noOverflow(page: Page) {
 }
 
 test("an address of its own for each company", async ({ page, browser }) => {
+  // Nothing waits for long here, but there are some two hundred steps.
+  test.slow();
   await page.goto(GENERAL);
   await page.getByLabel("Votre nom").fill("Claire Morvan");
   await page.getByLabel("E-mail").fill("claire@norelia.test");

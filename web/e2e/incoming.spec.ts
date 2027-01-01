@@ -132,6 +132,9 @@ test.describe("another program sends to the company", () => {
     await expect(page.getByLabel("Identifiant du contrat")).toHaveValue("boutique-en-ligne");
     const address = await page.getByLabel("Adresse de réception").inputValue();
     expect(address).toContain(`${HOME}/api/incoming/webhooks/whk_`);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await button(page, "Copier").click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(address);
     expect(await send(address, ORDER)).toBe(401);
     await button(page, "Enregistrer le secret").click();
     const asked = page.getByRole("dialog");

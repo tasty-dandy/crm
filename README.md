@@ -132,6 +132,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `PUT /api/auth/customers/{id}/resources` | Attribuer des ressources : `server_id` et `limits`, avec `tenants` (nombre d'entreprises) et `space_gb` (pour toutes ensemble), ou rien pour ne pas limiter. Dépasser la capacité du serveur, ou descendre sous ce qui est utilisé, est accepté : c'est l'écran qui prévient. `copies` dit où peuvent aller ses copies (`servers`), et leurs `limits` : `copies` et `space_gb`. Sans lui, pas de copie |
 | `GET`, `POST /api/auth/servers`, `GET`, `PUT`, `DELETE …/{id}` | Serveurs de bases : `name`, `space_gb` (espace réservé au CRM) et `login` (`host`, `port`, `username`, `password`). Le mot de passe n'est jamais rendu. Un serveur qui contient des bases ne se retire pas. Réservé à l'administrateur général |
 | `POST /api/auth/servers/test`, `POST …/{id}/test` | Essayer une connexion sans l'enregistrer, ou celle qui est enregistrée |
+| `GET`, `PUT`, `DELETE /api/auth/translation` | La clé DeepL qui sert à proposer les noms dans les autres langues : `key`. Elle est essayée avant d'être gardée, et n'est jamais rendue. `usage` donne les caractères utilisés, `failure` ce qui ne va pas. Réservé à l'administrateur général |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
 | `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `profile_name`, `is_admin`, `permissions`, ses langues, son pays de référence (`country`), et l'alerte d'espace (`space`) |
 | `PUT /api/tenant` | Changer le `name`, le `slug` et le pays de référence (`country`, code ISO2, facultatif) de l'entreprise. Réservé à ses administrateurs |
@@ -353,6 +354,7 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `GET /api/schemas/tables/{table}/counts` | Combien de fiches ont chaque propriété, par identifiant. Demande le droit de voir ces fiches |
 | `GET /api/schemas/used` | Les identifiants des propriétés remplies dans au moins une fiche |
 | `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
+| `POST /api/schemas/translation` | Proposer le nom de quelque chose de nouveau dans une autre langue : `name`, `from` et `to`. `name` est `null` si le CRM n'a pas de clé DeepL |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
 | `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `labels`, `type`, `multiple`, `required`, `list` ou `new_list`, `norm`, `minimum`, `maximum`, `nested_schema_id`, `position` |
 | `PUT /api/schemas/{id}/fields/{id}` | Modifier `labels`, `multiple`, `required`, `norm`, `minimum`, `maximum`, `position`. Une norme ou une limite absente est retirée. Avec `type` (et `list`, `new_list` ou `target`) : changer de type. Sans lui, le type reste |
@@ -391,6 +393,7 @@ Un compte donne ses valeurs dans `extended` :
 
 - Une valeur refusée est désignée par son chemin, par exemple `extended.sites[1].ville` dans `field`.
 - **Les clés sont en anglais** : une entreprise dont la langue de référence n'est pas l'anglais donne aussi un nom anglais à chaque champ, liste ou valeur qu'elle crée dans « Modules ». La clé en vient, et l'écran la montre avant de créer. Ce nom sert de traduction si l'entreprise a ouvert l'anglais, sinon seulement à la clé. Le CRM ne vérifie pas que le mot est anglais, et l'API prend la clé qu'on lui donne.
+- **Les noms dans les autres langues sont proposés** par DeepL pendant qu'on crée quelque chose, à commencer par celui en anglais, si l'administrateur général a donné une clé dans Administration › Traduction. Ils se corrigent, et un nom tapé à la main n'est jamais remplacé. Seuls ces noms partent chez DeepL, jamais le contenu des fiches. Sans clé, ou si DeepL ne répond pas, le nom se tape à la main : rien n'est bloqué. La clé est chiffrée avec `CRM_SECRET_KEY` et sert à toutes les entreprises. Pour les essais, `CRM_TRANSLATION_URL` remplace l'adresse de DeepL.
 - La clé d'une propriété ne change plus après sa création.
 - **Son type change tant qu'aucune fiche n'a de valeur**, et que ni un guard, ni un preset, ni un widget ne s'en sert. Sa liste, ou l'objet où mène un lien, suit la même règle. Sinon, c'est refusé (`type_in_use` s'il y a des valeurs) : archiver la propriété et en créer une autre. Un groupe reste un groupe, et rien n'en devient un. Si la production a déjà des valeurs, la mise en production dit combien seront perdues avant de les effacer.
 - « Plusieurs » (`multiple`) change dans les deux sens, et les valeurs suivent. Revenir à une seule valeur est refusé tant que des fiches en ont plusieurs : la réponse dit combien (`several_values`).

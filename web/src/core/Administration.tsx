@@ -36,6 +36,7 @@ import { Servers } from "./Servers.tsx";
 import { SERVERS_PAGE } from "./servers.ts";
 import { SignOutButton } from "./SignOutButton.tsx";
 import { usePlace } from "./site.ts";
+import { Translation } from "./Translation.tsx";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 
@@ -44,6 +45,7 @@ const PAGES = {
   customer: <CustomerPage />,
   site: <SiteAddress />,
   countries: <Countries />,
+  translation: <Translation />,
   servers: <Servers />,
   newServer: <NewServer />,
   server: <ServerPage />,
@@ -121,6 +123,10 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
           <Link to="/administration/pays" aria-current={here("countries")}>
             <IconTile icon="pin" color="pink" />
             {t.core.countries}
+          </Link>
+          <Link to="/administration/traduction" aria-current={here("translation")}>
+            <IconTile icon="pen" color="blue" />
+            {t.translation.title}
           </Link>
         </div>
         <Link className="back" to="/?choix">

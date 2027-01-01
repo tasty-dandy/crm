@@ -42,7 +42,12 @@ pub enum OidcConfigError {
     Http(#[from] reqwest::Error),
 }
 
-pub struct Oidc(Option<Service>, OnceLock<Caller>);
+pub struct Oidc {
+    service: Option<Service>,
+    caller: OnceLock<Caller>,
+    /// Where names are translated, if it is not at the usual place.
+    translator: Option<Url>,
+}
 
 pub(super) struct Service {
     public_url: Url,
@@ -107,7 +112,7 @@ type Client = CoreClient<
 impl Oidc {
     /// Without external sign-in.
     pub fn disabled() -> Self {
-        Self(None, OnceLock::new())
+        Self::with(None)
     }
 
     pub fn new(config: OidcConfig) -> std::result::Result<Self, OidcConfigError> {
@@ -121,12 +126,30 @@ impl Oidc {
             secret_key: config.secret_key,
             http: Http::new(config.allow_private_network)?,
         };
-        Ok(Self(Some(service), OnceLock::new()))
+        Ok(Self::with(Some(service)))
+    }
+
+    fn with(service: Option<Service>) -> Self {
+        Self {
+            service,
+            caller: OnceLock::new(),
+            translator: None,
+        }
+    }
+
+    /// Asks another site than DeepL for translations, such as one that stands in for it.
+    pub fn translating_at(mut self, url: Url) -> Self {
+        self.translator = Some(url);
+        self
+    }
+
+    pub(crate) fn translator(&self) -> Option<&Url> {
+        self.translator.as_ref()
     }
 
     /// For whatever else tenants make the CRM contact, under the same rules.
     pub(crate) fn outside(&self) -> Result<Http> {
-        match &self.0 {
+        match &self.service {
             Some(service) => Ok(service.http.clone()),
             None => Http::new(false).map_err(|error| Error::Internal(error.to_string())),
         }
@@ -135,7 +158,7 @@ impl Oidc {
     /// What the modules call other sites with. Always the same one: whoever calls, the
     /// limits are those of the tenant.
     pub(crate) fn caller(&self) -> Caller {
-        self.1.get_or_init(|| Caller::new(self)).clone()
+        self.caller.get_or_init(|| Caller::new(self)).clone()
     }
 
     /// The same for the services that people wait for while they type.
@@ -144,19 +167,20 @@ impl Oidc {
             time: Duration::from_secs(5),
             size: 512 * 1024,
         };
-        let private = (self.0.as_ref()).is_some_and(|service| service.http.allow_private_network);
+        let private =
+            (self.service.as_ref()).is_some_and(|service| service.http.allow_private_network);
         Http::within(private, limits).map_err(|error| Error::Internal(error.to_string()))
     }
 
     pub(super) fn general_address(&self) -> Option<GeneralAddress<'_>> {
-        self.0.as_ref().map(|service| GeneralAddress {
+        self.service.as_ref().map(|service| GeneralAddress {
             url: &service.public_url,
             allow_private_network: service.http.allow_private_network,
         })
     }
 
     pub(super) fn service(&self) -> Result<&Service> {
-        self.0
+        self.service
             .as_ref()
             .ok_or_else(|| Error::invalid(Reason::ProvidersDisabled))
     }

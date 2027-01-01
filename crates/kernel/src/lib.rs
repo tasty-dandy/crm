@@ -29,6 +29,7 @@ mod standard;
 pub mod structure;
 pub mod text;
 pub mod timezone;
+pub mod translation;
 mod upgrades;
 pub mod uses;
 

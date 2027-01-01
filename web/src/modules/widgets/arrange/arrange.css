@@ -65,6 +65,9 @@
   min-width: 0;
   padding: 22px 16px 16px;
 }
+.arrange-nothing:not(:only-child) {
+  display: none;
+}
 /* On the edge of the card, whose own title says what it is. */
 .arrange-widget > .arrange-handle {
   position: absolute;

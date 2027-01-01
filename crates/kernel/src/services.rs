@@ -75,6 +75,7 @@ impl From<ServiceFailure> for Error {
 #[derive(Clone)]
 pub struct Caller {
     http: Option<Http>,
+    translator: Option<Url>,
     turns: Arc<Mutex<Turns>>,
 }
 
@@ -138,6 +139,7 @@ impl Caller {
         }
         Self {
             http: http.ok(),
+            translator: oidc.translator().cloned(),
             turns: Arc::default(),
         }
     }
@@ -165,6 +167,19 @@ impl Caller {
         request: Request<Vec<u8>>,
     ) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
         let _place = self.take_place(ctx)?;
+        self.ask(request).await
+    }
+
+    /// Where names are translated, if it is not at the usual place.
+    pub(crate) fn translator(&self) -> Option<&Url> {
+        self.translator.as_ref()
+    }
+
+    /// The same for the CRM itself: nobody's calls are counted.
+    pub(crate) async fn ask(
+        &self,
+        request: Request<Vec<u8>>,
+    ) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
         let http = self.http.as_ref().ok_or(ServiceFailure::ServiceSilent)?;
         accepted(http.ask(request).await?)
     }

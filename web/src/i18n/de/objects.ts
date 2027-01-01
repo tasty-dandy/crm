@@ -173,6 +173,7 @@ const objects: Texts["objects"] = {
   /** Asked when something is created, when the company has another language. */
   englishName: "Name auf Englisch",
   englishHelp: "Daraus wird der Schlüssel gebildet.",
+  proposed: "Automatisch übersetzt: bei Bedarf korrigieren.",
   englishListName: "Name der Liste auf Englisch",
   listKey: "Schlüssel der Liste",
   keyHelp: "Aus dem englischen Namen gebildet. Er ändert sich nicht mehr.",

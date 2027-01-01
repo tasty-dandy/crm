@@ -68,6 +68,7 @@ export default {
   directly: "Directement sur la fiche",
   emptySection: "Section vide : elle ne se voit pas sur la fiche.",
   emptyTab: "Onglet vide : il ne se voit pas sur la fiche.",
+  nothingToShow: "Vide pour l'instant : ce bloc ne se voit pas sur cette fiche.",
   nothingHere: "Rien pour l'instant.",
   addSection: "Ajouter une section",
   addWidget: "Ajouter un widget",

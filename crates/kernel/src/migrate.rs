@@ -139,7 +139,11 @@ const SYSTEM: &[Migration] = &[
     },
     Migration {
         version: 32,
-        sql: include_str!("../migrations/system/0032_receivers.sql"),
+        sql: include_str!("../migrations/system/0032_translation.sql"),
+    },
+    Migration {
+        version: 33,
+        sql: include_str!("../migrations/system/0033_receivers.sql"),
     },
 ];
 
