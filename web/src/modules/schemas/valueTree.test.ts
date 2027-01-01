@@ -12,7 +12,9 @@ import {
 
 function industry(id: string, parent_id: string | null, archived = false): ListValueDetail {
   const archived_at = archived ? "2026-12-28T00:00:00Z" : null;
-  return { id, key: `key_${id}`, parent_id, labels: { fr: id }, position: 0, archived_at, archived_by: null };
+  const labels = { fr: id };
+  const gone = { archived_at, archived_by: null };
+  return { id, key: `key_${id}`, parent_id, labels, position: 0, ...gone, actions: [] };
 }
 const all = [
   industry("Bar", "Restauration"),

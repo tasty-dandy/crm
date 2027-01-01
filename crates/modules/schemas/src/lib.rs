@@ -30,6 +30,7 @@ mod layouts;
 mod linked;
 mod linked_routes;
 mod links;
+mod list_building;
 mod lists;
 mod menus;
 mod model;
@@ -57,7 +58,7 @@ mod wholes;
 mod wholes_routes;
 
 use axum::Router;
-use crm_kernel::building::{Form, Site};
+use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::culture::Labels;
 use crm_kernel::deeds::Deed;
 use crm_kernel::duplicates::Duplicates;
@@ -475,7 +476,7 @@ impl Module for Schemas {
         site: &'a Site,
         key: &'a str,
         values: &'a Values,
-    ) -> BoxFuture<'a, Result<Option<Uuid>>> {
+    ) -> BoxFuture<'a, Result<Option<Built>>> {
         Box::pin(building::build(tx, self.tables, site, key, values))
     }
 

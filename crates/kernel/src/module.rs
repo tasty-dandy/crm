@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::auth::{self, Calls, Oidc};
-use crate::building::{Form, Site};
+use crate::building::{Built, Form, Site};
 use crate::conditions::{Asked, Condition};
 use crate::culture::Labels;
 use crate::db::Content;
@@ -354,7 +354,7 @@ pub trait Module: Send + Sync {
         site: &'a Site,
         key: &'a str,
         values: &'a Values,
-    ) -> BoxFuture<'a, crate::Result<Option<Uuid>>> {
+    ) -> BoxFuture<'a, crate::Result<Option<Built>>> {
         let _ = (tx, site, key, values);
         Box::pin(async { Ok(None) })
     }

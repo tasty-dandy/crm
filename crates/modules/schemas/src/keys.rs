@@ -32,6 +32,31 @@ pub fn of_module(name: &str) -> String {
     }
 }
 
+fn free(base: String, taken: &[String]) -> String {
+    let is_free = |key: &String| !taken.contains(key);
+    if is_free(&base) {
+        return base;
+    }
+    let mut others = (2u32..).map(|n| format!("{base}_{n}"));
+    others.find(is_free).unwrap_or(base)
+}
+
+fn or(key: String, default: &str) -> String {
+    if key.is_empty() {
+        default.to_owned()
+    } else {
+        key
+    }
+}
+
+pub fn of_list(name: &str, taken: &[String]) -> String {
+    free(or(plain(name), "list"), taken)
+}
+
+pub fn of_value(name: &str, taken: &[String]) -> String {
+    free(or(plain(name), "value"), taken)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -45,5 +70,14 @@ mod tests {
         for (name, key) in known {
             assert_eq!(of_module(&name), key, "{name}");
         }
+    }
+
+    #[test]
+    fn one_that_is_taken_gets_a_number() {
+        let taken = ["high".to_owned(), "high_2".to_owned()];
+        assert_eq!(of_value("Low", &taken), "low");
+        assert_eq!(of_value("High!", &taken), "high_3");
+        assert_eq!(of_value("€", &taken), "value");
+        assert_eq!(of_list("2027", &taken), "2027");
     }
 }

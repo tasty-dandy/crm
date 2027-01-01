@@ -19,6 +19,10 @@ pub enum ParameterKind {
     YesNo,
     /// One of its `choices`.
     Choice,
+    /// Several lines, each with the `columns`. Only for programs: on the screen each line has a
+    /// grid of its own.
+    #[serde(skip)]
+    Lines,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -45,6 +49,9 @@ pub struct Parameter {
     /// What it stands for, e.g. the objects of a module.
     pub detail: Vec<Labels>,
     pub choices: Vec<ParameterChoice>,
+    /// Of the lines.
+    #[serde(skip)]
+    pub columns: Vec<Parameter>,
     /// Why it cannot be chosen now, as in a refusal. `None` if it can.
     #[ts(type = "{ reason: string } | null")]
     pub off: Option<Map<String, Value>>,
@@ -67,6 +74,7 @@ impl Parameter {
             help: None,
             detail: Vec::new(),
             choices: Vec::new(),
+            columns: Vec::new(),
             off: None,
         }
     }
@@ -98,6 +106,10 @@ impl Parameter {
 
     pub fn choices(self, choices: Vec<ParameterChoice>) -> Self {
         Self { choices, ..self }
+    }
+
+    pub fn columns(self, columns: Vec<Self>) -> Self {
+        Self { columns, ..self }
     }
 
     /// `off`: what would refuse it.
