@@ -355,6 +355,10 @@ Ce qu'une application lit avec une clé d'API. Elle voit ce que la personne voit
 - **Un bouton** n'est pas une section : il ne montre rien.
 - **Ce qui n'existe pas** : une vue ou une fiche que la personne ne voit pas répond comme une inconnue (404). Un filtre, une valeur, un tri ou une section inconnus sont refusés, avec ceux qui existent.
 - **Temps limité** : 10 secondes par appel, puis 503 (`too_slow`).
+- **Changer une vue lue par l'API** : retirer une colonne ou la liste, sortir la page du menu, la supprimer, archiver l'objet ou le module prévient avant d'enregistrer, et n'empêche jamais. Ajouter, déplacer ou renommer ne prévient pas. Comptent les connexions de cet environnement qui ont lu la vue ces 30 derniers jours, sans celles qui sont coupées ou finies. Leurs noms demandent le droit « Gérer les connexions API ».
+  - **Un seul endroit** (`view_reads.rs`, dans le noyau) : au moment d'enregistrer, `TenantTx::commit` compare les vues avant et après, et refuse une première fois (`views_read`). L'écran le demande partout de la même façon (`ViewReaders.tsx`), puis renvoie la même requête avec l'en-tête `X-Accept-Broken-Views`. Une page de réglages n'a rien à faire.
+  - **En production**, l'aperçu d'une version le dit, avec les connexions de la production.
+  - **Ce qui change dans une vue** est dit par `broken_views()` d'un module. La lecture est notée à part, au jour près (`kernel.connection_views`) : l'appel ne l'attend pas.
 - **Le contrat** vient du code (`openapi.rs`). `crates/modules/views/contract/v1.json` garde ce qui est publié : un test échoue si un champ en disparaît ou change. Après un ajout, le mettre à jour :
 
 ```bash

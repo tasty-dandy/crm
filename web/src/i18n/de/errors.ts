@@ -404,6 +404,7 @@ export const reasons: ReasonTexts = {
   already_linked: "Dieser Kontakt ist bereits mit dieser Firma verknüpft.",
   already_there: "Dieser Kontakt hat sie bereits.",
 
+  views_read: () => "Verbindungen lesen, was Sie ändern: Es wurde nichts gespeichert.",
   setting_used: ({ used_by }) =>
     `Einstellungen verwenden dies: ${used_by.map(({ labels }) => `„${named(labels)}“`).join(", ")}. Archivieren Sie es, oder ändern Sie diese zuerst.`,
   guard_key_format: "Schlüssel: Kleinbuchstaben ohne Akzente, Ziffern oder Unterstriche.",

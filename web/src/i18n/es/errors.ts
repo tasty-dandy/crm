@@ -401,6 +401,7 @@ export const reasons: ReasonTexts = {
   already_linked: "Este contacto ya está vinculado a esta cuenta.",
   already_there: "Este contacto ya lo tiene.",
 
+  views_read: () => "Hay conexiones que leen lo que está cambiando: no se ha guardado nada.",
   setting_used: ({ used_by }) =>
     `Hay ajustes que lo usan: ${used_by.map(({ labels }) => `«${named(labels)}»`).join(", ")}. Archívelo, o cámbielos antes.`,
   guard_key_format: "Clave: minúsculas sin acentos, cifras o guiones bajos.",

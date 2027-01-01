@@ -84,7 +84,7 @@ impl From<Listing> for ListingView {
 }
 
 /// A property by its key, and what any record has after « record. ».
-fn setting(column: &Column) -> String {
+pub fn setting(column: &Column) -> String {
     match &column.property {
         Some(property) => property.clone(),
         None => format!("record.{}", column.key),

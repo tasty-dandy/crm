@@ -401,6 +401,7 @@ export const reasons: ReasonTexts = {
   already_linked: "This contact is already linked to this account.",
   already_there: "This contact already has it.",
 
+  views_read: () => "Connections read what you are changing: nothing was saved.",
   setting_used: ({ used_by }) =>
     `Some settings use it: ${used_by.map(({ labels }) => `“${named(labels)}”`).join(", ")}. Archive it, or change them first.`,
   guard_key_format: "Key: lowercase letters without accents, digits or underscores.",

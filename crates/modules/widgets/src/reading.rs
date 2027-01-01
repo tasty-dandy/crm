@@ -6,15 +6,18 @@ use crm_guards::Kind as Read;
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::screens::ScreenType;
 use crm_kernel::views::{self, Kind, Line, Lines, Table};
-use crm_kernel::{Context, Result, TenantTx};
+use crm_kernel::{Context, Result, SettingsState, TenantTx};
+use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+pub use crate::check::LISTED;
 use crate::component::Component;
 use crate::data::{self, Data};
 pub use crate::model::{Block, RecordList};
+use crate::model::{Kept, Section};
 use crate::page::{self, ItemView, SectionView};
-use crate::{check, forms, layout, pages};
+use crate::{LAYOUTS, PAGES, check, forms, layout, pages};
 
 /// A page in the menu, or a title that groups some.
 pub struct Entry {
@@ -49,12 +52,7 @@ pub async fn menu(tx: &mut TenantTx, ctx: &Context) -> Result<Vec<Entry>> {
         let is_seen = read.is_some_and(|read| ctx.allows(read));
         let mut lists = Vec::new();
         if let Some(screen) = screen.filter(|_| is_seen) {
-            let sections = layout::get(tx, screen).await?.sections;
-            check::each(&sections, &mut |element, _| {
-                if let check::Element::List(list) = element {
-                    lists.push(list.clone());
-                }
-            });
+            lists = lists_of(&layout::get(tx, screen).await?.sections);
         }
         lists.retain(|list| {
             let record = records.iter().find(|one| one.object.name == list.object);
@@ -73,6 +71,47 @@ pub async fn menu(tx: &mut TenantTx, ctx: &Context) -> Result<Vec<Entry>> {
         });
     }
     Ok(entries)
+}
+
+/// A page that the tenant made, in some settings.
+pub struct PageIn {
+    /// Keys of its module and of the page, that never change.
+    pub module: String,
+    pub key: String,
+    pub labels: Labels,
+    pub in_menu: bool,
+    /// Its lists of records, from top to bottom.
+    pub lists: Vec<RecordList>,
+}
+
+pub fn pages_in(state: &SettingsState) -> Vec<PageIn> {
+    let rows = |table: &str| state.get(table).map_or(&[][..], Vec::as_slice).iter();
+    let pages = rows(PAGES).filter(|page| page["kind"] != json!(pages::Kind::Title));
+    let pages = pages.map(|page| {
+        let text = |key: &str| page[key].as_str().unwrap_or_default().to_owned();
+        let screen = pages::screen_of(page);
+        let layout = rows(LAYOUTS).find(|one| one["screen"].as_str() == Some(&screen));
+        let kept = layout.and_then(|one| Kept::deserialize(&one["definition"]).ok());
+        let sections = kept.and_then(|kept| kept.whole().sections);
+        PageIn {
+            module: text("module"),
+            key: text("key"),
+            labels: Labels::deserialize(&page["labels"]).unwrap_or_default(),
+            in_menu: page["in_menu"] == json!(true),
+            lists: lists_of(&sections.unwrap_or_default()),
+        }
+    });
+    pages.collect()
+}
+
+fn lists_of(sections: &[Section]) -> Vec<RecordList> {
+    let mut lists = Vec::new();
+    check::each(sections, &mut |element, _| {
+        if let check::Element::List(list) = element {
+            lists.push(list.clone());
+        }
+    });
+    lists
 }
 
 /// Something on the page of a record.

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
+use axum::http::request::Builder;
 use axum::http::{Request, StatusCode};
 use crm_kernel::auth::{self, Oidc};
 use crm_kernel::culture::Culture;
@@ -24,7 +25,20 @@ pub struct Client {
 
 impl Client {
     pub async fn send(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
-        let mut request = Request::builder().method(method).uri(format!("/api{path}"));
+        let request = Request::builder().method(method).uri(format!("/api{path}"));
+        self.finish(request, body).await
+    }
+
+    /// The same, whatever it takes from the views that programs read.
+    pub async fn accept(&self, method: &str, path: &str, body: Value) -> Value {
+        let request = Request::builder().method(method).uri(format!("/api{path}"));
+        let request = request.header("x-accept-broken-views", "true");
+        let (status, body) = self.finish(request, body).await;
+        assert!(status.is_success(), "{method} {path}: {status} {body}");
+        body
+    }
+
+    async fn finish(&self, mut request: Builder, body: Value) -> (StatusCode, Value) {
         if let Some(tenant) = &self.tenant {
             request = request.header("x-tenant", tenant);
         }

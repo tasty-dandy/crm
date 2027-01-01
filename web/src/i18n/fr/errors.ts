@@ -404,6 +404,7 @@ export const reasons: ReasonTexts = {
   already_linked: "Ce contact est déjà lié à ce compte.",
   already_there: "Ce contact l'a déjà.",
 
+  views_read: () => "Des connexions lisent ce que vous changez : rien n'a été enregistré.",
   setting_used: ({ used_by }) =>
     `Des réglages l'utilisent : ${used_by.map(({ labels }) => `« ${named(labels)} »`).join(", ")}. Archivez-le, ou changez-les d'abord.`,
   guard_key_format: "Clé : des minuscules sans accent, des chiffres ou des tirets bas.",

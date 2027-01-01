@@ -60,7 +60,7 @@ pub fn routes() -> Router<Db> {
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 #[ts(export, rename = "ConnectionKind")]
-enum Kind {
+pub(crate) enum Kind {
     Key,
     Agent,
 }
@@ -105,6 +105,9 @@ struct Connection {
     /// It made too many calls: they are refused until the end of the minute.
     blocked: bool,
 }
+
+/// Days after which a connection that did not read a view again is not told any more.
+const LATELY: i32 = 30;
 
 /// Today, where the tenant is.
 pub(super) const TODAY: &str = "(now() AT TIME ZONE (SELECT timezone FROM kernel.settings))::date";
@@ -580,6 +583,7 @@ pub async fn authenticate(db: &Db, key: &str, requested: Option<Uuid>) -> Result
         tenant_id,
         actor: format!("user:{owner}"),
         connection: Some(id),
+        is_warned: false,
         rights: rights(permissions, &standing.rights),
         role: standing.role,
         sight: standing.sight,
@@ -608,10 +612,68 @@ async fn note_use(mut tx: TenantTx, id: Uuid) -> Result<()> {
     tx.commit().await
 }
 
+/// Notes that a connection read a view today.
+pub async fn note_reading(db: &Db, tenant: Uuid, connection: Uuid, view: &str) -> Result<()> {
+    let mut tx = begin_reading(db, tenant).await?;
+    let query = format!(
+        "INSERT INTO kernel.connection_views AS v (connection_id, view, last_day)
+         VALUES ($1, $2, {TODAY})
+         ON CONFLICT (connection_id, view) DO UPDATE SET last_day = EXCLUDED.last_day
+         WHERE v.last_day <> EXCLUDED.last_day"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(query))
+        .bind(connection)
+        .bind(view)
+        .execute(tx.conn())
+        .await?;
+    tx.commit().await
+}
+
+/// A connection that read a view lately.
+#[derive(Clone, Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "ViewReading")]
+pub struct Reading {
+    id: Uuid,
+    name: String,
+    kind: Kind,
+    /// Name of the person.
+    owner: String,
+    /// How many days ago it last did.
+    days: i32,
+}
+
+/// Those that read each of these views in the last days and may still work, the last one
+/// that did first.
+pub async fn readings(tx: &mut TenantTx, views: &[&str]) -> Result<Vec<(String, Reading)>> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        view: String,
+        #[sqlx(flatten)]
+        reading: Reading,
+    }
+    let query = format!(
+        "SELECT v.view, c.id, c.name, c.kind, o.name AS owner, {TODAY} - v.last_day AS days
+         FROM kernel.connection_views v JOIN kernel.connections c ON c.id = v.connection_id
+              JOIN kernel.members o ON o.user_id = c.user_id
+         WHERE v.view = ANY ($1) AND v.last_day > {TODAY} - {LATELY} AND {}
+         ORDER BY v.last_day DESC, lower(c.name), c.id",
+        lasts(),
+    );
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(views)
+        .fetch_all(tx.conn())
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.view, row.reading))
+        .collect())
+}
+
 /// What goes with the connections, each one after those it relies on.
-const CARRIED: [&str; 4] = [
+const CARRIED: [&str; 5] = [
     "connections",
     "connection_uses",
+    "connection_views",
     "connection_refusals",
     "api_limit",
 ];
