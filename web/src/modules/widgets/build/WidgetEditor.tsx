@@ -45,6 +45,7 @@ import {
   isEmptied,
   needsOne,
   problemsOf,
+  problemText,
   reshaped,
   same,
   type Settings,
@@ -53,12 +54,6 @@ import {
   withGuard,
 } from "../definition.ts";
 import { ButtonSettings } from "../../buttons/ButtonSettings.tsx";
-import { targetOf } from "../../buttons/effect.ts";
-import { askedAtFirst } from "../../buttons/given.ts";
-import { useApplicationEvents } from "../../events/queries.ts";
-import { reachOf } from "../../schemas/objects/needs.ts";
-import { useSchemas } from "../../schemas/queries.ts";
-import { activeFields } from "../../schemas/values.ts";
 import { ExampleChoice, useExample } from "../Examples.tsx";
 import { WidgetPreview } from "../Preview.tsx";
 import { type Made, WIDGETS_PATH, type WidgetTrip, widgetPath } from "../roundTrip.ts";
@@ -71,10 +66,11 @@ import {
   definitionProperties,
   definitionValues,
   type Filling,
-  redefined,
+  formProperty,
   withButton,
 } from "./settings.tsx";
 import { titleOf } from "./title.ts";
+import { useSent } from "./useSent.ts";
 
 export interface Loaded {
   data: Building;
@@ -298,23 +294,7 @@ function Editing({
   };
 
   const origin = useOrigin();
-  const { own: sendable = [] } = useApplicationEvents(isButton).data ?? {};
-  const block = blockOf(data.structure, settings.object) ?? "";
-  const reach = reachOf(data.modules, block);
-  // Those of the base object: every module knows it.
-  const isOwn = data.modules.some(({ key }) => key === block);
-  const events = data.modules
-    .filter(({ key }) => !isOwn || reach.includes(key))
-    .map(({ key, labels }) => ({
-      module: named(labels),
-      events: sendable.filter(({ module }) => module === key),
-    }));
-  const event = sendable.find((one) => targetOf(one) === button?.event);
-  const schemas = useSchemas().data;
-  const fieldsOf = (of: string | undefined) => {
-    const sent = sendable.find((one) => targetOf(one) === of);
-    return activeFields(schemas?.find(({ id }) => id === sent?.schema_id));
-  };
+  const { events, event, fieldsOf, changed: refilled } = useSent(data, settings, isButton);
 
   const here = `${WIDGETS_PATH}/${widget?.id ?? "nouveau"}`;
   const query = new URLSearchParams(location.search);
@@ -345,31 +325,7 @@ function Editing({
   const properties: Property[] = [
     ...(widget ? nameProperties(tenant, readOnly) : newNameProperties(tenant, false)),
     { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
-    {
-      key: "component",
-      label: t.arrange.form,
-      group: "general",
-      type: "choice",
-      ...(component.form && { help: t.forms.changeCode }),
-      required: true,
-      readOnly,
-      choices: data.components
-        .filter(
-          (one) =>
-            one.key === component.key ||
-            (!(several && needsOne(one)) &&
-              formInReach({ ...data, screen }, one, settings.object)),
-        )
-        .map((one) => {
-          const module = data.modules.find(({ key }) => key === one.form?.module);
-          return {
-            value: one.key,
-            label: named(one.names),
-            // Those of the company come under their module.
-            ...(module && { group: named(module.labels) }),
-          };
-        }),
-    },
+    formProperty({ ...data, screen }, filling, settings.object),
     {
       key: "object",
       label: t.objects.object,
@@ -411,9 +367,7 @@ function Editing({
     ? Object.fromEntries(
         Object.entries(problems).map(([path, problem]) => [
           path,
-          problem === "place" && path === "definition.places.title"
-            ? t.arrange.titleNeeded
-            : t.arrange.problems[problem],
+          problemText(path, problem),
         ]),
       )
     : {};
@@ -511,12 +465,7 @@ function Editing({
                 if (isEmptied(settings.definition)) return showOther(to);
                 return setQuestion({ type: "object", to });
               }
-              const next = redefined(settings, property, value);
-              const sends = next.definition.button;
-              if (sends && sends.event !== button?.event) {
-                return change(withButton(next, { ...sends, values: askedAtFirst(fieldsOf(sends.event)) }));
-              }
-              change(next);
+              change(refilled(property, value));
             }}
             {...(!readOnly && { onSubmit: submit })}
             footer={

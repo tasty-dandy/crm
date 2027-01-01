@@ -1538,6 +1538,7 @@ fn a_screen_holds_or_nothing_starts() {
             read: None,
             aside: false,
             past: false,
+            fields: None,
         }
     }
     let refused = |screens: Screens| match Registry::new(modules(screens)) {

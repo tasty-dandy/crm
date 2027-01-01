@@ -11,8 +11,8 @@ use crm_schemas::{Field, is_key};
 use crate::Reason;
 use crate::component::{Accepted, Component, Reading};
 use crate::model::{
-    Arrangement, Calculation, Definition, Item, PageLink, Placed, Plug, RecordList, Section, Sort,
-    Steps, Widget,
+    Arrangement, Block, Calculation, Definition, Item, PageLink, Placed, Plug, RecordList, Section,
+    Sort, Steps, Widget,
 };
 use crate::offer::{self, Offer};
 use crate::path::Path;
@@ -336,11 +336,7 @@ impl Layout<'_> {
         key(&section.key, &mut seen.keys).map_err(|error| error.within(path))?;
         seen.count()?;
         // Without any name, nothing is shown.
-        let named = |labels: &Labels| labels.iter().any(|(_, name)| !name.trim().is_empty());
-        if let Some(labels) = section.labels.take().filter(named) {
-            let labels = labels.validated("labels", self.language);
-            section.labels = Some(labels.map_err(|error| error.within(path))?);
-        }
+        self.title(&mut section.labels, path)?;
         let unused = match section.arrangement {
             Arrangement::Tabs => section.content.is_empty(),
             Arrangement::Left | Arrangement::Top => section.tabs.is_empty(),
@@ -354,7 +350,7 @@ impl Layout<'_> {
             match item {
                 Item::Section(section) => self.section(section, &path, level + 1, seen)?,
                 Item::Widget(placed) => self.placed(placed, &path, seen)?,
-                Item::Supplied { key, .. } => self.supplied(key, &path, seen)?,
+                Item::Supplied(block) => self.supplied(block, &path, seen)?,
                 Item::Link(link) => self.link(link, &path, seen)?,
                 Item::List(list) => self.list(list, &path, seen)?,
             }
@@ -402,17 +398,65 @@ impl Layout<'_> {
         Ok(())
     }
 
-    fn supplied(&self, key: &str, path: &str, seen: &mut Seen) -> Result<()> {
+    /// None at all when it is blank.
+    fn title(&self, labels: &mut Option<Labels>, path: &str) -> Result<()> {
+        let named = |labels: &Labels| labels.iter().any(|(_, name)| !name.trim().is_empty());
+        if let Some(given) = labels.take().filter(named) {
+            let given = given.validated("labels", self.language);
+            *labels = Some(given.map_err(|error| error.within(path))?);
+        }
+        Ok(())
+    }
+
+    fn supplied(&self, block: &mut Block, path: &str, seen: &mut Seen) -> Result<()> {
+        let key = block.key.clone();
         let mut supplied = self.screen.supplied.iter();
-        let owned = key.to_owned();
-        let reason = if !supplied.any(|supplied| supplied.key == key) {
-            Reason::UnknownSupplied { key: owned }
-        } else if !seen.supplied.insert(owned.clone()) {
-            Reason::ElementTwice { key: owned }
+        let refused = if !supplied.any(|supplied| supplied.key == key) {
+            Some(Reason::UnknownSupplied { key })
+        } else if !seen.supplied.insert(key.clone()) {
+            Some(Reason::ElementTwice { key })
         } else {
-            return seen.count();
+            None
         };
-        Err(Error::invalid(reason).on(format!("{path}.key")))
+        if let Some(reason) = refused {
+            return Err(Error::invalid(reason).on(format!("{path}.key")));
+        }
+        seen.count()?;
+        self.title(&mut block.labels, path)?;
+        self.guard(block.guard.is_some(), path)?;
+        let Some(fields) = &block.fields else {
+            return Ok(());
+        };
+        let path = format!("{path}.fields");
+        let Some(target) = fields_of(self.screen, &block.key) else {
+            return Err(Error::invalid(Reason::UnsuitedSetting).on(path));
+        };
+        self.chosen(fields, self.properties.get(target), &[], &path)
+    }
+
+    /// Some of these properties or of these others, each one once.
+    fn chosen(
+        &self,
+        keys: &[String],
+        properties: Option<&Vec<Field>>,
+        others: &[&str],
+        path: &str,
+    ) -> Result<()> {
+        let mut met = HashSet::new();
+        for (i, one) in keys.iter().enumerate() {
+            let mut of_it = properties.into_iter().flatten();
+            let known = others.contains(&one.as_str()) || of_it.any(|field| field.key == *one);
+            let key = one.clone();
+            let refused = if !known {
+                Error::invalid(crm_guards::Reason::UnknownInformation { key })
+            } else if !met.insert(one) {
+                Error::invalid(Reason::ElementTwice { key })
+            } else {
+                continue;
+            };
+            return Err(refused.on(format!("{path}[{i}]")));
+        }
+        Ok(())
     }
 
     fn link(&self, link: &mut PageLink, path: &str, seen: &mut Seen) -> Result<()> {
@@ -442,22 +486,8 @@ impl Layout<'_> {
         };
         let target = record.object.properties.as_ref().map(|all| all.target);
         let properties = target.and_then(|target| self.properties.get(target));
-        let mut met = HashSet::new();
-        for (i, column) in list.columns.iter().flatten().enumerate() {
-            let mut of_it = properties.into_iter().flatten();
-            let known =
-                LISTED.contains(&column.as_str()) || of_it.any(|field| field.key == *column);
-            let key = column.clone();
-            let refused = if !known {
-                Error::invalid(crm_guards::Reason::UnknownInformation { key })
-            } else if !met.insert(column) {
-                Error::invalid(Reason::ElementTwice { key })
-            } else {
-                continue;
-            };
-            return Err(refused.on(format!("{path}.columns[{i}]")));
-        }
-        Ok(())
+        let columns = list.columns.as_deref().unwrap_or_default();
+        self.chosen(columns, properties, &LISTED, &format!("{path}.columns"))
     }
 
     fn guard(&self, has_one: bool, path: &str) -> Result<()> {
@@ -468,6 +498,12 @@ impl Layout<'_> {
     }
 }
 
+/// Full name of the table whose properties something that a module supplies shows.
+pub fn fields_of(screen: &ScreenType, key: &str) -> Option<&'static str> {
+    let mut supplied = screen.supplied.iter();
+    supplied.find(|supplied| supplied.key == key)?.fields
+}
+
 /// Goes through all that is placed, whatever contains it.
 pub fn each<'a>(sections: &'a [Section], visit: &mut impl FnMut(Element<'a>, &str)) {
     walk(sections, "sections", visit);
@@ -475,7 +511,7 @@ pub fn each<'a>(sections: &'a [Section], visit: &mut impl FnMut(Element<'a>, &st
 
 pub enum Element<'a> {
     Widget(&'a Placed),
-    Supplied(&'a str),
+    Supplied(&'a Block),
     Link(&'a PageLink),
     List(&'a RecordList),
     Tab(&'a crate::model::Tab),
@@ -493,7 +529,7 @@ fn one<'a>(section: &'a Section, path: &str, visit: &mut impl FnMut(Element<'a>,
         match item {
             Item::Section(section) => one(section, &path, visit),
             Item::Widget(placed) => visit(Element::Widget(placed), &path),
-            Item::Supplied { key, .. } => visit(Element::Supplied(key), &path),
+            Item::Supplied(block) => visit(Element::Supplied(block), &path),
             Item::Link(link) => visit(Element::Link(link), &path),
             Item::List(list) => visit(Element::List(list), &path),
         }

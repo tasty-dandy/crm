@@ -66,7 +66,7 @@ impl<'a> Gone<'a> {
                         .filter_map(|key| way_back_from(key))
                         .any(|object| self.whole.has(object))
             }
-            Item::Supplied { key, .. } => self.has_supplied(key),
+            Item::Supplied(block) => self.has_supplied(&block.key),
             Item::Link(link) => self.pages.contains(&link.page),
             Item::List(list) => self.whole.has(&list.object),
             Item::Section(_) => false,
@@ -96,10 +96,10 @@ impl<'a> Gone<'a> {
         screen.removed = stay;
         let gone: Vec<String> = gone;
         left.extend(gone.into_iter().map(|key| Aside {
-            item: Item::Supplied {
+            item: Item::Supplied(model::Block {
                 key,
-                size: model::Size::default(),
-            },
+                ..Default::default()
+            }),
             spot: None,
         }));
         left
@@ -221,7 +221,7 @@ fn add(layout: &mut Value, left: Vec<Aside>) {
         screen.sections.as_deref().unwrap_or_default(),
         &mut |element, _| match element {
             Element::Widget(placed) => there.push(placed.key.clone()),
-            Element::Supplied(key) => there.push(key.to_owned()),
+            Element::Supplied(block) => there.push(block.key.clone()),
             Element::Link(link) => there.push(link.key.clone()),
             Element::List(list) => there.push(list.key.clone()),
             Element::Tab(_) => {}
@@ -232,7 +232,7 @@ fn add(layout: &mut Value, left: Vec<Aside>) {
         items.any(|item| *item == aside.item)
     };
     for aside in left {
-        let shown = matches!(aside.item, Item::Supplied { .. })
+        let shown = matches!(aside.item, Item::Supplied(_))
             && there.iter().any(|key| key == aside.item.key());
         if !shown && !known(&aside, &screen.aside) {
             screen.aside.push(aside);
@@ -275,7 +275,7 @@ pub async fn come_back(tx: &mut TenantTx, components: &[Component]) -> Result<()
                         .chain(through)
                         .all(|object| catalogue.record(object).is_ok())
             }
-            Item::Supplied { key, .. } => screen.supplied.iter().any(|one| one.key == key),
+            Item::Supplied(block) => screen.supplied.iter().any(|one| one.key == block.key),
             Item::Link(link) => screens
                 .iter()
                 .any(|one| one.page.is_some() && one.screen.key == link.page),
@@ -293,7 +293,7 @@ pub async fn come_back(tx: &mut TenantTx, components: &[Component]) -> Result<()
             let mut now = match (&whole.sections, &item) {
                 (Some(sections), _) => sections.clone(),
                 // As it comes, it has what the modules supply already.
-                (None, Item::Supplied { .. }) => continue,
+                (None, Item::Supplied(_)) => continue,
                 (None, _) => layout::original(screen),
             };
             let Some(spot) = spot else {
@@ -347,7 +347,7 @@ fn put_back(sections: &mut Vec<Section>, mut item: Item, spot: &Spot) {
         }
         Item::Link(link) => link.key = free(&link.key, &keys),
         Item::List(list) => list.key = free(&list.key, &keys),
-        Item::Section(_) | Item::Supplied { .. } => {}
+        Item::Section(_) | Item::Supplied(_) => {}
     }
     let around = |section: &(String, Vec<String>)| {
         let mut around = spot.before.iter().chain(&spot.after);

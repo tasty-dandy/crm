@@ -198,6 +198,7 @@ pub(crate) fn screen_with(
             read: None,
             aside: false,
             past: true,
+            fields: Some(part.part.table),
         }));
     }
     screen

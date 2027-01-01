@@ -68,6 +68,7 @@ const fn own(key: &'static str, names: Names) -> Supplied {
         read: None,
         aside: false,
         past: true,
+        fields: None,
     }
 }
 
@@ -81,6 +82,7 @@ pub const SUPPLIED: &[Supplied] = &[
         aside: false,
         // Only known as they are now.
         past: false,
+        fields: None,
     },
     own(
         "contacts.reaches",
@@ -96,16 +98,19 @@ pub const SUPPLIED: &[Supplied] = &[
         read: Some(crm_accounts::READ),
         ..own("contacts.accounts", crm_accounts::TABLE.names)
     },
-    own(
-        "contacts.properties",
-        Names::new(
-            "Champs ajoutés",
-            "Added fields",
-            "Campos añadidos",
-            "Hinzugefügte Felder",
-            "Campi aggiunti",
-        ),
-    ),
+    Supplied {
+        fields: Some(TABLE.target),
+        ..own(
+            "contacts.properties",
+            Names::new(
+                "Champs ajoutés",
+                "Added fields",
+                "Campos añadidos",
+                "Hinzugefügte Felder",
+                "Campi aggiunti",
+            ),
+        )
+    },
     own("contacts.owner", IN_CHARGE.names),
     Supplied {
         aside: true,

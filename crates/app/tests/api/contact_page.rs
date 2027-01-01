@@ -351,3 +351,146 @@ async fn it_goes_wherever_the_settings_go(pool: PgPool) {
     assert_eq!(get(claire, LAYOUT).await["sections"], here["sections"]);
     assert_eq!(keys(claire, &contact).await, expected);
 }
+
+#[sqlx::test(migrations = false)]
+async fn what_the_program_shows_has_settings_of_its_own(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let fields = schema_of(&client, "contacts").await;
+    let mut ids = Vec::new();
+    for (key, label) in [("taste", "Goût"), ("size", "Taille")] {
+        let made = client.ok("POST", &fields, field(key, label, "text")).await;
+        ids.push(id(&made).to_owned());
+    }
+    let quai = client.create("Quai", None).await;
+    let with = louise(&client, Some(&quai)).await;
+    let without = louise(&client, None).await;
+    let has = json!({ "type": "related", "relation": "accounts", "quantity": "some",
+                      "matching": "all", "conditions": [] });
+    let guard = json!({ "labels": { "fr": "A un compte" }, "object": "contact",
+                        "definition": { "matching": "all", "conditions": [has] } });
+    let guard = client.ok("POST", "/guards", guard).await;
+
+    let set = |key: &str, more: Value| {
+        let mut block = supplied(key);
+        block
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        block
+    };
+    let refused = async |block: Value| {
+        let input =
+            json!({ "version": null, "removed": [], "sections": [section("top", &[block])] });
+        why(&client.send("PUT", LAYOUT, input).await)
+    };
+    let at = |path: &str| format!("sections[0].content[0].{path}");
+    let chosen = |list: Value| set("contacts.properties", json!({ "fields": list }));
+    assert_eq!(
+        refused(set("contacts.owner", json!({ "fields": ["taste"] }))).await,
+        refusal(422, &at("fields"), "unsuited_setting")
+    );
+    assert_eq!(
+        refused(chosen(json!(["taste", "color"]))).await,
+        refusal(422, &at("fields[1]"), "unknown_information")
+    );
+    assert_eq!(
+        refused(chosen(json!(["taste", "taste"]))).await,
+        refusal(422, &at("fields[1]"), "element_twice")
+    );
+    assert_eq!(
+        refused(set("contacts.owner", json!({ "guard": "none" })))
+            .await
+            .0,
+        422
+    );
+
+    let properties = json!({ "labels": { "fr": "Préférences" }, "fields": ["size"] });
+    let owner = json!({ "labels": { "fr": " " }, "guard": guard["key"] });
+    let content = [
+        set("contacts.properties", properties),
+        set("contacts.owner", owner),
+    ];
+    let saved = put(
+        &client,
+        &Value::Null,
+        json!([section("top", &content)]),
+        json!([]),
+    )
+    .await;
+    let kept = &saved["sections"][0]["content"];
+    assert_eq!(kept[0]["labels"]["fr"], "Préférences");
+    assert_eq!(kept[0]["fields"], json!(["size"]));
+    // Nothing is no title.
+    assert_eq!(kept[1].get("labels"), None, "{kept}");
+
+    // Only for those who have an account.
+    let owner = "contacts.owner".to_owned();
+    assert!(keys(&client, &with).await.contains(&owner));
+    assert!(!keys(&client, &without).await.contains(&owner));
+    let page = format!("/widgets/screens/contact/page?record={with}");
+    let page = get(&client, &page).await;
+    assert_eq!(page["sections"][0]["content"][0]["fields"], json!(["size"]));
+
+    // What a page relies on stays.
+    let in_use = refusal(409, "-", "setting_used");
+    let used = format!("{fields}/{}", ids[1]);
+    let answer = client.send("DELETE", &used, Value::Null).await;
+    assert_eq!(why(&answer), in_use);
+    let answer = client
+        .send("DELETE", &format!("/guards/{}", id(&guard)), Value::Null)
+        .await;
+    assert_eq!(why(&answer), in_use);
+    delete(&client, &format!("{fields}/{}", ids[0])).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_widget_is_changed_with_the_page_that_shows_it(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let made = client
+        .ok("POST", WIDGETS, number("companies", "account"))
+        .await;
+    let sections = json!([section("top", &[at("companies", &["accounts"])])]);
+    let input = |version: &Value, of: &Value, widget: Value| {
+        json!({ "version": version, "removed": [], "sections": sections,
+                "widgets": [{ "type": "changed", "id": made["id"], "version": of, "widget": widget }] })
+    };
+    let now = async || get(&client, WIDGETS).await[0].clone();
+
+    // Neither of them is saved when one is refused.
+    let mut wrong = number("companies", "account");
+    wrong["definition"] = json!({ "places": {} });
+    let answer = client
+        .send("PUT", LAYOUT, input(&Value::Null, &made["version"], wrong))
+        .await;
+    let (status, field, _) = why(&answer);
+    assert_eq!(status, 422);
+    assert!(field.starts_with("widgets[0].widget.definition"), "{field}");
+    assert_eq!(get(&client, LAYOUT).await["version"], Value::Null);
+
+    let mut other = number("companies", "account");
+    other["labels"] = json!({ "fr": "Sociétés" });
+    let saved = client
+        .ok(
+            "PUT",
+            LAYOUT,
+            input(&Value::Null, &made["version"], other.clone()),
+        )
+        .await;
+    assert_eq!(now().await["labels"]["fr"], "Sociétés");
+
+    // Someone else changed it meanwhile.
+    other["labels"] = json!({ "fr": "Firmes" });
+    let answer = client
+        .send(
+            "PUT",
+            LAYOUT,
+            input(&saved["version"], &made["version"], other),
+        )
+        .await;
+    assert_eq!(why(&answer), refusal(409, "-", "widget_changed"));
+    assert_eq!(now().await["labels"]["fr"], "Sociétés");
+}

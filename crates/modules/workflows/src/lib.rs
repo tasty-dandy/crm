@@ -98,6 +98,7 @@ const fn supplied(key: &'static str, screen: &'static str) -> Supplied {
         read: None,
         aside: false,
         past: false,
+        fields: None,
     }
 }
 

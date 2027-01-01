@@ -1,6 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import type { Event } from "../../api/types/Event.ts";
+import { useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { tableName } from "../../i18n/names.ts";
@@ -34,13 +35,14 @@ const HowToReach = ({ record, schemas, frozen }: Props) => (
 function ItsAccounts({ record, schemas, frozen }: Props) {
   const { can } = useTenant();
   const locked = useRecordLock(CONTACTS);
+  const title = useBlockTitle(tableName(ACCOUNTS.name));
   if (can(readOf(ACCOUNTS))) {
     return <Accounts contact={record} frozen={frozen} locked={locked} schemas={schemas} />;
   }
   // Only for who composes the page: the server does not put it on the page itself.
   return (
     <section className="card stack">
-      <h2>{tableName(ACCOUNTS.name)}</h2>
+      <h2>{title}</h2>
       <p className="muted">{t.arrange.hiddenObject}</p>
     </section>
   );

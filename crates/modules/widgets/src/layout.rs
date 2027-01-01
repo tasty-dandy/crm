@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::check::{self, Element};
 use crate::component::Component;
 use crate::model::{
-    Arrangement, Item, Kept, Layout, LayoutInput, LayoutView, Placed, Section, Size, Whole,
+    Arrangement, Block, Item, Kept, Layout, LayoutInput, LayoutView, Placed, Section, Whole,
     WidgetChange, Width,
 };
 use crate::objects::{LAYOUT_CHANGED, LAYOUT_RESET, PAGE, SCREEN_LAYOUT};
@@ -177,10 +177,10 @@ pub fn original(screen: &ScreenType) -> Vec<Section> {
 }
 
 fn supplied(key: &str) -> Item {
-    Item::Supplied {
+    Item::Supplied(Block {
         key: key.to_owned(),
-        size: Size::default(),
-    }
+        ..Block::default()
+    })
 }
 
 /// What the modules supply and nobody placed, to put at the end of the screen.
@@ -195,8 +195,8 @@ pub fn left_out(screen: &ScreenType, layout: &Layout) -> Vec<Item> {
 fn supplied_in(sections: &[Section]) -> Vec<&str> {
     let mut placed = Vec::new();
     check::each(sections, &mut |element, _| {
-        if let Element::Supplied(key) = element {
-            placed.push(key);
+        if let Element::Supplied(block) = element {
+            placed.push(block.key.as_str());
         }
     });
     placed
@@ -354,7 +354,7 @@ fn rename(sections: &mut [Section], from: &str, to: &str) {
             match item {
                 Item::Section(section) => rename(std::slice::from_mut(section), from, to),
                 Item::Widget(placed) if placed.widget == from => placed.widget = to.to_owned(),
-                Item::Widget(_) | Item::Supplied { .. } | Item::Link(_) | Item::List(_) => {}
+                Item::Widget(_) | Item::Supplied(_) | Item::Link(_) | Item::List(_) => {}
             }
         }
         for tab in &mut section.tabs {
@@ -500,7 +500,7 @@ fn unlink(sections: &mut [Section], widget: &str) {
             match item {
                 Item::Section(section) => unlink(std::slice::from_mut(section), widget),
                 Item::Widget(placed) if placed.widget == widget => placed.tabs.clear(),
-                Item::Widget(_) | Item::Supplied { .. } | Item::Link(_) | Item::List(_) => {}
+                Item::Widget(_) | Item::Supplied(_) | Item::Link(_) | Item::List(_) => {}
             }
         }
         for tab in &mut section.tabs {
@@ -516,7 +516,8 @@ pub fn guards(sections: &[Section]) -> Vec<(String, &str)> {
         let guard = match element {
             Element::Widget(placed) => placed.guard.as_deref(),
             Element::Tab(tab) => tab.guard.as_deref(),
-            Element::Supplied(_) | Element::Link(_) | Element::List(_) => None,
+            Element::Supplied(block) => block.guard.as_deref(),
+            Element::Link(_) | Element::List(_) => None,
         };
         if let Some(key) = guard {
             guards.push((format!("{path}.guard"), key));
@@ -590,25 +591,36 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
                     let start = check::start(screen.screen.object, placed);
                     start.is_ok_and(|start| follows(&catalogue, start, &placed.path, setting))
                 });
-                follows || tells(&catalogue, sections, setting)
+                follows || tells(&catalogue, screen, sections, setting)
             })
         }
     })
 }
 
-/// Whether the columns chosen for a list have a property.
-fn tells(catalogue: &Catalogue, sections: &[Section], property: &Setting<'_>) -> bool {
+/// Whether the columns chosen for a list, or the fields for what a module supplies,
+/// have a property.
+fn tells(
+    catalogue: &Catalogue,
+    screen: &ScreenType,
+    sections: &[Section],
+    property: &Setting<'_>,
+) -> bool {
+    if property.kind != PROPERTY {
+        return false;
+    }
     let mut told = false;
     check::each(sections, &mut |element, _| {
-        if let Element::List(list) = element
-            && property.kind == PROPERTY
-            && let Ok(record) = catalogue.record(&list.object)
-            && let Some(properties) = &record.object.properties
-        {
-            let mut columns = list.columns.iter().flatten();
-            told |= properties.target == property.within
-                && columns.any(|column| column == property.key);
-        }
+        let (target, chosen) = match element {
+            Element::List(list) => {
+                let record = catalogue.record(&list.object).ok();
+                let properties = record.and_then(|record| record.object.properties.as_ref());
+                (properties.map(|all| all.target), &list.columns)
+            }
+            Element::Supplied(block) => (check::fields_of(screen, &block.key), &block.fields),
+            _ => return,
+        };
+        let mut chosen = chosen.iter().flatten();
+        told |= target == Some(property.within) && chosen.any(|key| key == property.key);
     });
     told
 }

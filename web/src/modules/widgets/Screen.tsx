@@ -8,6 +8,7 @@ import type { TabView } from "../../api/types/TabView.ts";
 import type { WidgetAddsView } from "../../api/types/WidgetAddsView.ts";
 import type { WidgetData } from "../../api/types/WidgetData.ts";
 import type { WidgetView } from "../../api/types/WidgetView.ts";
+import { BlockContext } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
@@ -136,7 +137,7 @@ function Item({ item, whole }: { item: ItemView; whole: Whole }) {
   return (
     <div className={`size-${item.size}`}>
       {item.type === "supplied" ? (
-        whole.supplied[item.key]
+        <BlockContext value={item}>{whole.supplied[item.key]}</BlockContext>
       ) : (
         <Widget widget={item} whole={whole} />
       )}

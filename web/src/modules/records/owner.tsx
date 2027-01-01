@@ -1,5 +1,6 @@
 /** The person in charge of a record, whatever its type. */
 import { useMembers } from "../../core/queries.ts";
+import { useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { Avatar } from "../../ui/tiles.tsx";
@@ -76,9 +77,10 @@ export function Owner({ id }: { id: string | null }) {
 /** On the page of a record. */
 export function OwnerCard({ label, id }: { label: string; id: string | null }) {
   const member = useMemberNames();
+  const title = useBlockTitle(label);
   return (
     <section className="card stack">
-      <h2>{label}</h2>
+      <h2>{title}</h2>
       {id ? (
         <span className="owner">
           <Avatar name={member(id)} size="medium" />
