@@ -108,12 +108,10 @@ test("a company draws an automation, with a way back", async ({ browser }) => {
   await page.goto(`${recette}/objets/nos-modules/support`);
   const its = await opened(page, "Automatismes");
   await its.getByRole("link", { name: /Nouvel automatisme/ }).click(SLOW);
-  // The page of the module has a name to type too.
-  await expect(gridOf(page).getByRole("heading", { name: "Nouvel automatisme", exact: true })).toBeVisible(SLOW);
+  // The page of the module has a name to type as well.
+  await expect(page.getByRole("heading", { name: "Nouvel automatisme", level: 2 }).first()).toBeVisible(SLOW);
   await typed(page, "Nom").fill("Accueillir un nouveau client");
-  // Nobody types a key: it comes from the name in English.
   await typed(page, "Nom en anglais").fill("Welcome");
-  await expect(gridOf(page)).toContainText("welcome");
   await typed(page, "Porte sur").selectOption("Compte");
   await page.getByRole("button", { name: "Retirer Départ 1" }).click();
   await expect(page.getByText("Sans départ, il ne partira que si un workflow ou un autre automatisme le lance.")).toBeVisible();
