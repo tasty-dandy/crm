@@ -49,6 +49,7 @@ import {
   OtherError,
   renamed,
   translations,
+  useNamedElsewhere,
   useListLock,
 } from "./Grid.tsx";
 import {
@@ -263,6 +264,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);
   const labels = typed ?? list.labels;
+  useNamedElsewhere(list.labels, (labels) => setTyped((now) => now && { ...now, ...labels }));
   const url = `/schemas/lists/${list.key}`;
   const save = useSchemaChange(
     (input: ValueListUpdate) => api("PUT", url, input),

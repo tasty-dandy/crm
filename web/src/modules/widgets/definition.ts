@@ -1,4 +1,5 @@
 /** What a widget is, before it is saved or placed: its form, its object, and what it shows. */
+import type { InformationKind } from "../../api/types/InformationKind.ts";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { TextPart } from "../../api/types/TextPart.ts";
 import type { WidgetButton } from "../../api/types/WidgetButton.ts";
@@ -8,6 +9,7 @@ import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
 import type { WidgetInput } from "../../api/types/WidgetInput.ts";
 import type { WidgetPlace } from "../../api/types/WidgetPlace.ts";
 import type { WidgetPlug } from "../../api/types/WidgetPlug.ts";
+import { t } from "../../i18n/index.ts";
 import type { Node } from "./tree/paths.ts";
 
 export type Settings = Omit<WidgetInput, "key">;
@@ -107,9 +109,16 @@ export function plugOf(code: string): WidgetPlug {
   return { type: "calculation", calculation, ...(key && { of: key }) };
 }
 
-/** Texts, numbers and dates have an order that people expect. The same on the server. */
+/** What has a single value has an order. The same on the server. */
 export const sortable = ({ kind, several, archived }: WidgetInformation) =>
-  !several && !archived && ["text", "number", "date"].includes(kind);
+  !several && !archived && kind !== "rows";
+
+/** Both directions, in words, for a kind of information. */
+export function ordersOf(kind: InformationKind | undefined): readonly string[] {
+  const { orders } = t.arrange;
+  if (kind === "number" || kind === "date" || kind === "boolean") return orders[kind];
+  return kind === "choice" || kind === "list" ? orders.listed : orders.text;
+}
 
 /**
  * The settings that go on meaning something in another component: the places in common. `several`:

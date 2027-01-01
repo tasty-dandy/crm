@@ -114,9 +114,9 @@ pub fn definition(
     }
 }
 
-/// Texts, numbers and dates have an order that people expect.
+/// What has a single value has an order: see `order` in `data`.
 pub fn sortable(offer: &Offer) -> bool {
-    !offer.several() && matches!(offer.kind, Kind::Text | Kind::Number | Kind::Date)
+    !offer.several() && offer.kind != Kind::Rows
 }
 
 /// Whether something goes in a place that accepts these.

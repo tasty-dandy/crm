@@ -108,6 +108,16 @@ pub async fn codes(tx: &TenantTx) -> Result<HashSet<String>> {
     Ok(codes.into_iter().collect())
 }
 
+/// The same codes, in the order of the names in a language.
+pub async fn by_name(tx: &TenantTx, language: Language) -> Result<Vec<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT iso2 FROM system.countries ORDER BY lower(names ->> $1), iso2")
+            .bind(language.code())
+            .fetch_all(&tx.system)
+            .await?,
+    )
+}
+
 /// What a country is called. `None` if it is not in the reference.
 pub async fn name(tx: &TenantTx, iso2: &str, language: Language) -> Result<Option<String>> {
     let names: Option<Jsonb<Labels>> =
