@@ -3,9 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crm_guards::{Catalogue, Kind};
-use crm_kernel::culture::Language;
+use crm_kernel::culture::{Labels, Language};
 use crm_kernel::screens::ScreenType;
-use crm_kernel::{Error, OWN_PREFIX, Reason as Common, Result, text};
+use crm_kernel::{Error, OWN_PREFIX, Reason as Common, Result};
 use crm_schemas::is_key;
 
 use crate::Reason;
@@ -317,8 +317,12 @@ impl Layout<'_> {
         }
         key(&section.key, &mut seen.keys).map_err(|error| error.within(path))?;
         seen.count()?;
-        section.name =
-            text::optional("name", section.name.take()).map_err(|error| error.within(path))?;
+        // Without any name, nothing is shown.
+        let named = |labels: &Labels| labels.iter().any(|(_, name)| !name.trim().is_empty());
+        if let Some(labels) = section.labels.take().filter(named) {
+            let labels = labels.validated("labels", self.language);
+            section.labels = Some(labels.map_err(|error| error.within(path))?);
+        }
         let unused = match section.arrangement {
             Arrangement::Tabs => section.content.is_empty(),
             Arrangement::Left | Arrangement::Top => section.tabs.is_empty(),

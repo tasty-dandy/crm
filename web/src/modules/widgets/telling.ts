@@ -224,9 +224,11 @@ export function tellLayout(
     return `${name}${said && ` [${said}]`}${inside.length > 0 ? ` (${inside.join(", ")})` : ""}`;
   };
   const when = (guard: string | undefined) => guard && nameIn(names.guards, guard);
-  const section = ({ name, width, arrangement, content = [], tabs = [] }: Section): string =>
-    one(
-      name || t.arrange.unnamed,
+  /** `name`: before the names had a language. */
+  const section = (told: Section & { name?: string }): string => {
+    const { labels = {}, name, width, arrangement, content = [], tabs = [] } = told;
+    return one(
+      named(labels) || name || t.arrange.unnamed,
       [t.arrange.widths[width], t.arrange.arrangements[arrangement]],
       [
         ...content.map((item) => {
@@ -256,6 +258,7 @@ export function tellLayout(
         ),
       ],
     );
+  };
   return [
     ...sections.map(section),
     ...(removed.length > 0 ? [t.arrange.notThere(removed.map(suppliedName).join(", "))] : []),

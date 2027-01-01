@@ -165,10 +165,10 @@ pub struct Step {
 pub struct Section {
     /// Among everything on the screen.
     pub key: String,
-    /// To find it when arranging the screen. Not shown otherwise.
+    /// Its name, above what is inside. None to show nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub name: Option<String>,
+    pub labels: Option<Labels>,
     pub width: Width,
     pub arrangement: Arrangement,
     /// None of it when there are tabs.

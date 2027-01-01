@@ -1936,3 +1936,37 @@ async fn what_a_module_supplies_can_be_removed(pool: PgPool) {
     let shown = page(&client, "account", Some(&quai)).await.to_string();
     assert!(shown.contains("accounts.history"));
 }
+
+/// Its name is shown above it, in the languages that it has.
+#[sqlx::test(migrations = false)]
+async fn a_section_shows_its_name(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let quai = account(&client, "Quai", json!({})).await;
+    add(&client, contacts()).await;
+    let named = |labels: Value| {
+        let section = section("a", json!([placed("contacts", &["contacts"])]));
+        json!([with(section, json!({ "labels": labels }))])
+    };
+
+    save(
+        &client,
+        "account",
+        named(json!({ "fr": " Équipe ", "en": "Team", "de": "" })),
+    )
+    .await;
+    let shown = page(&client, "account", Some(&quai)).await;
+    assert_eq!(shown[0]["labels"], json!({ "fr": "Équipe", "en": "Team" }));
+
+    // Emptied, or never named.
+    for labels in [json!({ "fr": " ", "en": "" }), json!({}), Value::Null] {
+        save(&client, "account", named(labels)).await;
+        let shown = page(&client, "account", Some(&quai)).await;
+        assert_eq!(shown[0]["labels"], Value::Null);
+    }
+
+    // A translation goes with the name of the tenant.
+    let answer = try_save(&client, "account", named(json!({ "en": "Team" }))).await;
+    assert_eq!(why(&answer), (422, "sections[0].labels.fr", "required"));
+}

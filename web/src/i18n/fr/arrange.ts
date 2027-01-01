@@ -54,7 +54,7 @@ export default {
   section: "Section",
   unnamed: "Section sans nom",
   name: "Nom",
-  nameHelp: "Le nom ne se voit pas sur la fiche.",
+  nameHelp: "Il se voit au-dessus de la section. Sans nom, rien ne se voit.",
   arrangement: "Rangement",
   content: "Contenu",
   arrangements: { left: "Depuis la gauche", top: "Depuis le haut", tabs: "En onglets" },

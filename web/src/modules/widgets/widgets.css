@@ -4,6 +4,9 @@
   container-type: inline-size;
   min-width: 0;
 }
+.section-name {
+  margin-bottom: 14px;
+}
 .arranged > .top {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
