@@ -237,11 +237,32 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await expect(swiss.getByRole("row", { name: "fr-CH français 4108" })).toBeVisible();
   await noOverflow(page);
 
-  await page.getByRole("searchbox").fill("Antarctique");
+  // By currency, its name or its code. The main one is first.
+  const search = page.getByRole("searchbox");
+  for (const euro of ["euro", "EUR"]) {
+    await search.fill(euro);
+    for (const country of ["France FR FRA", "Croatie HR HRV", "Bulgarie BG BGR"]) {
+      await expect(
+        page.getByRole("row", { name: new RegExp(`^${country} euro EUR `) }),
+      ).toBeVisible();
+    }
+    await expect(page.getByRole("row", { name: /^Suisse/ })).toHaveCount(0);
+  }
+  await search.fill("Panama");
   await expect(
-    page.getByRole("row", { name: "Antarctique AQ ATA Aucune Non connus" }),
+    page.getByRole("row", {
+      name: /^Panama PA PAN balboa panaméen PAB dollar des États-Unis USD/,
+    }),
+  ).toBeVisible();
+  // Before all those that use its dollar.
+  await search.fill("États-Unis");
+  await expect(page.locator("tbody > tr").first()).toContainText("USA");
+
+  await search.fill("Antarctique");
+  await expect(
+    page.getByRole("row", { name: "Antarctique AQ ATA Aucune Aucune Non connus" }),
   ).toBeVisible();
 
-  await page.getByRole("searchbox").fill("Atlantide");
+  await search.fill("Atlantide");
   await expect(page.getByText("Aucun pays ne correspond.")).toBeVisible();
 });

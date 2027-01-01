@@ -1,5 +1,7 @@
 //! The reference of countries, and the addresses that use it.
 
+use std::collections::HashSet;
+
 use crm_kernel::culture::Culture;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -52,6 +54,79 @@ async fn countries_have_cultures_and_these_a_language(pool: PgPool) {
         assert_eq!(found["language"], known.language().code());
         assert!(found["lcid"].is_number());
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn countries_have_the_currencies_in_use_today(pool: PgPool) {
+    let anyone = Client {
+        app: app(&db(&pool).await),
+        token: String::new(),
+        tenant: None,
+    };
+    let countries = anyone.ok("GET", "/reference/countries", Value::Null).await;
+    let countries = countries.as_array().unwrap();
+    let of = |iso2| &countries.iter().find(|c| c["iso2"] == iso2).unwrap()["currencies"];
+    assert_eq!(of("FR"), &json!(["EUR"]));
+    assert_eq!(of("CH"), &json!(["CHF"]));
+    // Several: the main one first.
+    assert_eq!(of("PA"), &json!(["PAB", "USD"]));
+    assert_eq!(of("LS"), &json!(["LSL", "ZAR"]));
+    assert_eq!(of("BT"), &json!(["BTN", "INR"]));
+    // Only the one of today, where it changed.
+    for (iso2, today) in [
+        ("HR", "EUR"),
+        ("BG", "EUR"),
+        ("CW", "XCG"),
+        ("SX", "XCG"),
+        ("SV", "USD"),
+    ] {
+        assert_eq!(of(iso2), &json!([today]), "{iso2}");
+    }
+
+    let currencies = anyone.ok("GET", "/reference/currencies", Value::Null).await;
+    let currencies = currencies.as_array().unwrap();
+    let find = |code| currencies.iter().find(|c| c["code"] == code).unwrap();
+    assert_eq!(
+        find("EUR"),
+        &json!({
+            "code": "EUR",
+            "numeric_code": "978",
+            "symbol": "€",
+            "names": { "fr": "euro", "en": "Euro", "es": "euro", "de": "Euro", "it": "euro" },
+            "decimals": 2,
+        })
+    );
+    assert_eq!(find("JPY")["decimals"], 0);
+    assert_eq!(find("TND")["decimals"], 3);
+    // Its zeros stay, and the decimals are those of ISO, not of daily life.
+    assert_eq!(find("ALL")["numeric_code"], "008");
+    assert_eq!(find("ALL")["decimals"], 2);
+    for currency in currencies {
+        for language in ["fr", "en", "es", "de", "it"] {
+            assert!(currency["names"][language].is_string(), "{currency}");
+        }
+    }
+
+    // Every country has known ones, but for those that want none.
+    let known: HashSet<_> = currencies
+        .iter()
+        .map(|c| c["code"].as_str().unwrap())
+        .collect();
+    let mut used = HashSet::new();
+    let mut without = Vec::new();
+    for country in countries {
+        let own = country["currencies"].as_array().unwrap();
+        if own.is_empty() {
+            without.push(country["iso2"].as_str().unwrap());
+        }
+        for code in own {
+            let code = code.as_str().unwrap();
+            assert!(known.contains(code), "{code} in {country}");
+            used.insert(code);
+        }
+    }
+    assert_eq!(without, ["AQ"]);
+    assert_eq!(used, known, "a currency without a country");
 }
 
 #[sqlx::test(migrations = false)]

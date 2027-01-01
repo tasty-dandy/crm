@@ -79,7 +79,16 @@ const known: Known = {
       relations: [],
     },
   ],
-  countries: [{ iso2: "FR", iso3: "FRA", names: { fr: "France" }, cultures: [], has_holidays: true }],
+  countries: [
+    {
+      iso2: "FR",
+      iso3: "FRA",
+      names: { fr: "France" },
+      cultures: [],
+      currencies: ["EUR"],
+      has_holidays: true,
+    },
+  ],
   lists: [
     {
       key: "accounts.industries",

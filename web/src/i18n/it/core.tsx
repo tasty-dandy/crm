@@ -172,9 +172,11 @@ const core: Texts["core"] = {
 
   countries: "Paesi",
   countriesHelp: "Comune a tutte le società. Le aziende e gli indirizzi scelgono il paese da questo elenco.",
-  searchCountries: "Paese, codice, cultura, lingua o LCID",
+  searchCountries: "Paese, valuta, cultura, lingua o codice",
   countryCount: (count) => plural(count, "paese", "paesi"),
   noCountry: "Nessun paese corrisponde.",
+  currencies: "Valute",
+  noCurrency: "Nessuna",
   cultures: "Culture",
   cultureCount: (count) => plural(count, "cultura", "culture"),
   noCulture: "Nessuna",
