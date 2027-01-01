@@ -161,7 +161,7 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
           <Avatar name={user.name} size="medium" />
           <span className="lines">
             <strong>{user.name}</strong>
-            {opensApiAccess(can) && (
+            {(opensApiAccess(can) || tenant.has_connections) && (
               <NavLink className="link" to={path(API_ACCESS_PAGE)}>
                 {t.access.title}
               </NavLink>

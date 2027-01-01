@@ -109,3 +109,88 @@ test("a person makes access profiles out of their own rights", async ({
   await expect(row(page, "Archivage")).toHaveCount(0);
   await context.close();
 });
+
+test("a person gives a key to an application, and cuts it off", async ({ page, company, request }) => {
+  const claire = await company.admin();
+  const given = ["accounts.read", "accounts.write", "api.create_key"];
+  const paul = await company.member(claire, "Paul Renaud", given);
+  const line = (name: string) => page.getByRole("row").filter({ hasText: name });
+  const dialog = page.getByRole("dialog");
+
+  // A key needs an access profile: making one leads back to it.
+  await paul.open(page, "acces-api");
+  await page.getByRole("link", { name: "Nouvelle clé d'API" }).click();
+  await expect(page.getByRole("heading", { name: "Commencez par un profil" })).toBeVisible();
+  await page.getByRole("link", { name: "Nouveau profil d'accès" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Saisie");
+  await page.getByRole("button", { name: "Créer le profil d'accès" }).click();
+
+  await expect(page.getByRole("heading", { name: "Nouvelle clé d'API" })).toBeVisible();
+  await page.getByLabel("Nom", { exact: true }).fill("Site web");
+  const end = page.getByLabel("Fin", { exact: true });
+  await expect(end).toHaveValue("year");
+  await expect(page.getByText("Elle marchera jusqu'au")).toBeVisible();
+  await end.selectOption("À une date");
+  await page.getByLabel("Dernier jour").fill("2020-01-01");
+  await page.getByRole("button", { name: "Créer la clé" }).click();
+  await expect(page.getByText("Choisissez aujourd'hui ou un jour à venir.")).toBeVisible();
+  await end.selectOption("Sans fin");
+  await page.getByRole("button", { name: "Créer la clé" }).click();
+  await expect(page.getByRole("heading", { name: "Votre clé est prête" })).toBeVisible();
+  const key = await page.getByLabel("Clé d'API", { exact: true }).inputValue();
+  expect(key).toMatch(/^crmkey_/);
+
+  // Shown once: nobody leaves it without knowing.
+  await page.getByRole("link", { name: "Comptes", exact: true }).click();
+  await expect(dialog).toContainText("ne sera plus jamais affichée");
+  await dialog.getByRole("button", { name: "Rester" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "J'ai copié la clé" }).click();
+  await expect(line("Site web")).toContainText("Sans fin");
+  await expect(line("Site web")).toContainText("jamais");
+  await expect(line("Site web")).toContainText("Active");
+  await expect(row(page, "Saisie")).toContainText("Utilisé par : « Site web ».");
+  await expect(page.getByText(key)).toHaveCount(0);
+
+  const headers = { Authorization: `Bearer ${key}` };
+  const data = { name: "Aciéries Durand", status: "prospect" };
+  const made = await request.post("/api/accounts", { headers, data });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: string };
+  await page.goto(`/${company.slug}/comptes/${id}`);
+  await expect(page.getByText("Paul Renaud, via Site web").first()).toBeVisible();
+
+  // The profile that it uses is the only one.
+  await page.getByRole("link", { name: "Accès API" }).click();
+  await expect(line("Site web")).not.toContainText("jamais");
+  await page.getByRole("link", { name: "Saisie" }).click();
+  await expect(page.getByText("Une connexion utilise ce profil : Site web.")).toBeVisible();
+  await page.getByRole("button", { name: "Supprimer le profil d'accès…" }).click();
+  await expect(dialog).toContainText("C'est votre dernier profil d'accès");
+  await dialog.getByRole("button", { name: "Fermer" }).click();
+  await page.getByRole("link", { name: "Annuler" }).click();
+  await page.getByRole("link", { name: "Nouveau profil d'accès" }).click();
+  await page.getByLabel("Nom", { exact: true }).fill("Lecture seule");
+  await page.getByRole("button", { name: "Créer le profil d'accès" }).click();
+  await page.getByRole("link", { name: "Saisie" }).click();
+  await page.getByRole("button", { name: "Supprimer le profil d'accès…" }).click();
+  await expect(dialog.getByLabel("Quel profil le remplace ?")).toContainText("Lecture seule");
+  await dialog.getByRole("button", { name: "Supprimer le profil d'accès" }).click();
+  await expect(line("Site web")).toContainText("Lecture seule");
+
+  // Without the right any more, the keys wait, and can still be cut off.
+  const roles = await claire.api<{ id: string; name: string }[]>("GET", "/roles");
+  const role = roles.find(({ name }) => name === "Rôle de Paul Renaud")!;
+  const less = { name: role.name, permissions: ["accounts.read"] };
+  await claire.api("PUT", `/roles/${role.id}`, less);
+  await page.reload();
+  await expect(page.getByText("Vos clés sont suspendues")).toBeVisible();
+  await expect(line("Site web")).toContainText("Suspendue");
+  await expect(page.getByRole("link", { name: "Nouvelle clé d'API" })).toHaveCount(0);
+  expect((await request.get("/api/accounts", { headers })).status()).toBe(401);
+  await page.getByRole("button", { name: "Couper « Site web »" }).click();
+  await expect(dialog).toContainText("ne se rétablit pas");
+  await dialog.getByRole("button", { name: "Couper la connexion" }).click();
+  await expect(line("Site web")).toContainText("Coupée");
+  await expect(page.getByRole("button", { name: "Couper « Site web »" })).toHaveCount(0);
+});

@@ -9,7 +9,7 @@ use super::{objects, tenant_database};
 use crate::{Context, Db, Error, Permission, Result, events};
 
 /// All that is about a tenant alone, in an order that nothing refuses.
-const TABLES: [&str; 16] = [
+const TABLES: [&str; 17] = [
     "sessions",
     "oidc_flows",
     "unclaimed_identities",
@@ -17,6 +17,7 @@ const TABLES: [&str; 16] = [
     "oidc_provider_secrets",
     "oidc_providers",
     "api_tokens",
+    "connection_keys",
     "invitations",
     "accesses",
     "former_slugs",

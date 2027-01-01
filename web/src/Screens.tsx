@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { AccessProfilePage, AccessProfiles, ApiAccess, NewAccessProfile } from "./core/ApiAccess.tsx";
+import { NewKey } from "./core/Connections.tsx";
 import { API_ACCESS_PAGE } from "./core/apiAccess.ts";
 import { Administration, ToAdministration } from "./core/Administration.tsx";
 import { Crash, WholeCrash } from "./core/Crash.tsx";
@@ -51,6 +52,7 @@ const tenantPages = {
       children: [apart([
         { index: true, element: <AccessProfiles /> },
         { path: "nouveau", element: <NewAccessProfile /> },
+        { path: "nouvelle-cle", element: <NewKey /> },
         { path: ":id", element: <AccessProfilePage /> },
       ])],
     },

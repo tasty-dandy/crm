@@ -37,7 +37,11 @@ country: string,
  * The people whose records are seen, by permission. Those of everyone for
  * one that is missing.
  */
-owners_seen: { [key in string]: Array<string> }, id: string, name: string, slug: string, 
+owners_seen: { [key in string]: Array<string> }, 
+/**
+ * Programs work for the person, or did.
+ */
+has_connections: boolean, id: string, name: string, slug: string, 
 /**
  * The one that it is a copy of, if it is one.
  */

@@ -41,6 +41,10 @@ previous: JournalEvent | null,
  */
 tables: Array<TableChange>, id: string, occurred_at: string, actor: string, actor_name: string | null, 
 /**
+ * Name of the connection that did it for them.
+ */
+connection: string | null, 
+/**
  * Who was at the origin, when the system reacted to what they did.
  */
 origin: string | null, origin_name: string | null, event: string, event_names: Names | null, 

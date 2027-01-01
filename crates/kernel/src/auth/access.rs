@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::sight::{Scopes, Sight};
 use super::sign_in::check_session_tenant;
 use super::space::check_entry;
-use super::{hash_secret, objects};
+use super::{connections, hash_secret, objects};
 use crate::db::SystemTx;
 use crate::{Db, Error, Reason, Result, TenantTx, events};
 
@@ -70,8 +70,11 @@ pub struct Context {
     pub(crate) tenant_id: Uuid,
     /// Recorded in the history of every change.
     pub(crate) actor: String,
+    /// The program that works for the person, if it is not them.
+    pub(crate) connection: Option<Uuid>,
     pub(crate) rights: Rights,
-    /// That of the profile of the person. None for whoever has every right.
+    /// That of the profile of the person. None for whoever has all of them, even through a
+    /// program that has not every right.
     pub(crate) role: Option<Uuid>,
     pub(crate) sight: Sight,
 }
@@ -90,6 +93,14 @@ impl Rights {
             (Self::Granted(names), Permission::Grantable { name, .. }) => names.contains(name),
         }
     }
+
+    /// The same for one that roles can give, by its name.
+    pub fn has(&self, name: &str) -> bool {
+        match self {
+            Self::Everything => true,
+            Self::Granted(names) => names.contains(name),
+        }
+    }
 }
 
 impl Context {
@@ -98,6 +109,7 @@ impl Context {
         Self {
             tenant_id,
             actor: actor.into(),
+            connection: None,
             rights: Rights::Everything,
             role: None,
             sight: Sight::default(),
@@ -106,10 +118,13 @@ impl Context {
 
     /// The same person or program, with every right in another tenant.
     pub(crate) fn of(&self, tenant_id: Uuid) -> Self {
-        Self::unrestricted(tenant_id, self.actor.clone())
+        Self {
+            connection: self.connection,
+            ..Self::unrestricted(tenant_id, self.actor.clone())
+        }
     }
 
-    /// `None` for an access token.
+    /// The person, even when a program works for them. `None` for an access token.
     pub fn user_id(&self) -> Option<Uuid> {
         self.actor.strip_prefix("user:")?.parse().ok()
     }
@@ -122,7 +137,7 @@ impl Context {
     pub fn has_role(&self, among: &[Uuid]) -> bool {
         match self.rights {
             Rights::Everything => true,
-            Rights::Granted(_) => self.role.is_some_and(|role| among.contains(&role)),
+            Rights::Granted(_) => self.role.is_none_or(|role| among.contains(&role)),
         }
     }
 
@@ -165,6 +180,9 @@ pub(crate) async fn authenticate(
     mut request: Request,
     next: Next,
 ) -> Result<Response> {
+    if connections::has_key(&request.uri().to_string()) {
+        return Err(Error::invalid(Reason::KeyInAddress));
+    }
     let token = bearer(request.headers())?;
     let tenant_id = match request.headers().get(TENANT_HEADER) {
         None => None,
@@ -178,6 +196,8 @@ pub(crate) async fn authenticate(
     };
     let context = if token.starts_with("crm_") {
         api_token(&db, token, tenant_id).await?
+    } else if connections::is_key(token) {
+        connections::authenticate(&db, token, tenant_id).await?
     } else {
         session(&db, token, tenant_id).await?
     };
@@ -207,6 +227,47 @@ async fn api_token(db: &Db, token: &str, requested: Option<Uuid>) -> Result<Cont
     Ok(Context::unrestricted(tenant_id, format!("token:{label}")))
 }
 
+/// What a member is in the tenant. Read at each request: a change of profile or a removal
+/// applies at once.
+pub(super) struct Standing {
+    /// None for an administrator, who has all of them.
+    pub role: Option<Uuid>,
+    pub rights: Rights,
+    pub sight: Sight,
+}
+
+impl Standing {
+    /// `None` for whoever is no longer a member.
+    pub async fn read(tx: &mut TenantTx, user_id: Uuid) -> Result<Option<Self>> {
+        type Role = (Uuid, bool, Vec<String>, Json<Scopes>);
+        let role: Option<Role> = sqlx::query_as(
+            "SELECT r.id, r.is_admin, r.permissions, r.scopes
+             FROM kernel.members m JOIN kernel.profiles p ON p.id = m.profile_id
+                  JOIN kernel.roles r ON r.id = p.role_id
+             WHERE m.user_id = $1 AND m.active",
+        )
+        .bind(user_id)
+        .fetch_optional(tx.conn())
+        .await?;
+        let Some((role, is_admin, permissions, Json(scopes))) = role else {
+            return Ok(None);
+        };
+        Ok(Some(if is_admin {
+            Self {
+                role: None,
+                rights: Rights::Everything,
+                sight: Sight::default(),
+            }
+        } else {
+            Self {
+                role: Some(role),
+                rights: Rights::Granted(Arc::new(permissions.into_iter().collect())),
+                sight: Sight::read(tx, user_id, scopes).await?,
+            }
+        }))
+    }
+}
+
 async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Context> {
     let mut tx = db.system().begin().await?;
     let (user_id, only): (Uuid, Option<Uuid>) = sqlx::query_as(
@@ -223,33 +284,19 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
     check_access(db, tenant_id, user_id).await?;
 
     let mut tx = begin_reading(db, tenant_id).await?;
-    // Read at each request: a change of profile or a removal applies at once.
-    type Role = (Uuid, bool, Vec<String>, Json<Scopes>);
-    let (role, is_admin, permissions, Json(scopes)): Role = sqlx::query_as(
-        "SELECT r.id, r.is_admin, r.permissions, r.scopes
-         FROM kernel.members m JOIN kernel.profiles p ON p.id = m.profile_id
-              JOIN kernel.roles r ON r.id = p.role_id
-         WHERE m.user_id = $1 AND m.active",
-    )
-    .bind(user_id)
-    .fetch_optional(tx.conn())
-    .await?
-    .ok_or_else(no_access)?;
-    let sight = if is_admin {
-        Sight::default()
-    } else {
-        Sight::read(&mut tx, user_id, scopes).await?
-    };
+    let standing = Standing::read(&mut tx, user_id).await?;
+    let Standing {
+        role,
+        rights,
+        sight,
+    } = standing.ok_or_else(no_access)?;
     Ok(Context {
         sight,
         tenant_id,
         actor: format!("user:{user_id}"),
-        role: (!is_admin).then_some(role),
-        rights: if is_admin {
-            Rights::Everything
-        } else {
-            Rights::Granted(Arc::new(permissions.into_iter().collect()))
-        },
+        connection: None,
+        role,
+        rights,
     })
 }
 
@@ -298,6 +345,14 @@ pub(super) async fn grant(tx: &mut SystemTx, user_id: Uuid) -> Result<()> {
 pub(super) async fn withdraw(tx: &mut SystemTx, user_id: Uuid) -> Result<()> {
     sqlx::query(
         "DELETE FROM system.accesses WHERE tenant_id = system.current_tenant() AND user_id = $1",
+    )
+    .bind(user_id)
+    .execute(tx.conn())
+    .await?;
+    // For good: those of the programs that worked for them do not come back with it.
+    sqlx::query(
+        "DELETE FROM system.connection_keys
+         WHERE tenant_id = system.current_tenant() AND user_id = $1",
     )
     .bind(user_id)
     .execute(tx.conn())

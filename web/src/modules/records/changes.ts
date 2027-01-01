@@ -446,9 +446,10 @@ function passageLine(event: Event): Line | null {
   }
 }
 
-/** Who did it: a person, or a program using the API. */
-export function authorOf(event: Pick<Event, "actor" | "actor_name">): string {
-  return actorName(event.actor, event.actor_name);
+/** Who did it: a person, maybe through a program that works for them, or another program. */
+export function authorOf(event: Pick<Event, "actor" | "actor_name" | "connection">): string {
+  const name = actorName(event.actor, event.actor_name);
+  return event.connection ? t.records.through(name, event.connection) : name;
 }
 
 /** Who did what the system reacted to, if it did it. */

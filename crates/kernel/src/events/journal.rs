@@ -83,6 +83,7 @@ struct Row {
     occurred_at: DateTime<Utc>,
     actor: String,
     root_actor: Option<String>,
+    connection_id: Option<Uuid>,
     kind: String,
     object_type: String,
     entity_id: Option<Uuid>,
@@ -115,6 +116,8 @@ pub(super) struct JournalEvent {
     occurred_at: DateTime<Utc>,
     actor: String,
     actor_name: Option<String>,
+    /// Name of the connection that did it for them.
+    connection: Option<String>,
     /// Who was at the origin, when the system reacted to what they did.
     origin: Option<String>,
     origin_name: Option<String>,
@@ -474,7 +477,7 @@ async fn received(tx: &mut TenantTx, event: &str) -> Result<Option<EventExample>
 fn rows(place: Place) -> QueryBuilder<Postgres> {
     QueryBuilder::new(match place {
         Place::Company => {
-            "SELECT id, uid, occurred_at, actor, root_actor, kind,
+            "SELECT id, uid, occurred_at, actor, root_actor, connection_id, kind,
                     COALESCE(entity_type, object_type) AS object_type, entity_id,
                     CASE WHEN object_type = 'event' THEN payload -> 'labels' END AS labels,
                     operation_id, cause_id,
@@ -490,7 +493,7 @@ fn rows(place: Place) -> QueryBuilder<Postgres> {
              FROM kernel.events e WHERE true"
         }
         Place::System => {
-            "SELECT id, uid, occurred_at, actor, NULL::text AS root_actor, kind, object_type,
+            "SELECT id, uid, occurred_at, actor, NULL::text AS root_actor, connection_id, kind, object_type,
                     entity_id, NULL::jsonb AS labels, operation_id, NULL::uuid AS cause_id, NULL::boolean AS set_aside,
                     NULL::jsonb AS incoming
              FROM system.events e WHERE true"
@@ -663,6 +666,7 @@ impl Journal {
         let people = self
             .people(actors.chain(rows.iter().filter_map(|row| row.root_actor.as_ref())))
             .await?;
+        let connections = self.connections(&rows).await?;
         let named = rows
             .iter()
             .filter_map(|row| {
@@ -678,6 +682,7 @@ impl Journal {
                 occurred_at: row.occurred_at,
                 actor_name: people.get(&row.actor).cloned(),
                 actor: row.actor,
+                connection: (row.connection_id).and_then(|id| connections.get(&id).cloned()),
                 origin_name: row.root_actor.as_ref().and_then(|o| people.get(o).cloned()),
                 origin: row.root_actor,
                 event_names: self.catalogue.event(&row.kind).map(|event| event.names),
@@ -695,6 +700,20 @@ impl Journal {
             }
         });
         Ok(told.collect())
+    }
+
+    /// Names of the connections through which these were done.
+    async fn connections(&mut self, rows: &[Row]) -> Result<HashMap<Uuid, String>> {
+        let ids: Vec<Uuid> = rows.iter().filter_map(|row| row.connection_id).collect();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let names: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, name FROM kernel.connections WHERE id = ANY ($1)")
+                .bind(ids)
+                .fetch_all(self.company.conn())
+                .await?;
+        Ok(names.into_iter().collect())
     }
 
     /// Names of the actors that are people, former members included.

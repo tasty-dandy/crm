@@ -16,7 +16,8 @@ use super::access::{grant, has_access, withdraw};
 use super::profiles::{self, check_profile};
 use super::sight::Scopes;
 use super::{
-    Context, Permission, access_profiles, hash_secret, new_secret, objects, teams, tenant,
+    Context, Permission, access_profiles, connections, hash_secret, new_secret, objects, teams,
+    tenant,
 };
 use crate::assignment::{self, Assigned, Assignment};
 use crate::db::SystemTx;
@@ -48,6 +49,7 @@ pub fn routes(permissions: Vec<Permission>, assignments: Vec<&'static Assignment
         .merge(profiles::routes())
         .merge(teams::routes())
         .merge(access_profiles::routes())
+        .merge(connections::routes())
         .route("/permissions", get(list_permissions))
         .route("/tenant", put(tenant::update))
         .route("/tenant/cultures", put(tenant::update_cultures))
@@ -210,6 +212,7 @@ async fn remove_member(
     }
     check_admin_left(&mut tx, had_admin).await?;
     events::record(&mut tx, objects::USER_UPDATED, id).await?;
+    connections::cut_all(&mut tx, id).await?;
     if let Some(successor) = successor
         && !is_active_member(&mut tx, successor).await?
     {

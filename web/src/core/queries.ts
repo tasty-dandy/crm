@@ -1,6 +1,7 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "../api/client.ts";
 import type { AccessProfiles } from "../api/types/AccessProfiles.ts";
+import type { Connection } from "../api/types/Connection.ts";
 import type { Grant } from "../api/types/Grant.ts";
 import type { Member } from "../api/types/Member.ts";
 import type { SettingsVersion } from "../api/types/SettingsVersion.ts";
@@ -72,6 +73,15 @@ export function useAccessProfiles() {
   return useQuery({
     queryKey: [tenant.id, "access-profiles"],
     queryFn: () => api<AccessProfiles>("GET", "/access-profiles"),
+  });
+}
+
+/** The programs that work for the person, even without the right to have some any more. */
+export function useConnections() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "connections"],
+    queryFn: () => api<Connection[]>("GET", "/connections"),
   });
 }
 

@@ -8,6 +8,10 @@ export type Event = { id: number, operation_id: string, occurred_at: string, act
  */
 actor_name: string | null, 
 /**
+ * Name of the connection that did it for them.
+ */
+connection: string | null, 
+/**
  * Who was at the origin, when the actor is the system: it reacted to what
  * they did.
  */
